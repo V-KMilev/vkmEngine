@@ -1,21 +1,20 @@
-# The toolchain a configure takes when it names no compiler (CMakeLists.txt): the GCC or
-# Clang tools/toolchain.json pins, as VKM_COMPILER says, fetched by `vkm toolchain`, so
-# the engine builds here with what builds a release.
+# The toolchain for a configure that names no compiler: the GCC or the Clang that tools/toolchain.json pins, as VKM_COMPILER says. A release is built with it too.
 
-# Read again for every try_compile, in a project that has none of this configure's
-# variables but these; with the folder known, vkm is not asked again.
+# CMake reads this file again for every try_compile, with none of this configure's variables except these two.
 list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES VKM_COMPILER VKM_PINNED_BIN)
 
 if(VKM_COMPILER STREQUAL "gcc")
-    set(_vkm_drivers gcc g++)
+    set(_vkm_c gcc)
+    set(_vkm_cxx g++)
 elseif(VKM_COMPILER STREQUAL "clang")
-    set(_vkm_drivers clang clang++)
+    set(_vkm_c clang)
+    set(_vkm_cxx clang++)
 else()
     message(FATAL_ERROR "VKM_COMPILER is gcc or clang, not '${VKM_COMPILER}'")
 endif()
 
 if(NOT VKM_PINNED_BIN)
-    # The first Python that runs vkm; Windows' Store stub answers to the name and runs nothing.
+    # On Windows, the Store's stub answers to the name and runs nothing.
     set(_vkm_python "")
     foreach(_vkm_name python3 python)
         find_program(_vkm_found NAMES ${_vkm_name} NO_CACHE)
@@ -51,7 +50,7 @@ if(NOT VKM_PINNED_BIN)
     endif()
     file(TO_CMAKE_PATH "${VKM_PINNED_BIN}" VKM_PINNED_BIN)
 
-    # Recorded in the engine's package, so vkm builds modules with the same pinned compiler.
+    # The engine's package records this, so vkm builds modules with the same pinned compiler.
     set(VKM_PINNED_TOOLCHAIN_USED ON CACHE INTERNAL "The engine is built with a pinned compiler")
 endif()
 
@@ -59,7 +58,5 @@ set(_vkm_exe "")
 if(CMAKE_HOST_WIN32)
     set(_vkm_exe ".exe")
 endif()
-list(GET _vkm_drivers 0 _vkm_c)
-list(GET _vkm_drivers 1 _vkm_cxx)
 set(CMAKE_C_COMPILER "${VKM_PINNED_BIN}/${_vkm_c}${_vkm_exe}")
 set(CMAKE_CXX_COMPILER "${VKM_PINNED_BIN}/${_vkm_cxx}${_vkm_exe}")
