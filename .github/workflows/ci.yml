@@ -1,11 +1,10 @@
-# build.yml, all of it, on a branch, run by hand (Actions > CI > Run workflow). Nothing runs
-# it on a push: a version tag runs release.yml, which builds the same first.
+# Runs all of build.yml on a branch. It is run by hand (Actions > CI > Run workflow), and nothing runs it on a push. A version tag runs release.yml, which starts with the same build.
 name: CI
 
 on:
   workflow_dispatch:
 
-# A newer run on the same branch makes the running one moot.
+# A newer run on the same branch cancels the one before it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
