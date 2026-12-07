@@ -1,16 +1,4 @@
-# Builds, tests and packages the engine as it ships, then uses the archive as a person
-# would - with the pinned GCC and the pinned Clang, on Linux and on Windows, every run
-# the same steps. All four archives are a release (release.yml), so a person picks the
-# compiler. Called by ci.yml when run by hand and by release.yml on every version tag.
-#
-# Two stages, a job each, so a run says which one failed and reruns only that:
-#   Build       - each compiler and platform builds, tests and packages the SDK;
-#   Use the SDK - each archive, on a machine that never saw the source, installed by the
-#                 installers people run, its tools fetched as a person's are, then a
-#                 project and every example made and packaged with it: nothing it needs
-#                 is missing, and the examples ship as games (the GCC ones, which
-#                 release.yml publishes).
-# Plan says once what both run on.
+# Builds, tests and packages the engine, then uses the archive as a person would. ci.yml calls it when run by hand, and release.yml on every version tag. docs/tools/building.md says what each job does. A compiler warning fails the build (CMAKE_COMPILE_WARNING_AS_ERROR). Every job has a time limit well past its longest run, and so does each step that runs something that could wait for ever, such as a suite or an installer. So a hang fails in minutes, and not after GitHub's six hours.
 name: Build
 
 on:
@@ -21,33 +9,50 @@ on:
         type: string
         default: ""
 
+# The window system's headers, which are all that a Linux machine needs to have installed to build the engine.
+env:
+  LINUX_HEADERS: >-
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
+    libwayland-dev libxkbcommon-dev wayland-protocols
+    libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev
+
 jobs:
   plan:
     name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       builds: ${{ steps.plan.outputs.builds }}
+      linux: ${{ steps.plan.outputs.linux }}
+      gpu: ${{ steps.plan.outputs.gpu }}
     steps:
-      # 22.04 for its older glibc: what the SDK is built against is the oldest it runs on.
+      # Linux builds on Ubuntu 22.04 because its glibc is old. The SDK runs on no glibc older than the one it was built against.
       - id: plan
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'PLAN'
           import json
+          linux = "ubuntu-22.04"
           platforms = [
-              {"platform": "linux-x64", "runner": "ubuntu-22.04", "python": "python3",
+              {"platform": "linux-x64", "runner": linux, "python": "python3",
                "archive": "tar.xz", "game": "tar.gz"},
               {"platform": "windows-x64", "runner": "windows-2022", "python": "python",
                "archive": "zip", "game": "zip"},
           ]
           compilers = [{"compiler": "gcc", "label": "GCC"}, {"compiler": "clang", "label": "Clang"}]
           builds = [{**compiler, **platform} for platform in platforms for compiler in compilers]
+          shards = 12
+          gpu = [{**compiler, "shard": shard, "shards": shards}
+                 for compiler in compilers for shard in range(1, shards + 1)]
           print("builds=" + json.dumps({"include": builds}))
+          print("linux=" + linux)
+          print("gpu=" + json.dumps({"include": gpu}))
           PLAN
 
   build:
     name: ${{ matrix.label }} (${{ matrix.platform }})
     needs: plan
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
@@ -55,50 +60,45 @@ jobs:
       run:
         shell: bash
     steps:
-      # The tree's bytes as they are on Linux: shaders and data are compared and hashed.
+      # Keep the bytes of the tree as they are on Linux, because shaders and data are compared and hashed.
       - name: Keep line endings
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
 
-      # The images and models the SDK ships are LFS files: without them it ships their pointers.
+      # The images and models that the SDK ships are LFS files. Without `lfs`, the SDK would ship their pointers.
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           submodules: recursive
           lfs: true
 
-      # Windows needs nothing.
+      # Windows needs none. When a mirror does not answer, apt tries it again.
       - name: Install the window system's headers
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols \
-            libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
-      # CMake, Ninja and Python, as every SDK user gets them; the configures below fetch
-      # the pinned compiler VKM_COMPILER names (cmake/pinned_toolchain.cmake).
+      # CMake, Ninja and Python, as every SDK user gets them. The configures below fetch the pinned compiler that VKM_COMPILER names (cmake/pinned_toolchain.cmake).
       - name: Fetch the pinned tools
         run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
 
       - name: Build the shipping engine
         run: |
-          cmake -B build-shipping -G Ninja -DVKM_SHIPPING=ON -DVKM_COMPILER=${{ matrix.compiler }}
+          cmake -B build-shipping -G Ninja -DVKM_SHIPPING=ON -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build-shipping --target vkm_runtime_app vkm_server_app
 
+      # Build only what the SDK carries: its programs with what they link, and the engine's cooked assets. The Test job builds the suites and the examples' modules. cpack, which runs next, builds nothing itself.
       - name: Build the SDK
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} \
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
             -DVKM_SHIPPING_ENGINE:PATH="$GITHUB_WORKSPACE/build-shipping" \
             -DVKM_PYTHON:PATH="$(${{ matrix.python }} tools/vkm.py toolchain python --dir)"
-          cmake --build build
+          cmake --build build --target vkm_runtime_app vkm_server_app vkm_editor_app vkm_cook_app vkm_engine_assets
 
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
-
+      # Run cpack itself, because the package target would build everything first. This is the cpack of the pinned CMake, which is first on PATH. A Windows runner has another program of that name.
       - name: Package
-        run: cmake --build build --target package
+        run: cpack --config build/CPackConfig.cmake -B build
 
       - uses: actions/upload-artifact@v7
         with:
@@ -106,10 +106,113 @@ jobs:
           path: build/vkmEngine-*.${{ matrix.archive }}
           if-no-files-found: error
 
+  test:
+    name: Test, ${{ matrix.label }} (${{ matrix.platform }})
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      # This job needs the art that LFS holds. It cooks the engine's images and the examples' art, and a test of the cook cooks a model's buffers.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          lfs: true
+
+      - name: Install the window system's headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
+
+      # The compiler too, as each library's own CI has it: a library's suite builds programs of its own and runs them.
+      - name: Fetch the pinned tools
+        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python ${{ matrix.compiler }} --path >> "$GITHUB_PATH"
+
+      # Build everything, which the Build job does not. A target that nothing ships must still compile. Clang builds without the precompiled headers, so a file that misses an include fails here.
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=${{ matrix.compiler == 'clang' && 'ON' || 'OFF' }}
+          cmake --build build
+
+      # Cook the examples' art first, as `vkm run` does. Otherwise the test that plays every example (tests/e2e/examples.cpp) would cook it while it loads, and run past its limit, because the largest example takes minutes to cook. The examples are cooked all at once.
+      - name: Cook the examples
+        run: |
+          pids=()
+          for example in examples/*/; do
+            ${{ matrix.python }} tools/vkm.py cook "$example" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+
+      # Run every test but the GPU's, which have jobs of their own. A test that stops answering is ended at its own limit, and one that states none, as no discovered test does, at --timeout. The log then holds the test's output so far.
+      - name: Test
+        timeout-minutes: 40
+        run: ctest --test-dir build --output-on-failure --label-exclude '^gpu$' --timeout 600
+
+  gpu:
+    name: GPU suite, ${{ matrix.label }} ${{ matrix.shard }}/${{ matrix.shards }}
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.linux }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.gpu) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+
+      # Every world draws with the engine's images, which LFS holds. The rest of what it holds is the examples' art, which no test here draws. Each shard would fetch it again, and GitHub limits a month's LFS traffic.
+      - name: Fetch the engine's art
+        run: |
+          git lfs install --local
+          git lfs pull --exclude examples
+
+      - name: Install the window system's headers
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
+
+      - name: Fetch the pinned tools
+        run: python3 tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
+
+      # Build every suite that the label below runs, the engine's and vkmOpenGL's, and nothing else. Until a suite is built, ctest shows one test in its place, which is named for the suite's target.
+      - name: Build the GPU suites
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          suites="$(ctest --test-dir build --label-regex '^gpu$' --show-only | sed -n 's/.*: \([^ ]*\) is built$/\1/p')"
+          cmake --build build --target $suites
+
+      # Run every n-th test, starting at this shard's number. All the shards together run every test. A test that stops answering is ended at --timeout, as in the Test step above.
+      - name: Test
+        timeout-minutes: 45
+        env:
+          VKM_GPU_REQUIRED: 1
+          # Turn the anisotropic filter off. Mesa's software filter walks every texel that a pixel's footprint covers, which is thousands at a sea's horizon, so a test that draws a sea would run past its limit.
+          MESA_EXTENSION_OVERRIDE: "-GL_ARB_texture_filter_anisotropic -GL_EXT_texture_filter_anisotropic"
+        run: ctest --test-dir build --output-on-failure --label-regex '^gpu$' --tests-information ${{ matrix.shard }},,${{ matrix.shards }} --timeout 600
+
   use-sdk:
     name: Use the SDK, ${{ matrix.label }} (${{ matrix.platform }})
     needs: [plan, build]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
@@ -117,35 +220,32 @@ jobs:
       run:
         shell: bash
     env:
-      # Where the release's files are served from, as GitHub would serve them.
+      # The address that the release's files are served from in this job, in place of GitHub.
       VKM_DOWNLOADS: http://127.0.0.1:8765
       VKM_COMPILER: ${{ matrix.compiler }}
     steps:
-      # No source: only the installers people run.
+      # Check out only the installers that people run, and no source.
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           sparse-checkout: tools/install
           sparse-checkout-cone-mode: false
 
-      # The window system's headers, which a Linux user installs before building; Windows needs nothing.
+      # A Linux user installs the window system's headers before building. Windows needs none.
       - name: Install the window system's headers
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols \
-            libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
       - uses: actions/download-artifact@v8
         with:
           name: sdk-${{ matrix.compiler }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/release
 
-      # The archive as a release carries it - beside a SHA256SUMS - served, and installed by
-      # the installer for this platform, as a person installs it.
+      # Serve the archive with a SHA256SUMS beside it, as a release carries it. Then install it with this platform's installer, as a person does.
       - name: Install the SDK
+        timeout-minutes: 15
         run: |
           cd "$RUNNER_TEMP/release"
           sha256sum * > SHA256SUMS
@@ -165,7 +265,7 @@ jobs:
               HOME="$RUNNER_TEMP/home" VKM_VERSION="$version" sh "$GITHUB_WORKSPACE/tools/install/install.sh"
             fi
           }
-          # A download changed on its way - here a byte added to the archive - is refused.
+          # An archive that was changed on its way must be refused. Here one byte is added to it.
           cp "$archive" "$archive.good"
           printf x >> "$archive"
           if run_installer; then
@@ -181,9 +281,9 @@ jobs:
           fi
           echo "SDK=$sdk" >> "$GITHUB_ENV"
 
-      # A project made, checked and packaged with the installed SDK, then every example as
-      # a game, each archived as it is handed out.
+      # Make, check and package a project with the installed SDK. Then make a game of every example, with an archive, as it is handed out. The examples go at once, because the largest one's cook leaves cores free for the builds of the others. The output of each is shown whole once it is done.
       - name: Use the SDK
+        timeout-minutes: 30
         run: |
           work="$RUNNER_TEMP/use-the-sdk"
           mkdir -p "$work" "$RUNNER_TEMP/games"
@@ -193,12 +293,37 @@ jobs:
           "$SDK/vkm" doctor game
           "$SDK/vkm" package game
           ls game/dist
-          for example in "$SDK"/examples/*/; do
+          shopt -s nullglob
+          examples=("$SDK"/examples/*/)
+          if [ ${#examples[@]} = 0 ]; then
+            echo "The SDK holds no examples in $SDK/examples: each release hands them out as games" >&2
+            exit 1
+          fi
+          names=()
+          pids=()
+          for example in "${examples[@]}"; do
             name="$(basename "$example")"
-            "$SDK/vkm" new "$name" -t "$name"
-            "$SDK/vkm" package "$name" --archive
-            cp "$name"/dist/*.${{ matrix.game }} "$RUNNER_TEMP/games/"
+            {
+              "$SDK/vkm" new "$name" -t "$name" && "$SDK/vkm" package "$name" --archive
+            } > "$name.log" 2>&1 &
+            names+=("$name")
+            pids+=("$!")
           done
+          failed=0
+          for i in "${!names[@]}"; do
+            name="${names[$i]}"
+            if wait "${pids[$i]}"; then
+              echo "::group::$name"
+              cat "$name.log"
+              echo "::endgroup::"
+              cp "$name"/dist/*.${{ matrix.game }} "$RUNNER_TEMP/games/"
+            else
+              echo "$name did not package:"
+              cat "$name.log"
+              failed=1
+            fi
+          done
+          [ "$failed" = 0 ]
           ls "$RUNNER_TEMP/games"
 
       - name: Use the SDK from cmd.exe
