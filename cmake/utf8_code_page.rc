@@ -1,0 +1,2 @@
+// The manifest of every Windows program of the engine, which sets its code page to UTF-8.
+1 24 "../tools/utf8.manifest"

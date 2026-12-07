@@ -1,11 +1,4 @@
-# The generated API reference.
-#
-# Optional: doxygen is not a build dependency, and its absence is not an error -
-# it means the `docs` target is not offered. Run with
-# `cmake --build build --target docs`; the site lands in
-# build/docs/html and the undocumented-symbol warnings in
-# build/docs/doxygen-warnings.log, which is the file worth reading after a
-# release: it is the list of public surface that shipped without a sentence.
+# The API reference. The `docs` target exists only where CMake finds Doxygen (docs/tools/building.md, "CMake targets").
 find_package(Doxygen QUIET)
 
 if(NOT DOXYGEN_FOUND)
@@ -21,7 +14,7 @@ else()
 endif()
 
 configure_file(
-    "${CMAKE_SOURCE_DIR}/docs/Doxyfile.in"
+    "${CMAKE_SOURCE_DIR}/docs/api/Doxyfile.in"
     "${CMAKE_BINARY_DIR}/Doxyfile"
     @ONLY
 )

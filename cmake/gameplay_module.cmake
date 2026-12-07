@@ -1,37 +1,49 @@
 # vkm_add_gameplay_module(<name>)
 #
-# The recipe for the one library a project loads, shared by user projects and the
-# engine's examples, so it names only vkmEngine:: targets.
-#
-# The project is the calling directory; the module is every .cpp under its src/,
-# which is also its include root. It is always named `game`, the name a host
-# loads, and lands in bin/ or VKM_MODULE_DIR.
+# Builds the calling project's src/ into the one library a host loads, in the project's bin/ or in VKM_MODULE_DIR. Both folders are named in Roots' VKM_PROJECT_FOLDERS too, and tests/cli checks that the two agree. VKM_ENGINE_PACKAGE is the CMake name of the package whose targets a module links. vkmEngineConfig.cmake sets it, and in the engine's tree it is the engine's own project.
+
+# The module's name, its file name on this platform, and the stamp its build writes after linking. They are stated only here, and engine.json carries them to the hosts and to vkm.
+set(VKM_MODULE_NAME game)
+if(WIN32)
+    set(VKM_MODULE_PREFIX "")
+else()
+    set(VKM_MODULE_PREFIX ${CMAKE_SHARED_LIBRARY_PREFIX})
+endif()
+set(VKM_MODULE_FILE ${VKM_MODULE_PREFIX}${VKM_MODULE_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX})
+set(VKM_MODULE_STAMP ${VKM_MODULE_NAME}.built)
 
 # vkm_gameplay_module_options(<target>)
 #
-# What a library needs to be loaded and unloaded by a host.
-function(vkm_gameplay_module_options TARGET)
-    # The engine, never a host: every host loads this one file.
-    target_link_libraries(${TARGET} PRIVATE vkmEngine::vkm_core)
+# Sets what a library needs so that a host can load and unload it.
+function(vkm_gameplay_module_options target)
+    # Never a host, because every host loads this same file.
+    target_link_libraries(${target} PRIVATE ${VKM_ENGINE_PACKAGE}::vkm_core)
 
-    # GCC marks inline and template statics STB_GNU_UNIQUE, and glibc never
-    # unmaps a library that has one, so a reload would bind to the old copy.
-    target_compile_options(${TARGET} PRIVATE $<$<CXX_COMPILER_ID:GNU>:-fno-gnu-unique>)
+    # GCC marks the statics of inline functions and templates STB_GNU_UNIQUE, and glibc never unmaps a library that has one. The second flag vectorizes as at -O2, as the engine does, because GCC's -O3 cost model compiles some loops to wrong results.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${target} PRIVATE
+            -fno-gnu-unique
+            -fvect-cost-model=very-cheap
+        )
+    endif()
 
-    # No rpath: the host has loaded the engine, and the loader matches it by name.
-    set_target_properties(${TARGET} PROPERTIES SKIP_BUILD_RPATH ON)
+    # The log category is set here, because a #define in a file would redefine the precompiled header's.
+    target_precompile_headers(${target} PRIVATE <system/script/behavior_api.h>)
+    target_compile_definitions(${target} PRIVATE VKM_LOG_CATEGORY="GAME")
+
+    # The host has already loaded the engine, and the loader matches it by name.
+    set_target_properties(${target} PROPERTIES SKIP_BUILD_RPATH ON)
 endfunction()
 
 # vkm_check_engine_version(<project dir>)
 #
-# Refuses an engine of another minor release than project.json's engineVersion,
-# the one record of it: the engine is not ABI-stable across them.
-function(vkm_check_engine_version PROJECT_DIR)
-    set(_file ${PROJECT_DIR}/project.json)
+# Stops the configure when the engine's minor release differs from project.json's engineVersion. The engine is not ABI-stable across minor releases. compatibleEngine (io/project/project.cpp) owns the rule. This configure runs before any of the engine's programs can, so it states the rule a second time, and tests/cli checks that the two agree.
+function(vkm_check_engine_version project_dir)
+    set(_file ${project_dir}/project.json)
     if(NOT EXISTS ${_file})
         return()
     endif()
-    # An edit to it configures again.
+    # Configure again when the file is edited.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_file})
 
     file(READ ${_file} _json)
@@ -41,50 +53,50 @@ function(vkm_check_engine_version PROJECT_DIR)
     endif()
 
     string(REGEX MATCH "^[0-9]+\\.[0-9]+" _wanted_minor "${_wanted}")
-    string(REGEX MATCH "^[0-9]+\\.[0-9]+" _have_minor "${vkmEngine_VERSION}")
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+" _have_minor "${${VKM_ENGINE_PACKAGE}_VERSION}")
     if(NOT _wanted_minor STREQUAL _have_minor)
         message(FATAL_ERROR
-            "${_file} was made for vkmEngine ${_wanted}, and this is ${vkmEngine_VERSION}.\n"
+            "${_file} was made for ${VKM_ENGINE_PACKAGE} ${_wanted}, and this is ${${VKM_ENGINE_PACKAGE}_VERSION}.\n"
             "The engine is not ABI-stable across minor releases, so a module is built against "
-            "the engine it was made for. To move the project to this one, set engineVersion "
-            "in project.json to ${vkmEngine_VERSION}."
+            "the engine it was made for. To move the project to this one, run `vkm update` "
+            "in its folder."
         )
     endif()
 endfunction()
 
-function(vkm_add_gameplay_module TARGET)
+function(vkm_add_gameplay_module target)
     if(ARGN)
-        message(FATAL_ERROR "vkm_add_gameplay_module(${TARGET}): takes a name alone, not '${ARGN}'")
+        message(FATAL_ERROR "vkm_add_gameplay_module(${target}): takes a name alone, not '${ARGN}'")
     endif()
-    set(VKM_PROJECT_DIR ${CMAKE_CURRENT_SOURCE_DIR})
-    file(GLOB_RECURSE VKM_SOURCES CONFIGURE_DEPENDS ${VKM_PROJECT_DIR}/src/*.cpp)
-    if(NOT VKM_SOURCES)
-        message(FATAL_ERROR "vkm_add_gameplay_module(${TARGET}): no .cpp under ${VKM_PROJECT_DIR}/src")
+    file(GLOB_RECURSE _sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+    if(NOT _sources)
+        message(FATAL_ERROR "vkm_add_gameplay_module(${target}): no .cpp under ${CMAKE_CURRENT_SOURCE_DIR}/src")
     endif()
 
-    vkm_check_engine_version(${VKM_PROJECT_DIR})
+    vkm_check_engine_version(${CMAKE_CURRENT_SOURCE_DIR})
 
-    add_library(${TARGET} SHARED ${VKM_SOURCES})
-    vkm_gameplay_module_options(${TARGET})
+    add_library(${target} SHARED ${_sources})
+    vkm_gameplay_module_options(${target})
 
-    target_include_directories(${TARGET} PRIVATE ${VKM_PROJECT_DIR}/src)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-    # bin/ is where a host looks; `vkm package` names its own for a shipping module.
-    set(_dir ${VKM_PROJECT_DIR}/bin)
+    set(_dir ${CMAKE_CURRENT_SOURCE_DIR}/bin)
     if(VKM_MODULE_DIR)
         set(_dir ${VKM_MODULE_DIR})
     endif()
 
-    # The archive too, or Windows import libraries of two projects collide. No debug
-    # postfix: the host loads the module by a name no configuration may change.
-    set_target_properties(${TARGET} PROPERTIES
-        OUTPUT_NAME              game
+    # The archive's folder too, or the Windows import libraries of two projects would collide. No debug postfix, because the host loads the module by a fixed name.
+    set_target_properties(${target} PROPERTIES
+        OUTPUT_NAME              ${VKM_MODULE_NAME}
+        PREFIX                   "${VKM_MODULE_PREFIX}"
         DEBUG_POSTFIX            ""
         RUNTIME_OUTPUT_DIRECTORY ${_dir}
         LIBRARY_OUTPUT_DIRECTORY ${_dir}
         ARCHIVE_OUTPUT_DIRECTORY ${_dir}
     )
-    if(WIN32)
-        set_target_properties(${TARGET} PROPERTIES PREFIX "")
-    endif()
+    # Written after linking, so the editor reloads only a finished library (ReloadWatcher).
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E touch $<TARGET_FILE_DIR:${target}>/${VKM_MODULE_STAMP}
+        VERBATIM
+    )
 endfunction()
