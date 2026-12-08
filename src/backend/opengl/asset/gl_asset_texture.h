@@ -1,102 +1,132 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
-#include <string>
 
-#include "resource/texture_format.h"
-#include "system/render/render_settings.h"
-#include "gl_texture.h"
+#include "asset/gl_texture_pages.h"
 
 namespace Vkm::Engine {
 
+struct GridRegion;
 struct TextureAsset;
-struct FontAsset;
 
 /**
- * @brief GPU copy of a 2D texture-shaped asset (wraps Vkm::GL::Texture2D).
- *
- * Named for the asset because `gl_texture.h` is vkmGL's, and a flat include
- * cannot tell two headers of one name apart.
- *
- * Uploads either a TextureAsset or a FontAsset's SDF atlas (fonts carry their
- * atlas as raw pixels, not as a TextureAsset), so GLView can table both behind
- * the same GL resource type.
+ * @brief GPU copy of a texture asset: a layer of a page of its kind (GLTexturePages), given back as it goes.
  */
-class GLTexture {
+class GLAssetTexture {
     public:
-        explicit GLTexture(const TextureAsset& texture);
-        explicit GLTexture(const FontAsset& font);
-        ~GLTexture();
+        /**
+         * @brief The bytes that writing @p region of @p texture's first level again carries, its chain aside.
+         *
+         * @param texture The texture, as canWriteRegion() was asked of it.
+         * @param region  Its texels that changed.
+         * @return The region's texels within the level, at their bytes.
+         */
+        static uint64_t carriedBytes(const TextureAsset& texture, const GridRegion& region);
 
-        GLTexture(const GLTexture& other) = delete;
-        GLTexture& operator=(const GLTexture& other) = delete;
+        /// The least an upload's first piece of @p texture writes: a row of its first level, of texels or blocks, in bytes.
+        static uint64_t leastOf(const TextureAsset& texture);
 
-        GLTexture(GLTexture && other) = delete;
-        GLTexture& operator=(GLTexture && other) = delete;
+        /**
+         * @brief Whether uploading @p texture makes a page of @p pages.
+         *
+         * @param pages   The pages it goes in.
+         * @param copy    The copy it goes into, null for one made for it.
+         * @param texture The texture to upload.
+         * @return True when it takes a layer of a kind no page has free.
+         */
+        static bool makesPage(const GLTexturePages& pages, const GLAssetTexture* copy, const TextureAsset& texture);
+
+        /// Holds no pixels yet: begin() and put() write them into a layer of @p pages, which outlive this.
+        explicit GLAssetTexture(GLTexturePages& pages);
+
+        /// Uploads @p texture whole into a layer of @p pages, which outlive this.
+        GLAssetTexture(GLTexturePages& pages, const TextureAsset& texture);
+        ~GLAssetTexture();
+
+        GLAssetTexture(const GLAssetTexture& other) = delete;
+        GLAssetTexture& operator=(const GLAssetTexture& other) = delete;
+
+        GLAssetTexture(GLAssetTexture && other) = delete;
+        GLAssetTexture& operator=(GLAssetTexture && other) = delete;
 
     public:
+        /**
+         * @brief Uploads @p texture whole.
+         *
+         * Without pixels, nothing changes.
+         */
         void update(const TextureAsset& texture);
-        void update(const FontAsset& font);
+
+        /// Whether update(texture, region) can write a change of @p texture in place: its layer is of its kind, the kind takes rectangles (no block format), and it carries one level.
+        bool canWriteRegion(const TextureAsset& texture) const;
 
         /**
-         * @brief Re-filter this texture for a frame drawn at @p sceneMode.
+         * @brief Writes @p region of @p texture's first level again, and each built level below it that the region reaches.
          *
-         * The asset's own filter override is kept here from the last upload, so
-         * this is where the two claims on a texture's filtering meet and only
-         * one of them can come out: resolveTextureFilter gives the asset the
-         * say wherever it stated one and the setting the rest of the table.
-         *
-         * Forwarded rather than reached through getTexture() so the GL object
-         * itself stays const to everything downstream.
-         *
-         * @param sceneMode     RenderSettings::textureFiltering for this frame.
-         * @param maxAnisotropy Requested degree; the GL layer clamps it.
+         * @param texture The texture, canWriteRegion() of it true.
+         * @param region  Its texels that changed; those past its edges are none.
          */
-        void applyFiltering(TextureFiltering sceneMode, float maxAnisotropy);
-
-        const Vkm::GL::Texture2D& getTexture() const { return *m_texture; }
+        void update(const TextureAsset& texture, const GridRegion& region);
 
         /**
-         * @brief Whether real pixels have ever been uploaded into this texture.
+         * @brief Begins an upload of @p texture: into the layer held where it is of the right kind, else put() takes a new one.
          *
-         * False for an asset that is still streaming in or whose decode failed:
-         * the GL object exists and is bindable, but its contents are undefined.
-         * Callers should substitute the missing-texture placeholder rather than
-         * sample it, so a load failure is visible instead of arbitrary.
+         * Its pixels are whole again once written().
          */
-        bool hasPixels() const { return m_hasPixels; }
+        void begin(const TextureAsset& texture);
+
+        /// Whether the next piece builds a level of a chain built at upload, counted in texels; a carried one is counted in bytes.
+        bool builds() const { return m_next.level >= m_params.mipLevels; }
+
+        /// The least the next piece writes, as put() counts it: a row of the level going up; none once written().
+        uint64_t least() const;
 
         /**
-         * @brief Which upload this texture's pixels came from, distinct across every GLTexture.
+         * @brief Writes the next piece of @p texture: rows of the level going up, within @p most and BAND_BYTES, a row at the least.
          *
-         * Changes whenever pixels arrive: the handle names the asset, not the
-         * pixels, so a cache keyed on the handle alone misses a re-upload.
+         * The first takes its layer, which may make a page.
+         *
+         * @param texture The asset begin() took, its pixels unchanged since.
+         * @param most    What the piece may write: bytes of a level carried, texels of one built (builds()).
+         * @return What it wrote, counted as @p most is: least() at the fewest, none once written().
+         */
+        uint64_t put(const TextureAsset& texture, uint64_t most);
+
+        /// Whether all of an upload is written.
+        bool written() const { return m_next.level == kind().levels; }
+
+        /// Where its pixels are; no page until a first upload takes a layer.
+        const GLTexturePlace& place() const { return m_place; }
+
+        /// Whether it holds color, stored as sRGB so a read returns linear light (TextureAsset::isSrgb at the last upload).
+        bool isColor() const { return isSrgbFormat(m_params.internalFormat); }
+
+        /**
+         * @brief Which upload this texture's pixels came from, unique across every upload of every kind (newUploadId).
+         *
+         * The handle names the asset, not its pixels.
          */
         uint64_t uploadId() const { return m_uploadId; }
 
     private:
-        std::unique_ptr<Vkm::GL::Texture2D> m_texture;
-        uint64_t                            m_uploadId = 0;
+        /// Where the upload under way is: the level it writes next, and its next row.
+        struct Next {
+            uint32_t level = 0;
+            uint32_t row   = 0;  ///< Of texels, or of blocks.
+        };
 
-        /// The asset's half of its filtering, kept from the last upload.
-        TextureFilterOverride m_filterOverride = TextureFilterOverride::None;
-        bool                  m_mipmapped      = false;
+        /// The kind of page it goes in.
+        GLTexturePages::Kind kind() const { return GLTexturePages::kindOf(m_params); }
 
-        bool m_hasPixels = false;
+        /// Whether it holds a layer of @p other's pages.
+        bool placedAs(const GLTexturePages::Kind& other) const { return m_place.page && kind() == other; }
+
+    private:
+        GLTexturePages& m_pages;
+        TextureParams   m_params;        ///< Its asset's as the last upload began: its kind and the levels it carries.
+        GLTexturePlace  m_place;
+        Next            m_next;          ///< Past its last level once written.
+        uint64_t        m_uploadId = 0;
 };
-
-/**
- * @brief Decode the image at @p path and upload it as sRGB colour, with a mip chain.
- *
- * For a picture the host shows and no asset describes, so it is read straight off disk. The
- * chain keeps an image drawn several times smaller than its pixels from shedding its fine
- * strokes. Rows arrive bottom-up (see decodeImageRGBA); a drawer whose UVs run the other way
- * flips them at the draw.
- *
- * @param path Image file to read.
- * @return The texture, or null when the file does not decode.
- */
-std::unique_ptr<Vkm::GL::Texture2D> uploadImageFile(const std::string& path);
 
 } // namespace Vkm::Engine

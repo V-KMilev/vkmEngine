@@ -1,85 +1,106 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "vkm_opengl/buffer/buffer.h"
+
 #include "asset/gl_layer_maps.h"
+#include "asset/gl_upload_sizes.h"
+#include "convention/gl_bindings.h"
 #include "resource/asset/material_asset.h"
 
-namespace Vkm::GL {
-    class ComputeShader;
-    class UniformBuffer;
+namespace Vkm::OpenGL {
+    class StreamRing;
 }
 
 namespace Vkm::Engine {
 
-class GLView;
+class GLAssetMirror;
+
+#define VKM_MATERIAL_MAP_UNIT(key, member, slot, usage, doc) GLBindings::TextureSlots::slot,
+inline constexpr uint32_t MATERIAL_MAP_UNITS = std::max({VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_UNIT)}) + 1;  ///< The texture units a material's maps take: up to the highest's.
+#undef VKM_MATERIAL_MAP_UNIT
+inline constexpr uint32_t MATERIAL_MAP_LAYER_VECS = (MATERIAL_MAP_UNITS + 3) / 4;  ///< The ivec4s MaterialUBO::mapLayers takes: a unit each.
 
 /**
- * @brief A texture handle bound to a sampler slot.
- */
-struct TextureBinding {
-    TextureHandle handle;
-    uint32_t      slot = 0;
-};
-
-/**
- * @brief std140 mirror of MaterialAsset - must match MaterialBlock in
- *        shaders/material.glsl field-for-field, in order.
+ * @brief std140 mirror of MaterialAsset: matches MaterialBlock in shaders/opengl/include/material.glsl field for field, in order.
  *
- * vec4s first, then the scalar tail. std140 packs consecutive scalars at
- * 4-byte alignment, identical to the C++ layout, so no padding tricks are
- * needed as long as the GLSL block declares the same sequence. Colors pack
- * their companion scalar into .w to avoid the unreliable vec3-tail rule.
+ * tests/render/opengl/blocks.cpp holds the two to one layout.
  */
 struct MaterialUBO {
-    glm::vec4 albedo;               ///< rgb + opacity
-    glm::vec4 emission;             ///< rgb + emissiveStrength in w
-    glm::vec4 anisotropyDirection;  ///< xyz (tangent space), w unused
-    glm::vec4 sheenColor;           ///< rgb + sheenRoughness in w
-    glm::vec4 subsurfaceColor;      ///< rgb, w unused
-    glm::vec4 attenuationColor;     ///< rgb + attenuationDistance in w
-    glm::vec4 uvTransform;          ///< uvScale in xy, uvOffset in zw
+    glm::vec4 albedo{};            ///< rgb + opacity
+    glm::vec4 emission{};          ///< rgb + emissiveStrength in w
+    glm::vec4 sheenColor{};        ///< rgb + sheenRoughness in w
+    glm::vec4 subsurfaceColor{};   ///< rgb, w unused
+    glm::vec4 attenuationColor{};  ///< rgb + attenuationDistance in w
+    glm::vec4 uvTransform{};       ///< uvScale in xy, uvOffset in zw
 
-    float metallic;
-    float roughness;
-    float ior;
-    float ao;
-    float normalScale;
-    float clearcoat;
-    float clearcoatRoughness;
-    float anisotropy;
-    float subsurface;
-    float transmission;
-    float thicknessFactor;
-    float heightScale;
-    float alphaCutoff;
-    int   type;          ///< MaterialType as int (the shader branches on Unlit / AlphaMask)
-    int   textureFlags;  ///< Bit `1 << slot` set for each bound map (GLBindings::TextureSlots)
-    int   waves;         ///< 1 where the scene's ocean moves the surface (shaders/ocean.glsl)
-    float boxMapping;    ///< MaterialAsset::boxMapping: metres a repeat, 0 for the mesh's UVs
-    float pad0, pad1, pad2;
+    float metallic           = 0.0f;
+    float roughness          = 0.0f;
+    float ior                = 0.0f;
+    float ao                 = 0.0f;
+    float normalScale        = 0.0f;
+    float clearcoat          = 0.0f;
+    float clearcoatRoughness = 0.0f;
+    float subsurface         = 0.0f;
+    float transmission       = 0.0f;
+    float thicknessFactor    = 0.0f;
+    float alphaCutoff        = 0.0f;
+    int   type               = 0;     ///< MaterialType as int (the shader branches on Unlit / AlphaMask)
+    int   textureFlags       = 0;     ///< Bit `1 << slot` set for each bound map (GLBindings::TextureSlots)
+    float boxMapping         = 0.0f;  ///< MaterialAsset::boxMapping: meters a repeat, 0 for the mesh's UVs
+    float pad0               = 0.0f;
+    float pad1               = 0.0f;
 
     // A layered material's layers (MaterialAsset::layers); zero for any other.
-    glm::vec4 layerTint[MaterialAsset::MAX_LAYERS];     ///< albedo factor; w the normal scale
-    glm::vec4 layerUV[MaterialAsset::MAX_LAYERS];       ///< uvScale in xy, uvOffset in zw
-    glm::vec4 layerSurface[MaterialAsset::MAX_LAYERS];  ///< ao, roughness and metallic factors
+    glm::vec4 layerTint[MaterialAsset::MAX_LAYERS]{};     ///< albedo factor; w the normal scale
+    glm::vec4 layerTiling[MaterialAsset::MAX_LAYERS]{};   ///< xy the layer's repeats (MaterialAsset::layerTiling); zw unused
+    glm::vec4 layerSurface[MaterialAsset::MAX_LAYERS]{};  ///< ao, roughness and metallic factors
+
+    glm::ivec4 mapLayers[MATERIAL_MAP_LAYER_VECS]{};  ///< Each bound map's layer of its page, by unit: unit u in component u % 4 of vector u / 4.
 };
-static_assert(sizeof(MaterialUBO) == 384, "MaterialUBO must match the std140 MaterialBlock layout");
+static_assert(sizeof(MaterialUBO) == 352 + 16 * MATERIAL_MAP_LAYER_VECS, "MaterialUBO must match the std140 MaterialBlock layout");
+
+/// The bytes from one block of a page to the next, rounded up so the next starts where any driver may bind it.
+inline constexpr uint32_t MATERIAL_BLOCK_BYTES =
+    (sizeof(MaterialUBO) + MOST_OFFSET_ALIGNMENT - 1) / MOST_OFFSET_ALIGNMENT * MOST_OFFSET_ALIGNMENT;
+
+/// The materials whose blocks a page holds.
+inline constexpr uint32_t MATERIALS_PER_PAGE = BAND_BYTES / MATERIAL_BLOCK_BYTES;
 
 /**
- * @brief GPU copy of a material: the full PBR UBO plus its texture handles.
+ * @brief GPU copy of a material: the PBR UBO and its texture handles, one to one with MaterialAsset.
  *
- * Mirrors MaterialAsset one-to-one. The one fact that drives CPU state, the
- * draw bucket, stays readable here (getType) so the backend can partition
- * drawables without touching the ResourceManager.
+ * type() keeps the draw bucket readable without the ResourceManager.
  */
 class GLMaterial {
     public:
-        explicit GLMaterial(const MaterialAsset& material);
+        /// A texture handle bound to a sampler slot.
+        struct TextureBinding {
+            TextureHandle handle;
+            uint32_t      slot = 0;
+        };
+
+        /**
+         * @brief Uploads @p material, its block written through @p stream; follow() then takes its maps and layers.
+         *
+         * @param material The material.
+         * @param stream   What its block is written through, every material's; outlives this.
+         * @param page     The page its block lies in; outlives this.
+         * @param at       The block's first byte there, a multiple of MATERIAL_BLOCK_BYTES no other material's lies at.
+         */
+        GLMaterial(
+            const MaterialAsset& material,
+            Vkm::OpenGL::StreamRing& stream,
+            Vkm::OpenGL::Buffer& page,
+            uint32_t at
+        );
         ~GLMaterial();
 
         GLMaterial(const GLMaterial& other) = delete;
@@ -89,100 +110,129 @@ class GLMaterial {
         GLMaterial& operator=(GLMaterial && other) = delete;
 
     public:
+        /// Uploads @p material again as it is now; follow() then takes its maps and layers.
         void update(const MaterialAsset& material);
+
+        /**
+         * @brief Takes the copies of its maps and layers as they are now: works out look() and cut() again, and a layered one's block takes each layer's factors.
+         *
+         * Call it after each upload of this material, of a map it binds or of a layer it blends, and after a fill of its layers' maps.
+         *
+         * @param mirror Holds the copies, this one among them.
+         */
+        void follow(const GLAssetMirror& mirror);
 
         void bind(uint32_t bindingPoint) const;
 
         /**
-         * @brief Bind every map this material references to its texture slot.
+         * @brief Binds the page of every map this material references to its texture slot, and writes each map's layer into the block.
          *
-         * Every referenced map binds something: a map that has not resolved yet
-         * gets the placeholder rather than being skipped. Skipping would leave
-         * the previous draw's texture live in that slot, so a material still
-         * streaming - or one whose file failed to decode - would render with
-         * another object's maps, which reads as a shading bug with nothing
-         * pointing at the cause.
+         * A map not resolved yet binds the placeholder, so no slot keeps the last draw's texture.
          *
-         * @param view Resolves the bindings' handles, and owns the placeholder.
+         * @param mirror Resolves the bindings' handles, and owns the placeholder.
          */
-        void bindTextures(const GLView& view) const;
+        void bindTextures(const GLAssetMirror& mirror) const;
 
         /**
-         * @brief The albedo map this material binds, or an empty handle.
+         * @brief The map this material binds at @p slot, or an empty handle.
          *
-         * An alpha-masked material's cutout is that map's alpha.
+         * @param slot One of GLBindings::TextureSlots.
          */
-        TextureHandle albedoMap() const;
-
-        MaterialType getType() const { return m_type; }
+        TextureHandle mapAt(uint32_t slot) const;
 
         /**
-         * @brief Whether its shadow is cut by its alpha.
+         * @brief A number for everything it draws: its values, its maps' pixels, and a layered one's layers with theirs.
          *
-         * A cutout's at its cutoff, a transparent one's dithered by its opacity
-         * (shaders/shadow/depth_masked), so a see-through part casts none. A transparent one wholly
-         * opaque - alpha 1, no map to say otherwise - casts as a solid.
+         * @return The same number while none of those uploads again, and another once one does.
          */
-        bool cutsItsShadow() const { return m_cutsShadow; }
+        uint64_t look() const { return m_look; }
+
+        /**
+         * @brief A number for what cuts its shape: its type, its opacity and cutoff, how its UVs are laid, and its albedo map's pixels.
+         *
+         * @return Zero where it draws and casts as a solid (cutsItsShadow()).
+         */
+        uint64_t cut() const { return m_cut; }
+
+        /// How it is drawn: MaterialAsset::type, but opaque where it blends layers.
+        MaterialType type() const { return m_type; }
+
+        /// Its block's values as uploaded: a decal reads its material's factors from them.
+        const MaterialUBO& values() const { return m_data; }
+
+        /**
+         * @brief Whether its alpha cuts its shadow: a cutout's at its cutoff, a transparent one's dithered by opacity (shaders/opengl/scene/shadow/masked).
+         *
+         * A wholly opaque transparent one casts as a solid.
+         */
+        bool cutsItsShadow() const { return m_cut != 0; }
 
         /// Whether both faces draw: the passes leave culling off for its runs.
         bool doubleSided() const { return m_doubleSided; }
 
+        /// Whether light passes through it: a transparent draw of it reads the scene behind it.
+        bool refracts() const { return m_data.transmission > 0.0f; }
+
         /**
-         * @brief Whether it uses none of the forward shader's optional features, so draws with the
-         *        program compiled without them (shaders/forward/pbr_plain).
+         * @brief Whether it uses none of the forward shader's optional features (subsurface, transmission, clearcoat, sheen), so it draws with the PLAIN program.
          *
-         * Anisotropy, subsurface, transmission, clearcoat, sheen and parallax: the shader's
-         * FEATURES gates (shaders/forward/pbr/fragment.shader), each tested here. Each must be off
-         * exactly, not below the shader's own threshold: a value the shader would skip anyway
-         * draws the same either way, so the two need not agree on where "off" begins.
+         * Each must be off exactly, so this and the shader's own thresholds need not agree.
          */
         bool plain() const { return m_plain; }
 
-        /**
-         * @brief Whether it blends layers (MaterialAsset::layers), so draws with the LAYERED
-         *        program (shaders/forward/pbr_layered), whatever plain() says.
-         */
-        bool layered() const { return m_layered; }
+        /// Whether it blends layers (MaterialAsset::layers), so it draws with the LAYERED program whatever plain() says.
+        bool layered() const { return m_layerMaps != nullptr; }
+
+        /// A layered one's layers (MaterialAsset::layers), as uploaded; all empty for any other.
+        const std::array<MaterialHandle, MaterialAsset::MAX_LAYERS>& layers() const { return m_layers; }
+
+        /// A layered one's layers' maps, which the mirror fills; null for any other.
+        GLLayerMaps*       layerMaps()       { return m_layerMaps.get(); }
+        const GLLayerMaps* layerMaps() const { return m_layerMaps.get(); }
+
+        /// Samples a layered one's layers' maps at @p maxAnisotropy, as GLTexturePages::setAnisotropy does a page; nothing for another.
+        void applyFiltering(float maxAnisotropy);
+
+        const std::vector<TextureBinding>& textureBindings() const { return m_textureBindings; }
 
         /**
-         * @brief Take a layered material's layers: their factors, and their maps as arrays.
+         * @brief Which upload this material's values came from, unique across every upload of every kind (newUploadId).
          *
-         * @param layered The layered material, whose tiling each layer takes.
-         * @param layers  Each layer's material, null for none.
-         * @param maps    Each layer's maps, as GLView holds them.
-         * @param key     Names what they are built from; equal keys skip the rebuild.
-         * @param copy    The layer copy program the arrays are filled with.
-         */
-        void updateLayers(
-            const MaterialAsset& layered,
-            const std::array<const MaterialAsset*, MaterialAsset::MAX_LAYERS>& layers,
-            const std::array<GLLayerMaps::Layer, MaterialAsset::MAX_LAYERS>& maps,
-            uint64_t key,
-            const Vkm::GL::ComputeShader& copy
-        );
-
-        const std::vector<TextureBinding>& getTextureBindings() const { return m_textureBindings; }
-
-        /**
-         * @brief Which upload this material's values came from, distinct across every GLMaterial.
-         *
-         * The handle survives an edit; this changes whenever update() runs.
+         * It changes with each update().
          */
         uint64_t uploadId() const { return m_uploadId; }
 
     private:
-        std::unique_ptr<Vkm::GL::UniformBuffer> m_ubo;
-        MaterialUBO                             m_data{};  ///< What m_ubo holds.
-        std::unique_ptr<GLLayerMaps>            m_layerMaps;  ///< A layered one's layers' maps.
-        uint64_t                                m_layersKey = 0;  ///< What m_layerMaps was built from.
-        std::vector<TextureBinding>             m_textureBindings;
-        MaterialType                            m_type = MaterialType::Opaque;
-        bool                                    m_doubleSided = false;
-        bool                                    m_cutsShadow = false;  ///< See cutsItsShadow().
-        bool                                    m_plain = true;        ///< See plain().
-        bool                                    m_layered = false;     ///< See layered().
-        uint64_t                                m_uploadId = 0;
+        /// Lists the maps @p material, not layered, binds, and marks in its block which it has.
+        void setMaps(const MaterialAsset& material);
+
+        /// Lists the one map layered @p material binds itself and its layers' shares, and puts its layers' tiling into its block.
+        void setLayers(const MaterialAsset& material);
+
+        /// Puts each layer's factors from @p mirror's copy into the block, where a layer uploaded since they were last taken.
+        void readLayers(const GLAssetMirror& mirror);
+
+        /// What cut() answers with the albedo map's pixels of upload @p map.
+        uint64_t cutWith(uint64_t map) const;
+
+        /// Writes m_data to its block through the stream: in the open region, or the next where it does not fit.
+        void writeBlock() const;
+
+    private:
+        Vkm::OpenGL::StreamRing&     m_stream;                         ///< What its block is written through; the mirror's.
+        Vkm::OpenGL::Buffer&         m_page;                           ///< The page its block lies in, written by the GPU alone; the mirror's.
+        uint32_t                     m_at;                             ///< Its block's first byte there.
+        mutable MaterialUBO          m_data{};                         ///< What its block holds; mutable, as bindTextures() writes each map's layer into it.
+        std::array<MaterialHandle, MaterialAsset::MAX_LAYERS> m_layers{};  ///< See layers().
+        std::unique_ptr<GLLayerMaps> m_layerMaps;                      ///< See layerMaps().
+        uint64_t                     m_layersKey   = 0;                ///< A number for the uploads of this and its layers whose factors m_data holds.
+        std::vector<TextureBinding>  m_textureBindings;
+        MaterialType                 m_type        = MaterialType::Opaque;
+        bool                         m_doubleSided = false;
+        bool                         m_plain       = true;             ///< See plain().
+        uint64_t                     m_uploadId    = 0;
+        uint64_t                     m_look        = 0;                ///< See look().
+        uint64_t                     m_cut         = 0;                ///< See cut().
 };
 
 } // namespace Vkm::Engine

@@ -1,82 +1,78 @@
 #include "asset/gl_material.h"
 
-#include <GL/glew.h>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 
+#include "vkm_opengl/buffer/stream_ring.h"
+#include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/texture/texture.h"
+
+#include "base/fnv1a.h"
 #include "convention/gl_bindings.h"
-#include "gl_uniform_buffer.h"
-#include "gl_view.h"
-#include "gl_texture.h"
+#include "asset/gl_asset_mirror.h"
+#include "asset/gl_upload_id.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-// Every map the forward shader can sample. update() records a binding for
-// each map the asset has and sets the bit at its slot, so the shader samples only those.
+// Every map the forward shader can sample, and the slot it binds at.
 struct MapBinding {
-    TextureHandle MaterialAsset::* handle;
-    uint32_t                       slot;
+    MaterialMapMember handle;
+    uint32_t          slot;
 };
 constexpr MapBinding MATERIAL_MAPS[] = {
-#define VKM_MATERIAL_MAP_BINDING(key, member, slot, doc) \
+#define VKM_MATERIAL_MAP_BINDING(key, member, slot, usage, doc) \
     {&MaterialAsset::member, GLBindings::TextureSlots::slot},
     VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_BINDING)
 #undef VKM_MATERIAL_MAP_BINDING
 };
 
-// The last upload id handed out. Materials upload on the render thread alone.
-uint64_t g_lastUpload = 0;
-
 } // namespace
 
-GLMaterial::GLMaterial(const MaterialAsset& material) {
+GLMaterial::GLMaterial(
+    const MaterialAsset& material,
+    Vkm::OpenGL::StreamRing& stream,
+    Vkm::OpenGL::Buffer& page,
+    uint32_t at
+)
+    : m_stream(stream)
+    , m_page(page)
+    , m_at(at)
+{
     update(material);
 }
 
 GLMaterial::~GLMaterial() = default;
 
 void GLMaterial::update(const MaterialAsset& material) {
-    m_uploadId    = ++g_lastUpload;
-    m_type        = material.type;
+    const bool layered = material.layered();
+
+    m_uploadId    = newUploadId();
+    m_type        = layered ? MaterialType::Opaque : material.type;
     m_doubleSided = material.doubleSided;
-    const bool seeThrough = material.albedo.a < 1.0f || static_cast<bool>(material.albedoTexture);
-    m_cutsShadow  = m_type == MaterialType::AlphaMask || (m_type == MaterialType::Transparent && seeThrough);
-    m_layered     = material.layered();
-    m_plain       = !m_layered
-        && material.anisotropy == 0.0f
+    m_layers      = material.layers;
+    m_plain       = !layered
         && material.subsurface == 0.0f
         && material.transmission == 0.0f
         && material.clearcoat == 0.0f
-        && material.sheenColor == glm::vec3(0.0f)
-        && (material.heightScale <= 0.0f || !material.heightTexture);
+        && material.sheenColor == glm::vec3(0.0f);
 
     m_textureBindings.clear();
-
-    // A layered material's own maps are unread: its layers are read in their place, and their
-    // shares where its roughness map would be (shaders/surface.glsl).
-    int flags = 0;
-    if (m_layered) {
-        const TextureHandle weights = material.layerWeights;
-        if (weights) m_textureBindings.push_back({weights, GLBindings::TextureSlots::ROUGHNESS});
-    } else {
-        for (const auto& map : MATERIAL_MAPS) {
-            const TextureHandle& handle = material.*map.handle;
-            if (handle) {
-                m_textureBindings.push_back({handle, map.slot});
-                flags |= 1 << map.slot;
-            }
-        }
-        m_layerMaps.reset();
-    }
+    if (layered) setLayers(material);
+    else         setMaps(material);
 
     MaterialUBO& data = m_data;
-    data.albedo              = material.albedo;
-    data.emission            = glm::vec4(material.emission, material.emissiveStrength);
-    data.anisotropyDirection = glm::vec4(material.anisotropyDirection, 0.0f);
-    data.sheenColor          = glm::vec4(material.sheenColor, material.sheenRoughness);
-    data.subsurfaceColor     = glm::vec4(material.subsurfaceColor, 0.0f);
-    data.attenuationColor    = glm::vec4(material.attenuationColor, material.attenuationDistance);
-    data.uvTransform         = glm::vec4(material.uvScale, material.uvOffset);
+    data.albedo           = material.albedo;
+    data.emission         = glm::vec4(material.emission, material.emissiveStrength);
+    data.sheenColor       = glm::vec4(material.sheenColor, material.sheenRoughness);
+    data.subsurfaceColor  = glm::vec4(material.subsurfaceColor, 0.0f);
+    data.attenuationColor = glm::vec4(material.attenuationColor, material.attenuationDistance);
+    data.uvTransform      = glm::vec4(material.uvScale, material.uvOffset);
 
     data.metallic           = material.metallic;
     data.roughness          = material.roughness;
@@ -85,67 +81,124 @@ void GLMaterial::update(const MaterialAsset& material) {
     data.normalScale        = material.normalScale;
     data.clearcoat          = material.clearcoat;
     data.clearcoatRoughness = material.clearcoatRoughness;
-    data.anisotropy         = material.anisotropy;
     data.subsurface         = material.subsurface;
     data.transmission       = material.transmission;
     data.thicknessFactor    = material.thicknessFactor;
-    data.heightScale        = material.heightScale;
     data.alphaCutoff        = material.alphaCutoff;
-    data.type               = static_cast<int>(material.type);
-    data.textureFlags       = flags;
-    data.waves              = material.waves ? 1 : 0;
+    data.type               = static_cast<int>(m_type);
     data.boxMapping         = material.boxMapping;
 
-    if (m_ubo) m_ubo->update(&data, sizeof(data));
-    else       m_ubo = std::make_unique<Vkm::GL::UniformBuffer>(&data, sizeof(data), GL_DYNAMIC_DRAW);
+    // A layered one's is written with its layers' factors (readLayers()).
+    if (!layered) writeBlock();
 }
 
-void GLMaterial::updateLayers(
-    const MaterialAsset& layered,
-    const std::array<const MaterialAsset*, MaterialAsset::MAX_LAYERS>& layers,
-    const std::array<GLLayerMaps::Layer, MaterialAsset::MAX_LAYERS>& maps,
-    uint64_t key,
-    const Vkm::GL::ComputeShader& copy
-) {
-    if (m_layerMaps && key == m_layersKey) return;
+void GLMaterial::setMaps(const MaterialAsset& material) {
+    m_layerMaps.reset();
+    m_data.textureFlags = 0;
+    for (const auto& map : MATERIAL_MAPS) {
+        const TextureHandle& handle = material.*map.handle;
+        if (!handle) continue;
+        m_textureBindings.push_back({handle, map.slot});
+        m_data.textureFlags |= 1 << map.slot;
+    }
+}
+
+void GLMaterial::setLayers(const MaterialAsset& material) {
+    // Its own maps are unread: its layers are read in their place, and their shares where its roughness map would be (shaders/opengl/include/surface.glsl).
+    m_data.textureFlags = 0;
+    if (material.layerWeights) m_textureBindings.push_back({material.layerWeights, GLBindings::TextureSlots::ROUGHNESS});
+    if (!m_layerMaps) m_layerMaps = std::make_unique<GLLayerMaps>(GLLayerMaps::Use::Layers);
+    for (size_t i = 0; i < material.layers.size(); ++i) {
+        const glm::vec2 authored = material.layerTiling[i];
+        const glm::vec2 tiling   = authored == glm::vec2(0.0f) ? glm::vec2(1.0f) : authored;
+        m_data.layerTiling[i] = glm::vec4(tiling, 0.0f, 0.0f);
+    }
+}
+
+void GLMaterial::follow(const GLAssetMirror& mirror) {
+    if (m_layerMaps) readLayers(mirror);
+    const uint64_t layers[] = {m_layersKey, m_layerMaps ? m_layerMaps->look() : 0};
+    m_look = fnv1a64Words(layers, std::size(layers), m_uploadId);
+    for (const TextureBinding& binding : m_textureBindings) {
+        const uint64_t map = mirror.textureUploadId(binding.handle);
+        m_look = fnv1a64Words(&map, 1, m_look);
+    }
+    m_cut = cutWith(mirror.textureUploadId(mapAt(GLBindings::TextureSlots::ALBEDO)));
+}
+
+void GLMaterial::readLayers(const GLAssetMirror& mirror) {
+    std::array<const GLMaterial*, MaterialAsset::MAX_LAYERS> copies{};
+    uint64_t key = m_uploadId;
+    for (size_t i = 0; i < copies.size(); ++i) {
+        copies[i] = mirror.getMaterial(m_layers[i]);
+        const uint64_t upload = copies[i] ? copies[i]->uploadId() : 0;
+        key = fnv1a64Words(&upload, 1, key);
+    }
+    if (key == m_layersKey) return;
     m_layersKey = key;
-    for (size_t i = 0; i < layers.size(); ++i) {
-        const MaterialAsset* layer = layers[i];
+    for (size_t i = 0; i < copies.size(); ++i) {
         // An empty layer is black: a share painted for it draws black.
-        if (!layer) {
+        if (!copies[i]) {
             m_data.layerTint[i]    = glm::vec4(0.0f);
-            m_data.layerUV[i]      = glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
             m_data.layerSurface[i] = glm::vec4(1.0f);
             continue;
         }
-        m_data.layerTint[i]    = glm::vec4(glm::vec3(layer->albedo), layer->normalScale);
-        const glm::vec2 tiling = layered.layerTiling[i];
-        m_data.layerUV[i]      = glm::vec4(tiling == glm::vec2(0.0f) ? glm::vec2(1.0f) : tiling, 0.0f, 0.0f);
-        m_data.layerSurface[i] = glm::vec4(layer->ao, layer->roughness, layer->metallic, 0.0f);
+        const MaterialUBO& layer = copies[i]->m_data;
+        m_data.layerTint[i]    = glm::vec4(glm::vec3(layer.albedo), layer.normalScale);
+        m_data.layerSurface[i] = glm::vec4(layer.ao, layer.roughness, layer.metallic, 0.0f);
     }
-    if (m_ubo) m_ubo->update(&m_data, sizeof(m_data));
-    if (!m_layerMaps) m_layerMaps = std::make_unique<GLLayerMaps>();
-    m_layerMaps->build(maps, key, copy);
+    writeBlock();
 }
 
-TextureHandle GLMaterial::albedoMap() const {
+uint64_t GLMaterial::cutWith(uint64_t map) const {
+    const bool cutout     = m_type == MaterialType::AlphaMask;
+    const bool seeThrough = m_type == MaterialType::Transparent && (m_data.albedo.w < 1.0f || mapAt(GLBindings::TextureSlots::ALBEDO));
+    if (!cutout && !seeThrough) return 0;
+    const float values[] = {
+        static_cast<float>(m_data.type),
+        m_data.albedo.w,
+        m_data.alphaCutoff,
+        m_data.uvTransform.x,
+        m_data.uvTransform.y,
+        m_data.uvTransform.z,
+        m_data.uvTransform.w,
+        m_data.boxMapping
+    };
+    // Never the zero that stands for a solid.
+    return std::max<uint64_t>(fnv1a64Bytes(values, sizeof(values), fnv1a64Words(&map, 1)), 1);
+}
+
+void GLMaterial::applyFiltering(float maxAnisotropy) {
+    if (m_layerMaps) m_layerMaps->setAnisotropy(maxAnisotropy);
+}
+
+TextureHandle GLMaterial::mapAt(uint32_t slot) const {
     for (const TextureBinding& binding : m_textureBindings) {
-        if (binding.slot == GLBindings::TextureSlots::ALBEDO) return binding.handle;
+        if (binding.slot == slot) return binding.handle;
     }
     return {};
 }
 
 void GLMaterial::bind(uint32_t bindingPoint) const {
-    if (m_ubo) m_ubo->bindBase(bindingPoint);
+    Vkm::OpenGL::bindRange(GL_UNIFORM_BUFFER, bindingPoint, m_page.span(m_at, sizeof(MaterialUBO)));
 }
 
-void GLMaterial::bindTextures(const GLView& view) const {
+void GLMaterial::bindTextures(const GLAssetMirror& mirror) const {
+    bool moved = false;
     for (const auto& binding : m_textureBindings) {
-        const Vkm::GL::Texture2D* texture = view.getTexture(binding.handle);
-        if (!texture) texture = &view.missingTexture();
-        texture->bindSlot(binding.slot);
+        const GLTexturePlace& place = mirror.textureOrMissing(binding.handle).place();
+        place.bind(binding.slot);
+        int& layer = m_data.mapLayers[binding.slot / 4][binding.slot % 4];
+        moved = moved || layer != static_cast<int>(place.layer);
+        layer = static_cast<int>(place.layer);
     }
-    if (m_layerMaps) m_layerMaps->bind();
+    if (moved) writeBlock();
+    if (m_layerMaps) m_layerMaps->bind(mirror.neutralMaps());
+}
+
+void GLMaterial::writeBlock() const {
+    if (!m_stream.fits(sizeof(m_data))) m_stream.endFrame();
+    m_page.copyFrom(m_stream.write(&m_data, sizeof(m_data)), m_at);
 }
 
 } // namespace Vkm::Engine

@@ -1,49 +1,36 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
-#include "gl_stream_ring.h"
-#include "gl_vertex_array.h"
+#include "vkm_opengl/buffer/buffer.h"
+#include "vkm_opengl/vertex/vertex_array.h"
 
-namespace Vkm::GL {
-    class VertexBuffer;
+#include "asset/gl_upload_sizes.h"
+
+namespace Vkm::OpenGL {
+    class Buffer;
 }
 
 namespace Vkm::Engine {
 
 struct MeshAsset;
 
-/**
- * @brief Which vertex streams a mesh carries, and so which of the pool's vertex arrays draws it.
- */
+/// Which vertex streams a mesh carries, and so which of the pool's vertex arrays draws it.
 enum class VertexLayout : uint8_t {
-    Static,   ///< Vertex alone.
+    Static,   ///< Vertex, and its lightmap coordinates in a parallel stream.
     Skinned,  ///< Vertex, and its SkinVertex in a parallel stream.
     Count,
 };
 
-/**
- * @brief One record of glMultiDrawElementsIndirect's command list, laid out as GL reads it.
- *
- * baseInstance offsets every attribute at a non-zero divisor, so each command reads its own
- * slice of one object-index list.
- */
-struct DrawCommand {
-    uint32_t count         = 0;  ///< Indices per instance.
-    uint32_t instanceCount = 0;
-    uint32_t firstIndex    = 0;  ///< Into the pool's index buffer.
-    int32_t  baseVertex    = 0;  ///< Added to every index: where the mesh's vertices start.
-    uint32_t baseInstance  = 0;  ///< First entry of the instance list the command reads.
-};
-static_assert(sizeof(DrawCommand) == 20, "GL reads the indirect command as five packed words");
-
-/**
- * @brief Where one mesh's vertices and indices sit in a GLMeshPool.
- */
+/// Where one mesh's vertices and indices sit in a GLMeshPool.
 struct MeshRange {
     VertexLayout layout      = VertexLayout::Static;
+    uint32_t     page        = 0;  ///< The pool's page that holds it.
     uint32_t     firstVertex = 0;
     uint32_t     vertexCount = 0;
     uint32_t     firstIndex  = 0;
@@ -52,8 +39,6 @@ struct MeshRange {
 
 /**
  * @brief A free list over a buffer measured in elements: first fit, merged on release.
- *
- * Meshes come and go with assets, not frames, so the list stays short and cheap to walk.
  */
 struct SpanList {
     /// One free run of elements.
@@ -67,20 +52,13 @@ struct SpanList {
 };
 
 /**
- * @brief Every mesh's vertices and indices, in one buffer per stream.
- *
- * A multi-draw takes many meshes from one vertex array and index buffer, each command finding
- * its mesh by firstIndex and baseVertex: so one index buffer, and one vertex array per
- * VertexLayout.
- *
- * The skin stream sits at divisor 0, so locations 8/9 stay enabled while a program that never
- * declares them draws a skinned mesh in bind pose. Location 4, the object index, is at divisor
- * 1 on both arrays; a draw with no list reads a zero the pool owns, since drawing with an
- * enabled attribute that has no buffer is an error. A full stream doubles, copying on the GPU;
- * every GLMesh keeps its range, since offsets do not move.
+ * @brief Every mesh's vertices and indices, in pages: each a buffer per stream of one VertexLayout and a vertex array over them, so one page's meshes go out in one multi-draw (GLMesh::page).
  */
 class GLMeshPool {
     public:
+        static constexpr uint32_t FIRST_VERTICES = 1u << 16;  ///< What a layout's first page holds at the least, in vertices.
+        static constexpr uint32_t FIRST_INDICES  = 1u << 18;  ///< The same, in indices.
+
         GLMeshPool();
         ~GLMeshPool();
 
@@ -92,77 +70,194 @@ class GLMeshPool {
 
     public:
         /**
-         * @brief Upload @p mesh into free space, growing a stream that has none.
+         * @brief Places @p mesh in free space of a page of its layout, making a page when none has room.
+         *
+         * writeVertices() and writeIndices() fill it.
          *
          * @param mesh The geometry; a non-empty `skin` puts it in the skinned layout.
-         * @return Where it went, for remove() and the draw commands; empty for no geometry, a
-         *         skin not one entry per vertex, or no room.
+         * @return Where it goes; empty for no geometry, a skin or lightmap stream not one entry per vertex, or a mesh larger than a page.
          */
-        MeshRange add(const MeshAsset& mesh);
+        MeshRange reserve(const MeshAsset& mesh);
+
+        /// Whether reserve() of @p mesh makes a page: no page of its layout has room for it, and a page can hold it.
+        bool makesPage(const MeshAsset& mesh) const;
+
+        /// A layout whose meshes fill its pages past FILL_MARK, in vertices or indices, for grow() to make its next page; none while none does.
+        std::optional<VertexLayout> crowded() const;
 
         /**
-         * @brief Give @p range's space back.
+         * @brief The bytes of the page grow() makes of @p layout, its buffers together.
          *
-         * A draw already submitted keeps the contents it was submitted with: GL
-         * orders the next upload into the space after it.
+         * @param layout   Its layout.
+         * @param vertices The vertices of the mesh it is made for, none for one made ahead.
+         * @param indices  Its indices, the same.
+         * @return Zero for a mesh larger than a page.
+         */
+        uint64_t pageBytes(VertexLayout layout, uint32_t vertices = 0, uint32_t indices = 0) const;
+
+        /**
+         * @brief Makes a page of @p layout for the reserve() that takes it: as big as the layout's pages together, and as a mesh of @p vertices and @p indices needs.
          *
-         * @param range What add() returned.
+         * @param layout   Its layout.
+         * @param vertices The vertices of the mesh it is made for, none for one made ahead.
+         * @param indices  Its indices, the same.
+         */
+        void grow(VertexLayout layout, uint32_t vertices = 0, uint32_t indices = 0);
+
+        /// The layout @p mesh goes in: skinned where it carries a skin.
+        static VertexLayout layoutOf(const MeshAsset& mesh);
+
+        /// The bytes a vertex of @p layout takes, itself and the stream beside it.
+        static uint64_t vertexBytes(VertexLayout layout);
+
+        /// The bytes an upload of @p mesh writes into the pool: its vertices, the stream beside them, its indices.
+        static uint64_t bytesOf(const MeshAsset& mesh);
+
+        /**
+         * @brief Writes @p count of @p mesh's vertices from @p first into @p range, with their skin or lightmap coordinates.
+         *
+         * @param mesh  The geometry @p range was placed for.
+         * @param range What reserve() returned.
+         * @param first The first vertex to write.
+         * @param count Vertices to write.
+         */
+        void writeVertices(const MeshAsset& mesh, const MeshRange& range, uint32_t first, uint32_t count);
+
+        /**
+         * @brief Writes @p count of @p mesh's indices from @p first into @p range.
+         *
+         * @param mesh  The geometry @p range was placed for.
+         * @param range What reserve() returned.
+         * @param first The first index to write.
+         * @param count Indices to write.
+         */
+        void writeIndices(const MeshAsset& mesh, const MeshRange& range, uint32_t first, uint32_t count);
+
+        /**
+         * @brief Gives @p range's space back RETIRE_FRAMES frame ends on (endFrame()).
+         *
+         * @param range What reserve() returned.
          */
         void remove(const MeshRange& range);
 
         /**
-         * @brief Draw one instance of @p range with no instance list.
+         * @brief Ends the frame: frees the space removed RETIRE_FRAMES frame ends ago.
          *
-         * For a program that reads no object index.
+         * A page left empty goes too, unless its layout would be crowded without it.
+         */
+        void endFrame();
+
+        /**
+         * @brief Draws one instance of @p range with no instance list, for a program that reads no object index.
          *
          * @param range The mesh to draw.
          */
         void draw(const MeshRange& range) const;
 
         /**
-         * @brief Submit @p count of @p commands from @p first as one multi-draw over @p layout.
+         * @brief Submits @p count of @p commands from @p first as one multi-draw over @p page.
          *
-         * @param layout    The vertex array every command's mesh lives in.
+         * @param page      The page every command's mesh lives in (MeshRange::page).
          * @param instances The object indices the commands' baseInstance address.
-         * @param commands  DrawCommand records, bound as the indirect buffer.
+         * @param commands  DrawElementsIndirectCommand records, bound as the indirect buffer.
          * @param first     First command to draw.
          * @param count     Commands to draw.
          */
         void drawIndirect(
-            VertexLayout layout,
-            const Vkm::GL::BufferSpan& instances,
-            const Vkm::GL::BufferSpan& commands,
+            uint32_t page,
+            const Vkm::OpenGL::BufferSpan& instances,
+            const Vkm::OpenGL::BufferSpan& commands,
             uint32_t first,
             uint32_t count
         ) const;
 
     private:
-        /**
-         * @brief Bind @p layout's vertex array, @p instances behind the object index.
-         *
-         * @param layout    Which vertex array: static, or skinned with its second stream.
-         * @param instances The object indices the draw reads, one per instance.
-         */
-        void bind(VertexLayout layout, const Vkm::GL::BufferSpan& instances) const;
+        /// One layout's buffers and the vertex array over them, and the free space in each.
+        struct Page {
+            Page(
+                VertexLayout kind,
+                uint32_t vertexCapacity,
+                uint32_t indexCapacity,
+                const Vkm::OpenGL::Buffer& noObject
+            );
 
-        /**
-         * @brief Point the vertex arrays at the current buffers.
-         *
-         * Called by add() after reserving: a stream that grew has a new buffer object.
-         */
-        void wire();
+            VertexLayout             layout;
+            Vkm::OpenGL::Buffer      vertices;
+            Vkm::OpenGL::Buffer      second;       ///< Beside the vertices: their SkinVertex in the skinned layout, their lightmap coordinates in the static one.
+            Vkm::OpenGL::Buffer      indices;
+            Vkm::OpenGL::VertexArray array;        ///< Over the buffers above; each draw points its instance binding again.
+            SpanList                 vertexSpans;
+            SpanList                 indexSpans;
+            uint32_t                 meshes = 0;   ///< The meshes it holds, a removed one counted until its space is free.
+        };
+
+        /// A removed range, held until no frame in flight draws it.
+        struct Retired {
+            MeshRange range;
+            uint32_t  framesLeft = RETIRE_FRAMES;  ///< Frame ends until it is free.
+        };
 
     private:
-        Vkm::GL::VertexArray m_arrays[static_cast<size_t>(VertexLayout::Count)];
+        /// Where in @p page @p vertices and @p indices fit, reserved; nothing when it has no room for both.
+        static std::optional<MeshRange> placeIn(Page& page, uint32_t vertices, uint32_t indices);
 
-        std::unique_ptr<Vkm::GL::VertexBuffer> m_indices;
-        std::unique_ptr<Vkm::GL::VertexBuffer> m_vertices[static_cast<size_t>(VertexLayout::Count)];
-        std::unique_ptr<Vkm::GL::VertexBuffer> m_skin;      ///< Parallel to m_vertices[Skinned].
-        /// One zero, behind location 4 for a draw with no list.
-        std::unique_ptr<Vkm::GL::VertexBuffer> m_noObject;
+        /// Whether a page of @p layout has room for @p vertices and @p indices, as placeIn() finds it.
+        bool hasRoom(VertexLayout layout, uint32_t vertices, uint32_t indices) const;
 
-        SpanList m_indexSpans;
-        SpanList m_vertexSpans[static_cast<size_t>(VertexLayout::Count)];
+        /// The vertices and indices of a page of @p layout for a mesh of @p vertices and @p indices: as many as the layout's pages together, at least FIRST_VERTICES and FIRST_INDICES, cut alike to PAGE_BYTES but never short of the mesh, at most what a GL buffer's 32-bit size holds; nothing for a mesh past that.
+        std::optional<std::pair<uint32_t, uint32_t>> pageSizeFor(VertexLayout layout, uint32_t vertices, uint32_t indices) const;
+
+        /// Whether @p layout's meshes fill its pages past FILL_MARK, of vertices or of indices, @p without's room not counted.
+        bool crowdedWithout(VertexLayout layout, const Page* without) const;
+
+        /**
+         * @brief Makes a page of @p layout for a mesh of @p vertices and @p indices (pageSizeFor()).
+         *
+         * @return Its index, or nothing for a mesh larger than a page.
+         */
+        std::optional<uint32_t> makePage(VertexLayout layout, uint32_t vertices, uint32_t indices);
+
+        /// Has the driver lay out each of @p page's buffers now, by a word written to the start of each, so no later write pays for it.
+        static void layOut(Page& page);
+
+        /// Write @p bytes of @p data into @p buffer at @p offset, a band at a time.
+        static void writeBands(Vkm::OpenGL::Buffer& buffer, const void* data, uint32_t bytes, uint32_t offset);
+
+        /// Frees @p range's space, and its page once empty, unless its layout would be crowded without it.
+        void giveBack(const MeshRange& range);
+
+        /// @p page's vertex array, fed @p instances behind the object index for its next draw.
+        Vkm::OpenGL::VertexArray& bind(uint32_t page, const Vkm::OpenGL::BufferSpan& instances) const;
+
+    private:
+        Vkm::OpenGL::Buffer                m_noObject;  ///< One zero, behind location 4 for a draw with no list.
+        std::vector<std::unique_ptr<Page>> m_pages;     ///< By MeshRange::page; null where one went, for the next made.
+        std::vector<Retired>               m_retired;   ///< What remove() let go of, the first first.
+};
+
+/**
+ * @brief A vertex array of the static layout whose every binding reads one vertex at rest.
+ *
+ * Each attribute reads (0, 0, 0, 1), as it would with no buffer. A draw that makes its own vertices draws through it when its program also draws meshes. The program then meets the same vertex input as in a mesh's draw, so the driver builds it once and not again for this draw.
+ */
+class GLRestVertices {
+    public:
+        GLRestVertices();
+        ~GLRestVertices() = default;
+
+        GLRestVertices(const GLRestVertices& other) = delete;
+        GLRestVertices& operator=(const GLRestVertices& other) = delete;
+
+        GLRestVertices(GLRestVertices && other) = delete;
+        GLRestVertices& operator=(GLRestVertices && other) = delete;
+
+    public:
+        /// The array to draw through.
+        const Vkm::OpenGL::VertexArray& array() const { return m_array; }
+
+    private:
+        Vkm::OpenGL::Buffer      m_vertex;  ///< The one vertex, read by every binding.
+        Vkm::OpenGL::VertexArray m_array;
 };
 
 } // namespace Vkm::Engine
