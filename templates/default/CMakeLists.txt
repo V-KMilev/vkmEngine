@@ -1,6 +1,5 @@
-# A vkmEngine project: every .cpp under src/, built into the module a host loads.
-# `vkm build` runs this for you.
-cmake_minimum_required(VERSION 3.25)
+# A vkmEngine project: every .cpp under src/, built into the module a host loads. `vkm build` runs this for you.
+cmake_minimum_required(VERSION 3.28)
 project(game LANGUAGES CXX)
 
 find_package(vkmEngine REQUIRED)
