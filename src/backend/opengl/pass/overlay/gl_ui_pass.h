@@ -2,27 +2,24 @@
 
 #include <memory>
 
-#include "gl_shader.h"
+#include "vkm_opengl/shader/shader.h"
 
-#include "gl_pass.h"
+#include "pass/gl_pass.h"
 
-namespace Vkm::GL {
-    class Texture2D;
+namespace Vkm::OpenGL {
+    class Texture;
     class VertexArray;
 }
 
 namespace Vkm::Engine {
 
 struct UIRect;
+struct UIDrawData;
 struct TextureAsset;
 template <typename ResourceType> struct Handle;
 
 /**
- * @brief Draws the UI overlay on top of the composited scene.
- *
- * Writes the frame's UIDrawData into the frame's stream and draws it alpha-blended, depth off,
- * over the viewport rect. A no-op when the draw list is empty. Each command scissors to its
- * own rect, the one state this pass puts back itself: GLBackend::render does not reset it.
+ * @brief Draws the game's UI (RenderView::ui) over the composited scene, alpha-blended, each command scissored to its rect. GLLoadingPass draws the cover's status line through draw().
  */
 class GLUIPass : public GLPass {
     public:
@@ -38,6 +35,14 @@ class GLUIPass : public GLPass {
     public:
         void execute(GLFrameContext& ctx) override;
 
+        /**
+         * @brief Draw @p list as execute() draws the game's UI, leaving the scissor on at the last command's clip.
+         *
+         * @param ctx  The frame.
+         * @param list The draw list; null or empty draws nothing.
+         */
+        void draw(GLFrameContext& ctx, const UIDrawData* list);
+
     private:
         /**
          * @brief Bind a command's image to its unit, and say whether it is stored as sRGB.
@@ -45,7 +50,7 @@ class GLUIPass : public GLPass {
          * @param ctx   For the texture table.
          * @param image The run's image; empty when nothing in it samples one.
          */
-        void bindImage(GLFrameContext& ctx, const Handle<TextureAsset>& image) const;
+        void bindImage(GLFrameContext& ctx, const Handle<TextureAsset>& image);
 
         /**
          * @brief Set the scissor box from a command's viewport-local clip rect.
@@ -56,16 +61,10 @@ class GLUIPass : public GLPass {
         void setScissorRect(GLFrameContext& ctx, const UIRect& clip) const;
 
     private:
-        Vkm::GL::Shader                       m_shader;
-        std::unique_ptr<Vkm::GL::VertexArray> m_vao;  ///< The formats; the frame's stream holds the vertices.
+        Vkm::OpenGL::Shader                       m_shader;
+        std::unique_ptr<Vkm::OpenGL::VertexArray> m_vao;  ///< The formats; the frame's stream holds the vertices.
 
-        /**
-         * @brief One texel of zero distance, bound where a command has no atlas.
-         *
-         * A glyph whose atlas is not yet on the GPU reads zero coverage and draws nothing, while
-         * solids in the same run still draw.
-         */
-        std::unique_ptr<Vkm::GL::Texture2D> m_noAtlas;
+        std::unique_ptr<Vkm::OpenGL::Texture> m_noAtlas;  ///< One texel of zero distance, bound where a command has no atlas: a glyph whose atlas is not up draws nothing, and solids still draw.
 };
 
 } // namespace Vkm::Engine
