@@ -1,42 +1,51 @@
 #include "panels/project_settings_panel.h"
 
-#include <cfloat>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <filesystem>
+#include <iterator>
+#include <optional>
+#include <string>
 #include <system_error>
+#include <vector>
 
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include "core/system.h"
+#include "decoded_image.h"
 #include "editor_state.h"
 #include "ui/editor_dialogs.h"
-#include "ui/editor_style.h"
-#include "ui/editor_widgets.h"
-#include "editor_context.h"
+#include "ui/style/editor_style.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/cards.h"
+#include "ui/widgets/fields.h"
+#include "ui/widgets/lists.h"
+#include "ui/widgets/text_lines.h"
+#include "window_names.h"
+#include "ui/rows.h"
+#include "ui/value_widgets.h"
+#include "ui/editor_context.h"
+#include "session/project/project_controller.h"
+#include "ui/style/editor_icons.h"
+#include "undo/settings_edit_command.h"
 
-#include "core/engine_config.h"
-#include "core/clock.h"
-#include "io/project.h"
-#include "system/render/render_system.h"
-#include "io/project_paths.h"
+#include "io/asset/asset_names.h"
+#include "io/project/project.h"
+#include "io/project/roots.h"
+#include "io/scene/scene_file.h"
 #include "net/wire/schema.h"
+#include "vkm_platform/input/input_state.h"
+#include "core/input_map.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-// The ceiling loadProject clamps a hand-authored project.json to.
-constexpr int MAX_SEATS = static_cast<int>(Config::MAX_PLAYERS_PER_GAME);
-
-/**
- * @brief Ports below this are well-known; binding one needs privileges a game should not ask for.
- */
-constexpr int FIRST_FREE_PORT = 1024;
-
 void drawWireSchema() {
-    const NetSchema& schema = NetSchema::get();
-
-    if (schema.size() == 0) {
-        ImGui::TextColored(EditorStyle::WARNING, "Nothing is replicated.");
+    if (NetSchema::types().empty()) {
+        cardNote(Note::Warning, "Nothing is replicated.");
         ImGui::TextWrapped(
             "A project says what goes on the wire from its vkmSetupNetwork "
             "entry, and the engine's own rows are registered from there too. "
@@ -46,177 +55,414 @@ void drawWireSchema() {
         return;
     }
 
-    // The pair a refusal prints: the two ends compare exactly this.
-    for (const NetType& type : schema.types()) ImGui::BulletText("%s", type.name.c_str());
+    // The fingerprint also covers how the fields travel, so it can differ while the names are the same.
+    for (const NetType& type : NetSchema::types()) ImGui::BulletText("%s", type.name.c_str());
     ImGui::Spacing();
-    ImGui::TextDisabled("Fingerprint %08x", schema.fingerprint());
+    ImGui::TextDisabled("Fingerprint %08x", NetSchema::fingerprint());
 }
 
-/**
- * @brief The entry scene row: the path, a picker beside it, and whether it resolves.
- *
- * Empty does not read as a failure: a module's vkmBuildScene may build the world in code.
- *
- * @param project Project whose entryScene is edited.
- * @param picker Opened by the button.
- */
-void drawEntryScene(Project& project, AssetPicker& picker) {
-    propRow("Entry Scene", "Scene the runtime and the server boot, relative to the project root", [&] {
-        const float button = ImGui::GetFrameHeight() * 2.4f;
-        ImGui::SetNextItemWidth(-(button + ImGui::GetStyle().ItemSpacing.x));
-
-        const bool changed = ImGui::InputText("##entryScene", &project.entryScene);
-
-        ImGui::SameLine();
-        if (ImGui::Button("Pick...", ImVec2(button, 0.0f))) {
-            AssetPicker::Options options;
-            options.title      = "Pick Entry Scene";
-            options.root       = ProjectPaths::scenes();
-            options.extensions = {".json"};
-            options.hint       = "The scene a runtime boots into.";
-            picker.open(options);
-        }
-        return changed;
-    });
-
-    std::string picked;
-    if (picker.draw(picked)) project.entryScene = picked;
-
-    if (project.entryScene.empty()) {
-        ImGui::TextDisabled("None: the world is built in code, from the module's vkmBuildScene.");
-        return;
-    }
-
+void noteMissing(const std::string& path, const char* what) {
     std::error_code ec;
-    if (!std::filesystem::exists(ProjectPaths::projectRoot() / project.entryScene, ec)) {
-        ImGui::TextColored(EditorStyle::WARNING, "No file there. A runtime starts empty.");
+    if (!path.empty() && !std::filesystem::exists(Roots::projectRoot() / path, ec)) {
+        cardNote(Note::Warning, "No file there: %s", what);
     }
+}
+
+FilePicker::Options pickerOf(
+    const char* title,
+    const std::filesystem::path& root,
+    bool recursive,
+    std::vector<std::string> extensions,
+    const char* hint
+) {
+    FilePicker::Options options;
+    options.title      = title;
+    options.root       = root;
+    options.recursive  = recursive;
+    options.extensions = std::move(extensions);
+    options.hint       = hint;
+    return options;
+}
+
+std::vector<std::string> imageKinds() { return {IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end()}; }
+
+FilePicker::Options logoPicker(const char* title) {
+    const char* hint = "An image in the project, shown on black";
+    return pickerOf(title, Roots::projectRoot(), true, imageKinds(), hint);
+}
+
+FilePicker::Options picturePicker(const char* title) {
+    const char* hint = "An image in the project, filling the screen while a scene loads";
+    return pickerOf(title, Roots::projectRoot(), true, imageKinds(), hint);
+}
+
+void notePicture(const std::string& picture) {
+    if (picture.empty()) cardNote(Note::Info, "None: the engine's own screen shows.");
+    noteMissing(picture, "the engine's own screen shows.");
+}
+
+FilePicker::Options fontPicker(const char* title) {
+    std::vector<std::string> kinds(FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end());
+    return pickerOf(title, Roots::assets(), true, std::move(kinds), "A font file in the project's assets");
+}
+
+template<typename Entry>
+bool entryControls(std::vector<Entry>& list, size_t i) {
+    const float side = ImGui::GetFrameHeight();
+    bool moved = false;
+    ImGui::BeginDisabled(i == 0);
+    if (iconButton("up", EditorIcon::ArrowUp, "Earlier", side)) {
+        std::swap(list[i - 1], list[i]);
+        moved = true;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    const bool last = i + 1 >= list.size();
+    ImGui::BeginDisabled(last);
+    if (iconButton("down", EditorIcon::ArrowDown, "Later", side)) {
+        std::swap(list[i], list[i + 1]);
+        moved = true;
+    }
+    ImGui::EndDisabled();
+    if (removeButton("remove", "Remove")) {
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+        moved = true;
+    }
+    return moved;
+}
+
+void drawMultiplayer(Project& project) {
+    Rows<Project> rows(project, {}, nullptr);
+    rows.row<&Project::maxPlayers>();
+    rows.row<&Project::netPort>();
+    rows.row<&Project::maxLag>();
+    ImGui::Spacing();
+    sectionLabel("On the wire");
+    drawWireSchema();
+}
+
+constexpr SettingsPage PAGES[] = {
+    {"Project", EditorIcon::Folder},
+    {"Multiplayer", EditorIcon::Network},
+    {"Sound", EditorIcon::Audio},
+    {"Input", EditorIcon::Gamepad},
+    {"Game Choices", EditorIcon::UIChoice},
+    {"Fonts", EditorIcon::UIText},
+    {"Startup Logos", EditorIcon::Texture},
+    {"Loading Screen", EditorIcon::Display},
+};
+
+// The field for a new entry's name, and its Add button. Enter adds too, and neither adds an empty name or one that @p taken knows.
+template <typename Taken>
+bool addedName(const char* id, const char* hint, std::string& typed, Taken&& taken) {
+    const float addWidth = buttonWidth("Add");
+    ImGui::SetNextItemWidth(-(addWidth + ImGui::GetStyle().ItemSpacing.x));
+    const bool entered = ImGui::InputTextWithHint(id, hint, &typed, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    const bool isTaken = taken(typed);
+    const bool canAdd  = !typed.empty() && !isTaken;
+    ImGui::BeginDisabled(!canAdd);
+    const bool pressed = actionButton("Add", ButtonRole::Plain, addWidth);
+    ImGui::EndDisabled();
+    if (isTaken) ImGui::SetItemTooltip("'%s' is taken", typed.c_str());
+    return canAdd && (entered || pressed);
+}
+
+// The game's input map has already taken this frame's record of new presses.
+std::optional<InputBinding> newlyDown(const Platform::InputState& device, std::vector<bool>& wasDown) {
+    constexpr size_t KEYS    = static_cast<size_t>(Platform::Key::Count);
+    constexpr size_t BUTTONS = static_cast<size_t>(Platform::MouseButton::Count);
+    wasDown.resize(KEYS + BUTTONS, false);
+    std::optional<InputBinding> found;
+    for (size_t at = 0; at < KEYS; ++at) {
+        const auto key  = static_cast<Platform::Key>(at);
+        const bool down = device.isKeyPressed(key);
+        if (down && !wasDown[at] && !found) found = InputBinding::key(key);
+        wasDown[at] = down;
+    }
+    for (size_t at = 0; at < BUTTONS; ++at) {
+        const auto button = static_cast<Platform::MouseButton>(at);
+        const bool down   = device.isButtonPressed(button);
+        if (down && !wasDown[KEYS + at] && !found) found = InputBinding::mouse(button);
+        wasDown[KEYS + at] = down;
+    }
+    return found;
 }
 
 } // namespace
 
-bool ProjectSettingsPanel::sameEditedFields(const Project& a, const Project& b) {
-    return a.name        == b.name
-        && a.description == b.description
-        && a.version     == b.version
-        && a.entryScene  == b.entryScene
-        && a.tickRate    == b.tickRate
-        && a.maxPlayers  == b.maxPlayers
-        && a.netPort     == b.netPort;
+bool ProjectSettingsPanel::drawAction(InputAction& action, size_t index, const Platform::InputState& device) {
+    drawPropertyLabel(action.name.c_str());
+    drawEntries(action.bindings, [&](size_t b) {
+        InputBinding& binding = action.bindings[b];
+        const bool below = binding.scale < 0.0f;
+        if (ImGui::Button(((below ? "-" : "") + bindingName(binding) + "###key").c_str())) ImGui::OpenPopup("##binding");
+        if (std::abs(binding.scale) != 1.0f) ImGui::SetItemTooltip("Scale %g", binding.scale);
+        bool removed = false;
+        if (ImGui::BeginPopup("##binding")) {
+            if (ImGui::MenuItem("Pushes Below Zero", nullptr, below)) binding.scale = -binding.scale;
+            ImGui::SetItemTooltip("axis() is negative while this key is down, as for S on Move/Forward and A on Move/Right");
+            removed = ImGui::MenuItem("Remove");
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
+        return removed;
+    });
+    const bool  listening = m_wait.waitsFor(index);
+    const char* bindTip   = listening ? "Press a key or a button" : "Bind the next key or button pressed";
+    if (iconToggle("bind", EditorIcon::Plus, listening, bindTip, ImGui::GetFrameHeight())) {
+        m_wait.click(index);
+        newlyDown(device, m_wasDown);  // what is already down does not count, such as this click
+    }
+    return removeButton("remove", "Remove this action");
+}
+
+void ProjectSettingsPanel::drawNewAction(std::vector<InputAction>& actions) {
+    const auto taken = [&](const std::string& name) {
+        const auto named = [&](const InputAction& action) { return action.name == name; };
+        return std::any_of(actions.begin(), actions.end(), named);
+    };
+    if (addedName("##newAction", "New action, as Move/Forward", m_newAction, taken)) {
+        actions.push_back({m_newAction, {}});
+        std::sort(actions.begin(), actions.end(), [](const InputAction& a, const InputAction& b) {
+            return a.name < b.name;
+        });
+        m_newAction.clear();
+    }
+}
+
+void ProjectSettingsPanel::drawSound(Project& project) {
+    Rows<Project> rows(project, {}, nullptr);
+    rows.row<&Project::voiceLimit>();
+    ImGui::Spacing();
+    sectionLabel("Buses");
+    ImGui::TextDisabled("Each is a volume the player sets under the master, for the sounds that name it.");
+    std::vector<std::string>& buses = project.soundBuses;
+    drawEntries(buses, [&](size_t i) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(buses[i].c_str());
+        if (!removeButton("remove", "Remove this bus")) return false;
+        if (project.defaultSoundBus == buses[i]) project.defaultSoundBus.clear();
+        return true;
+    });
+
+    const auto taken = [&](const std::string& name) { return isAmong(name, buses); };
+    if (addedName("##newBus", "New bus, as Music", m_newBus, taken)) {
+        buses.push_back(m_newBus);
+        m_newBus.clear();
+    }
+
+    ImGui::Spacing();
+    rows.rowWith<&Project::defaultSoundBus>([&](std::string& bus, const FieldInfo&, MixedParts mixed) {
+        return nameCombo("##v", bus, buses, "None: the master alone", mixed);
+    });
+}
+
+void ProjectSettingsPanel::drawChoices(Project& project) {
+    ImGui::TextDisabled("A UI Setting with Game shows and sets each, and choice() reads it.");
+    std::vector<NamedValue>& choices = project.choices;
+    drawEntries(choices, [&](size_t i) {
+        NamedValue& choice = choices[i];
+        propRow(choice.name.c_str(), "Its value until the player picks one", [&] {
+            ImGui::SetNextItemWidth(-removeRoom());
+            return dragFloat(&choice.value, {"##v", 0.0f, 0.0f, dragSpeed(choice.value, 0.01f), "%.2f"});
+        });
+        return removeButton("remove", "Remove this choice");
+    });
+
+    const auto taken = [&](const std::string& name) { return findNamed(choices, name) != nullptr; };
+    if (addedName("##newChoice", "New choice, as Crosshair", m_newChoice, taken)) {
+        choices.push_back({m_newChoice});
+        m_newChoice.clear();
+    }
+}
+
+void ProjectSettingsPanel::drawActions(Project& project, const Platform::InputState& device) {
+    std::vector<InputAction>& actions = project.actions;
+    const size_t room = MAX_INPUT_ACTIONS - 1;  // InputActions::UI_CLICK takes the first place
+    ImGui::TextDisabled("%zu of %zu travel in a command.", std::min(actions.size(), room), room);
+    ImGui::TextDisabled("Click a key to have it push below zero, as S on Move/Forward, or to remove it.");
+
+    if (drawEntries(actions, [&](size_t i) { return drawAction(actions[i], i, device); })) m_wait.stop();
+
+    const std::optional<size_t> waiting = m_wait.target();
+    if (waiting && *waiting < actions.size()) {
+        if (const std::optional<InputBinding> pressed = newlyDown(device, m_wasDown)) {
+            actions[*waiting].bindings.push_back(*pressed);
+            m_wait.stop();
+        }
+    }
+    drawNewAction(actions);
+}
+
+void ProjectSettingsPanel::drawSplash(Project& project) {
+    ImGui::TextDisabled("Shown after the engine's logo, in this order.");
+    const FilePicker::Options logos = logoPicker("Pick Logo");
+    for (size_t i = 0; i < project.splash.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        SplashEntry& logo = project.splash[i];
+        const std::string label = "Logo " + std::to_string(i + 1);
+        propRow(label.c_str(), nullptr, [&] { return m_imagePicker.pathRow(logo.image, logos); });
+        noteMissing(logo.image, "it is skipped.");
+        const char* tip = "Held at full opacity; the fades add to it";
+        propDrag(&logo.seconds, {"Seconds", 0.1f, 10.0f, 0.05f, "%.2f s", tip});
+        const bool moved = entryControls(project.splash, i);
+        ImGui::PopID();
+        if (moved) break;
+    }
+    if (ImGui::Button("+  Add Logo")) m_newLogo.open(logoPicker("Add Logo"));
+    std::string picked;
+    if (m_newLogo.draw(picked)) project.splash.push_back(SplashEntry{picked});
+}
+
+void ProjectSettingsPanel::drawLoading(EditorContext& ec, Project& project) {
+    LoadingScreen& loading = project.loading;
+    ImGui::TextDisabled("Shown from the next load. A scene's own picture comes before the game's.");
+    const FilePicker::Options pictures = picturePicker("Pick Picture");
+    propRow("Picture", nullptr, [&] { return m_imagePicker.pathRow(loading.picture, pictures); });
+    notePicture(loading.picture);
+
+    ImGui::Spacing();
+    sectionLabel("Scenes");
+    drawEntries(loading.scenes, [&](size_t i) {
+        auto& [scene, picture] = loading.scenes[i];
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(scene.c_str());
+        const bool removed = removeButton("remove", "Remove");
+        noteMissing(scene, "no scene loads with this picture.");
+        propRow("Picture", nullptr, [&, &own = picture] { return m_imagePicker.pathRow(own, pictures); });
+        notePicture(picture);
+        return removed;
+    });
+    if (ImGui::Button("+  Add Scene")) {
+        const char* hint = "A scene that shows a picture of its own while it loads";
+        m_newScene.open(pickerOf("Add Scene", Roots::scenes(), false, {SCENE_EXTENSION}, hint));
+    }
+    std::string picked;
+    if (!m_newScene.draw(picked)) return;
+    for (const auto& [scene, picture] : loading.scenes) {
+        if (scene != picked) continue;
+        ec.state.shell.toasts.push(ToastKind::Warning, "'" + picked + "' is listed already");
+        return;
+    }
+    loading.scenes.push_back({picked, loading.picture});
+}
+
+void ProjectSettingsPanel::drawFonts(Project& project) {
+    ImGui::TextDisabled("A UI Text draws in one by naming its file.");
+    const FilePicker::Options fonts = fontPicker("Pick Font");
+    drawEntries(project.fonts, [&](size_t i) {
+        std::string& font = project.fonts[i];
+        const std::string label = "Font " + std::to_string(i + 1);
+        propRow(label.c_str(), nullptr, [&] { return m_fontPicker.pathRow(font, fonts); });
+        noteMissing(font, "no text draws in it.");
+        return font.empty();
+    });
+    if (ImGui::Button("+  Add Font")) m_newFont.open(fontPicker("Add Font"));
+    std::string picked;
+    if (m_newFont.draw(picked)) project.fonts.push_back(picked);
+}
+
+void ProjectSettingsPanel::drawIcon(EditorContext& ec, Rows<Project>& rows) {
+    const Project& project = rows.value();
+    // Read again only when another file is named.
+    if (project.icon != m_iconRead) {
+        m_iconRead = project.icon;
+        m_iconFits = !project.icon.empty() && decodeIcon(project.icon).isValid();
+    }
+    const auto iconPicture = [&](const std::string& icon) {
+        if (icon == m_iconRead && !m_iconFits) return GpuTextureId{0};
+        return ec.hooks.chromeImage(Roots::resolveProjectPath(icon).string());
+    };
+    const FilePicker::Options icons = pickerOf(
+        "Pick Icon",
+        Roots::projectRoot(),
+        true,
+        {std::string(ICON_EXTENSION)},
+        "A PNG in the project: its window wears it, and its executable on Windows"
+    );
+    rows.rowWith<&Project::icon>([&](std::string& icon, const FieldInfo&, MixedParts) {
+        return m_imagePicker.pathRow(icon, icons, iconPicture);
+    });
+    const unsigned side = Project::MAX_ICON_SIDE;
+    if (project.icon.empty()) {
+        cardNote(Note::Info, "None: the game wears the engine's icon.");
+    } else if (!m_iconFits) {
+        cardNote(
+            Note::Warning,
+            "Not a PNG of at most %u by %u: the game wears the engine's icon.",
+            side,
+            side
+        );
+    }
+}
+
+void ProjectSettingsPanel::drawProject(EditorContext& ec, Project& project) {
+    const std::string folder = Roots::projectRoot().string();
+    drawPropertyLabel("Folder");
+    const std::string shown = elidedLine(folder.c_str(), ImGui::GetContentRegionAvail().x);
+    ImGui::TextUnformatted(shown.c_str());
+    if (shown != folder) ImGui::SetItemTooltip("%s", folder.c_str());
+
+    Rows<Project> rows(project, {}, nullptr);
+    rows.row<&Project::name>();
+    drawIcon(ec, rows);
+    rows.row<&Project::version>();
+    const FilePicker::Options scenes = pickerOf(
+        "Pick Entry Scene",
+        Roots::scenes(),
+        false,
+        {SCENE_EXTENSION},
+        "The scene a runtime boots into."
+    );
+    rows.rowWith<&Project::entryScene>([&](std::string& scene, const FieldInfo&, MixedParts) {
+        return m_scenePicker.pathRow(scene, scenes);
+    });
+    if (project.entryScene.empty()) {
+        cardNote(Note::Warning, "None: the game has no world; Save As names one.");
+    }
+    noteMissing(project.entryScene, "the game will not start.");
+    rows.row<&Project::tickRate>();
+    ImGui::TextDisabled("%.1f ms a tick", 1000.0f / static_cast<float>(project.tickRate));
+    // `vkm new` and `vkm update` write it.
+    rows.rowWith<&Project::engineVersion>([](std::string& version, const FieldInfo&, MixedParts) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", version.empty() ? "unrecorded" : version.c_str());
+        return false;
+    });
 }
 
 void ProjectSettingsPanel::draw(EditorContext& ec) {
-    EditorState& state = ec.state;
-
-    const ImVec2 size(EditorStyle::px(400.0f), EditorStyle::px(440.0f));
-    if (!beginToolWindow("Project Settings", state.showProjectSettings, size)) return;
-
-    Project& project = state.project;
-
-    // The last-written copy belongs to the open project, not the one open at first draw.
-    const std::string root = ProjectPaths::projectRoot().string();
-    if (root != m_savedRoot) {
-        m_savedRoot = root;
-        m_saved     = project;
+    static_assert(std::size(PAGES) == static_cast<size_t>(Page::Count), "a rail row for every page");
+    bool&  shown = ec.state.person.panels.showProjectSettings;
+    size_t page  = static_cast<size_t>(m_page);
+    if (!beginSettingsWindow(PROJECT_SETTINGS_WINDOW, shown, PAGES, std::size(PAGES), page)) {
+        m_wait.stop();
+        return;
     }
+    m_page = static_cast<Page>(page);
+    m_wait.endOnControlPress();
 
-    ImGui::TextDisabled("%s", root.empty() ? "No project is open." : root.c_str());
-    ImGui::Spacing();
-
-    if (beginComponentCard("Project", EditorStyle::Accent::PREFAB, true)) {
-        propString("Name", project.name, "Titles the window and names the project everywhere");
-        propString("Description", project.description, "One line on what it is, shown on the start screen");
-        propString("Version", project.version, "The game's own version, which names its packages");
-        drawEntryScene(project, m_scenePicker);
-
-        int tickRate = static_cast<int>(project.tickRate);
-        const bool tickRateEdited = propDragInt(
-            "Tick Rate",
-            &tickRate,
-            1.0f,
-            static_cast<int>(Config::MIN_TICK_RATE),
-            static_cast<int>(Config::MAX_TICK_RATE),
-            "Simulation ticks a second. Both ends of a game run at this rate"
-        );
-        if (tickRateEdited) {
-            project.tickRate = static_cast<uint32_t>(tickRate);
-        }
-        ImGui::TextDisabled("%.1f ms a tick", 1000.0f / static_cast<float>(project.tickRate));
-
-        // Read-only: only an engine writing the file changes it.
-        propRow("Engine Version", "The engine that last wrote this file", [&] {
-            const std::string& version = project.engineVersion;
-            ImGui::TextDisabled("%s", version.empty() ? "unrecorded" : version.c_str());
-            return false;
-        });
-        if (project.engineVersion != APP_VERSION) {
-            ImGui::TextColored(EditorStyle::WARNING, "Saving stamps it %s.", APP_VERSION);
-        }
+    Project& project     = ec.frame.project;
+    const Project before = project;
+    switch (m_page) {
+        case Page::Project:       drawProject(ec, project); break;
+        case Page::Multiplayer:   drawMultiplayer(project); break;
+        case Page::Sound:         drawSound(project); break;
+        case Page::Input:         drawActions(project, ec.frame.device); break;
+        case Page::GameChoices:   drawChoices(project); break;
+        case Page::Fonts:         drawFonts(project); break;
+        case Page::StartupLogos:  drawSplash(project); break;
+        case Page::LoadingScreen: drawLoading(ec, project); break;
+        case Page::Count:         break;
     }
-    endComponentCard();
+    editSettings(ec, before, project, "Edit Project Settings");
+    // No shortcut works while an action waits, so stop waiting when its page is not on the screen.
+    if (m_page != Page::Input) m_wait.stop();
 
-    if (beginComponentCard("Multiplayer", EditorStyle::Accent::PHYSICS, true)) {
-        int seats = static_cast<int>(project.maxPlayers);
-        const bool seatsEdited = propDragInt(
-            "Max Players",
-            &seats,
-            0.25f,
-            0,
-            MAX_SEATS,
-            "Seats this game has. A connection past the last one is refused"
-        );
-        if (seatsEdited) {
-            project.maxPlayers = static_cast<uint32_t>(seats);
-        }
-
-        int port = static_cast<int>(project.netPort);
-        const bool portEdited = propDragInt(
-            "Port",
-            &port,
-            4.0f,
-            FIRST_FREE_PORT,
-            65535,
-            "Where the game is served unless a run passes --port"
-        );
-        if (portEdited) {
-            project.netPort = static_cast<uint16_t>(port);
-        }
-
-        ImGui::Spacing();
-        ImGui::SeparatorText("On the wire");
-        drawWireSchema();
-    }
-    endComponentCard();
-
-    ImGui::Spacing();
-
-    const bool unsaved = !sameEditedFields(project, m_saved);
-    if (unsaved) {
-        ImGui::TextColored(EditorStyle::WARNING, "Unsaved");
-        ImGui::SameLine();
-        ImGui::TextDisabled("- a runtime reads the file, not this window");
-    } else {
-        ImGui::TextDisabled("Saved. Save again to stamp the render settings as they are now.");
-    }
-
-    // No root means no file to write and no directory to guess at.
-    ImGui::BeginDisabled(root.empty());
-    if (ImGui::Button("Save project.json", ImVec2(-FLT_MIN, EditorStyle::px(30.0f)))) {
-        project.engineVersion = APP_VERSION;
-        // The project's settings, never a game's tier (FrameContext::projectRender).
-        project.render = ec.frame.projectRender;
-        if (saveProject(ProjectPaths::projectRoot(), project)) {
-            // At save, not at the edit: the ticking rate and the file's then agree.
-            ec.frame.clock.setTickRate(project.tickRate);
-            m_saved = project;
-            state.pushToast(ToastKind::Info, "Project saved");
-        } else {
-            state.pushToast(ToastKind::Error, "Could not write project.json; see the log");
-        }
-    }
-    ImGui::EndDisabled();
-
-    ImGui::End();
+    SettingsFooter footer;
+    footer.words = ProjectController::SAVED_BY;
+    endSettingsWindow(footer);
 }
 
 } // namespace Vkm::Engine
