@@ -1,0 +1,414 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.025,
+                0.0
+              ],
+              "halfExtents": [
+                0.3,
+                0.025,
+                0.05
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Target"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.7,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/planks.material",
+          "mesh": "assets/models/target/target.gltf:mesh3",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Sill"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Animation": {
+          "length": 0.0,
+          "looping": false,
+          "playOnStart": false,
+          "position": {
+            "easing": "linear",
+            "keyframes": []
+          },
+          "rotation": {
+            "easing": "easeOutBounce",
+            "keyframes": [
+              {
+                "t": 0.0,
+                "v": [
+                  0.694047,
+                  -0.71993,
+                  0.0,
+                  0.0
+                ]
+              },
+              {
+                "t": 0.2,
+                "v": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              {
+                "t": 2.7,
+                "v": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              {
+                "t": 2.9,
+                "v": [
+                  0.694047,
+                  -0.71993,
+                  0.0,
+                  0.0
+                ]
+              }
+            ]
+          },
+          "scale": {
+            "easing": "linear",
+            "keyframes": []
+          },
+          "speed": 1.0
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.624,
+                0.021
+              ],
+              "halfExtents": [
+                0.25,
+                0.63,
+                0.015
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            },
+            {
+              "center": [
+                0.0,
+                1.474,
+                0.021
+              ],
+              "halfExtents": [
+                0.115,
+                0.22,
+                0.015
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Board"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.7,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Kinematic",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.056,
+            -0.021
+          ],
+          "rotation": [
+            0.694047,
+            -0.71993,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/target_hinge.material",
+          "mesh": "assets/models/target/target.gltf:mesh4",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Sill Hinges"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/target_face.material",
+          "mesh": "assets/models/target/target.gltf:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Face"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/plywood.material",
+          "mesh": "assets/models/target/target.gltf:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Plywood"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/target_hinge.material",
+          "mesh": "assets/models/target/target.gltf:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hinges"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 6
+    }
+  ],
+  "nextUid": 7,
+  "version": 6
+}

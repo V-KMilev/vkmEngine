@@ -1,0 +1,21 @@
+{
+  "clips": {
+    "clip0": {
+      "markers": [
+        {
+          "name": "grab",
+          "time": 0.42
+        },
+        {
+          "name": "pour",
+          "time": 0.95
+        },
+        {
+          "name": "snap",
+          "time": 1.0
+        }
+      ],
+      "rig": "assets/arms/arms.glb:skeleton"
+    }
+  }
+}

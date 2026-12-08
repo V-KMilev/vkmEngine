@@ -1,0 +1,38 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker_ball_red.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh4",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Ball"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  ],
+  "nextUid": 1,
+  "version": 6
+}

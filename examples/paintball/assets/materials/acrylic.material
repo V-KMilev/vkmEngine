@@ -1,0 +1,54 @@
+{
+  "albedo": [
+    0.88,
+    0.93,
+    0.96,
+    0.12
+  ],
+  "alphaCutoff": 0.5,
+  "ao": 1.0,
+  "attenuationColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "attenuationDistance": 1.0,
+  "boxMapping": 0.0,
+  "clearcoat": 0.0,
+  "clearcoatRoughness": 0.0,
+  "doubleSided": false,
+  "emission": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "emissiveStrength": 1.0,
+  "ior": 1.49,
+  "metallic": 0.0,
+  "normalScale": 1.0,
+  "roughness": 0.05,
+  "sheenColor": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "sheenRoughness": 0.3,
+  "subsurface": 0.0,
+  "subsurfaceColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "textures": {},
+  "thicknessFactor": 0.0,
+  "transmission": 0.0,
+  "type": "Transparent",
+  "uvOffset": [
+    0.0,
+    0.0
+  ],
+  "uvScale": [
+    1.0,
+    1.0
+  ]
+}

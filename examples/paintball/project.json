@@ -1,0 +1,75 @@
+{
+  "actions": {
+    "Aim": [
+      "Right mouse"
+    ],
+    "Crouch": [
+      "Left Ctrl",
+      "C"
+    ],
+    "Fire": [
+      "Left mouse"
+    ],
+    "Jump": [
+      "Space"
+    ],
+    "Menu": [
+      "Escape"
+    ],
+    "Move/Forward": [
+      "W",
+      {
+        "bind": "S",
+        "scale": -1
+      }
+    ],
+    "Move/Right": [
+      "D",
+      {
+        "bind": "A",
+        "scale": -1
+      }
+    ],
+    "Paint/Blue": [
+      "2"
+    ],
+    "Paint/Green": [
+      "3"
+    ],
+    "Paint/Red": [
+      "1"
+    ],
+    "Paint/Yellow": [
+      "4"
+    ],
+    "Prone": [
+      "Z"
+    ],
+    "Reload": [
+      "R"
+    ],
+    "Run": [
+      "Left Shift"
+    ],
+    "Scores": [
+      "Tab"
+    ]
+  },
+  "choices": [
+    {
+      "name": "Crosshair",
+      "value": 0.0
+    }
+  ],
+  "defaultSoundBus": "Effects",
+  "engineVersion": "1.1.0",
+  "entryScene": "scenes/yard.json",
+  "icon": "icon.png",
+  "maxPlayers": 4,
+  "name": "Paintball",
+  "soundBuses": [
+    "Effects",
+    "Music"
+  ],
+  "version": "0.1.0"
+}

@@ -1,0 +1,165 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "paintball tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "old_tire",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "old_tire",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "old_tire",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2090,
+   "type": "VEC3",
+   "min": [
+    -0.30000001192092896,
+    -0.30000001192092896,
+    -0.08276332169771194
+   ],
+   "max": [
+    0.30000001192092896,
+    0.30000001192092896,
+    0.08223667740821838
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2090,
+   "type": "VEC3",
+   "min": [
+    -0.9955434203147888,
+    -0.9955434203147888,
+    -0.9995148181915283
+   ],
+   "max": [
+    0.9955434203147888,
+    0.9955434203147888,
+    0.9986607432365417
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2090,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8640,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 25080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25080,
+   "byteLength": 25080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50160,
+   "byteLength": 16720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 66880,
+   "byteLength": 34560,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "old_tire.bin",
+   "byteLength": 101440
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/old_tire_nor_gl_1k.jpg"
+  },
+  {
+   "uri": "textures/old_tire_diff_1k.jpg"
+  },
+  {
+   "uri": "textures/old_tire_arm_1k.jpg"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

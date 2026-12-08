@@ -1,0 +1,151 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "Ball"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "angle": 0.0,
+          "blend": "Alpha",
+          "bounce": 0.0,
+          "burst": 0,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.0,
+          "emission": 0.3,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 1.0,
+          "lifetime": {
+            "max": 0.025,
+            "min": 0.025
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 8.0,
+          "maxParticles": 160,
+          "normalMap": "",
+          "radius": 0.0,
+          "randomFrame": false,
+          "rate": 0.0,
+          "ratePerMeter": 60.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 6.28,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Point",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.02,
+            "min": 0.02
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.6
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.3,
+          "turbulence": 0.0,
+          "turbulenceScale": 1.0
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "settle": 0.1,
+                "splat": "prefabs/splat.json",
+                "thwack": "assets/audio/hit.flac",
+                "whoosh": "assets/audio/whoosh.flac",
+                "whooshReach": 2.0
+              },
+              "type": "Ball"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  ],
+  "nextUid": 1,
+  "version": 6
+}
