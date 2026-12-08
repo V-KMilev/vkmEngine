@@ -1,0 +1,416 @@
+// The file picker: the project's files, a walk of the disk, and tiles with pictures.
+
+#include <cmath>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include "resource/asset/material_asset.h"
+#include "resource/resource_manager.h"
+#include "ui/asset/asset_combo.h"
+#include "ui/file_picker.h"
+
+#include "editor/desk.h"
+#include "harness/check.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+
+namespace {
+
+ImGuiWindow* pickerWindow(bool list) {
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        const std::string name = window->Name;
+        if (list ? name.find("##AssetPickerList") != std::string::npos : name == "Import Texture") return window;
+    }
+    return nullptr;
+}
+
+struct Picking {
+    Pointer                  pointer;
+    FilePicker               picker;
+    std::vector<std::string> picks;
+    bool                     picked = false;
+
+    explicit Picking(bool many) {
+        const std::filesystem::path root = openProject() / "images";
+        for (const char* name : {"a.png", "b.png", "c.png", "d.png"}) writeText(root / name, "");
+        FilePicker::Options options;
+        options.title      = "Import Texture";
+        options.root       = root;
+        options.extensions = {".png"};
+        options.many       = many;
+        picker.open(options);
+        // The search field takes the keyboard in the frame after the popup appears.
+        draw();
+        draw();
+    }
+
+    void draw() {
+        pointer.frame([&] { picked = picker.draw(picks) || picked; });
+    }
+
+    void click(const char* row, ImGuiKey held = ImGuiKey_None) {
+        if (held != ImGuiKey_None) pointer.key(held, true);
+        ImGui::ActivateItemByID(pickerWindow(true)->GetID(row));
+        draw();
+        if (held != ImGuiKey_None) pointer.key(held, false);
+        draw();
+    }
+
+    void open() {
+        ImGui::ActivateItemByID(pickerWindow(false)->GetID("Open"));
+        draw();
+    }
+};
+
+} // namespace
+
+TEST("the import picker adds a file to the pick with Ctrl, and hands them over in list order") {
+    Picking picking(true);
+    picking.click("images/c.png");
+    picking.click("images/a.png", ImGuiMod_Ctrl);
+    picking.open();
+    REQUIRE(picking.picked);
+    CHECK(picking.picks == std::vector<std::string>{"images/a.png", "images/c.png"});
+}
+
+TEST("a folder of thousands is listed whole, and the search finds its last file") {
+    const std::filesystem::path root = openProject() / "images";
+    for (int i = 10000; i < 13000; ++i) writeText(root / (std::to_string(i) + ".png"), "");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title      = "Import Texture";
+    options.root       = root;
+    options.extensions = {".png"};
+    picker.open(options);
+    std::vector<std::string> picks;
+    const auto frame = [&] { pointer.frame([&] { picker.draw(picks); }); };
+    frame();
+    frame();
+    const float row = ImGui::GetTextLineHeightWithSpacing();
+    CHECK(pickerWindow(true)->ScrollMax.y > 2900.0f * row);
+
+    ImGui::GetIO().AddInputCharactersUTF8("12999");
+    frame();
+    frame();
+    CHECK(pickerWindow(true)->ScrollMax.y == 0.0f);
+    ImGui::ActivateItemByID(pickerWindow(true)->GetID("images/12999.png"));
+    frame();
+    frame();
+    ImGui::ActivateItemByID(pickerWindow(false)->GetID("Open"));
+    frame();
+    CHECK(picks == std::vector<std::string>{"images/12999.png"});
+}
+
+TEST("the import picker picks a run with Shift, and Ctrl takes one back out") {
+    Picking range(true);
+    range.click("images/b.png");
+    range.click("images/d.png", ImGuiMod_Shift);
+    range.click("images/c.png", ImGuiMod_Ctrl);
+    range.open();
+    REQUIRE(range.picked);
+    CHECK(range.picks == std::vector<std::string>{"images/b.png", "images/d.png"});
+}
+
+TEST("a picker for one file keeps one, whatever key is held") {
+    Picking picking(false);
+    picking.click("images/c.png");
+    picking.click("images/a.png", ImGuiMod_Ctrl);
+    picking.open();
+    REQUIRE(picking.picked);
+    CHECK(picking.picks == std::vector<std::string>{"images/a.png"});
+}
+
+TEST("an import's picker says first how a file from elsewhere comes in, and another picker does not") {
+    const std::filesystem::path root = openProject();
+    Pointer pointer;
+    const auto words = [&](bool import) {
+        FilePicker picker;
+        FilePicker::Options options;
+        options.title    = "Pick";
+        options.root     = root;
+        options.bringsIn = import;
+        picker.open(options);
+        std::string said;
+        for (int frame = 0; frame < 2; ++frame) {
+            pointer.frame([&] {
+                ImGui::LogToBuffer();
+                std::string picked;
+                picker.draw(picked);
+                said = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+            });
+        }
+        return said;
+    };
+    CHECK(words(true).find("Drop a file on the window") != std::string::npos);
+    CHECK(words(false).find("Drop a file on the window") == std::string::npos);
+}
+
+namespace {
+
+std::string saidBy(Pointer& pointer, FilePicker& picker, std::vector<std::string>& picks, bool& picked) {
+    std::string said;
+    pointer.frame([&] {
+        ImGui::LogToBuffer();
+        picked = picker.draw(picks) || picked;
+        said   = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+    });
+    return said;
+}
+
+ImGuiID idIn(const char* title, const char* item) {
+    ImGuiWindow* popup = ImGui::FindWindowByName(title);
+    return popup ? popup->GetID(item) : 0;
+}
+
+} // namespace
+
+TEST("a walk lists a folder's folders first, then the files of its kinds, by name, and leaves out what a system hides") {
+    const std::filesystem::path away = scratch() / "away";
+    for (const char* folder : {"b_maps", "a_models", ".cache"}) {
+        std::filesystem::create_directories(away / folder);
+    }
+    for (const char* file : {"z.png", "a.png", "notes.txt", ".hidden.png"}) writeText(away / file, "");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title      = "Walk";
+    options.root       = away;
+    options.extensions = {".png"};
+    options.walk       = true;
+    picker.open(options);
+    std::vector<std::string> picks;
+    bool picked = false;
+    saidBy(pointer, picker, picks, picked);
+    const std::string said = saidBy(pointer, picker, picks, picked);
+
+    const size_t models = said.find("a_models/");
+    const size_t maps   = said.find("b_maps/");
+    const size_t first  = said.find("a.png");
+    const size_t last   = said.find("z.png");
+    REQUIRE(last != std::string::npos);
+    CHECK(models < maps);
+    CHECK(maps < first);
+    CHECK(first < last);
+    CHECK(said.find("notes.txt") == std::string::npos);
+    CHECK(said.find("hidden") == std::string::npos);
+    CHECK(said.find(".cache") == std::string::npos);
+}
+
+TEST("a walk goes to a folder typed into its path bar and up from it, and picks a file whole") {
+    const std::filesystem::path away = scratch() / "away";
+    std::filesystem::create_directories(away / "inner");
+    writeText(away / "inner" / "deep.png", "");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title      = "Walk";
+    options.root       = away;
+    options.extensions = {".png"};
+    options.walk       = true;
+    picker.open(options);
+    std::vector<std::string> picks;
+    bool picked = false;
+    // The search field takes the keyboard in the frame after the popup appears, which would replace an item activated before it.
+    saidBy(pointer, picker, picks, picked);
+    saidBy(pointer, picker, picks, picked);
+
+    ImGui::ActivateItemByID(idIn("Walk", "##path"));
+    saidBy(pointer, picker, picks, picked);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_A, true);
+    saidBy(pointer, picker, picks, picked);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_A, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    ImGui::GetIO().AddInputCharactersUTF8((away / "inner").string().c_str());
+    saidBy(pointer, picker, picks, picked);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+    saidBy(pointer, picker, picks, picked);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+    CHECK(saidBy(pointer, picker, picks, picked).find("deep.png") != std::string::npos);
+
+    // The file is outside any project's root, so it comes back by its full path.
+    ImGuiWindow* list = nullptr;
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (std::string(window->Name).find("##AssetPickerList") != std::string::npos) list = window;
+    }
+    REQUIRE(list);
+    ImGui::ActivateItemByID(list->GetID("deep.png"));
+    saidBy(pointer, picker, picks, picked);
+    ImGui::ActivateItemByID(idIn("Walk", "Open"));
+    saidBy(pointer, picker, picks, picked);
+    REQUIRE(picked);
+    CHECK(picks == std::vector<std::string>{(away / "inner" / "deep.png").string()});
+
+    picker.open(options);
+    picked = false;
+    saidBy(pointer, picker, picks, picked);
+    saidBy(pointer, picker, picks, picked);
+    ImGui::ActivateItemByID(idIn("Walk", "###up"));
+    CHECK(saidBy(pointer, picker, picks, picked).find("away/") != std::string::npos);
+}
+
+TEST("a walk for a folder hands over the folder it shows when none is picked") {
+    const std::filesystem::path away = scratch() / "projects";
+    std::filesystem::create_directories(away / "one");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title = "Folder";
+    options.root  = away;
+    options.kind  = FilePicker::Kind::Directories;
+    options.walk  = true;
+    picker.open(options);
+    std::vector<std::string> picks;
+    bool picked = false;
+    // The search field takes the keyboard in the frame after the popup appears.
+    saidBy(pointer, picker, picks, picked);
+    saidBy(pointer, picker, picks, picked);
+    ImGui::ActivateItemByID(idIn("Folder", "Choose"));
+    saidBy(pointer, picker, picks, picked);
+    REQUIRE(picked);
+    CHECK(picks == std::vector<std::string>{std::filesystem::absolute(away).lexically_normal().string()});
+}
+
+TEST("a picker given pictures shows its files as tiles, and asks a picture not shown yet one a frame, round its list") {
+    const std::filesystem::path root = openProject() / "images";
+    for (const char* name : {"a.png", "b.png", "c.png", "d.png"}) writeText(root / name, "");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title      = "Pick Texture";
+    options.root       = root;
+    options.extensions = {".png"};
+    picker.open(options);
+
+    // a.png never has a picture. The others have one from the first time they are asked for.
+    std::set<std::string>      shown;
+    std::map<std::string, int> asks;
+    int newAsks = 0;
+    const FilePicker::PictureFn picture = [&](const std::string& path) -> GpuTextureId {
+        ++asks[path];
+        if (shown.count(path) == 0) ++newAsks;
+        return path.find("a.png") == std::string::npos ? GpuTextureId{7} : GpuTextureId{0};
+    };
+    std::vector<std::string> picks;
+    int lastFrame = 0;
+    for (int frame = 0; frame < 10; ++frame) {
+        newAsks = 0;
+        std::map<std::string, int> before = asks;
+        pointer.frame([&] { picker.draw(picks, picture); });
+        CHECK(newAsks <= 1);
+        for (const auto& [path, count] : asks) {
+            if (path.find("a.png") == std::string::npos) shown.insert(path);
+        }
+        lastFrame = 0;
+        for (const auto& [path, count] : asks) lastFrame += count - before[path];
+    }
+    // Every file with a picture is asked for in every frame, and the one without in its turn.
+    CHECK(shown.size() == 3u);
+    CHECK(lastFrame >= 3);
+    CHECK(asks["images/a.png"] >= 2);
+}
+
+TEST("an asset slot's list is a tile for none then each asset, a search leaves out none and what it does not find, and a click picks a tile") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    const MaterialHandle brick = desk.resources().add(MaterialAsset{}, "assets/materials/Brick.material");
+    const MaterialHandle moss  = desk.resources().add(MaterialAsset{}, "assets/materials/Moss.material");
+    const std::vector<SlotTile> tiles = {
+        {{}, {}, 0, true},
+        {brick.key, "assets/materials/Brick.material", 1, false},
+        {moss.key, "assets/materials/Moss.material", 1, false},
+        {{}, "assets/materials/Stone.material", 0, false},
+    };
+    int picked = -1;
+    const auto draw = [&] {
+        pointer.frame([&] {
+            const int got = slotTiles(AssetType::Material, desk.ec.previews, desk.resources(), tiles);
+            if (got >= 0) picked = got;
+        });
+    };
+    // The id of a tile's face as tile() makes it, inside the id that slotTiles gives the tile.
+    const auto face = [](int i) {
+        const ImGuiID seed   = ImGui::FindWindowByName("Viewport")->ID;
+        const ImGuiID tileId = ImHashStr("tile", 0, ImHashData(&i, sizeof(i), seed));
+        return ImHashStr("##face", 0, tileId);
+    };
+
+    // The search takes the keyboard as the list appears.
+    draw();
+    draw();
+    ImGui::GetIO().AddInputCharactersUTF8("Mo");
+    draw();
+    // The search does not match None or Brick, so a click where their faces would be picks nothing.
+    for (const int hidden : {0, 1}) {
+        ImGui::ActivateItemByID(face(hidden));
+        draw();
+        draw();
+    }
+    CHECK(picked == -1);
+    ImGui::ActivateItemByID(face(2));
+    draw();
+    draw();
+    CHECK(picked == 2);
+}
+
+TEST("an asset slot's list picks None, its first tile, while no search narrows it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    const MaterialHandle brick = desk.resources().add(MaterialAsset{}, "assets/materials/Brick.material");
+    const std::vector<SlotTile> tiles = {
+        {{}, {}, 0, false},
+        {brick.key, "assets/materials/Brick.material", 1, true},
+    };
+    int picked = -1;
+    const auto draw = [&] {
+        pointer.frame([&] {
+            const int got = slotTiles(AssetType::Material, desk.ec.previews, desk.resources(), tiles);
+            if (got >= 0) picked = got;
+        });
+    };
+    draw();
+    draw();
+    const ImGuiID seed = ImGui::FindWindowByName("Viewport")->ID;
+    const int     none = 0;
+    const ImGuiID tile = ImHashStr("tile", 0, ImHashData(&none, sizeof(none), seed));
+    ImGui::ActivateItemByID(ImHashStr("##face", 0, tile));
+    draw();
+    draw();
+    CHECK(picked == 0);
+}
+
+TEST("a path row's Pick... keeps its column with no path, where Clear stands beside it with one") {
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title = "Pick Icon";
+    options.root  = openProject();
+    std::string none;
+    float right   = 0.0f;
+    float gap     = 0.0f;
+    float pickEnd = 0.0f;
+    float pick    = 0.0f;
+    for (int frame = 0; frame < 2; ++frame) {
+        pointer.frame([&] {
+            right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            gap   = ImGui::GetStyle().ItemSpacing.x;
+            picker.pathRow(none, options);
+            pickEnd = ImGui::GetItemRectMax().x;
+            pick    = ImGui::GetItemRectSize().x;
+        });
+    }
+    // Pick... ends the width of Clear and one gap before the row's end.
+    CHECK(std::abs(pickEnd - (right - pick - gap)) < 1.0f);
+}
