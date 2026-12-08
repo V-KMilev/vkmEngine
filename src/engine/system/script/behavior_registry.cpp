@@ -3,29 +3,40 @@
 #include "system/script/behavior_registry.h"
 
 #include <algorithm>
+#include <unordered_map>
+#include <utility>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
-namespace Vkm::Engine {
+namespace Vkm::Engine::BehaviorRegistry {
 
-BehaviorRegistry& BehaviorRegistry::get() {
-    static BehaviorRegistry s_instance;
-    return s_instance;
+namespace {
+
+std::unordered_map<std::string, Factory>& factories() {
+    static std::unordered_map<std::string, Factory> s_factories;
+    return s_factories;
 }
 
-void BehaviorRegistry::registerBehavior(std::string name, Factory factory) {
-    if (m_factories.count(name)) {
-        LOG_WARNING("Behavior '%s' already registered; overwriting", name.c_str());
+} // namespace
+
+bool add(std::string name, Factory factory) {
+    if (factories().count(name)) {
+        LOG_ERROR(
+            "Two behaviors are named '%s': a behavior's name is its class's, without its namespace, so rename one",
+            name.c_str()
+        );
+        return false;
     }
-    m_factories[std::move(name)] = std::move(factory);
+    factories().emplace(std::move(name), std::move(factory));
+    return true;
 }
 
-std::unique_ptr<Behavior> BehaviorRegistry::create(const std::string& name) const {
-    auto it = m_factories.find(name);
-    if (it != m_factories.end()) return it->second();
+std::unique_ptr<BehaviorBase> create(const std::string& name) {
+    const auto it = factories().find(name);
+    if (it != factories().end()) return it->second();
 
-    // An empty registry means no module was loaded; "unregistered" would blame the scene.
-    if (m_factories.empty()) {
+    // No module was loaded, so the fault is not in the scene.
+    if (factories().empty()) {
         LOG_INFO("No gameplay module loaded, so behavior '%s' is left unbuilt", name.c_str());
     } else {
         LOG_ERROR("No behavior registered for '%s' (typo? unregistered behavior?)", name.c_str());
@@ -33,20 +44,20 @@ std::unique_ptr<Behavior> BehaviorRegistry::create(const std::string& name) cons
     return nullptr;
 }
 
-bool BehaviorRegistry::contains(const std::string& name) const {
-    return m_factories.count(name) != 0;
+bool contains(const std::string& name) {
+    return factories().count(name) != 0;
 }
 
-std::vector<std::string> BehaviorRegistry::names() const {
+std::vector<std::string> names() {
     std::vector<std::string> out;
-    out.reserve(m_factories.size());
-    for (const auto& [name, factory] : m_factories) out.push_back(name);
+    out.reserve(factories().size());
+    for (const auto& [name, factory] : factories()) out.push_back(name);
     std::sort(out.begin(), out.end());
     return out;
 }
 
-void BehaviorRegistry::clear() {
-    m_factories.clear();
+void clear() {
+    factories().clear();
 }
 
-} // namespace Vkm::Engine
+} // namespace Vkm::Engine::BehaviorRegistry

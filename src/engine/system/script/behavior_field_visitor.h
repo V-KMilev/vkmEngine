@@ -4,21 +4,57 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "base/container/storage_index.h"
+#include "resource/asset_ref.h"
+#include "base/reflect/field_info.h"
 #include "resource/asset_type.h"
 
 namespace Vkm::Engine {
 
+/// An AssetRef field, whatever kind of asset it names.
+struct AssetField {
+    AssetType     type;         ///< The kind that the field can name.
+    StorageIndex& key;          ///< Null when the field names no asset.
+    MissingName&  missingName;  ///< A name that a file gave and that no asset has (AssetRef::missingName).
+};
+
+/// A list field (std::vector), whatever its elements are.
+class ListField {
+    public:
+        template<typename E>
+        explicit ListField(std::vector<E>& list)
+            : m_list(&list)
+            , m_size([](const void* at) { return static_cast<const std::vector<E>*>(at)->size(); })
+            , m_resize([](void* at, std::size_t count) { static_cast<std::vector<E>*>(at)->resize(count); })
+            , m_erase([](void* at, std::size_t index) {
+                std::vector<E>& held = *static_cast<std::vector<E>*>(at);
+                held.erase(held.begin() + static_cast<std::ptrdiff_t>(index));
+            })
+        {}
+
+        std::size_t size() const { return m_size(m_list); }
+
+        /// An added element holds its type's defaults.
+        void resize(std::size_t count) const { m_resize(m_list, count); }
+
+        void erase(std::size_t index) const { m_erase(m_list, index); }
+
+    private:
+        void* m_list;
+        std::size_t (*m_size)(const void* list);
+        void        (*m_resize)(void* list, std::size_t count);
+        void        (*m_erase)(void* list, std::size_t index);
+};
+
 /**
- * @brief Type-erased visitor over a behavior's reflected authoring fields.
+ * @brief The base class for code that goes through the reflected fields of a behavior.
  *
- * `ReflectedBehavior::visitFields` dispatches each field: leaves to a `field()`
- * overload (the one closed set; add an overload for a new type), VKM_ENUM_NAMES enums
- * to `enumField()`, AssetRef<Asset> to `assetField()`, and VKM_REFLECT-ed structs
- * through beginStruct()/endStruct().
+ * The field() overloads are the only list of supported simple types.
  */
 class BehaviorFieldVisitor {
     public:
@@ -32,64 +68,84 @@ class BehaviorFieldVisitor {
         BehaviorFieldVisitor& operator=(BehaviorFieldVisitor && other) = delete;
 
     public:
-        virtual void field(const char* name, float& value)       = 0;
-        virtual void field(const char* name, int& value)         = 0;
-        virtual void field(const char* name, bool& value)        = 0;
-        virtual void field(const char* name, glm::vec2& value)   = 0;
-        virtual void field(const char* name, glm::vec3& value)   = 0;
-        virtual void field(const char* name, glm::vec4& value)   = 0;
-        virtual void field(const char* name, glm::quat& value)   = 0;
-        virtual void field(const char* name, std::string& value) = 0;
+        virtual void field(const FieldInfo& info, float& value)       = 0;
+        virtual void field(const FieldInfo& info, int& value)         = 0;
+        virtual void field(const FieldInfo& info, bool& value)        = 0;
+        virtual void field(const FieldInfo& info, glm::vec2& value)   = 0;
+        virtual void field(const FieldInfo& info, glm::vec3& value)   = 0;
+        virtual void field(const FieldInfo& info, glm::vec4& value)   = 0;
+        virtual void field(const FieldInfo& info, glm::quat& value)   = 0;
+        virtual void field(const FieldInfo& info, std::string& value) = 0;
 
         /**
-         * @brief Visit an enum field, type-erased to (name index, name table).
+         * @brief Visit an enum field, as an index into the table of its names.
          *
-         * Serialize by name (names[index]), never the integer, so reordering values
-         * keeps scenes valid.
+         * Save the name and never the number, so that a scene stays valid when the enum's values change their order.
          *
-         * @param name  Field name.
-         * @param index In: current value. Out: the visitor's chosen value.
-         * @param names Value-ordered names[count] from the enum's EnumNames.
-         * @param count Number of names.
+         * @param info  The field's name, tip and range.
+         * @param index Change it to set the field.
+         * @param names The names of the values, in order.
+         * @param count How many names there are.
          */
-        virtual void enumField(const char* name, int& index, const char* const* names, std::size_t count) = 0;
+        virtual void enumField(
+            const FieldInfo& info,
+            int& index,
+            const char* const* names,
+            std::size_t count
+        ) = 0;
 
         /**
-         * @brief Visit a field that names an asset, type-erased to (name, kind).
+         * @brief Visit a field that names an asset (AssetRef).
          *
-         * The name, not a handle, is the serializable identity; a serializer needs @p type
-         * to save the asset too, or the reference resolves to nothing on load.
+         * A file holds the asset's name (ResourceManager::nameOf, loadAsset).
          *
-         * @param name      Field name.
-         * @param assetName In: the current reference, empty for none. Out: the
-         *                  visitor's chosen one.
-         * @param type      Asset kind the field may reference.
+         * @param info  The field's name, tip and range.
+         * @param asset Change its key and its missing name to set the field.
          */
-        virtual void assetField(const char* name, std::string& assetName, AssetType type) = 0;
+        virtual void assetField(const FieldInfo& info, AssetField asset) = 0;
 
         /**
-         * @brief Enter a nested reflected-struct field; return true to descend.
+         * @brief Visit a field that names a prefab file (PrefabRef).
          *
-         * False skips the children and no endStruct() follows, so open per-struct scope
-         * (a JSON sub-object, a tree node) only on the true path.
-         *
-         * @param name Field name of the nested struct.
-         * @return True to visit its sub-fields and then endStruct().
+         * @param info The field's name, tip and range.
+         * @param path From the project's root, empty for none. Change it to set the field.
          */
-        virtual bool beginStruct(const char* name) = 0;
+        virtual void prefabField(const FieldInfo& info, std::string& path) = 0;
 
         /**
-         * @brief Leave the struct opened by a beginStruct() that returned true.
+         * @brief Begin a field that is a reflected struct.
+         *
+         * @param info The struct's field.
+         * @return Whether to visit the fields inside and then call endStruct(). With false, neither happens.
+         */
+        virtual bool beginStruct(const FieldInfo& info) = 0;
+
+        /**
+         * @brief End the struct whose beginStruct() returned true.
          */
         virtual void endStruct() = 0;
+
+        /**
+         * @brief Begin a field that is a list.
+         *
+         * Each element is then visited as a field of its own, with the list's @p info: its range and tip are the elements'.
+         *
+         * @param info The list's field.
+         * @param list Change its length here, or in endList(), after the elements.
+         * @return Whether to visit the elements and then call endList(). With false, neither happens.
+         */
+        virtual bool beginList(const FieldInfo& info, ListField list) = 0;
+
+        /**
+         * @brief End the list whose beginList() returned true.
+         */
+        virtual void endList() = 0;
 };
 
 /**
- * @brief True iff BehaviorFieldVisitor has a field() overload accepting V&.
+ * @brief Whether BehaviorFieldVisitor has a field() overload for V&.
  *
- * Derived from the overload set. The diagnostic is detail::visitField's static_assert.
- *
- * @tparam V Field type asked about.
+ * @tparam V The field's type.
  */
 template<typename V, typename = void>
 inline constexpr bool VISITOR_SUPPORTS_FIELD = false;
@@ -98,7 +154,7 @@ template<typename V>
 inline constexpr bool VISITOR_SUPPORTS_FIELD<
     V,
     std::void_t<decltype(
-        std::declval<BehaviorFieldVisitor&>().field(std::declval<const char*>(), std::declval<V&>())
+        std::declval<BehaviorFieldVisitor&>().field(std::declval<const FieldInfo&>(), std::declval<V&>())
     )>
 > = true;
 
