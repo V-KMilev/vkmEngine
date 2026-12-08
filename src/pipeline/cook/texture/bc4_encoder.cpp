@@ -1,27 +1,21 @@
-#include "cook/bc4_encoder.h"
+#include "cook/texture/bc4_encoder.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
-namespace Vkm::Engine::AssetCooker {
+namespace Vkm::Engine::Cook {
 
 namespace {
 
-// Compared in 35ths: the palettes interpolate in sevenths and fifths, and 35 is whole in both.
-constexpr int64_t SCALE = 35;
+constexpr int64_t SCALE = 35;  ///< Values are compared in units of 1/35, in which the steps of both palettes, 1/7 and 1/5, are whole numbers.
 
-// Nearly every block's endpoints have stopped moving by then.
-constexpr int REFINE_ROUNDS = 4;
-
-/**
- * @brief One candidate encoding: the endpoints, the index each texel picked, and
- *        the squared error that leaves, in 35ths squared.
- */
+// The error is in units of 1/35, squared.
 struct Fit {
-    int      e0 = 0;
-    int      e1 = 0;
+    int      e0          = 0;
+    int      e1          = 0;
     uint8_t  indices[16] = {};
-    uint64_t error = 0;
+    uint64_t error       = 0;
 };
 
 int64_t divideRounded(int64_t numerator, int64_t denominator) {
@@ -30,8 +24,7 @@ int64_t divideRounded(int64_t numerator, int64_t denominator) {
         : -((-numerator + denominator / 2) / denominator);
 }
 
-// The eight palette entries, in 35ths. e0 > e1 selects the eight-value palette; otherwise four
-// entries between them, then exact 0 and 255.
+// The result is in units of 1/35.
 void decodePalette(int e0, int e1, int64_t out[8]) {
     out[0] = e0 * SCALE;
     out[1] = e1 * SCALE;
@@ -44,7 +37,6 @@ void decodePalette(int e0, int e1, int64_t out[8]) {
     }
 }
 
-// Give every texel the palette entry nearest its value, and say what that costs.
 uint64_t assignIndices(const uint8_t values[16], int e0, int e1, uint8_t indices[16]) {
     int64_t palette[8];
     decodePalette(e0, e1, palette);
@@ -52,11 +44,11 @@ uint64_t assignIndices(const uint8_t values[16], int e0, int e1, uint8_t indices
     uint64_t total = 0;
     for (int i = 0; i < 16; ++i) {
         const int64_t value = values[i] * SCALE;
-        uint8_t  best      = 0;
+        uint8_t best = 0;
         uint64_t bestError = UINT64_MAX;
         for (uint8_t k = 0; k < 8; ++k) {
-            const int64_t  difference = palette[k] - value;
-            const uint64_t error      = static_cast<uint64_t>(difference * difference);
+            const int64_t difference = palette[k] - value;
+            const uint64_t error     = static_cast<uint64_t>(difference * difference);
             if (error < bestError) {
                 bestError = error;
                 best      = k;
@@ -68,11 +60,17 @@ uint64_t assignIndices(const uint8_t values[16], int e0, int e1, uint8_t indices
     return total;
 }
 
-// Least-squares endpoints for @p indices: each entry is ((steps - t) * e0 + t * e1) / steps, and
-// the normal equations are solved exactly. Texels on the fixed 0 or 255 are left out. False when
-// every texel is on one weight.
-bool fitEndpoints(const uint8_t values[16], const uint8_t indices[16], int64_t steps, int& e0, int& e1) {
-    int64_t aa = 0, ab = 0, bb = 0, av = 0, bv = 0;
+struct Endpoints {
+    int e0 = 0;
+    int e1 = 0;
+};
+
+std::optional<Endpoints> fitEndpoints(const uint8_t values[16], const uint8_t indices[16], int64_t steps) {
+    int64_t aa = 0;
+    int64_t ab = 0;
+    int64_t bb = 0;
+    int64_t av = 0;
+    int64_t bv = 0;
     for (int i = 0; i < 16; ++i) {
         const int64_t index = indices[i];
         int64_t t = 0;
@@ -90,35 +88,34 @@ bool fitEndpoints(const uint8_t values[16], const uint8_t indices[16], int64_t s
     }
 
     const int64_t determinant = aa * bb - ab * ab;
-    if (determinant == 0) return false;
+    if (determinant == 0) return std::nullopt;
     const int64_t fit0 = divideRounded(steps * (bb * av - ab * bv), determinant);
     const int64_t fit1 = divideRounded(steps * (aa * bv - ab * av), determinant);
-    e0 = static_cast<int>(std::clamp<int64_t>(fit0, 0, 255));
-    e1 = static_cast<int>(std::clamp<int64_t>(fit1, 0, 255));
-    return true;
+    return Endpoints{
+        static_cast<int>(std::clamp<int64_t>(fit0, 0, 255)),
+        static_cast<int>(std::clamp<int64_t>(fit1, 0, 255))
+    };
 }
 
-// Refine from @p e0 and @p e1, keeping the endpoint order that selects the @p eight palette.
 Fit refine(const uint8_t values[16], int e0, int e1, bool eight) {
     Fit best;
     best.e0    = e0;
     best.e1    = e1;
     best.error = assignIndices(values, e0, e1, best.indices);
 
-    Fit current = best;
-    for (int round = 0; round < REFINE_ROUNDS && best.error > 0; ++round) {
-        int next0 = 0;
-        int next1 = 0;
-        if (!fitEndpoints(values, current.indices, eight ? 7 : 5, next0, next1)) break;
-        if (eight ? next0 < next1 : next0 > next1) std::swap(next0, next1);
-        // Equal endpoints would select the other palette.
-        if (eight && next0 == next1) break;
-        if (next0 == current.e0 && next1 == current.e1) break;
-
-        current.e0    = next0;
-        current.e1    = next1;
-        current.error = assignIndices(values, next0, next1, current.indices);
-        if (current.error < best.error) best = current;
+    // Each round lowers the error, so the rounds end.
+    while (best.error > 0) {
+        const std::optional<Endpoints> fitted = fitEndpoints(values, best.indices, eight ? 7 : 5);
+        if (!fitted) break;
+        Fit next;
+        next.e0 = fitted->e0;
+        next.e1 = fitted->e1;
+        if (eight ? next.e0 < next.e1 : next.e0 > next.e1) std::swap(next.e0, next.e1);
+        // With equal endpoints, the block would use the other palette.
+        if (eight && next.e0 == next.e1) break;
+        next.error = assignIndices(values, next.e0, next.e1, next.indices);
+        if (next.error >= best.error) break;
+        best = next;
     }
     return best;
 }
@@ -136,10 +133,10 @@ void pack(const Fit& fit, uint8_t block[8]) {
 void encodeBC4Block(const uint8_t values[16], uint8_t block[8]) {
     const auto [low, high] = std::minmax_element(values, values + 16);
 
-    // A flat block is exact under either palette with both endpoints on it.
+    // When all values are equal, both palettes give them exactly.
     Fit eight = refine(values, *high, *low, *high != *low);
 
-    // The six-value palette has exact 0 and 255, so its endpoints span only what lies between.
+    // The palette of six values already has 0 and 255, so its endpoints only need to cover the values between them.
     int innerLow  = 255;
     int innerHigh = 0;
     for (int i = 0; i < 16; ++i) {
@@ -164,4 +161,4 @@ void encodeBC5Block(const uint8_t texels[32], uint8_t block[16]) {
     encodeBC4Block(green, block + 8);
 }
 
-} // namespace Vkm::Engine::AssetCooker
+} // namespace Vkm::Engine::Cook
