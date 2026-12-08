@@ -15,81 +15,81 @@ namespace Vkm::Engine {
 class ResourceManager;
 
 /**
- * @brief A terrain as bytes: the .terrain file the editor writes into a project, and the body of its
- *        cooked file.
+ * @brief The format of a .terrain file.
  *
- * Kept by name where the asset holds handles - its layers' materials, its plants' meshes and
- * materials - and resolved again against a graph that holds them (resolve()). The file is the
- * terrain's source: its cook copies the body, so what a project carries is what is drawn.
+ * It has the names of the layers' and the plants' assets where the terrain has handles, and the cook copies its body unchanged.
  */
 namespace TerrainFile {
 
-/// The magic a .terrain file starts with, then VERSION.
-inline constexpr char MAGIC[4] = {'V', 'K', 'M', 'T'};
+inline constexpr char MAGIC[4] = {'V', 'K', 'M', 'T'};  ///< The first bytes of the file. VERSION follows them.
 
-/// The body's layout; readBody() refuses a file of another.
-inline constexpr uint32_t VERSION = 1;
+inline constexpr uint32_t VERSION = 1;  ///< Of the body's layout. readBody() refuses any other.
 
-/// The longest name a body keeps.
-inline constexpr uint32_t MAX_NAME = 4096;
-
-/// What a body names, in the order resolve() reads it back.
+/// The names in a body.
 struct Names {
-    std::array<std::string, MaterialAsset::MAX_LAYERS> layers;
-    /// Per foliage layer, per part: its mesh's name, then its material's.
-    std::vector<std::vector<std::pair<std::string, std::string>>> plants;
+    std::array<std::string, MaterialAsset::MAX_LAYERS>            layers;
+    std::vector<std::vector<std::pair<std::string, std::string>>> plants;  ///< For each foliage layer and each part of its plant: the mesh, then the material.
 };
 
 /**
- * @brief @p terrain's body: its grid, maps and plants, its handles as their assets' names.
+ * @brief Make the body of a terrain, with names in place of handles.
  *
- * @param terrain   The terrain.
- * @param resources Names its handles; a hidden or unnamed asset is kept as no name, and warned of.
- * @return The bytes.
+ * @param terrain   Where an asset was not found, the name that its reference keeps is written (AssetRef::missingName).
+ * @param resources The graph that holds the assets. A hidden or unnamed one is written as no name, with a warning.
+ * @return The bytes of the body.
  */
 std::vector<uint8_t> encode(const TerrainAsset& terrain, const ResourceManager& resources);
 
-/**
- * @brief Read a body back into @p out, its handles left empty and their names in @p names.
- *
- * @param bytes What encode() wrote.
- * @param size  How many there are.
- * @param out   Filled when the body is sound.
- * @param names The names it keeps.
- * @param error Why it is not, when it is not.
- * @return False for a body cut short, too long, or out of a terrain's bounds.
- */
-bool decode(const uint8_t* bytes, size_t size, TerrainAsset& out, Names& names, std::string& error);
+/// What decode() gives.
+struct Decoded {
+    TerrainAsset terrain;  ///< Empty when the body was refused.
+    Names        names;    ///< Of the assets for the terrain's handles.
+    std::string  error;    ///< Why the body was refused, else empty.
+};
 
 /**
- * @brief Give @p terrain the handles @p names names, from @p resources; a name it does not hold
- *        stays empty, and is warned of.
+ * @brief Read a body.
  *
- * @param terrain   Filled by decode().
- * @param names     What decode() read.
- * @param resources Holds the materials and meshes named.
+ * @param bytes As encode() wrote them.
+ * @param size  The number of bytes.
+ * @return The terrain with empty handles and their names, or only the error when the body is cut short, too long or outside the limits of a terrain.
+ */
+Decoded decode(const uint8_t* bytes, size_t size);
+
+/**
+ * @brief Set the references of a terrain to the assets of these names.
+ *
+ * Where the graph does not hold one, the reference keeps its name (AssetRef::missingName).
+ *
+ * @param terrain   As decode() returned it.
+ * @param names     As decode() returned them.
+ * @param resources The graph, with the materials and the meshes already loaded.
  */
 void resolve(TerrainAsset& terrain, const Names& names, const ResourceManager& resources);
 
 /**
- * @brief Write @p terrain to @p path as a .terrain file, through a temporary file.
+ * @brief Write a .terrain file, as a whole or not at all.
  *
- * @param path      Where.
- * @param terrain   The terrain.
- * @param resources Names its handles.
- * @return False, having logged, when it could not be written.
+ * @param path      The file.
+ * @param terrain   The terrain to write.
+ * @param resources The graph that holds its assets.
+ * @return False, after logging why, when it could not be written.
  */
 bool write(const std::filesystem::path& path, const TerrainAsset& terrain, const ResourceManager& resources);
 
+/// What readBody() gives.
+struct Body {
+    std::vector<uint8_t> bytes;  ///< Everything after the magic and the version.
+    std::string          error;  ///< Why the file could not be read, else empty. It does not name the file.
+};
+
 /**
- * @brief The body of the .terrain file at @p path, its magic and version checked.
+ * @brief Read the body of a .terrain file.
  *
- * @param path  The file.
- * @param body  Its body.
- * @param error Why it could not be read.
- * @return False when it could not.
+ * @param path The file.
+ * @return The body, or only the error when the file does not open, is not a terrain file, or has another version.
  */
-bool readBody(const std::filesystem::path& path, std::vector<uint8_t>& body, std::string& error);
+Body readBody(const std::filesystem::path& path);
 
 } // namespace TerrainFile
 

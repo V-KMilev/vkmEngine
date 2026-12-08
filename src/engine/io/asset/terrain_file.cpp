@@ -6,103 +6,32 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
-#include <system_error>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
+#include "io/asset/byte_stream.h"
+#include "io/whole_file_write.h"
 #include "resource/resource_manager.h"
 
 namespace Vkm::Engine::TerrainFile {
 
 namespace {
 
-/// Appends values to a body.
-class Writer {
-    public:
-        explicit Writer(std::vector<uint8_t>& out) : m_out(out) {}
-        ~Writer() = default;
+void writeName(ByteWriter& w, const std::string& value) {
+    w.raw(static_cast<uint32_t>(value.size()));
+    w.chars(value);
+}
 
-        Writer(const Writer& other) = delete;
-        Writer& operator=(const Writer& other) = delete;
+bool readName(ByteReader& r, std::string& value) {
+    uint32_t length = 0;
+    // chars() refuses a length that goes past the end.
+    return r.raw(length) && r.chars(value, length);
+}
 
-        Writer(Writer && other) = delete;
-        Writer& operator=(Writer && other) = delete;
-
-    public:
-        template<typename T>
-        void raw(const T& value) {
-            const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
-            m_out.insert(m_out.end(), bytes, bytes + sizeof(T));
-        }
-
-        template<typename T>
-        void bulk(const std::vector<T>& values) {
-            const auto* bytes = reinterpret_cast<const uint8_t*>(values.data());
-            m_out.insert(m_out.end(), bytes, bytes + values.size() * sizeof(T));
-        }
-
-        void name(const std::string& value) {
-            raw(static_cast<uint32_t>(value.size()));
-            m_out.insert(m_out.end(), value.begin(), value.end());
-        }
-
-    private:
-        std::vector<uint8_t>& m_out;
-};
-
-/// Takes values off a body, refusing to read past its end.
-class Reader {
-    public:
-        Reader(const uint8_t* bytes, size_t size) : m_at(bytes), m_left(size) {}
-        ~Reader() = default;
-
-        Reader(const Reader& other) = delete;
-        Reader& operator=(const Reader& other) = delete;
-
-        Reader(Reader && other) = delete;
-        Reader& operator=(Reader && other) = delete;
-
-    public:
-        template<typename T>
-        bool raw(T& value) {
-            if (m_left < sizeof(T)) return false;
-            std::memcpy(&value, m_at, sizeof(T));
-            m_at += sizeof(T);
-            m_left -= sizeof(T);
-            return true;
-        }
-
-        template<typename T>
-        bool bulk(std::vector<T>& values, size_t count) {
-            if (count > m_left / sizeof(T)) return false;
-            values.resize(count);
-            std::memcpy(values.data(), m_at, count * sizeof(T));
-            m_at += count * sizeof(T);
-            m_left -= count * sizeof(T);
-            return true;
-        }
-
-        bool name(std::string& value) {
-            uint32_t length = 0;
-            if (!raw(length) || length > MAX_NAME || length > m_left) return false;
-            value.assign(reinterpret_cast<const char*>(m_at), length);
-            m_at += length;
-            m_left -= length;
-            return true;
-        }
-
-        size_t left() const { return m_left; }
-
-    private:
-        const uint8_t* m_at;
-        size_t         m_left;
-};
-
-/// @p handle's asset's name, or none for a hidden or unnamed one, which is warned of.
 template<typename Asset>
-std::string nameOf(const Handle<Asset>& handle, const ResourceManager& resources, const char* what) {
-    if (!handle) return {};
-    const Asset* asset = resources.tryGet(handle);
+std::string nameOf(const AssetRef<Asset>& ref, const ResourceManager& resources, const char* what) {
+    if (!ref) return ref.missingName.str();
+    const Asset* asset = resources.tryGet(ref);
     if (!asset || asset->isHidden() || asset->name().empty()) {
         LOG_WARNING("Terrain: a %s it names has no name to keep, so is dropped", what);
         return {};
@@ -110,14 +39,19 @@ std::string nameOf(const Handle<Asset>& handle, const ResourceManager& resources
     return asset->name();
 }
 
+template<typename Asset>
+void refer(AssetRef<Asset>& ref, const std::string& name, const ResourceManager& resources) {
+    ref = {resources.findByName<Asset>(name), name};
+}
+
 } // namespace
 
 std::vector<uint8_t> encode(const TerrainAsset& terrain, const ResourceManager& resources) {
     std::vector<uint8_t> out;
-    Writer w(out);
+    ByteWriter w(out);
     w.raw(terrain.resolution);
     w.raw(terrain.size);
-    for (const MaterialHandle& layer : terrain.layers) w.name(nameOf(layer, resources, "layer material"));
+    for (const auto& layer : terrain.layers) writeName(w, nameOf(layer, resources, "layer material"));
     for (const float tiling : terrain.layerTiling) w.raw(tiling);
     w.bulk(terrain.heights);
     w.bulk(terrain.weights);
@@ -125,197 +59,175 @@ std::vector<uint8_t> encode(const TerrainAsset& terrain, const ResourceManager& 
     for (const TerrainFoliage& layer : terrain.foliage) {
         w.raw(static_cast<uint32_t>(layer.parts.size()));
         for (const TerrainPlantPart& part : layer.parts) {
-            w.name(nameOf(part.mesh, resources, "plant mesh"));
-            w.name(nameOf(part.material, resources, "plant material"));
+            writeName(w, nameOf(part.mesh, resources, "plant mesh"));
+            writeName(w, nameOf(part.material, resources, "plant material"));
             w.raw(part.local);
         }
-        w.raw(layer.perSquareMetre);
+        w.raw(layer.perSquareMeter);
         w.raw(layer.minScale);
         w.raw(layer.maxScale);
         w.raw(layer.maxDistance);
         w.raw(layer.seed);
         w.raw(static_cast<uint8_t>(layer.castShadows ? 1 : 0));
-        w.bulk(layer.density);
+        // A layer that was never painted has no density map, and the file always has one.
+        if (layer.density.empty()) {
+            w.bulk(std::vector<uint8_t>(terrain.vertexCount(), 0));
+        } else {
+            w.bulk(layer.density);
+        }
     }
     return out;
 }
 
-bool decode(const uint8_t* bytes, size_t size, TerrainAsset& out, Names& names, std::string& error) {
-    Reader r(bytes, size);
-    TerrainAsset terrain;
-    Names        read;
-    if (!r.raw(terrain.resolution) || !r.raw(terrain.size)) {
-        error = "cut short in its grid";
-        return false;
-    }
+namespace {
+
+// Each reads one part of the body. It returns why the body is refused, or an empty string.
+
+std::string readGrid(ByteReader& r, TerrainAsset& terrain) {
+    if (!r.raw(terrain.resolution) || !r.raw(terrain.size)) return "cut short in its grid";
     if (!TerrainAsset::validResolution(terrain.resolution)) {
-        error = "a resolution of " + std::to_string(terrain.resolution) + ", not 2^n + 1 within bounds";
-        return false;
+        return "a resolution of " + std::to_string(terrain.resolution) + ", not 2^n + 1 within bounds";
     }
-    if (!std::isfinite(terrain.size) || terrain.size <= 0.0f) {
-        error = "a size that is not a positive length";
-        return false;
-    }
-    for (std::string& layer : read.layers) {
-        if (!r.name(layer)) {
-            error = "cut short in its layers";
-            return false;
-        }
+    if (!std::isfinite(terrain.size) || terrain.size <= 0.0f) return "a size that is not a positive length";
+    return {};
+}
+
+std::string readLayers(ByteReader& r, TerrainAsset& terrain, Names& names) {
+    for (std::string& layer : names.layers) {
+        if (!readName(r, layer)) return "cut short in its layers";
     }
     for (float& tiling : terrain.layerTiling) {
         if (!r.raw(tiling) || !std::isfinite(tiling) || tiling <= 0.0f) {
-            error = "a layer's tiling that is not a positive length";
-            return false;
+            return "a layer's tiling that is not a positive length";
         }
     }
-    const size_t vertices = static_cast<size_t>(terrain.resolution) * terrain.resolution;
-    if (!r.bulk(terrain.heights, vertices) || !r.bulk(terrain.weights, vertices * 4)) {
-        error = "cut short in its heights or weights";
-        return false;
+    return {};
+}
+
+std::string readSurface(ByteReader& r, TerrainAsset& terrain) {
+    const size_t vertices = terrain.vertexCount();
+    if (!r.bulk(terrain.heights, vertices)
+        || !r.bulk(terrain.weights, vertices * TerrainAsset::WEIGHTS_PER_VERTEX)) {
+        return "cut short in its heights or weights";
     }
-    for (const float height : terrain.heights) {
-        if (!std::isfinite(height)) {
-            error = "a height that is not a number";
-            return false;
+    const bool numbers = std::all_of(
+        terrain.heights.begin(),
+        terrain.heights.end(),
+        [](float h) { return std::isfinite(h); }
+    );
+    return numbers ? std::string{} : "a height that is not a number";
+}
+
+std::string readFoliageLayer(
+    ByteReader& r,
+    size_t vertices,
+    TerrainFoliage& layer,
+    std::vector<std::pair<std::string, std::string>>& parts
+) {
+    uint32_t count = 0;
+    // Each part holds at least its matrix.
+    if (!r.raw(count) || count > r.left() / sizeof(glm::mat4)) return "a plant of more parts than its file holds";
+    layer.parts.resize(count);
+    parts.resize(count);
+    for (uint32_t p = 0; p < count; ++p) {
+        if (!readName(r, parts[p].first) || !readName(r, parts[p].second) || !r.raw(layer.parts[p].local)) {
+            return "cut short in a plant";
+        }
+        const float* local = &layer.parts[p].local[0][0];
+        if (!std::all_of(local, local + 16, [](float v) { return std::isfinite(v); })) {
+            return "a plant part placed by a matrix that is not numbers";
         }
     }
-    uint32_t foliage = 0;
-    if (!r.raw(foliage) || foliage > TerrainAsset::MAX_FOLIAGE) {
-        error = "more foliage layers than a terrain holds, or none said";
-        return false;
+    uint8_t casts = 0;
+    if (!r.raw(layer.perSquareMeter) || !r.raw(layer.minScale) || !r.raw(layer.maxScale)
+        || !r.raw(layer.maxDistance) || !r.raw(layer.seed) || !r.raw(casts)
+        || !r.bulk(layer.density, vertices)) {
+        return "cut short in a foliage layer";
     }
-    terrain.foliage.resize(foliage);
-    read.plants.resize(foliage);
-    for (uint32_t f = 0; f < foliage; ++f) {
-        TerrainFoliage& layer = terrain.foliage[f];
-        uint32_t        parts = 0;
-        if (!r.raw(parts) || parts > TerrainAsset::MAX_PLANT_PARTS) {
-            error = "a plant of more parts than one holds";
-            return false;
-        }
-        layer.parts.resize(parts);
-        read.plants[f].resize(parts);
-        for (uint32_t p = 0; p < parts; ++p) {
-            if (!r.name(read.plants[f][p].first) || !r.name(read.plants[f][p].second)
-                || !r.raw(layer.parts[p].local)) {
-                error = "cut short in a plant";
-                return false;
-            }
-            const float* local = &layer.parts[p].local[0][0];
-            if (!std::all_of(local, local + 16, [](float v) { return std::isfinite(v); })) {
-                error = "a plant part placed by a matrix that is not numbers";
-                return false;
-            }
-        }
-        uint8_t casts = 0;
-        if (!r.raw(layer.perSquareMetre) || !r.raw(layer.minScale) || !r.raw(layer.maxScale)
-            || !r.raw(layer.maxDistance) || !r.raw(layer.seed) || !r.raw(casts)
-            || !r.bulk(layer.density, vertices)) {
-            error = "cut short in a foliage layer";
-            return false;
-        }
-        layer.castShadows = casts != 0;
-        const bool scales = std::isfinite(layer.minScale) && std::isfinite(layer.maxScale)
-            && layer.minScale > 0.0f && layer.minScale <= layer.maxScale;
-        if (!std::isfinite(layer.perSquareMetre) || layer.perSquareMetre < 0.0f || !scales
-            || !std::isfinite(layer.maxDistance) || layer.maxDistance < 0.0f) {
-            error = "a foliage layer whose density, sizes or draw distance are no lengths";
-            return false;
-        }
+    layer.castShadows = casts != 0;
+    const bool scales = std::isfinite(layer.minScale) && std::isfinite(layer.maxScale)
+        && layer.minScale > 0.0f && layer.minScale <= layer.maxScale;
+    if (!std::isfinite(layer.perSquareMeter) || layer.perSquareMeter < 0.0f || !scales
+        || !std::isfinite(layer.maxDistance) || layer.maxDistance < 0.0f) {
+        return "a foliage layer whose density, sizes or draw distance are no lengths";
     }
-    if (r.left() != 0) {
-        error = "bytes past its end";
-        return false;
+    return {};
+}
+
+std::string readFoliage(ByteReader& r, TerrainAsset& terrain, Names& names) {
+    uint32_t count = 0;
+    if (!r.raw(count) || count > TerrainAsset::MAX_FOLIAGE) {
+        return "more foliage layers than a terrain holds, or none said";
     }
-    out.resolution = terrain.resolution;
-    out.size       = terrain.size;
-    out.heights    = std::move(terrain.heights);
-    out.weights    = std::move(terrain.weights);
-    out.layerTiling = terrain.layerTiling;
-    out.foliage    = std::move(terrain.foliage);
-    out.layers     = {};
-    names          = std::move(read);
-    return true;
+    terrain.foliage.resize(count);
+    names.plants.resize(count);
+    for (uint32_t f = 0; f < count; ++f) {
+        std::string why = readFoliageLayer(r, terrain.vertexCount(), terrain.foliage[f], names.plants[f]);
+        if (!why.empty()) return why;
+    }
+    return {};
+}
+
+} // namespace
+
+Decoded decode(const uint8_t* bytes, size_t size) {
+    ByteReader   r(bytes, size);
+    Decoded      read;
+    std::string& error = read.error;
+    error = readGrid(r, read.terrain);
+    if (error.empty()) error = readLayers(r, read.terrain, read.names);
+    if (error.empty()) error = readSurface(r, read.terrain);
+    if (error.empty()) error = readFoliage(r, read.terrain, read.names);
+    if (error.empty() && r.left() != 0) error = "bytes past its end";
+    if (!error.empty()) {
+        Decoded refused;
+        refused.error = std::move(error);
+        return refused;
+    }
+    return read;
 }
 
 void resolve(TerrainAsset& terrain, const Names& names, const ResourceManager& resources) {
-    const auto find = [&](const auto& handleOfName, const std::string& name, const char* what) {
-        using Handle = std::decay_t<decltype(handleOfName(name))>;
-        if (name.empty()) return Handle{};
-        const Handle handle = handleOfName(name);
-        if (!handle) LOG_WARNING("Terrain: no %s named '%s'; left empty", what, name.c_str());
-        return handle;
-    };
-    const auto material = [&](const std::string& n) { return resources.findByName<MaterialAsset>(n); };
-    const auto mesh     = [&](const std::string& n) { return resources.findByName<MeshAsset>(n); };
-    for (size_t i = 0; i < terrain.layers.size(); ++i) {
-        terrain.layers[i] = find(material, names.layers[i], "layer material");
-    }
+    for (size_t i = 0; i < terrain.layers.size(); ++i) refer(terrain.layers[i], names.layers[i], resources);
     for (size_t f = 0; f < terrain.foliage.size() && f < names.plants.size(); ++f) {
         std::vector<TerrainPlantPart>& parts = terrain.foliage[f].parts;
         for (size_t p = 0; p < parts.size() && p < names.plants[f].size(); ++p) {
-            parts[p].mesh     = find(mesh, names.plants[f][p].first, "plant mesh");
-            parts[p].material = find(material, names.plants[f][p].second, "plant material");
+            refer(parts[p].mesh, names.plants[f][p].first, resources);
+            refer(parts[p].material, names.plants[f][p].second, resources);
         }
     }
 }
 
 bool write(const std::filesystem::path& path, const TerrainAsset& terrain, const ResourceManager& resources) {
     const std::vector<uint8_t> body = encode(terrain, resources);
-    std::error_code ec;
-    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), ec);
-    const std::filesystem::path tmp = std::filesystem::path(path).concat(".tmp");
-    {
-        std::ofstream out(tmp, std::ios::binary);
-        if (!out) {
-            LOG_ERROR("Terrain: cannot open '%s' for writing", tmp.string().c_str());
-            return false;
-        }
-        out.write(MAGIC, sizeof(MAGIC));
-        out.write(reinterpret_cast<const char*>(&VERSION), sizeof(VERSION));
-        out.write(reinterpret_cast<const char*>(body.data()), static_cast<std::streamsize>(body.size()));
-        out.close();
-        if (!out) {
-            LOG_ERROR("Terrain: write to '%s' failed", tmp.string().c_str());
-            std::filesystem::remove(tmp, ec);
-            return false;
-        }
-    }
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        LOG_ERROR(
-            "Terrain: rename '%s' -> '%s' failed: %s",
-            tmp.string().c_str(),
-            path.string().c_str(),
-            ec.message().c_str()
-        );
-        std::filesystem::remove(tmp, ec);
-        return false;
-    }
-    return true;
+    WholeFileWrite file(path, std::ios::binary, "Terrain");
+    if (!file) return false;
+    std::ofstream& out = file.stream();
+    out.write(MAGIC, sizeof(MAGIC));
+    out.write(reinterpret_cast<const char*>(&VERSION), sizeof(VERSION));
+    out.write(reinterpret_cast<const char*>(body.data()), static_cast<std::streamsize>(body.size()));
+    return file.commit();
 }
 
-bool readBody(const std::filesystem::path& path, std::vector<uint8_t>& body, std::string& error) {
+Body readBody(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        error = "cannot be opened";
-        return false;
-    }
     char     magic[sizeof(MAGIC)] = {};
-    uint32_t version              = 0;
+    uint32_t version = 0;
     in.read(magic, sizeof(magic));
     in.read(reinterpret_cast<char*>(&version), sizeof(version));
-    if (!in || std::memcmp(magic, MAGIC, sizeof(MAGIC)) != 0) {
-        error = "is not a terrain file";
-        return false;
+    Body body;
+    if (!in.is_open()) {
+        body.error = "cannot be opened";
+    } else if (!in || std::memcmp(magic, MAGIC, sizeof(MAGIC)) != 0) {
+        body.error = "is not a terrain file";
+    } else if (version != VERSION) {
+        body.error = "is version " + std::to_string(version)
+            + ", where this build reads " + std::to_string(VERSION);
+    } else if (!readRest(in, body.bytes)) {
+        body.error = "cannot be read";
     }
-    if (version != VERSION) {
-        error = "is version " + std::to_string(version) + ", where this build reads "
-            + std::to_string(VERSION);
-        return false;
-    }
-    body.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    return true;
+    if (!body.error.empty()) body.bytes.clear();
+    return body;
 }
 
 } // namespace Vkm::Engine::TerrainFile
