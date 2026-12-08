@@ -1,14 +1,15 @@
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include <nlohmann/json_fwd.hpp>
 
-#include "ecs/component/core/missing_assets.h"
 #include "ecs/entity.h"
-#include "ecs/entity_mapping.h"
-#include "io/scene/prefab.h"
+#include "io/asset/asset_loader.h"
+#include "io/scene/entity_mapping.h"
 
 namespace Vkm::Engine {
 
@@ -16,43 +17,19 @@ class Scene;
 class ResourceManager;
 
 /**
- * @brief Save / load a Scene + the assets it references to/from JSON.
+ * @brief Saves a Scene as JSON and loads it. Components name their assets, and each entity gets the slot that it was saved from.
  *
- * An `assets` block sits beside `entities`, rebuilt through
- * AssetSerializer::loadAssets; components name assets by `name`.
- *
- * load() stages the scene and the asset graph and swaps both in only on full
- * success; loadFromString() stages the scene only. Entities return to their
- * saved slots (Scene::createEntityAt), so references in the file need no remap.
+ * A load builds the new scene apart from the live one, and swaps it in only when everything succeeded.
  */
 namespace SceneSerializer {
     /**
-     * @brief Write every serialized component of @p id into @p out, naming the
-     *        entities they refer to by their scene slot.
+     * @brief Write the components of an entity that a scene saves.
      *
-     * @param scene     Scene holding the entity.
-     * @param id        Entity to serialize.
-     * @param out       JSON object to fill, keyed by component name.
-     * @param resources Resolves asset handles to their names.
-     */
-    void saveComponents(
-        const Scene& scene,
-        EntityId id,
-        nlohmann::json& out,
-        const ResourceManager& resources
-    );
-
-    /**
-     * @brief Write every serialized component of @p id into @p out, naming the
-     *        entities they refer to through @p name.
-     *
-     * For a carrier with its own numbering, such as a prefab's file order.
-     *
-     * @param scene     Scene holding the entity.
-     * @param id        Entity to serialize.
-     * @param out       JSON object to fill, keyed by component name.
-     * @param resources Resolves asset handles to their names.
-     * @param name      Names the entities the components refer to.
+     * @param scene     The scene that holds the entity.
+     * @param id        The entity to write.
+     * @param out       The JSON object to fill, with one key for each component.
+     * @param resources The graph that holds the assets.
+     * @param name      Gives the number of each entity that the components refer to.
      */
     void saveComponents(
         const Scene& scene,
@@ -63,99 +40,108 @@ namespace SceneSerializer {
     );
 
     /**
-     * @brief Add every component present in @p src to @p entity.
+     * @brief Add to an entity every component that @p src has, except its Hierarchy. The caller links the parents once all entities exist.
      *
-     * Hierarchy is not read: its parent may not exist yet, so callers wire it in
-     * a second pass.
-     *
-     * @param src       JSON object written by saveComponents.
-     * @param scene     Scene to add into.
-     * @param entity    The entity receiving the components.
-     * @param resources Resolves asset names back to handles.
-     * @param resolve   Reads the carrier's names for entities back to entities.
+     * @param src     As saveComponents() filled it.
+     * @param scene   The scene that holds the entity.
+     * @param entity  The entity that gets the components.
+     * @param loader  Turns names into assets.
+     * @param resolve Turns the numbers in the file into entities.
      */
     void loadComponents(
         const nlohmann::json& src,
         Scene& scene,
         EntityId entity,
-        const ResourceManager& resources,
+        const Loader& loader,
         const EntityResolver& resolve
     );
 
     /**
-     * @brief Save @p scene + the assets it references to @p path.
+     * @brief Builds the scene of a document in steps, in a scene of its own that is swapped in when it is complete. All of it runs on the frame's thread.
      *
-     * @param scene     Scene to write.
-     * @param resources Resolves each handle the scene holds to the name written.
-     * @param path      File to write.
-     * @return true on success; false (and a logged error) on I/O failure.
+     * The order is fixed, so the scene is the same however the steps are spread over frames.
+     */
+    class SceneBuild {
+        public:
+            /**
+             * @brief Prepare to build @p doc. Nothing is built before step() or finish().
+             *
+             * @param doc    A scene document. It must live longer than the build.
+             * @param loader How to load the named assets.
+             * @param source The name of the document, for the log.
+             */
+            SceneBuild(const nlohmann::json& doc, const Loader& loader, std::string source);
+            ~SceneBuild();
+
+            SceneBuild(const SceneBuild& other) = delete;
+            SceneBuild& operator=(const SceneBuild& other) = delete;
+
+            SceneBuild(SceneBuild && other) = delete;
+            SceneBuild& operator=(SceneBuild && other) = delete;
+
+        public:
+            /// Whether the build has ended: it is complete, or it has failed and logged why.
+            bool done() const;
+
+            /// Build one entity, one instance or the components of one entry, or end a phase. It does nothing once done() is true.
+            void step();
+
+            /// Build what is left. False, after logging why, when the build failed.
+            [[nodiscard]] bool build();
+
+            /**
+             * @brief Build what is left, and swap the new scene in. Call it once. It destroys the old world.
+             *
+             * @param scene The scene to replace.
+             * @return What build() returns. When false, @p scene is unchanged.
+             */
+            [[nodiscard]] bool finish(Scene& scene);
+
+        private:
+            struct State;
+
+        private:
+            std::unique_ptr<State> m_state;  ///< Null after finish().
+    };
+
+    /**
+     * @brief Save a scene to a file.
+     *
+     * @param scene     The scene to write.
+     * @param resources The graph that holds its assets.
+     * @param path      The file.
+     * @return False, after logging why, when the file could not be written.
      */
     [[nodiscard]] bool save(const Scene& scene, const ResourceManager& resources, const std::string& path);
 
     /**
-     * @brief Load a scene from @p path, replacing the live @p scene atomically.
+     * @brief Load a scene file all at once, as a SceneLoad that is finished immediately.
      *
-     * @param scene     Scene to replace.
-     * @param resources Asset graph, replaced by the one the file's assets build.
-     * @param path      File to read.
-     * @return true on success; false (and a logged error) on failure, with
-     *         the live scene untouched.
+     * @param scene  The scene to replace.
+     * @param loader How to load the named assets. Its graph then keeps only those that the new world uses.
+     * @param path   The file.
+     * @return False, after logging why, when the load failed. @p scene is then unchanged.
      */
-    [[nodiscard]] bool load(Scene& scene, ResourceManager& resources, const std::string& path);
+    [[nodiscard]] bool load(Scene& scene, const Loader& loader, const std::string& path);
 
     /**
-     * @brief The entries of @p id's unresolved-reference record whose field is
-     *        still empty.
+     * @brief Write a scene to a string, with the same content as save().
      *
-     * The record is never trimmed, since an undo can empty a filled field again
-     * and the name must still be there; readers ask this instead. Answered by
-     * writing the entity and reading the field back, as the save does.
-     *
-     * @param scene Scene holding the entity.
-     * @param resources Asset graph the entity's references resolve against.
-     * @param id Entity to ask about.
-     * @return The entries still unresolved, in record order; empty when none are.
-     */
-    std::vector<MissingAssetRef> unresolvedRefs(
-        const Scene& scene,
-        const ResourceManager& resources,
-        EntityId id
-    );
-
-    /**
-     * @brief Serialize @p scene + the assets it references to an in-memory JSON
-     *        string (same content as save(), no file written).
-     *
-     * Pairs with loadFromString(); see PlaySnapshot.
-     *
-     * @param scene     Scene to write.
-     * @param resources Resolves each handle the scene holds to the name written.
-     * @return The serialized document.
+     * @param scene     The scene to write.
+     * @param resources The graph that holds its assets.
+     * @return The document as text.
      */
     std::string saveToString(const Scene& scene, const ResourceManager& resources);
 
     /**
-     * @brief Load a scene from an in-memory JSON string produced by
-     *        saveToString(), replacing @p scene and merging into @p resources.
+     * @brief Load a scene from a string that saveToString() made. No asset is dropped from the graph, so every handle into it stays valid.
      *
-     * The scene swaps in as in load(); the asset graph is not swapped, so every
-     * handle issued from it stays valid. The document stores an instance as a
-     * reference, so @p instanceSlots restores where its own entities stood.
-     *
-     * @param text A document from saveToString().
-     * @param scene Scene to replace on success.
-     * @param resources Asset graph to resolve against, added to only where a
-     *        name is absent.
-     * @param instanceSlots Optional: Prefab::instanceSlotsOf the source world;
-     *        without it an instance's entities take whatever slots are free.
-     * @return true on success; false (and a logged error) on failure.
+     * @param text      As saveToString() returned it.
+     * @param scene     The scene to replace. It changes only on success.
+     * @param resources The graph. It gets the named assets that it does not hold yet.
+     * @return False, after logging why, when the load failed.
      */
-    [[nodiscard]] bool loadFromString(
-        const std::string& text,
-        Scene& scene,
-        ResourceManager& resources,
-        const Prefab::InstanceSlots* instanceSlots = nullptr
-    );
+    [[nodiscard]] bool loadFromString(const std::string& text, Scene& scene, ResourceManager& resources);
 
 } // namespace SceneSerializer
 
