@@ -1,0 +1,348 @@
+// The editor's previews on the GPU, asked for as the editor asks (preview/preview_framing.h): an asset on the previews' stage, and a texture's picture.
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <utility>
+#include <vector>
+
+#include "vkm_opengl/core/gl.h"
+
+#include "core/frame_work.h"
+#include "ecs/settings/environment.h"
+#include "io/asset/engine_assets.h"
+#include "io/project/render_settings.h"
+#include "preview/preview_assets.h"
+#include "preview/preview_framing.h"
+#include "resource/asset/texture_asset.h"
+#include "resource/resource_manager.h"
+#include "system/render/editor_render_hooks.h"
+#include "system/render/render_backend.h"
+
+#include "harness/check.h"
+#include "harness/projects.h"
+#include "render/opengl/gpu.h"
+#include "render/opengl/scenery.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+
+namespace {
+
+constexpr uint32_t SIDE = 256;  ///< A tile's side, in pixels.
+
+const glm::vec3 DARK = displayRGB(PREVIEW_SHADE) * 255.0f;  ///< The stage's dark, in levels.
+
+Picture readBack(GpuTextureId drawn, uint32_t width, uint32_t height) {
+    Picture picture;
+    if (drawn == 0) return picture;
+
+    const size_t row = static_cast<size_t>(width) * 4;
+    std::vector<uint8_t> rgba(row * height);
+    glGetTextureImage(
+        static_cast<GLuint>(drawn),
+        0,
+        GL_RGBA,
+        GL_UNSIGNED_BYTE,
+        static_cast<GLsizei>(rgba.size()),
+        rgba.data()
+    );
+    picture.width  = width;
+    picture.height = height;
+    picture.rgb.reserve(static_cast<size_t>(width) * height * 3);
+    for (uint32_t y = height; y-- > 0;) {
+        for (uint32_t x = 0; x < width; ++x) {
+            const uint8_t* texel = &rgba[y * row + static_cast<size_t>(x) * 4];
+            picture.rgb.insert(picture.rgb.end(), texel, texel + 3);
+        }
+    }
+    return picture;
+}
+
+// Asks once a frame until it draws, as the editor does: the studio's image loads on a worker, and the room is made a piece at a time.
+Picture preview(Screen& screen, const PreviewRequest& request) {
+    EditorRenderHooks* hooks = screen.backend().editorHooks();
+    GpuTextureId drawn = hooks->renderPreview(request, screen.resources());
+    const auto drawnInAFrame = [&] {
+        screen.game().engine().work().beginFrame(std::chrono::steady_clock::now(), 0.0f, true);
+        drawn = hooks->renderPreview(request, screen.resources());
+        return drawn != 0;
+    };
+    if (drawn == 0) WAIT_FOR(drawnInAFrame());
+    return readBack(drawn, request.width, request.height);
+}
+
+PreviewRequest tileOf(
+    const ResourceManager& resources,
+    uint64_t key,
+    MeshHandle mesh,
+    MaterialHandle material,
+    PreviewBackground background = PreviewBackground::Dark,
+    glm::uvec2 size = glm::uvec2(SIDE)
+) {
+    PreviewRequest request;
+    request.key    = key;
+    request.width  = size.x;
+    request.height = size.y;
+    request.draws  = {{mesh, material}};
+    const Math::AABB box = previewBox(resources, request.draws);
+    PreviewFraming framing;
+    framing.frame(box, framing.distance);
+    framing.background = background;
+    framing.apply(request, box);
+    return request;
+}
+
+glm::vec3 patch(const Picture& picture, uint32_t x, uint32_t y, uint32_t side = 8) {
+    return picture.mean({x, y, x + side, y + side});
+}
+
+} // namespace
+
+TEST("a preview stands on the editor's dark under either tonemap, and is the same picture under another sun") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    yard(scene, r);
+    const MeshHandle     ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    const MaterialHandle gold = material(r, "test:preview gold", {1.0f, 0.77f, 0.34f}, 0.3f, 1.0f);
+
+    std::vector<Picture> seen;
+    const std::function<void()> look = [&] { seen.push_back(
+        preview(screen, tileOf(r, seen.size() + 1, ball, gold))
+    ); };
+    screen.shots({
+        [&] {
+            look();
+            scene.environment().sky.sunAzimuth += 120.0f;
+            scene.environment().sky.sunElevation = 8.0f;
+        },
+        [&] {
+            look();
+            RenderSettings settings = screen.graphics().settings();
+            settings.tonemap = Tonemap::Hable;
+            screen.graphics().set(settings);
+        },
+        look,
+    });
+
+    REQUIRE(seen.size() == 3u);
+    for (const Picture& picture : seen) {
+        REQUIRE(picture.width == SIDE);
+        // The top corners are backdrop alone: above the floor's light, clear of the ball.
+        CHECK(glm::length(patch(picture, 2, 2) - DARK) < 3.0f);
+        CHECK(glm::length(patch(picture, SIDE - 10, 2) - DARK) < 3.0f);
+        CHECK(luminance(patch(picture, SIDE / 2 - 4, SIDE / 2 - 4)) > 40.0f);
+    }
+    CHECK(differing(seen[0], seen[1], 2) < 0.001f);
+    CHECK(differing(seen[0], seen[2]) > 0.02f);
+}
+
+TEST("an asset shades the floor it stands on, and a clear one shows the floor through it") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    // White whatever the light, so that where the ball ends is plain to find.
+    MaterialAsset plain;
+    plain.type = MaterialType::Unlit;
+    const MaterialHandle white = r.add(std::move(plain), "test:preview white");
+    MaterialAsset glass;
+    glass.type   = MaterialType::Transparent;
+    glass.albedo = {0.9f, 0.95f, 1.0f, 0.5f};
+    const MaterialHandle clear = r.add(std::move(glass), "test:preview glass");
+
+    // Each ball on the dark and on the gray: [0] and [1] the white one, [2] and [3] the clear one.
+    std::vector<Picture> seen;
+    screen.shots({
+        [&] {
+            const PreviewBackground backgrounds[] = {PreviewBackground::Dark, PreviewBackground::Gray};
+            uint64_t key = 0;
+            for (const MaterialHandle material : {white, clear}) {
+                for (const PreviewBackground background : backgrounds) {
+                    seen.push_back(preview(screen, tileOf(r, ++key, ball, material, background)));
+                }
+            }
+        },
+    });
+    REQUIRE(seen.size() == 4u);
+    for (const Picture& picture : seen) REQUIRE(picture.width == SIDE);
+
+    // Under the ball the floor is darker than beside it, at the same height in the picture.
+    const Picture& solid = seen[0];
+    uint32_t foot = 0;
+    for (uint32_t y = SIDE / 2; y < SIDE; ++y) {
+        if (luminance(solid.at(SIDE / 2, y)) > 128.0f) foot = y;
+    }
+    REQUIRE(foot > SIDE / 2);
+    REQUIRE(foot + 14 < SIDE);
+    const float under  = luminance(patch(solid, SIDE / 2 - 4, foot + 4));
+    const float beside = luminance(patch(solid, 6, foot + 4));
+    CHECK(beside > 12.0f);
+    CHECK(under < 0.7f * beside);
+
+    // From the dark backdrop to the gray, the white ball's middle keeps its color, and the half-clear ball's shows part of the change.
+    const uint32_t middle = SIDE / 2 - 4;
+    const float backdrops = glm::length(patch(seen[1], 2, 2) - patch(seen[0], 2, 2));
+    REQUIRE(backdrops > 100.0f);
+    CHECK(glm::length(patch(seen[1], middle, middle) - patch(seen[0], middle, middle)) < 0.03f * backdrops);
+    const float through = glm::length(
+        patch(seen[3], middle, middle) - patch(seen[2], middle, middle)
+    ) / backdrops;
+    CHECK(through > 0.25f);
+    CHECK(through < 0.75f);
+}
+
+TEST("the previews' stage draws as it did") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle     ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    const MaterialHandle gold = material(r, "test:preview gold", {1.0f, 0.77f, 0.34f}, 0.3f, 1.0f);
+
+    // At the reference picture's size: a view this size has targets of its own, where a tile shares them.
+    const PreviewRequest view = tileOf(r, 1, ball, gold, PreviewBackground::Dark, glm::uvec2(WIDTH, HEIGHT));
+    Picture seen;
+    screen.shots({[&] { seen = preview(screen, view); }});
+    REQUIRE(seen.width == WIDTH);
+    matchesReference(seen, "stage", screen.device());
+}
+
+TEST("a texture's picture shows its colors as they read on screen, over a checker where it is clear") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    // Two texels: a mid ember, opaque, and the same color clear.
+    TextureAsset image;
+    image.params.width          = 2;
+    image.params.height         = 1;
+    image.params.internalFormat = TextureInternalFormat::SRGBA8;
+    image.params.wrapS          = TextureWrapMode::ClampToEdge;
+    image.params.wrapT          = TextureWrapMode::ClampToEdge;
+    image.params.filterOverride = TextureFilterOverride::Nearest;
+    image.pixelData             = {200, 120, 60, 255, 200, 120, 60, 0};
+    const TextureHandle texture = r.add(std::move(image), "test:two texels");
+
+    Picture seen;
+    screen.shots({[&] {
+        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
+        seen = readBack(screen.backend().editorHooks()->renderTexturePicture(tile, r), SIDE, SIDE);
+    }});
+    REQUIRE(seen.width == SIDE);
+
+    // The left half shows the ember as stored and the right half the checker; above and below the image, half as tall as wide, is the dark.
+    CHECK(glm::length(patch(seen, SIDE / 8, SIDE / 2 - 4) - glm::vec3(200.0f, 120.0f, 60.0f)) < 3.0f);
+    const glm::vec3 clear = patch(seen, SIDE * 5 / 8, SIDE / 2 - 4, 4);
+    CHECK(std::abs(clear.x - clear.z) < 8.0f);
+    CHECK(clear.x > 60.0f);
+    CHECK(glm::length(patch(seen, SIDE / 2 - 4, 4) - DARK) < 3.0f);
+}
+
+TEST("a normal map's picture is the blue a person knows it by, though its file holds red and green alone") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    // Straight up, then bent halfway to the right.
+    TextureAsset image;
+    image.params.width          = 2;
+    image.params.height         = 1;
+    image.params.internalFormat = TextureInternalFormat::RG8;
+    image.params.wrapS          = TextureWrapMode::ClampToEdge;
+    image.params.wrapT          = TextureWrapMode::ClampToEdge;
+    image.params.filterOverride = TextureFilterOverride::Nearest;
+    image.pixelData             = {128, 128, 218, 128};
+    const TextureHandle texture = r.add(std::move(image), "test:two normals");
+
+    Picture seen;
+    screen.shots({[&] {
+        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
+        seen = readBack(screen.backend().editorHooks()->renderTexturePicture(tile, r), SIDE, SIDE);
+    }});
+    REQUIRE(seen.width == SIDE);
+    CHECK(glm::length(patch(seen, SIDE / 8, SIDE / 2 - 4) - glm::vec3(128.0f, 128.0f, 255.0f)) < 3.0f);
+    CHECK(glm::length(patch(seen, SIDE * 5 / 8, SIDE / 2 - 4) - glm::vec3(218.0f, 128.0f, 217.0f)) < 3.0f);
+}
+
+TEST("a texture's window shows the part of its image and the channels it asks for, colors as they read on screen") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    // The two texels of the tile's test.
+    TextureAsset image;
+    image.params.width          = 2;
+    image.params.height         = 1;
+    image.params.internalFormat = TextureInternalFormat::SRGBA8;
+    image.params.wrapS          = TextureWrapMode::ClampToEdge;
+    image.params.wrapT          = TextureWrapMode::ClampToEdge;
+    image.params.filterOverride = TextureFilterOverride::Nearest;
+    image.pixelData             = {200, 120, 60, 255, 200, 120, 60, 0};
+    const TextureHandle texture = r.add(std::move(image), "test:two texels");
+
+    // The left texel alone, its red alone; then the right one with its alpha hidden, which shows it opaque.
+    TexturePictureRequest red;
+    red.key      = 1;
+    red.width    = SIDE;
+    red.height   = SIDE;
+    red.texture  = texture;
+    red.rect     = glm::vec4(0.0f, 0.0f, 0.5f, 1.0f);
+    red.channels = glm::bvec4(true, false, false, true);
+    TexturePictureRequest opaque = red;
+    opaque.key      = 2;
+    opaque.rect     = glm::vec4(0.5f, 0.0f, 1.0f, 1.0f);
+    opaque.channels = glm::bvec4(true, true, true, false);
+    Picture seenRed;
+    Picture seenOpaque;
+    screen.shots({[&] {
+        EditorRenderHooks* hooks = screen.backend().editorHooks();
+        seenRed    = readBack(hooks->renderTexturePicture(red, r), SIDE, SIDE);
+        seenOpaque = readBack(hooks->renderTexturePicture(opaque, r), SIDE, SIDE);
+    }});
+    REQUIRE(seenRed.width == SIDE);
+    REQUIRE(seenOpaque.width == SIDE);
+    const uint32_t middle = SIDE / 2 - 4;
+    CHECK(glm::length(patch(seenRed, middle, middle) - glm::vec3(200.0f, 0.0f, 0.0f)) < 3.0f);
+    CHECK(glm::length(patch(seenOpaque, middle, middle) - glm::vec3(200.0f, 120.0f, 60.0f)) < 3.0f);
+}
+
+TEST("a picture read back to be kept holds every byte its texture holds") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    TextureAsset image;
+    image.params.width          = 2;
+    image.params.height         = 1;
+    image.params.internalFormat = TextureInternalFormat::SRGBA8;
+    image.pixelData             = {200, 120, 60, 255, 30, 90, 210, 128};
+    const TextureHandle texture = r.add(std::move(image), "test:two texels");
+
+    Picture    seen;
+    PictureRead read;
+    bool refused = false;
+    screen.shots({[&] {
+        EditorRenderHooks* hooks = screen.backend().editorHooks();
+        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
+        const GpuTextureId drawn = hooks->renderTexturePicture(tile, r);
+        seen    = readBack(drawn, SIDE, SIDE);
+        refused = !hooks->readPicture(2);
+        if (!hooks->readPicture(1)) return;
+        // It lands later, unwaited; the test waits for it.
+        for (int frame = 0; frame < 100 && !hooks->collectPicture(read); ++frame) glFinish();
+    }});
+    CHECK(refused);
+    REQUIRE(seen.width == SIDE);
+    REQUIRE(read.key == 1u);
+    REQUIRE(read.side == SIDE);
+    REQUIRE(read.pixels.size() == static_cast<size_t>(SIDE) * SIDE * 4);
+
+    // The kept rows run bottom-up, as a texture's; the picture read back runs top row first.
+    size_t differing = 0;
+    for (uint32_t y = 0; y < SIDE; ++y) {
+        for (uint32_t x = 0; x < SIDE; ++x) {
+            const uint8_t* kept  = &read.pixels[(static_cast<size_t>(SIDE - 1 - y) * SIDE + x) * 4];
+            const uint8_t* shown = &seen.rgb[(static_cast<size_t>(y) * SIDE + x) * 3];
+            if (kept[0] != shown[0] || kept[1] != shown[1] || kept[2] != shown[2]) ++differing;
+        }
+    }
+    CHECK(differing == 0u);
+}
