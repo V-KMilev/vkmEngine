@@ -2,122 +2,86 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <string>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
-#include "core/engine.h"
-#include "io/project.h"
-#include "io/project_paths.h"
+#include "vkm_network/address.h"
+
+#include "vkm_platform/time/frame_pacer.h"
+
+#include "io/project/project.h"
 #include "net/net_session.h"
-#include "platform/net/net_address.h"
-#include "project_boot.h"
-#include "system/script/script_module.h"
-#include "app/engine_app.h"
+#include "system/script/module/script_module.h"
+
+#include "engine.h"
+#include "host.h"
+#include "host_boot.h"
 
 namespace {
 
-/**
- * @brief Read --port out of the command line.
- *
- * An unrecognised argument is refused, not skipped.
- *
- * @param argc Argument count as main received it.
- * @param argv Arguments as main received them; flags start at firstFlagIndex.
- * @param port Set only when --port was given; leave it zero to detect that.
- * @return False when an argument was not understood, having said which.
- */
-bool readPort(int argc, char** argv, uint16_t& port) {
-    for (int i = Vkm::Engine::firstFlagIndex(argc, argv); i < argc; ++i) {
+std::optional<uint16_t> readPort(int argc, char** argv) {
+    uint16_t port = 0;
+    for (int i = Vkm::App::firstFlagIndex(argc, argv); i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--port") {
             if (i + 1 >= argc) {
                 LOG_ERROR("--port needs a number to serve on");
-                return false;
+                return std::nullopt;
             }
-            if (!Vkm::Engine::NetAddress::parsePort(argv[++i], port)) {
+            if (!Vkm::Network::Address::parsePort(argv[++i], port)) {
                 LOG_ERROR("'%s' is not a port to serve on", argv[i]);
-                return false;
+                return std::nullopt;
             }
         } else {
-            LOG_ERROR("Unrecognised argument '%s'", arg.c_str());
-            LOG_ERROR("Usage: vkm_server [project] [--port N]");
-            return false;
+            LOG_ERROR("Unrecognized argument '%s'", arg.c_str());
+            LOG_ERROR("Usage: %s [project] [--port N]", Vkm::App::programName(argc, argv).c_str());
+            return std::nullopt;
         }
     }
-    return true;
+    return port;
+}
+
+int serve(int argc, char** argv, Vkm::App::Host& host) {
+    const std::optional<uint16_t> port = readPort(argc, argv);
+    if (!port) return EXIT_FAILURE;
+    if (!host.start()) return EXIT_FAILURE;
+
+    const Vkm::Engine::Project& project = host.project();
+    Vkm::Engine::Engine& engine = host.engine();
+    // No window sets the pace of a server, so it runs its frames at its tick rate.
+    engine.pacer().setRate(static_cast<int>(project.tickRate));
+    if (!host.playWorld()) return EXIT_FAILURE;
+
+    if (!host.module().setupNetwork(engine.net(), engine.carried())) {
+        LOG_ERROR(
+            "Project '%s' has no vkmSetupNetwork entry, so it cannot take players",
+            project.name.c_str()
+        );
+        return EXIT_FAILURE;
+    }
+    if (!engine.net().serve(*port != 0 ? *port : project.netPort, project.maxPlayers)) return EXIT_FAILURE;
+
+    LOG_INFO(
+        "Serving '%s' at %u Hz for up to %u player(s)",
+        project.name.c_str(),
+        project.tickRate,
+        project.maxPlayers
+    );
+    host.run();
+    return EXIT_SUCCESS;
 }
 
 } // namespace
 
-// The host that referees: no window, no render backend, nobody playing here.
-// Why it is an executable, not a flag: docs/guides/engine.md 1.
 int main(int argc, char** argv) {
-    try {
-        if (!Vkm::Engine::bootHost(argc, argv, "server.log", "VKM-SERVER")) return EXIT_FAILURE;
+    Vkm::App::HostRole server;
+    server.plays = Vkm::App::PlayedWorld{"serve", "serving"};
 
-        // Before anything expensive or failable. Zero unless --port was given.
-        uint16_t port = 0;
-        if (!readPort(argc, argv, port)) return EXIT_FAILURE;
-
-        Vkm::Engine::ScriptModule scriptModule;
-        if (!Vkm::Engine::bootGameplayModule(scriptModule, "serving")) return EXIT_FAILURE;
-
-        Vkm::Engine::Project project;
-        Vkm::Engine::loadProject(Vkm::Engine::ProjectPaths::projectRoot(), project);
-
-        Vkm::Engine::Engine engine;
-
-        Vkm::App::AppConfig config;
-        config.windowTitle       = project.name.c_str();
-        config.headlessFrameRate = project.tickRate;
-        auto sys = Vkm::App::setupEngineApp(engine, config, nullptr);
-
-        const Vkm::Engine::SceneBootResult boot = Vkm::Engine::bootProjectWorld(
-            project,
-            scriptModule,
-            engine.getScene(),
-            engine.getResources(),
-            engine.getClock(),
-            engine.getNet()
-        );
-        if (boot.source != Vkm::Engine::SceneBoot::Project) {
-            LOG_ERROR("Project '%s' has no world of its own to serve", project.name.c_str());
-            return EXIT_FAILURE;
-        }
-        // What a game's restartScene() starts over while it has loaded no scene of its own.
-        sys.behaviors.setPlayedScene(boot.path);
-
-        if (!scriptModule.setupNetwork(engine.getNet())) {
-            LOG_ERROR(
-                "Project '%s' has no vkmSetupNetwork entry, so it cannot take players",
-                project.name.c_str()
-            );
-            return EXIT_FAILURE;
-        }
-
-        // The command line's port wins over the project's.
-        const uint16_t listenPort = port != 0 ? port : project.netPort;
-        if (!engine.getNet().host(listenPort, project.maxPlayers, project.tickRate)) {
-            return EXIT_FAILURE;
-        }
-
-        LOG_INFO(
-            "Serving '%s' at %u Hz for up to %u player(s)",
-            project.name.c_str(),
-            project.tickRate,
-            project.maxPlayers
-        );
-        engine.run();
-
-    } catch (const std::exception& e) {
-        LOG_FATAL("Exception: %s", e.what());
-        return EXIT_FAILURE;
-    } catch (...) {
-        LOG_FATAL("Unknown exception");
-        return EXIT_FAILURE;
-    }
-
-    LOG_INFO("Stopped serving");
-    return 0;
+    const int status = Vkm::App::runHost(argc, argv, server, [&](Vkm::App::Host& host) {
+        return serve(argc, argv, host);
+    });
+    if (status == EXIT_SUCCESS) LOG_INFO("Stopped serving");
+    return status;
 }
