@@ -1,22 +1,18 @@
 #pragma once
 
-#include <string>
+#include <cstdint>
+#include <vector>
 
-#include "io/scene/prefab.h"
-#include "platform/window/window_manager.h"
+#include "ecs/scene.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset_set.h"
+#include "resource/resource_manager.h"
 
 namespace Vkm::Engine {
 
-class Scene;
-class ResourceManager;
-
 /**
- * @brief The world as it stood when Play was pressed, held until Stop puts it back.
- *
- * The scene file names only the assets it uses, so the whole asset list is
- * recorded beside it, keeping unassigned imports. Prefab-built slots, which the
- * scene stores as a reference, are recorded too: the undo history addresses
- * entities by slot. The ejection ends with the session in release().
+ * @brief The world from before Play, kept in memory with the same entity ids until Stop puts it back.
  */
 class PlaySnapshot {
     public:
@@ -30,88 +26,57 @@ class PlaySnapshot {
         PlaySnapshot& operator=(PlaySnapshot && other) = delete;
 
     public:
-        /// True while a session is running.
-        bool held() const { return !m_scene.empty(); }
+        /// Whether a world is kept.
+        bool hasWorld() const { return m_hasWorld; }
 
         /**
-         * @brief Serialize @p scene and the session's whole asset list.
+         * @brief Copy @p scene, the values of its materials and terrains, and the list of its assets.
          *
-         * @param scene     World to record.
-         * @param resources Recorded whole rather than by use.
-         * @param dirty     EditorState::sceneDirty now, so Stop can put it back.
-         * @return False when the scene could not be serialized; nothing is held.
+         * @param scene     The world to copy.
+         * @param resources The world's assets.
          */
-        bool capture(const Scene& scene, ResourceManager& resources, bool dirty);
+        void capture(const Scene& scene, const ResourceManager& resources);
+
+        /// The world's assets at capture().
+        const AssetSet& assets() const { return m_assets; }
 
         /**
-         * @brief Put the assets back, then the scene, into @p scene.
+         * @brief Put the kept world back into @p scene, and its assets into @p resources as they were at capture().
          *
-         * Assets in place, so the undo history's handles keep their meaning.
-         * Entities return to their slots while each prefab still builds the same
-         * entities; @ref restoredInPlace says whether it did.
+         * Handles from before Play stay valid. hasWorld() stays true until release().
          *
-         * @param scene     Live world, rebuilt.
-         * @param resources Reloaded from the recorded list.
-         * @return False when the scene did not load; the snapshot is kept.
+         * @param scene     The session's world, which is replaced.
+         * @param resources The session's assets. Those added during play are removed, except hidden ones and fonts.
          */
-        bool restoreInto(Scene& scene, ResourceManager& resources) const;
+        void restoreInto(Scene& scene, ResourceManager& resources);
 
-        /// End the session, and the ejection with it.
+        /// Let go of the kept world.
         void release();
 
         /**
-         * @brief Show the editor's view of the running session, or the game's again.
+         * @brief The Scene::epoch() of the world at capture().
          *
-         * Ejecting frees a grabbed cursor; returning hands back what the game last
-         * set. No-op outside a session.
-         *
-         * @param ejected true to show the editor's view.
-         * @param window  Owns the cursor.
+         * @return The epoch. The running world has another one once the game has loaded a scene.
          */
-        void setEjected(bool ejected, WindowManager& window);
-
-        /**
-         * @brief Free the cursor again if the game grabbed it while ejected.
-         *
-         * What the game set is kept for return. Call once a frame, after the
-         * game's systems, never while the editor's view holds the cursor for a look.
-         *
-         * @param window Owns the cursor.
-         */
-        void holdCursorFree(WindowManager& window);
-
-        /**
-         * @brief Whether the running session shows the editor's view.
-         *
-         * @return false outside a session.
-         */
-        bool ejected() const { return m_ejected; }
-
-        /**
-         * @brief Whether every entity a prefab instance built stands in the slot
-         *        it held at capture.
-         *
-         * False when a prefab changed on disk or would not open; a history kept
-         * across the restore would then address other entities.
-         *
-         * @param scene World restoreInto() rebuilt.
-         * @return true when the restore put every slot back.
-         */
-        bool restoredInPlace(const Scene& scene) const {
-            return Prefab::instanceSlotsOf(scene) == m_instanceSlots;
-        }
-
-        /// EditorState::sceneDirty at capture.
-        bool dirtyAtCapture() const { return m_dirty; }
+        uint64_t epochAtCapture() const { return m_epoch; }
 
     private:
-        std::string           m_scene;          ///< Empty means no session.
-        std::string           m_assets;         ///< Whole asset list.
-        Prefab::InstanceSlots m_instanceSlots;  ///< Where each instance's entities stood.
-        bool                  m_dirty = false;
-        bool                  m_ejected = false;                ///< See setEjected.
-        /// Handed back on return.
-        CursorMode            m_gameCursor = CursorMode::Normal;
+        /// An asset's value at capture(), with the two numbers that a copy of the asset does not carry.
+        template <typename T>
+        struct Kept {
+            Handle<T> handle;
+            uint64_t  version = 0;
+            uint64_t  cooked  = 0;
+            T         value;
+        };
+
+    private:
+        Scene                            m_world;             ///< The authored world.
+        std::vector<Kept<MaterialAsset>> m_materials;
+        std::vector<Kept<TerrainAsset>>  m_terrains;
+        AssetSet                         m_assets;
+        uint64_t                         m_epoch    = 0;
+        bool                             m_hasWorld = false;
 };
 
 } // namespace Vkm::Engine
