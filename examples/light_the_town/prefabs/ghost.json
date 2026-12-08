@@ -1,0 +1,341 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Hidden": {},
+        "Name": {
+          "value": "Ghost"
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "clear": 1.0,
+                "rate": 10.0
+              },
+              "type": "Ghost"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/character/idle.glb:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/character/mannequin.glb:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/character/idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/walk.glb:clip0",
+              "fromSpeed": 0.5,
+              "naturalSpeed": 0.97,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/jog.glb:clip0",
+              "fromSpeed": 2.0,
+              "naturalSpeed": 5.36,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/sprint.glb:clip0",
+              "fromSpeed": 5.25,
+              "naturalSpeed": 8.25,
+              "stance": "Standing"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Body"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Coat"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh3",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Trousers"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh4",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Leather"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh5",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Scarf"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh6",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Skin"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh7",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hair"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/ghost.material",
+          "mesh": "assets/character/mannequin.glb:mesh8",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Cap"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 8
+    }
+  ],
+  "nextUid": 9,
+  "version": 6
+}

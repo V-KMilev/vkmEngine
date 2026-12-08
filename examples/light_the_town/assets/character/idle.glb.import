@@ -1,0 +1,7 @@
+{
+  "clips": {
+    "clip0": {
+      "rig": "assets/character/mannequin.glb:skeleton"
+    }
+  }
+}

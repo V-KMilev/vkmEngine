@@ -1,0 +1,134 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "Mark"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            1.0
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            24.0,
+            54.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Dot"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.0
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            24.0,
+            24.0
+          ]
+        },
+        "UIImage": {
+          "color": [
+            1.0,
+            0.85,
+            0.55,
+            1.0
+          ],
+          "shape": {
+            "borderColor": [
+              0.05,
+              0.04,
+              0.03,
+              0.7
+            ],
+            "borderWidth": 3.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 12.0,
+            "gradient": false
+          },
+          "texture": ""
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    }
+  ],
+  "nextUid": 2,
+  "version": 6
+}

@@ -1,0 +1,876 @@
+{
+  "entities": [
+    {
+      "components": {
+        "CharacterController": {
+          "acceleration": 40.0,
+          "airControl": 0.3,
+          "canBeShoved": false,
+          "canCrouch": false,
+          "canGoProne": false,
+          "canSlide": false,
+          "climbSpeed": 3.0,
+          "coastDrag": 0.0,
+          "crouchHeight": 1.0,
+          "jumpSpeed": 4.6,
+          "maxSlopeAngle": 50.0,
+          "proneHeight": 0.6,
+          "slideSpeed": 7.0,
+          "stepClimbTime": 0.12,
+          "stepHeight": 0.4
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.9,
+                0.0
+              ],
+              "halfExtents": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "halfHeight": 0.6,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.3,
+              "shape": "Capsule"
+            }
+          ]
+        },
+        "Footsteps": {
+          "crouchedVolume": 0.5,
+          "spread": 0.15,
+          "volume": 1.0
+        },
+        "Name": {
+          "value": "Player"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 70.0,
+          "motion": "Dynamic",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "carryForearm": [
+                  -0.05,
+                  0.55,
+                  1.0
+                ],
+                "carryUpperArm": [
+                  -0.3,
+                  -0.9,
+                  0.3
+                ],
+                "jogSpeed": 4.0,
+                "jumpClip": "assets/character/fall.glb:clip0",
+                "liftTime": 0.5,
+                "liftedArm": [
+                  0.055,
+                  0.936,
+                  0.349
+                ],
+                "reach": 2.2,
+                "reachClip": "assets/character/reach_up.glb:clip0",
+                "sprintSpeed": 6.5,
+                "turnSpeed": 12.0
+              },
+              "type": "Walker"
+            },
+            {
+              "properties": {
+                "blown": "assets/audio/flicker.flac",
+                "catches": "assets/audio/relight.flac",
+                "dying": 0.4,
+                "ember": [
+                  1.0,
+                  0.32,
+                  0.08
+                ],
+                "fizzle": "assets/audio/snuff.flac",
+                "lean": 8.0,
+                "seconds": 25.0,
+                "sprintBurn": 2.0
+              },
+              "type": "Flame"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/character/idle.glb:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/character/mannequin.glb:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/character/idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/walk.glb:clip0",
+              "fromSpeed": 0.5,
+              "naturalSpeed": 0.97,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/jog.glb:clip0",
+              "fromSpeed": 2.0,
+              "naturalSpeed": 5.36,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/sprint.glb:clip0",
+              "fromSpeed": 5.25,
+              "naturalSpeed": 8.25,
+              "stance": "Standing"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Body"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_coat.material",
+          "mesh": "assets/character/mannequin.glb:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Coat"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_trousers.material",
+          "mesh": "assets/character/mannequin.glb:mesh3",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Trousers"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_leather.material",
+          "mesh": "assets/character/mannequin.glb:mesh4",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Leather"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 9
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_scarf.material",
+          "mesh": "assets/character/mannequin.glb:mesh5",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Scarf"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 10
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_skin.material",
+          "mesh": "assets/character/mannequin.glb:mesh6",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Skin"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 11
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_hair.material",
+          "mesh": "assets/character/mannequin.glb:mesh7",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hair"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 12
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamplighter_cap.material",
+          "mesh": "assets/character/mannequin.glb:mesh8",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Cap"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 13
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "hand_r",
+          "offset": {
+            "position": [
+              -0.03,
+              0.08,
+              0.0
+            ],
+            "rotation": [
+              0.47760037,
+              0.042684972,
+              0.85002995,
+              -0.21800214
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "Name": {
+          "value": "Pole"
+        },
+        "Transform": {
+          "position": [
+            -0.8188999,
+            1.4108,
+            -0.06539992
+          ],
+          "rotation": [
+            0.49186492,
+            -0.5708793,
+            0.6312449,
+            0.18356352
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/pole_wood.material",
+          "mesh": "assets/meshes/pole.glb:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Wood"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 10,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/brass.material",
+          "mesh": "assets/meshes/pole.glb:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Brass"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 10,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Light": {
+          "color": [
+            1.0,
+            0.68,
+            0.34
+          ],
+          "flicker": 0.18,
+          "inCaptures": false,
+          "innerConeAngle": 0.5,
+          "intensity": 10.0,
+          "outerConeAngle": 0.785,
+          "radius": 7.0,
+          "shadowDistance": 100.0,
+          "shadowPriority": 0,
+          "shadows": "None",
+          "sourceRadius": 0.02,
+          "type": "Point"
+        },
+        "Name": {
+          "value": "Fire"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            4.0,
+            0.0
+          ],
+          "angle": 0.15,
+          "blend": "Additive",
+          "bounce": 0.0,
+          "burst": 0,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  0.8,
+                  0.45,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  0.62,
+                  0.25,
+                  1.0
+                ],
+                "time": 0.25
+              },
+              {
+                "color": [
+                  1.0,
+                  0.35,
+                  0.08,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.6,
+          "emission": 0.0,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.012,
+            0.01,
+            0.012
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 0.6,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 0.28,
+            "min": 0.18
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "maxParticles": 512,
+          "normalMap": "",
+          "radius": 0.012,
+          "randomFrame": false,
+          "rate": 180.0,
+          "ratePerMeter": 40.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Box",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.065,
+            "min": 0.04
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 0.6
+              },
+              {
+                "time": 0.3,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.7
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 0.12,
+            "min": 0.05
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 0.3,
+          "turbulenceScale": 4.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.6,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 10,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Smoke"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            0.35,
+            0.0
+          ],
+          "angle": 0.2,
+          "blend": "Alpha",
+          "bounce": 0.0,
+          "burst": 0,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  0.35,
+                  0.35,
+                  0.36,
+                  0.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  0.4,
+                  0.4,
+                  0.42,
+                  0.55
+                ],
+                "time": 0.1
+              },
+              {
+                "color": [
+                  0.45,
+                  0.45,
+                  0.47,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.3,
+          "emission": 0.0,
+          "emitting": false,
+          "fromSurface": false,
+          "halfExtents": [
+            0.02,
+            0.02,
+            0.02
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 1.6,
+            "min": 0.9
+          },
+          "lightColor": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "maxParticles": 18,
+          "normalMap": "",
+          "radius": 0.02,
+          "randomFrame": false,
+          "rate": 0.0,
+          "ratePerMeter": 0.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 3.14,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Box",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.08,
+            "min": 0.05
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 0.6
+              },
+              {
+                "time": 1.0,
+                "value": 3.5
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 0.35,
+            "min": 0.15
+          },
+          "spin": {
+            "max": 0.3,
+            "min": -0.3
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 0.25,
+          "turbulenceScale": 0.5
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.57,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 10,
+      "uid": 8
+    }
+  ],
+  "nextUid": 14,
+  "version": 6
+}
