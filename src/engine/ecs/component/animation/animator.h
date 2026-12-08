@@ -6,113 +6,163 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "core/reflect.h"
+#include "base/reflect/reflect.h"
 
+#include "ecs/component/animation/animation.h"
+#include "ecs/component/animation/animation_end.h"
+#include "ecs/component/physics/stance.h"
 #include "resource/asset/animation_clip_asset.h"
+#include "resource/asset/bone_pose.h"
 #include "resource/asset/skeleton_asset.h"
+#include "resource/asset_ref.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief What a behavior adds to one bone on top of the clip, this frame.
+ * @brief A change to one bone on top of the clip, in the rig's model space.
  *
- * composePose applies it after the clip is sampled and the crossfade blended, before the bone is
- * composed, so the subtree follows. Rotation and offset are in rig model space about the bone's
- * origin; a caller in world axes turns the axis by the inverse of the rig's world rotation. The bone
- * is an index resolved against the Animator's skeleton: session state, never serialized.
- *
- * `scale` near zero collapses the bone's skin to a point; exactly zero leaves no orientation to read.
- * Read on the tick, so a bone following something that moves every frame steps at the tick rate.
- * docs/reference/animation.md, "Adjusting a bone from gameplay".
+ * Never saved.
  */
 struct BoneAdjust {
-    int32_t   bone = -1;                         ///< Into the rig's bones; out of range adjusts nothing.
-    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};  ///< Model space, about the bone's origin.
-    glm::vec3 offset{0.0f};                      ///< Model space, added to the bone's origin.
-    float     scale    = 1.0f;                   ///< Multiplies the bone's scale; children inherit.
-    bool      absolute = false;                  ///< True: `rotation` replaces the clip's orientation.
+    int32_t   bone     = -1;                     ///< An index in the rig. Out of range changes nothing.
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};  ///< About the bone's origin.
+    glm::vec3 offset{0.0f};                      ///< Added to the bone's origin.
+    float     scale    = 1.0f;                   ///< Also scales the bones below. Exactly 0 leaves no orientation to read.
+    bool      absolute = false;                  ///< `rotation` replaces the clip's orientation instead of adding to it.
+    float     weight   = 1.0f;                   ///< How much of the change the bone takes, from 0, the clip's pose, to 1, all of it.
+
+    /**
+     * @brief The turn that points a bone along a direction, from its bind pose: an arm aimed, a head that looks.
+     *
+     * It replaces the clip's.
+     *
+     * @param rig    The bone's rig.
+     * @param bone   Its index. Out of range gives an adjust that changes nothing.
+     * @param tip    The bone below whose origin the line from @p bone goes, such as the forearm of an upper arm.
+     * @param toward In the axes of the rig's entity, of any length but zero.
+     * @return An absolute adjust of @p bone.
+     */
+    static BoneAdjust aimed(const SkeletonAsset& rig, int32_t bone, int32_t tip, const glm::vec3& toward);
+};
+
+/// A clip whose first frame lies over what an Animator plays (Animator::overlay).
+struct PoseOverlay {
+    AnimationClipHandle clip;
+    float               weight = 0.0f;  ///< How much of the clip's pose its bones take, from 0 to 1.
+    float               rate   = 0.0f;  ///< What `weight` changes by in a second of simulation. Negative while it fades out.
+};
+
+/// A clip that an Animator plays in a stance from a given speed up, until the next clip's of that stance.
+struct SpeedClip {
+    AssetRef<AnimationClipAsset> clip;
+    float                        fromSpeed    = 0.0f;
+    Stance                       stance       = Stance::Standing;
+    float                        naturalSpeed = 0.0f;
 };
 
 /**
- * @brief What drives a rig: the skeleton, the clip playing on it, and the playback position.
+ * @brief Plays clips on a rig: it holds the skeleton, the clip and the position in the clip.
  *
- * One per character, on the rig: import spawns a sub-entity per mesh, and a pose per mesh would be
- * clocks drifting apart. A mesh is skinned when its MeshAsset carries skin weights, and its rig is the
- * nearest Animator at or above it in the Hierarchy, so no EntityId needs remapping.
- *
- * Playback and blend state are not serialized: a saved scene reloads as the clip it was blending to.
+ * A character has one, on the entity of its rig.
  */
 struct Animator {
-    SkeletonHandle      skeleton;  ///< The rig posed; nothing is posed without it.
-    AnimationClipHandle clip;      ///< Clip playing on it; empty holds the bind pose.
+    static constexpr float SPEED_BAND = 0.15f;  ///< How far past a clip's fromSpeed the speed must go before the clip changes, as a share of fromSpeed.
 
-    /**
-     * @brief Playback head in seconds; session state, not serialized.
-     *
-     * A start phase a game wants is set by the behavior that spawns the character.
-     */
-    float time    = 0.0f;
-    float speed   = 1.0f;   ///< Multiplies the simulation delta.
-    /**
-     * @brief Whether the clip in `clip` wraps at its end or stops there.
-     *
-     * crossFadeTo parks the outgoing clip's answer on `fadeLooping`.
-     */
+    AssetRef<SkeletonAsset>      skeleton;
+    AssetRef<AnimationClipAsset> clip;
+    std::vector<SpeedClip>       speedClips;
+
+    float time    = 0.0f;  ///< In seconds. Not saved.
+    float speed   = 1.0f;
+    float pace    = 1.0f;  ///< Multiplies `speed`: playBySpeed sets it so the feet keep pace, playAnimation so a clip lasts as asked, and crossFadeTo puts it back to 1 for another clip. Not saved.
     bool  looping = true;
 
-    /**
-     * @brief Start playing on the first frame the simulation runs.
-     *
-     * The only one of playOnStart / playing / started that is serialized; see engine.md,
-     * "Authored state and session state on one component".
-     */
     bool playOnStart = true;
 
-    /// Session state.
-    bool playing = false;
+    bool playing = false;  ///< Not saved.
 
-    /// Whether playOnStart has been honoured this session. Session state.
-    bool started = false;
+    AnimationClipHandle ended;  ///< The clip that has run out and stands at its last pose, as the last tick left it. Empty while one plays. Not saved.
 
-    AnimationClipHandle fadeFrom;              ///< Clip being left; empty when nothing is fading.
-    float               fadeTime      = 0.0f;  ///< Its own playback head; it keeps playing while it fades.
-    float               fadeRemaining = 0.0f;  ///< Simulation seconds of blend left.
-    float               fadeDuration  = 0.0f;  ///< fadeRemaining's start; the weight divides by it.
+    bool started = false;  ///< Whether playOnStart has started it. Not saved.
 
-    /**
-     * @brief Whether the outgoing clip wraps while it fades out; parked here by crossFadeTo.
-     */
-    bool                fadeLooping   = true;
+    AnimationClipHandle fadeFrom;              ///< The clip fading out. Empty without a fade, and while fadePose fades out.
+    float               fadeTime      = 0.0f;  ///< The position in fadeFrom, in seconds.
+    float               fadeRemaining = 0.0f;  ///< In seconds of simulation time.
+    float               fadeDuration  = 0.0f;  ///< The whole fade, in seconds.
 
-    /**
-     * @brief Per-bone additions on top of the clip; session state.
-     *
-     * Read by composePose whenever the pose is composed, including frames the behavior does not run (a
-     * paused editor), and never cleared: write an identity or drop the entry. Entries naming one bone
-     * compose in list order.
-     */
-    std::vector<BoneAdjust> adjust;
+    bool                fadeLooping   = true;  ///< What `looping` was for fadeFrom.
+    float               fadePace      = 1.0f;  ///< What `pace` was for fadeFrom, which it plays on at.
+
+    std::vector<BonePose> fadePose;   ///< The held pose fading out, each bone's relative to its parent, when the fade came in the middle of another.
+    std::vector<BonePose> shownPose;  ///< What the last tick of a fade showed, before `adjust`. The animation system writes it.
+
+    std::vector<PoseOverlay> overlays;  ///< What overlay() has put on, those fading out among them. Not saved.
+
+    std::vector<BoneAdjust> adjust;  ///< Applied in order, after `overlays`. Not saved, and never cleared by the engine.
 
     /**
-     * @brief Start playing @p clip, blending out of whatever is playing now.
+     * @brief Start playing a clip, and fade out of the one that is playing.
      *
-     * The outgoing clip keeps advancing while it fades; the blend runs in simulation seconds, unscaled
-     * by `speed`. A call mid-fade drops the clip on its way out, so the pose jumps by its remaining weight.
+     * Going back to the clip that is fading out turns the fade round. Any other clip in the middle of a fade fades from the pose shown, so the pose never jumps.
      *
-     * @param animator Animator to retarget, in place.
-     * @param clip Clip to play; the same clip already playing is left alone, a stopped one plays again.
-     * @param seconds Blend length; zero or less is a cut, as is having no clip to blend out of.
-     * @param looping Whether @p clip wraps; taken here so the outgoing clip keeps the answer it played under.
+     * @param animator The Animator to change. Its pace goes back to 1 when @p clip is another.
+     * @param clip     Nothing changes when it is playing already, or when it has run out and @p end is Hold: set `playing` to play it again.
+     * @param seconds  Simulation time. Zero or less is a cut.
+     * @param end      What @p clip does at its end.
      */
-    static void crossFadeTo(Animator& animator, AnimationClipHandle clip, float seconds, bool looping);
+    static void crossFadeTo(Animator& animator, AnimationClipHandle clip, float seconds, AnimationEnd end);
+
+    /**
+     * @brief Lay the pose of a clip's first frame over whatever the Animator plays, on the bones that the clip turns.
+     *
+     * The other bones, and every bone's place and scale, stay the playing clip's.
+     *
+     * The topmost of those bones keep their turn in the rig's space, so arms that hold something stay level on a body that leans, and the bones below follow them by the clip's own turns. Asked for again, it goes on, so a behavior can ask in every tick.
+     *
+     * @param animator The Animator to change.
+     * @param clip     Fades in while any other overlay fades out. A null handle fades out all.
+     * @param seconds  How long a whole fade takes, of simulation time. Zero or less is a cut.
+     */
+    static void overlay(Animator& animator, AnimationClipHandle clip, float seconds);
+
+    /**
+     * @brief The speed clip of a stance that suits a speed, SPEED_BAND past the boundaries.
+     *
+     * @param animator Its `clip` is the one that is playing.
+     * @param speed    In the unit of SpeedClip::fromSpeed.
+     * @param stance   Only its clips are chosen from.
+     * @return The entry in speedClips, or null when none has @p stance.
+     */
+    static const SpeedClip* speedClipFor(
+        const Animator& animator,
+        float speed,
+        Stance stance = Stance::Standing
+    );
+
+    /**
+     * @brief The pace at which a speed clip's feet keep up with a character.
+     *
+     * @param entry Moves at its naturalSpeed at a pace of 1.
+     * @param speed The character's, in the unit of SpeedClip::naturalSpeed.
+     * @return @p speed over naturalSpeed, from 0 up to MAX_PLAY_SPEED, or 1 for an entry without a naturalSpeed.
+     */
+    static float paceFor(const SpeedClip& entry, float speed);
 };
 
 } // namespace Vkm::Engine
 
-VKM_REFLECT_BEGIN(::Vkm::Engine::Animator)
-    VKM_F(skeleton)
+VKM_REFLECT_BEGIN(::Vkm::Engine::SpeedClip)
     VKM_F(clip)
-    VKM_F(speed)
-    VKM_F(playOnStart)
-    VKM_F(looping)
+    VKM_F(fromSpeed, 0.0f, 100.0f, "Played from this speed up, until the next clip's of its stance")
+    VKM_F(stance, "Played only while the character holds itself so")
+    VKM_F(naturalSpeed, 0.0f, 100.0f, "How fast the clip carries the character at its own rate, so playBySpeed matches the feet; 0 plays it at the Animator's speed")
+VKM_REFLECT_END()
+
+VKM_REFLECT_BEGIN(::Vkm::Engine::Animator)
+    VKM_F(skeleton, "The rig it poses; none poses nothing")
+    VKM_F(clip, "The clip playing on it; none holds the bind pose")
+    VKM_F(speedClips, "Clips played by how fast the character goes, each stance's slowest first: idle, walk, run")
+    VKM_F(speed, -MAX_PLAY_SPEED, MAX_PLAY_SPEED, "Multiplies the simulation's time")
+    VKM_F(playOnStart, "Starts by itself on Play, never while a scene is only open")
+    VKM_F(looping, "Wraps at the clip's end rather than stopping")
 VKM_REFLECT_END()
