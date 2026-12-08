@@ -2,9 +2,10 @@
 
 #include "ecs/hierarchy_operations.h"
 
-#include "logger.h"
+#include "vkm_log/assert.h"
+#include "vkm_log/logger.h"
 
-#include "ecs/component/core/world_transform.h"
+#include "ecs/component/scene/world_transform.h"
 
 namespace Vkm::Engine::HierarchyOperations {
 
@@ -15,154 +16,108 @@ void ensure(Scene& scene, EntityId id) {
     if (!scene.has<T>(id)) scene.add(id, T{});
 }
 
-} // namespace
-
-void warnWalkBound(const char* walk, size_t bound) {
-    static bool s_warned = false;
-    if (s_warned) return;
-    s_warned = true;
-    LOG_WARNING(
-        "The %s stopped at its bound of %zu - the hierarchy's links form a ring "
-        "or a chain deeper than the walk follows, so walks through it stop short",
-        walk,
-        bound
-    );
+// Scene::remove does not compile for these two.
+void leaveIfAlone(Scene& scene, EntityId entity) {
+    const Hierarchy& node = scene.get<Hierarchy>(entity);
+    if (node.parent() || node.firstChild()) return;
+    scene.storage<Hierarchy>()->remove(entity.slot());
+    scene.storage<WorldTransform>()->remove(entity.slot());
 }
 
-void setParent(Scene& scene, EntityId child, EntityId parent, EntityId before) {
-    VKM_ASSERT(scene.isAlive(child), "HierarchyOperations::setParent: child is dead");
-    VKM_ASSERT(scene.isAlive(parent), "HierarchyOperations::setParent: parent is dead");
-    VKM_ASSERT(child != parent, "HierarchyOperations::setParent: entity cannot parent itself");
+} // namespace
 
-    // Guarded as well as asserted: a stale id would land a Hierarchy on a dead or reused slot.
-    if (!scene.isAlive(child) || !scene.isAlive(parent)) {
-        LOG_WARNING("HierarchyOperations::setParent: an entity is dead, ignoring");
-        return;
-    }
-    if (child == parent || isAncestorOf(scene, child, parent)) {
+void setParent(Scene& scene, EntityId child, EntityId parent, EntityId before) {
+    const bool alive = VKM_GUARD(
+        scene.isAlive(child) && scene.isAlive(parent),
+        "HierarchyOperations::setParent: an entity is dead"
+    );
+    if (!alive) return;
+    if (!VKM_GUARD(child != parent, "HierarchyOperations::setParent: an entity cannot parent itself")) return;
+    // A child without children cannot be above its parent, so a chain built leaf by leaf climbs nothing.
+    const Hierarchy* own = scene.tryGet<Hierarchy>(child);
+    if (own && own->firstChild() && isAncestorOf(scene, child, parent)) {
         LOG_WARNING("HierarchyOperations::setParent: cycle detected, ignoring");
         return;
     }
 
     removeFromParent(scene, child);
 
-    // Pre-seeded so HierarchySystem::resolve's parallel pass never mutates structure.
+    // Added here, because HierarchySystem::resolve runs in parallel and must not add a component.
     ensure<Hierarchy>(scene, child);
     ensure<WorldTransform>(scene, child);
     ensure<Hierarchy>(scene, parent);
     ensure<WorldTransform>(scene, parent);
 
-    auto& childH = scene.get<Hierarchy>(child);
-    auto& parentH = scene.get<Hierarchy>(parent);
-    childH.parent = parent;
+    Hierarchy& childH  = scene.get<Hierarchy>(child);
+    Hierarchy& parentH = scene.get<Hierarchy>(parent);
+    childH.m_parent = parent;
 
     Hierarchy* next = before != child ? scene.tryGet<Hierarchy>(before) : nullptr;
-    if (next && next->parent == parent) {
-        childH.prevSibling = next->prevSibling;
-        childH.nextSibling = before;
-        if (next->prevSibling) {
-            scene.get<Hierarchy>(next->prevSibling).nextSibling = child;
+    if (next && next->m_parent == parent) {
+        childH.m_prevSibling = next->m_prevSibling;
+        childH.m_nextSibling = before;
+        if (next->m_prevSibling) {
+            scene.get<Hierarchy>(next->m_prevSibling).m_nextSibling = child;
         } else {
-            parentH.firstChild = child;
+            parentH.m_firstChild = child;
         }
-        next->prevSibling = child;
+        next->m_prevSibling = child;
         return;
     }
 
-    childH.prevSibling = parentH.lastChild;
-    childH.nextSibling = {};
-    if (parentH.lastChild) {
-        scene.get<Hierarchy>(parentH.lastChild).nextSibling = child;
+    childH.m_prevSibling = parentH.m_lastChild;
+    childH.m_nextSibling = {};
+    if (parentH.m_lastChild) {
+        scene.get<Hierarchy>(parentH.m_lastChild).m_nextSibling = child;
     } else {
-        parentH.firstChild = child;
+        parentH.m_firstChild = child;
     }
-    parentH.lastChild = child;
+    parentH.m_lastChild = child;
 }
 
 void removeFromParent(Scene& scene, EntityId entity) {
     Hierarchy* held = scene.tryGet<Hierarchy>(entity);
-    if (!held) return;
+    if (!held || !held->m_parent) return;
 
-    Hierarchy& h = *held;
-    if (!h.parent) return;
+    Hierarchy&     h      = *held;
+    const EntityId left   = h.m_parent;
+    Hierarchy&     parent = scene.get<Hierarchy>(left);
+    if (h.m_prevSibling) scene.get<Hierarchy>(h.m_prevSibling).m_nextSibling = h.m_nextSibling;
+    else                 parent.m_firstChild = h.m_nextSibling;
+    if (h.m_nextSibling) scene.get<Hierarchy>(h.m_nextSibling).m_prevSibling = h.m_prevSibling;
+    else                 parent.m_lastChild = h.m_prevSibling;
 
-    const EntityId parent      = h.parent;
-    const EntityId prevSibling = h.prevSibling;
-    const EntityId nextSibling = h.nextSibling;
-    const bool     isLeaf      = !h.firstChild;
+    h.m_parent      = {};
+    h.m_prevSibling = {};
+    h.m_nextSibling = {};
 
-    // Guarded against malformed links: warn about a dangling neighbour, do not crash.
-    if (prevSibling) {
-        if (Hierarchy* prev = scene.tryGet<Hierarchy>(prevSibling)) {
-            prev->nextSibling = nextSibling;
-        } else {
-            LOG_WARNING(
-                "RemoveFromParent: prevSibling %u of entity %u has no Hierarchy (link corruption)",
-                prevSibling.slot(),
-                entity.slot()
-            );
-        }
-    } else if (Hierarchy* above = scene.tryGet<Hierarchy>(parent)) {
-        above->firstChild = nextSibling;
-    } else {
-        LOG_WARNING(
-            "RemoveFromParent: parent %u of entity %u has no Hierarchy (link corruption)",
-            parent.slot(),
-            entity.slot()
-        );
-    }
-
-    if (nextSibling) {
-        if (Hierarchy* next = scene.tryGet<Hierarchy>(nextSibling)) {
-            next->prevSibling = prevSibling;
-        } else {
-            LOG_WARNING(
-                "RemoveFromParent: nextSibling %u of entity %u has no Hierarchy (link corruption)",
-                nextSibling.slot(),
-                entity.slot()
-            );
-        }
-    } else if (Hierarchy* above = scene.tryGet<Hierarchy>(parent)) {
-        above->lastChild = prevSibling;
-    }
-
-    h.parent = {};
-    h.prevSibling = {};
-    h.nextSibling = {};
-
-    if (isLeaf) {
-        scene.remove<Hierarchy>(entity);
-        scene.remove<WorldTransform>(entity);
-    }
+    leaveIfAlone(scene, entity);
+    leaveIfAlone(scene, left);
 }
 
 glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity) {
-    EntityId chain[MAX_DEPTH];
-    uint32_t depth = 0;
-
+    // Root first, in the order HierarchySystem::resolve multiplies, so both give the same bits.
+    Detail::SearchQueue queue;
+    std::vector<EntityId>& chain = queue.entries();
     forSelfAndAncestors(scene, entity, [&](EntityId at) {
         if (!scene.has<Transform>(at)) return false;
-        chain[depth++] = at;
+        chain.push_back(at);
         return true;
     });
 
-    // Root first, so the chain is folded top-down.
     glm::mat4 worldMatrix(1.0f);
-    for (uint32_t i = depth; i > 0; --i) {
-        const auto& transform = scene.get<Transform>(chain[i - 1]);
-        worldMatrix = worldMatrix * Transform::computeModelMatrix(transform);
+    for (auto at = chain.rbegin(); at != chain.rend(); ++at) {
+        worldMatrix = worldMatrix * Transform::computeModelMatrix(scene.get<Transform>(*at));
     }
-
     return worldMatrix;
 }
 
-void destroyHierarchy(Scene& scene, EntityId entity) {
-    // Reversed breadth first is deepest first, so each goes as a leaf. Destroy hooks may
-    // take other subtree entities with them, hence the liveness test.
-    const std::vector<EntityId> subtree = collectSubtree(scene, entity);
-    for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
-        if (scene.isAlive(*it)) scene.destroyEntity(*it);
-    }
+glm::mat4 parentWorldMatrix(const Scene& scene, EntityId entity) {
+    return computeWorldMatrix(scene, parentOf(scene, entity));
+}
+
+Transform localTransformUnder(const Scene& scene, EntityId parent, const glm::mat4& world) {
+    return Transform::fromModelMatrix(glm::inverse(computeWorldMatrix(scene, parent)) * world);
 }
 
 namespace {
@@ -171,11 +126,11 @@ thread_local std::vector<EntityId> t_searchQueue;
 
 } // namespace
 
-detail::SearchQueue::SearchQueue() {
+Detail::SearchQueue::SearchQueue() {
     m_queue.swap(t_searchQueue);
 }
 
-detail::SearchQueue::~SearchQueue() {
+Detail::SearchQueue::~SearchQueue() {
     m_queue.clear();
     t_searchQueue.swap(m_queue);
 }
@@ -185,46 +140,9 @@ std::vector<EntityId> collectSubtree(const Scene& scene, EntityId root) {
 
     std::vector<EntityId> out{root};
     for (size_t i = 0; i < out.size(); ++i) {
-        if (out.size() > scene.entityCount()) {
-            LOG_ERROR("Subtree under slot %u revisits itself; refusing to walk it", root.slot());
-            return {};
-        }
-        forEachChild(scene, out[i], [&](EntityId child) {
-            if (scene.isAlive(child)) out.push_back(child);
-        });
+        forEachChild(scene, out[i], [&](EntityId child) { out.push_back(child); });
     }
     return out;
 }
 
 } // namespace Vkm::Engine::HierarchyOperations
-
-namespace Vkm::Engine {
-
-void detachFromHierarchy(Scene& scene, EntityId entity) {
-    const Hierarchy* node = scene.tryGet<Hierarchy>(entity);
-    if (!node) return;
-
-    const EntityId  parent   = scene.isAlive(node->parent) ? node->parent : EntityId{};
-    const glm::mat4 toParent = parent
-        ? glm::inverse(HierarchyOperations::computeWorldMatrix(scene, parent))
-        : glm::mat4(1.0f);
-
-    HierarchyOperations::forEachChild(scene, entity, [&](EntityId child) {
-        if (!scene.isAlive(child)) return;
-        const bool      placed = scene.has<Transform>(child);
-        const glm::mat4 world  = placed
-            ? HierarchyOperations::computeWorldMatrix(scene, child)
-            : glm::mat4(1.0f);
-        if (parent) {
-            // Before the entity going, so its children take its place among its siblings.
-            HierarchyOperations::setParent(scene, child, parent, entity);
-        } else {
-            HierarchyOperations::removeFromParent(scene, child);
-        }
-        if (placed) scene.get<Transform>(child) = Transform::fromModelMatrix(toParent * world);
-    });
-
-    HierarchyOperations::removeFromParent(scene, entity);
-}
-
-} // namespace Vkm::Engine
