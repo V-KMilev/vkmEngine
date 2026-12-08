@@ -1,9 +1,0 @@
-{
-  "name": "assets/textures/stripes_green.png",
-  "source": {
-    "generateMipmaps": true,
-    "kind": "file",
-    "path": "assets/textures/stripes_green.png",
-    "usage": "Color"
-  }
-}
