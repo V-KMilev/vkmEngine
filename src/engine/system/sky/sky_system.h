@@ -5,14 +5,9 @@
 namespace Vkm::Engine {
 
 /**
- * @brief Points the scene's key light (findKeyLight) at the Environment's sun, or moon at night.
+ * @brief Makes the scene's key light (findKeyLight) shine from the Environment's sun by day, and from its moon at night.
  *
- * With `sky.procedural` on, the key light's rotation, colour and intensity are
- * overwritten every frame from `sky.lightColor` / `sky.lightIntensity`
- * (through `Atmosphere::sunlight`) by day and `night.moonlight*` after dark;
- * author those, not the Light. Shadow settings stay the light's.
- *
- * Runs before HierarchySystem, so world transforms see the rotation it writes.
+ * While `sky.procedural` is on, it writes the light's rotation, color and intensity in every frame, so set the Environment and not the Light.
  */
 class SkySystem : public System {
     public:
