@@ -7,75 +7,85 @@
 #include <glm/glm.hpp>
 
 #include "ecs/scene.h"
-#include "ecs/component/core/hierarchy.h"
-#include "ecs/component/core/name.h"
-#include "ecs/component/core/transform.h"
+#include "ecs/component/scene/hierarchy.h"
+#include "ecs/component/scene/name.h"
+
+namespace Vkm::Engine {
+struct Transform;
+}
 
 namespace Vkm::Engine::HierarchyOperations {
 
 /**
- * @brief Attach a child entity to a parent entity, as its last child or in front of one of its children.
+ * @brief Put an entity below a parent.
  *
- * A cycle-forming parent or a dead entity at either end is refused with a warning.
+ * Its Transform stays as it is.
  *
- * @param scene  Scene both entities live in; Hierarchy and WorldTransform are
- *               added to whichever endpoint lacks them.
- * @param child  Entity to move, detached from wherever it is now.
- * @param parent Entity to attach it under; must not be a descendant of @p child.
- * @param before A child of @p parent to insert in front of; null, or anything
- *               that is not one of its children, appends.
+ * A cycle logs a warning and changes nothing.
+ *
+ * @param scene  The scene that holds both entities.
+ * @param child  The entity to move.
+ * @param parent The new parent.
+ * @param before The child of @p parent to go in front of. Null, or no child of it, puts @p child last.
  */
 void setParent(Scene& scene, EntityId child, EntityId parent, EntityId before = {});
 
 /**
- * @brief Detach an entity from its parent.
+ * @brief Take an entity away from its parent.
  *
- * A Hierarchy left with no parent or children is removed, with its WorldTransform.
+ * Either of the two that then has no parent and no children loses its Hierarchy and its WorldTransform.
  *
- * @param scene  Scene the entity lives in.
- * @param entity Entity to detach; nothing happens when it has no parent.
+ * @param scene  The scene that holds the entity.
+ * @param entity Nothing happens when it has no parent.
  */
 void removeFromParent(Scene& scene, EntityId entity);
 
 /**
- * @brief Compute the world-space model matrix for an entity, accounting for hierarchy.
+ * @brief Work out the world matrix of an entity from the Transforms as they are now.
  *
- * An ancestor without a Transform ends the chain (identity above). Bounded by MAX_DEPTH.
- *
- * @param scene Scene supplying the Transform of every entity on the chain.
- * @param entity Entity whose chain is composed.
- * @return Its world matrix.
+ * @param scene  The scene that holds the entity.
+ * @param entity The entity. A parent without a Transform ends the chain.
+ * @return The world matrix.
  */
 glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity);
 
 /**
- * @brief Deepest chain a walk along the hierarchy's links follows.
+ * @brief The world matrix of an entity's parent.
  *
- * Public so a walk outside this file cuts a too-deep or cyclic chain where
- * forSelfAndAncestors does.
+ * @param scene  The scene that holds the entity.
+ * @param entity The entity.
+ * @return The matrix, or the identity when it has no parent.
  */
-constexpr uint32_t MAX_DEPTH = 32;
+glm::mat4 parentWorldMatrix(const Scene& scene, EntityId entity);
 
 /**
- * @brief Report a walk over the hierarchy that ran into its bound, once for the process.
+ * @brief The Transform with which an entity below @p parent stands at @p world.
  *
- * Reaching a bound means a ring or a too-deep chain, which every later walk hits too.
- * Defined in vkm_core, so there is one report however many modules walk.
- *
- * @param walk  Which walk stopped, for the line.
- * @param bound The bound it reached.
+ * @param scene  The scene that holds the parent.
+ * @param parent Null stands for the world itself.
+ * @param world  The world matrix wanted.
+ * @return The Transform, relative to the parent.
  */
-void warnWalkBound(const char* walk, size_t bound);
-
-namespace detail {
+Transform localTransformUnder(const Scene& scene, EntityId parent, const glm::mat4& world);
 
 /**
- * @brief A breadth-first search's queue, borrowed from one kept per thread.
+ * @brief The parent of an entity.
  *
- * Borrowed by swap, so a nested search starts a fresh queue instead of pushing onto
- * the outer one. The thread_local lives in vkm_core: one in this header would tie
- * its destructor to every gameplay module, and glibc does not unmap a library while
- * a thread holding such a registration lives.
+ * @param scene  Scene holding the links.
+ * @param entity Any value.
+ * @return The parent, or null when it has none.
+ */
+inline EntityId parentOf(const Scene& scene, EntityId entity) {
+    const Hierarchy* node = scene.tryGet<Hierarchy>(entity);
+    return node ? node->parent() : EntityId{};
+}
+
+namespace Detail {
+
+/**
+ * @brief The queue of a breadth-first search, which reuses the thread's memory.
+ *
+ * The thread_local is in vkm_core: in this header every gameplay module would register its destructor, and glibc would not unload the module.
  */
 class SearchQueue {
     public:
@@ -95,90 +105,61 @@ class SearchQueue {
         std::vector<EntityId> m_queue;
 };
 
-} // namespace detail
+} // namespace Detail
 
 /**
- * @brief Call @p fn on each direct child of @p parent, in sibling order.
+ * @brief Call @p fn with each direct child, in their order.
  *
- * Bounded by the scene's entity count; a walk past it is a ring and stops with a report.
- *
- * @tparam Fn Callable taking the child's EntityId; it may detach or destroy
- *            that child.
+ * @tparam Fn Takes an EntityId.
  * @param scene  Scene holding the links.
- * @param parent Entity whose children are walked; one with no Hierarchy has none.
- * @param fn     Called once per child.
+ * @param parent The parent.
+ * @param fn     Callable as void(EntityId). It may detach or destroy that child.
  */
 template<typename Fn>
 void forEachChild(const Scene& scene, EntityId parent, Fn&& fn) {
     const Hierarchy* node = scene.tryGet<Hierarchy>(parent);
     if (!node) return;
 
-    const size_t bound = scene.entityCount();
-    size_t       step  = 0;
-    for (EntityId child = node->firstChild; child; ++step) {
-        if (step >= bound) {
-            warnWalkBound("sibling-list walk", bound);
-            return;
-        }
-        // Read before fn, which may remove this child's Hierarchy.
-        const Hierarchy* held = scene.tryGet<Hierarchy>(child);
-        const EntityId   next = held ? held->nextSibling : EntityId{};
+    for (EntityId child = node->firstChild(); child;) {
+        const EntityId next = scene.get<Hierarchy>(child).nextSibling();
         fn(child);
         child = next;
     }
 }
 
 /**
- * @brief Call @p fn on @p entity and then on each of its ancestors, nearest first.
+ * @brief Call @p fn with an entity, its parent and so on up to the root.
  *
- * Stops at an entity with no Hierarchy or parent, when @p fn returns false, or with a
- * report after MAX_DEPTH entities.
- *
- * @tparam Fn Callable taking EntityId and returning whether to keep climbing.
+ * @tparam Fn Takes an EntityId, returns bool.
  * @param scene  Scene holding the links.
- * @param entity Entity to start from, visited first.
- * @param fn     Called with each entity; returns whether to keep climbing.
+ * @param entity The first one visited.
+ * @param fn     Callable as bool(EntityId). False stops the walk.
  */
 template<typename Fn>
 void forSelfAndAncestors(const Scene& scene, EntityId entity, Fn&& fn) {
-    EntityId at = entity;
-    for (uint32_t step = 0; at; ++step) {
-        if (step >= MAX_DEPTH) {
-            warnWalkBound("ancestor walk", MAX_DEPTH);
-            return;
-        }
+    for (EntityId at = entity; at; at = parentOf(scene, at)) {
         if (!fn(at)) return;
-        const Hierarchy* node = scene.tryGet<Hierarchy>(at);
-        if (!node) return;
-        at = node->parent;
     }
 }
 
 /**
- * @brief The nearest entity at or below @p root that @p match accepts.
+ * @brief The entity nearest to @p root that @p match accepts, at or below it.
  *
- * Breadth first; bounded by the scene's entity count, as collectSubtree is.
- *
- * @tparam Match Callable taking EntityId and answering whether it is the one.
+ * @tparam Match Takes an EntityId, returns bool.
  * @param scene Scene holding the links.
- * @param root Entity to start from, inclusive.
- * @param match Asked of each entity.
- * @return The first entity it accepts, or an invalid id.
+ * @param root  The first one asked.
+ * @param match Callable as bool(EntityId).
+ * @return The entity, or null when none matches.
  */
 template<typename Match>
 EntityId findInSelfOrDescendantsIf(const Scene& scene, EntityId root, Match match) {
     if (!root) return {};
     if (match(root)) return root;
 
-    detail::SearchQueue queue;
+    Detail::SearchQueue queue;
     std::vector<EntityId>& pending = queue.entries();
     pending.push_back(root);
-    const size_t bound = scene.entityCount();
     for (size_t i = 0; i < pending.size(); ++i) {
-        if (pending.size() > bound) {
-            warnWalkBound("breadth-first search", bound);
-            return {};
-        }
         EntityId found{};
         forEachChild(scene, pending[i], [&](EntityId child) {
             if (!found && match(child)) found = child;
@@ -190,14 +171,12 @@ EntityId findInSelfOrDescendantsIf(const Scene& scene, EntityId root, Match matc
 }
 
 /**
- * @brief The nearest entity at or below @p root carrying a T.
+ * @brief The entity nearest to @p root that has a T, at or below it.
  *
- * Breadth first, so the nearest wins: a rig two deep, not one under a prop in a hand.
- *
- * @tparam T Component to look for.
- * @param scene Scene holding the links and the components.
- * @param root Entity to start from, inclusive.
- * @return The entity carrying it, or an invalid id.
+ * @tparam T The component to look for.
+ * @param scene The scene to search.
+ * @param root  The first one asked.
+ * @return The entity, or null when none has.
  */
 template<typename T>
 EntityId findInSelfOrDescendants(const Scene& scene, EntityId root) {
@@ -205,15 +184,12 @@ EntityId findInSelfOrDescendants(const Scene& scene, EntityId root) {
 }
 
 /**
- * @brief The nearest entity at or below @p root with the Name @p name.
+ * @brief The entity nearest to @p root with a given Name, at or below it.
  *
- * How a behavior finds the parts a scene gave it, parented under its own entity. Breadth
- * first, so of two with one name the shallower wins.
- *
- * @param scene Scene holding the links and the names.
- * @param root Entity to start from, inclusive.
- * @param name The Name to look for, whole.
- * @return The entity so named, or an invalid id.
+ * @param scene The scene to search.
+ * @param root  The first one asked.
+ * @param name  The whole name.
+ * @return The entity, or null when none has it.
  */
 inline EntityId findNamed(const Scene& scene, EntityId root, std::string_view name) {
     return findInSelfOrDescendantsIf(scene, root, [&](EntityId id) {
@@ -223,12 +199,12 @@ inline EntityId findNamed(const Scene& scene, EntityId root, std::string_view na
 }
 
 /**
- * @brief The nearest entity at or above @p leaf carrying a T.
+ * @brief The entity nearest to @p leaf that has a T, at or above it.
  *
- * @tparam T Component to look for.
- * @param scene Scene holding the links and the components.
- * @param leaf Entity to start from, inclusive.
- * @return The entity carrying it, or an invalid id.
+ * @tparam T The component to look for.
+ * @param scene The scene to search.
+ * @param leaf  The first one asked.
+ * @return The entity, or null when none has.
  */
 template<typename T>
 EntityId findInSelfOrAncestors(const Scene& scene, EntityId leaf) {
@@ -241,48 +217,30 @@ EntityId findInSelfOrAncestors(const Scene& scene, EntityId leaf) {
 }
 
 /**
- * @brief Whether @p ancestor lies on @p node's chain of parents.
- *
- * Bounded by the live entity count, not MAX_DEPTH: a deeper chain may exist, and an
- * answer cut short there would let a reparent close a ring through it.
+ * @brief Whether @p ancestor is above @p node.
  *
  * @param scene    Scene holding the links.
- * @param ancestor Entity looked for on the chain.
- * @param node Entity to walk up from, exclusive; the same id twice answers false.
- * @return Whether @p ancestor is a strict ancestor of @p node.
+ * @param ancestor The entity to look for.
+ * @param node     The entity to start above.
+ * @return False too when both are the same entity.
  */
 inline bool isAncestorOf(const Scene& scene, EntityId ancestor, EntityId node) {
-    if (!ancestor || !node || ancestor == node) return false;
+    if (!ancestor || ancestor == node) return false;
 
-    const Hierarchy* at = scene.tryGet<Hierarchy>(node);
-    for (size_t step = 0; at && at->parent && step < scene.entityCount(); ++step) {
-        if (at->parent == ancestor) return true;
-        at = scene.tryGet<Hierarchy>(at->parent);
-    }
-    return false;
+    bool found = false;
+    forSelfAndAncestors(scene, parentOf(scene, node), [&](EntityId at) {
+        found = at == ancestor;
+        return !found;
+    });
+    return found;
 }
 
 /**
- * @brief Destroy an entity and all its descendants, each before its parent.
- *
- * The set is collectSubtree's; a cyclic subtree is refused whole.
- *
- * @param scene Scene the subtree is destroyed from.
- * @param entity Root of the subtree; nothing happens when it is dead.
- */
-void destroyHierarchy(Scene& scene, EntityId entity);
-
-/**
- * @brief @p root and every descendant, parents before children.
- *
- * The one definition of a subtree's extent. Breadth first, so a parent exists when a
- * child's link is wired on load. Past the live entity count it returns nothing rather
- * than a partial set, which would save half a prefab and report success.
+ * @brief List an entity and everything below it, each parent before its children.
  *
  * @param scene Scene holding the links.
- * @param root  Entity to start from, included in the result.
- * @return The subtree, breadth first; empty when @p root is dead or the links
- *         under it form a cycle.
+ * @param root  The first in the result.
+ * @return The entities. Empty when @p root is dead.
  */
 std::vector<EntityId> collectSubtree(const Scene& scene, EntityId root);
 
