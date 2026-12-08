@@ -1,6 +1,5 @@
 #!/bin/sh
-# vkm: runs vkm.py on the SDK's own Python, or on the system's in the engine's tree.
-# Links resolved first, so a link to it on PATH runs the SDK it points into.
+# Runs vkm.py with the SDK's own Python, or with the system's in the engine's tree. A link to this file on PATH runs the SDK it points into.
 here=$(dirname "$(readlink -f "$0")")
 prog="$here/vkm.py"
 [ -f "$here/bin/vkm.py" ] && prog="$here/bin/vkm.py"

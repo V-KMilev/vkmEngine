@@ -1,8 +1,7 @@
-# What the engine's tools write into a project: a new project's .gitignore, and what
-# a copy of a project leaves out. Not library/: its recipes are source.
+# What vkmEngine's tools make in this project. Delete any of it and they make it again.
+# Not a file's .import: how it is read is as much source as the art.
 /build/
 /bin/
 /cooked/
 /logs/
 /dist/
-/editor_settings.json
