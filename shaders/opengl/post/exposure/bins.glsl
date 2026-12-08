@@ -1,6 +1,4 @@
-// The bin a luminance counts in: Exposure::binOf's layout, which tests/render checks this against.
-// The first for what is darker than the range (and what is no number), the last for what is
-// brighter. isnan, not a failed comparison: a compiler may fold !(x > 0) into x <= 0.
+/// The bin a luminance counts in, as Exposure::binOf: the first for what is darker than the range or no number, the last for what is brighter. isnan, as a compiler may fold !(x > 0) into x <= 0.
 int binOf(float lum) {
     if (isnan(lum) || lum <= 0.0) return 0;
     const float l = log2(lum);

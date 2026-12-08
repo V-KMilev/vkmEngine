@@ -1,10 +1,4 @@
-/**
- * Bloom downsample - Call of Duty 13-tap filter, one chain level per dispatch.
- *
- * The first downsample (u_karis = 1) caps each 2x2 group, drops a NaN, soft-knee thresholds and
- * Karis-averages them, so one firefly cannot bloom the screen nor a NaN spread down the chain.
- * The source is bound alone and read at its level 0, so one shader serves every level.
- */
+/** Bloom's downsample, Jimenez's 13-tap filter, one level per dispatch. The first (u_karis = 1) drops a group that is no number, soft-knee thresholds the rest and Karis-averages them as the frame is exposed, so that one firefly cannot bloom the screen nor a NaN spread down the chain. */
 layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE) in;
 
 layout(binding = BLOOM_SLOT_SOURCE) uniform sampler2D u_src;
@@ -13,14 +7,14 @@ layout(binding = 0, rgba16f) uniform writeonly image2D u_dst;
 uniform int   u_karis;
 uniform float u_threshold;
 uniform float u_knee;
+uniform float u_exposure;  ///< 2^stops the frame is shown at.
 
-#include "../../downsample.glsl"
+#include "downsample.glsl"
 
-// Soft-knee prefilter: the bright portion of c; knee = threshold = 0 returns c.
+/// Soft-knee prefilter: the bright part of @p c, by its brightest channel as the frame shows it.
 vec3 softKnee(vec3 c) {
-    float brightness = max(c.r, max(c.g, c.b));
-    float knee = max(u_knee, 1e-4);
-    vec3  curve = vec3(u_threshold - knee, 2.0 * knee, 0.25 / knee);
+    float brightness = max(c.r, max(c.g, c.b)) * u_exposure;
+    vec3  curve = vec3(u_threshold - u_knee, 2.0 * u_knee, 0.25 / u_knee);
     float soft  = clamp(brightness - curve.x, 0.0, curve.y);
     soft = soft * soft * curve.z;
     float contribution = max(soft, brightness - u_threshold) / max(brightness, 1e-4);
@@ -37,7 +31,7 @@ void main() {
     vec3 result;
     if (u_karis == 1) {
         for (int n = 0; n < 5; ++n) groups.g[n] = softKnee(chainEntry(groups.g[n]));
-        result = karisAverage(groups);
+        result = karisAverage(groups, u_exposure);
     } else {
         result = downsample13(groups);
     }

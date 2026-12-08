@@ -1,8 +1,4 @@
-/**
- * Auto-exposure's histogram (GLExposure): each group counts its pixels of the scene's HDR colour
- * into bins of log2 luminance, then adds its counts to the frame's. A pixel every EXPOSURE_STRIDE
- * each way.
- */
+/** Auto-exposure's histogram: each group counts a pixel every EXPOSURE_STRIDE each way of the scene's HDR color into bins of log2 luminance, then adds its counts to the frame's. */
 layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE) in;
 
 layout(binding = POST_SLOT_SCENE_COLOR) uniform sampler2D u_sceneColor;
@@ -10,7 +6,7 @@ layout(std430, binding = SSBO_EXPOSURE_HISTOGRAM) buffer Histogram {
     uint bins[EXPOSURE_BINS];
 } u_histogram;
 
-#include "../../color.glsl"  // luma
+#include "color.glsl"  // luma
 #include "../bins.glsl"      // binOf
 
 shared uint s_bins[EXPOSURE_BINS];
