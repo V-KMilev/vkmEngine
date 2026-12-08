@@ -1,13 +1,13 @@
 #include "core/host_chrome.h"
 
-#include "platform/window/window_manager.h"
+#include "vkm_platform/window/window.h"
 
 namespace Vkm::Engine {
 
-HostChrome::ViewportRect HostChrome::viewport(const WindowManager& window) const {
-    if (m_viewport.width != 0 && m_viewport.height != 0) return m_viewport;
-    const auto width  = static_cast<uint32_t>(window.getWidth());
-    const auto height = static_cast<uint32_t>(window.getHeight());
+HostChrome::ViewportRect HostChrome::viewportIn(const Platform::Window* window) const {
+    if (viewport.width != 0 && viewport.height != 0) return viewport;
+    const auto width  = window ? static_cast<uint32_t>(window->width()) : 0u;
+    const auto height = window ? static_cast<uint32_t>(window->height()) : 0u;
     return ViewportRect{0, 0, width, height};
 }
 
