@@ -1,209 +1,146 @@
-# The vkm_core test suite. Covers engine logic that is pure computation over a
-# Scene, so the binary runs on a build machine with no GPU and no display. Built
-# with the engine, because a suite that is opt-in is a suite nobody runs.
-#
-# A suite is tests/<area>/<suite>_tests.cpp, the area being the src folder it
-# tests, each ending in the one entry point main calls. Globbed rather than
-# listed, so adding one is a file and a row in suites.h - never an edit here
-# that only the link step would notice was missing. tests/render/ is the GPU
-# binary below, not part of this one.
-file(GLOB VKM_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*/*_tests.cpp)
-list(FILTER VKM_TEST_SOURCES EXCLUDE REGEX "/tests/render/[^/]+$")
+# The engine's tests, written on vkmTest (docs/tools/testing.md, "Tests"). vkm_engine_tests needs no GPU and no display, and the end-to-end tests (e2e/) and the GPU tests (render/<api>/) are binaries of their own.
+include(${PROJECT_SOURCE_DIR}/cmake/fixture_module.cmake)
+include(${PROJECT_SOURCE_DIR}/cmake/determinism_tests.cmake)
 
-# The src/editor files below depend on nothing else from it. PlaySnapshot is a
-# scene, a resource manager and the serializers; the undo machinery is a scene
-# and a CommandHost, the seam it asks the editor for rather than the editor's
-# whole state; the editor's view is a System over an InputMap of its own; a
-# content pack is files copied, and a project's terrain files read and written.
-# Compiled in here so each is tested without a window.
-#
-# Nothing else from src/editor belongs here. A file that needs ImGui is a file
-# this binary cannot take, and that is the line: this one runs on a build
-# machine with no GPU, no display and no graphics libraries.
-#
-# The cooker is the same case from src/tools: asset_cooker.cpp decides what a
-# cook re-bakes and reaches the importers only through the AssetFactory table,
-# so the suite compiles it alone and installs a stand-in importer, rather than
-# linking the whole of vkm_cook. The cook key, the mesh processing, the LOD
-# generation and the texture bake come with it, and with them meshoptimizer,
-# the mip filter and the block encoders; so does the model parse, and with it
-# cgltf, ufbx and MikkTSpace - plain CPU code with no dependencies of its own,
-# so the binary still needs nothing installed. The texture loaders come for the
-# recipe readers, and with them the stb decode vkm_core already holds.
-add_executable(vkm_engine_tests
-    ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
-    ${VKM_TEST_SOURCES}
-    ${CMAKE_SOURCE_DIR}/src/editor/input/camera_controller_system.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/session/content_pack.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/session/play_snapshot.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/session/terrain_files.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/command/command_stack.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/command/editor_commands.cpp
-    ${CMAKE_SOURCE_DIR}/src/editor/command/prefab_overrides.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/asset_cooker.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/bc4_encoder.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/cook_key.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/lod_generator.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/mesh_processing.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/cook/texture_bake.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/import/audio_loaders.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/import/model_source.cpp
-    ${CMAKE_SOURCE_DIR}/src/tools/import/texture_loaders.cpp
+# What every test binary is built on. Its include root is this folder ("harness/world.h").
+add_library(vkm_engine_harness OBJECT
+    harness/art.cpp
+    harness/hooks.cpp
+    harness/lockstep.cpp
+    harness/world.cpp
 )
-
-# ImGui's headers only, for EditorState; nothing here calls into ImGui.
-target_include_directories(vkm_engine_tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src/editor
-    $<TARGET_PROPERTY:imgui,INTERFACE_INCLUDE_DIRECTORIES>
+target_include_directories(vkm_engine_harness PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(vkm_engine_harness PUBLIC
+    vkm_app
+    vkm_test
 )
-
-# miniaudio's and stb_image's declarations for the audio and texture imports, and miniaudio's
-# definitions as vkm_core compiled it, as vkm_cook takes them (src/tools/CMakeLists.txt).
-target_include_directories(vkm_engine_tests SYSTEM PRIVATE
-    ${CMAKE_SOURCE_DIR}/modules/miniaudio
-    ${CMAKE_SOURCE_DIR}/modules/stb
+target_link_libraries(vkm_engine_harness PRIVATE
+    stb_image_write    # for harness/art.cpp
+    vkm_warnings
 )
-target_compile_definitions(vkm_engine_tests PRIVATE
-    $<TARGET_PROPERTY:miniaudio,INTERFACE_COMPILE_DEFINITIONS>
-)
+# A world draws with the engine's own files, so a suite that is built alone cooks them too.
+add_dependencies(vkm_engine_harness vkm_engine_assets)
 
-# vkm_tools as well as the engine, for bakeFontSDF: the UI suite needs real
-# glyph metrics to assert what a line of text lays out as, and baking is how
-# they are got without a GL context. It is the runtime-safe half of the tools -
-# stb_truetype and the image decoders - so it pulls in no importer and this
-# binary still runs on a machine with no graphics libraries at all.
-#
-# vkm_render for the same reason: it is the backend-neutral half of rendering -
-# the view, the settings and the probe-grid repair a bake finishes on the CPU -
-# and names no graphics library either. Bare, not vkmEngine::, because it is not
-# an exported target: a project never links it (cmake/install.cmake says why).
-# The backend is what this binary must not take, and that is a separate target.
-target_link_libraries(vkm_engine_tests PRIVATE
-    vkmEngine::vkm_core
-    vkm_render
-    vkm_tools
-    meshoptimizer
-    stb_image_resize
-    bc7e
-    cgltf
-    ufbx
-    mikktspace
-    vkmEngine::vkm_warnings
-)
+# The projects the tests read (harness testProjects), built as the examples are. They are never installed or packaged.
+set(_projects tests/projects)
+vkm_add_tree_project(${_projects}/stress)
+target_compile_definitions(vkm_engine_harness PRIVATE VKM_TEST_PROJECTS="${PROJECT_SOURCE_DIR}/${_projects}")
 
-# The transport suite opens a socket of its own, to send the zero-length
-# datagram UdpSocket refuses to emit. vkm_core links ws2_32 PRIVATE - it is an
-# implementation detail of its own sockets, not part of what it offers - so a
-# caller that calls socket() itself asks for the library itself.
-if(WIN32)
-    target_link_libraries(vkm_engine_tests PRIVATE ws2_32)
-    # Linux's 8 MB main-thread stack, not Windows' 1 MB: std::regex recurses once per character it
-    # matches, and docs_tests.cpp matches whole source files.
-    if(MSVC)
-        target_link_options(vkm_engine_tests PRIVATE /STACK:8388608)
-    else()
-        target_link_options(vkm_engine_tests PRIVATE -Wl,--stack,8388608)
-    endif()
-endif()
-
-# Where the shipped example projects are, so a test can open the scene of record
-# and check the format still reads it. A packaged SDK has no examples/ - the
-# test that uses this says so and passes rather than failing on a missing file.
-target_compile_definitions(vkm_engine_tests PRIVATE
-    VKM_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples"
-    VKM_DOCS_DIR="${CMAKE_SOURCE_DIR}/docs"
-    VKM_ENGINE_DIR="${CMAKE_SOURCE_DIR}"
-)
-
-# No arguments runs every suite, which is what CI wants. Naming one or more
-# runs just those, for the person working on it:
-#     ./build/bin/vkm_engine_tests solver wire
-#     ./build/bin/vkm_engine_tests --list
-add_test(NAME vkm_engine COMMAND vkm_engine_tests)
-
-# A real gameplay module for the script suite. ScriptModule loads a shared
-# library, checks what it exports and drops what it registered before unmapping
-# it - none of which can be exercised against anything but an actual module.
-#
-# Declared here rather than through vkm_add_gameplay_module: that helper names
-# its output `game` and puts it in a project's bin/, which is the one shape this
-# must not take. How it compiles and links is the helper's own
-# vkm_gameplay_module_options, so the reload test unloads a module built the way
-# a game's is. Its name is copied deliberately - MODULE, no debug postfix, and
-# the empty prefix under Windows - so the file the loader is pointed at is named
-# the way a shipped game's is: a libtest_module.dll where a real module is
-# game.dll would make the suite skip itself on Windows.
-#
-# Built outside bin/, which is the engine's own: `vkm package` carries every
-# library there into a game, and a test fixture is no part of one.
-set(VKM_TEST_FIXTURE_DIR ${CMAKE_BINARY_DIR}/test_fixtures)
-add_library(vkm_test_module MODULE ${CMAKE_CURRENT_SOURCE_DIR}/script/test_module.cpp)
-vkm_gameplay_module_options(vkm_test_module)
-target_include_directories(vkm_test_module PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-set_target_properties(vkm_test_module PROPERTIES
-    OUTPUT_NAME              test_module
-    DEBUG_POSTFIX            ""
-    LIBRARY_OUTPUT_DIRECTORY ${VKM_TEST_FIXTURE_DIR}
-    RUNTIME_OUTPUT_DIRECTORY ${VKM_TEST_FIXTURE_DIR}
-)
-if(WIN32)
-    set_target_properties(vkm_test_module PROPERTIES PREFIX "")
-endif()
-add_dependencies(vkm_engine_tests vkm_test_module)
-target_compile_definitions(vkm_engine_tests PRIVATE VKM_TEST_MODULE_DIR="${VKM_TEST_FIXTURE_DIR}")
-
-# The project tool, run as a user runs it (tests/tools/vkm_tool.cmake). Only for
-# the build tree at build/, the one the tool finds the engine in.
-find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
-file(REAL_PATH "${CMAKE_SOURCE_DIR}/build" _vkm_tool_build)
-file(REAL_PATH "${CMAKE_BINARY_DIR}" _vkm_this_build)
-if(Python3_Interpreter_FOUND AND _vkm_this_build STREQUAL _vkm_tool_build)
-    add_test(NAME vkm_tool
-        COMMAND ${CMAKE_COMMAND}
-            -DPYTHON=${Python3_EXECUTABLE}
-            -DVKM=${CMAKE_SOURCE_DIR}/tools/vkm.py
-            -DWORK=${VKM_TEST_FIXTURE_DIR}/vkm_tool
-            -DEXE=${CMAKE_EXECUTABLE_SUFFIX}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/vkm_tool.cmake
-    )
-endif()
-
-# How the project tool fetches a pinned tool from a server that fails, against a local one.
-if(Python3_Interpreter_FOUND)
-    add_test(NAME vkm_download
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/vkm_download_tests.py
-            ${CMAKE_SOURCE_DIR}/tools
-    )
-endif()
-
-# The GPU suite, built only where EGL can be found.
-#
-# Separate from vkm_engine_tests on purpose: that binary must stay runnable on a
-# machine with no GPU and no graphics libraries at all, and linking EGL into it
-# would end that. This one links EGL, opens the device directly, and skips at
-# runtime when there is no device to open - so it is green on a build machine and
-# useful on a workstation.
-find_package(OpenGL QUIET COMPONENTS EGL)
-if(TARGET OpenGL::EGL)
-    add_executable(vkm_render_tests
-        ${CMAKE_CURRENT_SOURCE_DIR}/render/render_tests.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/render/golden_tests.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/render/egl_context.cpp
-    )
-    target_include_directories(vkm_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/render)
-
-    # vkm_backend_gl as well as vkm_gl: the suite compiles the shipped shaders
-    # with the backend's own prelude, which is GLBackend's to build. Nothing here
-    # opens a window - the EGL context above is the whole GL surface.
-    target_link_libraries(vkm_render_tests PRIVATE vkm_backend_gl vkm_gl vkm_log OpenGL::EGL)
-
-    # Where the shaders are. The loader resolves their paths against the working
-    # directory, which the suite sets to this root before it loads any.
-    target_compile_definitions(vkm_render_tests PRIVATE VKM_ENGINE_ROOT="${CMAKE_SOURCE_DIR}")
-    set_target_properties(vkm_render_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-    add_test(NAME render COMMAND vkm_render_tests)
-    message(STATUS "EGL found - the GPU test suite (vkm_render_tests) is built")
+# Whether this tree is the one tools/vkm builds against, which keeps no project's module beside its hosts (harness isPrimaryTree).
+if(_vkm_this_tree STREQUAL _vkm_primary_tree)
+    target_compile_definitions(vkm_engine_harness PRIVATE VKM_TEST_PRIMARY_TREE=1)
 else()
-    message(STATUS "EGL not found - the GPU test suite is skipped")
+    target_compile_definitions(vkm_engine_harness PRIVATE VKM_TEST_PRIMARY_TREE=0)
 endif()
+
+file(GLOB _sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/backend/*/*.cpp)
+list(FILTER _sources EXCLUDE REGEX "/tests/(harness|fixture|determinism|e2e)/")
+
+# The gameplay modules of tests/fixture/ that a binary loads once it links this.
+add_library(vkm_test_fixtures INTERFACE)
+target_compile_definitions(vkm_test_fixtures INTERFACE
+    VKM_TEST_MODULE_DIR="$<TARGET_FILE_DIR:vkm_fixture_game_v1>"
+    VKM_TEST_MODULE_PREFIX="$<TARGET_FILE_PREFIX:vkm_fixture_game_v1>"
+    VKM_TEST_MODULE_SUFFIX="$<TARGET_FILE_SUFFIX:vkm_fixture_game_v1>"
+)
+# `game` is built twice, so a test can see that a reload runs the new build. The others are modules that a host refuses or plays only offline.
+vkm_fixture_module(game_v1 game.cpp VKM_FIXTURE_BUILD=1)
+vkm_fixture_module(game_v2 game.cpp VKM_FIXTURE_BUILD=2)
+vkm_gameplay_module_options(vkm_fixture_game_v1)
+vkm_gameplay_module_options(vkm_fixture_game_v2)
+vkm_fixture_module(game_stale refused.cpp VKM_FIXTURE_VERSION="0.0.0" VKM_FIXTURE_REGISTERS)
+vkm_fixture_module(game_unversioned refused.cpp VKM_FIXTURE_REGISTERS)
+vkm_fixture_module(game_unregistering refused.cpp VKM_FIXTURE_VERSION=VKM_ENGINE_VERSION)
+vkm_fixture_module(game_offline refused.cpp VKM_FIXTURE_VERSION=VKM_ENGINE_VERSION VKM_FIXTURE_REGISTERS)
+
+# tests/app/bench.cpp runs the runtime's bench.
+add_executable(vkm_engine_tests
+    ${PROJECT_SOURCE_DIR}/app/runtime/bench_system.cpp
+    ${_sources}
+)
+target_link_libraries(vkm_engine_tests PRIVATE
+    vkm_engine_harness
+    vkm_test_fixtures
+    vkm_editor
+    vkm_pipeline
+    vkm_image
+    vkm_render
+    vkm_backend_gl     # the backend's parts that need no device (backend/<api>/)
+    glfw               # has a null platform, on which a window needs no display (app/present.cpp)
+    vkm_warnings
+)
+# A relative path, such as a shader's, resolves in the source tree.
+vkm_discover_tests(vkm_engine_tests engine WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+target_compile_definitions(vkm_engine_tests PRIVATE
+    VKM_TEST_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
+    VKM_TEST_PROJECT_MODULE="$<TARGET_FILE:stress_module>"
+    VKM_TEST_EDITOR_DIR="$<TARGET_PROPERTY:vkm_editor,SOURCE_DIR>"  # for a test that reads the editor's sources
+)
+
+# The end-to-end tests run the hosts and play the examples, so they have a binary of their own and no unit test waits for those to build. The examples' bench plans are read as the runtime reads them.
+file(GLOB _e2e_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.cpp)
+add_executable(vkm_e2e_tests
+    ${PROJECT_SOURCE_DIR}/app/runtime/bench_system.cpp
+    ${_e2e_sources}
+)
+target_link_libraries(vkm_e2e_tests PRIVATE
+    vkm_engine_harness
+    vkm_test_fixtures
+    vkm_editor
+    vkm_pipeline
+    vkm_image
+    vkm_render
+    vkm_warnings
+)
+vkm_discover_tests(vkm_e2e_tests engine LABELS e2e WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_dependencies(vkm_e2e_tests vkm_cook_app vkm_runtime_app vkm_server_app)
+target_compile_definitions(vkm_e2e_tests PRIVATE
+    VKM_TEST_HOST_DIR="$<TARGET_FILE_DIR:vkm_cook_app>"
+    VKM_TEST_COOK="$<TARGET_FILE:vkm_cook_app>"
+    VKM_TEST_RUNTIME="$<TARGET_FILE:vkm_runtime_app>"
+    VKM_TEST_SERVER="$<TARGET_FILE:vkm_server_app>"
+    VKM_TEST_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
+    VKM_TEST_SELF="$<TARGET_FILE:vkm_e2e_tests>"  # this binary, for a test that runs itself again
+)
+
+# Record the new hash here when a change is meant to move a body or alters how the hash is taken.
+add_executable(vkm_physics_hash ${CMAKE_CURRENT_SOURCE_DIR}/determinism/physics_hash.cpp)
+target_link_libraries(vkm_physics_hash PRIVATE
+    vkm_render
+    vkm_image
+    vkm_app
+    vkm_warnings
+)
+vkm_utf8_code_page(vkm_physics_hash)
+add_dependencies(vkm_physics_hash stress_module)
+vkm_determinism_tests(${_projects}/stress 465a9ce34f2d5550)
+
+# Every file of tests/cli/ is a ctest, except a helper, whose name starts with `_`.
+find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    target_compile_definitions(vkm_e2e_tests PRIVATE VKM_TEST_PYTHON="${Python3_EXECUTABLE}")
+    file(GLOB _cli_tests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cli/*.py)
+    list(FILTER _cli_tests EXCLUDE REGEX "/_[^/]*$")
+    foreach(_test IN LISTS _cli_tests)
+        get_filename_component(_name ${_test} NAME_WE)
+        add_test(NAME "cli: ${_name}" COMMAND ${Python3_EXECUTABLE} ${_test})
+        set_tests_properties("cli: ${_name}" PROPERTIES
+            LABELS           cli
+            SKIP_RETURN_CODE 77
+            TIMEOUT          600
+            ENVIRONMENT      "VKM_TEST_BUILD=${CMAKE_BINARY_DIR};VKM_TEST_SCRATCH=${CMAKE_BINARY_DIR}/test_scratch/cli"
+        )
+    endforeach()
+
+    add_test(NAME "docs: the docs and the tree agree"
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/check_docs.py ${PROJECT_SOURCE_DIR})
+    set_tests_properties("docs: the docs and the tree agree" PROPERTIES LABELS docs TIMEOUT 120)
+endif()
+
+# In a multi-config tree that kept VKM_PROFILER's default, no build type carries Tracy.
+get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(CMAKE_NM AND _multi_config AND VKM_PROFILER_DEFAULTED)
+    vkm_test_calls("build: a multi-config build carries no Tracy unless asked" vkm_core "tracy::" CALLED OFF)
+endif()
+
+add_subdirectory(render/opengl)
