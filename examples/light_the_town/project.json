@@ -1,0 +1,47 @@
+{
+  "actions": {
+    "Jump": [
+      "Space"
+    ],
+    "Look": [
+      "Right mouse"
+    ],
+    "Menu": [
+      "Escape"
+    ],
+    "Move/Forward": [
+      "W",
+      "Up",
+      {
+        "bind": "S",
+        "scale": -1.0
+      },
+      {
+        "bind": "Down",
+        "scale": -1.0
+      }
+    ],
+    "Move/Right": [
+      "D",
+      "Right",
+      {
+        "bind": "A",
+        "scale": -1.0
+      },
+      {
+        "bind": "Left",
+        "scale": -1.0
+      }
+    ],
+    "Run": [
+      "Left Shift"
+    ],
+    "Use": [
+      "E"
+    ]
+  },
+  "engineVersion": "1.1.0",
+  "entryScene": "scenes/square.json",
+  "name": "Light the Town",
+  "version": "1.0.0"
+}

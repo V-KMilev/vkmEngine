@@ -1,0 +1,232 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Buoyancy": {
+          "buoyancy": 2.0,
+          "drag": 1.2,
+          "righting": 6.0
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.2672,
+                0.0136
+              ],
+              "halfExtents": [
+                0.6608,
+                0.28,
+                0.3272
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Crate"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.3,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.6,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 25.0,
+          "motion": "Dynamic",
+          "restitution": 0.2
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Model"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.6,
+            1.6,
+            1.6
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/wooden_crate_01_1k_mat0.material",
+          "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Lid"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 2
+    },
+    {
+      "components": {
+        "LOD": {
+          "bias": 1.0,
+          "levels": [
+            {
+              "fromDistance": 3.2798173,
+              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
+            },
+            {
+              "fromDistance": 30.146427,
+              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
+            },
+            {
+              "fromDistance": 38.455246,
+              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
+            }
+          ]
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/wooden_crate_01_1k_mat0.material",
+          "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Box"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/wooden_crate_01_1k_mat0.material",
+          "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Latch"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    }
+  ],
+  "nextUid": 5,
+  "version": 6
+}

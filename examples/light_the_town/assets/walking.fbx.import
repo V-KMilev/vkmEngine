@@ -1,0 +1,17 @@
+{
+  "clips": {
+    "clip0": {
+      "markers": [
+        {
+          "name": "footstep",
+          "time": 0.274
+        },
+        {
+          "name": "footstep",
+          "time": 0.791
+        }
+      ],
+      "rig": "assets/bot.fbx:skeleton"
+    }
+  }
+}
