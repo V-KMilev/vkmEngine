@@ -1,137 +1,199 @@
 #include "overlays/viewport_toolbar.h"
 
+#include <cstddef>
+#include <cstdio>
+
 #include <imgui.h>
 
+#include "actions/editor_commands.h"
 #include "ecs/scene.h"
-#include "core/system.h"
-#include "ecs/component/core/transform.h"
+#include "core/host_chrome.h"
+#include "core/frame_context.h"
+#include "ecs/component/scene/transform.h"
 #include "ecs/component/render/camera.h"
 #include "editor_state.h"
-#include "input/editor_keybinds.h"
-#include "ui/editor_icons.h"
-#include "ui/editor_style.h"
-#include "editor_context.h"
-#include "system/render/render_settings.h"
-#include "input/view_framing.h"
-#include "input/camera_controller_system.h"
-#include "ui/editor_widgets.h"
+#include "ui/editor_keys.h"
+#include "ui/style/editor_icons.h"
+#include "ui/style/editor_style.h"
+#include "ui/editor_context.h"
+#include "core/render_mode.h"
+#include "view/camera_controller_system.h"
+#include "entity_labels.h"
+#include "overlays/gizmo/shown_kinds.h"
+#include "overlays/overlay_strip.h"
 
 namespace Vkm::Engine {
 
-using EditorStyle::overlayButton;
-using EditorStyle::overlayGap;
-using EditorStyle::overlayGroupGap;
-using EditorStyle::overlayInset;
-using EditorStyle::overlayPad;
-using EditorStyle::overlayStripHeight;
-
 namespace {
 
+using C = EditorCommand;
+
+constexpr float VIEW_BAR_BUTTONS = 5.0f;  ///< Shading, the view's camera, Show, the projection and Frame.
+
 void tipFor(char* buf, size_t n, const char* name, const KeyBind& bind) {
-    char key[24];
-    getKeyBindLabel(bind, key, sizeof(key));
-    snprintf(buf, n, "%s  (%s)", name, key);
+    snprintf(buf, n, "%s  (%s)", name, keyLabel(bind).buf);
 }
 
-// The editor's own view or a scene camera as a read-only preview; greyed while a session shows the game's.
-void drawViewCombo(EditorContext& ec) {
-    CameraControllerSystem& camera = ec.cameraController;
-    const Scene& scene = ec.frame.scene;
-    const EntityId main = findActiveCamera(scene);
-
-    char current[64] = "Editor";
-    if (!camera.isActive()) snprintf(current, sizeof(current), "Game");
-    else if (const EntityId through = camera.lookingThrough())
-        getEntityDisplayName(scene, through, current, sizeof(current));
-
-    ImGui::BeginDisabled(!camera.isActive());
-    ImGui::SetNextItemWidth(EditorStyle::overlayComboWidth());
-    if (beginCombo("##viewcamera", current)) {
-        if (ImGui::Selectable("Editor", !camera.lookingThrough())) camera.lookThrough({});
-        scene.forEach<Camera, Transform>([&](EntityId id, const Camera&, const Transform&) {
-            char name[64];
-            getEntityDisplayName(scene, id, name, sizeof(name));
-            char label[80];
-            snprintf(label, sizeof(label), id == main ? "%s  (main)" : "%s", name);
-            ImGui::PushID(static_cast<int>(id.slot()));
-            if (ImGui::Selectable(label, camera.lookingThrough() == id)) camera.lookThrough(id);
-            ImGui::PopID();
-        });
-        ImGui::EndCombo();
-    }
+void commandButton(
+    EditorContext& ec,
+    const char* id,
+    EditorIcon icon,
+    const char* tip,
+    EditorCommand command
+) {
+    ImGui::BeginDisabled(!canRun(ec, command));
+    if (iconButton(id, icon, tip, OverlayStrip::button())) runCommand(ec, command);
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !ImGui::IsItemActive()) {
-        ImGui::SetTooltip(
-            camera.isActive()
-                ? "Look through the editor's view, or preview a scene camera"
-                : "The game's camera - eject to look around"
-        );
+}
+
+void viewRows(EditorContext& ec) {
+    CameraControllerSystem& camera = ec.cameraController;
+    const Scene& scene = ec.world();
+    const EntityId main = ec.frame.camera.of(scene);
+    if (ImGui::Selectable("Editor", !camera.lookingThrough())) camera.lookThrough({});
+    scene.forEach<Camera, Transform>([&](EntityId id, const Camera&, const Transform&) {
+        char label[80];
+        snprintf(label, sizeof(label), id == main ? "%s  (main)" : "%s", entityName(scene, id).buf);
+        ImGui::PushID(static_cast<int>(id.slot()));
+        if (ImGui::Selectable(label, camera.lookingThrough() == id)) camera.lookThrough(id);
+        ImGui::PopID();
+    });
+}
+
+// `away` says that the list is not at its usual choice.
+bool listButton(const char* id, EditorIcon icon, bool away, const char* tip) {
+    const float  side    = OverlayStrip::button();
+    const bool   pressed = iconButton(id, icon, tip, side, away ? &EditorStyle::ACCENT : nullptr);
+    const ImVec2 min     = ImGui::GetItemRectMin();
+    const ImVec2 corner(min.x + side * 0.92f, min.y + side * 0.86f);
+    const ImU32 ink = ImGui::GetColorU32(EditorStyle::TEXT_SECONDARY);
+    drawEditorIcon(ImGui::GetWindowDrawList(), EditorIcon::ChevronDown, corner, side * 0.1f, ink);
+    return pressed;
+}
+
+bool beginColumnPopup(const char* id) {
+    const ImVec2 at(ImGui::GetWindowPos().x - OverlayStrip::gap(), ImGui::GetItemRectMin().y);
+    ImGui::SetNextWindowPos(at, ImGuiCond_Appearing, ImVec2(1.0f, 0.0f));
+    return ImGui::BeginPopup(id);
+}
+
+void drawViewList(EditorContext& ec) {
+    const CameraControllerSystem& camera = ec.cameraController;
+    const EntityId through = camera.lookingThrough();
+    const EntityName name = through ? entityName(ec.world(), through) : EntityName{"Editor"};
+    char tip[128];
+    snprintf(
+        tip,
+        sizeof(tip),
+        "View: %s. Look through the editor's view, or preview a scene camera",
+        name.buf
+    );
+    if (listButton("view", EditorIcon::Camera, static_cast<bool>(through), tip)) {
+        ImGui::OpenPopup("##ViewList");
+    }
+    if (beginColumnPopup("##ViewList")) {
+        viewRows(ec);
+        ImGui::EndPopup();
     }
 }
-
-// Combos are a frame tall and buttons a button tall; a combo sits on the buttons' centre line.
-void centreOnButtonRow() {
-    ImGui::SetCursorPosY(overlayPad() + (overlayButton() - ImGui::GetFrameHeight()) * 0.5f);
-}
-
-constexpr int TOOL_BUTTONS = 6;  // select, move, rotate, scale; space, snap
 
 } // namespace
 
-float ViewportToolbar::toolStripWidth() {
-    return overlayButton() + EditorStyle::overlayStripChrome();
-}
-
-float ViewportToolbar::viewBarWidth() {
-    return EditorStyle::overlayComboWidth() * 2.0f + overlayButton() * 3.0f
-        + overlayGap() * 3.0f + overlayGroupGap() + EditorStyle::overlayStripChrome();
+const char* ViewportToolbar::hint(EditorTool tool) {
+    switch (tool) {
+        case EditorTool::Select:    return "Select: click picks; Shift adds, Ctrl toggles";
+        case EditorTool::Translate: return "Move: drag a handle; Ctrl snaps, Alt copies";
+        case EditorTool::Rotate:    return "Rotate: drag a ring; Ctrl snaps, Alt copies";
+        case EditorTool::Scale:     return "Scale: drag a handle; Ctrl snaps, Alt copies";
+        case EditorTool::Count:     break;
+    }
+    return "";
 }
 
 float ViewportToolbar::viewBarBottom() {
-    return overlayInset() + overlayStripHeight();
+    // The border lies inside the padding.
+    return OverlayStrip::inset() + OverlayStrip::button() * VIEW_BAR_BUTTONS
+        + OverlayStrip::gap() * (VIEW_BAR_BUTTONS - 1) + OverlayStrip::pad() * 2.0f;
+}
+
+void ViewportToolbar::showRows(EditorState& state) {
+    ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
+    HostChrome::Display& grid = state.project.display;
+    const struct {
+        const char* label;
+        bool*       shown;
+    } axes[] = {{"X Axis", &grid.gridAxisX}, {"Y Axis", &grid.gridAxisY}, {"Z Axis", &grid.gridAxisZ}};
+    ImGui::SeparatorText("Grid");
+    ImGui::SetItemTooltip(
+        "%s hides the whole grid, and again brings back the axes it hid",
+        keyLabel(state.person.prefs.keybinds.toggleGrid).buf
+    );
+    for (const auto& axis : axes) {
+        ImGui::MenuItem(axis.label, nullptr, axis.shown);
+        ImGui::SetItemTooltip("An axis on draws its line; two on, their plane: X and Z the ground");
+    }
+    ImGui::SeparatorText("Markers and Shapes");
+    GizmoVisibility& kinds = state.project.gizmos;
+    for (const ShownKind& kind : SHOWN_KINDS) {
+        if (kind.startsGroup) ImGui::Separator();
+        ImGui::MenuItem(kind.label, nullptr, &(kinds.*kind.shown));
+    }
+    ImGui::PopItemFlag();
+}
+
+void ViewportToolbar::shadingRows(RenderMode& mode) {
+    using Modes = Reflect::EnumNames<RenderMode>;
+    for (size_t i = 0; i < Modes::count; ++i) {
+        const RenderMode row = static_cast<RenderMode>(i);
+        if (ImGui::MenuItem(Modes::values[i], nullptr, row == mode)) mode = row;
+    }
 }
 
 void ViewportToolbar::drawViewBar(EditorContext& ec) {
-    FrameContext&           ctx    = ec.frame;
-    EditorState&            state  = ec.state;
+    if (ec.input.gameHasViewport()) {
+        m_viewBarHovered = false;
+        return;
+    }
+    EditorState& state = ec.state;
     CameraControllerSystem& camera = ec.cameraController;
-    const auto&             kb     = state.prefs.keybinds;
+    const auto& kb = state.person.prefs.keybinds;
 
-    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowSize().x - overlayInset() - viewBarWidth(), overlayInset()));
-    if (beginOverlayStrip("##ViewportViewBar", ImVec2(viewBarWidth(), overlayStripHeight()))) {
+    if (OverlayStrip::beginColumn("##ViewportViewBar", OverlayStrip::Edge::Right)) {
         using Modes = Reflect::EnumNames<RenderMode>;
-        int mode = static_cast<int>(ctx.render.renderMode);
-        centreOnButtonRow();
-        ImGui::SetNextItemWidth(EditorStyle::overlayComboWidth());
-        if (comboList("##viewmode", &mode, Modes::values, static_cast<int>(Modes::count)))
-            ctx.render.renderMode = static_cast<RenderMode>(mode);
-        if (ImGui::IsItemHovered() && !ImGui::IsItemActive())
-            ImGui::SetTooltip("Shading / debug view");
+        RenderMode& mode = state.project.display.mode;
+        char modeTip[96];
+        snprintf(modeTip, sizeof(modeTip), "Shading: %s", Modes::values[static_cast<size_t>(mode)]);
+        if (listButton("mode", EditorIcon::Material, mode != RenderMode::Lit, modeTip)) {
+            ImGui::OpenPopup("##ModeList");
+        }
+        if (beginColumnPopup("##ModeList")) {
+            shadingRows(mode);
+            ImGui::EndPopup();
+        }
 
-        ImGui::SameLine();
-        centreOnButtonRow();
-        drawViewCombo(ec);
+        drawViewList(ec);
 
-        // The ones that fly the view go with it when it stands down for a session.
-        const bool haveSel = state.selectedEntity && ctx.scene.isAlive(state.selectedEntity);
-        const bool ortho   = camera.isOrthographic();
-        char projTip[80], frameTip[80], focTip[80];
+        const char* showTip = "What the view shows: the grid, and the markers and shapes in the world";
+        if (iconButton("show", EditorIcon::Eye, showTip, OverlayStrip::button())) ImGui::OpenPopup("##Show");
+        if (beginColumnPopup("##Show")) {
+            showRows(state);
+            ImGui::EndPopup();
+        }
+
+        const bool  ortho    = camera.isOrthographic();
         const char* projName = ortho ? "Orthographic (to perspective)" : "Perspective (to orthographic)";
+        char projTip[128];
+        char frameTip[128];
         tipFor(projTip, sizeof(projTip), projName, kb.toggleOrthographic);
-        tipFor(frameTip, sizeof(frameTip), "Frame All", kb.frameAll);
-        tipFor(focTip, sizeof(focTip), "Focus camera on selection", kb.focusSelected);
-        ImGui::SameLine(0, overlayGroupGap());
-        ImGui::SetCursorPosY(overlayPad());
+        tipFor(
+            frameTip,
+            sizeof(frameTip),
+            "Frame the selection, or everything when nothing is selected",
+            kb.frame
+        );
         const EditorIcon projIcon = ortho ? EditorIcon::Orthographic : EditorIcon::Perspective;
-        if (iconButton("proj", projIcon, false, camera.isActive(), projTip, overlayButton()))
-            camera.setOrthographic(!ortho);
-        ImGui::SameLine();
-        if (iconButton("frameAll", EditorIcon::FrameAll, false, camera.isActive(), frameTip, overlayButton()))
-            ViewFraming::frameAll(ctx, camera);
-        ImGui::SameLine();
-        const bool canFocus = haveSel && camera.isActive();
-        if (iconButton("foc", EditorIcon::Focus, false, canFocus, focTip, overlayButton()))
-            ViewFraming::frameSelected(ctx, state.selectedEntity, camera);
+        commandButton(ec, "proj", projIcon, projTip, C::ToggleOrthographic);
+        commandButton(ec, "frame", EditorIcon::Frame, frameTip, C::Frame);
 
         m_viewBarHovered = ImGui::IsWindowHovered(
             ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem
@@ -139,44 +201,84 @@ void ViewportToolbar::drawViewBar(EditorContext& ec) {
     } else {
         m_viewBarHovered = false;
     }
-    endOverlayStrip();
+    OverlayStrip::end();
+}
+
+namespace {
+
+// The steps that the menu of the snap button offers.
+constexpr float MOVE_STEPS[]   = {0.05f, 0.1f, 0.25f, 0.5f, 1.0f, 2.0f, 5.0f};       ///< In meters.
+constexpr float ROTATE_STEPS[] = {5.0f, 10.0f, 15.0f, 22.5f, 30.0f, 45.0f, 90.0f};  ///< In degrees.
+constexpr float SCALE_STEPS[]  = {0.05f, 0.1f, 0.25f, 0.5f, 1.0f};                  ///< 1 is the model's own size.
+
+template <size_t N>
+void stepRow(const char* heading, const char* unit, const float (&steps)[N], float& step) {
+    ImGui::SeparatorText(heading);
+    for (const float choice : steps) {
+        char label[24];
+        snprintf(label, sizeof(label), "%g%s", choice, unit);
+        if (ImGui::MenuItem(label, nullptr, step == choice)) step = choice;
+    }
+}
+
+} // namespace
+
+void ViewportToolbar::drawSnapSteps(Preferences& prefs) {
+    if (!ImGui::BeginPopup("##SnapSteps")) return;
+    stepRow("Move", " m", MOVE_STEPS, prefs.snapTranslate);
+    stepRow("Rotate", " deg", ROTATE_STEPS, prefs.snapRotate);
+    stepRow("Scale", "", SCALE_STEPS, prefs.snapScale);
+    ImGui::EndPopup();
 }
 
 void ViewportToolbar::draw(EditorContext& ec) {
+    if (ec.input.gameHasViewport()) {
+        m_hovered = false;
+        return;
+    }
     EditorState& state = ec.state;
-    const auto&  kb    = state.prefs.keybinds;
+    const auto&  kb    = state.person.prefs.keybinds;
 
     auto tool = [&](
         const char* id,
         EditorIcon icon,
         EditorTool which,
         const char* name,
-        const KeyBind& bind
+        EditorCommand command
     ) {
-        char tip[80];
-        tipFor(tip, sizeof(tip), name, bind);
-        if (iconButton(id, icon, state.tool == which, true, tip, overlayButton())) state.tool = which;
+        char tip[128];
+        tipFor(tip, sizeof(tip), name, kb.*keyOf(command));
+        const bool on = state.person.tool == which;
+        if (iconChoice(id, icon, on, tip, OverlayStrip::button())) runCommand(ec, command);
     };
 
-    const float height = overlayButton() * TOOL_BUTTONS + overlayGap() * (TOOL_BUTTONS - 2)
-        + overlayGroupGap() + EditorStyle::overlayStripChrome();
-    ImGui::SetCursorPos(ImVec2(overlayInset(), overlayInset()));
-    if (beginOverlayStrip("##ViewportTools", ImVec2(toolStripWidth(), height))) {
-        tool("sel", EditorIcon::Select, EditorTool::Select,    "Select", kb.gizmoSelect);
-        tool("mov", EditorIcon::Move,   EditorTool::Translate, "Move",   kb.gizmoTranslate);
-        tool("rot", EditorIcon::Rotate, EditorTool::Rotate,    "Rotate", kb.gizmoRotate);
-        tool("scl", EditorIcon::Scale,  EditorTool::Scale,     "Scale",  kb.gizmoScale);
+    if (OverlayStrip::beginColumn("##ViewportTools", OverlayStrip::Edge::Left)) {
+        tool("sel", EditorIcon::Select, EditorTool::Select,    "Select", C::GizmoSelect);
+        tool("mov", EditorIcon::Move,   EditorTool::Translate, "Move",   C::GizmoTranslate);
+        tool("rot", EditorIcon::Rotate, EditorTool::Rotate,    "Rotate", C::GizmoRotate);
+        tool("scl", EditorIcon::Scale,  EditorTool::Scale,     "Scale",  C::GizmoScale);
 
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - overlayGap() + overlayGroupGap());
-        const bool world = state.gizmoMode == GizmoMode::World;
-        char spcTip[80];
-        tipFor(spcTip, sizeof(spcTip), world ? "Space: World" : "Space: Local", kb.gizmoToggleSpace);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - OverlayStrip::gap() + OverlayStrip::groupGap());
+        const bool world = state.person.gizmoMode == GizmoMode::World;
+        char spcTip[128];
+        const char* space = world ? "Space: World, but Scale stays Local" : "Space: Local";
+        tipFor(spcTip, sizeof(spcTip), space, kb.gizmoToggleSpace);
         const EditorIcon spcIcon = world ? EditorIcon::SpaceWorld : EditorIcon::SpaceLocal;
-        if (iconButton("spc", spcIcon, false, true, spcTip, overlayButton()))
-            state.gizmoMode = world ? GizmoMode::Local : GizmoMode::World;
-        const char* snapTip = "Grid snap (hold Ctrl for temporary)";
-        if (iconButton("snp", EditorIcon::Snap, state.prefs.snapEnabled, true, snapTip, overlayButton()))
-            state.prefs.snapEnabled = !state.prefs.snapEnabled;
+        commandButton(ec, "spc", spcIcon, spcTip, C::GizmoToggleSpace);
+        Preferences& prefs = state.person.prefs;
+        char snapTip[160];
+        snprintf(
+            snapTip,
+            sizeof(snapTip),
+            "Grid snap: %g m, %g deg, %g (hold Ctrl for temporary; right-click for the steps)",
+            prefs.snapTranslate,
+            prefs.snapRotate,
+            prefs.snapScale
+        );
+        if (iconToggle("snp", EditorIcon::Snap, prefs.snapEnabled, snapTip, OverlayStrip::button()))
+            prefs.snapEnabled = !prefs.snapEnabled;
+        ImGui::OpenPopupOnItemClick("##SnapSteps", ImGuiPopupFlags_MouseButtonRight);
+        drawSnapSteps(prefs);
 
         m_hovered = ImGui::IsWindowHovered(
             ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem
@@ -184,7 +286,7 @@ void ViewportToolbar::draw(EditorContext& ec) {
     } else {
         m_hovered = false;
     }
-    endOverlayStrip();
+    OverlayStrip::end();
 }
 
 } // namespace Vkm::Engine
