@@ -6,22 +6,17 @@
 
 #include <glm/gtx/easing.hpp>
 
-#include "core/reflect.h"
+#include "base/reflect/enum_names.h"
 
-namespace Vkm::Engine {
+namespace Vkm::Engine::Math {
 
 /**
- * @brief Type alias for easing function pointers.
- *
- * Maps 0 to 0 and 1 to 1. Back and Elastic overshoot [0, 1] between, so a
- * reader that needs the range clamps.
+ * @brief A function that computes an easing curve, from 0 at 0 to 1 at 1. In between, the Back and Elastic curves leave that range.
  */
 using EasingFunction = float (*)(float);
 
 /**
- * @brief Every easing in display order: its enumerator, stable name and glm routine.
- *
- * Add an easing by adding a row; the enum, its names and its curves follow from it.
+ * @brief Every easing: its enumerator, its name in files and its glm function.
  */
 #define VKM_EASINGS(X)                                                    \
     X(Linear,           "linear",           linearInterpolation)          \
@@ -67,11 +62,7 @@ using EasingFunction = float (*)(float);
     X(EaseInOutBounce,  "easeInOutBounce",  bounceEaseInOut)
 
 /**
- * @brief An easing curve; the scene file stores its VKM_ENUM_NAMES name.
- *
- * The enumerator is the identity, never the function pointer: easingFunction
- * resolves it at the call. On Windows the editor's copy of an inline table and
- * the shared vkm_core's hold different addresses.
+ * @brief An easing curve. Keep the enumerator and never the function pointer, which differs between modules on Windows.
  */
 enum class Easing : uint8_t {
 #define VKM_EASING_ID(id, name, fn) id,
@@ -81,15 +72,13 @@ enum class Easing : uint8_t {
 };
 
 /**
- * @brief Resolve an easing to the function that computes it.
+ * @brief The function that computes an easing.
  *
- * Call where the curve is evaluated, so the pointer is this module's own.
- *
- * @param easing The curve.
- * @return Its function pointer; linear when @p easing is out of range.
+ * @param easing Any value.
+ * @return Its function, or the linear one when @p easing is out of range.
  */
 inline EasingFunction easingFunction(Easing easing) {
-    // glm's easings are templates; the unary + decays each wrapping lambda to a pointer.
+    // glm's easings are templates, so each is wrapped in a lambda.
     static constexpr EasingFunction FUNCTIONS[] = {
 #define VKM_EASING_FN(id, name, fn) +[](float t) { return glm::fn(t); },
         VKM_EASINGS(VKM_EASING_FN)
@@ -100,20 +89,10 @@ inline EasingFunction easingFunction(Easing easing) {
     return index < std::size(FUNCTIONS) ? FUNCTIONS[index] : FUNCTIONS[0];
 }
 
-/**
- * @brief The share of the way to close on a target this frame, closing at @p rate a second,
- *        the same whatever the frame rate: `value = mix(value, target, damp(rate, dt))`.
- *
- * @param rate How fast, per second: a tenth of the way left after ln(10) / rate seconds.
- * @param dt   The frame's seconds.
- * @return 0 to 1.
- */
-inline float damp(float rate, float dt) { return 1.0f - glm::exp(-rate * dt); }
-
-} // namespace Vkm::Engine
+} // namespace Vkm::Engine::Math
 
 #define VKM_EASING_NAME(id, name, fn) name,
-VKM_ENUM_NAMES(::Vkm::Engine::Easing, VKM_EASINGS(VKM_EASING_NAME))
+VKM_ENUM_NAMES(::Vkm::Engine::Math::Easing, VKM_EASINGS(VKM_EASING_NAME))
 #undef VKM_EASING_NAME
 
 #undef VKM_EASINGS

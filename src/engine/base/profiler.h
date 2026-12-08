@@ -1,16 +1,7 @@
 #pragma once
 
 /**
- * @brief CPU profiler facade over Tracy, independent of any render backend.
- *
- * Engine code never includes Tracy directly. Every macro is a free no-op when
- * VKM_PROFILER is unset. GPU zones are the backend's, as Tracy's GPU
- * headers inline API calls into the caller's TU.
- *
- *   PROFILE_FRAME_MARK();                 // once per frame, end of loop
- *   PROFILE_SCOPE("StageName");           // string literal
- *   PROFILE_SCOPE_NAMED(name.c_str());    // dynamic name
- *   PROFILE_PLOT("Draws", drawCount);     // numeric series
+ * @brief The macros for CPU zones and plots in Tracy. Every macro does nothing without VKM_PROFILER. GPU zones are in the backend.
  */
 
 #ifndef VKM_PROFILER
@@ -19,12 +10,12 @@
 
 #if VKM_PROFILER
 
-// Tracy calls vsnprintf without including <cstdio>.
+// Tracy's header calls vsnprintf but does not include <cstdio>.
 #include <cstdio>
 
 #include <tracy/Tracy.hpp>
 
-// __LINE__ keeps zone variable names unique, so several scopes in one block don't collide.
+// __LINE__ lets one block hold several scopes.
 #define VKM_PROFILE_CONCAT_(a, b) a##b
 #define VKM_PROFILE_CONCAT(a, b)  VKM_PROFILE_CONCAT_(a, b)
 
@@ -37,8 +28,7 @@
 
 #else
 
-// Arguments go into an unevaluated sizeof rather than dropped, so a value that exists
-// only to be plotted raises no unused-variable warning, at no cost.
+// A sizeof does not evaluate its argument, and keeps a value that is only plotted from being unused.
 #define PROFILE_FRAME_MARK()                ((void)0)
 #define PROFILE_SCOPE(name_literal)         ((void)sizeof(name_literal))
 #define PROFILE_SCOPE_NAMED(name_cstr)      ((void)sizeof(name_cstr))
