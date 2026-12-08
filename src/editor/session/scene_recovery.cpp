@@ -1,0 +1,150 @@
+#define VKM_LOG_CATEGORY "EDITOR"
+
+#include "session/scene_recovery.h"
+
+#include <algorithm>
+#include <system_error>
+
+#include <nlohmann/json.hpp>
+
+#include "vkm_log/logger.h"
+
+#include "base/free_name.h"
+#include "editor_settings.h"
+#include "io/asset/asset_folder.h"
+#include "io/json/json_file.h"
+#include "io/list_files.h"
+#include "io/project/roots.h"
+#include "session/asset/asset_writes.h"
+
+namespace Vkm::Engine::SceneRecovery {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char* SOURCE_EXTENSION = ".source";  ///< Added to a copy's name, for the file of its Source.
+
+bool sameBytes(const fs::path& a, const fs::path& b) {
+    const std::optional<FileStamp> first  = FileStamp::of(a);
+    const std::optional<FileStamp> second = FileStamp::of(b);
+    return first && second && first->size == second->size && first->hash == second->hash;
+}
+
+fs::path sourceOf(const fs::path& copy) {
+    return fs::path(copy).concat(SOURCE_EXTENSION);
+}
+
+// Every name of a scene's copies starts with the same hash.
+bool isOneOf(const fs::path& copy, const fs::path& first) {
+    return copy.extension() == first.extension() && copy.stem().string().rfind(first.stem().string(), 0) == 0;
+}
+
+fs::file_time_type writtenAt(const fs::path& file) {
+    std::error_code ec;
+    const fs::file_time_type at = fs::last_write_time(file, ec);
+    return ec ? fs::file_time_type::min() : at;
+}
+
+} // namespace
+
+fs::path pathFor(const fs::path& dir, const fs::path& projectRoot, const std::string& scenePath) {
+    const fs::path named = scenePath.empty() ? projectRoot / "(untitled)" : fs::path(scenePath);
+    return dir / EditorSettings::fileFor(named);
+}
+
+fs::path freePath(const fs::path& first) {
+    const auto named = [&](const std::string& stem) {
+        return fs::path(first).replace_filename(stem).concat(first.extension().string());
+    };
+    return named(firstFreeName(first.stem().string(), [&](const std::string& stem) {
+        std::error_code ec;
+        return fs::exists(named(stem), ec);
+    }));
+}
+
+std::vector<fs::path> copiesOf(const fs::path& first) {
+    std::vector<fs::path> copies = listFiles(first.parent_path(), Walk::Folder).value_or(std::vector<fs::path>{});
+    const auto other = [&](const fs::path& file) { return !isOneOf(file, first); };
+    copies.erase(std::remove_if(copies.begin(), copies.end(), other), copies.end());
+    std::sort(copies.begin(), copies.end(), [](const fs::path& a, const fs::path& b) {
+        return writtenAt(a) > writtenAt(b);
+    });
+    return copies;
+}
+
+fs::path terrainsOf(const fs::path& copy) {
+    return fs::path(copy).concat(".terrains");
+}
+
+bool isUnsaved(const fs::path& copy, const std::string& scenePath) {
+    std::error_code ec;
+    if (!fs::exists(copy, ec)) return false;
+    if (scenePath.empty() || !sameBytes(copy, scenePath)) return true;
+    const fs::path assets = terrainsOf(copy);
+    const std::optional<std::vector<fs::path>> files = listFiles(assets, Walk::Tree);
+    return !files || std::any_of(files->begin(), files->end(), [&](const fs::path& file) {
+        const std::string name = file.lexically_relative(assets).generic_string();
+        return !sameBytes(file, Roots::resolveProjectPath(name));
+    });
+}
+
+void writeSource(const fs::path& copy, const Source& source) {
+    nlohmann::json doc{{"scene", source.scene}, {"hash", source.fileHash}, {"assets", source.assets}};
+    writeJsonFile(sourceOf(copy), doc, "The source of a kept copy");
+}
+
+Source readSource(const fs::path& copy) {
+    nlohmann::json doc;
+    if (!readJsonFile(sourceOf(copy), doc, "The source of a kept copy")) return {};
+    try {
+        return {
+            doc.at("scene").get<std::string>(),
+            doc.at("hash").get<uint64_t>(),
+            doc.at("assets").get<std::map<std::string, uint64_t>>()
+        };
+    } catch (const nlohmann::json::exception& e) {
+        LOG_WARNING("What %s was made from does not read: %s", copy.string().c_str(), e.what());
+        return {};
+    }
+}
+
+std::vector<std::string> changedSince(const Source& source) {
+    std::vector<std::string> changed;
+    const uint64_t scene = source.scene.empty() ? 0 : hashNow(Roots::resolveProjectPath(source.scene));
+    if (scene != 0 && source.fileHash != 0 && scene != source.fileHash) changed.push_back(source.scene);
+    for (const auto& [name, cooked] : source.assets) {
+        std::error_code ec;
+        const bool there = fs::exists(Roots::resolveProjectPath(name), ec);
+        if (there && cooked != 0 && !fileIsAsRead(name, cooked)) changed.push_back(name);
+    }
+    return changed;
+}
+
+std::optional<std::string> sceneWithoutFile(const fs::path& dir) {
+    const std::optional<std::vector<fs::path>> files = listFiles(dir, Walk::Folder);
+    if (!files) return std::nullopt;
+    for (const fs::path& file : *files) {
+        if (file.extension() != SOURCE_EXTENSION) continue;
+        const fs::path copy = fs::path(file).replace_extension();
+        const std::string name = readSource(copy).scene;
+        if (name.empty() || fs::path(name).is_absolute()) continue;
+        const std::string scene = Roots::resolveProjectPath(name).string();
+        // The copy belongs to another project.
+        if (!isOneOf(copy, pathFor(dir, Roots::projectRoot(), scene))) continue;
+        std::error_code ec;
+        if (fs::exists(copy, ec) && !fs::exists(scene, ec) && !ec) return scene;
+    }
+    return std::nullopt;
+}
+
+void discard(const fs::path& copy) {
+    if (copy.empty()) return;
+    for (const fs::path& gone : {copy, terrainsOf(copy), sourceOf(copy)}) {
+        std::error_code ec;
+        fs::remove_all(gone, ec);
+        if (ec) LOG_WARNING("Could not remove %s: %s", gone.string().c_str(), ec.message().c_str());
+    }
+}
+
+} // namespace Vkm::Engine::SceneRecovery
