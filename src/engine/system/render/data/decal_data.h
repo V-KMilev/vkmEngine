@@ -6,15 +6,13 @@
 
 namespace Vkm::Engine {
 
-/**
- * @brief Flattened projected decal for the frame: the material lands on surfaces inside the box.
- */
+/// Flattened projected decal for the frame: the material lands on surfaces inside the box.
 struct DecalData {
-    glm::mat4      model;      ///< World transform of a unit cube centred on the entity.
-    glm::mat4      invModel;   ///< World -> decal local, for the box test + UVs.
+    glm::mat4      model{1.0f};       ///< World transform of a unit cube centered on the entity.
+    glm::mat4      invModel{1.0f};    ///< World -> decal local, for the box test + UVs.
     MaterialHandle material;
-    float          angleFade;  ///< Fade width as the surface turns away from the projector.
-    float          opacity;
+    glm::vec4      tint{1.0f};        ///< The decal's color and opacity, multiplying the material's albedo.
+    float          angleFade = 0.0f;  ///< Fade width as the surface turns away from the projector.
 };
 
 } // namespace Vkm::Engine

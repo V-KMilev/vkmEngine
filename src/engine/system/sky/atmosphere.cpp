@@ -3,23 +3,21 @@
 #include <algorithm>
 #include <cmath>
 
-#include "ecs/environment.h"
+#include "ecs/settings/sky_settings.h"
 
 namespace Vkm::Engine::Atmosphere {
 
 namespace {
 
-// Optical depth toward (cos e, sin e): x Rayleigh, y Mie, z ozone, in density-weighted
-// metres. Negative when the planet is in the way.
+// As a length at full density: x is Rayleigh, y is Mie and z is ozone. Negative when the planet is in the way.
 glm::vec3 opticalDepth(float sinElevation) {
     const double r0   = PLANET_RADIUS + EYE_ALTITUDE;
     const double mu   = sinElevation;
     const double disc = r0 * r0 * (mu * mu - 1.0);
 
-    // Below the horizon the ray meets the ground before it leaves the air.
-    if (mu < 0.0 && disc + double(PLANET_RADIUS) * PLANET_RADIUS >= 0.0) return glm::vec3(-1.0f);
+    if (mu < 0.0 && disc + static_cast<double>(PLANET_RADIUS) * PLANET_RADIUS >= 0.0) return glm::vec3(-1.0f);
 
-    const double length = -r0 * mu + std::sqrt(disc + double(TOP_RADIUS) * TOP_RADIUS);
+    const double length = -r0 * mu + std::sqrt(disc + static_cast<double>(TOP_RADIUS) * TOP_RADIUS);
     const double step   = length / TRANSMITTANCE_STEPS;
     double rayleigh = 0.0;
     double mie      = 0.0;
@@ -34,7 +32,7 @@ glm::vec3 opticalDepth(float sinElevation) {
     return glm::vec3(rayleigh * step, mie * step, ozone * step);
 }
 
-// The optical depth straight up, which depends on the planet alone, so it is computed once.
+// Depends only on the planet.
 const glm::vec3& zenithDepth() {
     static const glm::vec3 s_zenith = opticalDepth(1.0f);
     return s_zenith;
@@ -48,19 +46,22 @@ glm::vec3 extinction(const Coefficients& air, glm::vec3 depth) {
 
 Coefficients coefficients(const SkySettings& sky) {
     Coefficients air;
-    air.rayleighScattering = RAYLEIGH_SCATTERING * sky.rayleigh;
+    air.rayleighScattering = RAYLEIGH_SCATTERING;
     air.mieScattering      = glm::vec3(MIE_SCATTERING * sky.mie);
     air.mieExtinction      = air.mieScattering * MIE_EXTINCTION;
     return air;
 }
 
-glm::vec3 sunTransmittance(const SkySettings& sky) {
-    const glm::vec3 toSun = opticalDepth(std::sin(glm::radians(sky.sunElevation)));
+glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight) {
+    const glm::vec3 toSun = opticalDepth(sunHeight);
     if (toSun.x < 0.0f) return glm::vec3(0.0f);
 
-    // The ratio of transmittances, in the exponent.
-    const Coefficients air = coefficients(sky);
+    // The ratio of the two transmittances, as a difference in the exponent.
     return glm::exp(-(extinction(air, toSun) - extinction(air, zenithDepth())));
+}
+
+glm::vec3 sunTransmittance(const SkySettings& sky) {
+    return sunTransmittance(coefficients(sky), std::sin(glm::radians(sky.sunElevation)));
 }
 
 glm::vec3 solarIlluminance(const SkySettings& sky) {
