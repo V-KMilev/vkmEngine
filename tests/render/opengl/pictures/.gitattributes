@@ -1,0 +1,2 @@
+# Plain blobs, not LFS pointers: the GPU tests read them from a checkout that fetches no LFS objects.
+*.png !filter !diff !merge binary

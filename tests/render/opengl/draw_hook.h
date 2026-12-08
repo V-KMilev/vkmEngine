@@ -1,0 +1,137 @@
+#pragma once
+
+// A look at each draw and dispatch before GL runs it, and at the programs the backend holds.
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/shader/shader_reload.h"
+
+#include "gl_shader_constants.h"
+
+namespace Vkm::Test {
+
+/// The label @p program was made under.
+inline std::string labelOf(GLuint program) {
+    char    label[256] = {};
+    GLsizei length     = 0;
+    glGetObjectLabel(GL_PROGRAM, program, sizeof(label), &length, label);
+    return std::string(label, static_cast<size_t>(length));
+}
+
+/// Every program the backend holds. GL lists none, so names are tried with glIsProgram until as many are met as vkmOpenGL holds live.
+inline std::vector<GLuint> livePrograms() {
+    constexpr GLuint NAMES = 1u << 16;
+    const uint32_t live = Vkm::OpenGL::countShaders().live;
+    std::vector<GLuint> programs;
+    for (GLuint name = 1; programs.size() < live && name < NAMES; ++name) {
+        if (glIsProgram(name)) programs.push_back(name);
+    }
+    return programs;
+}
+
+/// The live programs made from a folder under @p folder, a path below the shaders' root. A program is known by its label up to a '+', its folder's name, unless two folders share that name.
+inline std::set<GLuint> programsIn(const std::string& folder) {
+    const std::filesystem::path root = Engine::shaderSources().root;
+    // Each folder's path by its name, empty for a name two share.
+    std::map<std::string, std::string> folders;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator(root)) {
+        if (entry.path().extension() != ".shader") continue;
+        const std::filesystem::path at   = entry.path().parent_path();
+        const std::string path           = std::filesystem::relative(at, root).generic_string();
+        const auto [known, added]        = folders.emplace(at.filename().string(), path);
+        if (!added && known->second != path) known->second.clear();
+    }
+    std::set<GLuint> programs;
+    for (const GLuint program : livePrograms()) {
+        const std::string label = labelOf(program);
+        const auto known        = folders.find(label.substr(0, label.find('+')));
+        if (known != folders.end() && known->second.rfind(folder, 0) == 0) programs.insert(program);
+    }
+    return programs;
+}
+
+/**
+ * @brief Calls a function before each draw and dispatch made while it lives, through every entry point vkmOpenGL draws with.
+ *
+ * Make it once GL is loaded, as a Screen's device loads it; one lives at a time.
+ */
+class DrawHook {
+    public:
+        using Look = void (*)();
+
+    public:
+        explicit DrawHook(Look look) {
+            s_look                      = look;
+            s_drawArrays                = std::exchange(glad_glDrawArrays, drawArrays);
+            s_drawArraysInstanced       = std::exchange(glad_glDrawArraysInstanced, drawArraysInstanced);
+            s_drawElementsBaseVertex    = std::exchange(glad_glDrawElementsBaseVertex, drawElementsBaseVertex);
+            s_multiDrawArrays           = std::exchange(glad_glMultiDrawArrays, multiDrawArrays);
+            s_multiDrawElementsIndirect = std::exchange(glad_glMultiDrawElementsIndirect, multiDrawElementsIndirect);
+            s_dispatchCompute           = std::exchange(glad_glDispatchCompute, dispatchCompute);
+        }
+
+        ~DrawHook() {
+            glad_glDrawArrays                = s_drawArrays;
+            glad_glDrawArraysInstanced       = s_drawArraysInstanced;
+            glad_glDrawElementsBaseVertex    = s_drawElementsBaseVertex;
+            glad_glMultiDrawArrays           = s_multiDrawArrays;
+            glad_glMultiDrawElementsIndirect = s_multiDrawElementsIndirect;
+            glad_glDispatchCompute           = s_dispatchCompute;
+            s_look                           = nullptr;
+        }
+
+        DrawHook(const DrawHook& other) = delete;
+        DrawHook& operator=(const DrawHook& other) = delete;
+
+        DrawHook(DrawHook && other) = delete;
+        DrawHook& operator=(DrawHook && other) = delete;
+
+    private:
+        static void GLAPIENTRY drawArrays(GLenum mode, GLint first, GLsizei count) {
+            s_look();
+            s_drawArrays(mode, first, count);
+        }
+
+        static void GLAPIENTRY drawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instances) {
+            s_look();
+            s_drawArraysInstanced(mode, first, count, instances);
+        }
+
+        static void GLAPIENTRY drawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint base) {
+            s_look();
+            s_drawElementsBaseVertex(mode, count, type, indices, base);
+        }
+
+        static void GLAPIENTRY multiDrawArrays(GLenum mode, const GLint* first, const GLsizei* count, GLsizei draws) {
+            s_look();
+            s_multiDrawArrays(mode, first, count, draws);
+        }
+
+        static void GLAPIENTRY multiDrawElementsIndirect(GLenum mode, GLenum type, const void* indirect, GLsizei draws, GLsizei stride) {
+            s_look();
+            s_multiDrawElementsIndirect(mode, type, indirect, draws, stride);
+        }
+
+        static void GLAPIENTRY dispatchCompute(GLuint x, GLuint y, GLuint z) {
+            s_look();
+            s_dispatchCompute(x, y, z);
+        }
+
+    private:
+        static inline Look                              s_look                      = nullptr;
+        static inline PFNGLDRAWARRAYSPROC                s_drawArrays                = nullptr;
+        static inline PFNGLDRAWARRAYSINSTANCEDPROC       s_drawArraysInstanced       = nullptr;
+        static inline PFNGLDRAWELEMENTSBASEVERTEXPROC    s_drawElementsBaseVertex    = nullptr;
+        static inline PFNGLMULTIDRAWARRAYSPROC           s_multiDrawArrays           = nullptr;
+        static inline PFNGLMULTIDRAWELEMENTSINDIRECTPROC s_multiDrawElementsIndirect = nullptr;
+        static inline PFNGLDISPATCHCOMPUTEPROC           s_dispatchCompute           = nullptr;
+};
+
+} // namespace Vkm::Test
