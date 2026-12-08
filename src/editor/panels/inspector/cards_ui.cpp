@@ -1,0 +1,251 @@
+#include "panels/inspector/cards.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include "ecs/component/ui/ui_button.h"
+#include "ecs/component/ui/ui_canvas.h"
+#include "ecs/component/ui/ui_choice.h"
+#include "ecs/component/ui/ui_element.h"
+#include "ecs/component/ui/ui_image.h"
+#include "ecs/component/ui/ui_scroll.h"
+#include "ecs/component/ui/ui_shape.h"
+#include "ecs/component/ui/ui_slider.h"
+#include "ecs/component/ui/ui_stack.h"
+#include "ecs/component/ui/ui_text.h"
+#include "ecs/component/ui/ui_toggle.h"
+#include "ecs/scene.h"
+#include "resource/asset/font_asset.h"
+#include "resource/resource_manager.h"
+#include "system/ui/ui_fonts.h"
+#include "ui/style/editor_style.h"
+#include "ui/widgets/cards.h"
+#include "ui/widgets/fields.h"
+#include "ui/widgets/lists.h"
+
+namespace Vkm::Engine {
+
+namespace {
+
+bool pickFont(const ResourceManager& resources, std::string& name, MixedParts mixed) {
+    constexpr const char* ENGINES = "The engine's";
+    std::vector<std::string> fonts{std::string()};
+    const int picked = searchCombo("##v", name.empty() ? ENGINES : name.c_str(), [&] {
+        resources.forEachOfType<FontAsset>([&](Handle<FontAsset>, const FontAsset& font) {
+            if (!font.isHidden()) fonts.push_back(font.name());
+        });
+        std::vector<ComboRow> rows;
+        for (const std::string& font : fonts) rows.push_back({font.empty() ? ENGINES : font, font == name});
+        if (std::find(fonts.begin(), fonts.end(), name) == fonts.end()) {
+            rows.push_back({name + "  (not loaded)", true, true});
+        }
+        return rows;
+    }, EditorIcon::None, mixed);
+    if (picked < 0 || static_cast<size_t>(picked) >= fonts.size()) return false;
+    // When the fonts differ across the selection, picking the active entity's own font is an edit too.
+    if (mixed == 0 && fonts[picked] == name) return false;
+    name = fonts[static_cast<size_t>(picked)];
+    return true;
+}
+
+void warnNoUIElement(const Scene& scene, EntityId id) {
+    if (!scene.has<UIElement>(id)) cardNote(Note::Danger, "No UI Element to give it a rect: nothing draws.");
+}
+
+void drawShapeRows(Rows<UIShape>& shape) {
+    shape.row<&UIShape::cornerRadius>("%.1f");
+    shape.row<&UIShape::borderWidth>("%.1f");
+    if (shape.value().borderWidth > 0.0f) shape.row<&UIShape::borderColor>();
+    shape.row<&UIShape::gradient>();
+    if (shape.value().gradient) shape.row<&UIShape::bottomColor>();
+}
+
+} // namespace
+
+CardInfo cardInfo(Tag<UICanvas>) {
+    return {"UI Canvas", AddSection::UI, "A layer of UI drawn over the scene", EditorIcon::UICanvas};
+}
+
+void drawCard(Rows<UICanvas>& c, CardContext&) {
+    c.row<&UICanvas::referenceHeight>("%.0f");
+    c.row<&UICanvas::sortOrder>();
+    c.row<&UICanvas::pausesGame>();
+    c.row<&UICanvas::toggleAction>();
+}
+
+CardInfo cardInfo(Tag<UIElement>) {
+    return {"UI Element", AddSection::UI, "A rectangle placed on a canvas", EditorIcon::UIWidget};
+}
+
+void drawCard(Rows<UIElement>& c, CardContext& card) {
+    c.row<&UIElement::anchor>("%.3f");
+    c.row<&UIElement::pivot>("%.3f");
+    c.row<&UIElement::position>("%.1f");
+    c.row<&UIElement::size>("%.1f");
+    c.row<&UIElement::relativeSize>("%.3f");
+    c.slider<&UIElement::opacity>();
+    if (!hasCanvasAncestor(card.scene(), card.id)) {
+        cardNote(Note::Danger, "No UI Canvas above it: nothing draws. Drag it onto a canvas.");
+    }
+    c.more([&] {
+        c.row<&UIElement::blocksPointer>();
+        c.row<&UIElement::clipChildren>();
+    });
+}
+
+CardInfo cardInfo(Tag<UIImage>) {
+    return {"UI Image", AddSection::UI, "Fills its rectangle with a color or a picture", EditorIcon::UIImage};
+}
+
+void drawCard(Rows<UIImage>& c, CardContext& card) {
+    c.row<&UIImage::color>();
+    c.row<&UIImage::texture>();
+    c.nested<&UIImage::shape>(drawShapeRows);
+    warnNoUIElement(card.scene(), card.id);
+}
+
+CardInfo cardInfo(Tag<UIText>) {
+    return {"UI Text", AddSection::UI, "Text in its rectangle", EditorIcon::UIText};
+}
+
+void drawCard(Rows<UIText>& c, CardContext& card) {
+    const UIText& text = c.value();
+    c.row<&UIText::text>();
+    const auto fonts = [&](std::string& name, const FieldInfo&, MixedParts mixed) {
+        return pickFont(card.resources(), name, mixed);
+    };
+    c.rowWith<&UIText::font>(fonts);
+    c.row<&UIText::pixelSize>("%.0f");
+    c.row<&UIText::align>();
+    c.row<&UIText::valign>();
+    c.row<&UIText::wrap>();
+    c.row<&UIText::color>();
+    c.row<&UIText::shadow>(nullptr, Shown::Color);
+    warnNoUIElement(card.scene(), card.id);
+    if (!uiFont(card.resources(), text.font)) {
+        const char* font = text.font.empty() ? "the engine's" : text.font.c_str();
+        cardNote(Note::Danger, "Its font, %s, is not loaded: nothing draws.", font);
+    }
+}
+
+CardInfo cardInfo(Tag<UIButton>) {
+    return {"UI Button", AddSection::UI, "Clicked, it sends an event", EditorIcon::UIButton};
+}
+
+void drawCard(Rows<UIButton>& c, CardContext& card) {
+    c.row<&UIButton::interactable>();
+    c.row<&UIButton::normalColor>();
+    c.row<&UIButton::hoverColor>();
+    c.row<&UIButton::pressedColor>();
+    c.row<&UIButton::disabledColor>();
+    c.nested<&UIButton::shape>(drawShapeRows);
+    warnNoUIElement(card.scene(), card.id);
+}
+
+CardInfo cardInfo(Tag<UIScroll>) {
+    return {"UI Scroll", AddSection::UI, "Scrolls what lies under it", EditorIcon::UIScroll};
+}
+
+void drawCard(Rows<UIScroll>& c, CardContext& card) {
+    const UIScroll& s = c.value();
+    c.row<&UIScroll::offset>("%.0f");
+    c.row<&UIScroll::wheelStep>("%.0f");
+    warnNoUIElement(card.scene(), card.id);
+    const glm::vec2 room = s.range();
+    const glm::vec2 full = s.contentSize;
+    const glm::vec2 seen = s.viewSize;
+    ImGui::TextDisabled("Content %.0f x %.0f, view %.0f x %.0f", full.x, full.y, seen.x, seen.y);
+    if (room.x <= 0.0f && room.y <= 0.0f) cardNote(Note::Info, "The content fits: nothing to scroll.");
+}
+
+CardInfo cardInfo(Tag<UIStack>) {
+    return {"UI Stack", AddSection::UI, "Lays its children out in a column or a row", EditorIcon::Levels};
+}
+
+void drawCard(Rows<UIStack>& c, CardContext& card) {
+    c.row<&UIStack::axis>();
+    c.row<&UIStack::spacing>("%.0f");
+    warnNoUIElement(card.scene(), card.id);
+}
+
+CardInfo cardInfo(Tag<UISlider>) {
+    return {"UI Slider", AddSection::UI, "A value dragged along a track", EditorIcon::UISlider};
+}
+
+void drawCard(Rows<UISlider>& c, CardContext& card) {
+    const UISlider& s = c.value();
+    // The range is the slider's own Min and Max.
+    c.rowWith<&UISlider::value>([&](float& value, const FieldInfo& info, MixedParts mixed) {
+        FieldInfo bounded = info;
+        bounded.min = s.minValue;
+        bounded.max = s.maxValue;
+        return editFloat(bounded, value, {"%.3f", Shown::Plain, mixed});
+    });
+    c.row<&UISlider::minValue>("%.3f");
+    c.row<&UISlider::maxValue>("%.3f");
+    c.row<&UISlider::step>("%.3f");
+    c.row<&UISlider::fill>();
+    c.row<&UISlider::knob>();
+    warnNoUIElement(card.scene(), card.id);
+    if (!card.scene().has<UIButton>(card.id)) cardNote(Note::Danger, "No UI Button: nothing to drag.");
+    if (!(s.maxValue > s.minValue)) cardNote(Note::Danger, "Max is not above Min: it cannot move.");
+}
+
+CardInfo cardInfo(Tag<UIToggle>) {
+    return {"UI Toggle", AddSection::UI, "On or off", EditorIcon::UIToggle};
+}
+
+void drawCard(Rows<UIToggle>& c, CardContext& card) {
+    c.row<&UIToggle::on>();
+    c.row<&UIToggle::onColor>();
+    c.row<&UIToggle::knob>();
+    warnNoUIElement(card.scene(), card.id);
+    if (!card.scene().has<UIButton>(card.id)) cardNote(Note::Danger, "No UI Button: nothing to click.");
+}
+
+CardInfo cardInfo(Tag<UIChoice>) {
+    return {"UI Choice", AddSection::UI, "One of a list, stepped with arrows", EditorIcon::UIChoice};
+}
+
+void drawCard(Rows<UIChoice>& c, CardContext& card) {
+    UIChoice& choice = c.value();
+    // One option on each line.
+    c.rowWith<&UIChoice::options>([&](std::vector<std::string>& options, const FieldInfo&, MixedParts) {
+        std::string lines;
+        for (size_t i = 0; i < options.size(); ++i) lines += (i > 0 ? "\n" : "") + options[i];
+        const ImVec2 box(-1.0f, ImGui::GetTextLineHeightWithSpacing() * 5.0f);
+        if (!ImGui::InputTextMultiline("##v", &lines, box)) return false;
+        lines.erase(std::remove(lines.begin(), lines.end(), '\r'), lines.end());
+        options.clear();
+        size_t start = 0;
+        for (size_t end; (end = lines.find('\n', start)) != std::string::npos; start = end + 1) {
+            options.push_back(lines.substr(start, end - start));
+        }
+        if (!lines.empty()) options.push_back(lines.substr(start));
+        return true;
+    });
+    const int last = std::max(static_cast<int>(choice.options.size()) - 1, 0);
+    const auto steps = [&](int& index, const FieldInfo&, MixedParts mixed) {
+        return sliderInt(&index, {"##v", 0, last}, mixed);
+    };
+    c.rowWith<&UIChoice::index>(steps);
+    c.row<&UIChoice::back>();
+    c.row<&UIChoice::next>();
+    c.row<&UIChoice::text>();
+
+    warnNoUIElement(card.scene(), card.id);
+    const bool back = card.scene().has<UIButton>(choice.back);
+    const bool next = card.scene().has<UIButton>(choice.next);
+    if (!back && !next) cardNote(Note::Danger, "Back and Next are no UI Buttons: nothing steps it.");
+    else if (!back)     cardNote(Note::Danger, "Back is no UI Button: that arrow does nothing.");
+    else if (!next)     cardNote(Note::Danger, "Next is no UI Button: that arrow does nothing.");
+    if (choice.index < 0 || choice.index >= static_cast<int>(choice.options.size())) {
+        cardNote(Note::Warning, "Index names no option: it shows nothing.");
+    }
+}
+
+} // namespace Vkm::Engine
