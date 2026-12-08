@@ -1,0 +1,300 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <set>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <nlohmann/json.hpp>
+
+#include "vkm_log/logger.h"
+
+#include "base/reflect/reflect.h"
+#include "base/reflect/enum_names.h"
+#include "base/utf8.h"
+#include "ecs/entity.h"
+#include "resource/asset_ref.h"
+
+/**
+ * @brief Turns a reflected struct into JSON and back, field by field, under the names of its VKM_REFLECT block. A field missing from the JSON keeps its value.
+ *
+ * The context names the assets and the entities. It also says what a value of the wrong type does: throw, or leave the field as it was with a warning.
+ */
+namespace Vkm::Engine::ReflectJson {
+
+// A new type of field needs a new pair here.
+nlohmann::json leafToJson(bool v);
+nlohmann::json leafToJson(int v);
+nlohmann::json leafToJson(uint16_t v);
+nlohmann::json leafToJson(uint32_t v);
+nlohmann::json leafToJson(float v);
+nlohmann::json leafToJson(const std::string& s);
+nlohmann::json leafToJson(const glm::vec2& v);
+nlohmann::json leafToJson(const glm::vec3& v);
+nlohmann::json leafToJson(const glm::vec4& v);
+nlohmann::json leafToJson(const glm::quat& q);
+
+void leafFromJson(const nlohmann::json& j, bool& v);
+void leafFromJson(const nlohmann::json& j, int& v);
+void leafFromJson(const nlohmann::json& j, uint16_t& v);
+void leafFromJson(const nlohmann::json& j, uint32_t& v);
+void leafFromJson(const nlohmann::json& j, float& v);
+void leafFromJson(const nlohmann::json& j, std::string& s);
+void leafFromJson(const nlohmann::json& j, glm::vec2& v);
+void leafFromJson(const nlohmann::json& j, glm::vec3& v);
+void leafFromJson(const nlohmann::json& j, glm::vec4& v);
+void leafFromJson(const nlohmann::json& j, glm::quat& q);
+
+// Its sixteen numbers, column by column.
+nlohmann::json leafToJson(const glm::mat4& m);
+void leafFromJson(const nlohmann::json& j, glm::mat4& m);
+
+// A text too long for the buffer is cut after the last whole character that fits, with a warning.
+template<std::size_t N>
+inline nlohmann::json leafToJson(const char (&v)[N]) { return std::string(v); }
+template<std::size_t N>
+inline void leafFromJson(const nlohmann::json& j, char (&v)[N]) {
+    const std::string s    = j.get<std::string>();
+    const std::size_t kept = Utf8::fittingPrefix(s, N - 1);
+    s.copy(v, kept);
+    v[kept] = '\0';
+    if (kept < s.size()) {
+        LOG_WARNING_C(
+            "IO",
+            "'%s' is longer than the %zu bytes its field holds; cut to '%s'",
+            s.c_str(),
+            N - 1,
+            v
+        );
+    }
+}
+
+// Enums that have VKM_ENUM_NAMES.
+template<typename E>
+inline nlohmann::json leafToJson(E v) {
+    static_assert(std::is_enum_v<E>, "a leaf is a number, string, glm value, char buffer or named enum");
+    return Reflect::enumName(v);
+}
+template<typename E>
+inline void leafFromJson(const nlohmann::json& j, E& v) {
+    static_assert(std::is_enum_v<E>, "a leaf is a number, string, glm value, char buffer or named enum");
+    const std::string name = j.get<std::string>();
+    if (!Reflect::enumFromNameChecked(name, v)) {
+        LOG_WARNING_C(
+            "IO",
+            "No enumerator called '%s' in this build; leaving the field at its default",
+            name.c_str()
+        );
+    }
+}
+
+/**
+ * @brief The context for plain data in a scene, which names no assets and no entities. A value of the wrong type throws.
+ */
+struct PlainData {
+    static constexpr bool KEEPS_WRONG_FIELDS = false;
+};
+
+/// The context for plain data in a project's own file. A value of the wrong type leaves its field as it was, with a warning.
+struct OwnFile : PlainData {
+    static constexpr bool KEEPS_WRONG_FIELDS = true;
+
+    const char* source = "";  ///< The file, for the warnings.
+};
+
+template<typename T, typename Ctx>
+nlohmann::json saveFields(const T& obj, const Ctx& ctx);
+template<typename T, typename Ctx>
+void loadFields(const nlohmann::json& j, T& obj, const Ctx& ctx, const char* path = nullptr);
+
+/**
+ * @brief Add @p step to a path, after a dot: "levels.2.mesh".
+ *
+ * @param parent Null or empty at the top.
+ * @param step   A field's key or an element's index.
+ * @return The longer path.
+ */
+inline std::string childPath(const char* parent, const std::string& step) {
+    return (parent && *parent) ? std::string(parent) + "." + step : step;
+}
+
+/**
+ * @brief Find the keys that @p read has and @p written does not, at any depth. A list's elements are compared with the first one in @p written.
+ *
+ * @param read    The value as a file has it.
+ * @param written The same value as this build writes it.
+ * @param path    The path of both, as childPath() makes it.
+ * @param out     Receives the path of each such key. The elements of a list share the list's path.
+ */
+inline void unreadKeys(
+    const nlohmann::json& read,
+    const nlohmann::json& written,
+    const std::string& path,
+    std::set<std::string>& out
+) {
+    if (read.is_object() && written.is_object()) {
+        for (const auto& [key, value] : read.items()) {
+            const auto held = written.find(key);
+            const std::string step = childPath(path.c_str(), key);
+            if (held == written.end()) out.insert(step);
+            else                       unreadKeys(value, *held, step, out);
+        }
+    } else if (read.is_array() && written.is_array() && !written.empty()) {
+        for (const nlohmann::json& element : read) unreadKeys(element, written.front(), path, out);
+    }
+}
+
+/// Turn a value of any kind into JSON. An asset or an entity becomes its name.
+template<typename V, typename Ctx>
+nlohmann::json valueToJson(const V& val, const Ctx& ctx) {
+    if constexpr (IsAssetRef<V>::value) {
+        static_assert(!std::is_base_of_v<PlainData, Ctx>, "an AssetRef<T> needs a context that names assets");
+        return ctx.assetToJson(val);
+    } else if constexpr (std::is_same_v<V, EntityId>) {
+        static_assert(!std::is_base_of_v<PlainData, Ctx>, "an EntityId needs a context that names entities");
+        return ctx.entityToJson(val);
+    } else if constexpr (Reflect::IsVector<V>::value) {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& element : val) arr.push_back(valueToJson(element, ctx));
+        return arr;
+    } else if constexpr (Reflect::IS_REFLECTED<V>) {
+        return saveFields(val, ctx);
+    } else {
+        return leafToJson(val);
+    }
+}
+
+/**
+ * @brief Read a value of any kind from JSON.
+ *
+ * @param j     As valueToJson() writes it.
+ * @param val   Receives the value. A list replaces all that it held.
+ * @param ctx   Finds an asset or an entity by its name.
+ * @param field The value's path, as childPath() makes it. It decides how a texture there is read (textureUseOf).
+ */
+template<typename V, typename Ctx>
+void valueFromJson(const nlohmann::json& j, V& val, const Ctx& ctx, const char* field) {
+    if constexpr (IsAssetRef<V>::value) {
+        static_assert(!std::is_base_of_v<PlainData, Ctx>, "an AssetRef<T> needs a context that names assets");
+        ctx.assetFromJson(j, val, field);
+    } else if constexpr (std::is_same_v<V, EntityId>) {
+        static_assert(!std::is_base_of_v<PlainData, Ctx>, "an EntityId needs a context that names entities");
+        ctx.entityFromJson(j, val);
+    } else if constexpr (Reflect::IsVector<V>::value && Ctx::KEEPS_WRONG_FIELDS) {
+        // One bad element keeps the whole old list, so the elements are read strictly and into a new one.
+        V read;
+        const nlohmann::json::array_t& elements = j.get_ref<const nlohmann::json::array_t&>();
+        read.reserve(elements.size());
+        for (const nlohmann::json& element : elements) {
+            typename V::value_type item{};
+            valueFromJson(element, item, PlainData{}, nullptr);
+            read.push_back(std::move(item));
+        }
+        val = std::move(read);
+    } else if constexpr (Reflect::IsVector<V>::value) {
+        const nlohmann::json::array_t& elements = j.get_ref<const nlohmann::json::array_t&>();
+        val.clear();
+        val.reserve(elements.size());
+        for (size_t i = 0; i < elements.size(); ++i) {
+            typename V::value_type item{};
+            valueFromJson(elements[i], item, ctx, childPath(field, std::to_string(i)).c_str());
+            val.push_back(std::move(item));
+        }
+    } else if constexpr (Reflect::IS_REFLECTED<V>) {
+        loadFields(j, val, ctx, field);
+    } else {
+        leafFromJson(j, val);
+    }
+}
+
+/**
+ * @brief Write one field of a reflected struct. It is apart from the loop over the fields, so that fields of one type share one compiled function.
+ */
+template<typename V, typename Ctx>
+void saveField(nlohmann::json& out, std::string_view name, const V& val, const Ctx& ctx) {
+    out[std::string(name)] = valueToJson(val, ctx);
+}
+
+/**
+ * @brief Read one field of a reflected struct, if @p j has it.
+ *
+ * @param path The struct's path, as childPath() makes it.
+ */
+template<typename V, typename Ctx>
+void loadField(const nlohmann::json& j, std::string_view name, V& val, const Ctx& ctx, const char* path) {
+    const std::string key(name);
+    const auto it = j.find(key);
+    if (it == j.end()) return;
+    const std::string field = childPath(path, key);
+    if constexpr (Ctx::KEEPS_WRONG_FIELDS) {
+        try {
+            valueFromJson(*it, val, ctx, field.c_str());
+        } catch (const nlohmann::json::exception&) {
+            LOG_WARNING_C(
+                "IO",
+                "%s: '%s' holds a value of the wrong type; leaving the field as it was",
+                ctx.source,
+                field.c_str()
+            );
+        }
+    } else {
+        valueFromJson(*it, val, ctx, field.c_str());
+    }
+}
+
+template<typename T, typename Ctx>
+nlohmann::json saveFields(const T& obj, const Ctx& ctx) {
+    nlohmann::json out = nlohmann::json::object();
+    Reflect::forEachField(obj, [&](std::string_view name, const auto& val) {
+        saveField(out, name, val, ctx);
+    });
+    return out;
+}
+
+template<typename T, typename Ctx>
+void loadFields(const nlohmann::json& j, T& obj, const Ctx& ctx, const char* path) {
+    if (!j.is_object()) {
+        // A value of the wrong type, like any other: get_ref throws.
+        if constexpr (Ctx::KEEPS_WRONG_FIELDS) {
+            const char* where = path ? path : "its top level";
+            LOG_WARNING_C("IO", "%s: %s holds no object; leaving it as it was", ctx.source, where);
+        } else {
+            (void)j.get_ref<const nlohmann::json::object_t&>();
+        }
+        return;
+    }
+    Reflect::forEachField(obj, [&](std::string_view name, auto& val) { loadField(j, name, val, ctx, path); });
+    if constexpr (Reflect::HAS_FIELDS_READ<T>) Reflect::Traits<T>::fieldsRead(obj);
+}
+
+/**
+ * @brief Turn plain data into JSON.
+ *
+ * @param obj A reflected struct, or a list of them.
+ * @return An object for a struct, an array for a list.
+ */
+template<typename T>
+nlohmann::json toJson(const T& obj) {
+    return valueToJson(obj, OwnFile{});
+}
+
+/**
+ * @brief Read into @p obj the fields that @p j has. One of the wrong type keeps its value, with a warning.
+ *
+ * @param j      As toJson() writes it. Anything but an object changes nothing.
+ * @param obj    A reflected struct.
+ * @param source The file, for the warnings.
+ */
+template<typename T>
+void fromJson(const nlohmann::json& j, T& obj, const std::string& source) {
+    OwnFile file;
+    file.source = source.c_str();
+    loadFields(j, obj, file);
+}
+
+} // namespace Vkm::Engine::ReflectJson
