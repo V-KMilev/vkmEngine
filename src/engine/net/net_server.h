@@ -2,54 +2,55 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "ecs/component/core/transform.h"
+#include "vkm_network/bit_stream.h"
+#include "vkm_network/host.h"
+
+#include "ecs/component/scene/transform.h"
 #include "ecs/entity.h"
-#include "net/prediction/command.h"
-#include "net/prediction/rewind.h"
+#include "net/latency/rewind.h"
 #include "net/replication/silence.h"
 #include "net/replication/snapshot.h"
-#include "net/transport/connection.h"
-#include "net/transport/join_cookie.h"
-#include "net/transport/messages.h"
-#include "net/player_message.h"
-#include "net/wire/bit_stream.h"
+#include "net/net_events.h"
+#include "net/net_session.h"
 #include "net/wire/protocol.h"
+#include "net/player_id.h"
 
 namespace Vkm::Engine {
 
 class Scene;
 class ResourceManager;
-struct NetCore;
+struct HelloBody;
+struct NetGame;
 
 /**
- * @brief The authority's half of a NetSession: seats, the join handshake,
- *        commands in and snapshots out.
+ * @brief The server's half of a NetSession, for as long as it serves.
  *
- * Holds nothing outside a server's session; NetSession decides when it is asked.
+ * It seats the players, takes their commands and sends them snapshots.
  */
 class NetServer {
     public:
         /**
-         * @brief What a joining player is given, decided by the game.
+         * @brief Make a server for @p game.
          *
-         * Returns the entity that player owns; a null entity refuses the connection.
-         */
-        using SpawnPlayer = std::function<EntityId(Scene&, ResourceManager&, PlayerId)>;
-
-        /**
-         * @brief Undo what SpawnPlayer did.
+         * It takes no one until open().
          *
-         * Called when a player leaves, times out, or the session closes.
+         * @param game       The session's game and world. It must outlive this.
+         * @param maxPlayers A join past the last seat is refused.
+         * @param spawn      The session's SpawnPlayer. It must outlive this.
+         * @param despawn    The session's DespawnPlayer. It must outlive this.
          */
-        using DespawnPlayer = std::function<void(Scene&, ResourceManager&, PlayerId, EntityId)>;
+        NetServer(
+            const NetGame& game,
+            uint32_t maxPlayers,
+            const NetSession::SpawnPlayer& spawn,
+            const NetSession::DespawnPlayer& despawn
+        );
 
-    public:
-        explicit NetServer(NetCore& core);
+        /// Say goodbye to every player.
         ~NetServer();
 
         NetServer(const NetServer& other) = delete;
@@ -59,30 +60,30 @@ class NetServer {
         NetServer& operator=(NetServer && other) = delete;
 
     public:
-        void onSpawn(SpawnPlayer spawn, DespawnPlayer despawn);
+        /**
+         * @brief Take players on @p port; zero lets the system pick one.
+         *
+         * False when the port does not bind, which the socket logs.
+         */
+        bool open(uint16_t port);
 
-        /// Start taking up to @p maxPlayers players, under a fresh join key.
-        void open(uint32_t maxPlayers);
+        /// Move the connections' clocks on by @p seconds of wall time.
+        void advance(float seconds) { m_host.update(seconds); }
 
-        /// Tell every player goodbye and forget them.
-        void close();
-
-        void advance(float seconds);
-
-        /// Take every datagram that has arrived, then give back the seats that are going.
+        /// Handle what has arrived: joins, commands, messages and leaves.
         void receive(Scene& scene, ResourceManager& resources);
 
-        /// Hand every player the command its entity runs this tick.
+        /// Take the command that each player's entity runs in this tick.
         void beginTick(uint32_t tick);
 
-        /// Remember where every player is, for judging a shot later.
+        /// Remember where every player is at the end of @p tick, for rewind().
         void endTick(const Scene& scene, uint32_t tick);
 
-        /// Send every player who has answered its snapshot of this tick.
+        /// Send each player who has the Welcome a snapshot of this tick, or the scene to load when it does not have this world yet.
         void send(Scene& scene, uint32_t tick);
 
         /**
-         * @brief The command @p entity's player sent for this tick.
+         * @brief The command that drives an entity in this tick.
          *
          * @param entity The entity about to be driven.
          * @return The command, or null when no player drives @p entity.
@@ -90,31 +91,57 @@ class NetServer {
         const InputCommand* commandFor(EntityId entity) const;
 
         /**
+         * @brief See NetSession::letDrive.
+         *
+         * False when nobody is seated as @p player.
+         */
+        bool letDrive(PlayerId player, EntityId entity);
+
+        /**
          * @brief Put every player but @p shooter where @p shooter saw them.
          *
          * @param scene   The world to rewind.
-         * @param shooter Whose moment is restored; a shooter no player drives is
-         *                judged against the present.
+         * @param shooter When no player drives it, nobody is moved.
          */
         void rewind(Scene& scene, EntityId shooter);
 
         /// Put back exactly what rewind moved.
         void restore(Scene& scene);
 
-        /// Drop everything naming an entity; see NetSession::forgetWorld.
+        /// Drop everything that names an entity; see NetSession::forgetWorld.
         void forgetWorld();
 
-        size_t playerCount() const { return m_peers.size(); }
+        /**
+         * @brief Move the session to the world just loaded, and give every seated player a new entity in it (SpawnPlayer).
+         *
+         * A player that gets none is dropped.
+         *
+         * @param scene     The new world.
+         * @param resources Passed to the game's SpawnPlayer.
+         */
+        void changeWorld(Scene& scene, ResourceManager& resources);
+
+        /**
+         * @brief Log that what @p player drove is gone, and how a game gives it another.
+         *
+         * For the offline player too.
+         */
+        static void logGone(PlayerId player);
+
+        size_t playerCount() const { return m_seats.size(); }
+
+        /// The port this is bound to.
+        uint16_t localPort() const { return m_host.localPort(); }
 
         std::string describe() const;
 
-        /// What players sent since the last call, in the order each sent it; taken, so said once.
-        std::vector<PlayerMessageEvent> takeMessages();
+        /// Take the messages that players sent since the last call, in the order each player sent them.
+        std::vector<PlayerMessageEvent> drainMessages();
 
     private:
-        struct Peer;
+        struct Seat;  ///< What the server keeps for one seated player.
 
-        /// What rewind moved, so restore can put it back exactly.
+        /// What rewind moved.
         struct Rewound {
             EntityId  entity;
             Transform transform;
@@ -122,126 +149,142 @@ class NetServer {
 
     private:
         /**
-         * @brief Build and send one peer their snapshot of this tick.
+         * @brief Build the snapshot of this tick for one seat, and send it.
          *
-         * @param scene  The world to describe.
-         * @param schema What replicates.
-         * @param peer   Recipient; its baseline and command queue are read.
-         * @param tick   The server tick the snapshot carries.
-         * @return What it cost, whether or not it was sent.
+         * @param scene The world to describe.
+         * @param seat  The player it is for.
+         * @param tick  The server tick the snapshot carries.
+         * @return What the snapshot holds, whether or not it was sent.
          */
-        NetSnapshotStats sendSnapshot(Scene& scene, const NetSchema& schema, Peer& peer, uint32_t tick);
+        NetSnapshotStats sendSnapshot(Scene& scene, Seat& seat, uint32_t tick);
+
+        /// Log what @p frame, the snapshots of one tick, left out for good, each reason once for as long as this server serves.
+        void logLeftOut(const Scene& scene, const NetSnapshotStats& frame);
 
         /**
-         * @brief Bring every Transform this round describes to the scale the wire carries.
-         *
-         * A client holds netScale of what it was told, so the server must too.
-         * A silenced body is the scene file's at both ends already. Logged once.
+         * @brief Limit the scale of every Transform that snapshots describe to what the wire carries (netScale), so that both ends have the same one.
          *
          * @param scene The world about to be described.
          */
-        void holdScalesToTheWire(Scene& scene);
+        void fitScalesToTheWire(Scene& scene);
 
         /**
-         * @brief Is this Hello one this game can seat, and what does it define?
+         * @brief Answer the Join that m_event holds: check its Hello, then spawn its player and seat it, or refuse it.
          *
-         * An undecodable Hello is dropped; every other no is a refusal sent
-         * here. Refusals are counted, for describe(), and only the first
-         * mismatch is logged: anyone can send a datagram.
-         *
-         * @param from        Where the Hello came from; a refusal goes back there.
-         * @param echoed      The Hello's token, carried back in a refusal so the
-         *                    client can tell it from a forgery.
-         * @param reader      The Hello, past its message header.
-         * @param actions     Filled with the action count it defines, on yes.
-         * @param actionNames Filled with the fingerprint of its action slots.
-         * @return True when the Hello can be seated.
-         */
-        bool vetHello(
-            const NetAddress& from,
-            uint64_t echoed,
-            BitReader& reader,
-            uint32_t& actions,
-            uint64_t& actionNames
-        );
-
-        /**
-         * @brief Take one player's input packet: what they drew, and their commands.
-         *
-         * A packet that did not decode is dropped; the next is a tick away.
-         *
-         * @param peer   The player who sent it.
-         * @param reader The packet, past its message header.
-         */
-        void acceptCommands(Peer& peer, BitReader& reader);
-
-        /**
-         * @brief Answer a Hello from an address that holds no seat.
-         *
-         * Seated only if it passes vetHello and echoes this address's token,
-         * proving it is not a forged source - only then does SpawnPlayer run.
-         * Otherwise it gets the token in a Challenge and nothing is kept.
-         *
-         * @param from      Where the Hello came from.
-         * @param echoed    The token the Hello carried; zero for none.
-         * @param hello     The Hello, past its message header.
          * @param scene     The world a seated player is spawned into.
-         * @param resources Handed to the game's SpawnPlayer.
+         * @param resources Passed to the game's SpawnPlayer.
          */
-        void greet(
-            const NetAddress& from,
-            uint64_t echoed,
-            BitReader& hello,
-            Scene& scene,
-            ResourceManager& resources
-        );
-
-        void challenge(const NetAddress& to);
-        void refuse(const NetAddress& from, NetRefusal reason, uint64_t token);
-        void welcome(Peer& peer, const NetAddress& to);
+        void greet(Scene& scene, ResourceManager& resources);
 
         /**
-         * @brief The number the next seated player takes, or NO_PLAYER if none is free.
+         * @brief Check whether a client can be seated, and refuse it when it cannot.
          *
-         * Counts on from the last one taken, skipping NO_PLAYER and held numbers.
+         * @param hello The Hello of the Join.
+         * @return False when a refusal was sent.
+         */
+        bool vetHello(const HelloBody& hello);
+
+        /// Whether the sender of @p hello loaded the world the server is in.
+        bool loadedCurrentWorld(const HelloBody& hello) const;
+
+        /**
+         * @brief Refuse the Join that m_event holds, as a game or a world other than this one's.
          *
-         * @return The number, or NO_PLAYER.
+         * Only the first is logged, as anyone can send a Hello.
+         *
+         * @param reason What the guest is told.
+         * @param why    What the log says, after the guest's address.
+         * @return False, for vetHello() to return.
+         */
+        bool turnAway(NetRefusal reason, const std::string& why);
+
+        /// Refuse the Join that m_event holds, and tell the guest @p reason.
+        void refuse(NetRefusal reason);
+
+        /// Read the payload that m_event holds, from @p seat: which snapshots it confirms, and its commands.
+        void readPayload(Seat& seat);
+
+        /**
+         * @brief Take one player's command packet: the tick the player was seeing, and their commands.
+         *
+         * One that does not decode is dropped.
+         *
+         * @param seat   The player who sent it.
+         * @param reader The packet, already read past its kind.
+         */
+        void acceptCommands(Seat& seat, Network::BitReader& reader);
+
+        /// Tell @p seat the scene the session moved to.
+        void sendWorld(Seat& seat);
+
+        /// Send @p seat the payload m_payload holds, written by @p writer.
+        void sendPayload(Seat& seat, const Network::BitWriter& writer);
+
+        /**
+         * @brief Ask the game which entity @p player drives in this world.
+         *
+         * @return The entity, or null when the game gives none, or one that another player drives, which is logged.
+         */
+        EntityId spawnFor(Scene& scene, ResourceManager& resources, PlayerId player);
+
+        /**
+         * @brief Find the number for the next player to be seated.
+         *
+         * @return The number, or NO_PLAYER when none is free.
          */
         PlayerId freePlayerId() const;
-        void dropPeer(Scene& scene, ResourceManager& resources, size_t index, const char* why);
 
-        Peer* findPeer(const NetAddress& address);
+        /**
+         * @brief Give @p seat another entity to drive, or none.
+         *
+         * Its input so far was for the one before.
+         */
+        void drive(Seat& seat, EntityId entity);
+
+        /// The seat that drives @p entity, or null when none does.
+        Seat* driverOf(EntityId entity) const;
+
+        /**
+         * @brief Despawn the player of @p peer and free its seat.
+         *
+         * @p why goes to the log.
+         */
+        void dropSeat(Scene& scene, ResourceManager& resources, Network::PeerId peer, const char* why);
+
+        /**
+         * @brief The seat of @p peer.
+         *
+         * Null is a fault, as the host names seated peers only.
+         */
+        Seat* seatOf(Network::PeerId peer);
 
     private:
-        NetCore& m_core;
+        const NetGame&                   m_game;
+        const NetSession::SpawnPlayer&   m_spawn;
+        const NetSession::DespawnPlayer& m_despawn;
 
-        std::vector<std::unique_ptr<Peer>> m_peers;
+        Network::Host        m_host;
+        Network::Host::Event m_event;    ///< Kept so its buffers are reused.
+        std::vector<uint8_t> m_payload;  ///< Kept so its buffer is reused.
 
-        SpawnPlayer   m_spawn;
-        DespawnPlayer m_despawn;
+        std::vector<std::unique_ptr<Seat>> m_seats;
+        std::vector<PlayerMessageEvent>    m_messages;  ///< Arrived and not taken yet.
+        std::vector<InputCommand>          m_received;  ///< Of the packet being read. Kept for its capacity.
 
-        uint32_t m_maxPlayers = 0;  ///< What open() was given.
-        PlayerId m_nextPlayer = 1;
+        NetSilenceMap        m_silence;  ///< Rebuilt once per send round.
+        NetRewind            m_rewind;
+        std::vector<Rewound> m_rewound;  ///< What the open rewind moved.
 
+        uint32_t         m_maxPlayers      = 0;
+        PlayerId         m_nextPlayer      = 1;
+        uint8_t          m_worldGeneration = 0;      ///< The number of the world the session is in. It skips zero when it wraps around.
         NetSnapshotStats m_lastSnapshot;
-        bool             m_warnedScale = false;  ///< Said once, not once a round.
-
-        NetRewind            m_rewind;  ///< Where each player has been, for judging a shot.
-        std::vector<Rewound> m_rewound;
-
-        NetSilenceMap m_silence;  ///< Rebuilt once per send round.
-
-        NetJoinCookie m_cookie;         ///< The token each address is told.
-        double        m_seconds = 0.0;  ///< Real time advance() has passed, for the token's window.
-
-        uint32_t m_refusedMismatch = 0;  ///< Joins refused for a different build.
-        uint32_t m_refusedFull     = 0;  ///< Joins refused because every seat was taken.
-
-        std::vector<InputCommand> m_received;  ///< One command packet, decoded.
-        std::vector<PlayerMessageEvent> m_messages;  ///< Arrived, not yet taken.
-
-        /// Frames a reply to an address that holds no seat.
-        NetConnection m_unseated;
+        uint32_t         m_refusedMismatch = 0;      ///< The joins that turnAway() refused.
+        uint32_t         m_refusedFull     = 0;
+        uint32_t         m_toldOversized   = 0;      ///< One bit for each type that was logged as larger than MAX_COMPONENT_BYTES.
+        bool             m_toldUnmade      = false;  ///< That some entities have slots past what a client makes.
+        bool             m_toldTooLarge    = false;  ///< That an entity is too large for a snapshot.
+        bool             m_warnedScale     = false;
 };
 
 } // namespace Vkm::Engine

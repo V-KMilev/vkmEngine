@@ -1,113 +1,88 @@
+#define VKM_LOG_CATEGORY "NET"
+
 #include "net/wire/quantize.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+
+#include "vkm_log/logger.h"
+#include "vkm_network/quantize.h"
 
 namespace Vkm::Engine::Quantize {
 
 namespace {
 
-/**
- * @brief Range of a quaternion component other than the largest: +/- 1/sqrt(2).
- */
-constexpr float ROTATION_RANGE = 0.70710678f;
+const uint32_t POSITION_BITS = Network::fixedBits(WORLD_EXTENT * 2.0f, POSITION_STEP);  ///< The fewest bits that hold a position anywhere in the world.
 
-uint32_t toFixed(float value, float low, float step, uint32_t width) {
-    const float  offset = (value - low) / step;
-    const double top    = static_cast<double>((1ull << width) - 1ull);
-    if (offset <= 0.0f) return 0;
-    if (static_cast<double>(offset) >= top) return static_cast<uint32_t>(top);
-    return static_cast<uint32_t>(offset + 0.5f);
-}
+// Once a run, as a body that is out of range stays so.
+struct Told {
+    std::atomic<bool> outside{false};
+    std::atomic<bool> noNumber{false};
+};
 
-float fromFixed(uint32_t raw, float low, float step) {
-    return low + static_cast<float>(raw) * step;
-}
-
-/**
- * @brief Steps either side of zero for a signed field @p width bits wide.
- *
- * One fewer than half the codes, so a middle code is exactly zero.
- *
- * @param width Bits.
- * @return Steps on each side of the zero code.
- */
-constexpr int32_t signedLevels(uint32_t width) {
-    return static_cast<int32_t>((1u << (width - 1u)) - 1u);
+float limitTo(float most, float value, const char* what, Told& told) {
+    if (!std::isfinite(value)) {
+        if (!told.noNumber.exchange(true)) {
+            LOG_WARNING("A replicated %s is %g; it travels as zero", what, static_cast<double>(value));
+        }
+        return 0.0f;
+    }
+    const float held = std::min(std::max(value, -most), most);
+    if (held != value && !told.outside.exchange(true)) {
+        LOG_WARNING(
+            "A replicated %s, %g, is outside the +/-%g the wire carries; it travels as the nearer",
+            what,
+            static_cast<double>(value),
+            static_cast<double>(most)
+        );
+    }
+    return held;
 }
 
 } // namespace
 
-uint32_t toSigned(float value, float range, uint32_t width) {
-    const int32_t levels = signedLevels(width);
-    if (std::isnan(value)) return static_cast<uint32_t>(levels);
-    const float   clamped = glm::clamp(value / range, -1.0f, 1.0f);
-    const int32_t step    = static_cast<int32_t>(std::lround(clamped * static_cast<float>(levels)));
-    return static_cast<uint32_t>(step + levels);
+void writePosition(Network::BitWriter& out, float value) {
+    static Told s_told;
+    const float held = limitTo(WORLD_EXTENT, value, "coordinate in meters", s_told);
+    out.writeBits(Network::toFixed(held, -WORLD_EXTENT, POSITION_STEP, POSITION_BITS), POSITION_BITS);
 }
 
-float fromSigned(uint32_t raw, float range, uint32_t width) {
-    const int32_t levels = signedLevels(width);
-    // The top code is one toSigned never writes; a damaged packet still can.
-    const int32_t step = std::min(static_cast<int32_t>(raw) - levels, levels);
-    return (static_cast<float>(step) / static_cast<float>(levels)) * range;
-}
-
-void writePosition(BitWriter& out, float value) {
-    const float bounded = std::isfinite(value)
-        ? std::min(std::max(value, -WORLD_EXTENT), WORLD_EXTENT)
-        : 0.0f;
-    out.bits(toFixed(bounded, -WORLD_EXTENT, POSITION_STEP, positionBits()), positionBits());
-}
-
-float readPosition(BitReader& in) {
-    // A corrupt packet can carry codes past +WORLD_EXTENT.
-    const float decoded = fromFixed(in.bits(positionBits()), -WORLD_EXTENT, POSITION_STEP);
+float readPosition(Network::BitReader& in) {
+    // The bits can hold a little more than the world, so a corrupt packet can say a position past WORLD_EXTENT.
+    const float decoded = Network::fromFixed(in.readBits(POSITION_BITS), -WORLD_EXTENT, POSITION_STEP);
     return std::min(std::max(decoded, -WORLD_EXTENT), WORLD_EXTENT);
 }
 
-void writeRotation(BitWriter& out, const glm::quat& value) {
-    const glm::quat q = glm::normalize(value);
-    const float parts[4] = { q.x, q.y, q.z, q.w };
-
-    uint32_t largest = 0;
-    for (uint32_t i = 1; i < 4; ++i) {
-        if (std::fabs(parts[i]) > std::fabs(parts[largest])) largest = i;
-    }
-
-    // q and -q are the same rotation, so the largest's sign need not travel.
-    const float flip = parts[largest] < 0.0f ? -1.0f : 1.0f;
-
-    out.bits(largest, 2);
-    for (uint32_t i = 0; i < 4; ++i) {
-        if (i == largest) continue;
-        out.bits(toSigned(parts[i] * flip, ROTATION_RANGE, ROTATION_BITS), ROTATION_BITS);
-    }
+void writeRotation(Network::BitWriter& out, const glm::quat& value) {
+    Network::writeRotation(out, value, ROTATION_BITS);
 }
 
-glm::quat readRotation(BitReader& in) {
-    const uint32_t largest = in.bits(2);
+glm::quat readRotation(Network::BitReader& in) {
+    return Network::readRotation(in, ROTATION_BITS);
+}
 
-    float parts[4];
-    float sum = 0.0f;
-    for (uint32_t i = 0; i < 4; ++i) {
-        if (i == largest) continue;
-        parts[i] = fromSigned(in.bits(ROTATION_BITS), ROTATION_RANGE, ROTATION_BITS);
-        sum += parts[i] * parts[i];
+void writeVelocity(Network::BitWriter& out, const glm::vec3& value) {
+    static Told s_told;
+    const uint32_t none = Network::toSigned(0.0f, MAX_SPEED, VELOCITY_BITS);
+    uint32_t codes[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        const float held = limitTo(MAX_SPEED, value[axis], "speed in meters or radians a second", s_told);
+        codes[axis] = Network::toSigned(held, MAX_SPEED, VELOCITY_BITS);
     }
-
-    // The largest, from the unit length.
-    parts[largest] = std::sqrt(sum < 1.0f ? 1.0f - sum : 0.0f);
-
-    return glm::normalize(glm::quat(parts[3], parts[0], parts[1], parts[2]));
+    const bool moves = codes[0] != none || codes[1] != none || codes[2] != none;
+    out.writeBool(moves);
+    if (!moves) return;
+    for (const uint32_t code : codes) out.writeBits(code, VELOCITY_BITS);
 }
 
-void writeVelocity(BitWriter& out, float value) {
-    out.bits(toSigned(value, MAX_SPEED, VELOCITY_BITS), VELOCITY_BITS);
-}
-
-float readVelocity(BitReader& in) {
-    return fromSigned(in.bits(VELOCITY_BITS), MAX_SPEED, VELOCITY_BITS);
+glm::vec3 readVelocity(Network::BitReader& in) {
+    glm::vec3 value(0.0f);
+    if (!in.readBool()) return value;
+    for (int axis = 0; axis < 3; ++axis) {
+        value[axis] = Network::fromSigned(in.readBits(VELOCITY_BITS), MAX_SPEED, VELOCITY_BITS);
+    }
+    return value;
 }
 
 } // namespace Vkm::Engine::Quantize

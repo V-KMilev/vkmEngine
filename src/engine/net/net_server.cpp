@@ -3,530 +3,571 @@
 #include "net/net_server.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <limits>
 #include <utility>
 
-#include "logger.h"
+#include "vkm_log/assert.h"
+#include "vkm_log/logger.h"
 
+#include "base/container/slot_allocator.h"
+#include "ecs/component/physics/rigidbody.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/scene.h"
-#include "net/net_session.h"
+#include "io/project/tick_rate.h"
+#include "net/latency/command_buffer.h"
+#include "net/latency/command_packet.h"
+#include "net/latency/pacing.h"
+#include "net/latency/timing.h"
+#include "net/message_bodies.h"
+#include "net/net_game.h"
+#include "net/replication/silence.h"
 #include "net/wire/codecs.h"
+#include "net/wire/project_path.h"
 #include "net/wire/schema.h"
 
 namespace Vkm::Engine {
 
-/**
- * @brief One seated player, from the server's side.
- *
- * Made only once the address has proven it can hear (see greet). Allocated per
- * connection: per-seat state reused across players would hand the next one
- * deltas against a world they never held.
- */
-struct NetServer::Peer {
-    NetConnection    connection;
+// Made anew for each player. State left over would describe changes to a world that the next one never had.
+struct NetServer::Seat {
+    explicit Seat(const NetGame& game)
+        : baseline(1 + static_cast<uint32_t>(game.history() * snapshotRate(game.tickRate) / game.tickRate))
+        , commands(queueMost(game.tickRate), game.history())
+    {
+    }
+
+    Network::PeerId  peer = Network::NO_PEER;  ///< Its connection at the host.
     NetBaseline      baseline;
     NetCommandBuffer commands;
-    NetInbox         inbox;              ///< This player's messages, each handed on once.
-    InputCommand     current;            ///< What this player's entity runs this tick.
-    PlayerId         id = NO_PLAYER;     ///< Never NO_PLAYER once made.
-    EntityId         entity;
-    const char*      leaving = nullptr;  ///< Why this peer is going, once it is.
-    uint64_t         token = 0;          ///< What proves a packet is this player's.
+    InputCommand     current;                  ///< What this player's entity runs this tick.
+    PlayerId         id   = NO_PLAYER;         ///< Never NO_PLAYER once the seat is made.
+    EntityId         entity;                   ///< Null while the player drives nothing.
 
-    /// Whether a Command has come back, which says the Welcome arrived.
-    bool             answered = false;
+    uint8_t driveGeneration = 0;  ///< Counts the entities it was given to drive. A client begins at zero, with none.
 
-    /**
-     * @brief Which server tick this client said it was drawing, when it had just
-     *        made the command numbered drewAtCommand.
-     *
-     * In this server's clock, which the client's interpolation runs in. A
-     * running command was aimed at this, less how many ticks older it is than
-     * drewAtCommand.
-     */
-    double           renderTick    = 0.0;
-    uint32_t         drewAtCommand = 0;  ///< Client tick of the newest command in that packet.
+    bool toldGone      = false;  ///< That what this player drove is gone.
+    bool toldSilent    = false;  ///< That this player drives an entity kept off the wire.
+    bool toldMalformed = false;  ///< Once, as the player decides how often it sends.
+
+    uint8_t worldGeneration = 0;  ///< Of the world this client last said it has loaded.
+
+    double   renderTick    = 0.0;  ///< The server tick this client was drawing when it had just made the command of tick drewAtCommand.
+    uint32_t drewAtCommand = 0;    ///< The client tick of the newest command in the packet that said so.
 };
 
-NetServer::NetServer(NetCore& core)
-    : m_core(core)
+NetServer::NetServer(
+    const NetGame& game,
+    uint32_t maxPlayers,
+    const NetSession::SpawnPlayer& spawn,
+    const NetSession::DespawnPlayer& despawn
+)
+    : m_game(game)
+    , m_spawn(spawn)
+    , m_despawn(despawn)
+    , m_rewind(game.history())
+    , m_maxPlayers(maxPlayers)
 {
+    m_payload.reserve(Network::MAX_PAYLOAD);
 }
 
 NetServer::~NetServer() = default;
 
-void NetServer::onSpawn(SpawnPlayer spawn, DespawnPlayer despawn) {
-    m_spawn   = std::move(spawn);
-    m_despawn = std::move(despawn);
-}
-
-void NetServer::open(uint32_t maxPlayers) {
-    m_maxPlayers = maxPlayers;
-    m_cookie.rekey();
-}
-
-void NetServer::close() {
-    // A told peer frees the seat now instead of at timeout. Each carries its
-    // seat's token, or it is dropped as a forgery.
-    for (auto& peer : m_peers) sendBare(m_core, peer->connection, NetMessage::Goodbye, peer->token);
-
-    m_peers.clear();
-    m_messages.clear();
-    m_rewind.clear();
-    m_rewound.clear();
-    m_seconds      = 0.0;
-    m_warnedScale  = false;
-    m_lastSnapshot = NetSnapshotStats{};
-}
-
-void NetServer::advance(float seconds) {
-    m_seconds += static_cast<double>(seconds);
-    for (auto& peer : m_peers) peer->connection.advance(seconds);
+bool NetServer::open(uint16_t port) {
+    // Every seat's commands of the longest frame wait for the next update, and no more is read in one.
+    const float backlog = std::ceil(static_cast<float>(m_maxPlayers) * NET_COMMAND_RATE * Config::MAX_FRAME_ACCUMULATOR);
+    return m_host.open(port, NET_PROTOCOL, std::max(static_cast<size_t>(backlog), size_t{1}));
 }
 
 void NetServer::beginTick(uint32_t tick) {
-    for (auto& peer : m_peers) {
-        peer->current = peer->commands.take(tick);
+    for (auto& seat : m_seats) {
+        seat->current = seat->commands.next(tick);
     }
 }
 
 void NetServer::endTick(const Scene& scene, uint32_t tick) {
-    // Only players: they are what players shoot at, and bounded by seats.
-    for (const auto& peer : m_peers) {
-        const Transform* at = scene.tryGet<Transform>(peer->entity);
+    // Only players are rewound.
+    for (const auto& seat : m_seats) {
+        const Transform* at = scene.tryGet<Transform>(seat->entity);
         if (!at) continue;
-        m_rewind.record(peer->entity, tick, at->position, at->rotation);
+        const Rigidbody* body  = scene.tryGet<Rigidbody>(seat->entity);
+        const uint8_t    jumps = body ? body->teleports : uint8_t{0};
+        m_rewind.record(seat->entity, tick, at->position, at->rotation, jumps);
     }
 }
 
 const InputCommand* NetServer::commandFor(EntityId entity) const {
-    for (const auto& peer : m_peers) {
-        if (peer->entity == entity) return &peer->current;
+    const Seat* seat = driverOf(entity);
+    return seat ? &seat->current : nullptr;
+}
+
+NetServer::Seat* NetServer::driverOf(EntityId entity) const {
+    if (!entity) return nullptr;
+    for (const auto& seat : m_seats) {
+        if (seat->entity == entity) return seat.get();
     }
     return nullptr;
+}
+
+bool NetServer::letDrive(PlayerId player, EntityId entity) {
+    const auto theirs = std::find_if(
+        m_seats.begin(),
+        m_seats.end(),
+        [player](const std::unique_ptr<Seat>& seat) { return seat->id == player; }
+    );
+    if (theirs == m_seats.end()) return false;
+    if ((*theirs)->entity == entity) return true;
+    if (Seat* other = driverOf(entity)) drive(*other, {});
+    drive(**theirs, entity);
+    return true;
+}
+
+void NetServer::drive(Seat& seat, EntityId entity) {
+    // Another player may drive it next.
+    m_rewind.forget(seat.entity);
+    seat.entity = entity;
+    ++seat.driveGeneration;
+    // Not dropped, as the client counts on the ticks it has sent.
+    seat.commands.clearInput();
+    seat.current.clearInput();
 }
 
 void NetServer::forgetWorld() {
     m_rewind.clear();
     m_rewound.clear();
 
-    // Baselines are keyed by entity id too, so would delta against a gone world.
-    for (auto& peer : m_peers) peer->baseline.clear();
+    // The baselines are keyed by entity id too.
+    for (auto& seat : m_seats) seat->baseline.clear();
 }
 
 void NetServer::receive(Scene& scene, ResourceManager& resources) {
-    NetAddress from;
-    // Bounded rather than drained - see NetCore::MAX_READS_PER_FRAME.
-    for (size_t read = 0; read < NetCore::MAX_READS_PER_FRAME; ++read) {
-        if (!m_core.socket.receive(m_core.datagram, from)) break;
-
-        // Read before the connection accepts it: accepting moves the window,
-        // and one forged datagram numbered far ahead would refuse every real one.
-        BitReader       reader  = receivedPayload(m_core);
-        NetMessage      message = NetMessage::Hello;
-        uint64_t        token   = 0;
-        const NetSender sender  = readMessageHeader(reader, message, token);
-        if (sender == NetSender::Unknown) continue;
-
-        Peer* peer = findPeer(from);
-
-        // Told, not ignored: an unanswered join looks like a firewall.
-        if (sender == NetSender::OtherBuild) {
-            if (message != NetMessage::Hello || peer) continue;
-            if (m_refusedMismatch == 0) {
-                LOG_ERROR(
-                    "Refusing a join: a different build, speaking another version of "
-                        "the wire than this one's %u",
-                    NET_PROTOCOL_VERSION
-                );
-            }
-            ++m_refusedMismatch;
-            refuse(from, NetRefusal::Mismatch, token);
+    using Kind = Network::Host::Event::Kind;
+    while (m_host.poll(m_event)) {
+        if (m_event.kind == Kind::Join) {
+            greet(scene, resources);
             continue;
         }
-        if (!peer || token != peer->token) {
-            // The one thing an address without a seat may say.
-            if (message != NetMessage::Hello) continue;
-            if (!peer) {
-                greet(from, token, reader, scene, resources);
-            } else if (!peer->answered && m_cookie.accepts(from, token, m_seconds)) {
-                // Told two tokens across a window's turn, a join can be seated
-                // by one and hold the other; either proves it, so the seat
-                // takes the one it now holds.
-                peer->token = token;
-                welcome(*peer, from);
-            }
-            continue;
-        }
-
-        m_core.acknowledged.clear();
-        const bool accepted = peer->connection.accept(
-            m_core.datagram.data(),
-            m_core.datagram.size(),
-            m_core.scratch,
-            m_core.acknowledged
-        );
-        if (!accepted) continue;
-        for (uint16_t sequence : m_core.acknowledged) peer->baseline.confirm(sequence);
-
-        switch (message) {
-            case NetMessage::Hello:
-                // A seated player saying Hello lost its Welcome.
-                welcome(*peer, from);
-                break;
-            case NetMessage::Goodbye:
-                // Marked: the sweep below is the one place a seat is given back.
-                peer->leaving = "said goodbye";
-                break;
-            case NetMessage::Command:
-                peer->answered = true;
-                acceptCommands(*peer, reader);
-                break;
-            default:
-                break;
-        }
-    }
-
-    // After the read loop, so a leaving peer does not invalidate the list.
-    for (size_t i = m_peers.size(); i-- > 0;) {
-        if (m_peers[i]->leaving) {
-            dropPeer(scene, resources, i, m_peers[i]->leaving);
-        } else if (m_peers[i]->connection.timedOut()) {
-            dropPeer(scene, resources, i, "stopped answering");
+        Seat* seat = seatOf(m_event.peer);
+        if (!seat) continue;
+        const bool told = m_event.ending == Network::Ending::Goodbye;
+        switch (m_event.kind) {
+            case Kind::Payload: readPayload(*seat); break;
+            case Kind::Message: m_messages.push_back({seat->id, seat->entity, m_event.bytes}); break;
+            case Kind::Leave:   dropSeat(scene, resources, seat->peer, told ? "said goodbye" : "stopped answering"); break;
+            case Kind::Join:    break;  // greeted above
         }
     }
 }
 
-void NetServer::acceptCommands(Peer& peer, BitReader& reader) {
-    const uint32_t drawnWhole    = reader.u32();
-    const uint32_t drawnFraction = reader.bits(NET_DRAWN_FRACTION_BITS);
-    if (reader.failed()) return;
+void NetServer::readPayload(Seat& seat) {
+    for (uint16_t sequence : m_event.acknowledged) seat.baseline.confirm(sequence);
+    // An empty payload is a keep-alive.
+    if (m_event.bytes.empty()) return;
 
-    std::vector<InputCommand>& commands = m_received;
-    if (!readCommands(reader, m_core.actionCount, commands)) {
-        LOG_ERROR("Player %u sent a command packet that did not decode", peer.id);
+    Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
+    NetMessage kind = NetMessage::Command;
+    if (readKind(reader, kind) && kind == NetMessage::Command) {
+        acceptCommands(seat, reader);
         return;
     }
-    for (const InputCommand& command : commands) peer.commands.accept(command);
-
-    // After the commands, in the room they left.
-    const bool read = peer.inbox.read(reader, [&](const uint8_t* bytes, size_t size) {
-        m_messages.push_back({peer.id, peer.entity, std::vector<uint8_t>(bytes, bytes + size)});
-    });
-    if (!read) LOG_ERROR("Player %u sent messages that did not decode", peer.id);
-
-    // What the client drew belongs to its newest command; with none it says nothing.
-    if (commands.empty()) return;
-    peer.renderTick    = static_cast<double>(drawnWhole) + static_cast<double>(drawnFraction) / 255.0;
-    peer.drewAtCommand = commands.back().tick;
+    if (!seat.toldMalformed) {
+        LOG_ERROR("Player %u sent a payload that is no command packet; any more are dropped unsaid", seat.id);
+    }
+    seat.toldMalformed = true;
 }
 
-bool NetServer::vetHello(
-    const NetAddress& from,
-    uint64_t echoed,
-    BitReader& reader,
-    uint32_t& actions,
-    uint64_t& actionNames
-) {
-    const uint32_t fingerprint = reader.u32();
-    actions                    = reader.u8();
-    actionNames                = reader.u64();
-    const uint64_t world       = reader.u64();
-    const uint32_t tickRate    = reader.u16();
-    if (reader.failed()) return false;
+void NetServer::acceptCommands(Seat& seat, Network::BitReader& reader) {
+    CommandPreamble preamble;
+    preamble.read(reader);
+    if (reader.failed()) return;
 
-    if (fingerprint != NetSchema::get().fingerprint()) {
-        if (m_refusedMismatch == 0) {
+    // The player has now loaded the session's world, so from here on a long silence is not a load.
+    const bool current = preamble.worldGeneration == m_worldGeneration;
+    if (current && seat.worldGeneration != m_worldGeneration) {
+        m_host.setTimeout(seat.peer, Network::TIMEOUT_SECONDS);
+    }
+    seat.worldGeneration = preamble.worldGeneration;
+
+    std::vector<InputCommand>& commands = m_received;
+    if (!readCommands(reader, m_game.actionCount, commands)) {
+        if (!seat.toldMalformed) {
             LOG_ERROR(
-                "Refusing a join: a different build or project. This end replicates: %s",
-                NetSchema::get().describe().c_str()
+                "Player %u sent a command packet that did not decode; any more are dropped unsaid",
+                seat.id
             );
         }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::Mismatch, echoed);
-        return false;
+        seat.toldMalformed = true;
+        return;
+    }
+    // Made before the client heard which entity it drives now.
+    if (preamble.driveGeneration != seat.driveGeneration) {
+        for (InputCommand& command : commands) command.clearInput();
+    }
+    // Commands made for the last world would drive the entity the player has in the new one.
+    if (current) seat.commands.accept(commands);
+
+    // The tick the client was drawing belongs to its newest command.
+    if (!current || commands.empty()) return;
+    seat.renderTick    = preamble.drawnTick;
+    seat.drewAtCommand = commands.back().tick;
+}
+
+bool NetServer::vetHello(const HelloBody& hello) {
+    if (hello.schema != NetSchema::fingerprint()) {
+        return turnAway(NetRefusal::Mismatch, "a different build or project. This end replicates: " + NetSchema::describe());
     }
 
-    // A generated world says zero and is compared against nothing.
-    if (m_core.world != 0 && world != 0 && world != m_core.world) {
-        if (m_refusedMismatch == 0) {
-            LOG_ERROR(
-                "Refusing a join: a different world. This end loaded %016llx, the other %016llx",
-                static_cast<unsigned long long>(m_core.world),
-                static_cast<unsigned long long>(world)
-            );
-        }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::Mismatch, echoed);
-        return false;
+    // Once the session has moved to another scene, a client with a different world is seated and told which to load.
+    const bool movedOn = m_worldGeneration != 0 && isProjectJsonPath(m_game.worldPath);
+    if (!loadedCurrentWorld(hello) && !movedOn) {
+        return turnAway(NetRefusal::Mismatch, "it did not load '" + m_game.worldPath + "' and its prefabs as they are here");
     }
 
-    // A command is one tick, so rates must match: the pacing bends a clock by
-    // at most NetPacing::MAX_DILATION, not by a factor.
-    if (tickRate != m_core.tickRate) {
-        if (m_refusedMismatch == 0) {
-            LOG_ERROR(
-                "Refusing %s: it ticks at %u a second and this game at %u",
-                from.toString().c_str(),
-                tickRate,
-                m_core.tickRate
-            );
-        }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::TickRate, echoed);
-        return false;
+    // A command is one tick, and NetPacing changes the rate by NetPacing::MAX_DILATION at most.
+    if (hello.tickRate != m_game.tickRate) {
+        const std::string theirs = std::to_string(hello.tickRate);
+        const std::string ours   = std::to_string(m_game.tickRate);
+        return turnAway(NetRefusal::TickRate, "it ticks at " + theirs + " a second and this game at " + ours);
     }
 
-    // The codec bounds it too; a refusal beats every packet being discarded.
-    if (actions > MAX_INPUT_ACTIONS) {
-        if (m_refusedMismatch == 0) {
-            LOG_ERROR(
-                "Refusing %s: it claims %u actions and a command holds %u",
-                from.toString().c_str(),
-                actions,
-                MAX_INPUT_ACTIONS
-            );
-        }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::Mismatch, echoed);
-        return false;
+    // A command has one field for each action, in the order of the actions.
+    if (hello.actionNames != m_game.actionNames) {
+        return turnAway(NetRefusal::Mismatch, "it lists other input actions than this game's");
     }
 
-    // The count is every command's field width, so every player must agree.
-    const size_t seated = m_peers.size();
-    if (seated > 0 && actions != m_core.actionCount) {
-        if (m_refusedMismatch == 0) {
-            LOG_ERROR(
-                "Refusing %s: it defines %u actions and this game has %u",
-                from.toString().c_str(),
-                actions,
-                m_core.actionCount
-            );
-        }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::Mismatch, echoed);
-        return false;
-    }
-
-    // The same count in another order misreads every bit. Zero compares against nothing.
-    if (m_core.actionNames != 0 && actionNames != 0 && actionNames != m_core.actionNames) {
-        if (m_refusedMismatch == 0) {
-            LOG_ERROR(
-                "Refusing %s: it assigns its actions to command slots in a different order",
-                from.toString().c_str()
-            );
-        }
-        ++m_refusedMismatch;
-        refuse(from, NetRefusal::Mismatch, echoed);
-        return false;
-    }
-
-    if (seated >= m_maxPlayers) {
+    if (m_seats.size() >= m_maxPlayers) {
         ++m_refusedFull;
-        refuse(from, NetRefusal::Full, echoed);
+        refuse(NetRefusal::Full);
         return false;
     }
     return true;
 }
 
-void NetServer::greet(
-    const NetAddress& from,
-    uint64_t echoed,
-    BitReader& hello,
-    Scene& scene,
-    ResourceManager& resources
-) {
-    uint32_t actions     = 0;
-    uint64_t actionNames = 0;
-    if (!vetHello(from, echoed, hello, actions, actionNames)) return;
+bool NetServer::turnAway(NetRefusal reason, const std::string& why) {
+    if (m_refusedMismatch++ == 0) LOG_ERROR("Refusing %s: %s", m_event.from.toString().c_str(), why.c_str());
+    refuse(reason);
+    return false;
+}
 
-    // A source address is forgeable, so it is seated only when it echoes its
-    // token - a keyed hash of the address, so nothing is held until then.
-    if (!m_cookie.accepts(from, echoed, m_seconds)) {
-        challenge(from);
+bool NetServer::loadedCurrentWorld(const HelloBody& hello) const {
+    // A world that comes from no file has the fingerprint zero, and is not compared.
+    return m_game.world == 0 || hello.world == 0 || hello.world == m_game.world;
+}
+
+void NetServer::greet(Scene& scene, ResourceManager& resources) {
+    Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
+    HelloBody          hello;
+    hello.read(reader);
+    // A Hello that does not decode gets no answer, and the guest says Hello again.
+    if (reader.failed() || !vetHello(hello)) return;
+    const bool current = loadedCurrentWorld(hello);
+
+    // The number is used up only when the game accepts the join.
+    const PlayerId id     = freePlayerId();
+    const EntityId entity = id != NO_PLAYER ? spawnFor(scene, resources, id) : EntityId{};
+    if (!entity) {
+        LOG_INFO("Refusing %s: the game declined", m_event.from.toString().c_str());
+        refuse(NetRefusal::Declined);
         return;
     }
 
-    // The proving Hello is the connection's first packet, for the Welcome to
-    // acknowledge; accepted before any send reuses its buffer.
-    auto peer = std::make_unique<Peer>();
-    peer->connection.open(from);
-    m_core.acknowledged.clear();
-    peer->connection.accept(
-        m_core.datagram.data(),
-        m_core.datagram.size(),
-        m_core.scratch,
-        m_core.acknowledged
-    );
+    auto seat = std::make_unique<Seat>(m_game);
+    seat->id = id;
+    drive(*seat, entity);
+    // With another number, the client is told which world to load before anything in it is described.
+    seat->worldGeneration = current ? m_worldGeneration : static_cast<uint8_t>(m_worldGeneration - 1);
+    // The client has the world as it was loaded, so it must be told which of those entities are gone.
+    for (const EntityId loaded : m_game.loaded) seat->baseline.seed(loaded);
 
-    // Taken only once the game accepts, so a declined join spends no number.
-    const PlayerId id     = freePlayerId();
-    const EntityId entity = (m_spawn && id != NO_PLAYER) ? m_spawn(scene, resources, id) : EntityId{};
-    if (!entity) {
-        LOG_INFO("Refusing %s: the game declined", from.toString().c_str());
-        refuse(from, NetRefusal::Declined, echoed);
+    WelcomeBody welcome;
+    welcome.player          = id;
+    welcome.worldGeneration = m_worldGeneration;
+    welcome.current         = current;
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    welcome.write(writer);
+    seat->peer = m_host.admit(m_event, m_payload.data(), m_payload.size());
+    if (seat->peer == Network::NO_PEER) {
+        // The host has logged why. The guest gets no answer, and says Hello again.
+        m_despawn(scene, resources, id, entity);
         return;
     }
     m_nextPlayer = static_cast<PlayerId>(id + 1);
-
-    peer->token  = echoed;
-    peer->id     = id;
-    peer->entity = entity;
-    m_core.actionCount = actions;
-    if (m_core.actionNames == 0) m_core.actionNames = actionNames;
-    welcome(*peer, from);
+    // It may be silent for as long as a load takes.
+    if (!current) m_host.setTimeout(seat->peer, NET_LOADING_SECONDS);
 
     LOG_INFO(
         "Player %u joined from %s, driving entity %u (%zu of %u seats)",
-        peer->id,
-        from.toString().c_str(),
-        peer->entity.slot(),
-        m_peers.size() + 1,
+        seat->id,
+        m_event.from.toString().c_str(),
+        seat->entity.slot(),
+        m_seats.size() + 1,
         m_maxPlayers
     );
-    m_peers.push_back(std::move(peer));
+    m_seats.push_back(std::move(seat));
+}
+
+EntityId NetServer::spawnFor(Scene& scene, ResourceManager& resources, PlayerId player) {
+    const EntityId entity = m_spawn ? m_spawn(scene, resources, player) : EntityId{};
+    const Seat*    other  = driverOf(entity);
+    if (!other) return entity;
+    LOG_ERROR(
+        "The game gave player %u entity %u, which player %u drives; an entity has one driver, so player %u gets no seat",
+        player,
+        entity.slot(),
+        other->id,
+        player
+    );
+    return {};
 }
 
 PlayerId NetServer::freePlayerId() const {
-    // The count wraps, onto NO_PLAYER or a number still held.
+    // The count wraps around, so it can meet NO_PLAYER or a number that a player still has.
     PlayerId id = m_nextPlayer;
     for (uint32_t tried = 0; tried <= std::numeric_limits<PlayerId>::max(); ++tried, ++id) {
         if (id == NO_PLAYER) continue;
         const bool held = std::any_of(
-            m_peers.begin(),
-            m_peers.end(),
-            [id](const std::unique_ptr<Peer>& peer) { return peer->id == id; }
+            m_seats.begin(),
+            m_seats.end(),
+            [id](const std::unique_ptr<Seat>& seat) { return seat->id == id; }
         );
         if (!held) return id;
     }
     return NO_PLAYER;
 }
 
-void NetServer::challenge(const NetAddress& to) {
-    m_unseated.open(to);
-    sendBare(m_core, m_unseated, NetMessage::Challenge, m_cookie.issue(to, m_seconds));
+void NetServer::refuse(NetRefusal reason) {
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    RefuseBody{reason}.write(writer);
+    m_host.refuse(m_event, m_payload.data(), m_payload.size());
 }
 
-void NetServer::welcome(Peer& peer, const NetAddress& to) {
-    BitWriter writer(m_core.payload, 64);
-    writeMessageHeader(writer, NetMessage::Welcome, peer.token);
-    writer.u16(peer.id);
-    writer.u32(peer.entity.slot());
-    writer.finish();
-
-    peer.connection.frame(m_core.payload.data(), m_core.payload.size(), m_core.datagram);
-    m_core.socket.send(to, m_core.datagram.data(), m_core.datagram.size());
+void NetServer::sendPayload(Seat& seat, const Network::BitWriter& writer) {
+    VKM_ASSERT(
+        !writer.overflowed(),
+        "every payload but a snapshot fits a datagram, and a snapshot that does not is not sent"
+    );
+    m_host.send(seat.peer, m_payload.data(), m_payload.size());
 }
 
-void NetServer::refuse(const NetAddress& from, NetRefusal reason, uint64_t token) {
-    m_unseated.open(from);
+void NetServer::sendWorld(Seat& seat) {
+    WorldBody world;
+    world.generation  = m_worldGeneration;
+    world.fingerprint = m_game.world;
+    world.path        = m_game.worldPath;
 
-    BitWriter writer(m_core.payload, 32);
-    writeMessageHeader(writer, NetMessage::Refuse, token);
-    writer.u8(static_cast<uint8_t>(reason));
-    writer.finish();
-
-    m_unseated.frame(m_core.payload.data(), m_core.payload.size(), m_core.datagram);
-    m_core.socket.send(from, m_core.datagram.data(), m_core.datagram.size());
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    writeKind(writer, NetMessage::World);
+    world.write(writer);
+    sendPayload(seat, writer);
 }
 
-void NetServer::dropPeer(Scene& scene, ResourceManager& resources, size_t index, const char* why) {
-    Peer& peer = *m_peers[index];
-    LOG_INFO("Player %u left: %s", peer.id, why);
-    if (m_despawn && peer.entity) m_despawn(scene, resources, peer.id, peer.entity);
-    m_rewind.forget(peer.entity);
-    // What they said this frame goes with them: their seat is gone, and DespawnPlayer has run.
-    const auto theirs = [&](const PlayerMessageEvent& said) { return said.player == peer.id; };
-    m_messages.erase(std::remove_if(m_messages.begin(), m_messages.end(), theirs), m_messages.end());
-    m_peers.erase(m_peers.begin() + static_cast<long>(index));
-}
-
-NetServer::Peer* NetServer::findPeer(const NetAddress& address) {
-    for (auto& peer : m_peers) {
-        if (peer->connection.peer() == address) return peer.get();
+void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
+    if (!isProjectJsonPath(m_game.worldPath)) {
+        LOG_ERROR(
+            "The world was replaced with no scene its players can be told to load ('%s'); they are let go",
+            m_game.worldPath.c_str()
+        );
     }
-    return nullptr;
+    // Zero is kept for the session's first world, in which vetHello() refuses a client that loaded another scene.
+    if (++m_worldGeneration == 0) ++m_worldGeneration;
+    // Every seat before the first spawn: the ids of the new world can repeat those of the old one, and a spawn asks which entities are driven.
+    for (auto& seat : m_seats) {
+        seat->entity = {};
+        seat->commands.clear();
+    }
+    for (size_t i = m_seats.size(); i-- > 0;) {
+        Seat& seat = *m_seats[i];
+        // The client has the world as it was loaded, so it must be told which of those entities are gone.
+        for (const EntityId loaded : m_game.loaded) seat.baseline.seed(loaded);
+        const EntityId entity = isProjectJsonPath(m_game.worldPath) ? spawnFor(scene, resources, seat.id) : EntityId{};
+        if (!entity) {
+            const Network::PeerId peer = seat.peer;
+            dropSeat(scene, resources, peer, "it has no place in the new world");
+            m_host.drop(peer);
+            continue;
+        }
+        drive(seat, entity);
+        // The player may be silent while it loads the new world.
+        m_host.setTimeout(seat.peer, NET_LOADING_SECONDS);
+    }
+    const char* path = m_game.worldPath.c_str();
+    LOG_INFO("Moved the session to '%s'; %zu player(s) told to follow", path, m_seats.size());
+}
+
+void NetServer::dropSeat(Scene& scene, ResourceManager& resources, Network::PeerId peer, const char* why) {
+    const auto found = std::find_if(
+        m_seats.begin(),
+        m_seats.end(),
+        [peer](const std::unique_ptr<Seat>& seat) { return seat->peer == peer; }
+    );
+    if (found == m_seats.end()) return;
+    const Seat& seat = **found;
+    LOG_INFO("Player %u left: %s", seat.id, why);
+    const EntityId entity = scene.isAlive(seat.entity) ? seat.entity : EntityId{};
+    m_despawn(scene, resources, seat.id, entity);
+    m_rewind.forget(seat.entity);
+    // Their messages go too, as DespawnPlayer has already run.
+    const PlayerId id = seat.id;
+    const auto theirs = [id](const PlayerMessageEvent& said) { return said.player == id; };
+    m_messages.erase(std::remove_if(m_messages.begin(), m_messages.end(), theirs), m_messages.end());
+    m_seats.erase(found);
+}
+
+NetServer::Seat* NetServer::seatOf(Network::PeerId peer) {
+    const auto held   = [peer](const std::unique_ptr<Seat>& seat) { return seat->peer == peer; };
+    const auto found  = std::find_if(m_seats.begin(), m_seats.end(), held);
+    const bool seated = VKM_GUARD(
+        found != m_seats.end(),
+        "the host named peer %llu, which holds no seat",
+        static_cast<unsigned long long>(peer)
+    );
+    return seated ? found->get() : nullptr;
 }
 
 void NetServer::send(Scene& scene, uint32_t tick) {
-    const NetSchema& schema = NetSchema::get();
-
     NetSnapshotStats frame;
 
-    // What stays off the wire is a fact about the world, not about who is told.
+    // The host gives a seat no sequence number until a packet from it shows that the Welcome arrived.
+    const auto answered = [this](const std::unique_ptr<Seat>& seat) {
+        return m_host.nextSequence(seat->peer) != 0;
+    };
+    if (std::none_of(m_seats.begin(), m_seats.end(), answered)) {
+        m_lastSnapshot = frame;
+        return;
+    }
+
+    // Once for all seats, as it depends on the world alone.
     m_silence.build(scene);
-    holdScalesToTheWire(scene);
+    fitScalesToTheWire(scene);
 
-    for (auto& peer : m_peers) {
-        // Nothing but the Welcome until a Command shows it arrived: before that the
-        // client does not know its own entity and would draw it late.
-        if (!peer->answered) continue;
+    for (auto& seat : m_seats) {
+        // Before the Welcome arrives, the client does not know which entity is its own, and would interpolate it.
+        if (!answered(seat)) continue;
 
-        const NetSnapshotStats one = sendSnapshot(scene, schema, *peer, tick);
+        // Until the client has loaded the world, nothing in it is described.
+        if (seat->worldGeneration != m_worldGeneration) {
+            sendWorld(*seat);
+            continue;
+        }
 
-        // Summed over peers, except entities considered, which is the world.
-        frame.entitiesConsidered  = one.entitiesConsidered;
+        const NetSnapshotStats one = sendSnapshot(scene, *seat, tick);
+
+        // The entities considered and unmade are the same for every seat.
+        frame.entitiesConsidered = one.entitiesConsidered;
         frame.entitiesWritten    += one.entitiesWritten;
         frame.componentsWritten  += one.componentsWritten;
         frame.entitiesDeferred   += one.entitiesDeferred;
         frame.entitiesLost       += one.entitiesLost;
         frame.bytesWritten       += one.bytesWritten;
+        frame.oversized          |= one.oversized;
+        frame.entitiesUnmade = one.entitiesUnmade;
+        if (one.tooLarge) frame.tooLarge = one.tooLarge;
     }
-
+    logLeftOut(scene, frame);
     m_lastSnapshot = frame;
 }
 
-NetSnapshotStats NetServer::sendSnapshot(Scene& scene, const NetSchema& schema, Peer& peer, uint32_t tick) {
-    // The connection's next sequence is the snapshot's identity.
-    const uint16_t sequence = peer.connection.nextSequence();
+void NetServer::logLeftOut(const Scene& scene, const NetSnapshotStats& frame) {
+    if (frame.entitiesUnmade > 0 && !std::exchange(m_toldUnmade, true)) {
+        LOG_ERROR(
+            "%u entities hold slots past %u, the most a client makes, so are left out of every snapshot",
+            frame.entitiesUnmade,
+            SlotAllocator::MAX_CLAIMED_INDEX
+        );
+    }
+    if (frame.tooLarge && !std::exchange(m_toldTooLarge, true)) {
+        const Name* name = scene.tryGet<Name>(frame.tooLarge);
+        LOG_ERROR(
+            "Entity %u (%s) is too large for a snapshot, which is one packet and always holds the player's own "
+                "entity, so it is not sent; shorten its lists, or spread them over more entities",
+            frame.tooLarge.slot(),
+            name ? name->value : "no name"
+        );
+    }
 
-    std::vector<uint8_t>& payload = m_core.payload;
-    BitWriter writer(payload, NetConnection::MAX_PAYLOAD);
-    writeMessageHeader(writer, NetMessage::Snapshot, peer.token);
-    writer.u32(tick);
-    // The newest command run, which the client reconciles against.
-    writer.u32(peer.commands.newestRunTick());
-    // The newest arrived, run or not, so the client stops resending it.
-    writer.u32(peer.commands.newestSequence());
-    // How low the queue ran since the last snapshot, for the client's pacing.
-    writer.bits(
-        static_cast<uint32_t>(std::min<size_t>(peer.commands.lowWater(), NET_QUEUE_DEPTH_MAX)),
-        NET_QUEUE_DEPTH_BITS
+    const std::vector<NetType>& types = NetSchema::types();
+    for (uint32_t type = 0; type < types.size(); ++type) {
+        const uint32_t bit = 1u << type;
+        if (!(frame.oversized & bit) || (m_toldOversized & bit)) continue;
+        m_toldOversized |= bit;
+        LOG_ERROR(
+            "Component '%s' encodes past the %u bytes one may take on the wire, so it is left out of "
+                "every snapshot that would describe it",
+            types[type].name.c_str(),
+            MAX_COMPONENT_BYTES
+        );
+    }
+}
+
+void NetServer::logGone(PlayerId player) {
+    LOG_INFO(
+        "Player %u's entity is gone: the player drives nothing until the game gives it another "
+            "(NetSession::letDrive)",
+        player
     );
-    peer.commands.restartLowWater();
-    // The newest message handed on, so the client stops sending it.
-    writer.u16(peer.inbox.acknowledge());
+}
 
-    // What the headers leave; what does not fit is deferred, never a second datagram.
+NetSnapshotStats NetServer::sendSnapshot(Scene& scene, Seat& seat, uint32_t tick) {
+    if (seat.entity && !scene.isAlive(seat.entity)) {
+        drive(seat, {});
+        // Once, as a game may mean it each time a player is out.
+        if (!std::exchange(seat.toldGone, true)) logGone(seat.id);
+    }
+    const NetSilence silence = m_silence.of(seat.entity);
+    if (silence != NetSilence::None && !std::exchange(seat.toldSilent, true)) {
+        // Not an error, as a spectator may drive a camera of its own.
+        LOG_WARNING(
+            "Player %u drives entity %u, which is off the wire (%s): what this player predicts of it is never "
+                "corrected, and no other player sees it move",
+            seat.id,
+            seat.entity.slot(),
+            explain(silence).label
+        );
+    }
+
+    // A snapshot is known by the sequence number of the packet that carries it.
+    const uint16_t sequence = m_host.nextSequence(seat.peer);
+
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    SnapshotHeader header;
+    header.worldGeneration = m_worldGeneration;
+    header.driveGeneration = seat.driveGeneration;
+    // A client makes no entity past this slot, which NetSnapshotStats::entitiesUnmade reports.
+    if (seat.entity.slot() <= SlotAllocator::MAX_CLAIMED_INDEX) header.slot = seat.entity.slot();
+    header.serverTick      = tick;
+    header.confirmedTick   = seat.commands.newestRunTick();
+    header.heard           = seat.commands.heardTick();
+    header.lowWater        = seat.commands.settle();
+    writeKind(writer, NetMessage::Snapshot);
+    header.write(writer);
+
+    // What the headers leave of one datagram. What does not fit waits for a later snapshot.
     NetBudget budget;
-    budget.bytes = static_cast<uint32_t>(NetConnection::MAX_PAYLOAD - writer.byteCount());
-    budget.owner = peer.entity;
+    budget.bytes = static_cast<uint32_t>(Network::MAX_PAYLOAD - writer.byteCount());
+    budget.owner = seat.entity;
 
     const NetSnapshotStats cost =
-        writeSnapshot(scene, schema, m_silence, sequence, budget, peer.baseline, writer);
-    writer.finish();
+        writeSnapshot(scene, m_silence, tick, sequence, budget, seat.baseline, writer);
 
     // The budget above is sized so this cannot happen.
     if (writer.overflowed()) {
         LOG_ERROR(
             "A snapshot did not fit the %u bytes it was budgeted; sending nothing to player %u this tick",
             budget.bytes,
-            peer.id
+            seat.id
         );
         return cost;
     }
 
-    peer.connection.frame(payload.data(), payload.size(), m_core.datagram);
-    m_core.socket.send(peer.connection.peer(), m_core.datagram.data(), m_core.datagram.size());
+    m_host.send(seat.peer, m_payload.data(), m_payload.size());
     return cost;
 }
 
-void NetServer::holdScalesToTheWire(Scene& scene) {
+void NetServer::fitScalesToTheWire(Scene& scene) {
     scene.forEach<Transform>([&](EntityId entity, Transform& at) {
         if (m_silence.of(entity) != NetSilence::None) return;
         const glm::vec3 said = netScale(at.scale);
-        // Compared as written, so a NaN, which equals nothing, is caught too.
+        // NaN equals nothing, so a scale that has one does not return here.
         if (said == at.scale) return;
         if (!m_warnedScale) {
             m_warnedScale = true;
@@ -544,27 +585,15 @@ void NetServer::holdScalesToTheWire(Scene& scene) {
 void NetServer::rewind(Scene& scene, EntityId shooter) {
     m_rewound.clear();
 
-    // A shooter no peer drives is judged against the present.
-    const Peer* firing = nullptr;
-    for (const auto& peer : m_peers) {
-        if (peer->entity == shooter) {
-            firing = peer.get();
-            break;
-        }
-    }
+    // A shooter no seat drives is judged against the present.
+    const Seat* firing = driverOf(shooter);
     if (!firing) return;
 
-    // The running command was aimed as many ticks before the reported moment
-    // as the queue is deep.
+    // The command that runs now was aimed that many ticks before the reported moment.
     const double queued = static_cast<double>(firing->drewAtCommand)
         - static_cast<double>(firing->commands.newestRunTick());
-    const double drawn  = firing->renderTick - queued;
-
-    // A client's claim, so clamped; past memory is a slow link, not a lie, so
-    // it is pulled to the edge rather than refused.
-    const double oldest = static_cast<double>(m_core.serverTick)
-        - static_cast<double>(NetRewind::HISTORY_TICKS - 1);
-    const double when   = std::max(oldest, std::min(drawn, static_cast<double>(m_core.serverTick)));
+    // The client only claims this moment. One outside the poses remembered gets the nearest of them.
+    const double drawn = firing->renderTick - queued;
 
     const auto rewindOne = [&](EntityId entity) {
         if (entity == shooter) return;
@@ -573,13 +602,13 @@ void NetServer::rewind(Scene& scene, EntityId shooter) {
 
         glm::vec3 position;
         glm::quat rotation;
-        if (!m_rewind.poseAt(entity, when, position, rotation)) return;
+        if (!m_rewind.poseAt(entity, drawn, position, rotation)) return;
 
         m_rewound.push_back({entity, *at});
         at->position = position;
         at->rotation = rotation;
     };
-    for (const auto& peer : m_peers) rewindOne(peer->entity);
+    for (const auto& seat : m_seats) rewindOne(seat->entity);
 }
 
 void NetServer::restore(Scene& scene) {
@@ -589,36 +618,38 @@ void NetServer::restore(Scene& scene) {
     m_rewound.clear();
 }
 
-std::vector<PlayerMessageEvent> NetServer::takeMessages() {
-    std::vector<PlayerMessageEvent> taken;
-    taken.swap(m_messages);
-    return taken;
+std::vector<PlayerMessageEvent> NetServer::drainMessages() {
+    std::vector<PlayerMessageEvent> drained;
+    drained.swap(m_messages);
+    return drained;
 }
 
 std::string NetServer::describe() const {
-    float    worst     = 0.0f;
-    float    worstLoss = 0.0f;
-    uint32_t repeated  = 0;
-    uint32_t skipped   = 0;
-    for (const auto& peer : m_peers) {
-        worst     = std::max(worst, peer->connection.roundTrip());
-        worstLoss = std::max(worstLoss, peer->connection.lossFraction());
-        repeated += peer->commands.repeatedTicks();
-        skipped  += peer->commands.skippedCommands();
+    float worst = 0.0f;
+    double worstLoss = 0.0;
+    uint32_t repeated = 0;
+    uint32_t skipped  = 0;
+    for (const auto& seat : m_seats) {
+        const Network::Link link = m_host.link(seat->peer);
+        const uint64_t sent = link.packetsTaken + link.packetsMissed;
+        worst     = std::max(worst, link.roundTrip);
+        worstLoss = std::max(worstLoss, sent > 0 ? static_cast<double>(link.packetsMissed) / sent : 0.0);
+        repeated += seat->commands.repeatedTicks();
+        skipped  += seat->commands.skippedCommands();
     }
 
     char line[320];
     std::snprintf(
         line,
         sizeof(line),
-        "hosting on %u, %zu player(s), worst ping %.0f ms, "
-            "worst loss %.1f%%, last round %u B for %u entries of %u "
+        "serving on %u, %zu player(s), worst ping %.0f ms, "
+            "worst loss since joining %.1f%%, last round %u B for %u entries of %u "
             "entities (%u deferred), refused %u mismatched and %u full, "
             "%u ticks run on a repeat and %u commands skipped",
-        m_core.socket.localAddress().port,
-        m_peers.size(),
+        m_host.localPort(),
+        m_seats.size(),
         worst * 1000.0f,
-        worstLoss * 100.0f,
+        worstLoss * 100.0,
         m_lastSnapshot.bytesWritten,
         m_lastSnapshot.entitiesWritten,
         m_lastSnapshot.entitiesConsidered,
