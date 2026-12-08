@@ -2,31 +2,34 @@
 
 namespace Vkm::Engine {
 
+class Activity;
+class ConsolePanel;
 struct EditorContext;
 
 /**
- * @brief The editor's bottom status bar.
+ * @brief The status bar at the bottom of the editor.
  *
- * A readout of the unsaved-changes dot, the selection (parent breadcrumb +
- * position) and the build banner; it remembers nothing.
+ * It keeps no state of its own.
  */
 namespace EditorStatusBar {
 
 /**
- * @brief How tall the bar draws.
+ * @brief The height of the bar.
  *
- * Only meaningful inside an ImGui frame; it is built from a font metric.
+ * Call it only inside an ImGui frame.
  *
- * @return Height in screen pixels.
+ * @return Screen pixels.
  */
 float height();
 
 /**
  * @brief Draw the bar into the current window.
  *
- * @param ec Editor context whose scene, selection and dirty flag it reads.
+ * @param ec       The editor context. A click on the path of the selected entity changes the selection.
+ * @param console  Supplies the number of warnings.
+ * @param activity The work going on in the background.
  */
-void draw(EditorContext& ec);
+void draw(EditorContext& ec, ConsolePanel& console, const Activity& activity);
 
 } // namespace EditorStatusBar
 

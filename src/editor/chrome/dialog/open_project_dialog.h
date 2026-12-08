@@ -1,16 +1,15 @@
 #pragma once
 
+#include "ui/file_picker.h"
+
 namespace Vkm::Engine {
 
 struct EditorState;
 
 /**
- * @brief The "Open Project" dialog: a path field, refused until it names a project.
+ * @brief The "Open Project" dialog.
  *
- * The recent projects are File > Open Recent's and the start screen's.
- *
- * Drawn at the root window's scope for the same reason as ModelImportDialog.
- * Opens through EditorState::requestSceneAction so the unsaved-changes guard runs.
+ * It asks for a project's folder, typed or browsed to.
  */
 class OpenProjectDialog {
     public:
@@ -25,16 +24,16 @@ class OpenProjectDialog {
 
     public:
         /**
-         * @brief Open the dialog when EditorState::requestOpenProject is set,
-         *        and request whichever project the user chooses.
+         * @brief Open the dialog when Request::OpenProject was posted, draw it while it is open, and ask for the chosen project to be opened.
          *
-         * @param state Receives the request.
+         * @param state Holds the request, and takes the one that opens the project.
          */
         void draw(EditorState& state);
 
     private:
-        bool m_open = false;
-        char m_pathBuffer[512] = {};
+        bool       m_open            = false;
+        char       m_pathBuffer[512] = {};
+        FilePicker m_browser;
 };
 
 } // namespace Vkm::Engine
