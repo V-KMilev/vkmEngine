@@ -2,22 +2,16 @@
 
 #include <string>
 
-#include "platform/window/window_surface.h"
+#include "vkm_platform/window/window_surface.h"
 
 namespace Vkm::Engine {
 
-/// The OpenGL this backend asks the window for; GLSL's "#version" follows it.
-inline constexpr int OPENGL_MAJOR_VERSION = 4;
-inline constexpr int OPENGL_MINOR_VERSION = 5;
-inline constexpr int OPENGL_GLSL_VERSION  = OPENGL_MAJOR_VERSION * 100 + OPENGL_MINOR_VERSION * 10;
-
 /**
- * @brief The window as GLBackend draws into it: a core context of OPENGL_MAJOR/MINOR_VERSION.
+ * @brief The window as GLBackend draws into it: a core context of the version vkmOpenGL needs (Vkm::OpenGL::OPENGL_MAJOR, OPENGL_MINOR).
  *
- * Attaching makes the context current, loads GL through GLEW and turns GL's debug output on, so
- * GLBackend::init finds a live context; presenting swaps the window's buffers.
+ * Attaching makes the context current, loads OpenGL and turns GL's debug output on. Presenting swaps the buffers.
  */
-class GLWindowSurface : public WindowSurface {
+class GLWindowSurface : public Platform::WindowSurface {
     public:
         GLWindowSurface()           = default;
         ~GLWindowSurface() override = default;
@@ -29,8 +23,7 @@ class GLWindowSurface : public WindowSurface {
         GLWindowSurface& operator=(GLWindowSurface && other) = delete;
 
     public:
-        void        hint() const override;
-        std::string describe() const override;
+        std::string hint() const override;
         void        attach(GLFWwindow* window) override;
         void        present(GLFWwindow* window) override;
         void        setVSync(GLFWwindow* window, bool enabled) override;

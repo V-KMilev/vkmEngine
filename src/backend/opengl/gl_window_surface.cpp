@@ -4,41 +4,40 @@
 
 #include <stdexcept>
 
-#include <GL/glew.h>
+#include "vkm_log/logger.h"
+#include "vkm_opengl/core/debug.h"
+#include "vkm_opengl/core/load.h"
+#include "vkm_opengl/core/version.h"
+#include "vkm_opengl/shader/shader_builds.h"
 
-#include "gl_debug.h"
-#include "logger.h"
-
-#include "platform/window/glfw_include.h"
+#include "vkm_platform/glfw_api.h"
 
 namespace Vkm::Engine {
 
-void GLWindowSurface::hint() const {
+std::string GLWindowSurface::hint() const {
     glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, OPENGL_MAJOR_VERSION);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, OPENGL_MINOR_VERSION);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, Vkm::OpenGL::OPENGL_MAJOR);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, Vkm::OpenGL::OPENGL_MINOR);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-}
-
-std::string GLWindowSurface::describe() const {
-    return "OpenGL " + std::to_string(OPENGL_MAJOR_VERSION) + "." + std::to_string(OPENGL_MINOR_VERSION)
-        + " core";
+    return "OpenGL " + std::to_string(Vkm::OpenGL::OPENGL_MAJOR) + "."
+        + std::to_string(Vkm::OpenGL::OPENGL_MINOR) + " core";
 }
 
 void GLWindowSurface::attach(GLFWwindow* window) {
-    // Required before glewInit and glfwSwapInterval below.
+    // Required before loading OpenGL and glfwSwapInterval below.
     glfwMakeContextCurrent(window);
 
-    if (const GLenum glewError = glewInit(); glewError != GLEW_OK) {
-        LOG_ERROR(
-            "Failed to initialize GLEW: %s",
-            reinterpret_cast<const char*>(glewGetErrorString(glewError))
-        );
-        throw std::runtime_error("Failed to initialize GLEW");
+    if (const Vkm::OpenGL::Loaded loaded = Vkm::OpenGL::load(glfwGetProcAddress); !loaded.ok) {
+        LOG_ERROR("Failed to load OpenGL: %s", loaded.reason.c_str());
+        throw std::runtime_error("Failed to load OpenGL: " + loaded.reason);
     }
 
-    // Asynchronous: synchronous debug output keeps the driver from running ahead of the caller.
-    Vkm::GL::enableGLDebugLogging(false);
+#if !VKM_SHIPPING
+    // A shipped game asks for no debug output, as the driver's checks would cost every frame.
+    Vkm::OpenGL::enableGLDebugLogging();
+#endif
+    // The driver compiles the programs on threads of its own, so startup waits for them behind the chrome, not one at a time.
+    if (!Vkm::OpenGL::compileInParallel()) LOG_INFO("This driver compiles shaders one at a time");
     glfwSwapInterval(0);
 }
 
