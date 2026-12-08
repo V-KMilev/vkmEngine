@@ -1,143 +1,150 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+
+#include "vkm_platform/window/window.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief What the pointer is over, as far as a click is concerned.
+ * @brief What a click would go to, in the order that a press is offered.
  *
- * In the order a press is offered. Captured outranks all: a grabbed cursor
- * points at nothing the editor drew.
+ * Captured comes before all the others.
  */
 enum class PointerOwner : uint8_t {
-    Panel,        ///< Off the viewport.
-    Overlay,      ///< Tool strip, view bar, playbar or navigation axes.
-    GizmoHandle,  ///< A gizmo handle, or a gizmo drag wherever it has gone.
-    GameUI,       ///< A blocking element of the game's UI.
+    Panel,        ///< Anything outside the viewport.
+    Overlay,      ///< The tool strip, the view bar or the navigation axes.
+    GizmoHandle,  ///< Also a drag of it, wherever the pointer has gone since.
+    GameUI,       ///< An element of the game's UI that blocks clicks.
     Scene,
-    Captured      ///< Hidden and grabbed, by the fly camera or a running game.
+    Captured      ///< Nothing: the cursor is hidden and grabbed.
 };
 
 /**
- * @brief Everything the frame's ownership is decided from.
+ * @brief What the ownership is decided from.
  *
- * Hovers are the previous frame's: the overlays draw after what must yield to them.
+ * The hovers are over what the last frame drew.
  */
 struct InputSignals {
-    bool viewportHovered = false;  ///< Over the viewport, nothing of ImGui's above it.
-    bool overlayHovered  = false;  ///< As PointerOwner::Overlay.
+    bool viewportHovered = false;  ///< With no other ImGui window above it.
+    bool overlayHovered  = false;  ///< The pointer is over what PointerOwner::Overlay lists.
     bool gizmoHovered    = false;
     bool gizmoDragging   = false;  ///< Wherever the pointer has gone.
     bool stroking        = false;  ///< A terrain stroke is held, wherever the pointer has gone.
-    bool gameUIHovered   = false;  ///< A blocking game UI element is under the pointer.
-    bool cursorCaptured  = false;  ///< Hidden, grabbed and re-centred.
+    bool gameUIHovered   = false;  ///< Over an element that blocks clicks.
+    bool cursorCaptured  = false;
     bool playing         = false;
-    bool ejected         = false;  ///< The session's viewport shows the editor's view.
+    bool ejected         = false;  ///< The viewport shows the editor's view during a session.
     bool typing          = false;  ///< A text field has the keyboard.
-    bool popupOpen       = false;  ///< A menu, popup or modal is open and owns keys.
-    bool rebinding       = false;  ///< Preferences awaits the key to bind.
+    bool popupOpen       = false;  ///< A menu, a popup or a dialog has the keys.
+    bool rebinding       = false;  ///< Preferences or Project Settings waits for a key to bind.
+    bool consoleKeys     = false;  ///< The Console's list had the keyboard and a selected line.
+    bool previewHovered  = false;
 };
 
 /**
- * @brief Who has the pointer and the keyboard this frame, decided once.
+ * @brief Who has the pointer and the keyboard this frame.
  *
- * Readers of a press ask this, not a hover or ImGui flag, so none disagree. In a
- * session over the viewport, keys and buttons are the game's but for the transport
- * and editor-toggle keys and the playbar; ejected, the editor owns it as in Edit mode.
+ * During a session, the keys and buttons over the viewport go to the game, except the keys of the play controls and the one that hides the editor.
  */
 struct InputOwnership {
-    PointerOwner pointer   = PointerOwner::Panel;
-    bool         playing   = false;
-    bool         ejected   = false;
-    bool         typing    = false;
-    bool         popupOpen = false;
-    bool         rebinding = false;
-    /// An edit is held under the button - a gizmo drag or a terrain stroke - its undo step not yet pushed.
-    bool         held      = false;
+    PointerOwner pointer    = PointerOwner::Panel;
+    bool         playing    = false;
+    bool         ejected    = false;
+    bool         typing     = false;
+    bool         popupOpen  = false;
+    bool         rebinding  = false;
+    bool         midGesture = false;  ///< A gizmo drag or a terrain stroke is under way.
+    bool         console    = false;  ///< The Console's list has the keys that it answers itself.
+    bool         preview    = false;  ///< The pointer is over a preview, which has the keys that frame a view.
 
     /**
-     * @brief Whether the viewport shows the game: a session, not ejected.
+     * @brief Whether Copy and Cut act on the selected entities.
      *
-     * @return true while rendering through the game's camera.
+     * @return False while the Console's list has the keys.
+     */
+    bool copiesEntities() const { return !console; }
+
+    /**
+     * @brief Whether the keys that frame a view act on the scene's view.
+     *
+     * @return False while the pointer is over a preview.
+     */
+    bool framesScene() const { return !preview; }
+
+    /**
+     * @brief Whether the viewport shows the game.
+     *
+     * @return True in a session that is not ejected.
      */
     bool gameHasViewport() const { return playing && !ejected; }
 
     /**
      * @brief Whether a running game has the keyboard.
      *
-     * @return true while the game has the viewport and the pointer is on it.
+     * @return True while the game has the viewport and the pointer is on it.
      */
     bool gameHasKeyboard() const { return gameHasViewport() && pointer != PointerOwner::Panel; }
 
     /**
-     * @brief Whether a key is the editor's own UI's before it is anybody's
-     *        binding: a field typed into, a popup, or a key being rebound.
+     * @brief Whether the keys belong to the editor's own UI, before any keybind.
      *
-     * @return true while no editor keybind may answer a press.
+     * @return True while a press must not run a keybind of the editor.
      */
-    bool keysHeldByUI() const { return typing || popupOpen || rebinding; }
+    bool uiHasKeys() const { return typing || popupOpen || rebinding; }
 
     /**
      * @brief Whether the editor's shortcuts may act on this frame's keys.
      *
-     * Not while an edit is held: an undo, a save or Play then would act on half a gesture.
-     *
-     * @return true when neither the game nor the editor's own UI has the keyboard, and no edit is held.
+     * @return True when neither the game nor the editor's own UI has the keyboard, and no drag or stroke is held.
      */
-    bool editorHasKeys() const { return !gameHasKeyboard() && !keysHeldByUI() && !held; }
+    bool editorHasKeys() const { return !gameHasKeyboard() && !uiHasKeys() && !midGesture; }
 
     /**
-     * @brief Whether the play transport and editor toggle keys may act.
+     * @brief Whether the keys of the play controls and of hiding the editor may act.
      *
-     * They are the way out of a session that grabbed the keys, so only the
-     * editor's own UI stops them, and an edit held in the editor's view.
-     *
-     * @return true unless a field, a popup or a rebind has the keyboard, or an edit is held.
+     * @return True unless the editor's own UI has the keyboard, or a drag or a stroke is held.
      */
-    bool editorHasSessionKeys() const { return !keysHeldByUI() && !held; }
+    bool editorHasSessionKeys() const { return !uiHasKeys() && !midGesture; }
 
     /**
-     * @brief Whether the editor's own UI holds the pointer, so a panel drag
-     *        does not steer the fly camera.
+     * @brief Whether the pointer belongs to the editor's own UI.
      *
-     * @return true over a panel, an overlay or a gizmo handle.
+     * @return True over a panel, an overlay or a gizmo handle.
      */
-    bool panelsHoldPointer() const {
+    bool panelsOwnPointer() const {
         return pointer == PointerOwner::Panel || pointer == PointerOwner::Overlay
             || pointer == PointerOwner::GizmoHandle;
     }
 
     /**
-     * @brief The keyboard half of panelsHoldPointer.
+     * @brief Whether the keyboard belongs to the editor's own UI.
      *
-     * @return true while the editor's UI has the key, or the game has the
-     *         viewport and the pointer is off it.
+     * @return True while the editor's UI has the keys, or while the game has the viewport and the pointer is not on it.
      */
-    bool panelsHoldKeyboard() const { return keysHeldByUI() || (gameHasViewport() && !gameHasKeyboard()); }
+    bool panelsOwnKeyboard() const { return uiHasKeys() || (gameHasViewport() && !gameHasKeyboard()); }
 
     /**
-     * @brief The pointer half of what the chrome declares to the game.
+     * @brief Whether the game is told that the pointer is not its own.
      *
-     * All of it when the viewport is not the game's, so its UI does not scroll
-     * under an author's cursor (a saved offset edited with no undo). What is
-     * under the cursor is still resolved, so a click there picks the element.
+     * In the editor's view the game's UI would otherwise scroll under the author's cursor, and change a saved offset with no undo step.
      *
-     * @return The panels' answer while the game has the viewport, otherwise true.
+     * @return panelsOwnPointer() while the game has the viewport, otherwise true.
      */
-    bool hostHoldsPointer() const { return !gameHasViewport() || panelsHoldPointer(); }
+    bool hostOwnsPointer() const { return !gameHasViewport() || panelsOwnPointer(); }
 
     /**
-     * @brief The keyboard half of what the chrome declares to the game.
+     * @brief Whether the game is told that the keyboard is not its own.
      *
-     * @return The panels' answer, or true while ejected.
+     * @return panelsOwnKeyboard(), or true while the view is ejected.
      */
-    bool hostHoldsKeyboard() const { return ejected || panelsHoldKeyboard(); }
+    bool hostOwnsKeyboard() const { return ejected || panelsOwnKeyboard(); }
 
     /**
-     * @brief Whether a transform-gizmo handle may hover and start a drag.
+     * @brief Whether a handle of the transform gizmo may light up under the pointer and start a drag.
      *
-     * @return true over a handle, the game's UI or the scene.
+     * @return True over a handle, the game's UI or the scene.
      */
     bool gizmoMayHover() const {
         return pointer == PointerOwner::GizmoHandle || pointer == PointerOwner::GameUI
@@ -145,20 +152,18 @@ struct InputOwnership {
     }
 
     /**
-     * @brief Whether the navigation axes may hover.
+     * @brief Whether the navigation axes may light up under the pointer.
      *
-     * @return true on the viewport while the cursor is free.
+     * @return True on the viewport while the cursor is not captured.
      */
     bool navigationMayHover() const {
         return pointer != PointerOwner::Panel && pointer != PointerOwner::Captured;
     }
 
     /**
-     * @brief Whether a left click in the viewport picks.
+     * @brief Whether a left click in the viewport selects what is under it.
      *
-     * Never while the game has the viewport: it answers every click.
-     *
-     * @return true over the scene or the game's UI otherwise.
+     * @return True over the scene or the game's UI, while the game does not have the viewport.
      */
     bool clickPicks() const {
         return !gameHasViewport() && (pointer == PointerOwner::Scene || pointer == PointerOwner::GameUI);
@@ -166,19 +171,21 @@ struct InputOwnership {
 };
 
 /**
- * @brief Decide the frame's ownership.
+ * @brief Decide who has the pointer and the keyboard this frame.
  *
- * @param signals Reported by the editor and the window.
+ * @param signals What the editor and the window report.
  * @return The frame's ownership.
  */
 inline InputOwnership resolveInputOwnership(const InputSignals& signals) {
     InputOwnership owner;
-    owner.playing   = signals.playing;
-    owner.ejected   = signals.playing && signals.ejected;
-    owner.typing    = signals.typing;
-    owner.popupOpen = signals.popupOpen;
-    owner.rebinding = signals.rebinding;
-    owner.held      = signals.gizmoDragging || signals.stroking;
+    owner.playing    = signals.playing;
+    owner.ejected    = signals.playing && signals.ejected;
+    owner.typing     = signals.typing;
+    owner.popupOpen  = signals.popupOpen;
+    owner.rebinding  = signals.rebinding;
+    owner.midGesture = signals.gizmoDragging || signals.stroking;
+    owner.console    = signals.consoleKeys;
+    owner.preview    = signals.previewHovered;
 
     if (signals.cursorCaptured)        owner.pointer = PointerOwner::Captured;
     else if (signals.gizmoDragging)    owner.pointer = PointerOwner::GizmoHandle;
@@ -191,20 +198,30 @@ inline InputOwnership resolveInputOwnership(const InputSignals& signals) {
 }
 
 /**
- * @brief The viewport hover the next frame's signals take.
+ * @brief The viewport hover to give the next frame's signals.
  *
- * ImGui has no mouse while the cursor is grabbed, so its hover is meaningless;
- * taken, the first frame after release would read as a panel and hand the host
- * the keyboard with the game's keys still down. The cursor returns where it was
- * grabbed, so the pre-grab hover stands.
+ * While the cursor is captured, ImGui's hover means nothing. The cursor comes back where it was captured, so the hover from before is still right.
  *
- * @param previous Hover the signals hold now.
+ * @param previous The hover of this frame's signals.
  * @param seen     ImGui's viewport hover this frame.
  * @param owner    This frame's ownership.
  * @return @p seen, or @p previous while the cursor is captured.
  */
 inline bool nextViewportHover(bool previous, bool seen, const InputOwnership& owner) {
     return owner.pointer == PointerOwner::Captured ? previous : seen;
+}
+
+/**
+ * @brief The cursor mode that the editor asks for (CursorAsks::host).
+ *
+ * @param navigating    See CameraControllerSystem::isNavigating().
+ * @param gameHasCursor See PlaySession::gameHasCursor().
+ * @return Disabled while the camera flies. Nothing while the game has the cursor, so that its own mode is used. Else Normal.
+ */
+inline std::optional<Platform::CursorMode> editorCursorMode(bool navigating, bool gameHasCursor) {
+    if (navigating) return Platform::CursorMode::Disabled;
+    if (gameHasCursor) return std::nullopt;
+    return Platform::CursorMode::Normal;
 }
 
 } // namespace Vkm::Engine

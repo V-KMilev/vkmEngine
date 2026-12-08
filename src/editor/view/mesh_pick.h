@@ -6,24 +6,23 @@
 
 #include <glm/glm.hpp>
 
-#include "core/math/bounds.h"
+#include "vkm_physics/geometry/triangle.h"
+
+#include "base/math/ray.h"
 #include "resource/asset/mesh_asset.h"
-#include "system/physics/collision/triangle.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief Where a ray first meets a mesh's triangles, as placed in the world.
+ * @brief Find where a ray first crosses the triangles of a mesh that is placed in the world.
  *
- * The ray goes into mesh space and t stays in world-ray terms (an affine map keeps it).
- * Both faces count: a click inside a room hits its wall. Linear in triangles - for a
- * click, not a frame. Free of ImGui so it is tested headlessly.
+ * Both sides of a triangle count. Every triangle is tested.
  *
- * @param ray A world-space ray.
- * @param model The mesh's world matrix; invertible.
- * @param mesh Geometry in its own space.
- * @param[out] t Distance along @p ray to the nearest crossing ahead; written only on true.
- * @return True when the ray crosses a triangle ahead of its origin.
+ * @param ray In world space.
+ * @param model The mesh's world matrix. It must be invertible.
+ * @param mesh In its own space.
+ * @param[out] t The distance along @p ray to the nearest crossing. Written only when the result is true.
+ * @return True when the ray crosses a triangle in front of its origin.
  */
 inline bool rayHitsMesh(const Math::Ray& ray, const glm::mat4& model, const MeshAsset& mesh, float& t) {
     const glm::mat4 toLocal = glm::inverse(model);
@@ -40,7 +39,7 @@ inline bool rayHitsMesh(const Math::Ray& ray, const glm::mat4& model, const Mesh
         if (a >= vertexCount || b >= vertexCount || c >= vertexCount) continue;
 
         float hit;
-        const bool crossed = rayTriangle(
+        const bool crossed = Physics::rayTriangle(
             origin,
             dir,
             mesh.vertices[a].position,
@@ -55,6 +54,22 @@ inline bool rayHitsMesh(const Math::Ray& ray, const glm::mat4& model, const Mesh
     if (nearest == std::numeric_limits<float>::max()) return false;
     t = nearest;
     return true;
+}
+
+/**
+ * @brief Whether a ray that has hit the box of a drawn mesh also hits the mesh itself.
+ *
+ * A mesh without triangles, or with a skin, whose triangles are stored in the bind pose, counts as hit.
+ *
+ * @param ray      In world space.
+ * @param model    The mesh's world matrix. It must be invertible.
+ * @param mesh     In its own space.
+ * @param[in,out] t The distance to the hit on the box. It becomes the distance to the hit on the triangles when those decide.
+ * @return False when the ray crosses none of the triangles.
+ */
+inline bool rayHitsDrawnMesh(const Math::Ray& ray, const glm::mat4& model, const MeshAsset& mesh, float& t) {
+    if (!mesh.skin.empty() || mesh.indices.empty()) return true;
+    return rayHitsMesh(ray, model, mesh, t);
 }
 
 } // namespace Vkm::Engine
