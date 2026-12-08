@@ -10,28 +10,28 @@
 namespace Vkm::Engine {
 
 /**
- * @brief One finished decode, landed on the main thread into the asset it was requested for.
- *
- * The slot keeps its identity and source; the decode brings the rest.
+ * @brief A mesh or texture that a worker has decoded, on its way to the asset it was requested for.
  *
  * @tparam Asset MeshAsset or TextureAsset.
  */
 template<typename Asset>
 struct LoadCompletion {
     Handle<Asset> handle;
-    /// Resource::uid requested for; a scene load can hand its handle to a stranger.
-    uint64_t      assetUid = 0;
-    /// What the worker read; left empty when the decode failed.
-    Asset         decoded;
+    uint64_t      assetUid = 0;  ///< Of the asset it was requested for (Resource::uid). The handle may name another asset by the time the decode is done.
+    Asset         decoded;       ///< Empty when the decode failed.
 };
 
 using MeshLoadCompletion    = LoadCompletion<MeshAsset>;
 using TextureLoadCompletion = LoadCompletion<TextureAsset>;
 
+/// Whether a decode gave anything to draw.
+inline bool hasContent(const MeshAsset& mesh) { return !mesh.vertices.empty(); }
+
+/// hasContent() for a texture.
+inline bool hasContent(const TextureAsset& texture) { return !texture.pixelData.empty(); }
+
 /**
- * @brief Thread-safe drop-box for async-loaded assets awaiting main-thread finalisation.
- *
- * One per process, so a worker task carries no pointer back to its request.
+ * @brief A thread-safe queue of decoded assets that wait for the main thread to take them. There is one for the whole process.
  */
 class AsyncLoadQueue {
     public:
@@ -50,11 +50,9 @@ class AsyncLoadQueue {
         void pushMesh(MeshLoadCompletion completion);
 
         /**
-         * @brief Move every pending completion out under one lock; main thread only.
+         * @brief Take every waiting texture out. Only the main thread calls it.
          *
-         * drainMeshes is the same for meshes.
-         *
-         * @return The completions pushed since the last drain, oldest first.
+         * @return What was pushed since the last call, oldest first.
          */
         std::vector<TextureLoadCompletion> drainTextures();
         std::vector<MeshLoadCompletion>    drainMeshes();
@@ -63,9 +61,9 @@ class AsyncLoadQueue {
         AsyncLoadQueue() = default;
 
     private:
-        std::mutex                          m_mutex;
-        std::vector<TextureLoadCompletion>  m_textures;
-        std::vector<MeshLoadCompletion>     m_meshes;
+        std::mutex                         m_mutex;
+        std::vector<TextureLoadCompletion> m_textures;
+        std::vector<MeshLoadCompletion>    m_meshes;
 };
 
 } // namespace Vkm::Engine
