@@ -5,122 +5,116 @@
 
 #include <glm/glm.hpp>
 
-#include "core/reflect.h"
+#include "vkm_physics/geometry/bounds.h"
+#include "vkm_physics/part.h"
+
+#include "base/reflect/reflect.h"
+#include "base/reflect/enum_names.h"
+#include "ecs/entity.h"
 #include "resource/asset/mesh_asset.h"
+#include "resource/asset_ref.h"
 
 namespace Vkm::Engine {
 
+class ResourceManager;
+class Scene;
+
+inline constexpr float MIN_MESH_SCALE = 1e-3f;  ///< The smallest scale of a mesh part on any axis, so that dragging a scale through zero never flattens the triangles.
+
 /**
- * @brief The primitive a collider part is made of.
- *
- * Says which of the part's fields the narrowphase reads. Serialized by name.
+ * @brief The shape of a collider part, which decides the fields that the physics reads.
  */
 enum class ColliderShape : uint8_t {
-    Box     = 0,   ///< Oriented box; reads center + halfExtents.
-    Capsule = 1,   ///< Swept segment along local +Y; reads center + radius + halfHeight.
-    Mesh    = 2,   ///< Triangle soup; reads center + mesh + meshScale.
-    Terrain = 3,   ///< The entity's Terrain grid as a triangle soup, at the entity: its centre stays zero.
-    Count          ///< Sentinel; keep last. Drives the VKM_ENUM_NAMES check.
+    Box     = 0,   ///< Uses center and halfExtents.
+    Capsule = 1,   ///< Along local +Y. Uses center, radius and halfHeight.
+    Mesh    = 2,   ///< The triangles of a mesh. Uses center, mesh and meshScale.
+    Terrain = 3,   ///< The ground of the entity's Terrain. Uses no field.
+    Count
 };
 
 /**
- * @brief Whether a part of @p shape collides as Collider::meshPoints: a mesh's triangles, or a
- *        terrain's.
+ * @brief One shape of a collider, in the entity's local frame.
  *
- * @param shape The part's shape.
- * @return True for Mesh and Terrain.
- */
-inline bool isTriangles(ColliderShape shape) {
-    return shape == ColliderShape::Mesh || shape == ColliderShape::Terrain;
-}
-
-/**
- * @brief One primitive of a collider, in the entity's local frame.
- *
- * Placed by the entity Transform's position and rotation plus `center`. Sizes are absolute: the solver
- * ignores Transform scale. A capsule's segment runs along local +Y; its total height is
- * 2*(halfHeight + radius), and halfHeight 0 is a sphere.
+ * The physics ignores the entity's scale.
  */
 struct ColliderPart {
-    ColliderShape shape       = ColliderShape::Box;   ///< Which fields below are live
-    glm::vec3     center      = {0.0f, 0.0f, 0.0f};   ///< Local offset from the entity origin
-    glm::vec3     halfExtents = {0.5f, 0.5f, 0.5f};   ///< Box: half-sizes
-    float         radius      = 0.5f;                 ///< Capsule: sweep radius
-    float         halfHeight  = 0.5f;                 ///< Capsule: half the segment, caps excluded
-    MeshHandle    mesh        = {};                   ///< Mesh: whose triangles; stored by name
-    /// Mesh: applied to every vertex, as Transform scale is not
-    glm::vec3     meshScale   = {1.0f, 1.0f, 1.0f};
+    ColliderShape       shape       = ColliderShape::Box;
+    glm::vec3           center      = {0.0f, 0.0f, 0.0f};
+    glm::vec3           halfExtents = {0.5f, 0.5f, 0.5f};
+    float               radius      = 0.5f;
+    float               halfHeight  = 0.5f;
+    AssetRef<MeshAsset> mesh        = {};
+    glm::vec3           meshScale   = {1.0f, 1.0f, 1.0f};
 };
 
 /**
- * @brief One node of a triangle mesh's bounding hierarchy.
- *
- * A leaf names a run of triangles; an interior node names its right child, its left is next.
- */
-struct MeshNode {
-    glm::vec3 min = {0.0f, 0.0f, 0.0f};
-    glm::vec3 max = {0.0f, 0.0f, 0.0f};
-
-    uint32_t firstTriangle = 0;  ///< Leaf: first triangle; interior: unused
-    uint32_t triangleCount = 0;  ///< 0 marks an interior node
-    uint32_t rightChild    = 0;  ///< Interior: the far child; left is this + 1
-};
-
-/**
- * @brief What a Collider's triangles were built from, so a change to any of it rebuilds them.
- */
-struct MeshColliderSource {
-    uint64_t  uid     = 0;                    ///< The mesh or terrain asset, by Resource::uid; zero for none.
-    uint64_t  version = 0;                    ///< Its Resource::version when built.
-    glm::vec3 scale   = {0.0f, 0.0f, 0.0f};   ///< The part's meshScale when built.
-};
-
-/**
- * @brief Collision geometry attached to an entity, evaluated in its Transform frame.
- *
- * One part for a simple collider, many for a mesh-fitted one ("Fit to Mesh"). The narrowphase runs per
- * pair of parts (see ColliderProxy). A parented body's pose is its world transform, walked at gather.
+ * @brief The shape that an entity collides as, made of one part or more in the frame of its Transform.
  */
 struct Collider {
-    /// One or more parts; a single unit box by default.
     std::vector<ColliderPart> parts = { ColliderPart{} };
 
-    /**
-     * @brief The mesh or terrain part's triangle corners, three a triangle, in the part's frame; a
-     *        mesh's scaled by meshScale.
-     *
-     * Derived: syncMeshCollider and syncTerrainCollider (system/physics/authoring/mesh_collider.h)
-     * rebuild them whenever their source differs from meshBuiltFrom; a scene file holds only the
-     * mesh's name. Kept here because a query is handed the scene alone.
-     */
-    std::vector<glm::vec3> meshPoints;
-
-    std::vector<MeshNode> meshNodes;      ///< Bounding hierarchy over meshPoints, built with them.
-    MeshColliderSource    meshBuiltFrom;  ///< What the two above were built from.
-
-    bool isTrigger = false;  ///< Reports overlaps as TriggerEvents; gets no impulse response.
-    /// False: inert - no broadphase entry, no contacts, no debug draw.
+    bool isTrigger = false;
     bool enabled   = true;
 };
+
+/**
+ * @brief A collider part in the form that the physics reads.
+ *
+ * @param scene  Holds the collider and its CollisionMeshes.
+ * @param entity The collider's entity. A terrain part uses its Terrain.
+ * @param part   One part of its Collider.
+ * @return The part. It touches nothing while its mesh or terrain has nothing built yet.
+ */
+Physics::Part physicsPartOf(const Scene& scene, EntityId entity, const ColliderPart& part);
+
+/**
+ * @brief Whether no triangles of a part are being built.
+ *
+ * After a change of its mesh, those built last are used until then.
+ *
+ * @param scene Holds the collider and its CollisionMeshes.
+ * @param part  One part of its Collider.
+ * @return False from the request until the build is collected (buildColliderTriangles).
+ */
+bool colliderPartBuilt(const Scene& scene, const ColliderPart& part);
+
+/**
+ * @brief Bring the triangles and the ground of a scene's colliders up to date.
+ *
+ * Triangles are built off the frame, and the ground of a terrain here.
+ *
+ * @param scene     The scene that holds the colliders and their CollisionMeshes.
+ * @param resources The manager that holds their meshes and terrains.
+ */
+void buildColliderTriangles(Scene& scene, const ResourceManager& resources);
+
+/**
+ * @brief The box around all parts of a collider, in the body's own frame.
+ *
+ * @param scene    The scene that holds the collider's triangles and ground.
+ * @param entity   The collider's entity.
+ * @param collider The collider.
+ * @return The box, or a point at the origin when there are no parts.
+ */
+Physics::AABB colliderLocalBounds(const Scene& scene, EntityId entity, const Collider& collider);
 
 } // namespace Vkm::Engine
 
 VKM_ENUM_NAMES(::Vkm::Engine::ColliderShape, "Box", "Capsule", "Mesh", "Terrain")
 
-// Every shape's fields are reflected whatever the tag, so switching a part's shape and back keeps
-// what it was authored with.
+// Every shape's fields are reflected, so changing the shape and back keeps the values.
 VKM_REFLECT_BEGIN(::Vkm::Engine::ColliderPart)
-    VKM_F(shape)
-    VKM_F(center)
-    VKM_F(halfExtents)
-    VKM_F(radius)
-    VKM_F(halfHeight)
-    VKM_F(mesh)
-    VKM_F(meshScale)
+    VKM_F(shape, "Which of its fields it reads: a box's, a capsule's or a mesh's")
+    VKM_F(center, "Offset from the entity's origin")
+    VKM_F(halfExtents, Physics::MIN_SIZE, Physics::MAX_EXTENT, "A box's half sizes")
+    VKM_F(radius, Physics::MIN_SIZE, Physics::MAX_EXTENT, "A capsule's radius")
+    VKM_F(halfHeight, 0.0f, Physics::MAX_EXTENT, "Half a capsule's segment, caps excluded: 0 is a sphere")
+    VKM_F(mesh, "The mesh whose triangles it is")
+    VKM_F(meshScale, MIN_MESH_SCALE, 1000.0f, "Scales every vertex, as the Transform's scale does not")
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::Collider)
-    VKM_F(isTrigger)
-    VKM_F(enabled)
-    VKM_F(parts)
+    VKM_F(isTrigger, "Reports overlaps as events and is never pushed")
+    VKM_F(enabled, "Off: inert, with no contacts and no debug drawing; for pooled objects")
+    VKM_F(parts, "One or more parts in the entity's frame; a unit box by default")
 VKM_REFLECT_END()

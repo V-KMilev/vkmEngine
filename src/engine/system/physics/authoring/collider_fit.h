@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -8,27 +9,53 @@
 
 namespace Vkm::Engine {
 
+class ResourceManager;
 struct MeshAsset;
 
-/**
- * @brief Max detail, in grid cells per axis, for fitBoxesToMesh.
- *
- * Fit time is roughly O(detail^2 * triangles) and the box count grows with detail^2, so raising it
- * costs on every tick too.
- */
-inline constexpr int COLLIDER_FIT_MAX_DETAIL = 64;
+inline constexpr int COLLIDER_FIT_MAX_DETAIL = 64;  ///< The highest `detail` of fitBoxesToMesh(). The boxes can grow in number with its square.
 
 /**
- * @brief Approximate a mesh's solid volume with a set of local-space boxes.
+ * @brief Fill a mesh's solid volume with boxes: one for each stretch that a ray along X is inside, in a grid of cells in Y and Z.
  *
- * Per (y, z) cell, a ray along X pairs the surface crossings into inside spans; each span is one box,
- * exact along X and one cell thick in Y and Z.
- *
- * @param mesh Source geometry, in its own local space.
- * @param detail Grid cells per axis, clamped to [1, COLLIDER_FIT_MAX_DETAIL]; 1 is the scaled bounds.
- * @param scale The entity's Transform scale, baked in, since ColliderPart is unscaled.
- * @return Never empty: flat bounds, under one triangle, a bad index or no span gives one bounds box.
+ * @param mesh   The mesh.
+ * @param detail How many cells the grid has along each axis, clamped to 1 to COLLIDER_FIT_MAX_DETAIL. 1 gives the bounding box.
+ * @param scale  The scale of the entity's Transform, worked into the boxes.
+ * @return At least one box, the bounding box when no ray finds an inside. A flat mesh gets its thickness behind its faces.
  */
 std::vector<ColliderPart> fitBoxesToMesh(const MeshAsset& mesh, int detail, const glm::vec3& scale);
+
+/**
+ * @brief Change the size of @p parts for a Transform whose scale changed from @p from to @p to.
+ *
+ * A mirrored entity gets mirrored parts. A capsule's height changes with Y, and its radius with the geometric mean of X and Z. A terrain part does not change.
+ *
+ * @param parts The parts, made for @p from.
+ * @param from  The scale that they were made for. An axis of 0 leaves the sizes along it as they are.
+ * @param to    The new scale.
+ * @return The parts. No size is below Physics::MIN_SIZE, and no mesh scale below MIN_MESH_SCALE.
+ */
+std::vector<ColliderPart> rescaleParts(
+    std::vector<ColliderPart> parts,
+    const glm::vec3& from,
+    const glm::vec3& to
+);
+
+/**
+ * @brief Add a part to @p collider that is made of the triangles of @p mesh, for static geometry.
+ *
+ * Triangles have no inside, so a body that is deep in them is not pushed out, and two mesh parts never collide.
+ *
+ * @param resources Holds @p mesh.
+ * @param collider  Keeps its other parts.
+ * @param mesh      The mesh.
+ * @param scale     The scale for every vertex. The physics ignores the Transform's.
+ * @return How many triangles the part has. With 0 no part was added.
+ */
+uint32_t addMeshCollider(
+    const ResourceManager& resources,
+    Collider& collider,
+    MeshHandle mesh,
+    const glm::vec3& scale = glm::vec3(1.0f)
+);
 
 } // namespace Vkm::Engine
