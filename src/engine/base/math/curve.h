@@ -5,40 +5,22 @@
 
 #include <glm/glm.hpp>
 
-#include "core/reflect.h"
-#include "core/math/random.h"
+#include "base/reflect/reflect.h"
 
 namespace Vkm::Engine::Math {
 
 /**
- * @brief A value drawn once, uniformly between min and max; equal ends are a constant.
- */
-struct FloatRange {
-    float min = 0.0f;
-    float max = 0.0f;
-
-    /**
-     * @brief One draw from the range.
-     *
-     * @param rng The stream it is drawn from: a constant draws nothing, so it never moves the stream.
-     * @return A value in [min, max].
-     */
-    float draw(Rng& rng) const { return min == max ? min : rng.nextFloat(min, max); }
-};
-
-/**
- * @brief The value of @p keys at @p t: straight between the nearest key either side, the first
- *        and last held past them.
+ * @brief The value of some keys at a time, in a straight line between two keys.
  *
- * In any order: of keys at one time, the last listed holds from that time on.
+ * Past the first or the last key, it is the value of that key.
  *
- * @tparam Key   A key with a `time`.
- * @tparam Value What a key reads as; glm::mix blends two.
- * @tparam Read  Callable taking a `const Key&` and returning its Value.
- * @param keys  Keys, each with a `time`.
- * @param t     Where in the span.
- * @param none  What no keys read.
- * @param value Reads a key's value.
+ * @tparam Key   Has a `time`.
+ * @tparam Value What glm::mix can blend.
+ * @tparam Read  Takes const Key&, returns Value.
+ * @param keys  In any order. Of several at the same time, the last one listed holds from then on.
+ * @param t     The time, in the units of the keys.
+ * @param none  The result when there are no keys.
+ * @param value Callable as Value(const Key&).
  * @return The value there.
  */
 template <typename Key, typename Value, typename Read>
@@ -64,18 +46,17 @@ struct CurveKey {
 };
 
 /**
- * @brief A value over a span from 0 to 1 - a particle's life, say - straight between its keys.
+ * @brief A value that changes over a span from 0 to 1, such as a particle's life.
  *
- * None reads 1; one reads its value throughout; before the first key and after the last the end
- * value holds.
+ * Without keys it is 1 everywhere.
  */
 struct Curve {
     std::vector<CurveKey> keys;
 
     /**
-     * @brief The value at @p t.
+     * @brief The value at a point of the span.
      *
-     * @param t Where in the span, 0 to 1.
+     * @param t 0 to 1.
      * @return The value there.
      */
     float at(float t) const {
@@ -84,7 +65,7 @@ struct Curve {
 };
 
 /**
- * @brief One key of a Gradient: its colour at a time between 0 and 1.
+ * @brief One key of a Gradient: its color at a time between 0 and 1.
  */
 struct GradientKey {
     float     time = 0.0f;
@@ -92,19 +73,18 @@ struct GradientKey {
 };
 
 /**
- * @brief A colour over a span from 0 to 1, straight between its keys in linear RGBA.
+ * @brief A color that changes over a span from 0 to 1, blended in linear RGBA.
  *
- * None reads white; one reads its colour throughout; before the first key and after the last the
- * end colour holds.
+ * Without keys it is white everywhere.
  */
 struct Gradient {
     std::vector<GradientKey> keys;
 
     /**
-     * @brief The colour at @p t.
+     * @brief The color at a point of the span.
      *
-     * @param t Where in the span, 0 to 1.
-     * @return The colour there.
+     * @param t 0 to 1.
+     * @return The color there.
      */
     glm::vec4 at(float t) const {
         return sampleKeys(keys, t, glm::vec4(1.0f), [](const GradientKey& key) { return key.color; });
@@ -112,11 +92,6 @@ struct Gradient {
 };
 
 } // namespace Vkm::Engine::Math
-
-VKM_REFLECT_BEGIN(::Vkm::Engine::Math::FloatRange)
-    VKM_F(min)
-    VKM_F(max)
-VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::Math::CurveKey)
     VKM_F(time)
