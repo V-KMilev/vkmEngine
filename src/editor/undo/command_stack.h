@@ -1,0 +1,182 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "ecs/entity.h"
+#include "undo/command.h"
+
+namespace Vkm::Engine {
+
+class Scene;
+struct EditorState;
+struct ScriptComponent;
+
+/// The undo and redo history of the open document, within HISTORY_BYTES.
+class CommandStack {
+    public:
+        static constexpr size_t LEAST_MEMORY  = size_t(8) << 30;    ///< The least memory the editor is made for (docs/features.md, "Tools and platforms").
+        static constexpr size_t HISTORY_BYTES = LEAST_MEMORY / 16;  ///< The most bytes the steps may hold, a parked history included. Past it the oldest steps go, but never the newest.
+
+    public:
+        CommandStack();
+        ~CommandStack();
+
+        CommandStack(const CommandStack& other) = delete;
+        CommandStack& operator=(const CommandStack& other) = delete;
+
+        CommandStack(CommandStack && other) = default;
+        CommandStack& operator=(CommandStack && other) = default;
+
+        /**
+         * @brief Push a command whose change was just made, and clear the redo steps. In a gesture it is merged into the top step if Command::tryMerge accepts it.
+         *
+         * @param cmd Null is ignored.
+         */
+        void push(std::unique_ptr<Command> cmd);
+
+        /**
+         * @brief End the gesture, so that nothing pushed later is merged into the top step. Call it once no mouse button is down and no widget is active.
+         */
+        void endGesture() { m_mergeOpen = false; }
+
+        /**
+         * @brief Undo the newest step, if there is one.
+         *
+         * @param scene The open world.
+         * @param state What else it may change.
+         */
+        void undo(Scene& scene, EditorState& state);
+
+        /**
+         * @brief Redo the step that was undone last, if there is one.
+         *
+         * @param scene The open world.
+         * @param state What else it may change.
+         */
+        void redo(Scene& scene, EditorState& state);
+
+        /**
+         * @brief Undo the newest step, if there is one, and drop it, so that it cannot be redone.
+         *
+         * @param scene The open world.
+         * @param state What else it may change.
+         */
+        void retract(Scene& scene, EditorState& state);
+
+        /// Drop all steps, those of a parked history too. A scene with unsaved changes still counts as unsaved.
+        void clear();
+
+        /**
+         * @brief Record that the scene file holds the world as it is. This also ends the gesture.
+         */
+        void markSaved();
+
+        /// Record a change that no step holds. The scene then counts as unsaved until the next save, whatever is undone.
+        void markChanged();
+
+        /// Whether the scene differs from its last save.
+        bool isDirty() const { return m_live.dirty() || (m_parked && m_parked->dirty()); }
+
+        /// Whether anything was changed since park().
+        bool editedSincePark() const { return m_parked && m_live.dirty(); }
+
+        /**
+         * @brief Put the history aside for a play session and continue with an empty one. Does nothing while one is already parked.
+         */
+        void park();
+
+        /// Put back the history that park() set aside, if there is one. Restore the world first, with the same entity ids.
+        void unpark();
+
+        /**
+         * @brief Drop the steps that act on any of @p entities (Command::addresses).
+         *
+         * @param entities The entities.
+         */
+        void forget(const std::vector<EntityId>& entities);
+
+        /**
+         * @brief Call @p fn on each ScriptComponent that a step holds, in a parked history too.
+         *
+         * @param fn Called once for each.
+         */
+        void forEachScript(const std::function<void(ScriptComponent&)>& fn);
+
+        /**
+         * @brief The step that the next push could merge into, or null.
+         */
+        const Command* mergeTarget() const {
+            return m_mergeOpen && !m_live.undo.empty() ? m_live.undo.back().command.get() : nullptr;
+        }
+
+        bool canUndo() const { return !m_live.undo.empty(); }
+        bool canRedo() const { return !m_live.redo.empty(); }
+
+        /**
+         * @brief The label of a step that undo would take back.
+         *
+         * @param back How many steps before the newest one.
+         * @return The label, or null when there is no such step.
+         */
+        const char* undoLabel(size_t back = 0) const;
+
+        /**
+         * @brief The label of a step that redo would make again.
+         *
+         * @param ahead How many steps after the next one.
+         * @return The label, or null when there is no such step.
+         */
+        const char* redoLabel(size_t ahead = 0) const;
+
+        size_t undoDepth() const { return m_live.undo.size(); }
+        size_t redoDepth() const { return m_live.redo.size(); }
+
+        /**
+         * @brief A counter that changes whenever the steps do. An edit that goes into the open step without a push does not change it (TerrainEditCommand::apply).
+         */
+        uint64_t revision() const { return m_revision; }
+
+    private:
+        /// A step. No two have the same serial.
+        struct Step {
+            std::unique_ptr<Command> command;
+            uint64_t                 serial = 0;
+        };
+
+        /// One history: its steps, and where it was at the last save.
+        struct History {
+            std::vector<Step> undo;
+            std::vector<Step> redo;
+            uint64_t          floor   = 0;      ///< The serial of the newest step dropped for memory. It stands for the state with no undo step left.
+            uint64_t          saved   = 0;      ///< The serial of the top step at the last save.
+            bool              changed = false;  ///< Something changed outside the steps since the save.
+
+            /// The serial of the top step, which stands for the current state.
+            uint64_t top() const { return undo.empty() ? floor : undo.back().serial; }
+
+            /// Whether the current state differs from the saved one.
+            bool dirty() const { return top() != saved || changed; }
+
+            /// The bytes of all steps, the undone ones too.
+            size_t bytes() const;
+        };
+
+    private:
+        /// Drop the oldest steps past HISTORY_BYTES, but never the newest.
+        void dropPastLimit();
+
+    private:
+        History                m_live;
+        std::optional<History> m_parked;               ///< The history from before Play, while a play session runs.
+        bool                   m_mergeOpen   = false;  ///< The next push may merge into the top step.
+        uint64_t               m_revision    = 0;
+        uint64_t               m_serials     = 0;      ///< The serial of the last step. No step has 0.
+        bool                   m_limitLogged = false;
+};
+
+} // namespace Vkm::Engine
