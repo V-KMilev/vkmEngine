@@ -1,0 +1,49 @@
+#include "io/scene/asset_refs.h"
+
+#include "ecs/component/script/script_component.h"
+#include "ecs/scene.h"
+#include "io/scene/scene_components.h"
+#include "resource/resource_manager.h"
+
+namespace Vkm::Engine::SceneAssets {
+
+void collectAssetRefs(
+    const Scene& scene,
+    EntityId id,
+    const ResourceManager& resources,
+    EntityAssetRefs& refs
+) {
+#define VKM_SCENE_ADD(Type, Key) ComponentSerializer::addAssetRefs<Type>(scene, id, refs);
+    VKM_SCENE_COMPONENTS(VKM_SCENE_ADD)
+#undef VKM_SCENE_ADD
+
+    if (const ScriptComponent* script = scene.tryGet<ScriptComponent>(id)) {
+        collectBehaviorAssetRefs(*script, resources, refs.names);
+    }
+}
+
+std::vector<std::pair<const char*, std::string>> missingNamesOf(const Scene& scene, EntityId id) {
+    std::vector<std::pair<const char*, std::string>> out;
+#define VKM_SCENE_MISSING(Type, Key) ComponentSerializer::addMissingNames<Type>(scene, id, Key, out);
+    VKM_SCENE_COMPONENTS(VKM_SCENE_MISSING)
+#undef VKM_SCENE_MISSING
+    return out;
+}
+
+void forEachMaterialOf(
+    const EntityAssetRefs& refs,
+    const ResourceManager& resources,
+    const std::function<void(MaterialHandle)>& visit
+) {
+    for (const MaterialHandle& material : refs.handles.materials) visit(material);
+    for (const auto& [type, name] : refs.names) {
+        if (type != AssetType::Material) continue;
+        if (const MaterialHandle named = resources.findByName<MaterialAsset>(name)) visit(named);
+    }
+    for (const TerrainHandle& terrain : refs.handles.terrains) {
+        const TerrainAsset* held = resources.tryGet(terrain);
+        if (held) held->forEachReference(visit, [](MeshHandle) {});
+    }
+}
+
+} // namespace Vkm::Engine::SceneAssets
