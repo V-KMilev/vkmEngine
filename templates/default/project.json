@@ -1,7 +1,5 @@
 {
-  "entryScene": "",
-  "maxPlayers": 10,
+  "entryScene": "scenes/main.json",
   "name": "New Project",
-  "netPort": 27750,
   "version": "0.1.0"
 }
