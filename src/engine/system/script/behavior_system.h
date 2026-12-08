@@ -1,15 +1,14 @@
 #pragma once
 
-#include <functional>
-
+#include <memory>
 #include <type_traits>
 #include <vector>
 
 #include "core/system.h"
 #include "ecs/entity.h"
-#include "ecs/scene_observer.h"
+#include "ecs/scene.h"
 #include "system/physics/physics_events.h"
-#include "system/script/behavior.h"
+#include "system/script/behavior_base.h"
 
 namespace Vkm::Engine {
 
@@ -18,22 +17,11 @@ class ResourceManager;
 class EventBus;
 
 /**
- * @brief Drives the lifecycle of every entity's ScriptComponent behaviors.
- *
- * Runs before PhysicsSystem in Simulation: physics integrates what onFixedUpdate writes the
- * same tick, and what onUpdate writes on the next frame's ticks. Destroy requests drain
- * after each fixed tick and the frame pass; loadScene() after the frame pass only.
- * Contacts are dispatched after onStart and before the destroy drain, so a handler may
- * destroy its own entity. A throwing hook is reported through reportError() and the
- * behavior disabled.
+ * @brief Runs the behaviors in every ScriptComponent, from onStart to onDestroy. See docs/script/inside.md, "BehaviorSystem".
  */
 class BehaviorSystem : public System, public ISceneObserver {
     public:
-        BehaviorSystem() {
-            m_context.pendingDestroy   = &m_pendingDestroy;
-            m_context.pendingSceneLoad = &m_pendingSceneLoad;
-            m_context.pendingRestart   = &m_pendingRestart;
-        }
+        BehaviorSystem() = default;
         ~BehaviorSystem() override = default;
 
         BehaviorSystem(const BehaviorSystem& other) = delete;
@@ -48,88 +36,78 @@ class BehaviorSystem : public System, public ISceneObserver {
         void fixedUpdate(FrameContext& ctx) override;
 
         /**
-         * @brief Re-run during a replay: it moves the world from state and command, repeatably.
+         * @brief Whether a replay runs this system again.
          *
          * @return Always true.
          */
         bool isReplayed() const override { return true; }
 
-        void shutdown() override;
+        void shutdown(FrameContext& ctx) override;
 
         /**
-         * @brief ISceneObserver: fire onDestroy on @p entity's behaviors before its ScriptComponent goes.
-         *
-         * Runs inside Scene::destroyEntity, whatever called it.
+         * @brief Call onDestroy on the behaviors of @p entity before its ScriptComponent is removed, and keep them until the pass ends.
          *
          * @param entity The entity being destroyed.
          */
         void onEntityDestroyed(EntityId entity) override;
 
         /**
-         * @brief The file a host began play with, which a restart reloads while no loadScene has
-         *        replaced it: a runtime's or a server's entry scene.
+         * @brief End the session: call onDestroy on every behavior that has started, and make all of them ready to start again.
          *
-         * @param path Scene file, absolute or relative to the project root.
-         */
-        void setPlayedScene(std::string path) { m_playedScene = std::move(path); }
-
-        /**
-         * @brief Hand a restart of the host's own scene to @p restart, which puts it back itself.
+         * It also removes their subscriptions and drops every destroy that still waits. Call it while the module is loaded and the event bus exists.
          *
-         * For a host whose scene is held in memory rather than a file: the editor's, the scene as
-         * Play found it. Called inside the frame; the host acts where it can replace the world.
-         *
-         * @param restart Asked to start play over; null hands restarts back to setPlayedScene.
-         */
-        void setRestartHandler(std::function<void()> restart) { m_restartHandler = std::move(restart); }
-
-        /**
-         * @brief End the session: onDestroy on every started behavior, reset, and discard queued requests.
-         *
-         * Drops subscriptions and the started/disabled flags. Call while the module is
-         * loaded and the EventBus alive. Queued destroy() / loadScene() requests named the
-         * world being torn down, so they go too.
-         *
-         * @param scene Scene whose session ends.
+         * @param scene The scene whose session ends.
          */
         void endSession(Scene& scene);
 
     private:
         /**
-         * @brief Run @p behavior's onStart if it has not run yet.
+         * @brief List the entities whose behaviors this pass runs, in slot order. A replay lists only what this end simulates.
          *
-         * @param behavior Behavior to start.
-         * @param entity   Entity it is attached to.
+         * @param ctx Gives the scene and the session.
          */
-        void ensureStarted(Behavior& behavior, EntityId entity);
+        void gather(FrameContext& ctx);
 
         /**
-         * @brief Drive @p hook on every enabled behavior in the scene; the caller drains destroys.
+         * @brief Start the listed behaviors that have not started. Not in a replay, where what an onStart asks for once is dropped as a repeat.
          *
-         * @param ctx           Frame context supplying the scene to walk.
-         * @param dt            Elapsed time handed to the hook.
-         * @param hookName      Hook name for error reports.
-         * @param hook          Member hook to invoke on each behavior.
-         * @param startIfNeeded Start unstarted behaviors (simulation passes) or skip
-         *                      them (the realtime pass, which must not begin a session).
+         * @param scene Holds the listed entities.
          */
-        void tickBehaviors(
-            FrameContext& ctx,
+        void startNew(Scene& scene);
+
+        /**
+         * @brief Call @p hook on every listed behavior that has started and is enabled.
+         *
+         * @param scene    Holds the listed entities.
+         * @param dt       The time to pass to the hook.
+         * @param hookName For error reports.
+         * @param hook     The hook to call.
+         * @param runsDue  Whether each behavior's after() calls are counted down after its hook, as in a live tick.
+         */
+        void runHook(
+            Scene& scene,
             float dt,
             const char* hookName,
-            void (Behavior::*hook)(float),
-            bool startIfNeeded
+            void (BehaviorBase::*hook)(float),
+            bool runsDue
         );
 
         /**
-         * @brief Drive a contact hook on every enabled behavior of @p target.
+         * @brief Call the contact hooks for what the physics reported in the last live tick.
          *
-         * @tparam Arg     What the hook takes: a Collision, or the other entity.
-         * @param scene    Scene holding the target.
-         * @param target   Entity whose behaviors hear the contact.
-         * @param arg      The contact as @p target sees it.
-         * @param hookName Hook name for error reports.
-         * @param hook     Member hook to invoke.
+         * @param scene Holds the entities that touched.
+         */
+        void dispatchContacts(Scene& scene);
+
+        /**
+         * @brief Call a contact hook on every enabled behavior of @p target.
+         *
+         * @tparam Arg     What the hook takes: a Collision or the other entity.
+         * @param scene    Holds the target.
+         * @param target   The entity whose behaviors get the contact.
+         * @param arg      The contact, as @p target sees it.
+         * @param hookName For error reports.
+         * @param hook     The hook to call.
          */
         template<typename Arg>
         void dispatchEntityHook(
@@ -137,72 +115,65 @@ class BehaviorSystem : public System, public ISceneObserver {
             EntityId target,
             const std::remove_reference_t<Arg>& arg,
             const char* hookName,
-            void (Behavior::*hook)(Arg)
+            void (BehaviorBase::*hook)(Arg)
         );
 
         /**
-         * @brief Apply queued destroy() requests, after the hook pass so none frees a component mid-walk.
+         * @brief Count down the after() calls of @p behavior by @p step, and make those that are due.
          *
-         * @param scene Scene the pending entities are destroyed from.
+         * @param behavior Has the waiting calls.
+         * @param step     The length of the tick, in seconds.
+         */
+        void runDue(BehaviorBase& behavior, float step);
+
+        /**
+         * @brief Count down the destroyAfter() entries by @p step, and queue the entities that are due.
+         *
+         * @param step The length of the tick, in seconds.
+         */
+        void countDownTimedDestroy(float step);
+
+        /**
+         * @brief Destroy the queued entities, after the hooks, so that no component disappears during the loop over them.
+         *
+         * @param scene Holds the entities.
          */
         void drainPendingDestroy(Scene& scene);
 
         /**
-         * @brief Load the scene a behavior asked for, or start the scene being played over, if one
-         *        did.
+         * @brief Run a hook. If it throws, report the error and disable the behavior.
          *
-         * @param ctx Frame context whose scene and resources are replaced.
-         */
-        void drainPendingSceneLoad(FrameContext& ctx);
-
-        /**
-         * @brief Run a hook body; a throw is reported via reportError() and disables the behavior.
-         *
-         * @tparam Fn       Hook body type.
-         * @param  behavior Behavior whose hook is running.
-         * @param  hookName Hook name for error reports.
-         * @param  fn       Hook body to invoke.
+         * @tparam Fn       The type of @p fn.
+         * @param  behavior The behavior that the hook belongs to.
+         * @param  hookName For error reports.
+         * @param  fn       Calls the hook.
          */
         template<typename Fn>
-        static void guard(Behavior& behavior, const char* hookName, Fn&& fn);
+        static void guard(BehaviorBase& behavior, const char* hookName, Fn&& fn);
 
         /**
-         * @brief Fire onDestroy on @p behavior if it started, then drop its subscriptions.
+         * @brief Call onDestroy on @p behavior if it has started, then remove its subscriptions. An exception is reported.
          *
-         * A throw is caught without disabling: the session is over either way.
-         *
-         * @param behavior Behavior to send onDestroy to.
+         * @param behavior The behavior that ends.
          */
-        static void fireDestroy(Behavior& behavior);
+        static void fireDestroy(BehaviorBase& behavior);
 
     private:
         std::vector<CollisionEvent> m_collisions;
         std::vector<TriggerEvent>   m_triggers;
 
-        /// Swapped out of the queues above, since a handler may queue more; members for capacity.
-        std::vector<CollisionEvent> m_dispatchCollisions;
+        std::vector<CollisionEvent> m_dispatchCollisions;  ///< The contacts being handled, taken out of the lists above because a hook may add new ones.
         std::vector<TriggerEvent>   m_dispatchTriggers;
 
-        /// Kept so shutdown can drop them: both capture `this`, and the bus outlives this system.
-        ListenerId m_collisionListener = 0;
+        ListenerId m_collisionListener = 0;  ///< Kept so that shutdown() can remove the listeners, which capture `this`.
         ListenerId m_triggerListener   = 0;
+        ListenerId m_endingListener    = 0;
 
-        /**
-         * @brief Entities to tick this pass, snapshotted before any hook runs.
-         *
-         * A hook adding a ScriptComponent may reallocate the storage, so each entity is
-         * re-resolved from the snapshot. A member for its capacity.
-         */
-        std::vector<EntityId> m_tickList;
+        std::vector<EntityId> m_tickList;  ///< Collected before any hook runs, because a hook that adds a ScriptComponent may move the storage.
 
-        std::vector<EntityId> m_pendingDestroy;
-        /// Walked by drainPendingDestroy; a member for its capacity.
-        std::vector<EntityId> m_destroying;
-        std::string           m_pendingSceneLoad;  ///< Scene a behavior asked for; empty when none.
-        bool                  m_pendingRestart = false;  ///< A behavior asked to start the scene over.
-        std::string           m_loadedScene;   ///< The file loadScene last loaded this session, if any.
-        std::string           m_playedScene;   ///< The file the host began play with; see setPlayedScene.
-        std::function<void()> m_restartHandler;  ///< The host's restart; see setRestartHandler.
+        std::vector<EntityId> m_destroying;  ///< The entities that drainPendingDestroy() is destroying.
+
+        std::vector<std::unique_ptr<BehaviorBase>> m_ended;  ///< The behaviors of destroyed entities, freed when the pass ends, as an entity may be destroyed from a hook of its own.
 
         BehaviorContext m_context;
 };
