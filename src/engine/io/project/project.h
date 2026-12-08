@@ -1,0 +1,148 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "vkm_audio/device.h"
+
+#include "base/reflect/reflect.h"
+#include "io/project/tick_rate.h"
+#include "input/input_binding.h"
+#include "io/project/render_settings.h"
+
+namespace Vkm::Engine {
+
+namespace Config {
+
+    constexpr uint32_t MAX_PLAYERS_PER_GAME = 64;
+
+    /**
+     * @brief The seats that a project gets for the number it asked for.
+     *
+     * @param seats 0 stays 0, and the session then refuses to host.
+     * @return Clamped to [0, MAX_PLAYERS_PER_GAME].
+     */
+    constexpr uint32_t clampSeats(uint32_t seats) {
+        return seats > MAX_PLAYERS_PER_GAME ? MAX_PLAYERS_PER_GAME : seats;
+    }
+
+    constexpr float MAX_LAG = 5.0f;  ///< In seconds. A connection that is silent for longer is given up.
+
+} // namespace Config
+
+/**
+ * @brief A logo that a project shows at startup. `seconds` does not count the fades.
+ */
+struct SplashEntry {
+    std::string image;
+    float       seconds = 1.5f;
+
+    bool operator==(const SplashEntry& other) const {
+        return image == other.image && seconds == other.seconds;
+    }
+    bool operator!=(const SplashEntry& other) const { return !(*this == other); }
+};
+
+/**
+ * @brief What a project.json says about its game.
+ */
+struct Project {
+    static constexpr const char* FILE = "project.json";  ///< The file that makes a directory a project.
+
+    static constexpr uint32_t MAX_ICON_SIDE = 256;       ///< In pixels, the most that the icon of a Windows executable can have.
+
+    std::string name;
+    std::string icon;
+    std::string version;
+    std::string engineVersion;
+    std::string entryScene;
+    uint32_t    tickRate = Config::DEFAULT_TICK_RATE;
+
+    uint32_t    maxPlayers = 10;
+
+    uint16_t    netPort = 27750;
+
+    float       maxLag = 1.0f;
+
+    uint32_t    voiceLimit = Audio::DEFAULT_VOICE_LIMIT;
+
+    std::vector<SplashEntry> splash;
+
+    std::vector<std::string> fonts;
+
+    std::vector<InputAction> actions;  ///< With their default bindings, ordered by name.
+
+    RenderSettings render;
+
+    /**
+     * @brief Whether saving @p other would write the same project.json.
+     *
+     * @param other The other project.
+     * @return True when all fields are equal, also in the lists and the render settings.
+     */
+    bool operator==(const Project& other) const;
+    bool operator!=(const Project& other) const { return !(*this == other); }
+};
+
+/**
+ * @brief Read the project.json in @p projectRoot. A field that does not read keeps its default, with a warning.
+ *
+ * @param projectRoot The directory of project.json.
+ * @return The project, named after its folder when the file gives no name. None, after logging why, when there is no project.json or it does not parse.
+ */
+std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
+
+/**
+ * @brief Write @p project to the project.json in @p projectRoot. Fields at their default are left out, and keys that this struct does not know are kept, except in the render block.
+ *
+ * @param projectRoot Created when it is missing.
+ * @param project     The project to write.
+ * @return True when the file was written. A project.json that does not parse is not replaced.
+ */
+[[nodiscard]] bool saveProject(const std::filesystem::path& projectRoot, const Project& project);
+
+/// Whether @p directory contains a project.json.
+bool isProjectRoot(const std::filesystem::path& directory);
+
+/**
+ * @brief Whether a project made for @p engineVersion opens and builds with this engine.
+ *
+ * @param engineVersion A project's engineVersion.
+ * @return True when the major and minor version are this engine's, or when the string is empty.
+ */
+bool compatibleEngine(const std::string& engineVersion);
+
+/**
+ * @brief Find the project that a path belongs to.
+ *
+ * @param start A directory or a file.
+ * @return The root, absolute and normalized. Empty when there is no project.json at @p start or above it, or @p start is empty.
+ */
+std::filesystem::path findProjectRoot(const std::filesystem::path& start);
+
+} // namespace Vkm::Engine
+
+VKM_REFLECT_BEGIN(::Vkm::Engine::SplashEntry)
+    VKM_F(image, "The image to show, by its path from the project's root")
+    VKM_F(seconds, "Seconds it stays at full opacity")
+VKM_REFLECT_END()
+
+// `actions` has a format of its own (actions_json.h).
+VKM_REFLECT_BEGIN(::Vkm::Engine::Project)
+    VKM_F(name, "Titles the window and names the project everywhere")
+    VKM_F(icon, "The game's icon, its window's and its executable's: a small square PNG in the project; none wears the engine's")
+    VKM_F(version, "The game's own version, which names its packages")
+    VKM_F(engineVersion, "The engine release it is made for; `vkm update` moves it to this one")
+    VKM_F(entryScene, "The scene the runtime and the server boot, relative to the project root")
+    VKM_F(tickRate, Config::MIN_TICK_RATE, Config::MAX_TICK_RATE, "Simulation ticks a second, at both ends")
+    VKM_F(maxPlayers, 0.0f, Config::MAX_PLAYERS_PER_GAME, "Seats this game has; one more is refused")
+    VKM_F(netPort, 1024.0f, 65535.0f, "Where the game is served unless a run passes --port")
+    VKM_F(maxLag, 0.0f, Config::MAX_LAG, "The longest round trip, in seconds, that is made up for: past it a client's movement is no longer corrected and a shot is judged late")
+    VKM_F(voiceLimit, "Sounds that play at once: past it the weakest gives way, and each one more costs mixing time")
+    VKM_F(splash, "Logos shown after the engine's own, in order")
+    VKM_F(fonts, "The game's own font files, by their path from the project's root, as a UI Text names them")
+    VKM_F(render, "What the game looks like, as its author left it")
+VKM_REFLECT_END()
