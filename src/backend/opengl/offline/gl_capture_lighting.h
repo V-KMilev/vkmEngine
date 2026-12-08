@@ -3,27 +3,30 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/math/bounds.h"
+#include <glm/glm.hpp>
+
+#include "base/math/aabb.h"
+#include "offline/gl_capture_settle.h"
 
 namespace Vkm::Engine {
 
+struct GLBakeFrame;
 struct LightData;
 
 /**
- * @brief What lit a capture: the lights, the sky and the irradiance volume's light.
- *
- * A capture made under other light is out of date. The volume's own surfels leave the volume
- * fields zero: no other volume lights them.
+ * @brief What lit a capture; one made under other light is out of date.
  */
 struct CaptureLighting {
-    uint64_t lights          = 0;      ///< lightingDigest of the lights that reach the capture.
+    uint64_t lights          = 0;      ///< lightingDigest of the lights that reach what the capture reads.
+    uint64_t shade           = 0;      ///< GLFixedWorld::shadeDigest of the box it describes.
     uint32_t sky             = 0;      ///< GLIBL::version.
     bool     skyReady        = false;
     uint32_t volumeLight     = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
     float    volumeIntensity = 0.0f;   ///< That volume's intensity.
 
     bool operator==(const CaptureLighting& other) const {
-        return lights == other.lights && sky == other.sky && skyReady == other.skyReady
+        return lights == other.lights && shade == other.shade
+            && sky == other.sky && skyReady == other.skyReady
             && volumeLight == other.volumeLight && volumeIntensity == other.volumeIntensity;
     }
 
@@ -31,19 +34,80 @@ struct CaptureLighting {
 };
 
 /**
- * @brief A digest of what a capture reads of @p lights, field by field (no padding).
+ * @brief A digest of the lights a capture reads: the directionals, and those whose radius reaches it.
  *
- * Per type, what the irradiance relight and a probe capture read: a directional's slot and shadow
- * too, since the lowest-slot caster is the shadowed sun; no other light casts in a capture, and a
- * directional has no position, so a sun parented to a mover lights nothing anew. shadowDistance and
- * shadowPriority are left out, as a capture fits and keeps its own map; a flicker's wave, as a
- * capture takes a wavering light steady; and a transient light whole, as a capture takes none.
+ * A directional counts by its sunStep() direction. A flicker's wave is left out, as a capture takes the light steady.
  *
  * @param lights The frame's lights.
- * @param region When given, only the directionals and the lights whose radius reaches it: a lamp
- *               moving elsewhere does not make a capture here out of date.
- * @return Their digest; equal digests light a capture alike.
+ * @param region What the capture reads (captureRegion).
+ * @return Equal for lights that light the capture alike.
  */
-uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB* region = nullptr);
+uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB& region);
+
+/**
+ * @brief The step (sunStep) of the one sun that casts shadows in a capture (lowestSlotDirectionalCaster).
+ *
+ * @param lights The frame's lights.
+ * @return Zero where no sun casts, or the one that does is not in captures.
+ */
+glm::vec3 shadingSun(const std::vector<LightData>& lights);
+
+/**
+ * @brief What lights a capture begun now.
+ *
+ * @param frame      Its lights and its fixed casters.
+ * @param everywhere What lights every capture alike; its lights and its shade are unread.
+ * @param box        World box the capture describes.
+ * @return @p everywhere with the capture's own lights and shade.
+ */
+CaptureLighting lightOver(const GLBakeFrame& frame, const CaptureLighting& everywhere, const Math::AABB& box);
+
+/**
+ * @brief What lit one capture, and what lights it now.
+ *
+ * A change of its shade alone counts once it has rested (CaptureSettle), and at once behind the loading screen.
+ */
+class FollowedLight {
+    public:
+        FollowedLight()  = default;
+        ~FollowedLight() = default;
+
+        FollowedLight(const FollowedLight& other) = default;
+        FollowedLight& operator=(const FollowedLight& other) = default;
+
+        FollowedLight(FollowedLight && other) = default;
+        FollowedLight& operator=(FollowedLight && other) = default;
+
+    public:
+        /**
+         * @brief Looks at what lights the capture, once a frame.
+         *
+         * @param frame      Its lights and its fixed casters.
+         * @param everywhere What lights every capture alike; its lights and its shade are unread.
+         * @param box        World box the capture describes, where it was captured.
+         */
+        void follow(const GLBakeFrame& frame, const CaptureLighting& everywhere, const Math::AABB& box);
+
+        /**
+         * @brief Notes what the capture was lit by.
+         *
+         * @param light lightOver() of the frame it was begun in.
+         */
+        void setLitBy(const CaptureLighting& light) { m_litBy = light; }
+
+        /// What lights it, as of the last follow().
+        const CaptureLighting& now() const { return m_now; }
+
+        /// Whether that is what it was lit by.
+        bool isCurrent() const { return m_now == m_litBy; }
+
+        /// Whether it is current, with no change of its shade still to rest.
+        bool isResting() const { return isCurrent() && m_shade.last() == m_litBy.shade; }
+
+    private:
+        CaptureLighting         m_litBy;
+        CaptureLighting         m_now;
+        CaptureSettle<uint64_t> m_shade;
+};
 
 } // namespace Vkm::Engine
