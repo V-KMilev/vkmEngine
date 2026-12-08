@@ -3,128 +3,79 @@
 #include "net/net_client.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
-#include <type_traits>
+#include <limits>
 #include <utility>
 
 #include <glm/gtc/constants.hpp>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
-#include "core/memory/slot_allocator.h"
-#include "ecs/component/core/net_local.h"
-#include "ecs/component/prefab/net_spawn.h"
+#include "base/container/slot_allocator.h"
+#include "base/math/damp.h"
+#include "ecs/component/net/net_spawn.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
-#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/prefab_instances.h"
 #include "io/scene/prefab.h"
-#include "net/net_session.h"
-#include "net/wire/codecs.h"
+#include "net/message_bodies.h"
+#include "net/net_game.h"
+#include "net/replication/names.h"
+#include "net/replication/silence.h"
+#include "net/replication/snapshot.h"
+#include "net/wire/project_path.h"
+#include "net/wire/protocol.h"
+#include "net/wire/quantize.h"
 #include "net/wire/schema.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-/**
- * @brief Predicted positions kept, in ticks.
- *
- * Longer than NET_COMMAND_MEMORY, a replay's reach, so an answer too old to
- * replay is still measured and reported as the link outrunning the replay,
- * rather than going uncorrected in silence.
- */
-constexpr size_t PREDICTION_HISTORY = 200;
-static_assert(
-    PREDICTION_HISTORY > NET_COMMAND_MEMORY,
-    "an answer older than a replay can reach has to be recognised as one"
-);
+constexpr float LEASE_SECONDS = 0.5f;  ///< How long a lease lasts after the last tick that reported it.
 
-static_assert(
-    std::is_same_v<decltype(NetSpawn::slots), Prefab::BuiltSlots>,
-    "NetSpawn carries the prefab's own record of where an instance was built"
-);
+constexpr float DRAW_CATCH_UP = 6.0f;  ///< How fast the drawn position catches up with the simulated one, per second (Math::damp).
 
-/**
- * @brief How long a lease outlives the last tick it was reported on.
- *
- * Must outlive a bounce and not the push.
- */
-constexpr uint32_t LEASE_TICKS = 32;
-
-/**
- * @brief Below this a disagreement is quantisation plus float noise, not worth a replay.
- */
-constexpr float CORRECTION_FLOOR = 0.003f;
-
-/**
- * @brief How fast what is drawn catches up with what is simulated, per second.
- *
- * Slow enough not to read as a jump, fast enough that nobody shoots where the
- * character is not.
- */
-constexpr float DRAW_CATCH_UP = 6.0f;
-
-/**
- * @brief Past this the error is a teleport or a respawn, drawn at once rather than eased.
- */
-constexpr float DRAW_SNAP = 4.0f;
+constexpr float MAX_TICK_JUMP_SECONDS = 2.0f * NET_LOADING_SECONDS;  ///< How far past the newest snapshot a new one may claim to be. No connection is silent for half as long.
 
 } // namespace
 
-NetClient::NetClient(NetCore& core)
-    : m_core(core)
+NetClient::NetClient(const NetGame& game, NetNames& names)
+    : m_game(game)
+    , m_names(names)
+    , m_interpolation(game.tickRate)
 {
+    m_payload.reserve(Network::MAX_PAYLOAD);
 }
 
 NetClient::~NetClient() = default;
 
-void NetClient::open(const NetAddress& server) {
-    m_connection = std::make_unique<NetConnection>();
-    m_connection->open(server);
+bool NetClient::open(const Network::Address& server) {
+    m_server = server;
+    // The library repeats this Hello until the server answers.
+    HelloBody hello;
+    hello.schema      = NetSchema::fingerprint();
+    hello.actionNames = m_game.actionNames;
+    hello.world       = m_game.world;
+    hello.tickRate    = static_cast<uint16_t>(m_game.tickRate);
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    hello.write(writer);
+    return m_guest.connect(server, NET_PROTOCOL, m_payload.data(), m_payload.size());
 }
 
-void NetClient::close() {
-    // Told, the server frees the seat now instead of at timeout. The goodbye
-    // carries the seat's token, or it is dropped as a forgery.
-    if (m_connection) sendBare(m_core, *m_connection, NetMessage::Goodbye, m_token);
-
-    m_connection.reset();
-    m_localPlayer    = NO_PLAYER;
-    m_localEntity    = EntityId{};
-    m_token          = 0;
-    m_warnedTickJump = false;
-    m_prediction.clear();
-    m_interpolation.clear();
-    m_outbox.clear();
-}
-
-bool NetClient::sendMessage(const uint8_t* bytes, size_t size) {
-    // From the Welcome on: before it, the server has no seat to hand a message to.
-    return isPlaying() && m_outbox.push(bytes, size);
-}
-
-void NetClient::advance(float seconds) {
-    if (m_connection) m_connection->advance(seconds);
-}
-
-bool NetClient::simulates(const Scene& scene, EntityId entity) const {
+bool NetClient::predicts(EntityId entity) const {
     if (!entity) return false;
     if (entity == m_localEntity) return true;
-
     for (const Lease& lease : m_prediction.leases) {
         if (lease.entity == entity) return true;
     }
-
-    // What the server never names is this end's to run - its own, and what runs itself - but a
-    // replay re-runs only what this end predicts, and would run those twice.
-    if (m_prediction.replaying || !scene.isAlive(entity)) return false;
-    if (!m_names.names(scene, entity)) return true;
-    return static_cast<bool>(HierarchyOperations::findInSelfOrAncestors<NetLocal>(scene, entity));
+    return false;
 }
 
 void NetClient::ageLeases() {
-    // A lapsed lease hands the body back to the track held all along.
     if (m_prediction.replaying) return;
     for (Lease& lease : m_prediction.leases) {
         if (lease.ticks > 0) --lease.ticks;
@@ -134,140 +85,144 @@ void NetClient::ageLeases() {
         m_prediction.leases.end(),
         [](const Lease& lease) { return lease.ticks == 0; }
     );
+    // These bodies go back to their interpolation tracks, which were kept all along.
     for (auto it = lapsed; it != m_prediction.leases.end(); ++it) {
-        m_interpolation.hold(it->entity, false);
+        m_interpolation.setPaused(it->entity, false);
         m_prediction.released.push_back(it->entity);
     }
     m_prediction.leases.erase(lapsed, m_prediction.leases.end());
 }
 
+void NetClient::Prediction::drop(size_t count) {
+    commands.erase(commands.begin(), commands.begin() + static_cast<std::ptrdiff_t>(count));
+    positions.erase(positions.begin(), positions.begin() + static_cast<std::ptrdiff_t>(count));
+}
+
 void NetClient::beginTick(const InputCommand& command) {
-    m_prediction.unacknowledged.push_back(command);
-    // Held until the server says it ran them, not just until sent: one frame
-    // can run many ticks, and an unsent command is never run there.
-    if (m_prediction.unacknowledged.size() > NET_COMMAND_MEMORY) {
-        m_prediction.unacknowledged.erase(m_prediction.unacknowledged.begin());
-    }
+    // With nothing to drive yet, there is nothing for the server to run it on.
+    if (!m_localEntity) return;
+    m_prediction.commands.push_back(command);
+    m_prediction.positions.emplace_back(0.0f);
+    if (m_prediction.commands.size() > m_game.history()) m_prediction.drop(1);
 }
 
 void NetClient::endTick(const Scene& scene, uint32_t tick) {
     const Transform* at = scene.tryGet<Transform>(m_localEntity);
-    if (!at) return;
-
-    m_prediction.predicted.push_back({tick, at->position});
-    if (m_prediction.predicted.size() > PREDICTION_HISTORY) {
-        m_prediction.predicted.erase(m_prediction.predicted.begin());
-    }
+    if (!at || m_prediction.commands.empty()) return;
+    const size_t index = tick - m_prediction.commands.front().tick;
+    if (index < m_prediction.positions.size()) m_prediction.positions[index] = at->position;
 }
 
 void NetClient::forgetWorld() {
     m_prediction.clear();
     m_interpolation.clear();
-    m_names.clear();
 }
 
-void NetClient::lease(const std::vector<EntityId>& entities) {
+void NetClient::lease(const Scene& scene, const std::vector<EntityId>& entities) {
     for (EntityId entity : entities) {
         if (!entity || entity == m_localEntity) continue;
+        // A leased entity runs in a replay too, and this end already simulates these.
+        if (!m_names.names(scene, entity)) continue;
+        if (runsAtEachEnd(scene, entity)) continue;
 
         const auto found = std::find_if(
             m_prediction.leases.begin(),
             m_prediction.leases.end(),
             [entity](const Lease& lease) { return lease.entity == entity; }
         );
+        const float seconds = LEASE_SECONDS * static_cast<float>(m_game.tickRate);
+        const auto ticks    = static_cast<uint32_t>(std::ceil(seconds));
         if (found != m_prediction.leases.end()) {
-            found->ticks = LEASE_TICKS;
+            found->ticks = ticks;
             continue;
         }
-        m_prediction.leases.push_back({entity, LEASE_TICKS});
+        m_prediction.leases.push_back({entity, ticks});
         m_prediction.acquired.push_back(entity);
 
-        // Held, not forgotten: interpolating a predicted body would fight the
-        // prediction. The track is what it slides back to on expiry.
-        m_interpolation.hold(entity, true);
+        // Paused, as interpolation would fight the prediction. The body slides back to the track when the lease runs out.
+        m_interpolation.setPaused(entity, true);
     }
 }
 
-void NetClient::restoreHeld(Scene& scene) {
-    for (const Held& held : m_prediction.held) {
-        Transform* at = scene.tryGet<Transform>(held.entity);
+void NetClient::restoreSaved(Scene& scene) {
+    for (const Saved& saved : m_prediction.saved) {
+        Transform* at = scene.tryGet<Transform>(saved.entity);
         if (!at) continue;
-        *at = held.transform;
-        if (!held.hasBody) continue;
-        if (Rigidbody* body = scene.tryGet<Rigidbody>(held.entity)) *body = held.body;
+        *at = saved.transform;
+        if (saved.hasBody) {
+            if (Rigidbody* body = scene.tryGet<Rigidbody>(saved.entity)) *body = saved.body;
+        }
+        if (saved.hasController) {
+            if (CharacterController* controller = scene.tryGet<CharacterController>(saved.entity)) {
+                *controller = saved.controller;
+            }
+        }
     }
 }
 
 void NetClient::reconcile(Scene& scene, uint32_t confirmedTick) {
-    const glm::vec3 authoritative = scene.get<Transform>(m_localEntity).position;
-
+    const std::vector<InputCommand>& commands = m_prediction.commands;
     const auto found = std::find_if(
-        m_prediction.predicted.begin(),
-        m_prediction.predicted.end(),
-        [confirmedTick](const Predicted& p) { return p.tick == confirmedTick; }
+        commands.begin(),
+        commands.end(),
+        [confirmedTick](const InputCommand& command) { return command.tick == confirmedTick; }
     );
-
-    // Older than anything remembered, or already judged: the prediction stands.
-    if (found == m_prediction.predicted.end()) {
-        restoreHeld(scene);
-        return;
-    }
-
-    // What the server has not run is exactly what a replay would run.
-    const auto acknowledged = std::remove_if(
-        m_prediction.unacknowledged.begin(),
-        m_prediction.unacknowledged.end(),
-        [confirmedTick](const InputCommand& command) { return command.tick <= confirmedTick; }
-    );
-    m_prediction.unacknowledged.erase(acknowledged, m_prediction.unacknowledged.end());
-
-    m_prediction.error = glm::length(authoritative - found->position);
-
-    if (m_prediction.error < CORRECTION_FLOOR) {
-        restoreHeld(scene);
-        m_prediction.predicted.erase(m_prediction.predicted.begin(), found + 1);
-        return;
-    }
-
-    // A replay needs an unbroken run from the tick after the confirmed one;
-    // with a gap the prediction stands and the next snapshot tries.
-    if (m_prediction.unacknowledged.empty()
-        || m_prediction.unacknowledged.front().tick != confirmedTick + 1) {
-        // Once per outage: past NET_COMMAND_MEMORY the prediction is never
-        // corrected again and nothing else would say why.
-        if (!m_prediction.warnedNoReplay) {
+    if (found == commands.end()) {
+        // Nothing else would say why the prediction is not corrected.
+        const bool outrun = confirmedTick > 0 && !commands.empty() && commands.front().tick > confirmedTick;
+        if (outrun && !m_prediction.warnedNoReplay) {
             m_prediction.warnedNoReplay = true;
             LOG_WARNING(
-                "The round trip has outrun the commands kept for a replay, so this "
-                "end's prediction is no longer being corrected"
+                "The round trip is longer than the %g s that this project makes up for (maxLag), so this "
+                    "end's prediction is no longer being corrected",
+                static_cast<double>(m_game.maxLag)
             );
         }
-        restoreHeld(scene);
-        m_prediction.predicted.erase(m_prediction.predicted.begin(), found + 1);
+        restoreSaved(scene);
         return;
     }
-
-    // What the picture owes is measured in endReplay, once the replay has run.
-    m_prediction.replay         = m_prediction.unacknowledged;
     m_prediction.warnedNoReplay = false;
 
-    // All of it: the replay records every tick again, and a second answer for
-    // a tick would have the next snapshot correct an error twice.
-    m_prediction.predicted.clear();
+    // The next answer can be for the same tick, and is compared with this one.
+    const glm::vec3 authoritative = scene.get<Transform>(m_localEntity).position;
+    const glm::vec3 predicted = std::exchange(
+        m_prediction.positions[static_cast<size_t>(found - commands.begin())],
+        authoritative
+    );
+    m_prediction.error = glm::length(authoritative - predicted);
+
+    if (m_prediction.error <= rounding()) {
+        restoreSaved(scene);
+    } else {
+        // endReplay() sets the drawn offsets, once the replay has run.
+        m_prediction.replay.assign(found + 1, commands.end());
+        m_prediction.corrected = true;
+    }
+
+    // Where a repeat ran in a command's place, the server still has to hear the command, for its edges.
+    const uint32_t heard = m_prediction.heard;
+    const auto needed = std::find_if(
+        commands.begin(),
+        found,
+        [heard](const InputCommand& command) { return command.tick > heard; }
+    );
+    m_prediction.drop(static_cast<size_t>(needed - commands.begin()));
+}
+
+float NetClient::rounding() const {
+    // Half a step of the answer, half of where a replay started, and half a step of the speed over the ticks since, along each axis.
+    const float seconds = static_cast<float>(m_prediction.commands.size()) / static_cast<float>(m_game.tickRate);
+    return glm::root_three<float>() * (Quantize::POSITION_STEP + 0.5f * Quantize::VELOCITY_STEP * seconds);
 }
 
 void NetClient::endReplay(const Scene& scene) {
-    const bool ran = !m_prediction.replay.empty();
     m_prediction.replaying = false;
     m_prediction.replay.clear();
-    if (!ran) return;
+    if (!std::exchange(m_prediction.corrected, false)) return;
 
-    // What the picture owes: where the player last saw each predicted body,
-    // less where the replay put it.
-    for (const Held& held : m_prediction.held) {
-        const Transform* at = scene.tryGet<Transform>(held.entity);
-        if (!at) continue;
-        correctDraw(held.entity, held.transform.position + drawOffsetFor(held.entity), at->position);
+    // Each body eases from where the player last saw it to where the replay put it.
+    for (const Saved& saved : m_prediction.saved) {
+        correctDraw(scene, saved.entity, saved.transform.position + drawOffsetFor(saved.entity));
     }
 }
 
@@ -278,10 +233,23 @@ glm::vec3 NetClient::drawOffsetFor(EntityId entity) const {
     return glm::vec3(0.0f);
 }
 
-void NetClient::correctDraw(EntityId entity, const glm::vec3& drawn, const glm::vec3& simulated) {
-    // Set, not added: what came in already counts the outstanding offset.
-    glm::vec3 offset = drawn - simulated;
-    if (glm::length(offset) > DRAW_SNAP) offset = glm::vec3(0.0f);
+float NetClient::easedMost(const Scene& scene, EntityId entity) const {
+    const Collider*  collider = scene.tryGet<Collider>(entity);
+    const Rigidbody* body     = scene.tryGet<Rigidbody>(entity);
+    if (!collider || !body) return std::numeric_limits<float>::max();
+
+    const Physics::AABB box = colliderLocalBounds(scene, entity, *collider);
+    const float lag = roundTrip() + renderDelay() / static_cast<float>(m_game.tickRate);
+    return glm::length(box.max - box.min) + glm::length(body->linearVelocity) * lag;
+}
+
+void NetClient::correctDraw(const Scene& scene, EntityId entity, const glm::vec3& drawn) {
+    const Transform* at = scene.tryGet<Transform>(entity);
+    if (!at) return;
+
+    // Set and not added, as the drawn position already includes what was left of the last offset.
+    glm::vec3 offset = drawn - at->position;
+    if (glm::length(offset) > easedMost(scene, entity)) offset = glm::vec3(0.0f);
 
     for (DrawCorrection& correction : m_prediction.corrections) {
         if (correction.entity != entity) continue;
@@ -292,8 +260,11 @@ void NetClient::correctDraw(EntityId entity, const glm::vec3& drawn, const glm::
     m_prediction.corrections.push_back({entity, offset});
 }
 
-void NetClient::applyDrawCorrection(Scene& scene, float deltaTime) {
-    const float kept = std::max(0.0f, 1.0f - DRAW_CATCH_UP * deltaTime);
+const std::vector<NetClient::DrawCorrection>& NetClient::workOffCorrections(
+    const Scene& scene,
+    float deltaTime
+) {
+    const float kept = 1.0f - Math::damp(DRAW_CATCH_UP, deltaTime);
     for (DrawCorrection& correction : m_prediction.corrections) correction.offset *= kept;
 
     const auto settled = std::remove_if(
@@ -305,20 +276,7 @@ void NetClient::applyDrawCorrection(Scene& scene, float deltaTime) {
         }
     );
     m_prediction.corrections.erase(settled, m_prediction.corrections.end());
-
-    for (const DrawCorrection& correction : m_prediction.corrections) {
-        offsetDrawn(scene, correction.entity, correction.offset);
-    }
-}
-
-void NetClient::removeDrawCorrection(Scene& scene) {
-    for (const DrawCorrection& correction : m_prediction.corrections) {
-        offsetDrawn(scene, correction.entity, -correction.offset);
-    }
-}
-
-void NetClient::offsetDrawn(Scene& scene, EntityId entity, const glm::vec3& by) {
-    if (Transform* at = scene.tryGet<Transform>(entity)) at->position += by;
+    return m_prediction.corrections;
 }
 
 void NetClient::interpolate(Scene& scene, float deltaTime) {
@@ -329,143 +287,193 @@ void NetClient::interpolate(Scene& scene, float deltaTime) {
         before.push_back(at ? at->position + drawOffsetFor(entity) : glm::vec3(0.0f));
     }
 
-    m_interpolation.apply(scene, deltaTime, static_cast<float>(m_core.tickRate), NET_SNAPSHOT_RATE);
+    m_interpolation.apply(scene, deltaTime);
 
     for (size_t i = 0; i < m_prediction.released.size(); ++i) {
-        const EntityId entity = m_prediction.released[i];
-        const Transform* at = scene.tryGet<Transform>(entity);
-        if (!at) continue;
-        correctDraw(entity, before[i], at->position);
+        correctDraw(scene, m_prediction.released[i], before[i]);
     }
     m_prediction.released.clear();
 }
 
-bool NetClient::receive(Scene& scene, ResourceManager& resources) {
-    NetAddress from;
-    // Bounded rather than drained - see NetCore::MAX_READS_PER_FRAME.
-    for (size_t read = 0; read < NetCore::MAX_READS_PER_FRAME; ++read) {
-        if (!m_core.socket.receive(m_core.datagram, from)) break;
-        if (!m_connection || !(from == m_connection->peer())) continue;
-
-        // Checked before the connection sees it: a server address is as easy to forge.
-        BitReader       reader  = receivedPayload(m_core);
-        NetMessage      message = NetMessage::Hello;
-        uint64_t        token   = 0;
-        const NetSender sender  = readMessageHeader(reader, message, token);
-        if (sender == NetSender::Unknown) continue;
-
-        // All another build can say that this end understands is a refusal.
-        if (sender == NetSender::OtherBuild) {
-            if (message != NetMessage::Refuse || m_localPlayer != NO_PLAYER || token != m_token) {
-                continue;
-            }
-            return onRefuse(reader);
+bool NetClient::receive(Scene& scene) {
+    using Kind = Network::Guest::Event::Kind;
+    while (m_guest.poll(m_event)) {
+        switch (m_event.kind) {
+            case Kind::Welcome:
+                if (!onWelcome(scene)) return false;
+                break;
+            case Kind::Refused:
+                return onRefused();
+            case Kind::Payload:
+                if (!onPayload(scene)) return false;
+                break;
+            case Kind::Message:
+                // The server never sends a message.
+                break;
+            case Kind::Leave:
+                if (m_event.ending == Network::Ending::Goodbye) {
+                    LOG_INFO("The server closed the game");
+                    return end(NetEnd::ServerClosed);
+                }
+                LOG_ERROR(
+                    "Lost the server: nothing heard for %.0f seconds",
+                    static_cast<double>(Network::TIMEOUT_SECONDS)
+                );
+                return end(NetEnd::ServerSilent);
         }
-
-        // The token Hellos echo. The connection does not see it, since nothing
-        // proves the sender; a forged one costs one Hello and a fresh Challenge.
-        if (message == NetMessage::Challenge) {
-            if (m_localPlayer == NO_PLAYER) m_token = token;
-            continue;
-        }
-        if (token != m_token) continue;
-
-        m_core.acknowledged.clear();
-        const bool accepted = m_connection->accept(
-            m_core.datagram.data(),
-            m_core.datagram.size(),
-            m_core.scratch,
-            m_core.acknowledged
-        );
-        if (!accepted) continue;
-
-        bool open = true;
-        switch (message) {
-            case NetMessage::Welcome:  open = onWelcome(scene, reader); break;
-            case NetMessage::Refuse:   open = onRefuse(reader);         break;
-            case NetMessage::Goodbye:  open = onGoodbye();              break;
-            case NetMessage::Snapshot: onSnapshot(scene, reader);       break;
-            default: break;
-        }
-        if (!open) return false;
     }
-
-    if (m_connection && m_connection->timedOut()) {
-        m_core.lastError = "the server stopped answering";
-        LOG_ERROR("Lost the server: nothing heard for %.0f seconds", NetConnection::TIMEOUT_SECONDS);
-        return false;
-    }
-
-    // Once a frame, not per snapshot: the cap is on a frame's file reads.
-    buildSpawned(scene, resources);
     return true;
 }
 
-bool NetClient::onWelcome(Scene& scene, BitReader& reader) {
-    const PlayerId player = static_cast<PlayerId>(reader.u16());
-    const uint32_t slot   = reader.u32();
+bool NetClient::end(NetEnd why) {
+    m_ending = why;
+    return false;
+}
 
-    // Else this end would report itself playing with no entity to play.
-    if (reader.failed() || player == NO_PLAYER) {
-        m_core.lastError = "the server's welcome did not say who this end is";
+bool NetClient::onPayload(Scene& scene) {
+    // An empty payload is a keep-alive.
+    if (m_event.bytes.empty()) return true;
+
+    Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
+    NetMessage kind = NetMessage::Snapshot;
+    if (!readKind(reader, kind)) return true;
+    if (kind == NetMessage::Snapshot) onSnapshot(scene, reader);
+    if (kind == NetMessage::World)    return onWorld(reader);
+    return true;
+}
+
+bool NetClient::onWelcome(Scene& scene) {
+    Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
+    WelcomeBody welcome;
+    welcome.read(reader);
+
+    // This end would otherwise say it is playing while it has no entity to drive.
+    if (reader.failed() || welcome.player == NO_PLAYER) {
         LOG_ERROR("Welcome ended early or named no player; not joining");
-        return false;
+        return end(NetEnd::BadWelcome);
     }
+    // Another number than the server's, until this end has loaded the world that a World message names.
+    const uint8_t generation = welcome.worldGeneration;
+    m_worldGeneration = welcome.current ? generation : static_cast<uint8_t>(generation - 1);
 
-    m_localPlayer = player;
-    m_localEntity = m_names.claim(scene, slot);
-    if (!m_localEntity) {
-        m_core.lastError = "the server named an entity this world cannot hold";
-        LOG_ERROR(
-            "Welcome named slot %u; the wire may name up to %u",
-            slot,
-            SlotAllocator::MAX_CLAIMED_INDEX
-        );
-        return false;
+    m_localPlayer = welcome.player;
+    // The slot names an entity of the server's world, which this end has yet to load (completeWorld).
+    if (!welcome.current) {
+        LOG_INFO("Joined as player %u; loading the server's world", m_localPlayer);
+        return true;
     }
-    LOG_INFO("Joined as player %u, driving entity %u", m_localPlayer, slot);
+    if (!claimLocalEntity(scene, welcome.slot)) return false;
+    LOG_INFO("Joined as player %u, driving entity %u", m_localPlayer, welcome.slot);
     return true;
 }
 
-bool NetClient::onRefuse(BitReader& reader) {
-    const auto reason = static_cast<NetRefusal>(reader.u8());
-    m_core.lastError = toString(reason);
-    LOG_ERROR("Refused: %s", m_core.lastError.c_str());
-    if (reason == NetRefusal::Mismatch) {
-        LOG_ERROR("This end replicates: %s", NetSchema::get().describe().c_str());
-    } else if (reason == NetRefusal::TickRate) {
+bool NetClient::onWorld(Network::BitReader& reader) {
+    WorldBody world;
+    world.read(reader);
+    if (reader.failed()) return true;
+    if (world.generation == m_worldGeneration) return true;  // already loaded here; the server may repeat the message until it hears so
+
+    // The server chooses this path, so only a scene inside the project is opened.
+    if (!isProjectJsonPath(world.path)) {
+        LOG_ERROR(
+            "The server moved to '%s', which is no scene inside the project; leaving",
+            world.path.c_str()
+        );
+        return end(NetEnd::BadWorld);
+    }
+    if (m_world.named && m_world.generation == world.generation) return true;
+    m_world = WorldToLoad{
+        std::move(world.path),
+        world.fingerprint,
+        world.slot,
+        world.generation,
+        true,
+        false
+    };
+    LOG_INFO("The server moved to '%s'; loading it", m_world.path.c_str());
+    return true;
+}
+
+std::string NetClient::consumeSceneToLoad() {
+    if (!m_world.named || m_world.consumed) return {};
+    m_world.consumed = true;
+    return m_world.path;
+}
+
+bool NetClient::completeWorld(Scene& scene) {
+    const WorldToLoad world = m_world;
+    m_world = WorldToLoad{};
+    if (world.fingerprint != 0 && m_game.world != 0 && world.fingerprint != m_game.world) {
+        LOG_ERROR(
+            "Loaded '%s', but not as the server has it (%016llx here, %016llx there); leaving",
+            world.path.c_str(),
+            static_cast<unsigned long long>(m_game.world),
+            static_cast<unsigned long long>(world.fingerprint)
+        );
+        return end(NetEnd::WrongWorld);
+    }
+    if (!claimLocalEntity(scene, world.slot)) return false;
+    m_worldGeneration = world.generation;
+    LOG_INFO("Playing on in '%s', driving entity %u", world.path.c_str(), world.slot);
+    return true;
+}
+
+bool NetClient::claimLocalEntity(Scene& scene, uint32_t slot) {
+    m_localEntity = m_names.claim(scene, slot);
+    if (m_localEntity) return true;
+    LOG_ERROR(
+        "The server named slot %u for this end; the wire may name up to %u",
+        slot,
+        SlotAllocator::MAX_CLAIMED_INDEX
+    );
+    return end(NetEnd::BadSlot);
+}
+
+bool NetClient::onRefused() {
+    if (m_event.refusal == Network::Refusal::Protocol) {
+        LOG_ERROR(
+            "Refused: the server is another build, speaking another protocol than this one's %u",
+            NET_PROTOCOL
+        );
+        return end(NetEnd::OtherBuild);
+    }
+    Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
+    RefuseBody refusal;
+    refusal.read(reader);
+    m_refusal = refusal.reason;
+    LOG_ERROR("Refused: %s", toString(m_refusal));
+    if (m_refusal == NetRefusal::Mismatch) {
+        LOG_ERROR("This end replicates: %s", NetSchema::describe().c_str());
+    } else if (m_refusal == NetRefusal::TickRate) {
         LOG_ERROR(
             "This end ticks at %u a second; the project's tickRate must match the server's",
-            m_core.tickRate
+            m_game.tickRate
         );
     }
-    return false;
+    return end(NetEnd::Refused);
 }
 
-bool NetClient::onGoodbye() {
-    m_core.lastError = "the server closed the game";
-    LOG_INFO("The server closed the game");
-    return false;
-}
-
-void NetClient::holdPredicted(Scene& scene, std::vector<DrawnFrom>& takenFrom) {
-    m_prediction.held.clear();
-    const auto holdAside = [&](EntityId entity) {
+void NetClient::savePredicted(Scene& scene, std::vector<DrawnFrom>& takenFrom) {
+    m_prediction.saved.clear();
+    const auto save = [&](EntityId entity) {
         const Transform* at = scene.tryGet<Transform>(entity);
         if (!at) return;
-        Held held;
-        held.entity    = entity;
-        held.transform = *at;
+        Saved saved;
+        saved.entity    = entity;
+        saved.transform = *at;
         if (const Rigidbody* body = scene.tryGet<Rigidbody>(entity)) {
-            held.hasBody = true;
-            held.body    = *body;
+            saved.hasBody = true;
+            saved.body    = *body;
         }
-        m_prediction.held.push_back(held);
+        if (const CharacterController* controller = scene.tryGet<CharacterController>(entity)) {
+            saved.hasController = true;
+            saved.controller    = *controller;
+        }
+        m_prediction.saved.push_back(saved);
     };
-    holdAside(m_localEntity);
+    save(m_localEntity);
 
-    // Not a body taken this snapshot: restoring its interpolated pose would keep
-    // the simulation a render delay behind.
+    // A body leased since the last snapshot is left out: it still has its interpolated pose, and putting that back would keep the simulation behind by the interpolation delay.
     takenFrom.clear();
     for (const Lease& lease : m_prediction.leases) {
         const bool justTaken = std::find(
@@ -474,7 +482,7 @@ void NetClient::holdPredicted(Scene& scene, std::vector<DrawnFrom>& takenFrom) {
             lease.entity
         ) != m_prediction.acquired.end();
         if (!justTaken) {
-            holdAside(lease.entity);
+            save(lease.entity);
         } else if (const Transform* at = scene.tryGet<Transform>(lease.entity)) {
             takenFrom.push_back({lease.entity, at->position + drawOffsetFor(lease.entity)});
         }
@@ -482,223 +490,184 @@ void NetClient::holdPredicted(Scene& scene, std::vector<DrawnFrom>& takenFrom) {
 }
 
 bool NetClient::adoptServerTick(uint32_t serverTick) {
-    // One impossible tick would head every track, and each true sample after
-    // it would be dropped as older.
-    if (m_core.serverTick != 0 && serverTick > m_core.serverTick + NET_MAX_TICK_JUMP) {
-        m_connection->refuse();
+    // An impossible tick would be the newest of every track, and each real sample after it would be dropped as older.
+    if (m_serverTick != 0 && serverTick > m_serverTick + MAX_TICK_JUMP_SECONDS * m_game.tickRate) {
+        m_guest.refusePayload();
         if (!m_warnedTickJump) {
             m_warnedTickJump = true;
             LOG_ERROR(
                 "A snapshot claimed tick %u against %u; ignoring it and any like it",
                 serverTick,
-                m_core.serverTick
+                m_serverTick
             );
         }
         return false;
     }
-    m_core.serverTick = serverTick;
-    m_warnedTickJump  = false;
+    m_serverTick     = serverTick;
+    m_warnedTickJump = false;
     return true;
 }
 
-void NetClient::onSnapshot(Scene& scene, BitReader& reader) {
-    const uint32_t serverTick    = reader.u32();
-    const uint32_t confirmedTick = reader.u32();
-    const uint32_t heard         = reader.u32();
-    const uint32_t lowWater      = reader.bits(NET_QUEUE_DEPTH_BITS);
-    const uint16_t messages      = reader.u16();
+void NetClient::onSnapshot(Scene& scene, Network::BitReader& reader) {
+    SnapshotHeader header;
+    header.read(reader);
+    // It describes a world this end does not have: the last one, or the next one before it is loaded.
+    if (!reader.failed() && header.worldGeneration != m_worldGeneration) return;
 
-    // A header cut short reads as zeros, and a server tick of zero switches
-    // the jump guard off.
+    // A header cut short reads as zeros, and a server tick of zero would switch off the check in adoptServerTick().
     if (reader.failed()) {
-        m_connection->refuse();
+        m_guest.refusePayload();
         return;
     }
-    if (!adoptServerTick(serverTick)) return;
-    m_interpolation.heard(serverTick, static_cast<float>(m_core.tickRate));
-    m_prediction.heard = heard;
-    m_outbox.acknowledge(messages);
-    m_prediction.pacing.report(lowWater, m_connection->roundTrip(), static_cast<float>(m_core.tickRate));
+    if (!adoptServerTick(header.serverTick)) return;
+    m_interpolation.heard(header.serverTick);
+    m_prediction.heard = header.heard;
+    m_prediction.pacing.report(header.lowWater, roundTrip(), m_game.tickRate);
 
     std::vector<DrawnFrom> takenFrom;
-    holdPredicted(scene, takenFrom);
+    savePredicted(scene, takenFrom);
 
-    // Before reading: an absent component means "as last time", and last time
-    // must be the server's word, not the smoothing's.
+    // Before the read: a component the snapshot leaves out is the same as last time, and that must be the server's value, not the smoothed one.
     m_interpolation.restoreConfirmed(scene);
 
     m_touched.clear();
     m_lost.clear();
-    const bool read = readSnapshot(scene, NetSchema::get(), reader, m_names, &m_touched, &m_lost);
+    const bool read = readSnapshot(scene, reader, m_names, &m_touched, &m_lost);
 
-    // Gone even from a body that faulted later: the losses come first.
+    // Also when the rest of the snapshot is malformed, as it names its losses first.
     for (const EntityId entity : m_lost) m_interpolation.forget(entity);
 
     if (!read) {
-        // Un-acknowledged too: the sender never re-describes what it believes
-        // this end holds, so a standing claim would freeze those bodies.
-        m_connection->refuse();
+        // Refused, so that it is not acknowledged. The server never describes again what it believes this end has.
+        m_guest.refusePayload();
 
-        // Else the scene keeps half a snapshot and the prediction is gone.
-        restoreHeld(scene);
+        // The scene would otherwise keep half a snapshot in place of the prediction.
+        restoreSaved(scene);
 
-        LOG_ERROR("A snapshot did not decode; waiting for the next one");
+        if (!m_toldBadSnapshot) {
+            LOG_ERROR(
+                "A snapshot did not decode; waiting for the next one, and saying no more of any like it"
+            );
+        }
+        m_toldBadSnapshot = true;
         return;
     }
 
+    recordTouched(scene, header.serverTick);
+    easeLeased(scene, takenFrom);
+
+    // After the read, as the snapshot may have said that this end's entity is gone.
+    if (scene.has<Transform>(m_localEntity)) reconcile(scene, header.confirmedTick);
+    else                                     restoreSaved(scene);
+}
+
+void NetClient::recordTouched(const Scene& scene, uint32_t serverTick) {
     for (const EntityId entity : m_touched) {
         if (!scene.isAlive(entity)) continue;
-        // The entity this end drives is predicted, not drawn late.
+        // The entity this end drives is predicted, not interpolated.
         if (entity == m_localEntity) continue;
         const Transform* at = scene.tryGet<Transform>(entity);
         if (!at) continue;
         m_interpolation.record(entity, serverTick, at->position, at->rotation);
     }
+}
 
-    // A body just taken keeps the server's word and eases across the handover.
-    for (const DrawnFrom& taken : takenFrom) {
-        const Transform* at = scene.tryGet<Transform>(taken.entity);
-        if (!at) continue;
-        correctDraw(taken.entity, taken.drawn, at->position);
-    }
+void NetClient::easeLeased(const Scene& scene, const std::vector<DrawnFrom>& takenFrom) {
+    for (const DrawnFrom& taken : takenFrom) correctDraw(scene, taken.entity, taken.drawn);
     m_prediction.acquired.clear();
-
-    // After the body is read: the snapshot may have reported this end's entity gone.
-    if (scene.has<Transform>(m_localEntity)) reconcile(scene, confirmedTick);
-    else                                     restoreHeld(scene);
 }
 
 void NetClient::send() {
-    if (!m_connection) return;
+    // The library repeats the Hello by itself.
+    if (m_localPlayer == NO_PLAYER) return;
 
-    // Not before the first tick: a behavior sets the action count the hello carries.
-    if (!m_core.ticked) return;
+    Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+    writeKind(writer, NetMessage::Command);
 
-    std::vector<uint8_t>& payload = m_core.payload;
-    BitWriter writer(payload, NetConnection::MAX_PAYLOAD);
-    // Zero on the first Hello, then the Challenge's token, proving this end hears.
-    const NetMessage message = m_localPlayer == NO_PLAYER ? NetMessage::Hello : NetMessage::Command;
-    writeMessageHeader(writer, message, m_token);
-    if (m_localPlayer == NO_PLAYER) {
-        // Repeated every send until answered, so a lost Hello or Challenge
-        // needs no retry timer.
-        writer.u32(NetSchema::get().fingerprint());
-        writer.u8(static_cast<uint8_t>(m_core.actionCount));
-        writer.u64(m_core.actionNames);
-        writer.u64(m_core.world);
-        writer.u16(static_cast<uint16_t>(m_core.tickRate));
-    } else {
-        // The server tick being drawn, before the commands so it reads without any.
-        const double   drawn = m_interpolation.renderTick();
-        const uint32_t whole = drawn > 0.0 ? static_cast<uint32_t>(drawn) : 0u;
-        writer.u32(whole);
-        const double   past  = drawn - static_cast<double>(whole);
-        writer.bits(static_cast<uint32_t>(past * 255.0), NET_DRAWN_FRACTION_BITS);
+    CommandPreamble preamble;
+    preamble.worldGeneration = m_worldGeneration;
+    preamble.drawnTick       = m_interpolation.renderTick();
+    preamble.write(writer);
 
-        const size_t first   = firstCommandToSend(
-            m_prediction.unacknowledged,
-            m_prediction.heard,
-            m_prediction.sent
-        );
-        const size_t written = writeCommands(writer, m_prediction.unacknowledged, first, m_core.actionCount);
-        if (written > 0) {
-            m_prediction.sent = std::max(
-                m_prediction.sent,
-                m_prediction.unacknowledged[first + written - 1].sequence
-            );
-        }
-
-        // In the room the commands left: they are for this tick, the messages for whenever.
-        m_outbox.write(writer, 8u * NetConnection::MAX_PAYLOAD - writer.bitCount());
-    }
-    writer.finish();
-
-    m_connection->frame(payload.data(), payload.size(), m_core.datagram);
-    m_core.socket.send(m_connection->peer(), m_core.datagram.data(), m_core.datagram.size());
+    writeCommands(writer, m_prediction.commands, m_prediction.heard, m_game.actionCount);
+    m_guest.send(m_payload.data(), m_payload.size());
 }
 
-void NetClient::buildSpawned(Scene& scene, ResourceManager& resources) {
-    // Collected first: a build changes what the walk is over.
-    std::vector<EntityId> waiting;
-    scene.forEach<NetSpawn>([&](EntityId root, const NetSpawn&) { waiting.push_back(root); });
-    if (waiting.empty()) return;
-    std::sort(waiting.begin(), waiting.end(), [](EntityId a, EntityId b) { return a.slot() < b.slot(); });
+void NetClient::buildSpawn(Scene& scene, ResourceManager& resources) {
+    EntityId root;
+    scene.forEach<NetSpawn>([&root](EntityId waiting, const NetSpawn&) {
+        if (!root || waiting.slot() < root.slot()) root = waiting;
+    });
+    if (!root) return;
+    const NetSpawn spawn = scene.get<NetSpawn>(root);
+    scene.remove<NetSpawn>(root);
 
-    uint32_t built = 0;
-    for (EntityId root : waiting) {
-        if (built == NET_SPAWN_BUILDS_PER_FRAME) break;
-
-        const NetSpawn spawn = scene.get<NetSpawn>(root);
-        scene.remove<NetSpawn>(root);
-
-        // What the decoder refused arrives with no path.
-        if (spawn.prefab.empty()) {
-            LOG_ERROR(
-                "The server spawned something this end cannot read (slot %u here); nothing is built there",
-                root.slot()
-            );
-            continue;
-        }
-        // Already built; said again because the confirmation was lost.
-        if (const PrefabInstance* instance = scene.tryGet<PrefabInstance>(root)) {
-            if (instance->source != spawn.prefab) {
-                LOG_ERROR(
-                    "The server spawned '%s' where this end holds '%s' (slot %u here); it is left as it is",
-                    spawn.prefab.c_str(),
-                    instance->source.c_str(),
-                    root.slot()
-                );
-            }
-            continue;
-        }
-        // Part of an instance built without named slots (too large to name).
-        if (scene.has<PrefabEntity>(root)) {
-            LOG_ERROR(
-                "The server spawned '%s' where this end holds part of an instance (slot %u here) "
-                    "it built; nothing is built over it",
-                spawn.prefab.c_str(),
-                root.slot()
-            );
-            continue;
-        }
-
-        buildInto(scene, resources, root, spawn);
-        ++built;
+    // The decoder clears the path of a spawn it refuses.
+    if (spawn.prefab.empty()) {
+        LOG_ERROR(
+            "The server spawned something this end cannot read (slot %u here); nothing is built there",
+            root.slot()
+        );
+        return;
     }
+    // Already built. The server said it again because the acknowledgement was lost.
+    if (const PrefabInstance* instance = scene.tryGet<PrefabInstance>(root)) {
+        if (instance->source != spawn.prefab) {
+            LOG_ERROR(
+                "The server spawned '%s' where this end holds '%s' (slot %u here); it is left as it is",
+                spawn.prefab.c_str(),
+                instance->source.c_str(),
+                root.slot()
+            );
+        }
+        return;
+    }
+    // Part of an instance built here, whose spawn named no slots because it has too many entities.
+    if (scene.has<PrefabEntity>(root)) {
+        LOG_ERROR(
+            "The server spawned '%s' where this end holds part of an instance (slot %u here) "
+                "it built; nothing is built over it",
+            spawn.prefab.c_str(),
+            root.slot()
+        );
+        return;
+    }
+    buildInto(scene, resources, root, spawn);
 }
 
 void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId root, const NetSpawn& spawn) {
-    // Set aside what snapshots said of this root: the prefab would overwrite
-    // it, and the server, holding it confirmed, would never say it again.
-    const NetSchema& schema = NetSchema::get();
+    // The prefab would overwrite what the snapshots said of this root, and the server would never say it again.
+    const std::vector<NetType>& types = NetSchema::types();
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> said;
-    for (uint32_t type = 0; type < schema.size(); ++type) {
-        const NetType& row = schema.types()[type];
+    for (uint32_t type = 0; type < types.size(); ++type) {
+        const NetType& row = types[type];
         if (!row.has(scene, root)) continue;
         std::vector<uint8_t> bytes;
-        BitWriter writer(bytes, UdpSocket::MAX_DATAGRAM);
+        Network::BitWriter writer(bytes, Network::UdpSocket::MAX_DATAGRAM);
         row.encode(scene, root, writer);
-        writer.finish();
         said.emplace_back(type, std::move(bytes));
     }
 
-    // A root the wire never placed - a static body - stands where it was built.
+    // The server never sends the pose of some roots, such as a static body.
     if (!scene.has<Transform>(root)) scene.add(root, Transform{spawn.at});
     scene.add(root, PrefabInstance{spawn.prefab, {}});
 
     const Prefab::BuiltSlots* slots = spawn.slots.empty() ? nullptr : &spawn.slots;
-    if (!Prefab::instantiateInto(scene, resources, spawn.prefab, root, {}, nullptr, slots)) {
-        // The root stays: the server still holds an entity at this slot.
+    if (!Prefab::instantiateInto(scene, resources, PrefabInstance{spawn.prefab, {}}, root, {slots})) {
+        // The root stays, as the server still has an entity at this slot.
         LOG_ERROR("The server built '%s' and this end could not", spawn.prefab.c_str());
         scene.remove<PrefabInstance>(root);
     }
 
+    // This end wrote these bytes, so a slot in them is one of its own.
+    auto bySlot = [&](uint32_t slot) { return scene.liveAt(slot); };
+    const EntityResolver resolve(bySlot);
     for (const auto& [type, bytes] : said) {
-        BitReader reader(bytes.data(), bytes.size());
-        schema.types()[type].decode(scene, root, reader);
+        Network::BitReader reader(bytes.data(), bytes.size());
+        types[type].decode(scene, root, reader, resolve);
     }
 
-    // A slot was already held here, so the ends' slots now differ.
+    // Some slot was already taken here.
     if (slots && Prefab::builtSlotsOf(scene, root) != spawn.slots) {
         LOG_WARNING(
             "'%s' (slot %u here) was not built into every slot the server used; a later spawn may "
@@ -712,10 +681,10 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
 std::string NetClient::describe() const {
     char line[320];
     if (!isPlaying()) {
-        const std::string server = m_connection ? m_connection->peer().toString() : std::string{"nowhere"};
-        std::snprintf(line, sizeof(line), "joining %s", server.c_str());
+        std::snprintf(line, sizeof(line), "joining %s", m_server.toString().c_str());
         return line;
     }
+    const Network::Link link = m_guest.link();
     std::snprintf(
         line,
         sizeof(line),
@@ -723,9 +692,9 @@ std::string NetClient::describe() const {
             "by %.0f mm, drawing %.0f ticks behind, smoothing %zu entities, "
             "server queue low %.1f aiming at %.1f, ticking %+.1f%%",
         m_localPlayer,
-        roundTrip() * 1000.0f,
-        m_connection ? m_connection->roundTripVariation() * 1000.0f : 0.0f,
-        m_connection ? m_connection->lossFraction() * 100.0f : 0.0f,
+        link.roundTrip * 1000.0f,
+        link.roundTripVariation * 1000.0f,
+        link.lossFraction * 100.0f,
         m_prediction.error * 1000.0f,
         renderDelay(),
         m_interpolation.tracked(),
