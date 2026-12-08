@@ -1,215 +1,142 @@
 #pragma once
 
-#include <algorithm>
-#include <cfloat>
+#include <cstddef>
+#include <filesystem>
+#include <string>
 
 #include <imgui.h>
 
-#include "ui/editor_style.h"
+#include "ui/style/editor_icons.h"
 
 namespace Vkm::Engine {
 
 enum class DialogResult {
-    None,     ///< Nothing chosen; the dialog stays open.
-    Confirm,  ///< Confirm button or Enter.
-    Alt,      ///< Optional third action ("Don't Save").
-    Cancel,   ///< Cancel button or Escape.
+    None,     ///< The dialog stays open.
+    Confirm,  ///< The confirm button or Enter.
+    Alt,      ///< The third button, such as "Don't Save".
+    Cancel,   ///< The Cancel button or Escape.
+};
+
+/// A picker is wider than a form, and as tall as the user drags it.
+enum class DialogKind { Form, Picker };
+
+/**
+ * @brief Begin a centered modal dialog while @p wantOpen is true, and close it on the frame it turns false.
+ *
+ * While another dialog is open, this one waits.
+ *
+ * @param title    The dialog's title, which is also its popup id.
+ * @param wantOpen Whether the dialog should be open. Cleared here when ImGui closed it by itself.
+ * @param kind     A form or a picker.
+ * @return Whether the dialog is open. Only then draw the content, and call dialogButtons and endDialog.
+ */
+bool beginDialog(const char* title, bool& wantOpen, DialogKind kind = DialogKind::Form);
+
+/**
+ * @brief Begin a window with the editor's title bar, as ImGui::Begin does.
+ *
+ * The caller ends it whatever this returns.
+ *
+ * @param name  The title, which is also the window's id.
+ * @param open  Cleared by the window's close button. Null draws no close button.
+ * @param flags ImGui's window flags.
+ * @return Whether the window is showing.
+ */
+bool beginTitledWindow(const char* name, bool* open, ImGuiWindowFlags flags);
+
+/// One page of a settings window.
+struct SettingsPage {
+    const char* name = "";
+    EditorIcon  icon = EditorIcon::None;
 };
 
 /**
- * @brief Open (when @p wantOpen) and begin the centered modal, first of the dialog scaffold's three calls.
+ * @brief The row under a settings window's page.
  *
- *   if (beginDialog("Rename Asset", m_renameOpen)) {
- *       // ...content...
- *       switch (dialogButtons(m_renameOpen, "Rename", nameValid)) { ... }
- *       endDialog();
- *   }
- *
- * @param title    ImGui title and popup id.
- * @param wantOpen Dialog-visible intent; cleared when dismissed by a path that skipped dialogButtons.
- * @param initialSize First-open size in screen pixels (px() of a design size); zero fits the content.
- * @param minimumSize Smallest drag size; read only with @p initialSize.
- * @return Whether the modal is open; content, dialogButtons and endDialog run only when true.
+ * Each part is drawn only when given.
  */
-inline bool beginDialog(
+struct SettingsFooter {
+    const char* words  = nullptr;  ///< In the hint color, at the left.
+    const char* button = nullptr;  ///< The label of the button at the right.
+};
+
+/**
+ * @brief Begin a settings window: the list of its pages at the left, the page shown at the right.
+ *
+ * @param title The title, which is also the window's id.
+ * @param show  Cleared by the window's close button.
+ * @param pages In the order the list shows them.
+ * @param count The number of pages.
+ * @param page  The page shown, an index into @p pages. A click in the list changes it.
+ * @return True when the window is drawn and endSettingsWindow must follow. False when it is already ended.
+ */
+bool beginSettingsWindow(
     const char* title,
-    bool& wantOpen,
-    ImVec2 initialSize = ImVec2(0.0f, 0.0f),
-    ImVec2 minimumSize = ImVec2(0.0f, 0.0f)
-) {
-    if (wantOpen && !ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-
-    ImGuiWindowFlags flags = ImGuiWindowFlags_NoSavedSettings;
-    if (initialSize.x > 0.0f) {
-        ImGui::SetNextWindowSize(initialSize, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSizeConstraints(minimumSize, ImVec2(FLT_MAX, FLT_MAX));
-    } else {
-        flags |= ImGuiWindowFlags_AlwaysAutoResize;
-    }
-
-    const bool open = ImGui::BeginPopupModal(title, nullptr, flags);
-    if (!open) wantOpen = false;
-    return open;
-}
+    bool& show,
+    const SettingsPage* pages,
+    size_t count,
+    size_t& page
+);
 
 /**
- * @brief Begin a floating tool window: centred and sized on first use, never docked.
+ * @brief End a settings window that beginSettingsWindow returned true for, and draw its footer.
  *
- * A closed or collapsed window is ended here, so the caller pairs ImGui::End only
- * with a true return.
- *
- * @param name Window title and id.
- * @param show Visibility flag; the window's close button clears it.
- * @param size First-use size in screen pixels (px() of a design size).
- * @return Whether the window is open.
+ * @param footer The text and the button under the page.
+ * @return Whether the footer's button was pressed.
  */
-inline bool beginToolWindow(const char* name, bool& show, ImVec2 size) {
-    const ImVec2 centre = ImGui::GetMainViewport()->GetCenter();
-    ImGui::SetNextWindowPos(centre, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
-    if (ImGui::Begin(name, &show, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) return true;
-    ImGui::End();
-    return false;
-}
+bool endSettingsWindow(const SettingsFooter& footer);
+
+/// The buttons that end a dialog.
+struct DialogChoice {
+    const char* confirmLabel;              ///< The rightmost button, and the default.
+    const char* altLabel       = nullptr;  ///< Left of Cancel. Null for no third button.
+    bool        confirmEnabled = true;     ///< For the button and for Enter.
+    bool        fieldCommitted = false;    ///< Whether a text field returned true from EnterReturnsTrue this frame.
+    bool        destructive    = false;    ///< Draws the confirm button in the danger color.
+};
 
 /**
- * @brief The three-way dialog button row: [alt] [Cancel] [Confirm], right-aligned.
+ * @brief Draw the dialog's buttons at the right: [alt] [Cancel] [Confirm].
  *
- * Any result closes the popup and clears @p wantOpen. Escape cancels; Enter confirms
- * when no text field has the keyboard or @p fieldCommitted, since an active field's
- * WantTextInput would swallow Enter. The alt label has no default and precedes the
- * flags, so only a label can land in its slot.
+ * Any answer closes the dialog.
  *
- * @param wantOpen       The flag beginDialog received.
- * @param confirmLabel   Rightmost (accent, default) action.
- * @param altLabel       Third action left of Cancel, or nullptr.
- * @param confirmEnabled Gates the button and both Enter paths.
- * @param fieldCommitted A text field here returned true from EnterReturnsTrue this frame.
- * @return What fired this frame (None while the dialog stays open).
+ * Escape cancels. Enter confirms, except while a text field has the keyboard (DialogChoice::fieldCommitted).
+ *
+ * @param wantOpen The flag that was given to beginDialog. Any answer clears it.
+ * @param choice   The labels, and how the confirm button behaves.
+ * @return The answer, or None while the dialog stays open.
  */
-inline DialogResult dialogButtons(
-    bool& wantOpen,
-    const char* confirmLabel,
-    const char* altLabel,
-    bool confirmEnabled = true,
-    bool fieldCommitted = false
-) {
-    const ImGuiStyle& style = ImGui::GetStyle();
+DialogResult dialogButtons(bool& wantOpen, const DialogChoice& choice);
 
-    // One width for the whole row: the widest label, floored at 96 design px.
-    float bw = EditorStyle::px(96.0f);
-    auto fit = [&](const char* label) {
-        if (label) bw = std::max(bw, ImGui::CalcTextSize(label).x + style.FramePadding.x * 4.0f);
-    };
-    fit(confirmLabel);
-    fit("Cancel");
-    fit(altLabel);
+/// End the dialog when beginDialog returned true.
+void endDialog();
 
-    const int   n     = altLabel ? 3 : 2;
-    const float total = n * bw + (n - 1) * style.ItemSpacing.x;
-
-    ImGui::Spacing();
-    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), ImGui::GetContentRegionMax().x - total));
-
-    DialogResult r = DialogResult::None;
-    if (altLabel) {
-        if (ImGui::Button(altLabel, ImVec2(bw, 0))) r = DialogResult::Alt;
-        ImGui::SameLine();
-    }
-    if (ImGui::Button("Cancel", ImVec2(bw, 0))) r = DialogResult::Cancel;
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!confirmEnabled);
-    ImGui::PushStyleColor(ImGuiCol_Button,        EditorStyle::ACCENT);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, EditorStyle::ACCENT_HOV);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  EditorStyle::ACCENT);
-    if (ImGui::Button(confirmLabel, ImVec2(bw, 0))) r = DialogResult::Confirm;
-    ImGui::PopStyleColor(3);
-    ImGui::EndDisabled();
-
-    if (r == DialogResult::None) {
-        const bool enterPressed = ImGui::IsKeyPressed(ImGuiKey_Enter)
-            || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-        const bool enterConfirms = fieldCommitted || (!ImGui::GetIO().WantTextInput && enterPressed);
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            r = DialogResult::Cancel;
-        } else if (confirmEnabled && enterConfirms) {
-            r = DialogResult::Confirm;
-        }
-    }
-
-    if (r != DialogResult::None) {
-        wantOpen = false;
-        ImGui::CloseCurrentPopup();
-    }
-    return r;
-}
+/// Draw the name of a dialog's field above it.
+void dialogLabel(const char* text);
 
 /**
- * @brief The two-button dialog button row: [Cancel] [Confirm], right-aligned.
+ * @brief Give @p path relative to the project when it lies inside, else absolute, and cut in its middle when it is too long.
  *
- * @param wantOpen       The flag beginDialog received.
- * @param confirmLabel   Rightmost (accent, default) action.
- * @param confirmEnabled Gates the button and both Enter paths.
- * @param fieldCommitted A text field here returned true from EnterReturnsTrue this frame.
- * @return What fired this frame (None while the dialog stays open).
+ * @param path  Absolute, or from the project's root.
+ * @param width The room for the text, in screen pixels.
+ * @return The text to draw.
  */
-inline DialogResult dialogButtons(
-    bool& wantOpen,
-    const char* confirmLabel,
-    bool confirmEnabled = true,
-    bool fieldCommitted = false
-) {
-    return dialogButtons(wantOpen, confirmLabel, nullptr, confirmEnabled, fieldCommitted);
-}
+std::string shownPath(const std::filesystem::path& path, float width);
+
+/// Draw @p path as shownPath gives it, with the whole path as a tooltip when it differs.
+void pathLine(const std::filesystem::path& path);
 
 /**
- * @brief Refuse a call that puts a flag ahead of the labels.
+ * @brief Draw the rename dialog.
  *
- * dialogButtons(want, "Save", true, "Don't Save") would otherwise bind the label to
- * fieldCommitted on the two-button overload; this exact match outranks that conversion.
+ * The caller does the renaming.
  *
- * @param wantOpen       The flag beginDialog received.
- * @param confirmLabel   Rightmost action.
- * @param confirmEnabled Gates the button.
- * @param altLabel       Third action, which belongs before the flags.
- * @return Nothing: the call does not compile.
+ * @param title   Also the popup's id.
+ * @param open    Set by the caller to open the dialog. Any answer clears it.
+ * @param buf     The caller writes the current name into it before opening.
+ * @param bufSize The size of @p buf.
+ * @return True on the frame the user confirms a name that is not empty.
  */
-inline DialogResult dialogButtons(
-    bool& wantOpen,
-    const char* confirmLabel,
-    bool confirmEnabled,
-    const char* altLabel
-) = delete;
-
-/**
- * @brief End the modal begun by a true-returning beginDialog.
- */
-inline void endDialog() { ImGui::EndPopup(); }
-
-/**
- * @brief The editor's one rename dialog: a name field and the two buttons.
- *
- * The field takes focus with the old name selected. The caller owns the buffer and does
- * the renaming; any close clears @p open.
- *
- * @param title Modal title and popup id.
- * @param open Dialog-visible intent; the caller sets it to raise the dialog.
- * @param buf Edit buffer, seeded with the current name.
- * @param bufSize Size of @p buf.
- * @return True on the frame Rename is confirmed with a non-empty name.
- */
-inline bool renameDialog(const char* title, bool& open, char* buf, size_t bufSize) {
-    if (!beginDialog(title, open)) return false;
-
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
-    ImGui::SetNextItemWidth(EditorStyle::px(280.0f));
-    const ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue
-        | ImGuiInputTextFlags_AutoSelectAll;
-    const bool committed = ImGui::InputText("##rnbuf", buf, bufSize, flags);
-    const DialogResult result = dialogButtons(open, "Rename", buf[0] != '\0', committed);
-    endDialog();
-    return result == DialogResult::Confirm;
-}
+bool renameDialog(const char* title, bool& open, char* buf, size_t bufSize);
 
 } // namespace Vkm::Engine
