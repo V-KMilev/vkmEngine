@@ -3,33 +3,29 @@
 #include <string>
 #include <vector>
 
-#include "core/reflect.h"
+#include "base/reflect/reflect.h"
 #include "ecs/entity.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief One of a list of options, stepped through by two UIButtons: a setting's "< High >" row.
- *
- * A click on `back` or `next` steps `index` one way, wrapping at either end, and the UISystem
- * enqueues a UIValueEvent for the choice with the new index under the clicked button's eventId,
- * before the click's UIClickEvent. Each frame the option at `index` is written into `text`'s
- * UIText, so the text is best the choice itself or its child; the buttons are best its children,
- * their look the project's. A button that steps several choices, or flips a toggle too, sends a
- * UIValueEvent for each.
+ * @brief Lets the player choose one of several options with two UIButtons. A click moves `index` by one, stops at either end, and queues a UIValueEvent with the new index.
  */
 struct UIChoice {
-    std::vector<std::string> options;    ///< What `text` shows, in step order.
-    int                      index = 0;  ///< Write it to set the choice; out of range shows nothing.
+    std::vector<std::string> options;
+    int                      index = 0;
 
-    EntityId back{};  ///< The UIButton stepping toward the first option.
-    EntityId next{};  ///< The UIButton stepping toward the last.
-    EntityId text{};  ///< Its UIText shows the option; none for no text.
+    EntityId back{};
+    EntityId next{};
+    EntityId text{};
 };
 
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::UIChoice)
-    VKM_F(options)
-    VKM_F(index)
+    VKM_F(options, "What its text shows, one a line, in step order")
+    VKM_F(index, "Stepped by the arrows; write it to set it; out of range shows nothing")
+    VKM_F(back, "The UI Button stepping toward the first option")
+    VKM_F(next, "The UI Button stepping toward the last")
+    VKM_F(text, "Its UI Text shows the option: best a child; none for no text")
 VKM_REFLECT_END()
