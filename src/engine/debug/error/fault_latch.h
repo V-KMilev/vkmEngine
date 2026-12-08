@@ -3,10 +3,9 @@
 namespace Vkm::Engine {
 
 /**
- * @brief Names a recurring fault once per gap rather than once a frame.
+ * @brief Makes sure that a fault that happens in every frame is logged only once.
  *
- * A pass logs when report() answers true, and calls endPass() however it exits.
- * A fault that clears and returns is named again.
+ * Once it disappears and comes back, it is logged again.
  */
 class FaultLatch {
     public:
@@ -20,10 +19,9 @@ class FaultLatch {
         FaultLatch& operator=(FaultLatch && other) = default;
 
         /**
-         * @brief Record that the pass in progress met the fault.
+         * @brief Note that the fault happened in this pass.
          *
-         * @return True, and the caller logs, when the fault is unnamed since a
-         *         pass last missed it.
+         * @return True when the caller should log it: it did not happen in the last pass, nor before in this one.
          */
         bool report() {
             m_seen = true;
@@ -33,7 +31,9 @@ class FaultLatch {
         }
 
         /**
-         * @brief Close the pass: a fault it did not meet is named again next time.
+         * @brief End the pass.
+         *
+         * Call it on every way out.
          */
         void endPass() {
             m_named = m_seen;
@@ -41,8 +41,8 @@ class FaultLatch {
         }
 
     private:
-        bool m_seen  = false;  ///< Met during the pass in progress.
-        bool m_named = false;  ///< Logged since a whole pass last missed it.
+        bool m_seen  = false;  ///< In this pass.
+        bool m_named = false;  ///< Logged, and in every pass since.
 };
 
 } // namespace Vkm::Engine
