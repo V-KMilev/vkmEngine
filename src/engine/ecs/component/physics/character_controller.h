@@ -2,100 +2,63 @@
 
 #include <glm/glm.hpp>
 
-#include "core/reflect.h"
+#include "base/reflect/reflect.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief Turns a desired direction into velocity on a Rigidbody, and reports what the body stands on.
- *
- * Driven by a System rather than a Behavior: the writer of moveInput changes, the reader should not.
- * Needs a Rigidbody and a capsule Collider; the body should set freezeRotation and canSleep false, so
- * standing still does not park a body the input then has to wake. It climbs what gameplay says it is
- * on - a ladder, a rope, a wall - by `climbing`, crouches by `crouching`, and rides what it stands on.
+ * @brief Moves a character: it turns a wanted direction into velocity on a Rigidbody, and reports what the character stands on. The entity needs an enabled capsule Collider, and a Rigidbody with freezeRotation on and canSleep off.
  */
 struct CharacterController {
-    glm::vec3 moveInput     = {0.0f, 0.0f, 0.0f};  ///< Desired horizontal velocity, world space, m/s.
-    bool      jumpRequested = false;               ///< Cleared each tick this end simulates, honoured or not.
+    glm::vec3 moveInput     = {0.0f, 0.0f, 0.0f};  ///< The horizontal velocity wanted, in world space, in m/s.
+    bool      jumpRequested = false;               ///< Every simulated tick clears it, whether the character jumped or not.
 
-    float jumpSpeed     = 5.0f;    ///< Upward speed a jump starts at, m/s.
-    float acceleration  = 40.0f;   ///< How fast velocity closes on moveInput, m/s^2.
-    float airControl    = 0.25f;   ///< Fraction of acceleration available while airborne.
-    float maxSlopeAngle = 50.0f;   ///< Degrees; a steeper surface holds nothing up.
+    float jumpSpeed     = 5.0f;
+    float acceleration  = 40.0f;
+    float airControl    = 0.25f;
+    float maxSlopeAngle = 50.0f;
 
-    /**
-     * @brief How fast a shove's horizontal speed bleeds off, m/s^2; zero leaves it to steering.
-     *
-     * A shove is speed nobody asked for - a blast, a dash: horizontal speed past both moveInput's and
-     * what the controller's own steering left the body at (`walkSpeed`), so letting go of the stick is
-     * not one. Above zero it is carried, losing this much a second, and the character steers at
-     * `airControl` of the rate meanwhile, as if airborne.
-     */
     float knockbackDrag = 0.0f;
 
-    /**
-     * @brief Tallest obstacle, in metres, the character mounts instead of stopping at; zero disables it.
-     *
-     * Taller is a wall to slide along. A step needs clear space at the top and walkable ground beyond,
-     * checked before anything moves, so a tall setting climbs more, never through.
-     */
-    float stepHeight = 0.4f;
+    float stepHeight    = 0.4f;
+    float stepClimbTime = 0.12f;
 
-    /**
-     * @brief Held to a face being climbed instead of by gravity, for the tick it is set.
-     *
-     * Gravity is undone; moveInput into the face climbs at up to `climbSpeed`, away from it climbs
-     * down, along it slides at half its speed. A jump leaps off, up at `jumpSpeed` and out at half
-     * of it - so gameplay lets go as it asks for one, or holds the leaper again the next tick. The
-     * controller clears it after each tick, so gameplay sets it - from where the body is - each
-     * fixed tick it holds on, and a character whose hold has gone falls.
-     */
-    bool      climbing    = false;
-    glm::vec3 climbNormal = {0.0f, 0.0f, 1.0f};  ///< Out of the face climbed, world space; level part counts.
-    float     climbSpeed  = 3.0f;                ///< Up or down a face, m/s.
+    bool      climbing    = false;               ///< Holds on to a face, against gravity. Every tick clears it, so set it again for each.
+    glm::vec3 climbNormal = {0.0f, 0.0f, 1.0f};  ///< Points out of the climbed face, in world space. Only its level part is used.
+    float     climbSpeed  = 3.0f;
 
-    /**
-     * @brief Crouch while set: the capsule shortens to `crouchHeight`, its feet where they were.
-     *
-     * Held, not cleared: gameplay sets it while the key is down. Let go, the character stands once
-     * there is room over its head, and until then stays `crouched`.
-     */
-    bool  crouching    = false;
-    float crouchHeight = 1.0f;  ///< The capsule's whole height crouched, caps included, metres.
+    bool  crouching    = false;  ///< Not cleared: set it while the key is down.
+    float crouchHeight = 1.0f;
 
-    bool  grounded  = false;                     ///< Read-only: on a surface within maxSlopeAngle.
-    float walkSpeed = 0.0f;                      ///< Read-only: horizontal speed its steering left, m/s.
+    bool  grounded      = false;  ///< Read-only. On a surface no steeper than maxSlopeAngle.
+    float measuredSpeed = 0.0f;   ///< Read-only. The horizontal speed that its steering gave it, in m/s.
 
-    // A climb outlives the condition that started it: it leaves the ground first, so re-deciding it
-    // from `grounded` each tick would abort it. These carry it to the measured height.
-    bool      stepping     = false;               ///< Read-only: mounting something this tick.
-    float     stepTargetY  = 0.0f;                ///< Read-only: world Y the feet are climbing to.
-    float     stepTime     = 0.0f;                ///< Read-only: seconds the current climb has run.
-    glm::vec3 groundNormal = {0.0f, 1.0f, 0.0f};  ///< Read-only: its normal; world up when airborne.
+    bool jumping = false;  ///< Read-only. Thrown off the ground and still rising. Never grounded meanwhile.
 
-    /**
-     * @brief Read-only: how fast what it stands on carries its feet, m/s, which steering is relative to.
-     *
-     * A moving or turning body - a kinematic one by the velocities it is driven with, as a contact
-     * reads them. Zero on static ground, or in the air.
-     */
-    glm::vec3 groundVelocity = {0.0f, 0.0f, 0.0f};
-    float     groundSpin     = 0.0f;  ///< Read-only: how fast that turns about up, rad/s, for a view.
+    // Mounting a step takes several ticks and lifts the character off the ground, so these carry it to the height measured at its start.
+    bool      stepping     = false;               ///< Read-only.
+    float     stepTargetY  = 0.0f;                ///< Read-only. The height the feet climb to, as a world Y.
+    float     stepFromY    = 0.0f;                ///< Read-only. The feet's height at the climb's last tick, as a world Y.
+    glm::vec3 groundNormal = {0.0f, 1.0f, 0.0f};  ///< Read-only. World up in the air.
 
-    bool  crouched           = false;  ///< Read-only: the capsule is short, by `crouching` or a low ceiling.
-    float standingHalfHeight = 0.0f;   ///< Read-only: the capsule's halfHeight standing, kept while crouched.
+    glm::vec3 groundVelocity = {0.0f, 0.0f, 0.0f};  ///< Read-only. The velocity of what it stands on at its feet, in m/s. Steering is relative to it.
+    float     groundSpin     = 0.0f;                ///< Read-only. How fast what it stands on turns about world up, in rad/s.
+
+    bool  crouched           = false;  ///< Read-only. The capsule is short, because of `crouching` or a low ceiling.
+    float standingHalfHeight = 0.0f;   ///< Read-only. The capsule's halfHeight from before it got short. 0 while the character stands.
 };
 
 } // namespace Vkm::Engine
 
-// Only the tuning is serialized; the rest is per-tick traffic.
+// Only the settings are saved. The other fields change every tick.
 VKM_REFLECT_BEGIN(::Vkm::Engine::CharacterController)
-    VKM_F(jumpSpeed)
-    VKM_F(acceleration)
-    VKM_F(airControl)
-    VKM_F(maxSlopeAngle)
-    VKM_F(knockbackDrag)
-    VKM_F(stepHeight)
-    VKM_F(climbSpeed)
-    VKM_F(crouchHeight)
+    VKM_F(jumpSpeed, 0.0f, 100.0f, "Upward speed a jump starts at")
+    VKM_F(acceleration, 0.0f, 1000.0f, "How fast its velocity closes on the direction asked for")
+    VKM_F(airControl, 0.0f, 1.0f, "The share of that acceleration it has in the air")
+    VKM_F(maxSlopeAngle, 0.0f, 90.0f, "Steeper than this, in degrees, holds nothing up: it slides")
+    VKM_F(knockbackDrag, 0.0f, 1000.0f, "How fast a shove's speed bleeds off; 0 leaves it to steering")
+    VKM_F(stepHeight, 0.0f, 10.0f, "Tallest thing it climbs instead of stopping; 0 makes a curb a wall")
+    VKM_F(stepClimbTime, 0.0f, 10.0f, "Seconds a climb of the full step height takes; 0 climbs in one tick")
+    VKM_F(climbSpeed, 0.0f, 100.0f, "Up or down a face while gameplay holds it to one")
+    VKM_F(crouchHeight, 0.1f, 10.0f, "The capsule's whole height crouched, caps included; its feet stay put")
 VKM_REFLECT_END()

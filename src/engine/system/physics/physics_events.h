@@ -4,62 +4,70 @@
 
 #include <glm/glm.hpp>
 
+#include "vkm_log/assert.h"
+
 #include "ecs/entity.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief Where a contact between two colliders is in its life, as of one live tick.
- *
- * One pair of entities touching. A pair whose trigger flags change while touching ends one contact and
- * begins another.
+ * @brief What a tick found about a contact between two colliders. The events are queued for the next EventBus flush, and a replayed tick sends none.
  */
 enum class ContactPhase : uint8_t {
-    Began,   ///< The first live tick the two touch.
-    Stayed,  ///< A later tick they still touch, while either is awake and not static.
-    Ended,   ///< The first live tick they no longer touch, or one of them is gone.
+    Began,   ///< The two did not touch in the tick before.
+    Stayed,  ///< They still touch. Sent only while one of the two is awake and not static.
+    Ended,   ///< They no longer touch, or one of them no longer exists.
 };
 
 /**
- * @brief A resolved (non-trigger) contact between two bodies began, lasted or ended this tick.
+ * @brief A contact between two bodies that push each other, neither of them a trigger.
  *
- * `a` has the lower entity slot, so a pair is named the same way every tick. On Began and Stayed,
- * `point` is a representative world-space position, `normal` points a to b and `speed` is how fast the
- * two closed along it as the tick began - how hard it struck, on Began; on Ended all three keep their
- * defaults, and either id may name a dead entity, since Ended is sent whatever ended the contact.
- * See Behavior::onCollisionEnter for the per-entity form.
+ * `a` has the lower slot. On Ended, `point`, `normal` and `speed` have their default values, and either entity may no longer exist.
  */
 struct CollisionEvent {
     EntityId     a;
     EntityId     b;
     ContactPhase phase  = ContactPhase::Began;
-    glm::vec3    point  = {0.0f, 0.0f, 0.0f};
-    glm::vec3    normal = {0.0f, 1.0f, 0.0f};
-    float        speed  = 0.0f;  ///< m/s, never below zero.
+    glm::vec3    point  = {0.0f, 0.0f, 0.0f};  ///< A position of the contact, in world space.
+    glm::vec3    normal = {0.0f, 1.0f, 0.0f};  ///< From a to b.
+    float        speed  = 0.0f;  ///< How fast the two moved toward each other along `normal` when the tick began, in m/s.
 };
 
 /**
- * @brief One entity's view of a CollisionEvent, as its behaviors' collision hooks receive it.
- *
- * `normal` points from `other` into the receiver (Unity's convention): a body landing on the floor
- * hears up, the floor hears down. On onCollisionExit `point`, `normal` and `speed` are zero.
+ * @brief A CollisionEvent as one of its two entities sees it. On Ended, only `other` is set.
  */
 struct Collision {
-    EntityId  other;                            ///< The entity on the far side of the contact.
-    glm::vec3 point  = {0.0f, 0.0f, 0.0f};      ///< A representative world-space contact position.
-    glm::vec3 normal = {0.0f, 0.0f, 0.0f};      ///< Unit, from other into this entity.
-    float     speed  = 0.0f;                    ///< How fast the two closed, m/s: how hard it struck.
+    EntityId  other;
+    glm::vec3 point  = {0.0f, 0.0f, 0.0f};  ///< A position of the contact, in world space.
+    glm::vec3 normal = {0.0f, 0.0f, 0.0f};  ///< From `other` toward this entity.
+    float     speed  = 0.0f;                ///< How fast the two moved toward each other, in m/s.
+
+    /**
+     * @brief What @p self sees of @p event.
+     *
+     * @param event A contact of @p self.
+     * @param self  The event's `a` or its `b`.
+     * @return The contact, with the normal toward @p self.
+     */
+    static Collision seenBy(const CollisionEvent& event, EntityId self) {
+        VKM_ASSERT(event.a == self || event.b == self, "Collision::seenBy: self is not one of the pair");
+        const bool isA = event.a == self;
+        Collision hit;
+        hit.other = isA ? event.b : event.a;
+        if (event.phase == ContactPhase::Ended) return hit;
+        hit.point  = event.point;
+        hit.normal = isA ? -event.normal : event.normal;
+        hit.speed  = event.speed;
+        return hit;
+    }
 };
 
 /**
- * @brief Something began, kept or stopped overlapping a trigger collider this tick.
- *
- * One per trigger in a pair (two if both are triggers). Phases as CollisionEvent's, including Ended for
- * an entity destroyed inside. See Behavior::onTriggerEnter for the per-entity form.
+ * @brief An entity began to overlap a trigger collider, still overlaps it, or stopped. Each trigger of a pair sends one. A trigger does not notice a static body.
  */
 struct TriggerEvent {
-    EntityId     trigger;  ///< The entity whose collider isTrigger.
-    EntityId     other;    ///< The collider it overlapped.
+    EntityId     trigger;  ///< Has the trigger collider.
+    EntityId     other;    ///< May no longer exist on Ended.
     ContactPhase phase = ContactPhase::Began;
 };
 
