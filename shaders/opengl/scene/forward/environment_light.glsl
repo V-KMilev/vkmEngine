@@ -1,0 +1,130 @@
+/** The environment's light on a forward fragment (sky, probes, irradiance volume) through its occlusions, under its clear coat and sheen, and what the reflection pass and the decals read of it. Without a baked sky it falls back to flat ambient. */
+
+#include "ambient.glsl"
+#include "scene_ao.glsl"
+#include "lightmap.glsl"
+#include "output.glsl"
+#include "lobes.glsl"
+
+layout(binding = IBL_SLOT_PREFILTER) uniform samplerCube u_prefilter;  ///< Roughness-prefiltered specular.
+
+/// The diffuse light @p irradiance gives @p s, @p kD its share once the specular has taken its own; the program's own.
+vec3 environmentDiffuse(Surface s, vec3 irradiance, vec3 kD);
+
+/// The environment's light on @p s. Writes the reflection inputs, and SkyShut on a lightmapped surface; @p specularPart is what of the result is reflected, @p FssEss the single-scatter energy a trace can replace.
+vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, out vec3 FssEss) {
+    vec3 N  = sh.N;
+    vec3 Ng = sh.Ng;
+    vec3 V  = sh.V;
+
+    // Irradiance follows GTAO's bent normal, so that creases do not over-collect; the bend is from the geometric normal, so it carries over as an offset.
+    vec2  screenUv = gl_FragCoord.xy / u_camera.viewport;
+    float gtao     = aoAt(screenUv);
+    vec3  bentN    = N;
+    if (u_hasAO == 1) {
+        vec3 bentWorld = normalize(mat3(u_camera.invView) * bentNormalAt(screenUv));
+        bentN = normalize(N + (bentWorld - Ng));
+    }
+    // Both measure the same occlusion, so the stronger wins, not the product.
+    float ao = min(s.ao, gtao);
+
+    vec3 R = reflect(-V, N);
+
+    // What the environment's specular takes, and the diffuse what is left (Fdez-Aguera, section 4).
+    vec3 FmsEms;
+    environmentEnergy(dfg, sh.f0, FssEss, FmsEms);
+    vec3 kD = (1.0 - (FssEss + FmsEms)) * (1.0 - s.metallic);
+
+    // Horizon occlusion drops reflections a normal map turns below the geometric surface.
+    float horizon = min(1.0 + dot(R, Ng), 1.0);
+
+    // Where a rough lobe peaks: GGX's dominant direction bends from R toward N as roughness grows (Lagarde and de Rousiers, 4.9.3), so that a rough floor at grazing does not reflect the bright horizon. The coat reflects off its smooth top (Rc).
+    float rdA = s.roughness * s.roughness;
+    vec3  Rd  = normalize(mix(N, R, (1.0 - rdA) * (sqrt(1.0 - rdA) + rdA)));
+
+    // The single-scatter part, dimmed by a coat's Fresnel and a sheen's share, plus the coat's mirror, each by its share of the one trace. Not occluded: a trace that hits has found the occluder itself.
+    vec3  reflectWeight = FssEss;
+    float underSheen    = hasSheen() ? 1.0 - sheenTaken(sh.NdotV) : 1.0;
+    bool  hasCoat       = coated(s);
+    float coatNoV       = max(dot(Ng, V), 1e-4);
+    float coatFresnel   = hasCoat ? fresnelSchlick(coatNoV, vec3(COAT_F0)).x * s.clearcoat : 0.0;
+    vec3  Rc            = reflect(-V, Ng);
+    float traceLobe  = hasCoat ? min(s.roughness, s.clearcoatRoughness) : s.roughness;
+    reflectWeight *= (1.0 - coatFresnel) * underSheen * traceShare(s.roughness, traceLobe);
+    float coatWeight = coatFresnel * traceShare(s.clearcoatRoughness, traceLobe);
+    ReflectWeight = vec4(reflectWeight + vec3(coatWeight), traceLobe);
+
+    // Without a baked sky no reflection, and a flat floor for the diffuse; probes and the irradiance volume still replace both where they cover.
+    float ccRough     = s.clearcoatRoughness;
+    vec3  prefiltered = vec3(0.0);
+    vec3  coat        = vec3(0.0);
+    if (u_hasIBL == 1) {
+        prefiltered = textureLod(u_prefilter, Rd, s.roughness * MAX_REFLECTION_LOD).rgb;
+        coat        = hasCoat ? textureLod(u_prefilter, Rc, ccRough * MAX_REFLECTION_LOD).rgb : vec3(0);
+    }
+
+    // The probes' boxes walked once, for the diffuse light and the reflections, each probe's reflection blended over the sky's as its irradiance is.
+    ProbeLight probes         = ProbeLight(vec3(0.0), 0.0, 0.0);
+    vec3       prefilteredSum = vec3(0.0);
+    vec3       coatSum        = vec3(0.0);
+    for (int p = 0; p < u_probeCount && p < MAX_PROBES && probes.covered < 0.999; ++p) {
+        const float w = probeShare(p, sh.P, probes.covered);
+        if (w <= 0.0) continue;
+        addProbeLight(probes, p, w, bentN);
+        vec3  center  = u_probes.probes[p].center.xyz;
+        vec3  extents = u_probes.probes[p].extents.xyz;
+        float layer   = u_probes.probes[p].params.y;
+        vec4  RpLayer = vec4(probeParallax(Rd, sh.P, center, extents), layer);
+        prefilteredSum += textureLod(u_probePref, RpLayer, s.roughness * MAX_PROBE_LOD).rgb * w;
+        if (hasCoat) {
+            vec4 coatLayer = vec4(probeParallax(Rc, sh.P, center, extents), layer);
+            coatSum += textureLod(u_probePref, coatLayer, ccRough * MAX_PROBE_LOD).rgb * w;
+        }
+    }
+    // Scaled where the environment is read, so a traced reflection is not.
+    prefiltered = (prefilteredSum + prefiltered * (1.0 - probes.covered)) * u_iblIntensity;
+    coat        = (coatSum + coat * (1.0 - probes.covered)) * u_iblIntensity;
+
+    // The volume read here, where it covers, rather than at a probe's center or infinity.
+    const Ambient environment = ambientAt(sh.P, Ng, bentN, probes);
+    const vec3    irradiance  = environment.irradiance;
+#ifdef BAKED
+        // The baked sky a fixed surface sees occludes as GTAO does, the stronger winning, GTAO adding what moves; what it shuts out is the decals' too.
+    if (sh.lightmapPage >= 0) {
+        const float texelSky = lightmapSky(sh.lightmapUV, sh.lightmapPage);
+        SkyShut = vec4(1.0 - texelSky, 0.0, 0.0, 0.0);
+        ao = min(ao, bakedSkyVisibility(texelSky, probes, environment.inVolume));
+    }
+#endif
+    float specOcc = specularOcclusion(sh.NdotV, ao, s.roughness * s.roughness) * horizon * horizon;
+    // The coat's top is never below its own horizon, so it takes no horizon term.
+    float coatOcc = specularOcclusion(coatNoV, ao, s.clearcoatRoughness * s.clearcoatRoughness);
+
+    // Reflection normalization (Lazarov): a capture lit more than this point is dimmed by the irradiance ratio, never brightened (the sun is not in it).
+    float normalization = min(luma(irradiance) / max(luma(environment.captured), 1e-4), 1.0);
+    prefiltered *= normalization;
+    coat        *= normalization;
+
+    vec3 diffuseIBL  = environmentDiffuse(s, irradiance, kD);
+    vec3 specularIBL = prefiltered * FssEss + FmsEms * irradiance;
+
+    vec3 ambient = diffuseIBL * multiBounceOcclusion(ao, s.albedo) + specularIBL * specOcc;
+    specularPart = specularIBL * specOcc;
+
+    // A sheen takes its share before the base: its directional albedo of the irradiance, as a lobe as broad as cloth's gathers nearly what a diffuse one does.
+    if (hasSheen()) {
+        vec3 sheenIBL = u_material.sheenColor.rgb * sheenAlbedo(sh.NdotV) * irradiance * ao;
+        ambient      = ambient * underSheen + sheenIBL;
+        specularPart = specularPart * underSheen;
+    }
+
+    // The coat layer dims everything beneath by its Fresnel.
+    if (hasCoat) {
+        ambient      = ambient * (1.0 - coatFresnel) + coat * (coatFresnel * coatOcc);
+        specularPart = specularPart * (1.0 - coatFresnel) + coat * (coatFresnel * coatOcc);
+    }
+
+    // Zero where nothing was read, so a trace there only adds.
+    ReflectEnv = vec4(reflectWeight * specOcc * prefiltered + coat * (coatWeight * coatOcc), 1.0);
+    return ambient;
+}
