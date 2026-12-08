@@ -5,8 +5,7 @@ namespace Vkm::Engine {
 /**
  * @brief The signature a cached bake was made from, and whether one was made.
  *
- * changed() both compares (the signature's `operator==`) and records, so a field cannot be
- * assigned in one place and left out of the comparison in another.
+ * differs() compares the whole signature and adopt() records the whole, so no field can be left out of the comparison.
  *
  * @tparam Signature Everything the bake depends on, comparable for equality.
  */
@@ -23,26 +22,22 @@ class BakedFrom {
         BakedFrom& operator=(BakedFrom && other) = default;
 
     public:
-        /**
-         * @brief Whether @p now differs from what is baked; adopts it if so.
-         *
-         * @param now What this frame would bake from.
-         * @return Whether the bake has to run.
-         */
-        bool changed(const Signature& now) {
-            if (m_baked && m_last == now) return false;
+        /// Whether a bake of @p now has to run: none has, or the last was of another.
+        bool differs(const Signature& now) const { return !m_baked || !(m_last == now); }
+
+        /// Records that a bake of @p now runs.
+        void adopt(const Signature& now) {
             m_last  = now;
             m_baked = true;
-            return true;
         }
 
-        /// Forget what was baked, so the next changed() answers true.
+        /// Forgets what was baked, so differs() answers true.
         void invalidate() { m_baked = false; }
 
         /// Whether a bake has run since construction or the last invalidate().
         bool baked() const { return m_baked; }
 
-        /// What the last changed() that answered true was given.
+        /// What the last adopt() was given.
         const Signature& last() const { return m_last; }
 
     private:

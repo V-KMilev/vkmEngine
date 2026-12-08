@@ -1,0 +1,137 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+
+#include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/target/frame_buffer.h"
+#include "vkm_opengl/texture/texture.h"
+
+#include "asset/gl_image.h"
+#include "resource/asset/texture_params.h"
+
+namespace Vkm::Engine {
+
+/**
+ * @brief The image-based lighting set (split-sum): the environment, irradiance and prefiltered cubes, the BRDF table and the capture FBO. The environment cube is also an HDR sky's skybox.
+ *
+ * The cubes come in two sets: readers bind the front, a bake fills the back and swap() makes it the front, so a bake spread over frames never shows a half-made set. isReady() is false until a bake swaps, and again once the scene asks for no environment.
+ *
+ * The BRDF table depends on no environment: it is the engine's file (EngineImages::BRDF_TABLE), bound by bindBrdf whether or not a sky was baked; an empty one stands in where the engine's folder lacks it. Construct the set where a context is current.
+ */
+class GLIBL {
+    public:
+        static constexpr int ENV_SIZE        = 512;                                      ///< Environment cubemap face size
+        static constexpr int ENV_MIPS        = int(mipChainLength(ENV_SIZE, ENV_SIZE));  ///< The whole chain: the widest lobes' rarest samples reach the last level, which a cut chain would clamp.
+        static constexpr int IRRADIANCE_SIZE = 32;                                       ///< Diffuse irradiance face size
+        static constexpr int PREFILTER_SIZE  = 512;                                      ///< Prefiltered specular base face size
+        static constexpr int PREFILTER_MIPS  = 7;                                        ///< Roughness mip count, 512 down to 8.
+
+        GLIBL();
+        ~GLIBL();
+
+        GLIBL(const GLIBL& other) = delete;
+        GLIBL& operator=(const GLIBL& other) = delete;
+
+        GLIBL(GLIBL && other) = delete;
+        GLIBL& operator=(GLIBL && other) = delete;
+
+    public:
+        /**
+         * @brief How a cube of the lighting reads: clamped, trilinear across its levels, bilinear with one.
+         *
+         * @param mips Its levels.
+         * @return The sampler state a reader binds it with.
+         */
+        static Vkm::OpenGL::Sampling cubeSampling(uint32_t mips);
+
+    public:
+        /**
+         * @brief Allocates both sets' cubes once a sky is baked, so a scene with none holds none. Both at once, so no bake step allocates; a second call does nothing.
+         */
+        void createTargets();
+
+        /// Makes the back set the one readers bind, and the IBL ready.
+        void swap() {
+            m_front = 1 - m_front;
+            m_ready = true;
+            ++m_version;
+        }
+
+        void markUnready() { m_ready = false; }
+
+        /// Binds the framebuffer a bake draws every face and level through.
+        void bindCaptureFbo() const { m_captureFbo.bind(); }
+
+        /**
+         * @brief Attaches face @p face of the back env cube as color 0, sized to its viewport.
+         *
+         * @param face Cube face, 0..5.
+         */
+        void attachEnvFace(int face) {
+            attachFace(back().env, face, 0, ENV_SIZE);
+        }
+
+        /// Generates the back env cube's mip chain, the prefilter's source.
+        void generateEnvMips() { back().env.generateMipmaps(); }
+
+        /**
+         * @brief Attaches face @p face of the back irradiance cube as color 0, sized to its viewport.
+         *
+         * @param face Cube face, 0..5.
+         */
+        void attachIrradianceFace(int face) {
+            attachFace(back().irradiance, face, 0, IRRADIANCE_SIZE);
+        }
+
+        /**
+         * @brief Attaches face @p face and mip @p mip of the back prefilter cube as color 0, sized to its viewport.
+         *
+         * @param face Cube face, 0..5.
+         * @param mip  Roughness mip; the viewport halves per level.
+         */
+        void attachPrefilterFace(int face, int mip) {
+            attachFace(back().prefilter, face, mip, PREFILTER_SIZE >> mip);
+        }
+
+        /// Binds the back env cube, the source its convolutions read.
+        void bindBackEnvCube(uint32_t slot) const { back().env.bindSlot(slot); }
+
+        // Sampler binds, of the front set.
+        void bindEnvCube(uint32_t slot)    const { front().env.bindSlot(slot); }
+        void bindIrradiance(uint32_t slot) const { front().irradiance.bindSlot(slot); }
+        void bindPrefilter(uint32_t slot)  const { front().prefilter.bindSlot(slot); }
+        void bindBrdf(uint32_t slot)       const { m_brdf.texture().bindSlot(slot); }
+
+        bool isReady() const { return m_ready; }
+
+        /// Which finished bake readers bind: a new value with every swap(), 0 before the first.
+        uint32_t version() const { return m_version; }
+
+    private:
+        /// One complete product: what a bake fills and readers bind.
+        struct Cubes {
+            Vkm::OpenGL::Texture env;
+            Vkm::OpenGL::Texture irradiance;
+            Vkm::OpenGL::Texture prefilter;
+        };
+
+    private:
+        const Cubes& front() const { return m_cubes[m_front]; }
+        const Cubes& back()  const { return m_cubes[1 - m_front]; }
+        Cubes&       back()        { return m_cubes[1 - m_front]; }
+
+        void attachFace(const Vkm::OpenGL::Texture& cube, int face, int mip, int size);
+
+    private:
+        Cubes                    m_cubes[2];
+        GLImage                  m_brdf;
+        Vkm::OpenGL::FrameBuffer m_captureFbo{"ibl.captureFbo"};
+
+        int      m_front   = 0;
+        bool     m_ready   = false;
+        uint32_t m_version = 0;
+};
+
+} // namespace Vkm::Engine
