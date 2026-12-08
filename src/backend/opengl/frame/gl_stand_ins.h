@@ -1,0 +1,153 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "core/frame/render_objects.h"
+#include "core/frame/render_readiness.h"
+#include "core/frame_work.h"
+#include "ecs/settings/environment.h"
+#include "io/project/render_settings.h"
+#include "resource/resource_manager.h"
+#include "system/render/render_view.h"
+
+#include "asset/gl_asset_mirror.h"
+#include "asset/gl_asset_programs.h"
+#include "frame/gl_object_buffer.h"
+#include "frame/light/gl_shadow_plan.h"
+#include "storage/light/gl_lightmaps.h"
+
+namespace Vkm::Engine {
+
+/**
+ * @brief The backend's own small world, drawn through every pass behind the loading cover once a run, so that no frame of play pays a program's first draw.
+ */
+class GLStandIns {
+    public:
+        /// The bakes whose programs an item runs through their owners, a bit each.
+        enum Bakes : uint8_t {
+            NO_BAKES  = 0,
+            LIGHTMAPS = 1u << 0u,  ///< GLLightmapBaker::warm(), its receivers the slice's objects.
+            VOLUME    = 1u << 1u,  ///< GLIrradianceBaker::warm(), the slice's objects captured.
+            PROBE     = 1u << 2u,  ///< GLProbeManager::warm().
+            SKY       = 1u << 3u,  ///< GLSky::warm(): a procedural sky and one of an image.
+        };
+
+    public:
+        /**
+         * @brief Make nothing yet: the first slice() makes the stand-ins.
+         *
+         * @param programs The backend's upload programs; outlives this.
+         */
+        explicit GLStandIns(GLAssetPrograms& programs);
+        ~GLStandIns();
+
+        GLStandIns(const GLStandIns& other) = delete;
+        GLStandIns& operator=(const GLStandIns& other) = delete;
+
+        GLStandIns(GLStandIns && other) = delete;
+        GLStandIns& operator=(GLStandIns && other) = delete;
+
+    public:
+        /// Whether an item is still to draw under @p settings.
+        bool due(const RenderSettings& settings) const { return roundFor(settings) != 0; }
+
+        /**
+         * @brief The number of the round that draws the items under @p settings: the one under way, or the next.
+         *
+         * @param settings The frame's.
+         * @return Its number; 0 where every item is drawn under them.
+         */
+        uint64_t roundFor(const RenderSettings& settings) const;
+
+        /**
+         * @brief The items left until round @p round ends, with those of the round before it while that is under way.
+         *
+         * @param round    What roundFor() answered.
+         * @param settings The frame's.
+         * @return 0 once it ended, or once every item is drawn under @p settings.
+         */
+        uint32_t left(uint64_t round, const RenderSettings& settings) const;
+
+        /**
+         * @brief The next slice under @p settings, as a piece of the StandIns job: one item at the least, in the meter of its kind (the passes', the water's or the bakes').
+         *
+         * @param settings The frame's.
+         * @return None once every item is drawn.
+         */
+        std::optional<FrameJob::Piece> next(const RenderSettings& settings) const;
+
+        /**
+         * @brief Lay the next slice, the next @p count items or those left of their kind, and the frame that draws them (view()).
+         *
+         * @param frame Read for its sizes, its clock and, as a round begins, its settings; never its world.
+         * @param count How many items, one at the least.
+         * @return The items laid: none once every one is drawn, or when the stand-ins did not load.
+         */
+        size_t slice(const RenderView& frame, size_t count);
+
+        /// The frame that draws the last slice, under the stand-ins' own camera; valid until the next slice().
+        const RenderView& view() const { return m_view; }
+
+        /// The slice's objects, as indices into the frame's objects.
+        const std::vector<uint32_t>& listed() const { return m_view.objects->visible; }
+
+        /// The bakes the slice runs once its passes drew it.
+        uint8_t bakes() const { return m_bakes; }
+
+        GLAssetMirror&  mirror()    { return m_mirror; }
+        GLObjectBuffer& objects()   { return m_objectBuffer; }
+        GLShadowPlan&   plan()      { return m_plan; }
+        GLLightmaps&    lightmaps() { return m_lightmaps; }
+
+        /// The items drawn of those owed under @p settings.
+        RenderReadiness progress(const RenderSettings& settings) const;
+
+    private:
+        /**
+         * @brief @p settings with each field put to its default that only sets a uniform, a sampler or a target's size. A new setting is part of the shape until it is listed here.
+         */
+        static RenderSettings shapeOf(const RenderSettings& settings);
+
+        /// Whether a round is begun and not drawn to its last item.
+        bool underWay() const { return m_rounds > 0 && m_next < roundItems(); }
+
+        /// How many items a round draws: all the first time, then all but the bakes'.
+        size_t roundItems() const;
+
+        /// Load the assets and lay the objects and lights; false, said once, when an asset does not load.
+        bool make();
+
+        /// Lay items [@p from, @p to) into the frame's objects and lists.
+        void lay(size_t from, size_t to);
+
+    private:
+        ResourceManager m_resources;  ///< Its own graph, not the project's.
+        GLAssetMirror   m_mirror;
+        GLObjectBuffer  m_objectBuffer;
+        GLShadowPlan    m_plan;
+        GLLightmaps     m_lightmaps;  ///< Empty: no stand-in is lightmapped.
+
+        RenderObjects            m_objects;
+        Environment              m_environment;  ///< The waves, sky and fog the items are drawn under.
+        WaveFrame                m_wind;         ///< The waves at rest, for the items drawn under waves.
+        std::vector<glm::mat4>   m_palette;      ///< One bone, at rest.
+        std::vector<LightData>   m_lights;       ///< Lit in every slice, so each item draws its shadows.
+        std::vector<DecalData>   m_decals;
+        std::vector<OutlineData> m_outlines;
+        RenderView               m_view;
+
+        RenderSettings m_settings;           ///< What the last round begun is drawn under.
+        uint64_t       m_rounds = 0;         ///< The rounds begun.
+        size_t         m_next   = 0;         ///< The first item the last of them has not drawn.
+        uint8_t        m_bakes  = NO_BAKES;
+        bool           m_baked  = false;     ///< Whether the bakes' items were drawn.
+        bool           m_made   = false;     ///< Whether make() ran.
+        bool           m_whole  = false;     ///< Whether it made everything an item draws.
+};
+
+} // namespace Vkm::Engine

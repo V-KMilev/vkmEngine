@@ -1,12 +1,11 @@
 #pragma once
 
-#include <cstddef>
+#include "vkm_opengl/buffer/block.h"
 #include <memory>
 
 #include <glm/glm.hpp>
 
-namespace Vkm::GL {
-    class UniformBuffer;
+namespace Vkm::OpenGL {
 }
 
 namespace Vkm::Engine {
@@ -14,10 +13,7 @@ namespace Vkm::Engine {
 struct CameraData;
 
 /**
- * @brief std140 layout - must match CameraBlock in shaders/camera.glsl.
- *
- * Everything a pass knows about the eye, so a pass need set no camera fact as a uniform of its
- * own. Ordered so std140 adds no padding; the asserts below hold it.
+ * @brief Everything a pass knows about the eye. Matches CameraBlock in shaders/opengl/include/camera.glsl, in std140, ordered so it needs no padding.
  */
 struct CameraUBO {
     glm::mat4 view;
@@ -26,25 +22,15 @@ struct CameraUBO {
     glm::mat4 invView;
     glm::mat4 invProjection;
     glm::mat4 invViewProjection;
-    glm::vec4 cameraPosition;  ///< xyz = world position.
-    glm::vec2 viewport;        ///< The render target's size in pixels.
+    glm::vec4 cameraPosition;           ///< xyz = world position.
+    glm::vec2 viewport;                 ///< The render target's size in pixels.
     float     zNear;
     float     zFar;
-    glm::mat4 viewmodelViewProjection;  ///< CameraData::viewmodelViewProjection.
+    glm::mat4 viewmodelViewProjection;
 };
 
-static_assert(offsetof(CameraUBO, cameraPosition) == 384, "CameraBlock: cameraPosition");
-static_assert(offsetof(CameraUBO, viewport)       == 400, "CameraBlock: viewport");
-static_assert(offsetof(CameraUBO, zNear)          == 408, "CameraBlock: zNear");
-static_assert(offsetof(CameraUBO, zFar)           == 412, "CameraBlock: zFar");
-static_assert(offsetof(CameraUBO, viewmodelViewProjection) == 416, "CameraBlock: viewmodelViewProjection");
-static_assert(sizeof(CameraUBO)                   == 480, "CameraBlock: size");
-
 /**
- * @brief GPU mirror of a camera - the CameraBlock UBO.
- *
- * update() skips the upload when nothing changed. Each eye drawing into a target of its own
- * owns one.
+ * @brief The CameraBlock UBO of one eye. Each eye that draws into a target of its own owns one.
  */
 class GLCamera {
     public:
@@ -59,16 +45,18 @@ class GLCamera {
 
     public:
         /**
-         * @brief Upload @p camera, drawing into a @p viewport sized target, and bind it.
+         * @brief Upload @p camera and bind it.
          *
          * @param camera   The eye, its derived matrices already filled.
-         * @param viewport Pixel size of the target the passes draw into.
+         * @param viewport The target's size in pixels.
          */
         void update(const CameraData& camera, const glm::vec2& viewport);
 
+        /// Bind the last update()'s block again, after another eye's.
+        void bind() const;
+
     private:
-        std::unique_ptr<Vkm::GL::UniformBuffer> m_ubo;
-        CameraUBO                               m_last{};
+        Vkm::OpenGL::Block<CameraUBO> m_block{"camera"};
 };
 
 } // namespace Vkm::Engine
