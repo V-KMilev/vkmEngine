@@ -1,8 +1,5 @@
 #!/bin/sh
-# Installs vkmEngine for this user, with no root: the newest release (or VKM_VERSION=1.2.3)
-# into ~/.local/share/vkmEngine, `vkm` into ~/.local/bin, and the editor into the app menu.
-# Its games build with GCC, or with Clang under VKM_COMPILER=clang. Installing again
-# replaces the engine; ~/.local/share/vkmEngine/uninstall.sh removes it.
+# Installs the newest vkmEngine release, or the one VKM_VERSION names, for this user, without root, into ~/.local/share/vkmEngine, and `vkm` into ~/.local/bin. The uninstall.sh in the engine's folder removes it. Games build with GCC, or with Clang when VKM_COMPILER=clang is set.
 #
 #   curl -fsSL https://github.com/V-KMilev/vkmEngine/releases/latest/download/install.sh | sh
 set -eu
@@ -29,41 +26,51 @@ command -v curl > /dev/null || die "curl is needed to download the engine"
 command -v tar > /dev/null || die "tar is needed to unpack the engine"
 command -v sha256sum > /dev/null || die "sha256sum is needed to check the engine"
 
-# The newest release is the tag GitHub's /latest redirects to. VKM_DOWNLOADS serves a
-# release's files from elsewhere - CI installs the archive it just built - and names no latest.
+# VKM_DOWNLOADS takes a release's files from another place, which cannot say which release is the newest.
 version="${VKM_VERSION:-}"
 if [ -z "$version" ] && [ -n "${VKM_DOWNLOADS:-}" ]; then
     die "VKM_DOWNLOADS needs VKM_VERSION: there is no newest release to ask it for"
 fi
 if [ -z "$version" ]; then
-    latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+    latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+        "https://github.com/$repo/releases/latest")
     version="${latest##*/v}"
 fi
 name="vkmEngine-$version-$platform-$compiler"
 archive="$name.tar.xz"
 
-work=$(mktemp -d)
+# Beside the engine that it replaces, because the swap below needs both on one disk. It is this run's alone, so a second install while one runs is refused.
+work="$dest.new"
+mkdir -p "$data"
+mkdir "$work" 2> /dev/null \
+    || die "$work is there: another install is running, or a stopped one left it; delete it and run this again"
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM HUP
 
 say "downloading $version, for $compiler"
 release="${VKM_DOWNLOADS:-https://github.com/$repo/releases/download/v$version}"
-curl -fL --progress-bar -o "$work/$archive" "$release/$archive" || die "no $archive in release v$version"
+curl -fL --progress-bar -o "$work/$archive" "$release/$archive" \
+    || die "$archive of release v$version did not download; run this again"
 
-# Checked before it is unpacked: a download cut short or changed on its way is not installed.
+# Checked before it is unpacked, so a damaged archive is not installed.
 curl -fsSL -o "$work/SHA256SUMS" "$release/SHA256SUMS" \
     || die "release v$version carries no SHA256SUMS to check $archive against"
-# A name marked '*' was summed in binary mode, as Windows builds of sha256sum write it.
+# A '*' before the name means the sum was made in binary mode, as Windows builds of sha256sum write it.
 sum=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$work/SHA256SUMS")
 [ -n "$sum" ] || die "the release's SHA256SUMS does not name $archive"
 echo "$sum  $work/$archive" | sha256sum -c --status - \
     || die "$archive does not match the release's SHA256SUMS; nothing was installed"
 tar -xJf "$work/$archive" -C "$work"
 
-# Swapped whole, so a failed unpack leaves the old engine as it was.
-mkdir -p "$data"
-rm -rf "$dest.old"
-[ -d "$dest" ] && mv "$dest" "$dest.old"
-mv "$work/$name" "$dest"
+# The old engine is kept until the new one is in its place, and is put back when that fails.
+if [ -d "$dest" ]; then
+    rm -rf "$dest.old"
+    mv "$dest" "$dest.old"
+fi
+if ! mv "$work/$name" "$dest"; then
+    [ ! -d "$dest.old" ] || mv "$dest.old" "$dest"
+    die "the new engine does not move into $dest, which is left as it was"
+fi
 rm -rf "$dest.old"
 
 mkdir -p "$bindir"
@@ -81,11 +88,11 @@ Terminal=false
 Categories=Development;
 EOF
 
-# Everything above, and the tools vkm fetched.
+# The uninstaller removes everything installed above, what a stopped install left beside it, and the tools vkm fetched.
 cat > "$dest/uninstall.sh" <<EOF
 #!/bin/sh
 rm -f "$bindir/vkm" "$desktop"
-rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/vkm" "$dest"
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/vkm" "$dest" "$work" "$dest.old"
 echo "vkmEngine: removed. Your projects are where you left them."
 EOF
 chmod +x "$dest/uninstall.sh"
