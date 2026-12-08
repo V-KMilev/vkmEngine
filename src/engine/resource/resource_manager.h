@@ -1,52 +1,74 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include "l_assert.h"
-#include "logger.h"
+#include "vkm_log/assert.h"
 
-#include "core/memory/slot_allocator.h"
-#include "core/memory/sparse_set.h"
-#include "core/memory/types.h"
-#include "core/memory/type_registry.h"
-#include "resource/asset_ref.h"
+#include "base/container/slot_allocator.h"
+#include "base/container/sparse_set.h"
+#include "base/container/storage_index.h"
+#include "base/free_name.h"
+#include "resource/asset_set.h"
 #include "resource/asset_type.h"
 #include "resource/resource.h"
-#include "resource/resource_handle.h"
+#include "resource/handle.h"
 
 namespace Vkm::Engine {
 
-struct FontAsset;
+struct AnimationClipAsset;
+class AsyncLoadQueue;
+struct SkeletonAsset;
+struct TextureUse;
 
 /**
- * @brief True for the asset types ResourceManager makes a slot for at construction.
+ * @brief Assets taken out of a manager (ResourceManager::dropWorldAssets).
  *
- * The library's kinds (VKM_ASSET_KINDS) plus FontAsset, which is baked rather than cooked.
- *
- * @tparam T A Resource subclass.
+ * They are destroyed when this object is, on the thread that destroys it.
  */
-template<typename T>
-inline constexpr bool IS_ENGINE_ASSET = ASSET_TYPE<T> != AssetType::Count || std::is_same_v<T, FontAsset>;
+class TakenAssets {
+    public:
+        TakenAssets();
+        ~TakenAssets();
+
+        TakenAssets(const TakenAssets& other) = delete;
+        TakenAssets& operator=(const TakenAssets& other) = delete;
+
+        TakenAssets(TakenAssets && other) noexcept;
+        TakenAssets& operator=(TakenAssets && other) noexcept;
+
+    public:
+        /// How many assets it holds.
+        size_t size() const;
+
+    private:
+        friend class ResourceManager;
+
+        struct Values;  ///< One vector for each row of VKM_ASSET_KINDS.
+
+    private:
+        std::unique_ptr<Values> m_values;  ///< Null in an object that was moved from.
+};
 
 /**
- * @brief Type-erased resource registry with typed handles and generational lifetimes.
+ * @brief Owns every asset of the engine's kinds (VKM_ASSET_KINDS).
  *
- * Per type, as in Scene: a SlotAllocator, a SparseSet<T> and a name index.
- *
- * Only the engine's asset types (IS_ENGINE_ASSET) are stored, each slot made in vkm_core at
- * construction. A SparseSet<T> carries the vtable of the binary that made it, so a slot a gameplay
- * module made would outlive the module past dlclose; any other type is a compile error. See
- * scripting.md, "Unloading a module".
+ * Code refers to an asset by a typed handle, and using any other type is a compile error.
  */
 class ResourceManager {
     public:
         ResourceManager();
-        ~ResourceManager() = default;
+        ~ResourceManager();
 
         ResourceManager(const ResourceManager& other) = delete;
         ResourceManager& operator=(const ResourceManager& other) = delete;
@@ -56,52 +78,47 @@ class ResourceManager {
 
     public:
         /**
-         * @brief Put @p resource in the graph under its name, stamping its identity.
+         * @brief Add an asset under its name, and give it a new uid.
          *
-         * The name is the identity (what a scene file stores), so naming one that exists
-         * **replaces its contents in place** and returns the existing handle; this keeps adding
-         * repeatable across a script reload, where `onStart` runs again. An unnamed asset gets a
-         * free name ("asset", "asset (2)", ...) instead. Either way it gets a fresh uid, so an
-         * async completion minted against a previous occupant can tell.
+         * If an asset of the kind already has the name, this one **replaces its contents in place**, and the handle stays the same.
          *
-         * @tparam ResourceType The asset type, deriving from Resource.
-         * @param resource The asset to add (moved from).
-         * @return The handle naming the asset - the existing one on a replace.
+         * @tparam ResourceType The asset type.
+         * @param resource The asset to add, moved from. One without a name gets a free one ("asset", "asset (2)" and so on).
+         * @return The asset's handle, the existing one on a replace. A skeleton or a clip with a fault (findSkeletonFault, findClipFault) gives an invalid handle and a log line, and changes nothing.
          */
         template<typename ResourceType>
         auto add(ResourceType && resource) {
             using T = std::remove_cv_t<std::remove_reference_t<ResourceType>>;
-            static_assert(
-                std::is_base_of_v<Resource, T>,
-                "ResourceManager stores only types deriving from Resource."
-            );
-            auto& slot = getSlot<T>();
+            Slot<T>& slot = slotOf<T>();
+            if (refused(resource)) return Handle<T>{};
 
-            if (resource.m_name.empty()) ensureUniqueName(slot, resource.m_name);
+            if (resource.m_name.empty()) ensureUniqueName(slot, resource.m_name, resource);
 
-            if (const auto taken = slot.nameIndex.find(resource.m_name); taken != slot.nameIndex.end()) {
+            std::string filed = fileKey(resource.m_name, resource);
+            if (const auto taken = slot.nameIndex.find(filed); taken != slot.nameIndex.end()) {
                 return replaceAt<T>(slot, taken->second, std::forward<ResourceType>(resource));
             }
 
             StorageIndex key = slot.allocator.allocate();
-            std::string indexName = resource.m_name;  // non-empty now
-            // Stamped on the stored asset, not the argument: insertion may copy,
-            // and a copy is a duplicate that carries no identity of its own.
-            Resource& stored = storageOf<T>(slot).add(key.index, std::forward<ResourceType>(resource));
-            stored.m_uid     = mintUid();
-            stored.m_version = 1;
-            slot.nameIndex.emplace(std::move(indexName), key.index);
+            // Set on the stored asset and not on the argument, as a copy does not take the identity.
+            Resource& stored = slot.storage.add(key.index, std::forward<ResourceType>(resource));
+            stored.m_uid         = mintUid();
+            stored.m_version     = 1;
+            stored.m_readVersion = 0;
+            stored.m_changes.clear();
+            slot.nameIndex.emplace(std::move(filed), key.index);
+            added<T>();
 
             return Handle<T>{key};
         }
 
         /**
-         * @brief add() under @p name.
+         * @brief Set the asset's name, then add() it.
          *
-         * @tparam ResourceType The asset type, deriving from Resource.
-         * @param resource The asset to add (moved from).
-         * @param name Name to stamp before insertion.
-         * @return Handle for the asset now standing under @p name.
+         * @tparam ResourceType The asset type.
+         * @param resource The asset to add, moved from.
+         * @param name     The name to give it.
+         * @return The handle of the asset that now has @p name.
          */
         template<typename ResourceType>
         auto add(ResourceType && resource, std::string name) {
@@ -110,20 +127,14 @@ class ResourceManager {
         }
 
         /**
-         * @brief The asset under @p name, or the one @p make makes, added under it.
+         * @brief Find an asset by its name, or make it and add it.
          *
-         * For an asset made in code that may already be there - the library's, or made the
-         * first time round. What stands under the name is kept as it is: to change it in place,
-         * swapValue it.
+         * An existing one is left as it is.
          *
-         * @code
-         * const MaterialHandle red = resources().findOrAdd<MaterialAsset>("game:red", makeRed);
-         * @endcode
-         *
-         * @tparam T The asset type, deriving from Resource.
-         * @param name Name to look up, and to stamp on what @p make returns.
-         * @param make Callable returning a T, called only when nothing stands under @p name.
-         * @return Handle for the asset under @p name.
+         * @tparam T The asset type.
+         * @param name The name to look for, and to give to what @p make returns.
+         * @param make Callable that returns a T, called only when no asset has @p name.
+         * @return The handle of the asset called @p name.
          */
         template<typename T, typename Make>
         Handle<T> findOrAdd(const std::string& name, Make&& make) {
@@ -132,12 +143,12 @@ class ResourceManager {
         }
 
         /**
-         * @brief add() under @p name, setting Resource::isHidden: kept from the user and scene saves.
+         * @brief add() for a hidden asset (Resource::isHidden): the user does not see it, and scenes do not save it.
          *
-         * @tparam ResourceType The asset type, deriving from Resource.
-         * @param resource The asset to add (moved from).
-         * @param name Name to stamp before insertion.
-         * @return Handle for the private asset.
+         * @tparam ResourceType The asset type.
+         * @param resource The asset to add, moved from.
+         * @param name     The name to give it.
+         * @return The handle of the hidden asset.
          */
         template<typename ResourceType>
         auto addPrivate(ResourceType && resource, std::string name) {
@@ -147,361 +158,511 @@ class ResourceManager {
         }
 
         /**
-         * @brief Remove a resource: its name mapping, storage and handle slot.
+         * @brief Remove an asset, with its name and its handle.
          *
-         * GPU memory is not freed: GLView reclaims a slot when its index is recycled, or all at
-         * once when the epoch moves. A stale handle asserts in debug and is a no-op in release:
-         * past the generation check everything addresses the slot index alone.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle The resource to remove; must still be live.
+         * @tparam T Deduced from the handle.
+         * @param handle The asset to remove, which must exist. One that names none asserts in a debug build and does nothing in a release build.
          */
-        template<typename HandleType>
-        void remove(const HandleType& handle) {
-            using T = typename HandleType::resource_t;
-            auto& slot = getSlot<T>();
-            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::remove invalid handle");
-            if (!slot.allocator.has(handle.key)) return;
-
-            const T& res = storageOfConst<T>(slot).get(handle.key.index);
-            dropNameIndex(slot, res.m_name, handle.key.index);
-            storageOf<T>(slot).remove(handle.key.index);
-            slot.allocator.free(handle.key);
-            touch(slot);
-        }
-
-        /**
-         * @brief Whether @p handle still names a live resource of its type.
-         *
-         * For get/edit on handles that may have been freed since, chiefly in async completions.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle Any value.
-         * @return Whether @p handle names a live resource.
-         */
-        template<typename HandleType>
-        bool isAlive(const HandleType& handle) const {
-            using T = typename HandleType::resource_t;
-            return getSlotConst<T>().allocator.has(handle.key);
-        }
-
-        /**
-         * @brief The resource @p handle names; asserts it is live (see isAlive(), tryGet()).
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle The resource to fetch.
-         * @return The stored resource.
-         */
-        template<typename HandleType>
-        const auto& get(const HandleType& handle) const {
-            using T = typename HandleType::resource_t;
-            const auto& slot = getSlotConst<T>();
-            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::get invalid handle");
-            return storageOfConst<T>(slot).get(handle.key.index);
-        }
-
-        /**
-         * @brief The asset @p handle names, or null when it names none.
-         *
-         * The tolerant get(), as Scene::tryGet: for a handle out of a component or cached state,
-         * which may be null or stale.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle Any value; null or stale answers nullptr.
-         * @return The asset, or nullptr.
-         */
-        template<typename HandleType>
-        const auto* tryGet(const HandleType& handle) const {
-            using T = typename HandleType::resource_t;
-            const TypedSlot& slot = getSlotConst<T>();
-            if (!slot.allocator.has(handle.key)) return static_cast<const T*>(nullptr);
-            return &storageOfConst<T>(slot).get(handle.key.index);
-        }
-
-        /**
-         * @brief The asset @p handle names for editing, or null when it names none.
-         *
-         * The tolerant edit(): commit() afterwards if the backend needs to see the change.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle Any value.
-         * @return The asset, or nullptr.
-         */
-        template<typename HandleType>
-        auto* tryEdit(const HandleType& handle) {
-            using T = typename HandleType::resource_t;
-            TypedSlot& slot = getSlot<T>();
-            if (!slot.allocator.has(handle.key)) return static_cast<T*>(nullptr);
-            return &storageOf<T>(slot).get(handle.key.index);
-        }
-
-        /**
-         * @brief Mutable access to the resource @p handle names.
-         *
-         * Identity stays private to Resource: rename() changes a name, commit() tells the backend
-         * the contents changed.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle The resource; must still be live.
-         * @return The stored resource.
-         */
-        template<typename HandleType>
-        auto& edit(const HandleType& handle) {
-            using T = typename HandleType::resource_t;
-            auto& slot = getSlot<T>();
-            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::edit invalid handle");
-            return storageOf<T>(slot).get(handle.key.index);
-        }
-
-        /**
-         * @brief Rename a resource, keeping findByName consistent.
-         *
-         * @p newName may come straight from a text field: empty falls back to the generic base and
-         * a taken one gets a " (N)" suffix. Unlike add(), a taken name never replaces its holder -
-         * renaming A onto B's name is a slip, not a request to destroy B.
-         *
-         * @param handle The asset to rename.
-         * @param newName Desired name; made unique.
-         */
-        template<typename HandleType>
-        void rename(const HandleType& handle, std::string newName) {
-            using T = typename HandleType::resource_t;
-            auto& slot = getSlot<T>();
-            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::rename invalid handle");
-            auto& res = storageOf<T>(slot).get(handle.key.index);
-            // Before the uniqueness check, so renaming to the current name is not a self-collision.
-            dropNameIndex(slot, res.m_name, handle.key.index);
-            ensureUniqueName(slot, newName);
-            res.m_name = std::move(newName);
-            slot.nameIndex[res.m_name] = handle.key.index;
-        }
-
-        /**
-         * @brief Exchange the contents of the asset at @p handle with @p value, each keeping its
-         * identity, and commit.
-         *
-         * Rebuilds an asset without reissuing it: handles and findByName keep naming it. The
-         * value's name, uid, hidden flag and version are traded back rather than riding in, which
-         * would break the name index and replay a version the backend has seen; @p value can be
-         * removed afterwards like any other asset.
-         *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle The asset to rebuild; must still be live.
-         * @param value The new contents; receives the old ones.
-         */
-        template<typename HandleType>
-        void swapValue(const HandleType& handle, typename HandleType::resource_t& value) {
-            using T = typename HandleType::resource_t;
-            static_assert(
-                std::is_base_of_v<Resource, T>,
-                "Resource type must inherit from Resource to use swapValue()."
+        template<typename T>
+        void remove(const Handle<T>& handle) {
+            Slot<T>& slot   = slotOf<T>();
+            const bool live = VKM_GUARD(
+                slot.allocator.has(handle.key),
+                "ResourceManager::remove: slot %u is not live",
+                handle.key.index
             );
-            auto& slot = getSlot<T>();
+            if (!live) return;
+
+            extract(slot, handle.key.index);
+        }
+
+        /**
+         * @brief Whether the asset a handle names still exists.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle Any handle, valid or not.
+         * @return True when the asset exists.
+         */
+        template<typename T>
+        bool isAlive(const Handle<T>& handle) const {
+            return slotOf<T>().allocator.has(handle.key);
+        }
+
+        /**
+         * @brief The asset a handle names.
+         *
+         * Use tryGet() when it may not exist.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle The asset's handle. The asset must exist.
+         * @return The stored asset.
+         */
+        template<typename T>
+        const T& get(const Handle<T>& handle) const {
+            const Slot<T>& slot = slotOf<T>();
+            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::get invalid handle");
+            return slot.storage.get(handle.key.index);
+        }
+
+        /**
+         * @brief The asset a handle names, or null when it names none.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle Any handle, valid or not.
+         * @return The asset, or nullptr.
+         */
+        template<typename T>
+        const T* tryGet(const Handle<T>& handle) const {
+            const Slot<T>& slot = slotOf<T>();
+            if (!slot.allocator.has(handle.key)) return nullptr;
+            return &slot.storage.get(handle.key.index);
+        }
+
+        /**
+         * @brief The asset a handle names, to change it, or null when it names none.
+         *
+         * Call commit() after the change.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle Any handle, valid or not.
+         * @return The asset, or nullptr.
+         */
+        template<typename T>
+        T* tryEdit(const Handle<T>& handle) {
+            static_assert(!HELD_WHOLE<T>, "a skeleton or a clip changes whole, through add or swapValue");
+            Slot<T>& slot = slotOf<T>();
+            if (!slot.allocator.has(handle.key)) return nullptr;
+            return &slot.storage.get(handle.key.index);
+        }
+
+        /**
+         * @brief The asset a handle names, to change it.
+         *
+         * Call commit() after the change. To change the name, use rename().
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle The asset's handle. The asset must exist.
+         * @return The stored asset.
+         */
+        template<typename T>
+        T& edit(const Handle<T>& handle) {
+            static_assert(!HELD_WHOLE<T>, "a skeleton or a clip changes whole, through add or swapValue");
+            Slot<T>& slot = slotOf<T>();
+            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::edit invalid handle");
+            return slot.storage.get(handle.key.index);
+        }
+
+        /**
+         * @brief Give an asset another name.
+         *
+         * Unlike add(), it never replaces the asset that has the name.
+         *
+         * @param handle  The asset to rename.
+         * @param newName The name wanted. An empty one becomes "asset", and one in use gets a " (N)" suffix.
+         */
+        template<typename T>
+        void rename(const Handle<T>& handle, std::string newName) {
+            Slot<T>& slot = slotOf<T>();
+            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::rename invalid handle");
+            T& res = slot.storage.get(handle.key.index);
+            // The old name goes first, so that renaming an asset to its own name does not collide with itself.
+            dropNameIndex(slot, fileKey(res.m_name, res), handle.key.index);
+            ensureUniqueName(slot, newName, res);
+            res.m_name = std::move(newName);
+            slot.nameIndex[fileKey(res.m_name, res)] = handle.key.index;
+            changed<T>();
+        }
+
+        /**
+         * @brief Exchange the contents of an asset with a value, and commit the change.
+         *
+         * Each keeps its own name, uid, version and hidden flag. The asset takes the value's Resource::cooked, unless that is 0.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle The asset to change, which must exist.
+         * @param value  The new contents. It receives the old ones.
+         * @return Whether the contents were exchanged. False with a log line for a skeleton or a clip with a fault and for a texture read for another use, and false when @p value is the asset itself.
+         */
+        template<typename T>
+        bool swapValue(const Handle<T>& handle, T& value) {
+            Slot<T>& slot = slotOf<T>();
             VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::swapValue invalid handle");
-            T& target = storageOf<T>(slot).get(handle.key.index);
-            if (&target == &value) return;
+            T& target = slot.storage.get(handle.key.index);
+            if (&target == &value || refused(value) || changesUse(target, value)) return false;
 
             using std::swap;
+            if (value.m_cooked == 0) swap(target.m_cooked, value.m_cooked);
             swap(target, value);
-            swap(target.m_version, value.m_version);
-            swap(target.m_uid,     value.m_uid);
-            swap(target.m_hidden,  value.m_hidden);
-            swap(target.m_name,    value.m_name);
-            ++target.m_version;
-            touch(slot);
+            swap(target.m_version,     value.m_version);
+            swap(target.m_readVersion, value.m_readVersion);
+            swap(target.m_uid,         value.m_uid);
+            swap(target.m_hidden,      value.m_hidden);
+            swap(target.m_name,        value.m_name);
+            target.change();
+            value.m_changes.clear();
+            changed<T>();
+            return true;
         }
 
         /**
-         * @brief Bump the asset's version, which GLView::sync keys its GPU re-upload on.
+         * @brief Move the asset's version on after a change.
          *
-         * @tparam HandleType Handle type identifying the resource type.
-         * @param handle The changed resource; must still be live.
+         * Whatever read the asset then reads all of it again.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle The changed asset, which must exist.
          */
-        template<typename HandleType>
-        void commit(const HandleType& handle) {
-            using T = typename HandleType::resource_t;
-            static_assert(
-                std::is_base_of_v<Resource, T>,
-                "Resource type must inherit from Resource to use commit()."
-            );
-            auto& slot = getSlot<T>();
+        template<typename T>
+        void commit(const Handle<T>& handle) {
+            Slot<T>& slot = slotOf<T>();
             VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::commit invalid handle");
-            ++storageOf<T>(slot).get(handle.key.index).m_version;
-            touch(slot);
+            slot.storage.get(handle.key.index).change();
+            changed<T>();
         }
 
         /**
-         * @brief Find a resource by the name it was added or renamed under, in O(1).
+         * @brief commit() for a change that lies in a part of the asset's grid: the texels of a texture's first level, or a terrain's vertices.
          *
-         * @tparam T The resource type.
-         * @param name The name to look up.
-         * @return The handle, or an invalid one when nothing matches.
+         * A reader can then read only those again (Resource::changedSince).
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle  The changed asset, which must exist.
+         * @param regions Everything that changed since the last commit. An empty list, or one with only empty regions, says that nothing changed.
+         */
+        template<typename T>
+        void commit(const Handle<T>& handle, std::vector<GridRegion> regions) {
+            Slot<T>& slot = slotOf<T>();
+            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::commit invalid handle");
+            slot.storage.get(handle.key.index).change(std::move(regions));
+            changed<T>();
+        }
+
+        /**
+         * @brief commit() of a change that lies in @p region alone.
+         *
+         * An empty region says that nothing changed.
+         */
+        template<typename T>
+        void commit(const Handle<T>& handle, const GridRegion& region) {
+            commit(handle, std::vector<GridRegion>{region});
+        }
+
+        /**
+         * @brief Note that an asset holds exactly what its file's read gave it (Resource::isAsRead).
+         *
+         * No version or revision moves, and any later commit, swapValue or replace ends it.
+         *
+         * @tparam T Deduced from the handle.
+         * @param handle The asset that was just read. It must exist.
+         */
+        template<typename T>
+        void markRead(const Handle<T>& handle) {
+            Slot<T>& slot = slotOf<T>();
+            VKM_ASSERT(slot.allocator.has(handle.key), "ResourceManager::markRead invalid handle");
+            T& asset = slot.storage.get(handle.key.index);
+            asset.m_readVersion = asset.m_version;
+        }
+
+        /**
+         * @brief Find an asset by its name.
+         *
+         * Of the textures, only one read as plain color is found, and not a cut-out (findTexture).
+         *
+         * @tparam T The asset type.
+         * @param name The name to look for.
+         * @return The handle, or an invalid one when no asset has the name.
          */
         template<typename T>
         Handle<T> findByName(const std::string& name) const {
-            const TypedSlot& slot = getSlotConst<T>();
-            auto it = slot.nameIndex.find(name);
+            const Slot<T>& slot = slotOf<T>();
+            // Only a texture's key is made from more than its name. Any other kind is looked up without a copy, so the lookup allocates nothing.
+            const auto it = [&] {
+                if constexpr (std::is_same_v<T, TextureAsset>) return slot.nameIndex.find(textureKey(name));
+                else                                           return slot.nameIndex.find(name);
+            }();
             if (it == slot.nameIndex.end()) return {};
             return Handle<T>{slot.allocator.handleAt(it->second)};
         }
 
         /**
-         * @brief Resolve an authored reference to the asset it names.
+         * @brief Find a texture by its name and the use it is read for.
          *
-         * @code
-         * m_clip = resources().find(chime);   // AssetRef<AudioClipAsset> chime;
-         * @endcode
-         *
-         * @tparam T The referenced asset type.
-         * @param ref The reference; an empty name answers an invalid handle.
-         * @return The handle, or an invalid one when nothing has that name.
+         * @param name The texture's name.
+         * @param use  How it is read.
+         * @return The handle, or an invalid one when there is no such texture.
          */
-        template<typename T>
-        Handle<T> find(const AssetRef<T>& ref) const {
-            return ref.name.empty() ? Handle<T>{} : findByName<T>(ref.name);
-        }
+        Handle<TextureAsset> findTexture(const std::string& name, const TextureUse& use) const;
 
         /**
-         * @brief Visit every live resource of type T; a linear scan for tooling, not hot paths.
+         * @brief The name of an asset of a kind known only at run time.
          *
-         * @tparam T  The resource type.
+         * @param type The asset's kind. Count gives an empty name.
+         * @param key  The key of a handle of that kind.
+         * @return The name, or an empty string when the asset does not exist.
+         */
+        std::string nameOf(AssetType type, StorageIndex key) const;
+
+        /**
+         * @brief Call @p fn with every asset of type T, in storage order.
+         *
+         * @tparam T  The asset type.
          * @tparam Fn Callable taking (Handle<T>, const T&).
-         * @param fn Called per resource in storage order; must not add or remove a T.
+         * @param fn Called for each asset. It must not add or remove a T.
          */
         template<typename T, typename Fn>
         void forEachOfType(Fn&& fn) const {
-            const TypedSlot& slot = getSlotConst<T>();
-            storageOfConst<T>(slot).forEach([&](uint32_t index, const T& res) {
+            const Slot<T>& slot = slotOf<T>();
+            slot.storage.forEach([&](uint32_t index, const T& res) {
                 fn(Handle<T>{slot.allocator.handleAt(index)}, res);
             });
         }
 
         /**
-         * @brief How many resources of type T the graph holds.
+         * @brief How many assets of type T there are.
          *
          * @return The count.
          */
         template<typename T>
         size_t countOfType() const {
-            return storageOfConst<T>(getSlotConst<T>()).size();
+            return slotOf<T>().storage.size();
         }
 
         /**
-         * @brief Drop every resource but the fonts, by swap() with an empty manager.
+         * @brief Whether an asset belongs to the world, so that a world's load keeps it only if the new world uses it.
          *
-         * Nothing tracks handle holders: clear the scene first.
+         * That is every asset but a hidden one and a font, which belongs to the project.
+         *
+         * @param type  The asset's kind.
+         * @param asset The asset, which says whether it is hidden.
+         * @return True for an asset of the world.
+         */
+        static bool isWorldAsset(AssetType type, const Resource& asset) {
+            return type != AssetType::Font && !asset.isHidden();
+        }
+
+        /**
+         * @brief Every asset of the world that is held now (isWorldAsset).
+         *
+         * @return The assets, as their handles' keys by kind.
+         */
+        AssetSet worldAssets() const;
+
+        /// Says whether dropWorldAssets() removes the world asset of this kind and key.
+        using Dropped = std::function<bool(AssetType type, StorageIndex key)>;
+
+        /**
+         * @brief Remove the world assets (isWorldAsset) that @p dropped names.
+         *
+         * The caller chooses where the result is destroyed.
+         *
+         * @param dropped Called once for each world asset. True removes it.
+         * @return The removed assets.
+         */
+        TakenAssets dropWorldAssets(const Dropped& dropped);
+
+        /**
+         * @brief Remove every asset but the fonts.
+         *
+         * Clear the scene first, as the manager does not know who holds handles.
          */
         void clear();
 
         /**
-         * @brief Swap the asset graph with another ResourceManager, fonts excepted.
+         * @brief Exchange all assets but the fonts with another manager, and the assets that each misses (noteMissing).
          *
-         * Commits a staging manager together with Scene::swap; on failure the staging one is
-         * dropped and the live state is untouched. Fonts stay: baked at startup, never in
-         * a scene file, and a UIText's font name must keep resolving. Handles from before the swap
-         * point into the OTHER manager; a cached hidden asset is re-acquired by findByName, then
-         * addPrivate.
+         * A handle from before the swap names an asset of the OTHER manager.
          *
-         * @param other The manager to trade graphs with.
+         * @param other The manager to exchange assets with.
          */
         void swap(ResourceManager& other) noexcept;
 
         /**
-         * @brief Identity of the current asset graph, bumped by every swap.
+         * @brief Note that an asset was asked for and did not load.
          *
-         * A new graph reuses indices, generations and version 1, so a backend cache must drop
-         * everything when this moves.
+         * Only a failed load calls it, so a load that goes well pays nothing.
          *
-         * @return The current graph's epoch; never 0.
+         * @param type The kind that was asked for.
+         * @param name The name that the asset would have here.
+         * @param use  How a texture is read. Ignored for every other kind.
+         * @return True when it was not missing yet, so that its failure is reported once.
+         */
+        bool noteMissing(AssetType type, const std::string& name, const TextureUse& use);
+
+        /**
+         * @brief Note that an asset has loaded, so that it is no longer missing (noteMissing).
+         *
+         * Nothing is looked up while nothing is missing.
+         */
+        void noteLoaded(AssetType type, const std::string& name, const TextureUse& use) {
+            if (!m_missing.empty()) m_missing.erase(missingKey(type, name, use));
+        }
+
+        /// How many assets were asked for and did not load, and have not loaded since.
+        size_t missingAssets() const { return m_missing.size(); }
+
+        /**
+         * @brief A number that moves whenever an asset of @p Kinds is added, committed, swapped, replaced, renamed or removed, and when the managers' assets are swapped.
+         *
+         * Without @p Kinds it covers every asset.
+         *
+         * @tparam Kinds The asset types whose changes move the number.
+         * @return A number that never comes back once it has moved. Never 0, so a cache can use 0 for "not made yet".
+         */
+        template<typename... Kinds>
+        uint64_t revision() const {
+            if constexpr (sizeof...(Kinds) == 0) return m_revision;
+            else                                 return std::max({m_kinds[placeOf<Kinds>()].any...});
+        }
+
+        /**
+         * @brief revision() of one kind, except that adding an asset does not move it.
+         *
+         * Do not use it for a list of assets or for a lookup by name.
+         *
+         * @tparam T The asset type.
+         * @return The number, as revision() describes it.
+         */
+        template<typename T>
+        uint64_t revisionWithoutAdds() const {
+            return m_kinds[placeOf<T>()].held;
+        }
+
+        /**
+         * @brief A number that moves with every swap().
+         *
+         * Code that keeps handles or versions from one frame to the next drops them when it has moved, as the assets that came in use the same handles and versions again.
+         *
+         * @return The number, never 0.
          */
         uint64_t epoch() const { return m_epoch; }
 
         /**
-         * @brief Moved by every commit, swap, replacement and removal of an asset, and every swap of
-         *        the graph.
+         * @brief The queue where reads on the pool put the meshes and textures they read for this manager, for AsyncLoaderSystem to take.
          *
-         * What a cache of values derived from assets - a mesh's box in world space - compares: one
-         * number for every asset, where each asset's version is its own.
+         * Hold it weakly on the pool, so that a read for a manager that is gone is dropped.
          *
-         * @return The count of such changes so far.
+         * @return The queue, never null. swap() exchanges it with the assets.
          */
-        uint64_t revision() const { return m_revision; }
-
-        /**
-         * @brief revision() narrowed to @p T: moved by every commit, swap, replacement and removal
-         *        of one of its assets.
-         *
-         * For a cache that reads one kind of asset, which a change to another kind leaves standing.
-         * A swap of the graph brings the other graph's count, so compare epoch() too.
-         *
-         * @tparam T The asset type.
-         * @return The count of such changes so far.
-         */
-        template<typename T>
-        uint64_t revisionOf() const {
-            return getSlotConst<T>().revision;
-        }
+        const std::shared_ptr<AsyncLoadQueue>& loads() const { return m_loads; }
 
     private:
-        struct TypedSlot {
-            SlotAllocator                   allocator;
-            std::unique_ptr<ISparseSet>     storage;
-            /// name -> storage index.
-            std::unordered_map<std::string, uint32_t> nameIndex;
-            uint64_t                        revision = 0;  ///< See revisionOf().
+        /// Whether the kind changes only as a whole, through add() or swapValue(), which check it for faults.
+        template<typename T>
+        static constexpr bool HELD_WHOLE = std::is_same_v<T, SkeletonAsset>
+            || std::is_same_v<T, AnimationClipAsset>;
+
+        /**
+         * @brief A Slot without its asset type.
+         */
+        class ISlot {
+            public:
+                ISlot() = default;
+                virtual ~ISlot() = default;
+
+                ISlot(const ISlot& other) = delete;
+                ISlot& operator=(const ISlot& other) = delete;
+
+                ISlot(ISlot && other) = delete;
+                ISlot& operator=(ISlot && other) = delete;
         };
 
-        /// Record a change to one of @p slot's assets, in its revision and the graph's.
-        void touch(TypedSlot& slot) {
-            ++slot.revision;
-            ++m_revision;
-        }
+        /**
+         * @brief The assets of one kind, with their handles and names.
+         */
+        template<typename T>
+        struct Slot : ISlot {
+            SlotAllocator                             allocator;
+            SparseSet<T>                              storage;
+            std::unordered_map<std::string, uint32_t> nameIndex;  ///< From the key of the asset's name (fileKey) to its slot index.
+        };
+
+        /// The value that m_revision had when one kind last changed.
+        struct KindRevision {
+            uint64_t any  = 1;  ///< After the last change of any sort, as revision() counts them.
+            uint64_t held = 1;  ///< After the last change other than an add, as revisionWithoutAdds() counts them.
+        };
 
     private:
         /**
-         * @brief Make every engine asset type's slot, from vkm_core - see the class note.
+         * @brief The slot of T.
+         *
+         * A type that is not an asset kind does not compile.
          */
-        void makeEngineSlots();
-
         template<typename T>
-        TypedSlot& getSlot() {
-            static_assert(
-                IS_ENGINE_ASSET<T>,
-                "ResourceManager stores the engine's asset types only: a slot for a type a "
-                "gameplay module declares would carry the module's code past its unload."
-            );
-            return m_slots.ensure<T>([] {
-                auto slot = std::make_unique<TypedSlot>();
-                slot->storage = std::make_unique<SparseSet<T>>();
-                return slot;
-            });
+        Slot<T>& slotOf() { return static_cast<Slot<T>&>(*m_slots[placeOf<T>()]); }
+
+        /// @copydoc slotOf()
+        template<typename T>
+        const Slot<T>& slotOf() const { return static_cast<const Slot<T>&>(*m_slots[placeOf<T>()]); }
+
+        /**
+         * @brief The key that the name index files an asset under: the name, and for a texture also its use.
+         *
+         * @tparam T The asset type.
+         * @param name  The asset's name.
+         * @param asset The asset. Only a texture's use is read.
+         * @return The name index's key.
+         */
+        template<typename T>
+        static std::string fileKey(const std::string& name, const T& asset) {
+            if constexpr (std::is_same_v<T, TextureAsset>) return textureKey(name, asset.use());
+            else                                           return name;
         }
 
-        /// getSlot() for a const caller: the slot was made with the manager, by makeEngineSlots().
+        /// fileKey() for a texture: its name and the spelling of its use, with a separator between.
+        static std::string textureKey(const std::string& name, const TextureUse& use);
+
+        /// textureKey() for a texture read as color.
+        static std::string textureKey(const std::string& name);
+
+        /// The key of a missing asset (noteMissing): its kind and fileKey().
+        static std::string missingKey(AssetType type, const std::string& name, const TextureUse& use);
+
+        /**
+         * @brief Whether taking @p value's contents would change the use that the texture @p target is filed under, and log it if so.
+         *
+         * False for any other kind.
+         */
         template<typename T>
-        const TypedSlot& getSlotConst() const {
-            static_assert(IS_ENGINE_ASSET<T>, "ResourceManager stores the engine's asset types only.");
-            return *m_slots.find<T>();
+        static bool changesUse(const T& target, const T& value) {
+            if constexpr (std::is_same_v<T, TextureAsset>) return changedUse(target, value);
+            else                                           return false;
         }
 
+        /// changesUse() for a texture.
+        static bool changedUse(const TextureAsset& target, const TextureAsset& value);
+
+        /**
+         * @brief The index of T in m_kinds.
+         *
+         * A type that is not an asset kind does not compile.
+         */
         template<typename T>
-        static SparseSet<T>& storageOf(TypedSlot& slot) {
-            return static_cast<SparseSet<T>&>(*slot.storage);
+        static constexpr size_t placeOf() {
+            static_assert(ASSET_TYPE<T> != AssetType::Count, "not an asset kind the manager holds");
+            return static_cast<size_t>(ASSET_TYPE<T>);
         }
 
+        /// Note that an asset of kind T was added.
         template<typename T>
-        static const SparseSet<T>& storageOfConst(const TypedSlot& slot) {
-            return static_cast<const SparseSet<T>&>(*slot.storage);
+        void added() { m_kinds[placeOf<T>()].any = ++m_revision; }
+
+        /// Note that an asset of kind T that was already there has changed.
+        template<typename T>
+        void changed() {
+            added<T>();
+            m_kinds[placeOf<T>()].held = m_revision;
         }
 
         /**
-         * @brief Erase the mapping for @p name when it still points at @p index.
+         * @brief Remove @p name from the name index if it still leads to @p index.
          *
-         * @param slot  The type's slot.
-         * @param name  The name to drop.
-         * @param index Dense index the name must still point at.
+         * @param slot  The kind's slot.
+         * @param name  The key to remove, as fileKey() makes it.
+         * @param index The slot index it should lead to.
          */
-        static void dropNameIndex(TypedSlot& slot, const std::string& name, uint32_t index) {
+        template<typename T>
+        static void dropNameIndex(Slot<T>& slot, const std::string& name, uint32_t index) {
             auto it = slot.nameIndex.find(name);
             if (it != slot.nameIndex.end() && it->second == index) {
                 slot.nameIndex.erase(it);
@@ -509,78 +670,127 @@ class ResourceManager {
         }
 
         /**
-         * @brief Overwrite the asset at @p index with @p resource, keeping the slot's identity.
+         * @brief Remove an asset from its slot, with its name and its handle.
          *
-         * Index, generation and name stay. The version moves on rather than restarting, as the
-         * backend cache has seen a 1; the uid is fresh, so async completions for the previous
-         * occupant can tell. Visibility travels with the contents, so addPrivate() can re-declare.
+         * @param slot  The kind's slot.
+         * @param index The asset's slot index. The asset must exist.
+         * @return The asset that was removed.
+         */
+        template<typename T>
+        T extract(Slot<T>& slot, uint32_t index) {
+            T& stored = slot.storage.get(index);
+            dropNameIndex(slot, fileKey(stored.m_name, stored), index);
+            T taken(std::move(stored));
+            slot.storage.remove(index);
+            slot.allocator.free(slot.allocator.handleAt(index));
+            changed<T>();
+            return taken;
+        }
+
+        /**
+         * @brief dropWorldAssets() for one kind.
          *
-         * @tparam T The resource type.
+         * The removed assets go into @p into.
+         */
+        template<typename T>
+        void dropKind(const Dropped& dropped, std::vector<T>& into);
+
+        /**
+         * @brief Put @p resource in place of an asset, which keeps its handle and name and gets a new uid.
+         *
+         * The version goes on from the old one, and whether the asset is hidden comes with the new contents.
+         *
+         * @tparam T            The asset type.
          * @tparam ResourceType The incoming value's type, T or a reference to one.
-         * @param slot That type's slot.
-         * @param index Dense index of the asset being replaced.
-         * @param resource The new contents (moved from).
-         * @return The handle that already named the asset.
+         * @param slot     The kind's slot.
+         * @param index    The slot index of the asset to replace.
+         * @param resource The new contents, moved from.
+         * @return The asset's handle, the same as before.
          */
         template <typename T, typename ResourceType>
-        Handle<T> replaceAt(TypedSlot& slot, uint32_t index, ResourceType && resource) {
-            T& target = storageOf<T>(slot).get(index);
+        Handle<T> replaceAt(Slot<T>& slot, uint32_t index, ResourceType && resource) {
+            T& target = slot.storage.get(index);
 
-            // First: re-declaring an asset with its own contents hands in target itself, and
-            // constructing from it would move the name away.
-            const uint64_t version = target.m_version;
-            std::string    name    = std::move(target.m_name);
+            // First, as @p resource may be the stored asset itself, and moving from it would also move its name away.
+            const uint64_t version     = target.m_version;
+            const uint64_t readVersion = target.m_readVersion;
+            std::string name = std::move(target.m_name);
 
-            // Constructed: Resource has no copy assignment.
+            // Resource has no copy assignment.
             T incoming(std::forward<ResourceType>(resource));
             using std::swap;
             swap(target, incoming);
 
-            target.m_name    = std::move(name);
-            target.m_uid     = mintUid();
-            target.m_version = version + 1;
-            touch(slot);
+            target.m_name        = std::move(name);
+            target.m_uid         = mintUid();
+            target.m_version     = version;
+            target.m_readVersion = readVersion;
+            target.change();
+            changed<T>();
             return Handle<T>{slot.allocator.handleAt(index)};
         }
 
         /**
-         * @brief Make @p name non-empty and unique in @p slot.
+         * @brief Change a name until it is not empty and no other asset in the slot has it.
          *
-         * Empty becomes "asset"; a taken name gets the lowest free " (N)" suffix. Not for a named
-         * add(), which replaces.
+         * An empty one becomes "asset", and one in use gets the lowest free " (N)" suffix.
          *
-         * @param slot The type's slot.
-         * @param name Adjusted in place until it is free.
+         * @param slot  The kind's slot.
+         * @param name  The name to change.
+         * @param asset The asset that will have the name. A texture's use is part of its key.
          */
-        static void ensureUniqueName(const TypedSlot& slot, std::string& name) {
+        template<typename T>
+        static void ensureUniqueName(const Slot<T>& slot, std::string& name, const T& asset) {
             if (name.empty()) name = "asset";
-            if (slot.nameIndex.find(name) == slot.nameIndex.end()) return;
-            const std::string base = name;
-            for (int n = 2; ; ++n) {
-                std::string candidate = base + " (" + std::to_string(n) + ")";
-                if (slot.nameIndex.find(candidate) == slot.nameIndex.end()) {
-                    name = std::move(candidate);
-                    return;
-                }
-            }
+            name = firstFreeName(name, [&](const std::string& candidate) {
+                return slot.nameIndex.count(fileKey(candidate, asset)) > 0;
+            });
         }
 
         /**
-         * @brief The next asset uid, unique across the process.
+         * @brief Whether an asset has a fault and must not be added, logged if so.
          *
-         * Process-wide, as a scene load fills a second manager. Defined in vkm_core, not an inline
-         * static: on Windows a module DLL instantiating add() would keep its own counter.
+         * Only a skeleton or a clip can be refused.
          *
-         * @return A uid no asset in this process has held.
+         * @tparam T The asset type.
+         * @param asset The asset to check.
+         * @return True when the asset must not be taken.
+         */
+        template<typename T>
+        static bool refused(const T& asset) {
+            if constexpr (std::is_same_v<T, SkeletonAsset>) {
+                return refusedSkeleton(asset);
+            } else if constexpr (std::is_same_v<T, AnimationClipAsset>) {
+                return refusedClip(asset);
+            } else {
+                return false;
+            }
+        }
+
+        /// refused() for a skeleton: whether findSkeletonFault() finds a fault.
+        static bool refusedSkeleton(const SkeletonAsset& skeleton);
+
+        /// refused() for a clip: whether findClipFault() finds a fault.
+        static bool refusedClip(const AnimationClipAsset& clip);
+
+        /**
+         * @brief Give the next asset uid, which no asset in this process has had.
+         *
+         * It is defined in vkm_core and not in the header, as on Windows a module DLL that compiles add() would keep a count of its own.
+         *
+         * @return The uid.
          */
         static uint64_t mintUid();
 
     private:
-        TypeRegistry<TypedSlot> m_slots;
+        std::array<std::unique_ptr<ISlot>, static_cast<size_t>(AssetType::Count)> m_slots;    ///< The Slot of each kind, by AssetType. Never null.
+        std::shared_ptr<AsyncLoadQueue>                                           m_loads;
+        std::unordered_set<std::string>                                           m_missing;  ///< The assets that were asked for and did not load, by missingKey().
 
-        /// Starts at 1, so a cache can hold 0 as "never synced".
-        uint64_t m_epoch = 1;
-        uint64_t m_revision = 1;  ///< See revision(); from 1 for the same reason.
+        uint64_t m_epoch    = 1;  ///< From 1, so that a cache can use 0 for "never synced".
+        uint64_t m_revision = 1;  ///< From 1 for the same reason.
+
+        std::array<KindRevision, static_cast<size_t>(AssetType::Count)> m_kinds;  ///< By AssetType. swap() does not exchange them, so no number comes back.
 };
 
 } // namespace Vkm::Engine

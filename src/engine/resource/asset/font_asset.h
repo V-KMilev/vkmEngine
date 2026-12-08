@@ -3,136 +3,131 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <initializer_list>
+#include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "resource/resource.h"
-#include "resource/resource_handle.h"
+#include "resource/handle.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief One glyph's atlas placement and layout metrics, in baked pixels.
+ * @brief One glyph: where it lies in the atlas, and how it is laid out, in baked pixels.
  *
- * Scale by requestedSize / pixelHeight. uvMin / uvMax address the glyph's cell
- * in the SDF atlas (0..1, top-left origin).
+ * To draw at another size, multiply by requestedSize / pixelHeight.
+ *
+ * uvMin and uvMax are the corners of the glyph's cell in the atlas, from 0 to 1 with the origin at the top left.
  */
 struct FontGlyph {
     glm::vec2 uvMin   = {0.0f, 0.0f};
     glm::vec2 uvMax   = {0.0f, 0.0f};
-    glm::vec2 size    = {0.0f, 0.0f};  ///< Glyph quad size in baked pixels.
-    /// Quad top-left relative to the pen on the baseline (negative y is above it).
-    glm::vec2 offset  = {0.0f, 0.0f};
-    float     advance = 0.0f;          ///< Pen advance in baked pixels.
+    glm::vec2 size    = {0.0f, 0.0f};
+    glm::vec2 offset  = {0.0f, 0.0f};  ///< From the pen on the baseline to the quad's top left corner. A negative y is above the baseline.
+    float     advance = 0.0f;          ///< How far the pen moves after this glyph.
 };
 
 /**
- * @brief How far the pen moves between one glyph and the next, past their advances.
+ * @brief How much closer together or further apart one pair of glyphs is set than their advances say.
  *
- * Packed as left * FontAsset::GLYPH_COUNT + right, by glyph index, so a sorted
- * table answers a pair with one binary search.
+ * The pair is one number, left * FontAsset::GLYPH_COUNT + right, from the two glyph indices.
  */
 struct KerningPair {
     uint32_t pair   = 0;
-    float    adjust = 0.0f;  ///< Added to the left glyph's advance, in baked pixels; negative pulls together.
+    float    adjust = 0.0f;  ///< Added to the left glyph's advance, in baked pixels. A negative one moves the pair closer.
+};
+
+/// A run of codepoints, first and last included.
+struct CodepointRange {
+    char32_t first = 0;
+    char32_t last  = 0;
 };
 
 /**
- * @brief A TrueType font baked to a signed-distance-field atlas.
+ * @brief A font, baked by the cook into a signed distance field (SDF) atlas.
  *
- * Covers printable ASCII, printable Latin-1 and MARKS; one bake renders cleanly
- * to roughly three times its baked height. Self-contained (pixels, no texture
- * handle), so ResourceManager::swap can keep the slot across a scene load.
+ * It covers the characters of RANGES.
  */
 struct FontAsset : public Resource {
-    static constexpr uint32_t ASCII_FIRST  = 0x20;  ///< Space.
-    static constexpr uint32_t ASCII_LAST   = 0x7E;  ///< '~'.
-    static constexpr uint32_t LATIN1_FIRST = 0xA0;  ///< No-break space.
-    static constexpr uint32_t LATIN1_LAST  = 0xFF;  ///< y with diaeresis.
-
-    /// Dashes, curly quotes, the bullet, the ellipsis and the euro sign, ascending.
-    static constexpr uint32_t MARKS[] = {
-        0x2013,
-        0x2014,
-        0x2018,
-        0x2019,
-        0x201C,
-        0x201D,
-        0x2022,
-        0x2026,
-        0x20AC
+    /// The letters of Europe's national Latin alphabets and of Vietnamese, and the marks of their text, ascending.
+    static constexpr CodepointRange RANGES[] = {
+        {0x0020, 0x007E},  // Printable ASCII
+        {0x00A0, 0x017F},  // Printable Latin-1 and Latin Extended-A
+        {0x018F, 0x018F},  // Capital schwa, Azerbaijani
+        {0x01A0, 0x01A1},  // O with horn, Vietnamese
+        {0x01AF, 0x01B0},  // U with horn, Vietnamese
+        {0x0218, 0x021B},  // S and T with comma below, Romanian
+        {0x0259, 0x0259},  // Small schwa
+        {0x1E80, 0x1E85},  // W with grave, acute and diaeresis, Welsh
+        {0x1EA0, 0x1EF9},  // Letters with tone marks, Vietnamese
+        {0x2013, 0x2014},  // Dashes
+        {0x2018, 0x2019},  // Single quotes
+        {0x201C, 0x201D},  // Double quotes
+        {0x2022, 0x2022},  // Bullet
+        {0x2026, 0x2026},  // Ellipsis
+        {0x20AC, 0x20AC},  // Euro sign
     };
 
-    static constexpr uint32_t ASCII_COUNT  = ASCII_LAST - ASCII_FIRST + 1;
-    static constexpr uint32_t LATIN1_COUNT = LATIN1_LAST - LATIN1_FIRST + 1;
-    static constexpr uint32_t MARK_COUNT   = sizeof(MARKS) / sizeof(MARKS[0]);
-    static constexpr uint32_t GLYPH_COUNT  = ASCII_COUNT + LATIN1_COUNT + MARK_COUNT;
+    static constexpr uint32_t GLYPH_COUNT = [] {
+        uint32_t count = 0;
+        for (const CodepointRange& range : RANGES) count += range.last - range.first + 1;
+        return count;
+    }();
 
-    /**
-     * @brief How many levels of the atlas a renderer may sample, the full size included.
-     *
-     * bakeFontSDF's gutter is 2^(MIP_LEVELS - 1) texels; more levels would bleed
-     * neighbouring glyphs together.
-     */
-    static constexpr uint32_t MIP_LEVELS = 4;
+    static constexpr uint32_t MIP_LEVELS = 5;  ///< How many levels of the atlas a renderer may sample, the full size included. The bake leaves 2^(MIP_LEVELS-1) texels between glyphs, so more levels would blend neighboring glyphs together.
 
-    std::vector<uint8_t> atlasPixels;   ///< Single-channel SDF atlas, atlasSize x atlasSize texels.
-    uint32_t atlasSize   = 0;           ///< Atlas dimension in texels (square).
+    std::vector<uint8_t> atlasPixels;      ///< One byte a texel, row by row, atlasWidth x atlasHeight texels.
+    uint32_t             atlasWidth  = 0;  ///< In texels.
+    uint32_t             atlasHeight = 0;  ///< In texels.
 
     float pixelHeight = 0.0f;
-    float ascent      = 0.0f;           ///< Baseline-to-top, in baked pixels (positive).
-    /// Baseline-to-bottom, in baked pixels (negative below the baseline).
-    float descent     = 0.0f;
+    float ascent      = 0.0f;  ///< From the baseline to the top of the font, in baked pixels; positive.
+    float descent     = 0.0f;  ///< From the baseline to the bottom of the font, in baked pixels; negative.
 
-    /**
-     * @brief Baseline-to-baseline distance for stacked lines, in baked pixels.
-     *
-     * The face's own ascent - descent + line gap.
-     */
-    float lineHeight  = 0.0f;
+    float lineHeight  = 0.0f;  ///< From one baseline to the next, in baked pixels: the font's own ascent - descent + line gap.
 
     std::array<FontGlyph, GLYPH_COUNT> glyphs{};
 
-    /// Sorted on KerningPair::pair; unkerned pairs are absent.
-    std::vector<KerningPair> kerning;
+    std::vector<KerningPair> kerning;  ///< Sorted by KerningPair::pair. A pair that needs no change is not listed.
 
     /**
-     * @brief Where @p codepoint sits in the glyph table.
+     * @brief The index of a character in the glyph table.
      *
-     * @param codepoint The character.
-     * @return Its index, or -1 when a bake does not cover it.
+     * @param codepoint Any Unicode codepoint.
+     * @return The index, or -1 when fonts are not baked with that character.
      */
     static constexpr int glyphIndex(char32_t codepoint) {
-        if (codepoint >= ASCII_FIRST && codepoint <= ASCII_LAST) {
-            return static_cast<int>(codepoint - ASCII_FIRST);
-        }
-        if (codepoint >= LATIN1_FIRST && codepoint <= LATIN1_LAST) {
-            return static_cast<int>(ASCII_COUNT + codepoint - LATIN1_FIRST);
-        }
-        for (uint32_t i = 0; i < MARK_COUNT; ++i) {
-            if (MARKS[i] == codepoint) return static_cast<int>(ASCII_COUNT + LATIN1_COUNT + i);
+        uint32_t before = 0;
+        for (const CodepointRange& range : RANGES) {
+            if (codepoint < range.first) return -1;
+            if (codepoint <= range.last) return static_cast<int>(before + codepoint - range.first);
+            before += range.last - range.first + 1;
         }
         return -1;
     }
 
     /**
-     * @brief The codepoint glyph @p index holds; the inverse of glyphIndex.
+     * @brief The codepoint of a glyph, the inverse of glyphIndex().
      *
-     * @param index Glyph table index, below GLYPH_COUNT.
-     * @return The character at that index.
+     * @param index A glyph index, below GLYPH_COUNT.
+     * @return The character.
      */
     static constexpr char32_t codepointAt(uint32_t index) {
-        if (index < ASCII_COUNT) return ASCII_FIRST + index;
-        if (index < ASCII_COUNT + LATIN1_COUNT) return LATIN1_FIRST + index - ASCII_COUNT;
-        return MARKS[index - ASCII_COUNT - LATIN1_COUNT];
+        for (const CodepointRange& range : RANGES) {
+            const uint32_t count = range.last - range.first + 1;
+            if (index < count) return range.first + index;
+            index -= count;
+        }
+        return 0;
     }
 
     /**
-     * @brief The glyph for @p codepoint.
+     * @brief The glyph for a character.
      *
-     * @param codepoint The character.
-     * @return Its glyph, or nullptr when a bake does not cover it.
+     * @param codepoint Any Unicode codepoint.
+     * @return The glyph, or nullptr when fonts are not baked with that character.
      */
     const FontGlyph* glyph(char32_t codepoint) const {
         const int index = glyphIndex(codepoint);
@@ -140,16 +135,15 @@ struct FontAsset : public Resource {
     }
 
     /**
-     * @brief The kerning between glyph @p left and glyph @p right, in baked pixels.
+     * @brief The kerning between two glyphs, in baked pixels.
      *
-     * @param left  Glyph index of the earlier glyph.
-     * @param right Glyph index of the one after it.
-     * @return The adjustment to the left glyph's advance; zero for a pair the
-     *         face does not kern.
+     * @param left  The index of the first glyph.
+     * @param right The index of the glyph after it.
+     * @return What to add to the first glyph's advance; 0 for a pair that the font does not kern.
      */
     float kern(int left, int right) const {
         const uint32_t pair = static_cast<uint32_t>(left) * GLYPH_COUNT + static_cast<uint32_t>(right);
-        const auto found = std::lower_bound(
+        const auto found    = std::lower_bound(
             kerning.begin(),
             kerning.end(),
             pair,
@@ -159,6 +153,42 @@ struct FontAsset : public Resource {
     }
 };
 
+static_assert(
+    [] {
+        char32_t next = 0;
+        for (const CodepointRange& range : FontAsset::RANGES) {
+            if (range.first < next || range.last < range.first) return false;
+            next = range.last + 1;
+        }
+        return true;
+    }(),
+    "glyphIndex walks FontAsset::RANGES in order, each after the one before"
+);
+
 using FontHandle = Handle<FontAsset>;
+
+/**
+ * @brief Find why a font cannot be uploaded.
+ *
+ * Each side of its atlas must be a power of two, large enough for every level of MIP_LEVELS, which also aligns each row to four bytes.
+ *
+ * @param font The font to check, with its atlas loaded.
+ * @return The first fault found, or an empty string when there is none.
+ */
+inline std::string findFontFault(const FontAsset& font) {
+    const uint32_t smallest = 1u << (FontAsset::MIP_LEVELS - 1);
+    const std::string size  = std::to_string(font.atlasWidth) + "x" + std::to_string(font.atlasHeight);
+    for (const uint32_t side : {font.atlasWidth, font.atlasHeight}) {
+        if (side < smallest || (side & (side - 1)) != 0) {
+            const std::string least = std::to_string(smallest);
+            return "its atlas is " + size + ", a side not a power of two of " + least + " up";
+        }
+    }
+    const uint64_t texels = uint64_t{font.atlasWidth} * font.atlasHeight;
+    if (font.atlasPixels.size() != texels) {
+        return std::to_string(font.atlasPixels.size()) + " atlas byte(s) are not " + size;
+    }
+    return {};
+}
 
 } // namespace Vkm::Engine

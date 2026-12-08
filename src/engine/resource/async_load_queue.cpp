@@ -1,13 +1,8 @@
-#include "system/async/async_load_queue.h"
+#include "resource/async_load_queue.h"
 
 #include <utility>
 
 namespace Vkm::Engine {
-
-AsyncLoadQueue& AsyncLoadQueue::get() {
-    static AsyncLoadQueue s_instance;
-    return s_instance;
-}
 
 void AsyncLoadQueue::pushTexture(TextureLoadCompletion completion) {
     std::lock_guard<std::mutex> lock(m_mutex);
