@@ -1,4 +1,4 @@
-"""Compiling a project's module, and cooking its assets."""
+"""Compile a project's module and cook its assets."""
 
 from __future__ import annotations
 
@@ -9,10 +9,45 @@ import time
 from pathlib import Path
 
 from . import shell
-from .engine import EngineBuild, development, shipping
-from .project import project_dir, project_name
-from .shell import capture, die, program, run, say
-from .toolchain import build_tools, module_compiler, tools_on_path
+from .engine import ENGINE_FILE, Engine, development, shipping, shipping_tree
+from .project import Project, describe
+from .shell import capture, die, note, program, run, say
+from .toolchain import build_tools, module_compiler, pinned_compiler, tools_on_path
+
+
+def cmake_cache(build: Path) -> dict:
+    """Return the CMakeCache.txt of the build tree at `build` as name -> value, empty when there is none."""
+    try:
+        lines = (build / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return {}
+    entries = (re.match(r"([^#/][^:=]*):[A-Z_]+=(.*)$", line) for line in lines)
+    return {m.group(1): m.group(2) for m in entries if m}
+
+
+def configured_for_another(build: Path, source: Path, configure: list, compiler: str | None, remembered: dict[str, str]) -> str | None:
+    """Say what the tree at `build` was configured with that this run would change, or return None.
+
+    A build tree keeps the sources, the compiler and the paths of its first configure, so a copied project would build its original. `remembered` names the paths to check, each with the words to say it in.
+    """
+    cache = cmake_cache(build)
+
+    def same(cached: str, wanted) -> bool:
+        return Path(cached).resolve() == Path(wanted).resolve()
+
+    home = cache.get("CMAKE_HOME_DIRECTORY")
+    if home and not same(home, source):
+        return f"the sources in {home}"
+    for arg in map(str, configure):
+        name, _, value = arg[2:].partition("=")
+        cached = cache.get(name)
+        if arg.startswith("-D") and name in remembered and cached and not same(cached, value):
+            return f"{remembered[name]} {cached}"
+    used = cache.get("CMAKE_CXX_COMPILER")
+    wanted = compiler and (shutil.which(compiler) or compiler)
+    if used and wanted and not same(used, wanted):
+        return f"the compiler {used}"
+    return None
 
 
 def cmake_build(
@@ -21,145 +56,143 @@ def cmake_build(
     build: Path,
     configure: list,
     compiler: str | None = None,
-    generator: str | None = None,
-    targets=(),
-    jobs: int | None = None,
-    reconfigure: bool = False
+    remembered: dict[str, str] | None = None,
+    jobs: int | None = None
 ) -> int:
-    """Configure a CMake build tree once, then build it incrementally.
+    """Configure a CMake build tree once, then build only what changed in it.
 
-    `compiler` and `generator` apply to a first configure: CMake cannot change them.
+    CMake cannot change `compiler` later, so a tree that was configured for another one, or for other sources or `remembered` paths, is deleted and configured again.
     """
-    cmake = program("cmake") or die("cmake is not on PATH. Install CMake 3.25 or newer.")
+    cmake = program("cmake") or die("cmake is not on PATH. Install CMake 3.28 or newer.")
 
-    # A configure that failed keeps failing on its cached choices; start it over.
+    other = configured_for_another(build, source, configure, compiler, remembered or {})
+    if other:
+        say(f"{build} was configured for {other}; starting it over")
+        shutil.rmtree(build)
+
+    # After a failed configure, every later one fails on the choices it cached.
     generated = ("build.ninja", "Makefile", "CMakeFiles/Makefile.cmake")
     configured = any((build / g).exists() for g in generated) or any(build.glob("*.sln"))
     if (build / "CMakeCache.txt").exists() and not configured:
         say(f"{build} holds a configure that never finished; starting it over")
         shutil.rmtree(build)
 
-    if not configured or reconfigure:
+    if not configured:
         cfg = [cmake, "-S", source, "-B", build, *configure]
-        first = not (build / "CMakeCache.txt").exists()
-        if compiler and first:
-            # Said here, rather than letting CMake fall back to another compiler.
+        if compiler:
+            # CMake would fall back to another compiler.
             if not Path(compiler).exists() and not shutil.which(compiler):
-                die(
-                    f"the engine was built with '{compiler}', which is not on this "
-                    f"machine.\n     Install it, or name an equivalent with "
-                    f"`vkm build --compiler`, or rebuild the engine here."
-                )
+                die(f"the engine was built with '{compiler}', which is not on this machine.\n     Install it, or rebuild the engine here.")
             cfg.append(f"-DCMAKE_CXX_COMPILER={compiler}")
-        # Ninja when there is one: the fastest at the no-op build every run starts with.
-        generator = generator or ("Ninja" if program("ninja") else None)
-        if generator and first:
-            cfg += ["-G", generator]
+        if program("ninja"):
+            cfg += ["-G", "Ninja"]
 
-        # CMake's output is shown only when it fails.
+        # Show CMake's output only when it fails, or with -v.
         say(f"configuring {label}")
         rc, out = capture(cfg)
         if rc or shell.VERBOSE:
-            print(out, end="")
+            note(out, end="")
         if rc:
             say(f"configuring {label} failed; the output above says why")
             return rc
 
     say(f"building {label}")
     step = [cmake, "--build", build]
-    if targets:
-        step += ["--target", *targets]
     if jobs:
         step += ["--parallel", str(jobs)]
     return run(step)
 
 
-def module_dir(d: Path, engine: EngineBuild) -> Path:
-    """Where a project's module built against `engine` lands.
-
-    A shipping one has its own, so it never replaces the module bin/ holds for the
-    development hosts (VKM_MODULE_DIR, cmake/gameplay_module.cmake).
-    """
-    return d / "build" / "shipping" / "bin" if engine.shipping else d / "bin"
+def tree(project: Project, engine: Engine) -> Path:
+    """Return vkm's build tree for `project`'s module, one for each kind of engine."""
+    return project.folders.build / ("shipping" if engine.shipping else "development")
 
 
-def build_module(
-    d: Path,
-    engine: EngineBuild,
-    jobs: int | None = None,
-    compiler: str | None = None,
-    generator: str | None = None,
-    cmake_args=()
-) -> int:
-    """Compile a project's src/ into its module against `engine`, in build/development/ or build/shipping/."""
-    if not (d / "CMakeLists.txt").is_file():
-        say(f"{project_name(d)} has no CMakeLists.txt, so there is no module to build")
+def module_file(project: Project, engine: Engine) -> Path:
+    """Return where `project`'s module is written when it is built against `engine`. One for a shipping engine stays in its own build tree, so it never replaces the one the development hosts load."""
+    return tree(project, engine) / engine.module if engine.shipping else project.module
+
+
+def build_module(project: Project, engine: Engine, jobs: int | None = None) -> int:
+    """Compile a project's sources into its module, in the project's build tree for `engine`."""
+    if not (project.root / "CMakeLists.txt").is_file():
+        say(f"{project.name} has no CMakeLists.txt, so there is no module to build")
         return 0
-    if not engine.exists():
-        die(
-            f"no vkmEngine package in {engine.package}. Build the engine (which writes "
-            f"one into its build tree), or install the SDK with `cmake --install`."
-        )
+    if not engine.package.is_dir():
+        die(f"no {engine.name} package in {engine.package}, where {engine.file} says; build the engine again, or reinstall the SDK")
 
-    configure = [f"-DvkmEngine_DIR={engine.package}", f"-DCMAKE_PREFIX_PATH={engine.base}"]
+    found_at = f"{engine.name}_DIR"
+    configure = [f"-D{found_at}={engine.package}"]
     if engine.shipping:
-        configure.append(f"-DVKM_MODULE_DIR={module_dir(d, engine)}")
-    # The engine's configuration, unless the caller names one; unset means no optimisation.
-    build_type = engine.build_type()
-    if build_type and not any(a.startswith("-DCMAKE_BUILD_TYPE") for a in cmake_args):
-        configure.append(f"-DCMAKE_BUILD_TYPE={build_type}")
-    configure += list(cmake_args)
+        configure.append(f"-DVKM_MODULE_DIR={module_file(project, engine).parent}")
+    # Without a configuration, CMake would not optimize.
+    if engine.build_type:
+        configure.append(f"-DCMAKE_BUILD_TYPE={engine.build_type}")
 
     tools_on_path(build_tools(engine))
     return cmake_build(
-        f"{project_name(d)}{' for shipping' if engine.shipping else ''}",
-        d,
-        d / "build" / ("shipping" if engine.shipping else "development"),
+        f"{project.name}{' for shipping' if engine.shipping else ''}",
+        project.root,
+        tree(project, engine),
         configure,
-        compiler=compiler or module_compiler(engine),
-        generator=generator,
-        jobs=jobs,
-        reconfigure=bool(cmake_args)
+        compiler=module_compiler(engine),
+        remembered={found_at: "the engine in", "VKM_MODULE_DIR": "the module folder"},
+        jobs=jobs
     )
 
 
-def build_shipping_engine(root: Path, jobs: int | None) -> EngineBuild:
-    """Build the engine tree's shipping engine (VKM_SHIPPING) in build-shipping/, or bring it up to date."""
-    engine = shipping(root)
-    if not engine.exists():
+def build_shipping_engine(dev: Engine, jobs: int | None) -> Engine:
+    """Build the shipping engine (VKM_SHIPPING) from the source tree that `dev` was built from, or bring it up to date, with the compiler of `dev`."""
+    if not shipping(dev):
         say("the shipping engine is built once, which takes a while; later packages build only what changed")
-    # A pinned development engine names no compiler, so this one takes the pinned GCC too.
-    dev = development(root)
+    # A pinned engine's compiler is given as the name of a tool in toolchain.json (VKM_COMPILER), and any other by its path.
+    pinned = pinned_compiler(dev)
     tools_on_path(build_tools(dev))
     rc = cmake_build(
         "the shipping engine",
-        root,
-        engine.base,
-        ["-DVKM_SHIPPING=ON"],
-        compiler=None if dev.pinned() else dev.compiler(),
-        targets=("vkm_runtime_app", "vkm_server_app"),
+        dev.engine,
+        shipping_tree(dev),
+        ["-DVKM_SHIPPING=ON", *([f"-DVKM_COMPILER={pinned[0].name}"] if pinned else [])],
+        compiler=None if pinned else dev.compiler,
+        remembered={"VKM_COMPILER": "the pinned"},
         jobs=jobs
     )
     if rc:
         die("the shipping engine did not build; the output above says why")
-    return engine
+    return shipping(dev) or die(f"the shipping engine built, but wrote no {ENGINE_FILE} where vkm reads it, in {shipping_tree(dev)}")
 
 
-# A log line from a host: "[time] [TAG] [CATEGORY] [LEVEL] message".
-LOG_LINE = re.compile(r"^\[[^\]]*\] \[[^\]]*\] \[(\w+)\] \[(\w+)\] (.*)$")
+# As vkmLog spells its levels (LEVEL_NAMES, modules/vkmLog/vkm_log/logger.h), which tests/cli checks. `vkm cook` shows every line of the LOUD ones.
+LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "FATAL")
+LOUD = LEVELS[LEVELS.index("WARNING"):]
+
+# The category of the cook's own steps, VKM_LOG_CATEGORY in app/cook/main.cpp, which tests/cli checks.
+COOK_CATEGORY = "COOK"
+
+# As vkmLog writes a line: "[time] [TAG] [CATEGORY] [LEVEL] message". The category may be missing.
+LOG_LINE = re.compile(r"^\[[^\]]*\] \[[^\]]*\] (?:\[([^\]]+)\] )??\[(" + "|".join(LEVELS) + r")\] (.*)$")
 
 
-def cook(d: Path) -> int:
-    """Cook a project, showing the cook's own steps and warnings; the rest only if it fails."""
-    exe = development().host("vkm_cook")
+def cook_says(line: str) -> str | None:
+    """Return what `vkm cook` shows of a line the cook printed, or None. It shows the cook's own steps, and every warning and error."""
+    m = LOG_LINE.match(line.rstrip("\n"))
+    if not m or (m.group(1) != COOK_CATEGORY and m.group(2) not in LOUD):
+        return None
+    level = f"{m.group(2).lower()}: " if m.group(2) in LOUD else ""
+    return f"  {level}{m.group(3)}"
+
+
+def cook(project: Project) -> int:
+    """Cook a project and show the cook's own steps and its warnings, and the rest of its log when it fails."""
+    exe = development().host("cook")
     if shell.VERBOSE:
-        return run([exe, d])
+        return run([exe, project.root])
 
-    say(f"cooking {project_name(d)}")
+    say(f"cooking {project.name}")
     start = time.monotonic()
     held = []
     proc = subprocess.Popen(
-        [str(exe), str(d)],
+        [str(exe), str(project.root)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         encoding="utf-8",
@@ -167,34 +200,26 @@ def cook(d: Path) -> int:
     )
     for line in proc.stdout:
         held.append(line)
-        m = LOG_LINE.match(line.rstrip("\n"))
-        if m and (m.group(1) == "COOK" or m.group(2) in ("WARNING", "ERROR", "FATAL")):
-            level = "" if m.group(2) == "INFO" else f"{m.group(2).lower()}: "
-            print(f"  {level}{m.group(3)}", flush=True)
+        shown = cook_says(line)
+        if shown is not None:
+            note(shown)
     rc = proc.wait()
     if rc:
-        print("".join(held), end="")
-        say(f"cooking {project_name(d)} failed (code {rc}); its whole log is above")
+        note("".join(held), end="")
+        say(f"cooking {project.name} failed (code {rc}); its whole log is above")
         return rc
     say(f"cooked in {time.monotonic() - start:.1f} s")
     return 0
 
 
-def up_to_date(d: Path, jobs: int | None) -> int:
+def up_to_date(project: Project, jobs: int | None) -> int:
     """Build and cook a project, so what starts next is what is on disk."""
-    return build_module(d, development(), jobs=jobs) or cook(d)
+    return build_module(project, development(), jobs=jobs) or cook(project)
 
 
 def cmd_build(args) -> int:
-    return build_module(
-        project_dir(args.project),
-        development(),
-        jobs=args.jobs,
-        compiler=args.compiler,
-        generator=args.generator,
-        cmake_args=args.cmake_args
-    )
+    return build_module(describe(args.project), development(), jobs=args.jobs)
 
 
 def cmd_cook(args) -> int:
-    return cook(project_dir(args.project))
+    return cook(describe(args.project))

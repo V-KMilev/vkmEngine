@@ -1,30 +1,27 @@
-"""Running a project: alone, in the editor, served, or with players."""
+"""Run a project alone, in the editor, as a server, or with several players."""
 
 from __future__ import annotations
 
-import os
-import signal
 import subprocess
-import sys
+import threading
 import time
-from pathlib import Path
 
 from . import shell
 from .build import build_module, up_to_date
 from .engine import development
-from .project import project_dir, project_name
-from .shell import die, run, say, show
+from .project import Project, describe
+from .shell import die, note, run, say, show
+
+# What a server says once it takes players (app/server/main.cpp).
+SERVING = "Serving '"
 
 
 def cmd_edit(args) -> int:
-    """Open the editor on a project, built first; a failed build still opens it.
-
-    The editor reloads the module when the next build lands, and cooks as it saves.
-    """
-    d = project_dir(args.project)
-    if build_module(d, development(), jobs=args.jobs):
+    """Build a project and open it in the editor, even when the build fails."""
+    project = describe(args.project)
+    if build_module(project, development(), jobs=args.jobs):
         say("the build failed; opening the editor on the module built last")
-    return run([development().host("vkm_editor"), d])
+    return run([development().host("editor"), project.root])
 
 
 def cmd_run(args) -> int:
@@ -33,53 +30,65 @@ def cmd_run(args) -> int:
     if args.port and not args.players:
         die("--port is where --players serves; with --connect, give it as HOST:PORT")
 
-    d = project_dir(args.project)
-    if rc := up_to_date(d, args.jobs):
+    project = describe(args.project)
+    if rc := up_to_date(project, args.jobs):
         return rc
     if args.players:
-        return play_together(d, args.players, args.port)
-    return run([development().host("vkm_runtime"), d, *(["--connect", args.connect] if args.connect else [])])
+        return play_together(project, args.players, args.port)
+    # Whatever the player's settings say, so the frames of one run compare with those of the last.
+    joins = ["--connect", args.connect] if args.connect else []
+    return run([development().host("runtime"), project.root, "--windowed", *joins])
 
 
 def cmd_serve(args) -> int:
-    d = project_dir(args.project)
-    if rc := up_to_date(d, args.jobs):
+    project = describe(args.project)
+    if rc := up_to_date(project, args.jobs):
         return rc
-    return run([development().host("vkm_server"), d, *(["--port", str(args.port)] if args.port else [])])
+    return run([development().host("server"), project.root, *(["--port", str(args.port)] if args.port else [])])
 
 
-def play_together(d: Path, players: int, port: int | None) -> int:
-    """Serve a project and start `players` clients against it, from one terminal."""
+def passed_on(program: subprocess.Popen):
+    """Pass on what a program says, and give it line by line."""
+    for line in program.stdout:
+        note(line, end="")
+        yield line
+
+
+def play_together(project: Project, players: int, port: int | None) -> int:
+    """Serve a project and start `players` clients on it, from one terminal."""
     engine = development()
-    server_exe = engine.host("vkm_server")
-    client_exe = engine.host("vkm_runtime")
+    server_exe = engine.host("server")
+    client_exe = engine.host("runtime")
+    d = project.root
 
     address = f"127.0.0.1:{port}" if port else "127.0.0.1"
     serve_args = ["--port", str(port)] if port else []
 
-    say(f"serving {project_name(d)} and starting {players} player(s) against it; close any window to end it")
-    # A kill exits through the cleanup below, closing every window opened.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    say(f"serving {project.name} and starting {players} player(s) against it; close any window to end it")
     children = []
     try:
         if shell.VERBOSE:
             show([server_exe, d, *serve_args])
-        children.append(subprocess.Popen([str(server_exe), str(d), *serve_args]))
+        server = subprocess.Popen(
+            [str(server_exe), str(d), *serve_args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace"
+        )
+        children.append(server)
+        if not any(SERVING in line for line in passed_on(server)):
+            die(f"the server exited before any player started (code {server.wait()})")
+        threading.Thread(target=list, args=[passed_on(server)]).start()
 
-        # A head start well inside the silence a client waits out (NetConnection::TIMEOUT_SECONDS).
-        time.sleep(1.0)
-        if children[0].poll() is not None:
-            die(f"the server exited before any player started (code {children[0].returncode})")
-
-        for n in range(1, players + 1):
-            client = [client_exe, d, "--connect", address]
+        for _ in range(players):
+            client = [client_exe, d, "--connect", address, "--windowed"]
             if shell.VERBOSE:
                 show(client)
-            # A log file of its own each.
-            env = {**os.environ, "VKM_LOG_SUFFIX": str(n)}
-            children.append(subprocess.Popen([str(c) for c in client], env=env))
+            # Each client takes a log file of its own.
+            children.append(subprocess.Popen([str(c) for c in client]))
 
-        # Ends when any of them does.
+        # End when any of them ends.
         while True:
             for child in children:
                 if child.poll() is not None:
@@ -88,7 +97,7 @@ def play_together(d: Path, players: int, port: int | None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
-        # Clients first, so the server sees them leave rather than time out.
+        # The clients first, so the server does not wait for them to time out.
         for child in reversed(children):
             if child.poll() is None:
                 child.terminate()

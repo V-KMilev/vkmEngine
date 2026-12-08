@@ -1,142 +1,190 @@
-"""The engine vkm drives: where it is, and the builds of it a project runs on."""
+"""The engine vkm drives, as the engine.json its build wrote describes it."""
 
 from __future__ import annotations
 
+import functools
+import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from .shell import EXE, die
+from .shell import die
 
 
-# The folder vkm.py is in: tools/ in the engine's tree, bin/ in an SDK.
+# The folder vkm.py is in: tools/ in the engine's tree, and the programs' folder in an SDK.
 TOOL_DIR = Path(__file__).resolve().parent.parent
 
+# The file every build of the engine writes beside its programs to describe itself (docs/tools/building.md). The name is stated only here, and the build reads it (cmake/stated.cmake).
+ENGINE_FILE = "engine.json"
 
-def sdk_root() -> Path:
-    """The engine root: the directory above vkm.py's, or VKM_ENGINE_ROOT."""
-    if env := os.environ.get("VKM_ENGINE_ROOT"):
-        return Path(env).resolve()
-
-    if (TOOL_DIR.parent / "shaders").is_dir():
-        return TOOL_DIR.parent
-    die("cannot locate the engine. Set VKM_ENGINE_ROOT to the SDK directory.")
+# The programs of the primary build and the tree of vkm's own shipping engine, from the engine's root. CMakeLists.txt states the first as _vkm_primary_tree and CMAKE_RUNTIME_OUTPUT_DIRECTORY, and tests/cli checks that they agree.
+PRIMARY_PROGRAMS = Path("build/bin")
+SHIPPING_TREE = "build-shipping"
 
 
-def in_engine_tree(root: Path) -> bool:
-    """Whether `root` is the engine's source tree rather than an installed SDK."""
-    return (root / "CMakeLists.txt").is_file() and (root / "src" / "engine").is_dir()
+class Engine:
+    """One build of the engine, as described by the engine.json beside its programs."""
 
+    def __init__(self, file: Path):
+        self.file = file
+        self.dir = file.parent
+        try:
+            said = json.loads(file.read_text(encoding="utf-8"))
+        except OSError as e:
+            die(f"cannot read {file} ({e.strerror}); build the engine again, or reinstall the SDK")
+        except ValueError as e:
+            die(f"{file} is not JSON ({e}); build the engine again, or reinstall the SDK")
+        if not isinstance(said, dict):
+            die(f"{file} holds no object; build the engine again, or reinstall the SDK")
+        self.said = said
 
-# The module every host loads (vkm_add_gameplay_module, cmake/gameplay_module.cmake).
-MODULE = "game.dll" if os.name == "nt" else "libgame.so"
+    def value(self, key: str):
+        """Return what engine.json says of `key`. Stop with a message when it says nothing."""
+        if key not in self.said:
+            die(f"{self.file} says nothing of '{key}'; build the engine again, or reinstall the SDK")
+        return self.said[key]
 
+    def folder(self, key: str) -> Path:
+        """Return the path that engine.json gives as `key`, resolved from the file's folder."""
+        return (self.dir / self.value(key)).resolve()
 
-class EngineBuild:
-    """One build of the engine: its hosts and libraries, and the package a module builds against.
+    @property
+    def name(self) -> str:
+        """The name of the product, which its CMake package and its license file have too."""
+        return self.value("name")
 
-    Installed or not, a build has one shape: bin/, lib/ and lib/cmake/vkmEngine.
-    """
+    @property
+    def version(self) -> str:
+        """The engine's full version. A project made for this engine names it."""
+        return self.value("version")
 
-    def __init__(self, base: Path, shipping: bool):
-        self.base = base
-        self.shipping = shipping
-        self.bin = base / "bin"
-        self.lib_dirs = [self.bin, base / "lib"]
-        self.package = base / "lib" / "cmake" / "vkmEngine"
+    @property
+    def engine(self) -> Path:
+        """The engine's folder, with its shaders and assets. In a source tree it holds the sources too."""
+        return self.folder("engine")
 
-    def exists(self) -> bool:
-        return (self.package / "vkmEngineConfig.cmake").is_file()
+    @property
+    def templates(self) -> Path:
+        return self.folder("templates")
 
-    def setting(self, filename: str, pattern: str) -> str | None:
-        """The first capture of `pattern` in a file of this build's package."""
-        path = self.package / filename
-        if not path.is_file():
-            return None
-        m = re.search(pattern, path.read_text())
-        return m.group(1) if m else None
+    @property
+    def examples(self) -> Path:
+        return self.folder("examples")
 
-    def compiler(self) -> str | None:
-        """The C++ compiler this build was made with; a module has to use the same one."""
-        return self.setting("vkmEngineConfig.cmake", r'set\(VKMENGINE_BUILD_CXX_COMPILER\s+"([^"]+)"\)')
+    @property
+    def package(self) -> Path:
+        """The CMake package a module builds against."""
+        return self.folder("package")
 
-    def compiler_id(self) -> str | None:
-        """CMake's name for the compiler this build was made with: GNU, Clang."""
-        return self.setting("vkmEngineConfig.cmake", r'set\(VKMENGINE_BUILD_CXX_COMPILER_ID\s+"([^"]+)"\)')
+    @property
+    def licenses(self) -> Path:
+        """The folder with the license of everything built into the engine. The engine's own is `<name>.txt`."""
+        return self.folder("licenses")
 
-    def build_type(self) -> str | None:
-        """The configuration this build was made as; None for a multi-config generator."""
-        return self.setting("vkmEngineConfig.cmake", r'set\(VKMENGINE_BUILD_TYPE\s+"([^"]+)"\)')
+    @property
+    def tree(self) -> bool:
+        """Whether this is a build of the engine's source tree, the only kind vkm can build a shipping engine from."""
+        return bool(self.value("tree"))
 
-    def version(self) -> str | None:
-        """The engine's full version, which a new project's project.json records."""
-        return self.setting("vkmEngineConfigVersion.cmake", r'set\(PACKAGE_VERSION\s+"(\d+\.\d+\.\d+)"')
+    @property
+    def shipping_engine(self) -> Path | None:
+        """The folder of the shipping engine that an SDK carries, or None when it carries none."""
+        return self.folder("shippingEngine") if "shippingEngine" in self.said else None
 
+    @property
+    def hosts(self) -> dict[str, str]:
+        """The file name of each program in this build's folder, by its role: runtime, server, cook, editor."""
+        return self.value("hosts")
+
+    @property
+    def module(self) -> str:
+        """The file name of a project's gameplay module, which a host loads."""
+        return self.value("module")
+
+    @property
+    def build_type(self) -> str:
+        """The configuration the engine was built in. Empty for a multi-config generator."""
+        return self.value("buildType")
+
+    @property
+    def shipping(self) -> bool:
+        """Whether this is a shipping engine (VKM_SHIPPING), the kind a game is packaged on."""
+        return bool(self.value("shipping"))
+
+    @property
+    def asserts(self) -> bool:
+        """Whether VKM_ASSERT runs in this build."""
+        return bool(self.value("asserts"))
+
+    @property
     def profiler(self) -> bool:
         """Whether Tracy is compiled into this build."""
-        return self.switch("VKMENGINE_PROFILER")
+        return bool(self.value("profiler"))
 
+    @property
     def pinned(self) -> bool:
-        """Whether this build was made with the pinned compiler, which a module must then use too."""
-        return self.switch("VKMENGINE_PINNED_TOOLCHAIN")
+        """Whether the engine was built with the pinned compiler. A module must then use it too."""
+        return bool(self.value("pinned"))
 
-    def asserts(self) -> bool:
-        """Whether VKM_ASSERT and assert() run in this build."""
-        return self.switch("VKMENGINE_ASSERTS")
+    @property
+    def compiler(self) -> str:
+        """The C++ compiler the engine was built with. A module must use the same one."""
+        return self.value("compiler")["path"]
 
-    def switch(self, name: str) -> bool:
-        """A boolean the package's config records."""
-        setting = self.setting("vkmEngineConfig.cmake", r'set\(' + name + r'\s+"([^"]*)"\)')
-        return (setting or "").upper() in ("ON", "1", "TRUE", "YES")
+    @property
+    def compiler_id(self) -> str:
+        """CMake's name for that compiler, such as GNU or Clang."""
+        return self.value("compiler")["id"]
 
-    def find_host(self, name: str) -> Path | None:
-        found = self.bin / (name + EXE)
-        return found if found.exists() else None
-
-    def host(self, name: str) -> Path:
-        found = self.find_host(name)
-        if not found:
-            die(f"{name} not found in {self.bin}. Build the engine first, or check the SDK.")
+    def host(self, role: str) -> Path:
+        """Return the path of the program with `role` in this build. Stop with a message when there is none."""
+        file = self.hosts.get(role)
+        if not file:
+            die(f"{self.file} names no {role} program, only: {', '.join(self.hosts) or 'none'}")
+        found = self.dir / file
+        if not found.is_file():
+            die(f"{found}, this engine's {role}, is not there; build the engine, or reinstall the SDK")
         return found
 
 
-def development(root: Path | None = None) -> EngineBuild:
-    """The engine every command but `package` runs: the tree's build/, or the SDK itself."""
-    root = root or sdk_root()
-    return EngineBuild(root / "build" if in_engine_tree(root) else root, False)
+def development_file() -> Path | None:
+    """Return the path of the development engine's engine.json, beside vkm.py in an SDK and in the primary build in the engine's tree, or None before the engine is built."""
+    return next((f for f in (TOOL_DIR / ENGINE_FILE, TOOL_DIR.parent / PRIMARY_PROGRAMS / ENGINE_FILE) if f.is_file()), None)
 
 
-def shipping(root: Path | None = None) -> EngineBuild:
-    """The engine a package ships on: the tree's build-shipping/, or an SDK's shipping/."""
-    root = root or sdk_root()
-    return EngineBuild(root / "build-shipping" if in_engine_tree(root) else root / "shipping", True)
+@functools.lru_cache(maxsize=None)
+def development() -> Engine:
+    """Return the development engine, which every command runs on except `package` and `bench`."""
+    file = development_file()
+    if not file:
+        die(
+            f"no engine here: no {ENGINE_FILE} beside {TOOL_DIR / 'vkm.py'}, as an SDK has, nor in "
+            f"{TOOL_DIR.parent / PRIMARY_PROGRAMS}, as the engine's tree has once built. Build the engine, or reinstall the SDK."
+        )
+    return Engine(file)
 
 
-def toolchain_first(compiler: str | None):
-    """Put the engine's toolchain first on PATH, on Windows.
+def shipping_tree(dev: Engine) -> Path:
+    """Return where vkm builds the shipping engine from the source tree that `dev` was built from."""
+    return dev.engine / SHIPPING_TREE
 
-    Windows finds DLLs through PATH, and MSYS2's environments share DLL names: a
-    UCRT64 compiler started from a MINGW64 shell loads the wrong ones and fails
-    silently, and so do the engine's executables.
-    """
-    if os.name != "nt" or not compiler:
-        return
-    found = Path(compiler) if Path(compiler).exists() else Path(shutil.which(compiler) or compiler)
-    bindir = str(found.parent.resolve())
-    path = os.environ.get("PATH", "").split(os.pathsep)
-    rest = [p for p in path if p and Path(p).resolve() != Path(bindir)]
-    os.environ["PATH"] = os.pathsep.join([bindir] + rest)
+
+def shipping(dev: Engine) -> Engine | None:
+    """Return the shipping engine that goes with `dev`, or None when there is none yet."""
+    if dev.tree:
+        file = shipping_tree(dev) / PRIMARY_PROGRAMS.name / ENGINE_FILE
+    elif dev.shipping_engine:
+        file = dev.shipping_engine / ENGINE_FILE
+    else:
+        return None
+    return Engine(file) if file.is_file() else None
 
 
 def temp_dir_set():
-    """Set TMP and TEMP on Windows when they name no directory.
-
-    Without them GCC falls back to the Windows directory and every compile fails.
-    """
+    """Set TMP and TEMP on Windows when they name no directory, because GCC then falls back to the Windows directory and every compile fails."""
     if os.name != "nt":
         return
     fallback = Path(os.environ.get("LOCALAPPDATA", "")) / "Temp"
@@ -147,31 +195,27 @@ def temp_dir_set():
 
 
 def native_python_on_windows():
-    """Restart under a Windows Python when MSYS2's POSIX one started this tool.
-
-    MSYS2's Python reports a POSIX system and spells paths /d/..., so the Windows
-    half of this tool would not run.
-    """
+    """Start again under a Windows Python when MSYS2's POSIX Python, which spells paths as /d/..., started this tool."""
     if sys.platform not in ("cygwin", "msys"):
         return
 
     def cygpath(flag: str, p: str) -> str:
-        """`p` in the other system's spelling, or as it was if cygpath cannot say."""
+        """Return `p` as the other system spells it, or unchanged when cygpath cannot say."""
         try:
             done = subprocess.run(["cygpath", flag, p], stdout=subprocess.PIPE, universal_newlines=True)
         except OSError:
             return p
         return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else p
 
-    # The Python the installer puts in an SDK, then one beside the compiler that built the engine.
+    # The Python the installer puts into an SDK, and then one beside the compiler that built the engine.
     candidates = [[str(TOOL_DIR.parent / "python" / "python.exe")]]
-    if compiler := development().compiler():
-        bindir = Path(cygpath("-u", compiler)).parent
+    if development_file():
+        bindir = Path(cygpath("-u", development().compiler)).parent
         candidates += [[str(bindir / "python3.exe")], [str(bindir / "python.exe")]]
     if py := shutil.which("py"):
         candidates.append([py, "-3"])
 
-    # A Windows program cannot read /d/...; a relative path reads the same either way.
+    # A Windows program cannot read /d/..., but a relative path reads the same either way.
     argv = [cygpath("-w", a) if a.startswith("/") and Path(a).exists() else a for a in sys.argv[1:]]
     for interpreter in candidates:
         if Path(interpreter[0]).is_file():

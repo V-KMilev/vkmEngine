@@ -1,4 +1,4 @@
-"""The tools an SDK builds with, pinned in toolchain.json and fetched once per user."""
+"""The tools an SDK builds with, pinned in toolchain.json and fetched once for each user."""
 
 from __future__ import annotations
 
@@ -9,23 +9,21 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .engine import EngineBuild, TOOL_DIR, development
-from .shell import EXE, die, megabytes, note, platform_tag
+from .engine import Engine, TOOL_DIR, development
+from .shell import EXE, die, megabytes, note, platform_tag, say
 
 
-# The tools an SDK builds and runs with, pinned per platform: tools/toolchain.json,
-# installed beside vkm.py. CI builds the SDK with the same file, so a module and the
-# engine come from one compiler.
+# Pinned for each platform. CI builds the SDK with the same file, so a module and the engine are built by the same compiler.
 TOOLCHAIN_FILE = TOOL_DIR / "toolchain.json"
 
-# Tries at a download a server failed - a 5xx, a dropped connection, a body cut short - each wait
-# twice the last, from DOWNLOAD_WAIT seconds. A refusal (4xx) or a wrong file is not tried again.
+# The tries of a download, the first wait between two of them, and the longest silence, both in seconds. Each wait is twice the one before. A refusal (4xx) or a wrong file is not tried again.
 DOWNLOAD_ATTEMPTS = 4
 DOWNLOAD_WAIT = 5
+DOWNLOAD_TIMEOUT = 60
 
 
 def tools_cache() -> Path:
-    """Where pinned tools are unpacked, once per user and shared by every SDK: VKM_TOOLS_DIR overrides."""
+    """Return the folder pinned tools are unpacked into, one for each user. VKM_TOOLS_DIR overrides it."""
     if env := os.environ.get("VKM_TOOLS_DIR"):
         return Path(env)
     if os.name == "nt":
@@ -34,7 +32,7 @@ def tools_cache() -> Path:
 
 
 class Tool:
-    """One pinned tool: an archive at a URL with a known SHA-256, unpacked under tools_cache()."""
+    """One pinned tool: an archive at a URL, with a known SHA-256, unpacked under tools_cache()."""
 
     def __init__(self, name: str, pin: dict):
         self.name = name
@@ -44,18 +42,14 @@ class Tool:
         self.dir = tools_cache() / f"{name}-{self.version}"
         self.bin = self.dir / pin["bin"]
         self.marker = self.dir / ".vkm-sha256"
-        # A Clang that compiles against another pinned tool's C++ library: Linux's, against GCC's.
+        # The pinned tool whose C++ library a Clang compiles against. On Linux that is GCC.
         self.libstdcxx = pin.get("libstdcxx")
 
     def present(self) -> bool:
-        return self.marker.is_file() and self.marker.read_text().strip() == self.sha256
+        return self.marker.is_file() and self.marker.read_text(encoding="utf-8").strip() == self.sha256
 
     def ready(self):
-        """Fetch the tool if it is missing, and point a Clang at the C++ library it is pinned to.
-
-        Through a config file beside clang and clang++, which Clang reads itself: every
-        build that runs it - the engine's, a module's - gets the same library unasked.
-        """
+        """Fetch the tool if it is missing, and make a Clang use the C++ library it is pinned to, with a config file beside clang that it reads by itself."""
         if not self.present():
             self.fetch()
         if not self.libstdcxx:
@@ -65,11 +59,12 @@ class Tool:
         installs = sorted((library.dir / "lib" / "gcc").glob(f"*/{library.version}"))
         if not installs:
             die(f"{library.name} {library.version} has no lib/gcc/*/{library.version} for {self.name} to use")
+        config = f"--gcc-install-dir={installs[0].as_posix()}\n"
         for driver in ("clang", "clang++"):
-            (self.bin / f"{driver}.cfg").write_text(f"--gcc-install-dir={installs[0].as_posix()}\n")
+            (self.bin / f"{driver}.cfg").write_text(config, encoding="utf-8")
 
     def fetch(self):
-        """Download, verify and unpack the tool; an unpacked one is kept only once it verified."""
+        """Download the tool, check its hash and unpack it. The unpacked tool is kept only when the hash matched."""
         import hashlib
         import http.client
         import tarfile
@@ -82,11 +77,12 @@ class Tool:
         cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmp:
             archive = Path(tmp) / self.url.rsplit("/", 1)[-1]
-            note(f"vkm: fetching {self.name} {self.version}, once for every project")
+            say(f"fetching {self.name} {self.version}, once for every project")
             for attempt in range(DOWNLOAD_ATTEMPTS):
                 digest = hashlib.sha256()
                 try:
-                    with urllib.request.urlopen(self.url) as src, open(archive, "wb") as dst:
+                    response = urllib.request.urlopen(self.url, timeout=DOWNLOAD_TIMEOUT)
+                    with response as src, open(archive, "wb") as dst:
                         total = int(src.headers.get("Content-Length") or 0)
                         done = 0
                         shown = -1
@@ -107,7 +103,7 @@ class Tool:
                     if refused or attempt + 1 == DOWNLOAD_ATTEMPTS:
                         die(f"could not download {self.url}: {e}")
                     wait = DOWNLOAD_WAIT * 2 ** attempt
-                    note(f"vkm: {self.name} did not download ({e}); trying again in {wait} s")
+                    say(f"{self.name} did not download ({e}); trying again in {wait} s")
                     time.sleep(wait)
             if digest.hexdigest() != self.sha256:
                 got = digest.hexdigest()
@@ -119,18 +115,16 @@ class Tool:
                     z.extractall(unpacked)
             else:
                 with tarfile.open(archive) as t:
-                    # The tar filter refuses paths that leave the folder, where Python has one. Not
-                    # the data filter: Ubuntu's 3.10 misreads the pinned Python's relative links,
-                    # and the hash above already vouches for what they point at.
+                    # The tar filter refuses paths that leave the folder, and a newer Python has it. With the stricter data filter, Ubuntu's Python 3.10 misreads the relative links of the pinned Python.
                     if hasattr(tarfile, "tar_filter"):
                         t.extractall(unpacked, filter="tar")
                     else:
                         t.extractall(unpacked)
 
-            # An archive that holds one folder is that folder.
+            # When the archive holds one folder, that folder is the tool's.
             entries = list(unpacked.iterdir())
             root = entries[0] if len(entries) == 1 and entries[0].is_dir() else unpacked
-            # A zip keeps no executable bits.
+            # A zip does not keep the executable bits.
             if os.name != "nt":
                 for f in (root / self.bin.relative_to(self.dir)).iterdir():
                     if f.is_file():
@@ -138,12 +132,13 @@ class Tool:
             if self.dir.exists():
                 shutil.rmtree(self.dir)
             shutil.move(str(root), str(self.dir))
-            self.marker.write_text(self.sha256 + "\n")
+            self.marker.write_text(self.sha256 + "\n", encoding="utf-8")
 
 
 def pinned_tools(names) -> list[Tool]:
-    """This platform's pinned tools called `names`, in that order."""
-    pins = json.loads(TOOLCHAIN_FILE.read_text()).get(platform_tag(), {}) if TOOLCHAIN_FILE.is_file() else {}
+    """Return this platform's pinned tools called `names`, in that order."""
+    pinned = json.loads(TOOLCHAIN_FILE.read_text(encoding="utf-8")) if TOOLCHAIN_FILE.is_file() else {}
+    pins = pinned.get(platform_tag(), {})
     unknown = [n for n in names if n not in pins]
     if unknown:
         die(f"{TOOLCHAIN_FILE} pins no {', '.join(unknown)} for {platform_tag()}")
@@ -151,7 +146,7 @@ def pinned_tools(names) -> list[Tool]:
 
 
 def tools_on_path(tools: list[Tool]):
-    """Make every one of `tools` ready and put each bin/ first on PATH, in order."""
+    """Make each of `tools` ready, and put their bin/ folders first on PATH, in order."""
     for tool in tools:
         tool.ready()
     dirs = [str(t.bin) for t in tools]
@@ -159,40 +154,47 @@ def tools_on_path(tools: list[Tool]):
     os.environ["PATH"] = os.pathsep.join(dirs + rest)
 
 
-# The pinned tool behind each compiler a pinned engine can record, and its C++ driver.
+# For each compiler that a pinned engine can record, the pinned tool it is in and the name of its C++ driver.
 PINNED_COMPILERS = {"GNU": ("gcc", "g++"), "Clang": ("clang", "clang++")}
 
 
-def pinned_compiler(engine: EngineBuild) -> tuple[Tool, str] | None:
-    """The pinned compiler `engine` was built with, and its C++ driver; None for one not pinned."""
-    if not engine.pinned():
+def pinned_compiler(engine: Engine) -> tuple[Tool, str] | None:
+    """Return the pinned compiler that `engine` was built with and its C++ driver, or None when the engine's compiler is not pinned."""
+    if not engine.pinned:
         return None
-    name, driver = PINNED_COMPILERS.get(engine.compiler_id() or "", (None, None))
+    name, driver = PINNED_COMPILERS.get(engine.compiler_id, (None, None))
     if not name:
-        die(f"the engine records a pinned compiler vkm does not know: {engine.compiler_id()}")
+        die(f"the engine records a pinned compiler vkm does not know: {engine.compiler_id}")
     return pinned_tools((name,))[0], driver
 
 
-def build_tools(engine: EngineBuild) -> list[Tool]:
-    """What a module builds with against `engine`: the pinned CMake and Ninja, and its compiler if pinned."""
+def build_tools(engine: Engine) -> list[Tool]:
+    """Return what a module is built with against `engine`: the pinned CMake and Ninja, and the engine's compiler when it is pinned."""
     compiler = pinned_compiler(engine)
     return pinned_tools(("cmake", "ninja")) + ([compiler[0]] if compiler else [])
 
 
-def module_compiler(engine: EngineBuild) -> str | None:
-    """The C++ compiler a project's module is built with when nothing names one.
-
-    The pinned GCC or Clang an engine was built with, on any machine; else the
-    compiler that built it, as its package records it.
-    """
+def module_compiler(engine: Engine) -> str:
+    """Return the C++ compiler that builds a project's module against `engine`: the pinned one, or the one that its engine.json records."""
     compiler = pinned_compiler(engine)
     if compiler:
         return str(compiler[0].bin / (compiler[1] + EXE))
-    return engine.compiler()
+    return engine.compiler
+
+
+def toolchain_first():
+    """Put the development engine's compiler first on PATH on Windows. The DLLs of MSYS2's environments share their names, so a compiler started from another environment's shell fails without a message."""
+    if os.name != "nt":
+        return
+    compiler = module_compiler(development())
+    found = Path(compiler) if Path(compiler).exists() else Path(shutil.which(compiler) or compiler)
+    bindir = found.parent.resolve()
+    rest = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and Path(p).resolve() != bindir]
+    os.environ["PATH"] = os.pathsep.join([str(bindir)] + rest)
 
 
 def cmd_toolchain(args) -> int:
-    """Fetch pinned tools (the build's, unless named) and say where each is."""
+    """Fetch the tools a build needs, or the ones named, and say where each one is."""
     tools = pinned_tools(tuple(args.tools)) if args.tools else build_tools(development())
     for tool in tools:
         tool.ready()
