@@ -13,24 +13,9 @@ struct EditorState;
 class Scene;
 
 /**
- * @brief Point the terrain brush at the selection when the selection is a terrain.
+ * @brief The Terrain panel. It chooses the terrain to edit, a tool and the brush, and edits the paint layers, the plant layers and the grid.
  *
- * Every frame, whether the Terrain window shows or not, so a terrain picked in the hierarchy or
- * the viewport is the one the window opens on; only when the selection changes, so a terrain
- * chosen in the window holds. Selecting anything else leaves the brush where it was, so a click off
- * the terrain does not take it away.
- *
- * @param state The selection and the brush.
- * @param scene Says whether the selection is a terrain.
- */
-void followTerrainSelection(EditorState& state, const Scene& scene);
-
-/**
- * @brief The Terrain window: which terrain, the tools a drag over it uses, the brush, the layers
- *        and plants it paints and grows, and its grid.
- *
- * The tools work in the viewport (TerrainToolOverlay) while the window is open; a click on a layer
- * or a plant picks it and the tool that uses it. Settings edit the asset, one undo step a gesture.
+ * The edits change the terrain's asset, with one undo step for each gesture.
  */
 class TerrainEditorPanel {
     public:
@@ -45,69 +30,78 @@ class TerrainEditorPanel {
 
     public:
         /**
-         * @brief Draw the window's contents into the caller's current region.
+         * @brief Draw the content of the panel into the current window.
          *
-         * @param ec The frame's editor context.
+         * @param ec The editor context. Document::terrainTarget is the terrain to edit.
          */
         void draw(EditorContext& ec);
 
     private:
-        /// Changes to the edited terrain, applied to one copy of it once the window is drawn.
+        /// The changes made to the terrain this frame. They are applied together after the panel is drawn.
         using Edits = std::vector<std::function<void(TerrainAsset&)>>;
 
         /**
-         * @brief The window with no terrain to edit: what to do about it.
+         * @brief Draw what the panel shows when the scene has no terrain.
          *
-         * @param ec The frame's editor context.
+         * @param ec The button adds a terrain to its scene, as an undo step, and selects it.
          */
         void drawEmptyState(EditorContext& ec);
 
         /**
-         * @brief Which terrain: a chooser over the scene's terrains, and its grid in a line.
+         * @brief Draw the list that chooses one of the scene's terrains, with a Select button.
          *
-         * @param ec The frame's editor context.
-         * @param terrain The edited terrain's asset; null when its entity names none.
+         * @param ec The choice is written to Document::terrainTarget.
+         * @param terrain The asset of the chosen terrain. Null when its entity names none.
          */
         void drawTargetRow(EditorContext& ec, const TerrainAsset* terrain);
 
         /**
-         * @brief The tools as tiles, the picked one lit; picked again, the brush goes down.
+         * @brief Draw a tile for each tool. A click on the current one turns it off.
          *
-         * @param ec The frame's editor context.
+         * @param ec Holds the brush, whose tool is set.
          */
         void drawTools(EditorContext& ec);
 
         /**
-         * @brief Radius, strength and hardness, the brush's profile drawn under them, and what
-         *        the tool picked takes besides.
+         * @brief Draw the settings of the brush and a picture of its profile.
          *
-         * @param ec The frame's editor context.
+         * @param ec      Holds the brush to edit.
+         * @param terrain What it edits.
          */
-        void drawBrush(EditorContext& ec);
+        void drawBrush(EditorContext& ec, const TerrainAsset& terrain);
 
         /**
-         * @brief The four layers as tiles of their maps; the picked one's material and tiling.
+         * @brief Draw a tile for each paint layer, and the settings of the layer that is picked.
          *
-         * @param ec The frame's editor context.
-         * @param terrain The edited terrain's asset.
-         * @param[out] edits Gains what was changed.
+         * @param ec Holds the brush, whose layer is set.
+         * @param terrain The terrain that is edited.
+         * @param[out] edits The changes made are added to it.
          */
         void drawLayers(EditorContext& ec, const TerrainAsset& terrain, Edits& edits);
 
         /**
-         * @brief The plant layers as tiles, one more to add one; the picked one's parts and settings.
+         * @brief Draw a tile for each plant layer, a tile that adds one, and the settings of the layer that is picked.
          *
-         * @param ec The frame's editor context.
-         * @param terrain The edited terrain's asset.
-         * @param[out] edits Gains what was changed.
+         * @param ec Holds the brush, whose plant layer is set.
+         * @param terrain The terrain that is edited.
+         * @param[out] edits The changes made are added to it.
          */
         void drawPlants(EditorContext& ec, const TerrainAsset& terrain, Edits& edits);
 
+        /// Draw the tiles of drawPlants. A click on one picks that layer and the Plants tool.
+        void drawPlantTiles(EditorContext& ec, const TerrainAsset& terrain, Edits& edits);
+
+        /// Draw the settings of the picked plant layer, and a button that removes it.
+        void drawPickedPlant(EditorContext& ec, const TerrainAsset& terrain, Edits& edits);
+
+        /// Draw the parts of @p plant, each a mesh and a material. Returns whether something changed.
+        bool drawPlantParts(EditorContext& ec, TerrainFoliage& plant);
+
         /**
-         * @brief How big the terrain is and how fine its grid; a new grid is resampled from the old.
+         * @brief Draw the size of the terrain and the resolution of its grid. A new grid is sampled from the old one.
          *
-         * @param terrain The edited terrain's asset.
-         * @param[out] edits Gains what was changed.
+         * @param terrain The terrain that is edited.
+         * @param[out] edits The changes made are added to it.
          */
         void drawGrid(const TerrainAsset& terrain, Edits& edits);
 };
