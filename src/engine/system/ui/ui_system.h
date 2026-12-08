@@ -1,25 +1,29 @@
 #pragma once
 
-#include <string_view>
+#include <cstdint>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "core/host_chrome.h"
 #include "core/system.h"
+#include "core/frame/ui_draw_data.h"
 #include "ecs/entity.h"
-#include "ecs/component/ui/ui_element.h"
-#include "ecs/component/ui/ui_shape.h"
-#include "system/ui/ui_draw_data.h"
+#include "ecs/component/ui/ui_rect.h"
+#include "system/ui/frame_rate_readout.h"
+#include "system/ui/stats_window.h"
+#include "system/ui/ui_draw_writer.h"
 
 namespace Vkm::Engine {
 
+struct UIElement;
+struct UIScroll;
+struct UIStack;
+
 /**
- * @brief Lays out the UI hierarchy, builds the frame's 2D draw list, and routes pointer interaction.
+ * @brief Lays out the UI, builds the frame's list of 2D shapes to draw, and handles the pointer, the text fields and the settings.
  *
- * Runs in the Transform stage, after BehaviorSystem writes UI components and before
- * RenderSystem draws the ctx.ui it publishes. Reads no WorldTransform. Canvases walk
- * in ascending sortOrder; a clip rect descends with the walk and bounds both drawing
- * and the pointer.
+ * See docs/ui/inside.md, "The frame".
  */
 class UISystem : public System {
     public:
@@ -36,244 +40,155 @@ class UISystem : public System {
         void update(FrameContext& ctx) override;
 
     private:
-        /**
-         * @brief A visible canvas queued for this frame's walk, sortable by draw order.
-         */
+        /// A canvas that is not hidden in this frame.
         struct CanvasRef {
-            int32_t  sortOrder;
+            int32_t  sortOrder  = 0;
             EntityId entity;
+            bool     pausesGame = false;  ///< A canvas below one that pauses shows only if it pauses too.
         };
 
-        /**
-         * @brief A button seen during the walk, resolved once the walk is done.
-         */
+        /// An element of the current layout that blocks the pointer, in the order of drawing.
+        struct Blocker {
+            EntityId entity;
+            UIRect   seen;  ///< The part that is visible, in screen pixels.
+        };
+
+        /// A button of the current layout, in the order of drawing.
         struct ButtonHit {
             EntityId entity;
-            uint32_t firstVertex;      ///< Start of its 6-vertex quad.
-            float    opacity = 1.0f;   ///< Its subtree's, as the walk had it.
+            UIRect   rect;          ///< The whole button, in screen pixels.
+            float    scale = 1.0f;  ///< How many screen pixels one reference pixel is.
         };
 
-        /**
-         * @brief A scroll view the pointer is inside, as the walk entered it.
-         */
-        struct ScrollTarget {
+        /// A scroll view of the current layout, in the order of drawing.
+        struct ScrollView {
             EntityId entity;
-            size_t   blockersBefore;  ///< Blockers under the pointer on entry.
+            UIRect   window;              ///< The part that is visible, in screen pixels.
+            size_t   blockersBefore = 0;  ///< How many blockers were drawn before it.
+        };
+
+        /// An element whose children the layout is laying out.
+        struct OpenElement {
+            EntityId       next;                         ///< Its next child to lay out; null once all are.
+            UIPlace        content;                      ///< Its rect moved by its scroll offset, with the clip, the scale and the opacity.
+            const UIStack* stack      = nullptr;         ///< Null on a canvas.
+            UIScroll*      scroll     = nullptr;
+            float          taken      = 0.0f;            ///< Along the stack's axis, in screen pixels.
+            bool           clips      = false;           ///< It hands its own corner on, and not its children's.
+            glm::vec2      own        = nothingDrawn();  ///< The far corner of what it drew itself.
+            glm::vec2      contentMax = nothingDrawn();  ///< The far corner of what its children drew.
         };
 
     private:
-        /// Every visible canvas, in sort order, laid out over @p viewport and emitted.
+        /// Show the cursor while a canvas with pausesGame shows.
+        static void freeCursorForMenus(FrameContext& ctx);
+
+        /// Find where the pointer is in @p viewport, and whether the UI may react to it.
+        void readPointer(FrameContext& ctx, const HostChrome::ViewportRect& viewport);
+
+        /**
+         * @brief Apply the pointer to the last frame's layout: hover, press and click the buttons, and scroll.
+         *
+         * Only the topmost element under the pointer reacts.
+         *
+         * @param ctx     Gives the scene, the input and the event bus.
+         * @param covered Whether a cover hides the world. Then nothing can be pressed or scrolled.
+         */
+        void resolveInteraction(FrameContext& ctx, bool covered);
+
+        /// The index in m_blockers of the topmost element under the pointer, or m_blockers.size().
+        size_t topmostBlocker() const;
+
+        /// Scroll the scroll view under the pointer by @p wheel notches: the innermost one on the topmost blocker, or else the nearest one that contains it.
+        void scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const;
+
+        /**
+         * @brief Lay out every canvas that shows, in the order of sortOrder, and write it into m_drawData.
+         *
+         * @param ctx      Gives the scene and the assets.
+         * @param viewport The game's screen, in screen pixels.
+         */
         void layOutCanvases(FrameContext& ctx, const UIRect& viewport);
 
         /**
-         * @brief Resolve @p entity's screen rect, emit its visuals, then recurse.
+         * @brief Lay out the elements below @p canvas, each before its children, by a loop and not a recursion, so any depth fits.
          *
-         * The return is what a UIScroll measures content by: what was drawn, not empty
-         * rects. A clipping subtree reports its own rect, since what it hides extends nothing.
-         *
-         * @param ctx        Frame context supplying the scene and the asset graph.
-         * @param entity     Element to resolve; one with no UIElement draws nothing.
-         * @param parentRect Parent rect in screen pixels, already scroll-offset.
-         * @param clip       What this element may draw inside, in screen pixels.
-         * @param scale      Canvas pixel scale (reference px -> screen px).
-         * @param depth      Depth below the canvas; bounded by HierarchyOperations::MAX_DEPTH.
-         * @return The far corner of everything this subtree drew, in screen pixels, or
-         *         the lowest representable corner when it drew nothing.
+         * @param ctx    Gives the scene and the assets.
+         * @param canvas Its children are laid out in @p screen.
+         * @param screen The viewport, with the canvas's scale.
          */
-        glm::vec2 resolveElement(
-            FrameContext& ctx,
-            EntityId entity,
-            const UIRect& parentRect,
-            const UIRect& clip,
-            float scale,
-            uint32_t depth
-        );
+        void layOutCanvas(FrameContext& ctx, EntityId canvas, const UIPlace& screen);
 
         /**
-         * @brief Add a run of vertices to the draw list, merging it where it can.
+         * @brief Lay out @p entity, write what it draws, record where the pointer can reach it, and open it for its children on m_open.
          *
-         * Adjacent runs under one clip merge unless they sample different atlases or
-         * images; a flat solid samples neither and a glyph no image.
-         *
-         * @param first First vertex of the run.
-         * @param count Vertices in it.
-         * @param font  Atlas the run samples; empty for solids.
-         * @param image Image the run samples; empty for text and flat solids.
-         * @param clip  Scissor rect; runs under different clips never merge.
+         * @param ctx    Gives the scene and the assets.
+         * @param entity Draws nothing and opens nothing without a shown UIElement.
+         * @param parent The parent's rect, moved by its scroll offset, with the clip, the scale and the opacity; a UIStack's slot in it.
          */
-        void appendCommand(
-            uint32_t first,
-            uint32_t count,
-            FontHandle font,
-            TextureHandle image,
-            const UIRect& clip
-        );
+        void openElement(FrameContext& ctx, EntityId entity, const UIPlace& parent);
 
         /**
-         * @brief Append the two-triangle quad for @p entity's UIImage, if present.
+         * @brief Measure an element's scroll by its children, once they are all laid out.
          *
-         * @param ctx         Frame context supplying the scene.
-         * @param entity      Entity that may carry the UIImage.
-         * @param element     Its UIElement, already resolved this frame.
-         * @param clip        What it may draw inside, in screen pixels.
-         * @param canvasScale Its canvas's reference-to-screen pixel scale.
-         * @return Whether it had one, and so drew a quad.
+         * @param open The element, its children laid out.
+         * @return The far corner of everything drawn, in screen pixels, or nothingDrawn(). An element that clips its children returns its own corner.
          */
-        bool emitImage(
-            FrameContext& ctx,
-            EntityId entity,
-            const UIElement& element,
-            const UIRect& clip,
-            float canvasScale
-        );
+        static glm::vec2 closeElement(const OpenElement& open);
 
         /**
-         * @brief Emit @p entity's UIButton quad and record it as a hit candidate.
+         * @brief Draw the UIImage of @p entity in @p place.
          *
-         * @param ctx         Frame context supplying the scene.
-         * @param entity      Entity that may carry the UIButton.
-         * @param element     Its UIElement, already resolved this frame.
-         * @param clip        What it may draw inside, in screen pixels.
-         * @param canvasScale Its canvas's reference-to-screen pixel scale.
-         * @return Whether it had one, and so drew a quad.
+         * @return Whether it has one.
          */
-        bool emitButton(
-            FrameContext& ctx,
-            EntityId entity,
-            const UIElement& element,
-            const UIRect& clip,
-            float canvasScale
-        );
+        bool drawImage(const Scene& scene, EntityId entity, const UIPlace& place);
 
         /**
-         * @brief Lay out @p entity's UIText into glyph quads, if present, as one command run.
+         * @brief Draw the UIButton of @p entity in @p place, and record it for the pointer.
          *
-         * @param ctx         Frame context supplying the scene and the font.
-         * @param entity      Entity that may carry the UIText.
-         * @param element     Its UIElement, already resolved this frame.
-         * @param clip        What it may draw inside, in screen pixels.
-         * @param canvasScale Its canvas's reference-to-screen pixel scale.
-         * @return The far corner of the block it drew, in screen pixels, or
-         *         the lowest representable corner when it drew nothing.
+         * @return Whether it has one.
          */
-        glm::vec2 emitText(
-            FrameContext& ctx,
-            EntityId entity,
-            const UIElement& element,
-            const UIRect& clip,
-            float canvasScale
-        );
+        bool drawButton(const Scene& scene, EntityId entity, const UIPlace& place);
+
+        /// Forget what the last layout recorded for the pointer.
+        void clearHits();
 
         /**
-         * @brief Break @p text into the lines it draws as, into m_lines.
+         * @brief Tell InputMap where the UI blocks the pointer, and where the key button that waits for a press stands.
          *
-         * When wrapping, breaks at the last space that fits, mid-word if one word does
-         * not fit. A trailing newline yields a final empty line.
-         *
-         * @param text     The UIText's string; the lines view into it.
-         * @param font     Font whose kerned advances measure it (walkGlyphs).
-         * @param scale    Baked pixels to screen pixels for that font.
-         * @param maxWidth Width to wrap at, in screen pixels.
-         * @param wrap     Whether a line breaks at @p maxWidth as well as at a newline.
+         * @p cover is the whole screen while a cover hides the world, and empty otherwise.
          */
-        void breakLines(std::string_view text, const FontAsset& font, float scale, float maxWidth, bool wrap);
-
-        /**
-         * @brief Settle this frame's pointer interaction across all buttons, and route the wheel.
-         *
-         * Only the topmost blocker can hover or press; a release over the button the press began
-         * on fires a UIClickEvent, flips a UIToggle on it and steps a UIChoice it is an arrow of. A
-         * UISlider follows the pointer while its press lasts. Each enqueues a UIValueEvent when its
-         * value changes.
-         *
-         * @param ctx Frame context supplying the scene, the input map and the bus.
-         * @return Whether a toggle, a slider or a choice changed, so its parts have moved.
-         */
-        bool resolveInteraction(FrameContext& ctx);
-
-        /**
-         * @brief Append a two-triangle quad spanning @p p0..p1 with @p uv0..uv1.
-         *
-         * @param p0     Top-left corner, in screen pixels.
-         * @param p1     Bottom-right corner, in screen pixels.
-         * @param uv0    Coordinates at @p p0.
-         * @param uv1    Coordinates at @p p1.
-         * @param color  The fill at the top edge.
-         * @param bottom The fill at the bottom edge; equal to @p color for a flat quad.
-         * @param shape  Corner radius and border width, in screen pixels; UI_TEXT_MARK's
-         *               radius for a glyph.
-         * @param border The border's colour; unused where @p shape gives no border.
-         * @param image  Whether the quad is tinted by its run's image (UIVertex::image).
-         */
-        void appendQuad(
-            const glm::vec2& p0,
-            const glm::vec2& p1,
-            const glm::vec2& uv0,
-            const glm::vec2& uv1,
-            const glm::vec4& color,
-            const glm::vec4& bottom,
-            const glm::vec2& shape,
-            const glm::vec4& border,
-            bool image
-        );
-
-        /**
-         * @brief Colour the quad appendQuad wrote at @p first, top edge to bottom.
-         *
-         * The one place that knows which of the six vertices lie on which edge.
-         *
-         * @param first  First of the quad's six vertices.
-         * @param top    The fill at the top edge.
-         * @param bottom The fill at the bottom edge; equal to @p top for a flat quad.
-         */
-        void recolourQuad(uint32_t first, const glm::vec4& top, const glm::vec4& bottom);
-
-        /**
-         * @brief Append a solid quad over @p rect drawn the way @p shape says.
-         *
-         * @param rect  The quad, in screen pixels.
-         * @param color The fill at its top edge.
-         * @param shape Corners, border and fade, in reference pixels.
-         * @param scale Reference-to-screen pixel scale.
-         * @param image Whether the quad is tinted by its run's image.
-         */
-        void appendShaped(
-            const UIRect& rect,
-            const glm::vec4& color,
-            const UIShape& shape,
-            float scale,
-            bool image
-        );
+        void publishBlockers(FrameContext& ctx, const UIRect& cover);
 
     private:
-        UIDrawData m_drawData;            ///< Published through ctx.ui.
+        UIDrawData       m_drawData;  ///< What ctx.ui points to.
+        UIDrawWriter     m_writer;
+        FrameRateReadout m_frameRate;
+        StatsWindow      m_stats;  ///< Counts every frame, shown or not, so the reads are whole once they show.
 
-        std::vector<CanvasRef> m_canvases;    ///< Visible canvases, sorted.
-        /// Button candidates, painter order.
-        std::vector<ButtonHit> m_buttonHits;
+        std::vector<CanvasRef>   m_canvases;       ///< The canvases that are drawn, in order.
+        std::vector<Blocker>     m_blockers;       ///< Of the last layout.
+        std::vector<ButtonHit>   m_buttons;        ///< Of the last layout.
+        std::vector<ScrollView>  m_scrollViews;    ///< Of the last layout. An inner one comes after the one around it.
+        std::vector<glm::vec4>   m_blockingAreas;  ///< The visible rects that block the pointer, in window pixels.
+        std::vector<OpenElement> m_open;           ///< The layout's open elements, outermost first.
 
-        /**
-         * @brief Scroll views whose window the pointer is inside, in painter order.
-         *
-         * Last is innermost, so it takes the wheel.
-         */
-        std::vector<ScrollTarget> m_scrollTargets;
+        glm::vec2 m_viewportOrigin{0.0f};  ///< In framebuffer pixels.
+        float     m_pointerScale = 1.0f;   ///< How many framebuffer pixels one window pixel is.
 
-        /// One UIText's lines, viewing into its string.
-        std::vector<std::string_view> m_lines;
-
-        /// Everything under the pointer that blocks it, buttons included, in painter order.
-        std::vector<EntityId> m_pointerBlockers;
-        float m_opacity = 1.0f;  ///< The opacity the walk has inherited, where it is.
-
-        EntityId  m_pressedButton{};        ///< Button a press started over.
-        glm::vec2 m_pointer{0.0f};          ///< Pointer in viewport-local pixels this frame.
-        float     m_wheel         = 0.0f;   ///< Wheel notches this frame, positive away from the viewer.
-        bool      m_mouseDown     = false;  ///< Primary button held this frame.
-        bool      m_mouseDownEdge = false;  ///< Pressed this frame (was up).
-        bool      m_mouseUpEdge   = false;  ///< Released this frame (was down).
-        bool      m_cursorFree    = false;  ///< Not a look control, so its position is a place on screen.
-        bool      m_pointerIsOurs = false;  ///< Free, and the host's chrome does not own it this frame.
+        EntityId  m_pressedButton{};        ///< Where the current press began.
+        glm::vec2 m_pointer{0.0f};          ///< In pixels from the viewport's corner.
+        bool      m_cursorFree    = false;  ///< Whether the cursor points at a place on the screen, and does not turn the view.
+        bool      m_pointerIsOurs = false;  ///< Whether the UI may react to the pointer.
 };
+
+/**
+ * @brief Stop the game's time, offline and while the host plays, as long as a canvas with pausesGame shows.
+ *
+ * Call it before Clock::beginFrame, so a world opened behind such a menu runs no tick.
+ *
+ * @param ctx Gives the scene, the clock and the network session.
+ */
+void pauseForMenus(FrameContext& ctx);
 
 } // namespace Vkm::Engine
