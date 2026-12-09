@@ -1,0 +1,81 @@
+# Projects, scenes and files
+
+What the files of a project hold, where a game and its player keep theirs, and what a load or a save promises. Read it when you write a project's files by hand, save a player's progress, or wonder what happened to a file that did not read.
+
+The assets in memory are in [Assets in a game](../resource/using.md). How a load works inside is in [Inside io](inside.md).
+
+## A project
+
+A directory is a project when it holds a `project.json`. `Project` (`src/engine/io/project/project.h`) is all that this file says: the game's name and version, the engine it was made for, its first scene, its tick rate, its seats, its actions, its fonts, its splash and its `render` settings. [The project's settings](../reference/settings.md#the-projects) lists them. They say what the game looks like for everyone. What a player chooses is kept apart, in the player's own folder ([Render settings](../render/using.md#render-settings)).
+
+- **The tick rate is the project's,** because both ends of a networked game must tick alike.
+- **The icon** is a PNG of at most `Project::MAX_ICON_SIDE` pixels a side, the largest that a Windows program can have.
+- **A key that is missing keeps its default.** So does a key that does not read, and the log says so.
+- **A save keeps every key that it does not know,** because people write this file by hand as often as a tool does.
+- **A `project.json` that does not parse is refused,** and the project does not open.
+
+### Who owns a path
+
+Every file belongs to the engine, to the project or to the player. `Roots` (`src/engine/io/project/roots.h`) has a root for each. To tell a project's file from a person's, ask: would you commit this?
+
+| Root | Owns |
+|------|------|
+| `engineRoot()` | what ships with the engine, which a game only reads |
+| `projectRoot()` | the game being made: its content, its code, and what the cook makes of its files |
+| `playerRoot(game)` | what a game writes for its player, such as settings and saves. It is a folder with the game's name, where the system keeps a user's settings. |
+
+- **No path depends on the working directory.** A project's paths start at its root.
+- **The folders of a project are one list** (`VKM_PROJECT_FOLDERS`): `assets`, `scenes`, `prefabs` and `src`, and what the tools make: `build`, `bin`, `cooked`, `logs` and `dist`.
+- **Nothing missing is replaced in silence.** Art or a font that is named and not there is reported, and the game goes without it: text in a missing font draws nothing. Only the icon is replaced by the engine's, with a warning.
+- **Logs go to the project's `logs/`.** A packaged game writes nothing into its own folder, so its logs go to the system's folder for such state, under the game's name. Each log opens with the versions of the game, the engine and its libraries.
+
+The editor keeps its own files in a folder of its own, never in the project: your preferences, the window layout, its state for each project, and the copies it makes against a crash.
+
+What each program does when a project is broken or misses a part is on [their page](../app.md#when-a-project-will-not-open).
+
+## A game's own files
+
+A game also has files of its own: its settings, a player's profile, a save. Put what you want to keep in a struct with a reflect block.
+
+- `ReflectJson::toJson` and `ReflectJson::fromJson` (`src/engine/io/json/reflect_json.h`) turn the struct into JSON and back. A field that the file lacks keeps its value, so an older save still loads.
+- `playerFile(name)`, in a behavior, gives the path of a file in the player's folder.
+- `writeOwnFile` and `readOwnFile` (`src/engine/io/json/own_file.h`) write and read it. The write is whole or not at all. The read gives an empty object when there is no file yet, or when the file is damaged.
+
+[Save a player's progress](../recipes/saves-and-settings.md#save-a-players-progress) has the few lines.
+
+## Scene files
+
+`SceneSerializer::save` writes a `version`, the `entities`, and the scene's `environment` and `physics`. Each entity is one record. Its `id` is the entity's slot, and each of its components stands under a short name. A component names an asset by the asset's name, and a load brings in every asset that it meets.
+
+- **A load that fails changes nothing.** The scene is built aside, and takes the old one's place only when the whole file was read. The world that asked for it plays on, with everything the game changed, and the log says why. The game in that world does not get the scene read again, however often it asks. A file that you mended is read in the next world, or when the editor opens it. A load with an empty name, as from a scene field that nobody set, fails in the same way.
+- **A field of the wrong type fails the load,** and the log names the entity, the component and the type that was expected. Two cases only warn. A behavior's field keeps its value, and an enum name that this build lacks gives the default.
+- **A missing asset or prefab costs only itself,** and is reported.
+- **A name that found nothing is kept.** The field keeps the name while its handle is empty (`AssetRef::missingName`), and a save writes it back. So you can open a scene whose art is missing, save it, and lose nothing.
+- **A key that this build does not know is reported once,** and the next save leaves it out.
+- **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). After a power cut it depends on the file system whether the new file has its data.
+
+## Prefabs
+
+A prefab is one entity and everything under it, saved in a file of its own under `prefabs/`. The file has the shape of a scene's, and its components name their own assets, so it can be placed in any scene.
+
+A scene does not store the entities of an instance. It stores a `PrefabInstance`: the file's path, where the root stands, and what is different about this one. So a change to the prefab reaches every instance the next time a scene loads. Each entity of an instance keeps its slot, so a reference to one still finds it. A prefab inside a prefab is refused.
+
+### Per-instance overrides
+
+Two things can differ from instance to instance: the `Transform` of the root, and the overrides. An override is one field of one component of one entity in the prefab, found by the entity's id in the file.
+
+- **An override is stored when you make it.** It is never worked out by comparing an instance with its file, because that would turn a load's failures into overrides.
+- **An override whose target is gone** is kept, reported once, and not applied.
+- **A behavior's fields cannot be overridden** ([Authored fields inside a prefab instance](../script/using.md#authored-fields-inside-a-prefab-instance)).
+
+## Assets
+
+An asset is named by its file. Where the file comes from, what its settings are and what ships is in [Importing art](../pipeline/importing.md).
+
+### Names
+
+A name is the file's path from the project's root, with `/` on every platform. When a file holds many assets, `:` and the part follow: `assets/rock.png`, `assets/crate.glb:mesh0`, `assets/crate.glb:mesh0:lod1` (`io/asset/asset_names.h`).
+
+- **The kind is read from the name:** a model file with its part, an image, a sound, a font, a `.material` or a `.terrain`. A model file without a part names no asset.
+- **The parts of a model** are `mesh<i>`, `mat<i>`, `skeleton`, `clip<i>` and `img<i>` ([Importing a model](../pipeline/importing.md#importing-a-model)). A mesh part followed by `lod<n>` is one of its coarser levels.
+- **A name with no file loads nothing.** A mesh that a game builds as it runs lives only as long as the game runs.
