@@ -1,0 +1,84 @@
+# Using the editor
+
+What you can rely on in the editor: how the view, Play, prefabs, assets and settings behave, and what happens after a crash. Read it once you have opened a project.
+
+`vkm edit` starts the editor. Its menus, its tips and **Help > Keys & Mouse** say what each control does, so this page does not list them.
+
+## The view
+
+The editor looks through an eye of its own, which is not an entity. So flying around changes nothing that is saved, and a scene needs no camera to be edited. The bar over the view can look through any camera of the scene instead, without changing it. The editor remembers where you looked in each scene.
+
+- **Frame** (F) brings the selection into view, or everything when nothing is selected, whatever its size. The wheel, a pan and where a new entity is placed follow what you framed, so a ring and a landscape are worked on alike. **G** hides the grid and shows it again.
+- **Set as Main Camera**, on the Camera card, says which camera the game starts on.
+- **The eye and the lock** on a row of the Hierarchy hide an entity while you edit, or keep clicks off it. The eye hides everything under the entity too, its lights and sounds with its meshes. Both last until you open another scene or close the editor. They are never saved. To hide an entity in the game, add a `Hidden` to it ([hiding](../ecs/hierarchy.md#hiding)).
+- **These reach the whole selection, as one undo step:** **Duplicate**, **Delete**, **Group**, **Unparent** and **Drop to Ground**, a drag of the gizmo (the handles on the selection), a value edited in the Inspector, a component or a behavior added there, a component removed, and a drag in the Hierarchy. A row that is not selected is dragged alone.
+- **Alt-drag** with the gizmo drags a copy and leaves the original.
+- **The box in the middle of the Scale tool's handles** scales all three axes alike. The other three follow the entity even while the space is World, because a `Transform` scales along its own axes only.
+- **Scaling an entity scales the parts of its collider too,** in the same step, because physics does not read the scale of a `Transform`.
+- **Fit to Mesh and Make Mesh Collider** put the shape where the mesh is drawn, with the place, the turn and the scale of the mesh's node. A mesh part has no turn of its own, so for a node that is turned the editor offers only Fit to Mesh.
+
+## A play session owns the scene
+
+Play runs the game on the scene as it stands. Stop puts the scene back as Play found it, with every entity under its own id, and gives you back the undo history. What is selected stays selected, unless the game loaded another scene. Neither Play nor Stop writes to the project. While a session runs:
+
+- **Save is refused,** because it would write a scene that the game has changed. What was unsaved as Play began is kept [against a crash](#unsaved-changes-outlive-a-crash).
+- **Undo reaches only what you did in the session.**
+- **Stop restores the scene, its materials and its terrains, and no other asset.** A mesh, a texture, a clip or a sound that you edit while playing keeps the edit.
+- **Stop restores the render settings and the sound volumes** that the game changed, such as in its settings screen.
+- **A component copied while playing can be pasted after Stop.** So tune a value while the game runs, copy the component from its card, stop, and use **Paste Values**.
+
+**The view is the game's while it plays.** With the pointer over it, the keys go to the game. Only Toggle Editor (F5), Play and Stop, Pause, and Eject still belong to the editor. **Eject** (F8) gives you the editor's view back: the game goes on, but hears no key. Until then no tool, marker or grid of the editor is drawn over the game, so you see what will ship. Only the shapes you turn on under **View > Show**, such as Colliders and Contacts, stay. **Pause** frees the cursor that the game holds, and Resume gives it back. The speed in the play bar multiplies the game's own.
+
+## Prefabs
+
+A prefab is an entity, with all under it, kept in a file to be used many times. A scene stores an instance of one as a reference, a place and its overrides, which are what you changed in this instance ([Prefabs](../io/using.md#prefabs)). So what you do inside an instance either means what it looks like, or is refused:
+
+- **Duplicate and Paste** make another instance of the prefab, with the same overrides.
+- **Moving an entity into or out of an instance is refused,** and so is creating one inside it. The root can go anywhere.
+- **Add Component inside an instance warns you.** The new component belongs to the prefab only once you use **Apply to Prefab**. An Apply from another instance of the prefab takes it away.
+- **A field that picks an entity is disabled inside an instance,** because an override names entities by their numbers in the prefab.
+
+**Save as Prefab** writes the selection into the project's `prefabs/` and makes it an instance. To edit a prefab, change an instance and save it back over its own file. Every other instance in the open scene then takes the change and keeps its own overrides. The **Prefab Instance** card applies the overrides to the file, takes them back, or turns the instance into plain entities.
+
+## Assets
+
+**The Assets window lists the project's assets.** It shows what is loaded, and, dimmed, what is cooked (ready to load) and not loaded. Using one loads it, and a scene saves what it uses by name. A double-click on a mesh, a texture, a material or a clip opens it in the [asset window](cards-and-previews.md#asset-editors), and one on a terrain opens the Terrain window.
+
+- **"In use"** counts what saving the scene would name, and what other assets hold, such as the maps of a material or the layers of a terrain. A file read for two uses, such as a color and a normal map, is one tile, in use while either is. **Select Users** selects the entities that use an asset.
+- **Deleting an asset asks first, because there is no undo,** and it clears the undo history.
+- **Rename File**, in the menu of a tile, changes the name in every file of the project that names it, as one undo step. Give a path, and it moves the file too. **Delete File** is refused while anything names the file. Both wait until you stop the game. A prefab's tile has both too, and a prefab stays under `prefabs/`.
+- **Import** copies a file into the project's `assets/` and [cooks](../pipeline/importing.md#cooking) it while you work on. You can drop the file on the window, or browse to it. An image imports as a color. Data maps and normal maps come with their model, or through a material's slot, which knows what they are ([How an image is read](../resource/using.md#how-an-image-is-read)).
+
+## Creating
+
+**Entity > Create** places a new entity where you look: on the first surface at the center of the view, else on the ground, else ahead of you. A camera takes the view's own place and direction. A terrain and a sea stay at the origin. **Create > UI** makes the engine's own controls ([the controls](../ui/using.md#the-engines-controls)). A control goes on the canvas or the element that is selected, else on the scene's first canvas that shows. When there is none, a canvas is made in the same step.
+
+**All basic shapes share one material,** and all cubes one mesh. They are the engine's own files, copied into the project the first time a scene uses them ([The engine's own files](../pipeline/importing.md#the-engines-own-files)). To give a shape a material of its own, use **Duplicate** on the Mesh card, or **New** in the Assets window. The next save writes it into `assets/materials/`. A material that is part of a model cannot be changed, so the card then has **Edit a Copy** instead, which gives the entity a `.material` of its own and opens it.
+
+## Settings
+
+- **What belongs to the scene** is the **World** row at the top of the Hierarchy: the sky, the fog, the acoustics, the waves and the physics. It is saved and undone with the scene.
+- **How the project draws** is **Window > Render Settings**, and the rest of `project.json` is **File > Settings...**. Both change the open project at once, and each edit is a step of undo. **File > Save** writes them with the scene. An edit made in **File > Settings...** while playing stays after Stop, and undo does not reach it then.
+- **How you like the editor** is **Edit > Preferences**: how the camera feels, the snap steps, the keys. They follow you across projects. The shading, the grid and the place you looked from are kept for each project, in your own folder and never in the project's.
+
+## Unsaved changes outlive a crash
+
+While a scene has unsaved changes, the editor keeps a copy of it in your own folder. It removes the copy only when all of the changes are saved, or when you give them up. When you open the scene after a crash, the editor offers to **Recover** it, with the terrains and the materials that changed with it. A terrain or a material that you made after the last save comes back as a file of the project.
+
+A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
+
+**The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then names them, because your next save writes over them.
+
+**The copy stays until you answer.** If you cancel the offer, it comes again the next time, even when you have saved the scene meanwhile, because that save has nothing of the copy in it. Your new changes get a copy of their own. When some assets cannot be brought back, the editor says how many and in which folder they are, and the Console says why. The copy then stays, and is offered again.
+
+## A file that changed outside the editor
+
+A save does not silently write over another program's change. It refuses a scene or a `project.json` that changed on disk since the editor read it, and says so. Save again to write over it, or open the scene again to take the file's. A material or a terrain that changed outside is left as the file has it, whatever you changed in the editor.
+
+## Projects and builds
+
+With no project open, the editor shows the examples that you can copy and the projects you opened lately.
+
+The editor runs the [commands of `vkm`](../tools.md#the-command) for you: **File > New...** runs `vkm new`, **File > Build** runs `vkm build`, and **File > Package Game...** runs `vkm package`. Their output is in the Console, in its **Build** view, and **Stop** there ends one that runs. When a build succeeds the editor loads the new code, and in a play session the game starts again with it.
+
+A project made for another minor release of the engine is not opened before the editor asks you. **Update and Open** moves it to this engine with `vkm update` ([Your first project](../getting-started.md#your-first-project)).

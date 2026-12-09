@@ -1,0 +1,80 @@
+# Worlds and undo in the editor
+
+How the editor opens a project, swaps one scene for another, plays the game and puts everything back, and how each change becomes a step that can be undone. Read it before you write code in the editor that changes the world.
+
+Two ideas carry all of it. Whatever replaces the world comes in through one door, which asks about unsaved work. Whatever changes the world goes into one history, as a step.
+
+## Opening a project
+
+The editor opens the project named on its command line as it starts, and any other from its File menu. Both go through `ProjectController::open`, whose declaration lists the steps and their order. A project that this engine cannot open is refused before anything of the old one is closed. When it was made for another minor release, the editor offers to update it (`UpdateProjectDialog`).
+
+The entry scene opens as in every host, through `SceneChange` under the loading screen. One that does not load gives the default scene, with an error ([when a project will not open](../app.md#when-a-project-will-not-open)).
+
+**Work on the project's files ends with the project.** Imports, cooks and the look for files that changed on disk are jobs of `EditorCook` (`session/asset/editor_cook.h`), which runs them in order on a thread of its own and belongs to the `ProjectView`. When a project closes, the editor waits for the job that runs and gives up those behind it, and the log names each. Nothing that they leave reaches the next project. Make new slow work on a project's files a job there. It reads the project from `AssetFolder::project()`, and needs no check of its own.
+
+**The windows that show the project end with it too** (`ProjectWindows`): its dialogs and their file pickers, its panels, the asset window, and what was requested of them and not drawn yet. Another project can open while a dialog is up, as it does when `vkm new` ends, and an answer meant for the first must not reach the second. So a window that names anything of a project is one of these. `EditorSystem` holds the others: the Console, Preferences, and the dialogs that make, open or update a project.
+
+**A save does not write over a file that changed on disk without a word.** The scene, `project.json` and a prefab are refused once (`mayWriteOver`, `session/asset/asset_writes.h`): the first save says that the file changed outside the editor, and the second writes over it. For a prefab, the file is compared with the one that the applied instance was built from (`PrefabInstance::fileHash`).
+
+A material or a terrain is never written over. Before a `.material` or a `.terrain` is written, `fileStateOf` says whether the file is still the one that the asset was read from or saved as. It compares the key of the file and not a row, because a file whose cook failed has no row. When the asset was changed in the editor too, the save names the file and the scene stays unsaved, and the next look at the files reads it. A file that does not read waits until the person mends or deletes it, and the save says so. The editor does not look while a game plays, so a save just after Stop can meet such a file.
+
+## World changes
+
+A world change replaces the world, or ends the play session on it: a new scene, another scene or project, Recover, Quit, Stop, a game's restart, Reload Code. Code that wants one only requests it, so no change can forget to ask about unsaved work:
+
+```cpp
+state.shell.changes.request(WorldChange::Open, path);
+```
+
+`WorldChanges::resolve` does the first change that waits, once a frame, before the ImGui frame. It asks about unsaved work first, when the change would throw some away.
+
+- No request is refused. The changes wait in a queue, and one that waits already is not queued twice, so a held key cannot pile up prompts.
+- Quit goes first. It takes the place of a change that waits at the prompt, so only one question is asked.
+- While a world is on its way in (`SceneChange::replacing`), a change waits until it is there, whoever asked for either. So the world, the project and the module that the load belongs to stay until it is done. Only a Quit that writes nothing goes ahead.
+- A change stops the play session first, so it acts on the scene as you made it and not as the game left it. Quit does not need to. Opening a project stops the session only once it is known that the project can be opened. A game's restart plays the scene as you made it again, and keeps what a shipped game keeps through a restart: what the game carries and the player's choices (`PlaySession::restart`).
+- While a change waits that will end the session, the game is paused (`WorldChanges::pauseGameForChange`).
+
+**A copy against a crash belongs to one scene** (`SceneRecovery`): to the scene's file, or to the project's scene that has no file yet. It is removed only when the project holds all that is in it, or when the person gives it up, with Discard or with Don't Save. So a copy that is there when its scene opens was left by a crash. The editor offers it each time until it is gone, and the copy of the new changes gets a name of its own (`SceneRecovery::freePath`). Play makes one before the game takes the world (`SceneSession::writeRecoveryCopy`), and none is made while the game changes it.
+
+Beside a copy is what it was made from (`SceneRecovery::Source`): the hash of each file as the editor had read it. So Recover can name the files that changed since (`changedSince`). The copy of a scene that has no file, because it was never saved or its file is gone, is offered as the project opens. `SceneRecovery::isUnsaved` compares the bytes of the copy with the project's files, and never their times.
+
+**Opening a scene starts clean.** It makes a new `Document` ([the editor's state](inside.md#the-editors-state)), because an entity's id means nothing in another world. The scene loads as it does in the runtime, under the loading screen (`SceneChange::open`). The assets that both worlds use stay loaded, and one that was changed is read again. When the file cannot be read, the old world stays as it was.
+
+**Stop puts back what Play found.** `PlaySession` starts, pauses and stops the session. `PlaySnapshot` holds the world as Play found it: the scene under the same ids (`Scene::copyFrom`), the value of each material and each terrain, and the handle of every asset.
+
+- Play puts the undo history aside (`CommandStack::park`) and starts an empty one. The game runs on the world itself, not on a copy, so nothing is loaded again.
+- Stop puts the copy back (`SceneSession::restore`). Each changed material or terrain gets its value back in place (`ResourceManager::swapValue`), with the key of the cooked file that it came from. So every handle in the history still names it. The assets that play added are dropped.
+- When the game loads another scene, the assets that Play found stay loaded (`SceneChange::retainAssets`).
+
+## Undo and redo
+
+Every change goes through a `Command` that holds the value before and the value after. The caller has already made the change, so pushing the command records it. The stack belongs to the `Document`.
+
+**The UI changes the world only through the history: a write around it does not compile.** The UI reads the world as a `const Scene&` (`EditorCoreContext::world`). It writes through `EditScope<T>` for the value of a component, and through the actions (`actions/`) for the rest, and both push the step. The frame's scene can be written to, so one UI file reads it, `src/editor/chrome/editor_system.cpp`. The docs suite fails on any other that does. The value of an asset is not the world: the material window and the terrain tools push steps of their own.
+
+- **The value of a component** goes through `EditScope<T>`, opened in each frame of a gesture, or `editStep<T>` for a step that joins others (`undo/component_edit.h`). Each makes a `ComponentEditCommand<T>`, or a `PrefabOverrideCommand` inside a prefab's instance. Both cover every value row of the scene format (`VKM_SCENE_VALUE_COMPONENTS`), so a new component needs nothing here.
+- **Everything else** has its command: `undo/component_commands.h`, `script_edit_command.h`, `entity_commands.h`, `asset_commands.h`. `CompositeCommand` makes several commands one step.
+- **The project's settings** go through `editSettings` (`undo/settings_edit_command.h`), which gives the session what a page of Project Settings or Render Settings changed. Its step writes only the fields that the edit changed.
+- **A gesture is one step.** `push` merges into the top step only while the gesture is open.
+- **A step that could not be undone or done again leaves the history** (`Command::refused`), such as the rename of a file that is in the way, so it does not hold back the steps before it.
+- **The history says whether the scene is saved** (`CommandStack::markSaved`, `isDirty`). A change that no step holds keeps the scene unsaved (`markChanged`). A step of the project's settings leaves it as it was (`Command::changesScene`), because `project.json` holds them.
+
+**The history has a memory limit, not a number of steps** (`CommandStack::HISTORY_BYTES`), because a step of a large terrain holds many thousand times what a moved entity does. The limit is a sixteenth of `LEAST_MEMORY`, the least memory the editor is made for ([features](../features.md#tools-and-platforms)). It leaves room for a dozen edits of the whole of the largest terrain. When a new step takes the total past the limit, the oldest steps go, and the log says so once. The history that Play put aside counts too. The newest step is always kept, whatever it holds.
+
+The rules that every command keeps:
+
+- **Never create an entity outside the history.** A freed slot is used again by the next entity, so a stray one would take the slot that an undo waits for. Only an instance that is built again does (`Prefab::refresh`), and an entity that is new in its file takes a slot that no other had.
+- **A step names its entity by id.** An undone delete brings each entity back under its own id (`Scene::revive`), so every reference to it is right again. A game in play changes its world outside the history, so a step that finds its entity gone is skipped, and the log says so (`skipStep`). Save as Prefab drops exactly the steps that name the entities it saved (`CommandStack::forget`), because the scene then stores a reference.
+- **An instance that comes back is built from its prefab as the file is by then** (`EditorActions::stepHistory`), under the ids it had, because Save as Prefab may have written the file since the step. The steps that put something of a rebuilt instance back whole, such as an edit of a behavior or of a component that the prefab did not have, are dropped (`Command::restoresBuild`), because what they put back is the old build. An instance whose file cannot be built stays as it was.
+- **Only the top step takes a merge.** So an edit of two things in one frame pushes one `CompositeCommand`.
+- **The value of an asset goes back through `ResourceManager::swapValue`,** which moves the version that previews compare.
+- **A step says how much memory it holds** (`Command::bytes`): its object, and every array it holds, by capacity, such as a grid or a set of components. Text is not counted, nor what a component owns outside itself, such as the parts of a collider, because both are small.
+- **A cache over the world compares one stamp** (`WorldStamp`): the scene's epoch, the history's revision, and the resource manager's, which also moves for an added asset ([versions and revisions](../resource/inside.md#versions-and-revisions)). It works again only once the world has `settled`, which is never in a play session, where the world changes outside the history.
+
+## Key files
+
+- `src/editor/session/world_changes.h` - `WorldChanges`
+- `src/editor/session/project/project_controller.h` - `ProjectController`
+- `src/editor/session/scene_session.h`, `play_session.h`, `play_snapshot.h` - the sessions
+- `src/editor/undo/component_edit.h` - `EditScope`, `editStep`
+- `src/editor/actions/transform_drag.h` - `TransformDrag`, the gizmo's drag and its one step
