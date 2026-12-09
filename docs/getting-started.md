@@ -1,19 +1,15 @@
 # Getting started
 
-Making a game with vkmEngine, from an installed SDK. If you are working *on* the
-engine rather than *with* it, read [building.md](reference/building.md) instead.
+In about an hour you install the engine, make a game of your own, change it in the editor and in code, and pack it for a friend. You need to know a little C++. You need to know nothing about game engines.
+
+To change the engine itself instead, start with [contributing](../CONTRIBUTING.md).
 
 ## What you need
 
-- Linux or Windows on x86-64, and a GPU and driver supporting OpenGL 4.5.
-- On Linux, the C library's headers, which most distributions install with
-  their compiler: `sudo apt install libc6-dev` (Debian, Ubuntu), `glibc-devel`
-  (Fedora). `vkm doctor` says when they are missing.
+- A computer with Linux or Windows on an x86-64 processor, and a graphics driver with OpenGL 4.5.
+- On Linux, also the C library's headers. Most systems install them with their compiler. If yours has none, run `sudo apt install libc6-dev` (Debian, Ubuntu) or install `glibc-devel` (Fedora).
 
-Nothing else. The SDK carries the Python `vkm` runs on, and the first build
-fetches the compiler, CMake and Ninja the engine was built with
-([the toolchain pin](#the-toolchain-pin)). Every release comes built with GCC
-and with Clang; you pick which compiler builds your game.
+You need no compiler. The first build fetches the right one ([the toolchain pin](#the-toolchain-pin)).
 
 ## Install
 
@@ -29,27 +25,11 @@ On Windows, in PowerShell:
 irm https://github.com/V-KMilev/vkmEngine/releases/latest/download/install.ps1 | iex
 ```
 
-Either installs the newest release for you alone, built with GCC, with no
-administrator: the engine in `~/.local/share/vkmEngine`
-(`%LOCALAPPDATA%\Programs\vkmEngine` on Windows), `vkm` in `~/.local/bin`
-(beside the engine on Windows), which the script puts on your PATH or tells you to, and
-**vkmEngine** in your app menu, which opens the editor. For Clang, give the
-script `VKM_COMPILER=clang` - on the shell's side of the pipe,
-`curl ... | VKM_COMPILER=clang sh`, or `$env:VKM_COMPILER = 'clang'` before
-`irm` on Windows; for a release other than the newest, `VKM_VERSION=<version>`
-the same way. One engine is installed at a time. `uninstall.sh` in
-the engine's folder removes it on Linux, and Apps & features does on Windows -
-your projects stay where they are.
+This installs the newest release for you alone, and needs no administrator. You get two things: the command `vkm`, and the editor, which is **vkmEngine** in your app menu. Open a new terminal, so that it finds `vkm`; some Linux systems need you to log in again first. If a download fails, run the line again. One install runs at a time: while the folder `vkmEngine.new` is beside the engine's, another is refused, and if no install is running, a stopped one left it and you delete it.
 
-Or unpack a release archive anywhere and run its `vkm` where it is:
+Keep your projects outside the engine's folder, because installing again replaces that folder. Your projects stay when you remove the engine. To remove it, run `uninstall.sh` in the engine's folder on Linux (`~/.local/share/vkmEngine`), or use Apps & features on Windows.
 
-```sh
-tar xf vkmEngine-<version>-linux-x64-gcc.tar.xz
-vkmEngine-<version>-linux-x64-gcc/vkm new mygame
-```
-
-On Windows, Git Bash runs `vkm` as it is, and `cmd.exe` and PowerShell through
-the `vkm.cmd` beside it - either way, as `vkm`.
+The releases come built with GCC and with Clang, and your game's code builds with the same one. You get GCC unless you ask for Clang: `curl ... | VKM_COMPILER=clang sh`, or `$env:VKM_COMPILER = "clang"` before `irm`. `VKM_VERSION=<version>` names another release. You can also unpack a release archive anywhere and run the `vkm` in it, with no install.
 
 ## Your first project
 
@@ -59,76 +39,75 @@ cd mygame
 vkm run
 ```
 
-A cube spinning over a floor under a directional light, until a dropped ball
-turns it the other way. `vkm new` copied the SDK's template and stamped your
-name and this SDK's version into it. `vkm run` compiled `src/` into the
-**gameplay module**, `bin/libgame.so` (`bin/game.dll` on Windows), cooked the
-assets, and handed the project to `vkm_runtime`, which loaded the module and ran
-it. Building and cooking are no-ops when nothing changed, so
-`vkm run` is the one command to repeat while you work.
+The first run takes a while, because it downloads the compiler. Then a window opens. A cube turns over a floor, a ball drops on it, and the cube turns the other way.
 
-To start from one of the examples instead, copy it:
+`vkm run` did three things. It built the C++ in `src/` into a library, the **gameplay module**. It **cooked** the art in `assets/`, which means it turned the files into the form a game loads. Then it played the project. Run it again and it starts at once, because it builds and cooks only what changed. So `vkm run` is the one command to repeat while you work.
+
+When something does not build or start, run `vkm doctor`. It says what to fix.
+
+A project remembers the engine it was made for, as `engineVersion` in its `project.json`. With an engine of another minor release, such as 1.3 instead of 1.2, the build stops and names both. `vkm update`, or **Update and Open** in the editor, then moves the project to your engine.
+
+## Change it in the editor
 
 ```sh
-vkm new lab -t the_lab          # or potion_runner, stress_arena, city_block
+vkm edit
 ```
 
-The editor runs the same commands - New Project, File > Build Scripts and
-Package Game - and shows their output in its Build tab.
+1. The **Hierarchy** lists what the scene holds: a camera, a sun, a floor, the cube, which is called Spinner, and a ball. Each is an **entity**. Click **Spinner**.
+2. The **Inspector** shows its **components**, a card for each: where it is, how it looks, how it collides. One card holds its **behavior**, the C++ code that turns it. Find **Degrees Per Second** there and set it to 360.
+3. Press **Play** (Ctrl+P). The cube turns four times as fast, in the same window. Change the number while it plays, to see what you like.
+4. Press **Stop** (Ctrl+P again). The scene is back as it was before Play, so nothing you try while it plays can do harm.
+5. The plus button in the Hierarchy makes a new entity. Make a **Cube**, and move it with the arrows drawn on it.
+6. Save with Ctrl+S, close the editor, and run `vkm run`. The game plays what you saved.
 
-`engineVersion` in `project.json` records the engine a project was made for.
-Built against another *minor* release, configure stops and names both; set
-`engineVersion` to the new one when you mean to move, or let the editor's start
-screen do it. A later patch of the same minor builds as it is.
+**Help > Keys & Mouse** lists every key, and how to fly around the scene.
 
-When something will not build or start, `vkm doctor` checks the engine, the
-toolchain and the project, and says what to fix.
+## Change the code
+
+Open `src/game.cpp` in any text editor. The cube's behavior is the class `Spinner`. Its functions are **hooks**, which the engine calls: `onStart` once, `onFixedUpdate` in every tick of the game's time, and `onCollisionEnter` when something hits the cube. Make the cube throw the ball back up, with one more line in the last:
+
+```cpp
+void Spinner::onCollisionEnter(const Collision& hit) {
+    LOG_INFO("Spinner hit by entity %u; turning the other way", hit.other.slot());
+    degreesPerSecond = -degreesPerSecond;
+    if (Rigidbody* body = scene().tryGet<Rigidbody>(hit.other)) body->linearVelocity = {0.0f, 6.0f, 0.0f};
+}
+```
+
+Save the file and run `vkm run`. Now the ball jumps each time it lands on the cube. With the editor open, use **File > Build** (Ctrl+B) instead: it builds the code and loads it, and you need not close anything.
+
+The number that you changed in the editor is a member of this class, in `src/game.h`. The block at the end of that file lists the members that the editor shows and saves. [Your first behavior](script/using.md#your-first-behavior) writes a whole one, step by step.
 
 ## What a project is
 
 ```
 mygame/
-    project.json      what the game is called, its version, the engine it was
-                      made for, and which scene it opens
-    CMakeLists.txt    finds the engine, compiles every .cpp under src/ into one module
+    project.json      the game's name, version, engine and the scene it opens
+    CMakeLists.txt    finds the engine, and builds every .cpp under src/
     src/              your gameplay code
-    assets/           your art
+    assets/           your art, and how each file of it is read
     scenes/           your saved scenes
-    library/          how each asset is imported, and your materials - written by
-                      the editor, and as much source as your art
-    .gitignore        what the tools below generate, none of it worth committing:
-        build/        the module's build tree
-        bin/          the built module - the one place a host looks
-        cooked/       your assets in the form the runtime reads
-        logs/         what each run said
-        dist/         packaged games
+    prefabs/          your saved prefabs, entities you can place many times (made with the first one)
+    build/  bin/  cooked/  logs/  dist/    made by the tools, and ignored by Git
 ```
 
-A new `.cpp` under `src/` is in the next build. A library your code links is
-one `target_link_libraries(game_module PRIVATE ...)` in `CMakeLists.txt`. The
-engine is never rebuilt for your game.
+- A new `.cpp` under `src/` is in the next build. You edit no list.
+- To bring in a model, an image or a sound, drop its file on the editor, or put it under `assets/`.
+- To use a library in your code, link it in `CMakeLists.txt` with `target_link_libraries(game_module PRIVATE ...)`.
+
+[Projects, scenes and files](io/using.md) says what every file is for.
+
+To start from a finished game instead, copy one of the examples. In Light the Town one player lights the lamps of a town. Paintball is for two to four players online. Any project can be copied the same way, by its folder:
+
+```sh
+vkm new town -t light_the_town
+vkm new arena -t paintball
+vkm new mygame2 -t ~/games/mygame
+```
 
 ## The commands
 
-| | |
-|---|---|
-| `vkm new <name>` | make a project from the template; `-t the_lab` copies an example |
-| `vkm run` | build, cook and play it |
-| `vkm run --players N` | the same, as a local server with N players joined to it - multiplayer from one terminal |
-| `vkm run --connect HOST[:PORT]` | join a game someone is serving |
-| `vkm edit` | build it and open it in the editor; a failed build still opens it |
-| `vkm serve` | build, cook and host it for players - `vkm_server`, no window, needs `vkmSetupNetwork` |
-| `vkm build` | only compile `src/` into the gameplay module |
-| `vkm cook` | only bake assets into the form the runtime reads - no window needed, so it runs on a build machine |
-| `vkm package` | build, cook and assemble the game a player gets, under `dist/` |
-| `vkm doctor` | check the engine, the toolchain and the project, and say what to fix |
-| `vkm toolchain` | fetch the pinned compiler, CMake and Ninja now, rather than at the first build |
-| `vkm clean` | delete what the commands generated: `build/ bin/ cooked/ logs/`, and `dist/` with `--all` |
-
-Each but `vkm new` and `vkm toolchain` takes an optional project path, and
-otherwise uses the project the current directory is in. `vkm <command> -h` shows
-a command's options with examples; `-v` shows every command it runs and their
-output.
+`vkm -h` lists every command, and `vkm <command> -h` explains one, with examples. They work from any folder inside your project. [The command](tools.md#the-command) shows them on one screen. The editor's menus run the same commands, and their output is in its Console.
 
 ## Shipping
 
@@ -136,165 +115,27 @@ output.
 vkm package
 ```
 
-That cooks, builds your module against the **shipping engine**, then assembles
-everything a player needs - and only that:
+This makes a folder in `dist/`, such as `mygame-0.1.0-linux-x64`, which holds all that a player needs and nothing more. Send it whole. The player runs `bin/mygame` in it. It plays on the system you built it on: Linux or Windows. Your source art and your code stay with you.
 
-```
-dist/mygame-0.1.0-linux-x64/
-    bin/            the game executable, the engine libraries, the gameplay module
-    project.json    what the game is
-    scenes/  prefabs/  cooked/    the world, and the art in the form it plays
-    library/        your materials
-    assets/         the engine's fonts and logo, and whatever the game still
-                    opens by name: environment maps, its icon
-    shaders/        the engine's
-```
-
-**Source art stays behind**: your `.blend`, `.fbx`, `.gltf` and source
-textures are in `cooked/` in the only form the runtime opens, and of the import
-recipes only your materials ship, since their recipe *is* their runtime form. A
-file nothing imported - an `.hdr` your scene names, `assets/logo/icon.png` -
-ships as it is.
-
-The executable is `vkm_runtime` renamed for your game; the player runs
-`bin/mygame` and passes nothing. On Windows the package also writes the game's
-name, version and icon (`assets/logo/icon.png`, at most 256 pixels a side) into
-it. The folder is the whole product: nothing needs installing, and it carries
-the engine's license as `LICENSE-vkmEngine.txt`. `vkm package --archive` also
-packs it into a `.zip` on Windows, a `.tar.gz` elsewhere.
-
-Beside the folder, `dist/mygame-0.1.0-linux-x64-symbols/` holds the binaries' debug
-info. Keep it for every version you ship - a player's crash report is read
-against it - and never ship it. `--debug-info` leaves it in the binaries.
-
-A multiplayer game is hosted by the dedicated server and nothing else, so
-`vkm package --server` carries it too, as `bin/mygame-server`; started with no
-arguments, it serves the game it sits in.
-
-**On a laptop with two GPUs** the game wants the discrete one. On Windows the
-game and the editor ask NVIDIA's or AMD's driver for the discrete GPU
-themselves. On Linux the environment decides:
-`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` before the command
-for NVIDIA's offload, `DRI_PRIME=1` for Mesa's.
-
-### The shipping engine
-
-A game ships on a second build of the engine in the SDK's `shipping/`, with
-asserts off ([building.md](reference/building.md#the-shipping-engine)).
-`vkm package --development` packages on the development engine instead, for
-testing.
-
-## Writing a behavior
-
-A `Behavior` is a C++ class you attach to an entity: override the hooks you
-want, and list the fields a designer tunes in a reflect block, which makes them
-appear in the editor and survive a save. The template's `src/game.h` and
-`src/game.cpp` hold one, `Spinner`; cut to its core:
-
-```cpp
-// src/game.h
-#pragma once
-
-#include "system/script/behavior_api.h"
-
-namespace Game {
-
-// Your types stay in Game, never in Vkm::Engine; this makes the engine's reachable.
-using namespace Vkm::Engine;
-
-class Spinner : public ReflectedBehavior<Spinner> {
-    public:
-        void onUpdate(float dt) override;
-
-    public:
-        float degreesPerSecond = 90.0f;
-};
-
-} // namespace Game
-
-// At global scope, the type named in full. One VKM_F per field, no commas.
-VKM_REFLECT_BEGIN(::Game::Spinner)
-    VKM_F(degreesPerSecond)
-VKM_REFLECT_END()
-```
-
-```cpp
-// src/game.cpp
-#include "game.h"
-
-void Game::Spinner::onUpdate(float dt) {
-    Transform* transform = tryGet<Transform>();   // this entity's, or null
-    if (!transform) return;
-
-    const glm::quat spin = glm::angleAxis(glm::radians(degreesPerSecond * dt), Math::WORLD_AXIS_Y);
-    transform->rotation = glm::normalize(transform->rotation * spin);
-}
-```
-
-Register it in `src/module.cpp` so scenes can name it:
-
-```cpp
-VKM_MODULE_ENTRY
-void vkmRegisterBehaviors() {
-    Vkm::Engine::BehaviorRegistry::get().registerBehaviors<Game::Spinner>();
-}
-```
-
-[scripting.md](reference/scripting.md#your-first-behavior) walks a behavior end
-to end - attaching it, input, collisions, sound - and then the full lifecycle.
-
-## The module's entry points
-
-`src/module.cpp` defines the functions the host looks for, each marked
-`VKM_MODULE_ENTRY` ([scripting.md](reference/scripting.md#the-gameplay-module)).
-
-The template writes `vkmModuleEngineVersion`, `vkmRegisterBehaviors` and
-`vkmBuildScene`. If your project authors scenes in the
-editor, set `entryScene` in `project.json` and delete `vkmBuildScene`; if it is
-never played over a wire, leave `vkmSetupNetwork` out and the host runs offline.
-
-`vkm_runtime` refuses to start without the module, which is why `vkm run` builds
-first ([what each host does](reference/io.md#what-each-host-does-when-a-project-will-not-open)).
-
-## The toolchain pin
-
-Your module is compiled against the engine's prebuilt libraries and C++
-headers, whose layouts and inline code change between releases. So **your
-module must be built with the same compiler as the engine**, and rebuilt for
-each engine release.
-
-The SDK brings that compiler. `bin/toolchain.json` names the compiler, CMake and
-Ninja the release was built with, where to download each and its SHA-256. The
-first build fetches them into `~/.cache/vkm/tools` (`%LOCALAPPDATA%\vkm\tools`
-on Windows; `VKM_TOOLS_DIR` moves it), checks each against its hash, and every
-build after uses them, whatever else is installed. A packaged game carries the
-compiler's runtime libraries, so a player needs nothing installed.
-
-Getting this wrong fails at run time, as a crash somewhere innocent, so guards
-stop it earlier:
-
-- `find_package(vkmEngine)` **fails to configure** if your compiler differs in
-  id or major.minor version from the one that built the SDK.
-- The host **refuses to load** a module built against a different engine version,
-  and says so in a sentence.
-
-`vkm build --compiler <path>` names another compiler, which the first guard then
-judges.
+**An asset that only your code names is not packed** ([a package](pipeline/importing.md#a-package)). Name it in a field of a behavior instead, and set the field in the editor. [Ship a game](recipes/ship-a-game.md) has the rest: the icon, reading a player's crash, a server to host, and one file to send.
 
 ## The one convention that will catch you
 
-**Forward is `-Z`, screen-right is `+X`, up is `+Y`** - right-handed, glm's own
-convention, so `glm::quatLookAt` and the rest agree with the engine. Ask through
-`Math::computeForward`, `computeRight` and `computeUp` rather than writing an
-axis by hand. Screen-right is `cross(forward, up)`; `cross(up, forward)` is the
-mirror. Nothing errors when you get it wrong - the scene just looks wrong,
-usually unlit.
+**Forward is `-Z`, right is `+X` and up is `+Y`.** Nothing warns you when you take the wrong axis. The scene only looks wrong, and often dark. So do not write an axis by hand: ask `Math::computeForward`, `Math::computeRight` or `Math::computeUp` for a direction.
+
+## The toolchain pin
+
+Your code is built against libraries of the engine that are already built. Both must come from the same compiler, or the game could crash in a place that has nothing to do with the mistake. So every release of the engine names one exact version of GCC and one of Clang, with the CMake and the Ninja that go with them. `vkm` fetches the compiler that your engine was built with. The tools are downloaded once, checked, and kept in `~/.cache/vkm/tools` (`%LOCALAPPDATA%\vkm\tools` on Windows). Set `VKM_TOOLS_DIR` to keep them elsewhere.
+
+A build with another compiler stops and says so. A module that was built for another version of the engine is refused when the game starts, and `vkm build` makes a new one.
 
 ## Where to go next
 
-- [ecs.md](reference/ecs.md) - entities, components, and the query API
-- [scripting.md](reference/scripting.md) - the behavior lifecycle in full
-- [ui.md](reference/ui.md) - in-game UI
-- [networking.md](reference/networking.md) - what `vkmSetupNetwork`
-  owes a session, and what does and does not travel
-- [editor.md](reference/editor.md) - what the editor can author
+| To | Read |
+|---|---|
+| Do one thing, such as move a character, play a sound or show a score | [Recipes](recipes.md) |
+| Understand entities and components | [ecs](ecs.md) |
+| Write gameplay | [script](script.md), and [Behaviors in a game](script/using.md) |
+| Know the editor better | [editor](editor.md) |
+| Find the page of anything else, such as light, physics or menus | [The parts of the engine](README.md) |
+| See all that the engine can do | [Features](features.md) |
