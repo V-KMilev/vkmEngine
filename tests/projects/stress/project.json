@@ -34,7 +34,7 @@
       "9"
     ]
   },
-  "engineVersion": "1.1.0",
+  "engineVersion": "2.0.0",
   "entryScene": "scenes/main.json",
   "icon": "icon.png",
   "name": "Stress Arena"
