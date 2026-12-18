@@ -25,7 +25,7 @@ an editor you press Play in, gameplay that reloads like a script and runs like n
   <a href="LICENSE"><img src="https://img.shields.io/badge/no%20royalty-2a9d8f?style=for-the-badge" alt="No royalty: the vkmEngine License"></a>
 </p>
 
-<img src="docs/pictures/lighthouse.jpg" alt="Light the Town's harbor at night: a ship at anchor under the moon, the lighthouse lit at the pier head, the pier's lamps and the town's windows lit" width="100%">
+<img src="docs/pictures/editor.jpg" alt="The editor with Light the Town's square open: its lamps lit at dusk, the Hierarchy at the left, the World's settings in the Inspector at the right, the Assets window below" width="100%">
 
 </div>
 
