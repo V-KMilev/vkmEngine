@@ -1,73 +1,78 @@
 #define VKM_LOG_CATEGORY "MAIN"
 
 #include <cstdlib>
+#include <filesystem>
+#include <memory>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
+#include "vkm_platform/process/discrete_gpu.h"
 
-#include "core/engine.h"
-#include "input/camera_controller_system.h"
-#include "cook/recipe_registration.h"
-#include "platform/discrete_gpu.h"
-#include "project_boot.h"
-#include "editor_system.h"
-#include "system/script/script_module.h"
-#include "gl_backend.h"
+#include "chrome/editor_system.h"
+#include "cook/cook.h"
+#include "editor_settings.h"
+#include "io/asset/asset_loader.h"
+#include "io/project/project.h"
+#include "io/project/roots.h"
+#include "system/render/render_system.h"
+#include "view/camera_controller_system.h"
 
-#include "app/engine_app.h"
+#include "backend_choice.h"
+#include "engine.h"
+#include "host.h"
+#include "host_boot.h"
+#include "host_window.h"
 
-VKM_PREFER_DISCRETE_GPU()
+namespace {
+
+int edit(int argc, char** argv, Vkm::App::Host& host) {
+    if (!Vkm::App::refuseExtraArgs(argc, argv)) return EXIT_FAILURE;
+    Vkm::Engine::setCooker(&Vkm::Engine::Cook::cookAsset);
+    if (!host.start()) return EXIT_FAILURE;
+
+    // The title is the engine's name until a project opens (syncWindowTitle), and the icon is always the engine's. The first frame switches to the whole screen if the user chose it (applyPreferences).
+    Vkm::Engine::Engine& engine = host.engine();
+    Vkm::App::openWindow(
+        engine,
+        VKM_ENGINE_NAME,
+        Vkm::Platform::WindowMode::Windowed,
+        Vkm::App::EditorBackend::windowSurface(),
+        Vkm::App::windowIcon(Vkm::Engine::Project{})
+    );
+    host.systems().render.setBackend(std::make_unique<Vkm::App::EditorBackend>(), engine.window());
+    engine.clock().setPaused(true);
+
+    // Only in the editor, because a right-drag takes the pointer.
+    using Vkm::Engine::SystemStage;
+    auto& cameraController = engine.addSystem<Vkm::Engine::CameraControllerSystem>(SystemStage::Input);
+    engine.addSystem<Vkm::Engine::EditorSystem>(
+        SystemStage::Editor,
+        *engine.window(),
+        cameraController,
+        host.systems().render,
+        host.systems().audio,
+        host.systems().behaviors,
+        host.module()
+    );
+
+    host.run();
+    return EXIT_SUCCESS;
+}
+
+} // namespace
+
+VKM_PLATFORM_PREFER_DISCRETE_GPU()
 
 int main(int argc, char** argv) {
-    try {
-        // First: everything below logs to its file and resolves paths against its project.
-        if (!Vkm::Engine::bootHost(argc, argv, "log.log", "VKM-ENGINE")) return EXIT_FAILURE;
-        if (!Vkm::Engine::refuseExtraArgs(argc, argv, "vkm_editor")) return EXIT_FAILURE;
+    const std::filesystem::path own = Vkm::Engine::EditorSettings::folder();
 
-        // Before any scene I/O; see registerRecipeAssetFactories.
-        Vkm::Engine::registerRecipeAssetFactories();
+    Vkm::App::HostRole editor;
+    editor.shownAs = VKM_ENGINE_NAME;
+    editor.ownLogs = own.empty() ? own : own / Vkm::Engine::Roots::Folder::logs;
+    editor.shows   = Vkm::App::Shows::Frames;
 
-        // Declared before the Engine so it outlives it: behaviors are destroyed during
-        // Engine teardown and need their code loaded. Filled by ProjectController::open.
-        Vkm::Engine::ScriptModule scriptModule;
-
-        Vkm::Engine::Engine engine;
-
-        // The default title is a placeholder: syncWindowTitle in editor_system.cpp writes the real one.
-        Vkm::App::AppConfig config;
-        config.startPaused = true;
-        auto sys = Vkm::App::setupEngineApp(engine, config, Vkm::Engine::GLBackend::windowSurface());
-
-        sys.render.setBackend(std::make_unique<Vkm::Engine::GLBackend>(), engine.getWindow());
-
-        // Registered by the authoring host only: right-drag grabs the pointer, which a
-        // shipped game must not get unasked.
-        auto& cameraController = engine.addSystem<Vkm::Engine::CameraControllerSystem>(
-            Vkm::Engine::SystemStage::Input
-        );
-
-        engine.addSystem<Vkm::Engine::EditorSystem>(
-            Vkm::Engine::SystemStage::Editor,
-            engine.getWindow().getWindowContext(),
-            cameraController,
-            sys.render,
-            engine.getRenderSettings(),
-            sys.audio,
-            sys.behaviors,
-            scriptModule
-        );
-
-        // The project opens from EditorSystem::init; see docs/reference/editor.md,
-        // "Opening a project".
-        engine.run();
-
-    } catch (const std::exception& e) {
-        LOG_FATAL("Exception: %s", e.what());
-        return EXIT_FAILURE;
-    } catch (...) {
-        LOG_FATAL("Unknown exception");
-        return EXIT_FAILURE;
-    }
-
-    LOG_INFO("Shutdown successfully!");
-    return 0;
+    const int status = Vkm::App::runHost(argc, argv, editor, [&](Vkm::App::Host& host) {
+        return edit(argc, argv, host);
+    });
+    if (status == EXIT_SUCCESS) LOG_INFO("Shutdown successfully!");
+    return status;
 }

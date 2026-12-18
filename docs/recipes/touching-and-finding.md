@@ -1,0 +1,57 @@
+# Touching and finding
+
+How to react when things touch, and how to find one entity from another. Each answer is the few lines that a behavior needs, and [Recipes](../recipes.md#before-you-copy) says what the names in them stand for.
+
+## React to a hit
+
+The thing that moves needs a `Rigidbody`, and both need a `Collider`:
+
+```cpp
+void Bullet::onCollisionEnter(const Collision& hit) {
+    if (Health* health = findBehavior<Health>(hit.other)) health->damage(10.0f);
+}
+```
+
+## Pick something up
+
+Tick **Is Trigger** on the coin's `Collider`, so that it stops nothing and only notices:
+
+```cpp
+void Coin::onTriggerEnter(EntityId other) {
+    if (!findBehavior<Player>(other)) return;
+    playSound(ding);
+    destroy();
+}
+```
+
+## Push what is near an explosion
+
+```cpp
+std::vector<EntityId> nearby;
+overlapSphere(at, radius, nearby);
+for (EntityId e : nearby)
+    if (Rigidbody* b = scene().tryGet<Rigidbody>(e)) b->linearVelocity += outFrom(at, e) * push / b->mass;
+```
+
+`overlapSphere` finds whatever the sphere touches, and not only what has its center inside. A `QueryFilter` limits it to some layers ([Queries](../physics/using.md#queries)).
+
+## Find one thing, by its behavior or its name
+
+`m_game = findInScene<Director>();` in `onStart` finds the one behavior of that type in the scene. You may keep the pointer for as long as its entity lives.
+
+`m_door = findNamed("Door");` looks through the whole scene. `findPart("Lid")` looks on this entity and below it, so every copy of a prefab finds its own.
+
+## Find the nearest of a kind
+
+`forEachBehavior` visits every one in the scene. Light the Town finds the lamp to light this way:
+
+<!-- snippet: ../../examples/light_the_town/src/walker.cpp -->
+```cpp
+    forEachBehavior<Lamp>([&](EntityId id, Lamp& lamp) {
+        const glm::vec3 to     = worldPosition(id) - worldPosition();
+        const float     across = glm::length(glm::vec2(to.x, to.z));
+        if (lamp.lit() || across > best) return;
+        nearest = &lamp;
+        best    = across;
+    });
+```

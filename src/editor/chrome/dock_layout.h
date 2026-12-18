@@ -1,62 +1,40 @@
 #pragma once
 
+#include "window_names.h"
+
 namespace Vkm::Engine {
 
-// Dockable window names. ImGui's ini keys a window by name, so two spellings
-// would be two windows.
-inline constexpr const char* HIERARCHY_WINDOW = "Hierarchy";
-inline constexpr const char* VIEWPORT_WINDOW  = "Viewport";
-inline constexpr const char* INSPECTOR_WINDOW = "Inspector";
-inline constexpr const char* MATERIAL_WINDOW  = "Material";
-inline constexpr const char* TERRAIN_WINDOW   = "Terrain";
-inline constexpr const char* ASSETS_WINDOW    = "Assets";
-inline constexpr const char* ANIMATION_WINDOW = "Animation";
-inline constexpr const char* ERRORS_WINDOW    = "Errors";
-inline constexpr const char* BUILD_WINDOW     = "Build";
-
-// Default side sizes, in design pixels. The bottom row fits one row of
-// AssetBrowserPanel tiles at their default size.
-inline constexpr float HIERARCHY_WIDTH = 260.0f;
-inline constexpr float INSPECTOR_WIDTH = 380.0f;
-inline constexpr float BOTTOM_HEIGHT   = 250.0f;
-
 /**
- * @brief Whether the dockspace has a layout to restore.
+ * @brief Whether the dockspace has a layout to restore. Call it before the dockspace is submitted in the frame.
  *
- * Ask before the dockspace is submitted in the frame, while its layout can
- * still be built.
- *
- * @param dockspace ImGui id of the dockspace.
- * @return true when ImGui holds a node for it.
+ * @param dockspace The dockspace's ImGui id.
+ * @return True when ImGui has a node for it.
  */
 bool hasLayout(unsigned int dockspace);
 
 /**
- * @brief Lay the dockspace out the way a first launch sees it.
+ * @brief Throw the layout away and build the one that the first launch shows. Call it before the dockspace is submitted in the frame.
  *
- * Discards whatever the node held, so this is also Window > Reset Layout.
- * Call before the dockspace is submitted in the frame.
- *
- * @param dockspace ImGui id of the dockspace.
+ * @param dockspace The dockspace's ImGui id.
  * @param width     In screen pixels.
  * @param height    In screen pixels.
  */
 void buildDefaultLayout(unsigned int dockspace, float width, float height);
 
 /**
- * @brief Dock the next window begun into @p beside's node, the first time it is ever shown.
+ * @brief Shrink the panels at the left and right of the view, but not below their smallest widths, until the view has its share of the dockspace. A side under its smallest width grows as far as that share allows.
  *
- * For a window a saved layout may predate: without this it would open floating.
+ * Call it before the dockspace is submitted, in a frame in which the width or the UI scale changed.
  *
- * @param beside A window already docked, one of the names above.
+ * @param dockspace The dockspace's ImGui id.
+ * @param width     The dockspace's width this frame, in screen pixels.
  */
-void dockBesideOnFirstUse(const char* beside);
+void fitSides(unsigned int dockspace, float width);
 
 /**
- * @brief Make the next window begun the viewport's: its node never shows a tab bar.
+ * @brief Give the next window the class of the viewport, whose dock node never has a tab bar.
  *
- * Never, not hidden: ImGui marks a hidden tab bar with a triangle in the node's
- * corner, over the scene.
+ * ImGui would mark a hidden tab bar with a triangle over the scene.
  */
 void setViewportWindowClass();
 

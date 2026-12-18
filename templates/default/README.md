@@ -9,9 +9,7 @@
 
 `vkm -h` lists every command, and `vkm <command> -h` explains one.
 
-`serve` and `run --players` need a vkmSetupNetwork entry in src/module.cpp, which
-says what a joining player is given. Without one they refuse to start rather
-than serving a game nobody can be in.
+`serve` and `run --players` need a vkmSetupNetwork entry in src/module.cpp, which says what a joining player is given. Without one they refuse to start rather than serving a game nobody can be in.
 
 ## What is here
 
@@ -20,24 +18,19 @@ than serving a game nobody can be in.
     CMakeLists.txt  finds the engine and compiles every .cpp under src/ into
                     one module - a new file needs no edit here
     src/            your gameplay code
-    assets/         your art
+    assets/         your art, and the materials and shapes made in the editor;
+                    a file's settings that are not the default beside it, in
+                    <file>.import
     scenes/         your saved scenes
+    .gitattributes  keeps your art in Git LFS, if you use it
     .gitignore      what the tools generate: build/ bin/ cooked/ logs/ dist/
 
-`src/module.cpp` holds the entry points a host looks for, and
-`system/script/module_entry.h` in the engine says what each is for. Two are
-required and are already written: `vkmModuleEngineVersion`, which stamps the
-engine this was built against, and `vkmRegisterBehaviors`, which names your
-behaviors. `vkmBuildScene` is optional - it builds a world in code, and a
-project that authors scenes in the editor sets `entryScene` in `project.json`
-instead.
+`scenes/main.json` is the world the game starts in, named by `entryScene` in `project.json`; it names each asset by its file's path, `assets/meshes/cube.glb:mesh0` for one of the meshes a file holds. Save it from the editor and `vkm run` plays what you saved.
+
+`src/module.cpp` holds the entry points a host looks for, and `system/script/module/module_entry.h` in the engine says what each is for. `VKM_GAME_MODULE()` writes the two every module has; each behavior registers itself through its `VKM_BEHAVIOR` block.
 
 ## One thing that will catch you
 
-Forward is `-Z`, screen-right is `+X`, and up is `+Y` - glm's own convention,
-which is what `glm::quatLookAt` and every `Math::` helper already assume. Get it
-backwards and nothing errors; it just looks wrong, and the tell is controls that
-are mirrored rather than merely rotated.
+Forward is `-Z`, screen-right is `+X`, and up is `+Y` - glm's own convention, which is what `glm::quatLookAt` and every `Math::` helper already assume. Get it backwards and nothing errors; it just looks wrong, and the tell is controls that are mirrored rather than merely rotated.
 
-Take the direction from `Math::computeForward` rather than writing a sign
-yourself.
+Take the direction from `Math::computeForward` rather than writing a sign yourself.

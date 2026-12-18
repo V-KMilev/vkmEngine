@@ -1,14 +1,13 @@
 #include "system/animation/animation_system.h"
 
-#include <algorithm>
-
 #include "core/clock.h"
-#include "debug/profiler.h"
+#include "base/profiler.h"
 #include "ecs/scene.h"
 #include "ecs/component/animation/animation.h"
-#include "ecs/component/core/transform.h"
-#include "platform/threading/thread_pool.h"
-#include "system/animation/pose_evaluator.h"
+#include "ecs/component/scene/transform.h"
+#include "ecs/component/physics/rigidbody.h"
+#include "vkm_platform/threading/thread_pool.h"
+#include "system/animation/playback.h"
 
 namespace Vkm::Engine {
 
@@ -16,25 +15,21 @@ void AnimationSystem::fixedUpdate(FrameContext& ctx) {
     PROFILE_SCOPE("AnimationSystem");
 
     auto& scene = ctx.scene;
-    // No pause test: a fixedUpdate runs only when simulation time elapsed, including the editor's
-    // single step while paused.
-    const float simDelta = ctx.clock.getFixedStep();
+    const float simDelta = ctx.clock.fixedStep();
 
     auto* animStorage = scene.storage<Animation>();
     if (!animStorage) return;
-    // May be null: an animation with nothing to pose still advances and finishes.
+    // Either may be null.
     auto* transforms = scene.storage<Transform>();
+    auto* bodies     = scene.storage<Rigidbody>();
 
-    const size_t animCount = animStorage->size();
-
-    const size_t grain = std::max<size_t>(128, animCount / (ThreadPool::get().threadCount() * 4));
-
-    // Each iteration touches a distinct Transform slot, and no storage is added or removed meanwhile.
-    parallelFor(animCount, grain, [&](size_t i) {
+    // Each iteration writes only its own entity's components.
+    Platform::parallelFor(animStorage->size(), [&](size_t i) {
         Animation& animation = animStorage->dataAt(static_cast<uint32_t>(i));
 
-        // Here rather than at load, so an animation starts on Play and stays still in an open scene.
-        if (animation.playOnStart && !animation.started) {
+        // Started here and not on load, so that a scene that is only open stays still.
+        const bool starting = animation.playOnStart && !animation.started;
+        if (starting) {
             animation.started = true;
             animation.playing = true;
         }
@@ -42,30 +37,24 @@ void AnimationSystem::fixedUpdate(FrameContext& ctx) {
 
         const float duration = Animation::computeDuration(animation);
         const float delta    = simDelta * animation.speed;
-        rewindSpentHead(animation.time, duration, delta, animation.looping);
-        if (!advanceHead(animation.time, duration, delta, animation.looping)) {
-            animation.playing = false;
-        }
+        const bool rewound   = rewindSpentHead(animation.time, duration, delta, animation.looping);
+        const HeadMove move  = advanceHead(animation.time, duration, delta, animation.looping);
+        if (move == HeadMove::RanOut) animation.playing = false;
 
         const uint32_t entityIdx = animStorage->keyAt(static_cast<uint32_t>(i));
         if (transforms && transforms->contains(entityIdx)) {
-            applyAnimation(animation, transforms->get(entityIdx));
+            poseAt(animation, animation.time, transforms->get(entityIdx));
         }
+        // Without the mark, the jump would give the body a very high speed.
+        const bool jumped = starting || rewound || move == HeadMove::Wrapped;
+        if (jumped && bodies && bodies->contains(entityIdx)) Rigidbody::markTeleport(bodies->get(entityIdx));
     });
 }
 
-void AnimationSystem::applyAnimation(const Animation& animation, Transform& transform) {
-    float time = animation.time;
-
-    if (!animation.positionTrack.isEmpty()) {
-        transform.position = animation.positionTrack.getValue(time);
-    }
-    if (!animation.rotationTrack.isEmpty()) {
-        transform.rotation = animation.rotationTrack.getValue(time);
-    }
-    if (!animation.scaleTrack.isEmpty()) {
-        transform.scale = animation.scaleTrack.getValue(time);
-    }
+void AnimationSystem::poseAt(const Animation& animation, float time, Transform& transform) {
+    if (!animation.position.keyframes.empty()) transform.position = animation.position.valueAt(time);
+    if (!animation.rotation.keyframes.empty()) transform.rotation = animation.rotation.valueAt(time);
+    if (!animation.scale.keyframes.empty())    transform.scale    = animation.scale.valueAt(time);
 }
 
 } // namespace Vkm::Engine

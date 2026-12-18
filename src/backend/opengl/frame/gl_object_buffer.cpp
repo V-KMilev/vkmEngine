@@ -1,19 +1,60 @@
 #include "frame/gl_object_buffer.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 #include <glm/glm.hpp>
 
-#include "gl_stream_ring.h"
+#include "vkm_log/assert.h"
+#include "vkm_opengl/buffer/stream_ring.h"
 
+#include "asset/gl_upload_sizes.h"
 #include "convention/gl_bindings.h"
-#include "debug/profiler.h"
-#include "core/math/bounds.h"
-#include "system/render/data/render_objects.h"
+#include "base/profiler.h"
+#include "frame/draw/gl_draw_list.h"
+#include "base/math/aabb.h"
+#include "core/frame/render_objects.h"
 
 namespace Vkm::Engine {
 
-static_assert(sizeof(Math::AABB) == 6 * sizeof(float), "shaders/objects.glsl reads a box as six floats");
+static_assert(
+    sizeof(Math::AABB) == 6 * sizeof(float),
+    "shaders/opengl/include/objects.glsl reads a box as six floats"
+);
+
+namespace {
+
+template <typename T>
+void patchColumn(
+    Vkm::OpenGL::DeviceStream& stream,
+    Vkm::OpenGL::StreamRing& ring,
+    const PagedArray<T>& column,
+    uint32_t first,
+    uint32_t end
+) {
+    for (uint32_t i = first; i < end;) {
+        size_t inPage = 0;
+        const T* run  = column.run(i, inPage);
+        const auto n  = static_cast<uint32_t>(std::min<size_t>(inPage, end - i));
+        stream.patch(ring, i * static_cast<uint32_t>(sizeof(T)), run, n * static_cast<uint32_t>(sizeof(T)));
+        i += n;
+    }
+}
+
+constexpr std::array<uint32_t, 4> BYTES = {
+    sizeof(glm::mat4),
+    sizeof(uint32_t),
+    sizeof(uint32_t),
+    sizeof(Math::AABB)
+};  ///< Bytes an object takes in each column, in Column's order.
+
+// The most a column holds fits a 32-bit size.
+uint64_t mostOf(uint8_t column) {
+    return uint64_t{INSTANCE_OBJECT_MASK + 1u} * BYTES[column];
+}
+
+} // namespace
 
 GLObjectBuffer::GLObjectBuffer()  = default;
 GLObjectBuffer::~GLObjectBuffer() = default;
@@ -22,74 +63,139 @@ void GLObjectBuffer::upload(
     const RenderObjects& objects,
     bool posed,
     bool boxed,
-    Vkm::GL::StreamRing& stream
+    Vkm::OpenGL::StreamRing& stream,
+    bool paced
 ) {
     PROFILE_SCOPE("Objects/Upload");
-    const auto count = static_cast<uint32_t>(objects.models.size());
+    VKM_ASSERT(
+        objects.models.size() <= INSTANCE_OBJECT_MASK + 1u,
+        "An instance names an object in INSTANCE_OBJECT_BITS"
+    );
 
-    // Runs of consecutive changed objects, each patched into the video-memory copies in place.
-    m_runs.clear();
-    for (const uint32_t object : objects.changed) {
-        if (!m_runs.empty() && m_runs.back().second == object) ++m_runs.back().second;
-        else m_runs.emplace_back(object, object + 1);
+    m_posed = posed;
+    m_boxed = boxed;
+
+    // A column not carried last frame holds nothing, so a change in the columns carried writes every object again.
+    const uint64_t carried = (posed ? 1u : 0u) | (boxed ? 2u : 0u);
+    const GLHeldObjects::Follow follow = m_held.follow(objects, carried);
+    if (follow != GLHeldObjects::Follow::Still) {
+        m_runs.clear();
+        for (const uint32_t object : objects.changed) {
+            if (object >= m_held.done()) break;
+            m_runs.add(object);
+        }
+        for (uint8_t c = 0; c < COLUMNS; ++c) {
+            const auto column = static_cast<Column>(c);
+            if (!carries(column)) continue;
+            Vkm::OpenGL::DeviceStream& copy = m_copies[c].stream;
+            // Emptied first, so a buffer made larger copies none of the old.
+            if (follow == GLHeldObjects::Follow::Again) copy.resize(stream, 0);
+            copy.resize(stream, bytesOf(column));
+            for (const auto& [first, end] : m_runs) write(column, objects, stream, first, end);
+        }
     }
-    const bool whole = objects.allChanged || objects.serial != m_serial + 1 || posed != m_posed
-        || boxed != m_boxed || m_runs.size() > MAX_PATCH_RUNS;
-    const bool resized = count != m_count;
-    m_serial = objects.serial;
-    m_count  = count;
-    m_posed  = posed;
-    m_boxed  = boxed;
+    if (paced && m_held.isFirstFill()) return;
+    while (fill(objects, stream) > 0) {}
+}
 
-    // Never empty, so the flags always exist to be bound.
-    m_flagScratch.resize(std::max<size_t>(objects.draws.size(), 1), 0u);
-    const auto flagOf = [&](uint32_t object) {
-        return objects.draws[object].viewmodel ? INSTANCE_FLAG_VIEWMODEL : 0u;
-    };
+uint32_t GLObjectBuffer::fill(const RenderObjects& objects, Vkm::OpenGL::StreamRing& stream) {
+    const uint32_t piece = m_held.piece();
+    if (piece == 0) return 0;
+    const uint32_t first = m_held.done();
+    for (uint8_t c = 0; c < COLUMNS; ++c) {
+        const auto column = static_cast<Column>(c);
+        if (carries(column)) write(column, objects, stream, first, first + piece);
+    }
+    m_held.markWritten(objects, first + piece);
+    return piece;
+}
 
-    if (whole) {
-        const auto bytes = [](const auto& list) {
-            return static_cast<uint32_t>(list.size() * sizeof(list[0]));
-        };
-        for (uint32_t i = 0; i < count; ++i) m_flagScratch[i] = flagOf(i);
-        m_modelStream.upload(stream, objects.models.data(), bytes(objects.models));
-        m_flagStream.upload(stream, m_flagScratch.data(), bytes(m_flagScratch));
-        if (posed) m_skinFirstStream.upload(stream, objects.skinFirst.data(), bytes(objects.skinFirst));
-        if (boxed) m_boxStream.upload(stream, objects.bounds.data(), bytes(objects.bounds));
+uint64_t GLObjectBuffer::mostBytes(size_t objects) {
+    // A column is written a page at a time, each aligned.
+    const uint64_t pages = (objects + GLHeldObjects::PIECE - 1) / GLHeldObjects::PIECE;
+    uint64_t bytes = 0;
+    for (const uint32_t each : BYTES) bytes += objects * each + pages * MOST_OFFSET_ALIGNMENT;
+    return bytes;
+}
+
+bool GLObjectBuffer::outgrowing() const {
+    for (uint8_t c = 0; c < COLUMNS; ++c) {
+        if (outgrows(static_cast<Column>(c))) return true;
+    }
+    return false;
+}
+
+void GLObjectBuffer::grow(Vkm::OpenGL::StreamRing& stream) {
+    for (uint8_t c = 0; c < COLUMNS; ++c) {
+        const auto column = static_cast<Column>(c);
+        if (!outgrows(column)) continue;
+        Copy& copy = m_copies[c];
+        const uint32_t bytes = bytesOf(column);
+        const auto room = static_cast<uint64_t>(std::ceil(bytes / FILL_MARK));
+        copy.stream.reserve(stream, static_cast<uint32_t>(std::min(room, mostOf(column))));
+        copy.grownFor = bytes;
         return;
     }
+}
 
-    const auto word   = static_cast<uint32_t>(sizeof(uint32_t));
-    const auto matrix = static_cast<uint32_t>(sizeof(glm::mat4));
-    const auto box    = static_cast<uint32_t>(sizeof(Math::AABB));
+bool GLObjectBuffer::carries(Column column) const {
+    if (column == SKIN_FIRST) return m_posed;
+    if (column == BOXES) return m_boxed;
+    return true;
+}
 
-    // Grown or shrunk by a spawn or a removal: what the copies hold stays, and an index new to them
-    // is among the changed.
-    if (resized) {
-        m_modelStream.resize(count * matrix);
-        m_flagStream.resize(count * word);
-        if (posed) m_skinFirstStream.resize(count * word);
-        if (boxed) m_boxStream.resize(count * box);
+void GLObjectBuffer::write(
+    Column column,
+    const RenderObjects& objects,
+    Vkm::OpenGL::StreamRing& stream,
+    uint32_t first,
+    uint32_t end
+) {
+    Vkm::OpenGL::DeviceStream& copy = m_copies[column].stream;
+    switch (column) {
+        case MODELS:
+            patchColumn(copy, stream, objects.models, first, end);
+            break;
+        case FLAGS: {
+            m_flagScratch.clear();
+            for (uint32_t i = first; i < end; ++i) {
+                const ObjectDraw& draw  = objects.draws[i];
+                const uint32_t    water = static_cast<uint32_t>(draw.water) << INSTANCE_WATER_SHIFT;
+                m_flagScratch.push_back((draw.viewmodel ? INSTANCE_FLAG_VIEWMODEL : 0u) | water);
+            }
+            const auto word = static_cast<uint32_t>(sizeof(uint32_t));
+            copy.patch(stream, first * word, m_flagScratch.data(), (end - first) * word);
+            break;
+        }
+        case SKIN_FIRST:
+            patchColumn(copy, stream, objects.skinFirst, first, end);
+            break;
+        case BOXES:
+            patchColumn(copy, stream, objects.bounds, first, end);
+            break;
+        case COLUMNS:
+            break;
     }
-    for (const auto& [first, end] : m_runs) {
-        const uint32_t n = end - first;
-        for (uint32_t i = first; i < end; ++i) m_flagScratch[i] = flagOf(i);
-        m_modelStream.patch(stream, first * matrix, &objects.models[first], n * matrix);
-        m_flagStream.patch(stream, first * word, &m_flagScratch[first], n * word);
-        if (posed) m_skinFirstStream.patch(stream, first * word, &objects.skinFirst[first], n * word);
-        if (boxed) m_boxStream.patch(stream, first * box, &objects.bounds[first], n * box);
-    }
+}
+
+bool GLObjectBuffer::outgrows(Column column) const {
+    return carries(column) && bytesOf(column) > m_copies[column].grownFor;
+}
+
+uint32_t GLObjectBuffer::bytesOf(Column column) const {
+    // The flags are never empty, so they always exist to be bound.
+    return std::max(m_held.total(), column == FLAGS ? 1u : 0u) * BYTES[column];
 }
 
 void GLObjectBuffer::bind() const {
     namespace SSBO = GLBindings::SSBOBindingPoints;
-    const auto bind = [](uint32_t point, const Vkm::GL::BufferSpan& span) {
-        if (span) Vkm::GL::bindRange(GL_SHADER_STORAGE_BUFFER, point, span);
+    const auto bind = [](uint32_t point, const Vkm::OpenGL::BufferSpan& span) {
+        if (span) Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, point, span);
     };
-    bind(SSBO::INSTANCE_MODELS, m_modelStream.span());
-    bind(SSBO::INSTANCE_FLAGS, m_flagStream.span());
-    if (m_posed) bind(SSBO::INSTANCE_SKIN_BASE, m_skinFirstStream.span());
-    if (m_boxed) bind(SSBO::INSTANCE_BOXES, m_boxStream.span());
+    bind(SSBO::INSTANCE_MODELS, m_copies[MODELS].stream.span());
+    bind(SSBO::INSTANCE_FLAGS, m_copies[FLAGS].stream.span());
+    if (m_posed) bind(SSBO::INSTANCE_SKIN_BASE, m_copies[SKIN_FIRST].stream.span());
+    if (m_boxed) bind(SSBO::INSTANCE_BOXES, m_copies[BOXES].stream.span());
 }
 
 } // namespace Vkm::Engine

@@ -1,0 +1,223 @@
+{
+  "entities": [
+    {
+      "components": {
+        "CharacterController": {
+          "acceleration": 40.0,
+          "airControl": 0.3,
+          "climbSpeed": 3.0,
+          "crouchHeight": 1.0,
+          "jumpSpeed": 4.6,
+          "knockbackDrag": 0.0,
+          "maxSlopeAngle": 50.0,
+          "stepClimbTime": 0.12,
+          "stepHeight": 0.4
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.9,
+                0.0
+              ],
+              "halfExtents": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "halfHeight": 0.6,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.3,
+              "shape": "Capsule"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Player"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": false,
+          "collidesWith": -1,
+          "freezeRotation": true,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 70.0,
+          "motion": "Dynamic",
+          "restitution": 0.2
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "footstep": "assets/audio/thud.wav",
+                "jumpClip": "assets/jump.fbx:clip0",
+                "reach": 2.2,
+                "runSpeed": 5.5,
+                "turnSpeed": 12.0,
+                "walkSpeed": 2.0
+              },
+              "type": "Walker"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/idle.fbx:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/bot.fbx:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/idle.fbx:clip0",
+              "fromSpeed": 0.0
+            },
+            {
+              "clip": "assets/walking.fbx:clip0",
+              "fromSpeed": 0.5
+            },
+            {
+              "clip": "assets/running.fbx:clip0",
+              "fromSpeed": 3.5
+            }
+          ]
+        },
+        "Name": {
+          "value": "Body"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/bot.fbx:mat0",
+          "mesh": "assets/bot.fbx:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Surface"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/bot.fbx:mat1",
+          "mesh": "assets/bot.fbx:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Joints"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    }
+  ],
+  "nextUid": 4,
+  "version": 6
+}

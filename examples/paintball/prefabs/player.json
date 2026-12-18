@@ -1,0 +1,280 @@
+{
+  "entities": [
+    {
+      "components": {
+        "CharacterController": {
+          "acceleration": 50.0,
+          "airControl": 0.3,
+          "climbSpeed": 3.0,
+          "crouchHeight": 1.0,
+          "jumpSpeed": 4.6,
+          "knockbackDrag": 3.0,
+          "maxSlopeAngle": 50.0,
+          "stepClimbTime": 0.12,
+          "stepHeight": 0.4
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.9,
+                0.0
+              ],
+              "halfExtents": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "halfHeight": 0.6,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.3,
+              "shape": "Capsule"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Player"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": false,
+          "collidesWith": -1,
+          "freezeRotation": true,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 70.0,
+          "motion": "Dynamic",
+          "restitution": 0.2
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "runSpeed": 5.5
+              },
+              "type": "Runner"
+            },
+            {
+              "properties": {
+                "blueColor": [
+                  0.04,
+                  0.2,
+                  0.85
+                ],
+                "greenColor": [
+                  0.1,
+                  0.62,
+                  0.07
+                ],
+                "hit": "assets/audio/hit.wav",
+                "range": 80.0,
+                "redColor": [
+                  0.8,
+                  0.05,
+                  0.04
+                ],
+                "shot": "assets/audio/click.wav",
+                "splat": "prefabs/splat.json",
+                "yellowColor": [
+                  0.95,
+                  0.68,
+                  0.03
+                ]
+              },
+              "type": "Marker"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Eye"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.6,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/idle.fbx:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/bot.fbx:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/idle.fbx:clip0",
+              "fromSpeed": 0.0
+            },
+            {
+              "clip": "assets/running.fbx:clip0",
+              "fromSpeed": 1.2
+            }
+          ]
+        },
+        "Name": {
+          "value": "Body"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/bot.fbx:mat0",
+          "mesh": "assets/bot.fbx:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Surface"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 2.5
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/bot.fbx:mat1",
+          "mesh": "assets/bot.fbx:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Joints"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 4
+    }
+  ],
+  "nextUid": 5,
+  "version": 6
+}

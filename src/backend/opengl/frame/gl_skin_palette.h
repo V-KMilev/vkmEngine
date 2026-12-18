@@ -5,16 +5,12 @@
 
 #include <glm/glm.hpp>
 
-#include "gl_stream_ring.h"
+#include "vkm_opengl/buffer/stream_ring.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief The frame's bone palettes in one storage buffer, for skinned draws.
- *
- * RenderView carries every rig's palette end to end and stamps each item with its base, so this
- * is one upload and one binding a frame; the base travels with the instance. A storage buffer
- * because bones have no cap: a uniform block would need a MAX_BONES.
+ * @brief The frame's bone palettes, end to end in one storage buffer, for skinned draws. Each instance carries the base of its palette.
  */
 class GLSkinPalette {
     public:
@@ -31,25 +27,20 @@ class GLSkinPalette {
         /**
          * @brief Write this frame's palettes into @p stream.
          *
-         * @param matrices RenderView::skinMatrices, indexed by skinFirst; null when nothing posed.
-         * @param stream   The frame's streaming memory (GLView::stream).
+         * @param matrices RenderView::SceneLists::skinMatrices; null when nothing is posed.
+         * @param stream   GLFrameContext::stream.
          */
-        void update(const std::vector<glm::mat4>* matrices, Vkm::GL::StreamRing& stream);
+        void update(const std::vector<glm::mat4>* matrices, Vkm::OpenGL::StreamRing& stream);
 
-        /**
-         * @brief Bind the palettes to their SSBO point.
-         *
-         * Only on a frame that posed something (count() > 0); otherwise it holds an earlier
-         * frame's bones.
-         */
+        /// Bind the palettes to their SSBO point. Binds nothing on a frame that posed nothing.
         void bind() const;
 
         /// Matrices uploaded this frame.
         uint32_t count() const { return m_count; }
 
     private:
-        Vkm::GL::DeviceStream m_device;  ///< Read by every skinned draw, so in video memory.
-        uint32_t              m_count = 0;
+        Vkm::OpenGL::DeviceStream m_device{"skin_palette.device"};
+        uint32_t                  m_count = 0;
 };
 
 } // namespace Vkm::Engine

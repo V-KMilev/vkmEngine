@@ -1,0 +1,41 @@
+{
+  "actions": {
+    "Toggle/Animation": [
+      "6"
+    ],
+    "Toggle/Camera": [
+      "F"
+    ],
+    "Toggle/Decals": [
+      "7"
+    ],
+    "Toggle/Fog": [
+      "8"
+    ],
+    "Toggle/Lights": [
+      "1"
+    ],
+    "Toggle/Particles": [
+      "4"
+    ],
+    "Toggle/Physics": [
+      "5"
+    ],
+    "Toggle/Props": [
+      "3"
+    ],
+    "Toggle/Reset": [
+      "0"
+    ],
+    "Toggle/Shadows": [
+      "2"
+    ],
+    "Toggle/UI": [
+      "9"
+    ]
+  },
+  "engineVersion": "2.0.0",
+  "entryScene": "scenes/main.json",
+  "icon": "icon.png",
+  "name": "Stress Arena"
+}

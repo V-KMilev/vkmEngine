@@ -1,0 +1,181 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "HUD"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UICanvas": {
+          "pausesGame": false,
+          "referenceHeight": 1080.0,
+          "sortOrder": 0,
+          "toggleAction": ""
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Stats"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            0.0
+          ],
+          "position": [
+            24.0,
+            18.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            900.0,
+            40.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "color": [
+            0.85,
+            0.92,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 28.0,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "text": "warming up",
+          "valign": "Top",
+          "wrap": false
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Toggles"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            0.0
+          ],
+          "position": [
+            24.0,
+            56.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            900.0,
+            40.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "color": [
+            0.7,
+            0.78,
+            0.9,
+            0.95
+          ],
+          "font": "",
+          "pixelSize": 18.0,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "text": "warming up",
+          "valign": "Top",
+          "wrap": false
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    }
+  ],
+  "nextUid": 3,
+  "version": 6
+}

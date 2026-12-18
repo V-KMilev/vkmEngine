@@ -1,0 +1,661 @@
+// How the asset browser lists assets and handles files dropped on the editor, and assets given to entities.
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include "vkm_log/assert.h"
+
+#include "actions/asset_actions.h"
+#include "actions/asset_users.h"
+#include "actions/create_entity.h"
+#include "actions/edit_actions.h"
+#include "actions/prefab_actions.h"
+#include "ecs/component/audio/audio_source.h"
+#include "ecs/component/render/mesh.h"
+#include "ecs/component/scene/name.h"
+#include "io/asset/asset_folder.h"
+#include "engine_defaults.h"
+#include "io/project/project.h"
+#include "io/project/roots.h"
+#include "io/scene/scene_serializer.h"
+#include "overlays/asset_drop.h"
+#include "panels/asset_browser/asset_browser_panel.h"
+#include "panels/asset_browser/asset_grid.h"
+#include "panels/asset_browser/asset_kinds.h"
+#include "panels/inspector/inspector_panel.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/texture_asset.h"
+#include "resource/asset/texture_params.h"
+#include "session/asset/file_import.h"
+#include "session/project/project_controller.h"
+#include "system/async_loader/async_loader_system.h"
+#include "system/script/module/script_module.h"
+
+#include "editor/desk.h"
+#include "harness/art.h"
+#include "harness/check.h"
+#include "harness/scratch.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+using namespace Vkm::Engine::EditorActions;
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string png(uint8_t shade) { return pngBytes(4, 4, 3, std::vector<uint8_t>(4 * 4 * 3, shade)); }
+
+void writeSound(const fs::path& path) { writeWav(path, 48000, 1, std::vector<int16_t>(48000, 1000)); }
+
+int countUnder(const fs::path& dir) {
+    int files = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(dir)) files += entry.is_regular_file();
+    return files;
+}
+
+bool lists(const std::vector<std::string>& names, const std::string& name) {
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+AudioClipHandle toneClip(ResourceManager& resources, const char* name) {
+    AudioClipAsset clip;
+    REQUIRE(Vkm::Audio::Clip::make(48000, 1, std::vector<int16_t>(48000, 1000), clip) == "");
+    return resources.add(std::move(clip), name);
+}
+
+int voicesHeard(Vkm::Audio::Device& device) {
+    int heard = 0;
+    for (Vkm::Audio::VoiceId voice = 1; voice < 32; ++voice) heard += device.isVoiceActive(voice);
+    return heard;
+}
+
+void dropModel(Desk& desk, const std::string& name) {
+    const fs::path file = scratch() / "downloads" / (name + ".obj");
+    writeText(file, objText(boxFaces({0, 0, 0}, {1, 1, 1})));
+    FileImport::importFiles({file.string()}, desk.state);
+}
+
+bool cookedModel(const std::string& name) {
+    return AssetFolder::project().contains("assets/models/" + name + "/" + name + ".obj:mesh0");
+}
+
+std::string sceneOfOne(const fs::path& root) {
+    const std::string path = (root / Roots::Folder::scenes / "other.json").string();
+    World author;
+    author.scene.add(author.scene.createEntity(), makeName("Alone"));
+    REQUIRE(SceneSerializer::save(author.scene, author.resources, path));
+    return path;
+}
+
+} // namespace
+
+TEST("a file dropped from outside the project is queued on the editor's cook, copied into its assets and cooked into its table, once, and lands on the frame cooked") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    AssetFolder& table = AssetFolder::project();
+    table.open();
+    const fs::path away = scratch() / "downloads";
+    writeText(away / "smoke.png", png(60));
+    writeSound(away / "fire.wav");
+
+    FileImport::importFiles({(away / "smoke.png").string(), (away / "fire.wav").string()}, desk.state);
+    // Nothing of the import lands until the frame takes it.
+    CHECK(!desk.resources().findByName<TextureAsset>("assets/textures/smoke.png"));
+    desk.runCook();
+    const fs::path picture = root / Roots::Folder::assets / "textures" / "smoke.png";
+    const fs::path sound   = root / Roots::Folder::assets / "audio" / "fire.wav";
+    CHECK(holds(picture, readText(away / "smoke.png")));
+    CHECK(holds(sound, readText(away / "fire.wav")));
+    const TextureHandle smoke = desk.resources().findByName<TextureAsset>("assets/textures/smoke.png");
+    REQUIRE(smoke);
+    awaitAsyncLoads(desk.resources());
+    CHECK(!desk.resources().get(smoke).loading);
+    CHECK(!desk.resources().get(smoke).pixelData.empty());
+    CHECK(desk.resources().findByName<AudioClipAsset>("assets/audio/fire.wav"));
+    CHECK(!desk.state.document.commands.isDirty());
+    CHECK(table.find("assets/textures/smoke.png", "Color").has_value());
+    CHECK(table.find("assets/audio/fire.wav", "").has_value());
+    CHECK(lists(table.namesOf(AssetType::Texture), "assets/textures/smoke.png"));
+    CHECK(lists(table.namesOf(AssetType::AudioClip), "assets/audio/fire.wav"));
+
+    // The same bytes match the file already there. Other bytes under its name get a free name.
+    FileImport::importFiles({(away / "smoke.png").string()}, desk.state);
+    desk.runCook();
+    CHECK(countUnder(root / Roots::Folder::assets / "textures") == 1);
+    writeText(away / "smoke.png", png(200));
+    FileImport::importFiles({(away / "smoke.png").string()}, desk.state);
+    desk.runCook();
+    CHECK(holds(root / Roots::Folder::assets / "textures" / "smoke (2).png", png(200)));
+    CHECK(holds(picture, png(60)));
+    CHECK(desk.resources().findByName<TextureAsset>("assets/textures/smoke (2).png"));
+
+    writeText(away / "notes.txt", "a list");
+    FileImport::importFiles({(away / "notes.txt").string(), away.string()}, desk.state);
+    desk.runCook();
+    CHECK(desk.said("notes.txt: not a model, an image, a sound or a font"));
+    CHECK(desk.said("is not a file"));
+    CHECK(!fs::exists(root / Roots::Folder::assets / "notes.txt"));
+}
+
+TEST("a file an import picks, named from the project's root, comes in as one dropped does") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    AssetFolder::project().open();
+    fs::create_directories(root / Roots::Folder::assets / "textures");
+    writeText(root / Roots::Folder::assets / "textures" / "picked.png", png(90));
+
+    FileImport::importFiles({"assets/textures/picked.png"}, desk.state);
+    desk.runCook();
+    CHECK(desk.resources().findByName<TextureAsset>("assets/textures/picked.png"));
+    CHECK(AssetFolder::project().find("assets/textures/picked.png", "Color").has_value());
+    CHECK(countUnder(root / Roots::Folder::assets / "textures") == 1);
+}
+
+TEST("a dropped model comes into a folder of its own with the files it names, its parts in the table, placed as one step") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    AssetFolder& table = AssetFolder::project();
+    table.open();
+    const fs::path away = scratch() / "downloads" / "kit";
+    writeText(away / "tile.obj",
+              "mtllib tile.mtl\nv 0 0 0\nv 1 0 0\nv 0 0 1\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 1 0\n"
+              "usemtl stone\nf 1/1/1 3/3/1 2/2/1\n");
+    writeText(away / "tile.mtl", "newmtl stone\nmap_Kd maps/stone.png\n");
+    writeText(away / "maps" / "stone.png", png(60));
+
+    FileImport::importFiles({(away / "tile.obj").string()}, desk.state);
+    desk.runCook();
+
+    const fs::path folder = root / Roots::Folder::assets / "models" / "tile";
+    CHECK(fs::exists(folder / "tile.obj"));
+    CHECK(fs::exists(folder / "tile.mtl"));
+    CHECK(holds(folder / "maps" / "stone.png", png(60)));
+    const EntityId placed = desk.state.document.selection.active();
+    REQUIRE(placed);
+    CHECK(desk.state.document.commands.undoDepth() == 1);
+    undo(desk.scene(), desk.state);
+    CHECK(!desk.scene().isAlive(placed));
+
+    const std::string mesh     = "assets/models/tile/tile.obj:mesh0";
+    const std::string material = "assets/models/tile/tile.obj:mat0";
+    CHECK(lists(table.namesOf(AssetType::Mesh), mesh));
+    CHECK(lists(table.namesOf(AssetType::Material), material));
+    table.open();
+    const std::optional<TableRow> meshRow     = table.find(mesh, "");
+    const std::optional<TableRow> materialRow = table.find(material, "");
+    REQUIRE(meshRow);
+    REQUIRE(materialRow);
+    CHECK(meshRow->kind == AssetType::Mesh);
+    CHECK(materialRow->kind == AssetType::Material);
+    CHECK(fs::exists(table.cookedFile(meshRow->cooked)));
+    CHECK(fs::exists(table.cookedFile(materialRow->cooked)));
+
+    // An FBX only names its pictures, and most exporters leave them beside it.
+    writeText(away / "crate.fbx", fbxText(boxFaces({0, 0, 0}, {1, 1, 1}), 0, "maps/crate.png"));
+    writeText(away / "maps" / "crate.png", png(200));
+    FileImport::importFiles({(away / "crate.fbx").string()}, desk.state);
+    desk.runCook();
+    CHECK(holds(root / Roots::Folder::assets / "models" / "crate" / "maps" / "crate.png", png(200)));
+    CHECK(desk.resources().findByName<TextureAsset>("assets/models/crate/maps/crate.png"));
+}
+
+TEST("a dropped model is placed in the world it was dropped in, and not in another opened before its import ends") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    dropModel(desk, "crate");
+    desk.open(sceneOfOne(root));
+    const std::string opened = desk.sceneText();
+    desk.runCook();
+    CHECK(cookedModel("crate"));
+    CHECK(desk.sceneText() == opened);
+    CHECK(desk.state.document.commands.undoDepth() == 0);
+    CHECK(desk.said("crate.obj is imported but not placed, because another scene was opened"));
+
+    dropModel(desk, "chest");
+    desk.runCook();
+    CHECK(desk.state.document.commands.undoDepth() == 1);
+}
+
+TEST("a dropped model is not placed while the game plays, nor in the world that Stop brings back") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    desk.open(sceneOfOne(openProject()));
+    const std::string authored = desk.sceneText();
+    dropModel(desk, "barrel");
+    desk.startPlay();
+    const size_t playing = desk.scene().entityCount();
+    desk.runCook();
+    CHECK(cookedModel("barrel"));
+    CHECK(desk.scene().entityCount() == playing);
+    CHECK(desk.said("barrel.obj is imported but not placed, because the game is playing"));
+    desk.stop();
+    CHECK(desk.sceneText() == authored);
+}
+
+TEST("a dropped model is not placed in its project opened again before its import ends") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    writeText(root / Project::FILE, R"({"name": "Crates"})");
+    ScriptModule module;
+    REQUIRE(ProjectController::open(desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
+    dropModel(desk, "crate");
+    REQUIRE(ProjectController::open(desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
+    const std::string opened = desk.sceneText();
+    desk.runCook();
+    CHECK(desk.sceneText() == opened);
+    CHECK(desk.state.document.commands.undoDepth() == 0);
+}
+
+TEST("an asset given to an entity is one step, and a pairing that does not fit is refused") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    AssetFolder::project().open();
+    Scene& scene = desk.scene();
+    ResourceManager& resources = desk.resources();
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+    desk.state.document.commands.endGesture();
+    const MaterialHandle brick = copyMaterial(
+        resources,
+        EngineDefaults::load<MaterialAsset>(EngineDefaults::MATERIAL, resources),
+        "Brick"
+    );
+    const MaterialHandle was = scene.get<Mesh>(cube).material;
+    const fs::path sound     = scratch() / "downloads" / "fire.wav";
+    writeSound(sound);
+    FileImport::importFiles({sound.string()}, desk.state);
+    desk.runCook();
+    const AudioClipHandle fire = resources.findByName<AudioClipAsset>("assets/audio/fire.wav");
+    REQUIRE(fire);
+
+    CHECK(assignsTo(AssetType::Material, scene, cube));
+    assignAsset(desk.ec, cube, AssetType::Material, brick.key);
+    CHECK(scene.get<Mesh>(cube).material == brick);
+
+    // Every drop target asks assignsTo first, so assignAsset never gets a pairing that is refused.
+    const EntityId speaker = createEntity(desk.ec, EntityKind::AudioSource);
+    desk.state.document.commands.endGesture();
+    CHECK(!assignsTo(AssetType::AudioClip, scene, cube));
+    CHECK(!assignsTo(AssetType::Texture, scene, cube));
+    CHECK(!assignsTo(AssetType::Material, scene, speaker));
+    CHECK(assignsTo(AssetType::AudioClip, scene, speaker));
+    assignAsset(desk.ec, speaker, AssetType::AudioClip, fire.key);
+    CHECK(scene.get<AudioSource>(speaker).clip == fire);
+
+    CHECK(desk.state.document.commands.undoDepth() == 4);
+    undo(scene, desk.state);
+    CHECK(!scene.get<AudioSource>(speaker).clip);
+    undo(scene, desk.state);
+    undo(scene, desk.state);
+    CHECK(scene.get<Mesh>(cube).material == was);
+}
+
+TEST("an asset of the table whose file is gone is tried again by the next gesture, not each frame of one") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    // Neither its file nor its cooked file is there to load it from.
+    const std::string gone = "assets/models/gone.glb:mesh0";
+    AssetFolder& table     = AssetFolder::project();
+    table.open();
+    const std::vector<std::string> inputs = {"assets/models/gone.glb", "assets/models/gone.glb.import"};
+    table.addRows({{gone, {}, AssetType::Mesh, 1, inputs}}, {});
+    Pointer pointer;
+    AssetBrowserPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID meshes = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::BeginChild("##abRail");
+        ImGui::PushID(kindOf(AssetType::Mesh)->label);
+        meshes = ImGui::GetID("##row");
+        ImGui::PopID();
+        ImGui::EndChild();
+    });
+    ImGui::ActivateItemByID(meshes);
+    pointer.frame(draw);
+
+    // Its menu lives inside the tile.
+    const auto inTile = [&](const auto& then) {
+        ImGui::BeginChild("##abGrid");
+        ImGui::PushID(gone.c_str());
+        then();
+        ImGui::PopID();
+        ImGui::EndChild();
+    };
+    // Open the tile's menu, as a right click does, then click its Load.
+    const auto load = [&] {
+        pointer.frame([&] {
+            draw();
+            inTile([] { ImGui::OpenPopupEx(ImGui::GetID("##tilectx")); });
+        });
+        ImGuiID item = 0;
+        pointer.frame([&] {
+            draw();
+            inTile([&] {
+                if (!ImGui::BeginPopup("##tilectx")) return;
+                item = ImGui::GetID("Load");
+                ImGui::EndPopup();
+            });
+        });
+        REQUIRE(item != 0);
+        ImGui::ActivateItemByID(item);
+        pointer.frame(draw);
+    };
+
+    load();
+    desk.state.shell.toasts.push(ToastKind::Info, "between the two");
+    load();
+    const std::vector<std::string> said = desk.sayings();
+    CHECK(std::count(said.begin(), said.end(), "Could not load " + gone) == 2);
+}
+
+TEST("an asset added is in the browser's rail and grid at once, a material's maps are badged as it is, and a renamed one is listed by its new name, with nothing committed") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    ResourceManager& resources = desk.resources();
+    openProject();
+    Pointer pointer;
+    AssetBrowserPanel panel;
+
+    // The panel's words, from ImGui's log, and what it draws for its rail and tiles, whose counts and badges the log does not hold.
+    struct Seen {
+        std::string        words;
+        std::vector<float> rail;
+        std::vector<float> grid;
+    };
+    const auto drawnIn = [](const char* child) {
+        std::vector<float> drawn;
+        ImGui::BeginChild(child);
+        for (const ImDrawVert& at : ImGui::GetWindowDrawList()->VtxBuffer) {
+            drawn.insert(drawn.end(), {at.pos.x, at.pos.y, at.uv.x, at.uv.y});
+        }
+        ImGui::EndChild();
+        return drawn;
+    };
+    const auto look = [&] {
+        Seen seen;
+        pointer.frame([&] {
+            ImGui::LogToBuffer();
+            panel.draw(desk.ec);
+            seen.words = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            seen.rail = drawnIn("##abRail");
+            seen.grid = drawnIn("##abGrid");
+        });
+        return seen;
+    };
+
+    ImGuiID textures = 0;
+    pointer.frame([&] {
+        panel.draw(desk.ec);
+        ImGui::BeginChild("##abRail");
+        ImGui::PushID(kindOf(AssetType::Texture)->label);
+        textures = ImGui::GetID("##row");
+        ImGui::PopID();
+        ImGui::EndChild();
+    });
+    ImGui::ActivateItemByID(textures);
+    const auto picture = [](uint8_t shade) {
+        TextureAsset texture;
+        texture.params.width = texture.params.height = 1;
+        texture.pixelData.assign(4, shade);
+        return texture;
+    };
+    resources.add(picture(50), "assets/textures/first.png");
+    look();
+    const Seen before = look();
+    REQUIRE(before.words.find("first") != std::string::npos);
+    const Seen still = look();
+    REQUIRE(still.rail == before.rail);
+    REQUIRE(still.grid == before.grid);
+
+    const TextureHandle bricks = resources.add(picture(200), "assets/textures/bricks.png");
+    const Seen added = look();
+    CHECK(added.words.find("bricks") != std::string::npos);
+    CHECK(added.rail != before.rail);
+
+    MaterialAsset wall;
+    wall.normalTexture = bricks;
+    resources.add(std::move(wall), "assets/materials/wall.material");
+    const Seen bound = look();
+    CHECK(bound.grid.size() > added.grid.size());
+    CHECK(bound.rail != added.rail);
+
+    resources.rename(bricks, "assets/textures/cobbles.png");
+    const Seen renamed = look();
+    CHECK(renamed.words.find("cobbles") != std::string::npos);
+    CHECK(renamed.words.find("bricks") == std::string::npos);
+}
+
+TEST("a kind of asset with nothing yet says so, and its verb is the empty state's action") {
+    openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    AssetBrowserPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID textures = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::BeginChild("##abRail");
+        ImGui::PushID("Textures");
+        textures = ImGui::GetID("##row");
+        ImGui::PopID();
+        ImGui::EndChild();
+    });
+    ImGui::ActivateItemByID(textures);
+    pointer.frame(draw);
+
+    // The Import... of the empty state, inside the grid, not the one in the toolbar.
+    ImGuiID import = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::BeginChild("##abGrid");
+        import = ImGui::GetID("Import...");
+        ImGui::EndChild();
+    });
+    ImGui::ActivateItemByID(import);
+    pointer.frame(draw);
+    pointer.frame(draw);
+
+    const ImGuiWindow* picker = ImGui::FindWindowByName("Import Texture");
+    REQUIRE(picker != nullptr);
+    CHECK(picker->Active);
+}
+
+TEST("the Assets window's Prefabs row lists the project's prefabs, and one saved since") {
+    openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    AssetBrowserPanel panel;
+    const auto said = [&] {
+        std::string words;
+        pointer.frame([&] {
+            ImGui::LogToBuffer();
+            panel.draw(desk.ec);
+            words = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+        });
+        return words;
+    };
+
+    ImGuiID prefabs = 0;
+    pointer.frame([&] {
+        panel.draw(desk.ec);
+        ImGui::BeginChild("##abRail");
+        ImGui::PushID("Prefabs");
+        prefabs = ImGui::GetID("##row");
+        ImGui::PopID();
+        ImGui::EndChild();
+    });
+    ImGui::ActivateItemByID(prefabs);
+    CHECK(said().find("No prefabs yet") != std::string::npos);
+
+    const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    desk.state.document.commands.endGesture();
+    REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
+    const std::string after = said();
+    CHECK(after.find("No prefabs yet") == std::string::npos);
+    const std::string saved = std::filesystem::path(EditorActions::listPrefabs().front()).stem().string();
+    CHECK(after.find(saved) != std::string::npos);
+
+    // The resource graph lets go of a mesh, as when loading a world drops what that world does not use. The mesh is there again for the tile's next frame.
+    const MeshHandle cube   = desk.scene().get<Mesh>(crate).mesh;
+    const std::string shape = desk.resources().get(cube).name();
+    desk.resources().remove(cube);
+    said();
+    CHECK(desk.resources().findByName<MeshAsset>(shape));
+}
+
+TEST("a sound auditioned on its tile stops when an Audio Source's card plays one: one is heard at a time") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Vkm::Audio::Device& device = bench.audio.device();
+    REQUIRE(device.openOffline(48000, 2));
+    toneClip(desk.resources(), "sfx:tile");
+    AudioSource source;
+    source.clip = toneClip(desk.resources(), "sfx:card");
+    const EntityId speaker = desk.scene().createEntity();
+    desk.scene().add(speaker, source);
+    desk.state.document.selection.select(speaker);
+
+    Pointer pointer;
+    AssetBrowserPanel browser;
+    InspectorPanel inspector;
+    const auto pressInside = [&](const auto& draw, const auto& reach) {
+        ImGuiID button = 0;
+        pointer.frame([&] {
+            draw();
+            button = reach();
+        });
+        REQUIRE(button != 0);
+        ImGui::ActivateItemByID(button);
+        pointer.frame(draw);
+    };
+    const auto drawBrowser = [&] { browser.draw(desk.ec); };
+
+    pressInside(drawBrowser, [] {
+        ImGui::BeginChild("##abRail");
+        ImGui::PushID(kindOf(AssetType::AudioClip)->label);
+        const ImGuiID row = ImGui::GetID("##row");
+        ImGui::PopID();
+        ImGui::EndChild();
+        return row;
+    });
+    // Play shows only while the pointer is on its tile, so move along the row until it is on this tile's face.
+    ImGuiID face = 0;
+    ImVec2  row;
+    pointer.frame([&] {
+        drawBrowser();
+        ImGui::BeginChild("##abGrid");
+        ImGui::PushID("sfx:tile");
+        face = ImHashStr("##face", 0, ImGui::GetID("tile"));
+        ImGui::PopID();
+        row = ImGui::GetCurrentWindow()->DC.CursorStartPos;
+        ImGui::EndChild();
+    });
+    const auto hovered = [] { return ImGui::GetCurrentContext()->HoveredId; };
+    for (float x = row.x + 2.0f; x < row.x + 600.0f && hovered() != face; x += 8.0f) {
+        pointer.moveTo({x, row.y + 12.0f});
+        pointer.frame(drawBrowser);
+    }
+    REQUIRE(hovered() == face);
+    pressInside(drawBrowser, [] {
+        ImGui::BeginChild("##abGrid");
+        ImGui::PushID("sfx:tile");
+        const ImGuiID play = ImGui::GetID("###abSndPlay");
+        ImGui::PopID();
+        ImGui::EndChild();
+        return play;
+    });
+    REQUIRE(voicesHeard(device) == 1);
+
+    pressInside([&] { inspector.draw(desk.ec); }, [] {
+        ImGui::PushID("Audio Source");
+        const ImGuiID play = ImGui::GetID("###auditionPlay");
+        ImGui::PopID();
+        return play;
+    });
+    CHECK(voicesHeard(device) == 1);
+    device.close();
+}
+
+TEST("an asset in use is never deleted, and one nothing uses goes with the history that could name it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    ResourceManager& resources = desk.resources();
+    const MaterialHandle used  = resources.add(MaterialAsset{}, "test:used");
+    const MaterialHandle loose = resources.add(MaterialAsset{}, "test:loose");
+    Mesh drawn;
+    drawn.material = used;
+    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
+    desk.scene().add(holder, drawn);
+    REQUIRE(desk.state.document.commands.undoDepth() == 1u);
+
+    if (!Vkm::Log::ASSERTS) {
+        CHECK(!deleteAsset(desk.ec, AssetType::Material, used.key));
+        CHECK(desk.said("In use: not deleted"));
+    } else {
+        CHECK(inChild([&] { deleteAsset(desk.ec, AssetType::Material, used.key); }) == Ended::Stopped);
+    }
+    CHECK(resources.isAlive(used));
+    CHECK(desk.state.document.commands.undoDepth() == 1u);
+
+    CHECK(deleteAsset(desk.ec, AssetType::Material, loose.key));
+    CHECK(!resources.isAlive(loose));
+    CHECK(resources.isAlive(used));
+    CHECK(desk.state.document.commands.undoDepth() == 0u);
+}
+
+TEST("a file read for two uses is one tile in the Assets window, in use while either is") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    ResourceManager& resources = desk.resources();
+    const auto picture = [](TextureUsage usage) {
+        TextureAsset texture;
+        texture.params.width          = texture.params.height = 1;
+        texture.params.internalFormat = inferInternalFormat(4, usage);
+        texture.pixelData.assign(texelBytes(texture.params.internalFormat), 128);
+        return texture;
+    };
+    const std::string file     = "assets/textures/bark.png";
+    const TextureHandle color  = resources.add(picture(TextureUsage::Color), file);
+    const TextureHandle normal = resources.add(picture(TextureUsage::Normal), file);
+    REQUIRE(color.key != normal.key);
+    std::vector<AssetRow> rows;
+    listRows(*kindOf(AssetType::Texture), resources, {file}, "", rows);
+    CHECK(rows.size() == 1u);
+
+    MaterialAsset bark;
+    bark.normalTexture = normal;
+    const MaterialHandle material = resources.add(std::move(bark), "test:bark");
+    const EntityId holder = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
+    Mesh drawn;
+    drawn.material = material;
+    desk.scene().add(holder, drawn);
+    desk.state.document.commands.endGesture();
+    const AssetUsers::Kind& users = desk.assetUsers.of(desk.ec, AssetType::Texture);
+    CHECK(users.isUsed(normal.key.index));
+    CHECK(users.isUsed(color.key.index));
+}

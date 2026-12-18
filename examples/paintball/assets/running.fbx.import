@@ -1,0 +1,7 @@
+{
+  "clips": {
+    "clip0": {
+      "rig": "assets/bot.fbx:skeleton"
+    }
+  }
+}

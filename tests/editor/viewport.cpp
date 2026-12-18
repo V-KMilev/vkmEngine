@@ -1,0 +1,598 @@
+// The viewport as the author clicks and drags in it, with the world running.
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include <glm/gtc/constants.hpp>
+#include <imgui.h>
+
+#include "actions/create_entity.h"
+#include "actions/edit_actions.h"
+#include "core/frame/ui_draw_data.h"
+#include "core/frame/visibility.h"
+#include "ecs/component/landscape/terrain.h"
+#include "ecs/component/physics/collider.h"
+#include "ecs/component/prefab/prefab_instance.h"
+#include "ecs/component/ui/ui_element.h"
+#include "ecs/hierarchy_operations.h"
+#include "ecs/ui_build.h"
+#include "overlays/gizmo/click_target.h"
+#include "overlays/gizmo/gizmo_overlay.h"
+#include "overlays/gizmo/gizmo_snap.h"
+#include "overlays/gizmo/ui_rect_drag.h"
+#include "overlays/terrain_tool_overlay.h"
+#include "ui/style/editor_style.h"
+#include "undo/component_edit.h"
+
+#include "editor/desk.h"
+#include "harness/check.h"
+#include "harness/watch.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+using namespace Vkm::Engine::EditorActions;
+
+namespace {
+
+glm::vec2 onScreen(const FrameContext& ctx, const glm::vec3& world) {
+    const glm::vec4 clip = ctx.visibility->camera.viewProjection * glm::vec4(world, 1.0f);
+    const glm::vec2 ndc  = glm::vec2(clip) / clip.w;
+    return {(ndc.x * 0.5f + 0.5f) * Pointer::WIDTH, (0.5f - ndc.y * 0.5f) * Pointer::HEIGHT};
+}
+
+EntityId placed(Desk& desk, EntityKind kind, const glm::vec3& at, const glm::vec3& scale = glm::vec3(1.0f)) {
+    const EntityId id = createEntity(desk.ec, kind);
+    {
+        EditScope<Transform> pose(desk.ec, id, "Edit Transform");
+        pose->position = at;
+        pose->scale    = scale;
+    }
+    desk.state.document.commands.endGesture();
+    return id;
+}
+
+} // namespace
+
+TEST("a click picks the nearest triangle under the pointer, a meshless entity by its marker, and never a locked one") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId front, back, wall, lamp;
+    // The button is down for one frame and up in the next.
+    struct Click { int frame; glm::vec3 at; EntityId picked; };
+    std::vector<Click> clicks;
+    game.run(14, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 12.0f}});
+            front = placed(desk, EntityKind::Cube, {0.0f, 1.0f, 0.0f});
+            back  = placed(desk, EntityKind::Cube, {0.0f, 1.0f, -6.0f});
+            placed(desk, EntityKind::Cone, {-3.0f, 1.0f, 0.0f});
+            wall  = placed(desk, EntityKind::Cube, {0.0f, 1.0f, -10.0f}, {40.0f, 20.0f, 1.0f});
+            // Beside the rays that pick the cubes and nearer the camera, where a click must pick it only on its marker.
+            lamp  = placed(desk, EntityKind::PointLight, {1.5f, 1.0f, 2.0f});
+            clicks = {{3, {0.0f, 1.0f, 0.5f}, {}},
+                      // Beside the cone's tip: inside the cone's box, but on none of its triangles.
+                      {5, {-3.0f + 0.45f, 1.45f, 0.0f}, {}},
+                      {7, {1.5f, 1.0f, 2.0f}, {}},
+                      {9, {0.0f, 1.0f, 0.5f}, {}}};
+        }
+        if (frame == 9) desk.state.document.lockedInView.push_back(front);
+        for (Click& click : clicks) {
+            if (frame != click.frame && frame != click.frame + 1) continue;
+            pointer.moveTo(onScreen(desk.ec.frame, click.at));
+            pointer.button(frame == click.frame);
+            pointer.frame([&] {
+                overlay.markers().draw(desk.ec);
+                overlay.handleViewportPick(desk.ec);
+            });
+            if (frame == click.frame) click.picked = desk.state.document.selection.active();
+        }
+    }, 0);
+
+    REQUIRE(clicks.size() == 4);
+    CHECK(clicks[0].picked == front);
+    CHECK(clicks[1].picked == wall);
+    CHECK(clicks[2].picked == lamp);
+    CHECK(clicks[3].picked == back);
+}
+
+TEST("a kind View > Show hides draws no marker, so no click picks it") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId lamp;
+    // How many markers the lamp has in the frame where its kind is hidden, then in the frame where it is shown.
+    std::vector<long> marked;
+    game.run(5, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 12.0f}});
+            lamp = placed(desk, EntityKind::PointLight, {0.0f, 1.0f, 0.0f});
+        }
+        if (frame != 3 && frame != 4) return;
+        desk.state.project.gizmos.lights = frame == 4;
+        pointer.frame([&] { overlay.markers().draw(desk.ec); });
+        const auto& drawn = overlay.markers().drawn();
+        marked.push_back(
+            std::count_if(drawn.begin(), drawn.end(), [&](const auto& m) { return m.id == lamp; })
+        );
+    }, 0);
+
+    REQUIRE(marked.size() == 2);
+    CHECK(marked[0] == 0);
+    CHECK(marked[1] == 1);
+}
+
+TEST("the Hierarchy's eye hides a subtree whole while the editor authors: its canvas draws nothing, its lamp has no marker") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+    Watch& seen = watch(game);
+    const glm::vec4 green(0.0f, 1.0f, 0.0f, 1.0f);
+
+    // The eye hides the room after frame 1 and shows it after frame 2.
+    EntityId lamp;
+    std::vector<bool> drawn;
+    std::vector<long> marked;
+    game.run(3, [&](int frame) {
+        Desk& desk = editor.desk();
+        FrameContext& ctx = seen.frame();
+        Pointer::aimAt(desk.ec);
+        Scene& scene = desk.scene();
+        if (frame == 1) {
+            ctx.chrome.viewport = {0, 0, 1280, 720};
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 12.0f}});
+            const EntityId room = scene.createEntity();
+            scene.add(room, Transform{});
+            lamp = placed(desk, EntityKind::PointLight, {0.0f, 1.0f, 0.0f});
+            HierarchyOperations::setParent(scene, lamp, room);
+            const EntityId menu = UI::canvas(scene, "Menu");
+            HierarchyOperations::setParent(scene, menu, room);
+            UI::panel(scene, menu, UIElement::at({0.0f, 0.0f}, {0.0f, 0.0f}, {200.0f, 100.0f}), green);
+            desk.state.document.hiddenInView = {room};
+        } else {
+            const std::vector<UIQuad>& quads = ctx.ui->quads;
+            drawn.push_back(
+                std::any_of(quads.begin(), quads.end(), [&](const UIQuad& q) { return q.top == green; })
+            );
+            pointer.frame([&] { overlay.markers().draw(desk.ec); });
+            const auto& shown = overlay.markers().drawn();
+            marked.push_back(
+                std::count_if(shown.begin(), shown.end(), [&](const auto& m) { return m.id == lamp; })
+            );
+            desk.state.document.hiddenInView.clear();
+        }
+        // EditorSystem gives the next frame its chrome, and the editor here does not.
+        ctx.chrome.authoring    = true;
+        ctx.chrome.hiddenInView = desk.state.document.hiddenInView;
+    }, 0);
+
+    REQUIRE(drawn.size() == 2);
+    CHECK(!drawn[0]);
+    CHECK(marked[0] == 0);
+    CHECK(drawn[1]);
+    CHECK(marked[1] == 1);
+}
+
+TEST("a click on the game's UI selects the element under it, unless the Hierarchy's lock holds it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    const EntityId button = desk.scene().createEntity();
+    Visibility seen;
+    seen.hasCamera = true;
+    UIDrawData drawn;
+    drawn.pointerTarget      = button;
+    desk.ec.frame.visibility = &seen;
+    desk.ec.frame.ui         = &drawn;
+    Pointer pointer;
+    GizmoOverlay overlay;
+    Pointer::aimAt(desk.ec);
+    desk.ec.input.pointer = PointerOwner::GameUI;
+    const auto click = [&] {
+        pointer.button(true);
+        pointer.frame([&] { overlay.handleViewportPick(desk.ec); });
+        pointer.button(false);
+        pointer.frame([] {});
+    };
+
+    desk.state.document.lockedInView = {button};
+    click();
+    CHECK(desk.state.document.selection.active() != button);
+    desk.state.document.lockedInView.clear();
+    click();
+    CHECK(desk.state.document.selection.active() == button);
+}
+
+TEST("an Alt copy never dragged off its original is taken back whole, the unsaved mark too") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId box;
+    size_t made   = 0;
+    size_t copied = 0;
+    game.run(8, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 8.0f}});
+            box = placed(desk, EntityKind::Cube, {0.0f, 1.0f, 0.0f});
+            desk.state.document.selection.select(box);
+            desk.state.person.tool = EditorTool::Scale;
+            desk.state.document.commands.markSaved();
+            made = desk.scene().entityCount();
+        }
+        // The view frames the box by frame 3.
+        if (frame < 3) return;
+        // The X handle's shaft with Alt held, pressed at frame 4 and released at frame 6, without moving.
+        pointer.moveTo(onScreen(desk.ec.frame, {0.0f, 1.0f, 0.0f}) + glm::vec2(40.0f, 0.0f));
+        pointer.key(ImGuiMod_Alt, frame >= 4 && frame <= 6);
+        pointer.button(frame >= 4 && frame <= 5);
+        pointer.frame([&] { overlay.drawTransformGizmo(desk.ec); });
+        copied = std::max(copied, desk.scene().entityCount());
+    }, 0);
+
+    Desk& desk = editor.desk();
+    REQUIRE(copied == made + 1);
+    CHECK(desk.scene().entityCount() == made);
+    CHECK(!desk.state.document.commands.canRedo());
+    CHECK(!desk.state.document.commands.isDirty());
+}
+
+TEST("a box the gizmo scales takes its collider with it as it goes, and one undo puts both back") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId box;
+    glm::vec2 origin(0.0f);
+    std::vector<glm::vec2> drawn;  // For each frame of the drag, the box's X scale and its collider's half width.
+    game.run(14, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 8.0f}});
+            box = placed(desk, EntityKind::Cube, {0.0f, 1.0f, 0.0f});
+            desk.scene().add(box, Collider{});
+            desk.state.document.selection.select(box);
+            desk.state.person.tool = EditorTool::Scale;
+        }
+        // The view frames the box by frame 3.
+        if (frame < 3) return;
+        origin = onScreen(desk.ec.frame, {0.0f, 1.0f, 0.0f});
+        // The X handle's shaft, pressed at frame 4. By 9 the pointer is twice as far out, and it releases at 10.
+        const float along = 40.0f + 40.0f * static_cast<float>(std::clamp(frame - 4, 0, 5)) / 5.0f;
+        pointer.moveTo(origin + glm::vec2(along, 0.0f));
+        pointer.button(frame >= 4 && frame <= 9);
+        pointer.frame([&] { overlay.drawTransformGizmo(desk.ec); });
+        if (frame >= 5 && frame <= 9) {
+            const float wide = desk.scene().get<Transform>(box).scale.x;
+            drawn.emplace_back(wide, desk.scene().get<Collider>(box).parts[0].halfExtents.x);
+        }
+    }, 0);
+
+    Desk& desk = editor.desk();
+    REQUIRE(drawn.size() == 5);
+    CHECK(drawn.back().x > 1.5f);
+    for (const glm::vec2& seen : drawn) CHECK_NEAR(seen.y, 0.5f * seen.x, 1e-5f);
+    const Collider& scaled = desk.scene().get<Collider>(box);
+    CHECK_NEAR(scaled.parts[0].halfExtents, glm::vec3(0.5f * drawn.back().x, 0.5f, 0.5f), 1e-5f);
+
+    undo(desk.scene(), desk.state);
+    CHECK(desk.scene().get<Transform>(box).scale == glm::vec3(1.0f));
+    CHECK(desk.scene().get<Collider>(box).parts[0].halfExtents == glm::vec3(0.5f));
+    redo(desk.scene(), desk.state);
+    CHECK_NEAR(desk.scene().get<Collider>(box).parts[0].halfExtents.x, 0.5f * drawn.back().x, 1e-5f);
+}
+
+TEST("a terrain stroke held over many frames is one undo step") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    TerrainToolOverlay brush;
+
+    EntityId ground;
+    TerrainHandle land;
+    std::vector<float> flat, raised;
+    game.run(16, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            ground = createEntity(desk.ec, EntityKind::Terrain);
+            desk.state.document.commands.endGesture();
+            land = desk.scene().get<Terrain>(ground).terrain;
+            flat = desk.resources().get(land).heights;
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 30.0f, 9.0f}, 0.0f, -1.28f});
+            desk.state.person.panels.showTerrain = true;
+            desk.state.shell.terrainTool.tool    = TerrainTool::Raise;
+            desk.state.document.terrainTarget    = ground;
+        }
+        if (frame < 3) return;
+        // Held from frame 3 to 12 while the pointer drifts across the ground, and released at 13.
+        pointer.moveTo(onScreen(desk.ec.frame, {static_cast<float>(frame - 8), 0.0f, 0.0f}));
+        pointer.button(frame <= 12);
+        pointer.frame([&] { brush.update(desk.ec); });
+        if (frame == 13) raised = desk.resources().get(land).heights;
+    }, 0);
+
+    Desk& desk = editor.desk();
+    REQUIRE(!raised.empty());
+    CHECK(raised != flat);
+    CHECK(*std::max_element(raised.begin(), raised.end()) > 0.0f);
+    CHECK(desk.state.document.commands.undoDepth() == 2);
+    undo(desk.scene(), desk.state);
+    CHECK(desk.resources().get(land).heights == flat);
+    redo(desk.scene(), desk.state);
+    CHECK(desk.resources().get(land).heights == raised);
+}
+
+TEST("a stroke drawn cornerwise is undone and redone over the ground along it, not all of the box about it") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    TerrainToolOverlay brush;
+
+    TerrainHandle land;
+    std::vector<float> flat;
+    GridRegion box;  // Around every dab.
+    game.run(16, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            const EntityId ground = placed(desk, EntityKind::Terrain, glm::vec3(0.0f));
+            land = desk.scene().get<Terrain>(ground).terrain;
+            flat = desk.resources().get(land).heights;
+            // High over the middle of the ground, looking down at it.
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 30.0f, 9.0f}, 0.0f, -1.28f});
+            desk.state.person.panels.showTerrain = true;
+            desk.state.shell.terrainTool.tool    = TerrainTool::Raise;
+            desk.state.shell.terrainTool.radius  = 1.5f;
+            desk.state.document.terrainTarget    = ground;
+        }
+        if (frame < 3) return;
+        // One dab a frame from 3 to 12, each further along than the last, and the release at 13.
+        const float along = 2.0f * (static_cast<float>(frame) - 7.5f);
+        pointer.moveTo(onScreen(desk.ec.frame, {along, 0.0f, 0.5f * along}));
+        pointer.button(frame <= 12);
+        const uint64_t was = desk.resources().get(land).version();
+        pointer.frame([&] { brush.update(desk.ec); });
+        const auto dabbed = desk.resources().get(land).changedSince(was);
+        REQUIRE(dabbed);
+        for (const GridRegion& region : *dabbed) box.add(region);
+    }, 0);
+
+    Desk& desk = editor.desk();
+    const std::vector<float> raised = desk.resources().get(land).heights;
+    REQUIRE(raised != flat);
+    const auto takesTo = [&](const auto& act, const std::vector<float>& heights) {
+        const uint64_t was = desk.resources().get(land).version();
+        act(desk.scene(), desk.state);
+        CHECK(desk.resources().get(land).heights == heights);
+        const auto said = desk.resources().get(land).changedSince(was);
+        REQUIRE(said);
+        int64_t cells = 0;
+        for (const GridRegion& region : *said) cells += region.cells();
+        CHECK(cells > 0);
+        CHECK(2 * cells < box.cells());
+    };
+    takesTo(undo, flat);
+    takesTo(redo, raised);
+}
+
+TEST("the brush's rim is drawn in the frame the pointer is in, round the point under it") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    TerrainToolOverlay brush;
+
+    // The frames whose own drawing holds a rim around the point the pointer is on.
+    int rimmed = 0;
+    int aimed  = 0;
+    game.run(8, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            const EntityId ground = placed(desk, EntityKind::Terrain, glm::vec3(0.0f));
+            // High over the middle of the ground, looking down at it.
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 30.0f, 9.0f}, 0.0f, -1.28f});
+            desk.state.person.panels.showTerrain = true;
+            desk.state.shell.terrainTool.tool    = TerrainTool::Raise;
+            desk.state.document.terrainTarget    = ground;
+        }
+        if (frame < 3) return;
+        const glm::vec3 under(static_cast<float>(frame - 5) * 3.0f, 0.0f, 0.0f);
+        pointer.moveTo(onScreen(desk.ec.frame, under));
+        pointer.frame([&] { brush.update(desk.ec); });
+
+        // The rim's point toward +X, which a line of this frame must pass through.
+        const float reach = desk.state.shell.terrainTool.radius;
+        const glm::vec2 edge = onScreen(desk.ec.frame, under + glm::vec3(reach, 0.0f, 0.0f));
+        bool passes = false;
+        const ImDrawData* drawn = ImGui::GetDrawData();
+        for (int list = 0; list < drawn->CmdListsCount; ++list) {
+            for (const ImDrawVert& vertex : drawn->CmdLists[list]->VtxBuffer) {
+                passes = passes || glm::length(glm::vec2(vertex.pos.x, vertex.pos.y) - edge) < 4.0f;
+            }
+        }
+        ++aimed;
+        if (passes) ++rimmed;
+
+        if (frame != 8) return;
+        // A brush takes at least a step of the ground's grid, and at most half of the ground.
+        const Terrain& ground = desk.scene().get<Terrain>(desk.state.document.terrainTarget);
+        const TerrainAsset& land = desk.resources().get(ground.terrain);
+        float& radius = desk.state.shell.terrainTool.radius;
+        for (const auto& [asked, taken] : {std::pair(0.0f, land.spacing()), std::pair(1e9f, land.size * 0.5f)}) {
+            radius = asked;
+            pointer.frame([&] { brush.update(desk.ec); });
+            CHECK(radius == taken);
+        }
+    }, 0);
+
+    REQUIRE(aimed == 6);
+    CHECK(rimmed == aimed);
+}
+
+TEST("a drag round the ring facing the view turns the box as far about its axis, and one undo puts it back") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId box;
+    game.run(12, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 8.0f}});
+            box = placed(desk, EntityKind::Cube, {0.0f, 1.0f, 0.0f});
+            desk.state.document.selection.select(box);
+            desk.state.person.tool = EditorTool::Rotate;
+        }
+        // The view frames the box by frame 3, and ImGui has measured its font by then.
+        if (frame < 3) {
+            pointer.frame([] {});
+            return;
+        }
+        // The Z ring faces the view and is as wide as the gizmo. Pressed on its right at frame 4, a quarter turn to its top by 9, released at 10.
+        const glm::vec2 center = onScreen(desk.ec.frame, {0.0f, 1.0f, 0.0f});
+        const float radius = EditorStyle::px(127.0f);
+        const float share  = static_cast<float>(std::clamp(frame - 4, 0, 5)) / 5.0f;
+        const float turned = glm::half_pi<float>() * share;
+        pointer.moveTo(center + radius * glm::vec2(std::cos(turned), -std::sin(turned)));
+        pointer.button(frame >= 4 && frame <= 9);
+        pointer.frame([&] { overlay.drawTransformGizmo(desk.ec); });
+    }, 0);
+
+    Desk& desk = editor.desk();
+    const glm::quat turn = desk.scene().get<Transform>(box).rotation;
+    CHECK_NEAR(turn * glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.05f);
+    CHECK_NEAR(turn * glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, 1.0f), 0.05f);
+    undo(desk.scene(), desk.state);
+    CHECK(desk.scene().get<Transform>(box).rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+}
+
+TEST("a drag of several moves each once: the roots alike, a child under a selected parent along with it") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId left, right, child;
+    glm::vec3 childLocal(0.0f);
+    glm::vec2 press(0.0f);
+    game.run(12, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 12.0f}});
+            left  = placed(desk, EntityKind::Cube, {-2.0f, 1.0f, 0.0f});
+            right = placed(desk, EntityKind::Cube, {2.0f, 1.0f, 0.0f});
+            child = placed(desk, EntityKind::Cube, {0.0f, 2.0f, 0.0f});
+            HierarchyOperations::setParent(desk.scene(), child, left);
+            childLocal = desk.scene().get<Transform>(child).position;
+            desk.state.document.selection.select(left);
+            desk.state.document.selection.add(right);
+            desk.state.document.selection.add(child);
+            desk.state.document.selection.makeActive(child);
+            desk.state.person.tool      = EditorTool::Translate;
+            desk.state.person.gizmoMode = GizmoMode::World;
+        }
+        if (frame < 3) return;
+        // The X shaft of the child's gizmo, pressed at frame 4, dragged 60 pixels by 9, released at 10.
+        if (frame == 3) {
+            const glm::vec3 at = glm::vec3(HierarchyOperations::computeWorldMatrix(desk.scene(), child)[3]);
+            press = onScreen(desk.ec.frame, at) + glm::vec2(40.0f, 0.0f);
+        }
+        const float along = 60.0f * static_cast<float>(std::clamp(frame - 4, 0, 5)) / 5.0f;
+        pointer.moveTo(press + glm::vec2(along, 0.0f));
+        pointer.button(frame >= 4 && frame <= 9);
+        pointer.frame([&] { overlay.drawTransformGizmo(desk.ec); });
+    }, 0);
+
+    Desk& desk = editor.desk();
+    const float leftMoved  = desk.scene().get<Transform>(left).position.x + 2.0f;
+    const float rightMoved = desk.scene().get<Transform>(right).position.x - 2.0f;
+    CHECK(leftMoved > 0.2f);
+    CHECK_NEAR(leftMoved, rightMoved, 1e-4f);
+    CHECK(desk.scene().get<Transform>(child).position == childLocal);
+    undo(desk.scene(), desk.state);
+    CHECK(desk.scene().get<Transform>(left).position == glm::vec3(-2.0f, 1.0f, 0.0f));
+    CHECK(desk.scene().get<Transform>(right).position == glm::vec3(2.0f, 1.0f, 0.0f));
+}
+
+TEST("a click on a part of a placed thing selects the thing first, and the next click the part") {
+    Scene scene;
+    const EntityId house = scene.createEntity();
+    const EntityId door  = scene.createEntity();
+    const EntityId knob  = scene.createEntity();
+    const EntityId loose = scene.createEntity();
+    scene.add(house, PrefabInstance{});
+    HierarchyOperations::setParent(scene, door, house);
+    HierarchyOperations::setParent(scene, knob, door);
+
+    CHECK(clickTarget(scene, knob, {}) == house);
+    CHECK(clickTarget(scene, knob, house) == knob);
+    CHECK(clickTarget(scene, knob, knob) == knob);
+    CHECK(clickTarget(scene, door, knob) == door);
+    // After a click on something else, a click starts at the outermost thing again.
+    CHECK(clickTarget(scene, knob, loose) == house);
+    CHECK(clickTarget(scene, loose, house) == loose);
+}
+
+TEST("a UI element's rect resizes from the side held, its body moves it to whole pixels") {
+    UIElement start;  // The pivot is at the center, and the size is 100 by 100.
+    const auto leftEdge  = [](const UIElement& e) { return e.position.x - e.pivot.x * e.size.x; };
+    const auto rightEdge = [&](const UIElement& e) { return leftEdge(e) + e.size.x; };
+
+    const UIElement wider = dragRect(start, RectHandle::Right, {20.0f, 0.0f});
+    CHECK(wider.size.x == 120.0f);
+    CHECK(leftEdge(wider) == leftEdge(start));
+    const UIElement narrower = dragRect(start, RectHandle::Left, {30.0f, 0.0f});
+    CHECK(narrower.size.x == 70.0f);
+    CHECK(rightEdge(narrower) == rightEdge(start));
+    CHECK(dragRect(start, RectHandle::BottomRight, {10.0f, 20.0f}).size == glm::vec2(110.0f, 120.0f));
+    const UIElement moved = dragRect(start, RectHandle::Body, {3.4f, -7.6f});
+    CHECK(moved.position == glm::vec2(3.0f, -8.0f));
+    CHECK(moved.size == start.size);
+    CHECK(dragRect(start, RectHandle::Left, {500.0f, 0.0f}).size.x == 1.0f);
+
+    // The size of an element stretched across its parent is an inset, so the least size of one pixel does not hold for it.
+    UIElement stretched;
+    stretched.relativeSize = {1.0f, 0.0f};
+    stretched.size.x       = -40.0f;
+    CHECK(dragRect(stretched, RectHandle::Left, {10.0f, 0.0f}).size.x == -50.0f);
+}
+
+TEST("a snapped drag travels in whole steps from where it began, and a scale never snaps to zero") {
+    CHECK_NEAR(snapTravel(0.26f, 0.1f), 0.3f, 1e-5f);
+    CHECK(snapTravel(0.26f, 0.0f) == 0.26f);
+    // A scale that is off the grid steps from its own value.
+    CHECK_NEAR(snapScale(0.25f, 0.37f, 0.1f), 0.35f, 1e-5f);
+    CHECK_NEAR(snapScale(0.01f, 0.0101f, 0.1f), 0.01f, 1e-5f);
+    // A step down never reaches zero, and from above one step it never goes below one step.
+    CHECK(snapScale(0.3f, 0.003f, 0.1f) >= 0.1f - 1e-4f);
+    CHECK(snapScale(0.25f, 0.02f, 0.1f) >= 0.1f - 1e-4f);
+}

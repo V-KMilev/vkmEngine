@@ -1,21 +1,19 @@
-# Installs vkmEngine for this user, with no administrator: the newest release (or
-# $env:VKM_VERSION = '1.2.3') into %LOCALAPPDATA%\Programs\vkmEngine, `vkm` on the user's
-# PATH, the editor in the Start Menu, and an entry in Apps & features that removes it all.
-# Its games build with GCC, or with Clang under $env:VKM_COMPILER = 'clang'. Installing
-# again replaces the engine.
+# Installs the newest vkmEngine release, or the one $env:VKM_VERSION names, for this user, without an administrator, into %LOCALAPPDATA%\Programs\vkmEngine, and puts `vkm` on the user's PATH. Its entry in Apps & features removes it. Games build with GCC, or with Clang when $env:VKM_COMPILER = 'clang' is set.
 #
 #   irm https://github.com/V-KMilev/vkmEngine/releases/latest/download/install.ps1 | iex
 
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest's bar slows a download tenfold.
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest's progress bar slows a download down.
 
 $repo     = 'V-KMilev/vkmEngine'
-$programs = Join-Path $env:LOCALAPPDATA 'Programs'
-$dest     = Join-Path $programs 'vkmEngine'
+$dest     = Join-Path $env:LOCALAPPDATA 'Programs\vkmEngine'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'vkmEngine.lnk'
 $entry    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\vkmEngine'
 
 function Say($text) { Write-Host "vkmEngine: $text" }
+
+# A path as a PowerShell literal: in single quotes, a quote in it doubled.
+function Literal($text) { "'" + $text.Replace("'", "''") + "'" }
 
 if (-not [Environment]::Is64BitOperatingSystem) {
     throw 'vkmEngine ships for 64-bit Windows only'
@@ -24,8 +22,7 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 $compiler = if ($env:VKM_COMPILER) { $env:VKM_COMPILER } else { 'gcc' }
 if ($compiler -notin @('gcc', 'clang')) { throw "VKM_COMPILER is gcc or clang, not '$compiler'" }
 
-# The newest release is GitHub's latest. $env:VKM_DOWNLOADS serves a release's files from
-# elsewhere - CI installs the archive it just built - and names no latest.
+# $env:VKM_DOWNLOADS takes a release's files from another place, which cannot say which release is the newest.
 $version = $env:VKM_VERSION
 if (-not $version -and $env:VKM_DOWNLOADS) {
     throw 'VKM_DOWNLOADS needs VKM_VERSION: there is no newest release to ask it for'
@@ -34,20 +31,23 @@ if (-not $version) {
     $version = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name.TrimStart('v')
 }
 $name    = "vkmEngine-$version-windows-x64-$compiler"
-$work    = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
+# Beside the engine that it replaces, because the swap below needs both on one drive. It is this run's alone, so a second install while one runs is refused.
+$work    = "$dest.new"
 $archive = Join-Path $work "$name.zip"
+if (Test-Path $work) { throw "$work is there: another install is running, or a stopped one left it; delete it and run this again" }
 New-Item -ItemType Directory -Path $work | Out-Null
 
 try {
     Say "downloading $version, for $compiler"
     $release = if ($env:VKM_DOWNLOADS) { $env:VKM_DOWNLOADS } else { "https://github.com/$repo/releases/download/v$version" }
-    Invoke-WebRequest -UseBasicParsing "$release/$name.zip" -OutFile $archive
+    try { Invoke-WebRequest -UseBasicParsing "$release/$name.zip" -OutFile $archive }
+    catch { throw "$name.zip of release v$version did not download ($_); run this again" }
 
-    # Checked before it is unpacked: a download cut short or changed on its way is not installed.
+    # Checked before it is unpacked, so a damaged archive is not installed.
     $sums = Join-Path $work 'SHA256SUMS'
     try { Invoke-WebRequest -UseBasicParsing "$release/SHA256SUMS" -OutFile $sums }
     catch { throw "release v$version carries no SHA256SUMS to check $name.zip against" }
-    # A name marked '*' was summed in binary mode, as Windows builds of sha256sum write it.
+    # A '*' before the name means the sum was made in binary mode, as Windows builds of sha256sum write it.
     $expected = Get-Content $sums | ForEach-Object {
         $fields = $_ -split '\s+', 2
         if ($fields.Count -eq 2 -and $fields[1].TrimStart('*') -eq "$name.zip") { $fields[0] }
@@ -59,27 +59,26 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
 
-    # Swapped whole, so a failed unpack leaves the old engine as it was.
-    New-Item -ItemType Directory -Force -Path $programs | Out-Null
-    if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-    Move-Item (Join-Path $work $name) $dest
+    # The old engine is kept until the new one is in its place, and is put back when that fails. One that is in use cannot be moved, and stays.
+    $old = "$dest.old"
+    if (Test-Path $dest) {
+        if (Test-Path $old) { Remove-Item -Recurse -Force $old }
+        Move-Item $dest $old
+    }
+    try { Move-Item (Join-Path $work $name) $dest }
+    catch {
+        if (Test-Path $old) { Move-Item $old $dest }
+        throw
+    }
+    Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 
-# The editor's icon: an .ico may hold a PNG as it is, behind a 22-byte header.
-$png  = [IO.File]::ReadAllBytes((Join-Path $dest 'assets\logo\vkm_engine_icon.png'))
-$icon = Join-Path $dest 'vkmEngine.ico'
-$head = New-Object IO.MemoryStream
-$w    = New-Object IO.BinaryWriter($head)
-$w.Write([UInt16]0); $w.Write([UInt16]1); $w.Write([UInt16]1)              # an icon, one image
-$w.Write([Byte]0); $w.Write([Byte]0); $w.Write([Byte]0); $w.Write([Byte]0)   # 256 x 256, no palette
-$w.Write([UInt16]1); $w.Write([UInt16]32)                                    # planes, bits per pixel
-$w.Write([UInt32]$png.Length); $w.Write([UInt32]22)                          # its size and offset
-$w.Write($png)
-[IO.File]::WriteAllBytes($icon, $head.ToArray())
+# The .ico holds the PNG that is beside it.
+$icon = Join-Path $dest 'assets\logo\vkm_engine_icon.ico'
 
-# `vkm` from any new terminal: vkm.cmd sits at the engine's root.
+# vkm.cmd is in the engine's root folder.
 $path = [Environment]::GetEnvironmentVariable('Path', 'User')
 $dirs = @($path -split ';' | Where-Object { $_ -and $_ -ne $dest })
 [Environment]::SetEnvironmentVariable('Path', (@($dest) + $dirs) -join ';', 'User')
@@ -92,18 +91,19 @@ $link.IconLocation     = $icon
 $link.Description      = 'Make games with vkmEngine'
 $link.Save()
 
-# Everything above, and the tools vkm fetched.
+# The uninstaller removes everything installed above, what a stopped install left beside it, and the tools vkm fetched.
 $uninstall = Join-Path $dest 'uninstall.ps1'
 @"
 `$ErrorActionPreference = 'Continue'
-Remove-Item -Force '$shortcut' -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force '$entry' -ErrorAction SilentlyContinue
+Remove-Item -Force $(Literal $shortcut) -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force $(Literal $entry) -ErrorAction SilentlyContinue
 `$path = [Environment]::GetEnvironmentVariable('Path', 'User')
-`$dirs = @(`$path -split ';' | Where-Object { `$_ -and `$_ -ne '$dest' })
+`$dirs = @(`$path -split ';' | Where-Object { `$_ -and `$_ -ne $(Literal $dest) })
 [Environment]::SetEnvironmentVariable('Path', `$dirs -join ';', 'User')
 Remove-Item -Recurse -Force (Join-Path `$env:LOCALAPPDATA 'vkm') -ErrorAction SilentlyContinue
 Set-Location `$env:USERPROFILE
-Remove-Item -Recurse -Force '$dest'
+Remove-Item -Recurse -Force $(Literal $work), $(Literal "$dest.old") -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force $(Literal $dest)
 Write-Host 'vkmEngine: removed. Your projects are where you left them.'
 "@ | Set-Content -Encoding UTF8 $uninstall
 

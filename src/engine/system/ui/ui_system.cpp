@@ -2,11 +2,21 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <functional>
 
 #include <glm/gtc/constants.hpp>
 
+#include "base/event/event_bus.h"
+#include "base/profiler.h"
+#include "core/clock.h"
+#include "core/cursor_asks.h"
+#include "core/host_chrome.h"
+#include "core/input_map.h"
+#include "core/frame/hidden_set.h"
+#include "core/frame/scene_change.h"
+#include "core/frame/ui_events.h"
 #include "ecs/scene.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_choice.h"
@@ -14,54 +24,41 @@
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_scroll.h"
 #include "ecs/component/ui/ui_slider.h"
+#include "ecs/component/ui/ui_stack.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/component/ui/ui_toggle.h"
-#include "ecs/hierarchy_operations.h"
-#include "resource/resource_manager.h"
-#include "resource/asset/font_asset.h"
-#include "core/host_chrome.h"
-#include "core/event/event_bus.h"
-#include "system/ui/text_layout.h"
-#include "system/ui/ui_events.h"
-#include "platform/window/window_manager.h"
-#include "platform/input/input_map.h"
-#include "debug/profiler.h"
+#include "net/net_session.h"
+#include "vkm_platform/window/window.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-// Float equality is right: a clip is copied down the walk, not recomputed, so runs
-// under one panel hold bit-identical rects.
-bool sameClip(const UIRect& a, const UIRect& b) {
-    return a.pos == b.pos && a.size == b.size;
-}
-
-// What a subtree that drew nothing reports: below every corner, so it moves no max.
-glm::vec2 nothingDrawn() {
-    return glm::vec2(std::numeric_limits<float>::lowest());
-}
-
-// @p color with its alpha scaled by @p opacity.
-glm::vec4 faded(glm::vec4 color, float opacity) {
-    color.a *= opacity;
-    return color;
-}
-
-const glm::vec4& fadeEnd(const glm::vec4& color, const UIShape& shape) {
-    return shape.gradient ? shape.bottomColor : color;
-}
-
-// A button's tint: a toggle that is on rests in its own colour.
 const glm::vec4& tintOf(const Scene& scene, EntityId entity, const UIButton& button) {
     const UIToggle* toggle = scene.tryGet<UIToggle>(entity);
-    const bool      resting = button.state == UIButton::State::Normal;
-    const bool      onRest  = toggle && toggle->on && toggle->onColor.a > 0.0f && resting;
+    const bool resting = button.state == UIButton::State::Normal;
+    const bool onRest  = toggle && toggle->on && toggle->onColor.a > 0.0f && resting;
     return onRest ? toggle->onColor : button.colorForState();
 }
 
-// A slider's fill and knob, a toggle's knob and a choice's text, put where the value says before
-// the walk lays them out.
+EntityId firstChildOf(const Scene& scene, EntityId parent) {
+    const Hierarchy* node = scene.tryGet<Hierarchy>(parent);
+    return node ? node->firstChild() : EntityId{};
+}
+
+UIElement* shownElement(Scene& scene, const HiddenSet* hidden, EntityId entity) {
+    UIElement* element = scene.tryGet<UIElement>(entity);
+    if (!element || isHidden(hidden, entity) || scene.has<UICanvas>(entity)) return nullptr;
+    return element->opacity > glm::epsilon<float>() ? element : nullptr;
+}
+
+UIRect placedIn(const UIElement& element, const UIRect& parent, float scale) {
+    const glm::vec2 asked  = element.size * scale + element.relativeSize * parent.size;
+    const glm::vec2 size   = glm::max(asked, glm::vec2(0.0f));
+    const glm::vec2 anchor = parent.pos + element.anchor * parent.size;
+    return UIRect{anchor + element.position * scale - element.pivot * size, size};
+}
+
 void placeParts(Scene& scene, EntityId entity) {
     if (const UISlider* slider = scene.tryGet<UISlider>(entity)) {
         const float along = slider->fraction();
@@ -83,29 +80,25 @@ void placeParts(Scene& scene, EntityId entity) {
     }
 }
 
-// Step the choice whose `back` or `next` @p button is, and say so on the bus; false for a button
-// that steps none. Every choice is looked at, which a click can afford.
-bool stepChoice(Scene& scene, EntityId button, const std::string& eventId, EventBus& events) {
-    bool stepped = false;
+void stepChoice(Scene& scene, EntityId button, EventBus& events) {
     scene.forEach<UIChoice>([&](EntityId entity, UIChoice& choice) {
         const int by = button == choice.next ? 1 : (button == choice.back ? -1 : 0);
         if (by == 0 || choice.options.empty()) return;
-        // An index out of range steps as though from just past the end the arrow leaves.
-        const int  count   = static_cast<int>(choice.options.size());
+        // From an index out of range, a step goes to the first option, or to the last one for the back arrow.
+        const int count = static_cast<int>(choice.options.size());
         const bool inRange = choice.index >= 0 && choice.index < count;
-        const int  from    = inRange ? choice.index : (by > 0 ? -1 : count);
-        choice.index       = (from + by + count) % count;
-        events.enqueue(UIValueEvent{entity, eventId, static_cast<float>(choice.index)});
-        stepped = true;
+        const int from = inRange ? choice.index : (by > 0 ? -1 : count);
+        const int to   = std::clamp(from + by, 0, count - 1);
+        if (to == choice.index) return;
+        choice.index = to;
+        events.enqueue(UIValueEvent{entity, static_cast<float>(choice.index)});
     });
-    return stepped;
 }
 
-// A held slider's value, from where the pointer is across its button; true when it moved.
 bool dragSlider(UISlider& slider, const UIButton& button) {
     if (!(slider.maxValue > slider.minValue) || button.resolvedSize.x <= 0.0f) return false;
     const float along = glm::clamp(button.pointer.x / button.resolvedSize.x, 0.0f, 1.0f);
-    float       value = slider.minValue + along * (slider.maxValue - slider.minValue);
+    float value = slider.minValue + along * (slider.maxValue - slider.minValue);
     if (slider.step > 0.0f) {
         value = slider.minValue + std::round((value - slider.minValue) / slider.step) * slider.step;
         value = std::min(value, slider.maxValue);
@@ -115,51 +108,159 @@ bool dragSlider(UISlider& slider, const UIButton& button) {
     return true;
 }
 
+void releaseOn(Scene& scene, EntityId entity, EventBus& events) {
+    if (UIToggle* toggle = scene.tryGet<UIToggle>(entity)) {
+        toggle->on = !toggle->on;
+        events.enqueue(UIValueEvent{entity, toggle->on ? 1.0f : 0.0f});
+    }
+    stepChoice(scene, entity, events);
+    events.enqueue(UIClickEvent{entity});
+}
+
 } // namespace
 
 void UISystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("UISystem");
 
     m_drawData.clear();
-    m_buttonHits.clear();
-    m_pointerBlockers.clear();
-    m_scrollTargets.clear();
     ctx.ui = &m_drawData;
-    ctx.input.setPointerOverUI(false);
+    // An element that is not laid out in this frame keeps an empty rect.
+    ctx.scene.forEach<UIElement>([](EntityId, UIElement& element) { element.screenRect = {}; });
 
-    // Rects are in framebuffer pixels, the cursor in window pixels; they differ on a
-    // scaled display.
-    const float pointerScale = ctx.window.framebufferScale();
-    const HostChrome::ViewportRect vp = ctx.chrome.viewport(ctx.window);
-    m_pointer = ctx.input.pointer() * pointerScale
-        - glm::vec2(static_cast<float>(vp.x), static_cast<float>(vp.y));
+    pauseForMenus(ctx);
 
-    // A disabled cursor is a look control whose virtual position points at nothing,
-    // so a HUD it crosses must not take the click.
-    m_cursorFree = ctx.window.cursorMode() != CursorMode::Disabled;
+    const HostChrome::ViewportRect vp = ctx.chrome.viewportIn(ctx.window.get());
+    const glm::vec2 screen(static_cast<float>(vp.width), static_cast<float>(vp.height));
+    const UIRect    viewport{glm::vec2(0.0f), screen};
+    const bool shown = vp.width > 0 && vp.height > 0;
+    readPointer(ctx, vp);
 
-    // Resolved whoever owns the pointer, so a host can still ask pointerTarget. The
-    // map already hides buttons and wheel under the chrome, so only hover asks it.
-    m_pointerIsOurs = m_cursorFree && !ctx.chrome.capturesPointer();
-    m_mouseDown     = ctx.input.held(InputActions::UI_CLICK);
-    m_mouseDownEdge = ctx.input.pressed(InputActions::UI_CLICK);
-    m_mouseUpEdge   = ctx.input.released(InputActions::UI_CLICK);
+    const bool covered = ctx.sceneChange.covered();
 
-    // The chrome taking the pointer disarms the press: kept armed, a press let go over
-    // a panel could become a click on a later release.
+    // While the host shows another view in place of the game's, the UI is not drawn.
+    if (shown && !ctx.chrome.viewTaken) {
+        resolveInteraction(ctx, covered);
+        layOutCanvases(ctx, viewport);
+        if (FrameRateReadout::shown(ctx)) m_frameRate.write(ctx, m_writer, m_drawData, viewport);
+    } else {
+        clearHits();
+    }
+    publishBlockers(ctx, shown && covered ? viewport : UIRect{});
+}
+
+void UISystem::pauseForMenus(FrameContext& ctx) {
+    bool menu = false;
+    if (!ctx.clock.isPaused()) {
+        ctx.scene.forEach<UICanvas>([&](EntityId entity, const UICanvas& canvas) {
+            menu = menu || (canvas.pausesGame && !isHidden(ctx.hidden, entity));
+        });
+    }
+    ctx.clock.setMenuShown(menu && ctx.net.isOffline());
+    ctx.cursor.menu = menu;
+}
+
+void UISystem::readPointer(FrameContext& ctx, const HostChrome::ViewportRect& vp) {
+    // The layout is in framebuffer pixels and the cursor in window pixels, which differ on a scaled display.
+    const float scale = ctx.framebufferScale();
+    m_pointerScale   = scale > 0.0f ? scale : 1.0f;
+    m_viewportOrigin = {static_cast<float>(vp.x), static_cast<float>(vp.y)};
+    m_pointer        = ctx.input.pointer() * scale - m_viewportOrigin;
+
+    // A disabled cursor turns the view, so a HUD that its position crosses must not take the click.
+    m_cursorFree = ctx.cursor.shown() != Platform::CursorMode::Disabled;
+
+    // For hovering only: InputMap already hides the buttons and the wheel while the host's interface has the pointer.
+    m_pointerIsOurs = m_cursorFree && !ctx.chrome.capturePointer && !ctx.sceneChange.covered();
+
+    // A press that is not forgotten could become a click at some later release.
     if (!m_pointerIsOurs) m_pressedButton = {};
+}
 
-    // Every notch: gameplay's wheel() reads zero over a blocker, so they come here.
-    m_wheel = ctx.input.uiWheel();
+void UISystem::resolveInteraction(FrameContext& ctx, bool covered) {
+    Scene& scene = ctx.scene;
+    const size_t topmostIndex = topmostBlocker();
+    const EntityId topmost = topmostIndex < m_blockers.size() ? m_blockers[topmostIndex].entity : EntityId{};
+    m_drawData.pointerTarget = topmost;
 
-    const float vpW = static_cast<float>(vp.width);
-    const float vpH = static_cast<float>(vp.height);
-    if (vpW <= 0.0f || vpH <= 0.0f) return;
+    const bool down     = ctx.input.held(InputActions::UI_CLICK);
+    const bool pressed  = !covered && ctx.input.pressed(InputActions::UI_CLICK);
+    const bool released = ctx.input.released(InputActions::UI_CLICK);
 
-    // SparseSet order is arbitrary; the entity index breaks ties for stability.
+    // One frame can hold both a press and a release. When the button is down at the end, the release belongs to the press before, as in a quick second click.
+    const bool restruck = pressed && released && down;
+    EntityId letGo = released && restruck ? m_pressedButton : EntityId{};
+    if (pressed) m_pressedButton = scene.has<UIButton>(topmost) ? topmost : EntityId{};
+    if (released && !restruck) letGo = m_pressedButton;
+
+    for (const ButtonHit& hit : m_buttons) {
+        UIButton* button = scene.tryGet<UIButton>(hit.entity);
+        if (!button) continue;
+
+        // In reference pixels from the button's corner.
+        button->pointer      = (m_pointer - hit.rect.pos) / hit.scale;
+        button->resolvedSize = hit.rect.size / hit.scale;
+
+        const bool isTopmost = button->interactable && m_pointerIsOurs && hit.entity == topmost;
+        button->held = button->interactable && down && m_pressedButton == hit.entity;
+        if (released && isTopmost && letGo == hit.entity) releaseOn(scene, hit.entity, ctx.events);
+
+        // The slider follows the pointer wherever it goes while the press lasts.
+        UISlider* slider = button->held ? scene.tryGet<UISlider>(hit.entity) : nullptr;
+        if (slider && dragSlider(*slider, *button)) {
+            ctx.events.enqueue(UIValueEvent{hit.entity, slider->value});
+        }
+
+        if (!button->interactable)          button->state = UIButton::State::Disabled;
+        else if (isTopmost && button->held) button->state = UIButton::State::Pressed;
+        else if (isTopmost)                 button->state = UIButton::State::Hover;
+        else                                button->state = UIButton::State::Normal;
+    }
+
+    if (released && !restruck) m_pressedButton = {};
+
+    // The wheel that gameplay reads is zero over a blocker.
+    const float wheel = covered ? 0.0f : ctx.input.uiWheel();
+    if (wheel != 0.0f) scrollUnderPointer(scene, topmostIndex, wheel);
+}
+
+size_t UISystem::topmostBlocker() const {
+    if (!m_cursorFree) return m_blockers.size();
+    for (size_t index = m_blockers.size(); index-- > 0;) {
+        // A row that is scrolled out of sight cannot be clicked.
+        if (m_blockers[index].seen.contains(m_pointer)) return index;
+    }
+    return m_blockers.size();
+}
+
+void UISystem::scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const {
+    // A scroll view that was drawn after the topmost blocker is on it or inside it. Without one, it is the nearest that contains the blocker, so a panel on a list scrolls the list.
+    const bool blocked = topmost < m_blockers.size();
+    EntityId   target;
+    for (auto view = m_scrollViews.rbegin(); view != m_scrollViews.rend() && !target; ++view) {
+        const bool under = m_cursorFree && view->window.contains(m_pointer);
+        if (under && !(blocked && topmost >= view->blockersBefore)) target = view->entity;
+    }
+    if (!target && blocked) {
+        target = HierarchyOperations::findInSelfOrAncestors<UIScroll>(scene, m_blockers[topmost].entity);
+    }
+
+    UIScroll* scroll = scene.tryGet<UIScroll>(target);
+    if (!scroll) return;
+    // One wheel scrolls the axis that has more content than room, the vertical one first.
+    const glm::vec2 room = scroll->range();
+    const int axis = room.y > 0.0f ? 1 : 0;
+    scroll->offset[axis] = glm::clamp(scroll->offset[axis] - wheel * scroll->wheelStep, 0.0f, room[axis]);
+}
+
+void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
+    clearHits();
+
+    // The storage has no fixed order, so canvases with the same sortOrder are sorted by entity slot.
     m_canvases.clear();
     ctx.scene.forEach<UICanvas>([&](EntityId entity, const UICanvas& canvas) {
-        if (canvas.visible) m_canvases.push_back(CanvasRef{canvas.sortOrder, entity});
+        if (!isHidden(ctx.hidden, entity)) {
+            m_canvases.push_back(CanvasRef{canvas.sortOrder, entity, canvas.pausesGame});
+        }
     });
     std::sort(
         m_canvases.begin(),
@@ -170,465 +271,135 @@ void UISystem::update(FrameContext& ctx) {
         }
     );
 
-    const UIRect viewport{glm::vec2(0.0f), glm::vec2(vpW, vpH)};
-    layOutCanvases(ctx, viewport);
+    // A HUD below a menu that pauses the game would show through it.
+    const auto pauses  = [](const CanvasRef& ref) { return ref.pausesGame; };
+    const auto upToTop = std::find_if(m_canvases.rbegin(), m_canvases.rend(), pauses).base();
+    m_canvases.erase(std::remove_if(m_canvases.begin(), upToTop, std::not_fn(pauses)), upToTop);
 
-    // A toggle flipped, a slider dragged or a choice stepped has moved its own parts, which the
-    // walk placed by the value before: laid out again, so they show the change the frame it happens.
-    if (resolveInteraction(ctx)) {
-        const EntityId target = m_drawData.pointerTarget;
-        m_drawData.clear();
-        m_buttonHits.clear();
-        m_pointerBlockers.clear();
-        m_scrollTargets.clear();
-        layOutCanvases(ctx, viewport);
-        m_drawData.pointerTarget = target;
-    }
-}
-
-void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
     for (const CanvasRef& ref : m_canvases) {
         const UICanvas& canvas = ctx.scene.get<UICanvas>(ref.entity);
-        const float     scale  = UICanvas::scaleIn(canvas, viewport.size.y);
-
-        // The viewport is both the top-level parent rect and the starting clip.
-        HierarchyOperations::forEachChild(ctx.scene, ref.entity, [&](EntityId child) {
-            resolveElement(ctx, child, viewport, viewport, scale, 0);
-        });
+        const UIPlace screen{viewport, viewport, UICanvas::scaleIn(canvas, viewport.size.y), 1.0f};
+        layOutCanvas(ctx, ref.entity, screen);
     }
 }
 
-glm::vec2 UISystem::resolveElement(
-    FrameContext& ctx,
-    EntityId entity,
-    const UIRect& parentRect,
-    const UIRect& clip,
-    float scale,
-    uint32_t depth
-) {
-    if (depth >= HierarchyOperations::MAX_DEPTH) {
-        HierarchyOperations::warnWalkBound("UI layout", HierarchyOperations::MAX_DEPTH);
-        return nothingDrawn();
+void UISystem::layOutCanvas(FrameContext& ctx, EntityId canvas, const UIPlace& screen) {
+    Scene& scene = ctx.scene;
+    m_open.assign(1, OpenElement{firstChildOf(scene, canvas), screen});
+    while (!m_open.empty()) {
+        OpenElement& parent = m_open.back();
+        if (!parent.next) {
+            const glm::vec2 drawn = closeElement(parent);
+            m_open.pop_back();
+            if (!m_open.empty()) m_open.back().contentMax = glm::max(m_open.back().contentMax, drawn);
+            continue;
+        }
+        const EntityId child = parent.next;
+        parent.next = scene.get<Hierarchy>(child).nextSibling();
+
+        UIPlace slot = parent.content;
+        if (parent.stack) {
+            const UIElement* placed = shownElement(scene, ctx.hidden, child);
+            if (!placed) continue;
+            const int along = parent.stack->axis == UIStack::Axis::Horizontal ? 0 : 1;
+            const float extent = std::max(
+                placed->size[along] * slot.scale + placed->relativeSize[along] * slot.rect.size[along],
+                0.0f
+            );
+            slot.rect.pos[along] += parent.taken;
+            slot.rect.size[along] = extent;
+            parent.taken += extent + parent.stack->spacing * slot.scale;
+        }
+        openElement(ctx, child, slot);
     }
-    UIElement* held = ctx.scene.tryGet<UIElement>(entity);
-    if (!held) return nothingDrawn();
+}
 
-    UIElement& element = *held;
-    if (!element.visible) return nothingDrawn();
-    const float inherited = m_opacity;
-    const float opacity   = inherited * glm::clamp(element.opacity, 0.0f, 1.0f);
-    if (opacity <= glm::epsilon<float>()) return nothingDrawn();
-    m_opacity = opacity;
+void UISystem::openElement(FrameContext& ctx, EntityId entity, const UIPlace& parent) {
+    Scene& scene = ctx.scene;
+    UIElement* element = shownElement(scene, ctx.hidden, entity);
+    if (!element) return;
+    const float opacity = parent.opacity * glm::min(element->opacity, 1.0f);
+    if (opacity <= glm::epsilon<float>()) return;
 
-    const glm::vec2 sizePx   = glm::max(
-        element.size * scale + element.relativeSize * parentRect.size,
-        glm::vec2(0.0f)
-    );
-    const glm::vec2 anchorPx = parentRect.pos + element.anchor * parentRect.size;
-    element.screenRect = UIRect{anchorPx + element.position * scale - element.pivot * sizePx, sizePx};
+    element->screenRect = placedIn(*element, parent.rect, parent.scale);
+    const UIPlace place{element->screenRect, parent.clip, parent.scale, opacity};
 
-    // Clipped away is out of reach: a row scrolled out of sight takes no click.
-    const bool pointerHere = m_cursorFree && clip.intersected(element.screenRect).contains(m_pointer);
+    // Before anything is drawn, so that a UIChoice whose text is on the same entity already shows its current option.
+    placeParts(scene, entity);
+    const bool drewImage  = drawImage(scene, entity, place);
+    const bool drewButton = drawButton(scene, entity, place);
+    const UIText* text    = scene.tryGet<UIText>(entity);
+    glm::vec2     textMax = nothingDrawn();
+    if (text) textMax = m_writer.addText(m_drawData, place, *text, ctx.resources);
 
-    // Before anything draws, so a choice that is its own text shows the option it holds now.
-    placeParts(ctx.scene, entity);
-
-    const bool drewImage    = emitImage(ctx, entity, element, clip, scale);
-    const bool drewButton   = emitButton(ctx, entity, element, clip, scale);
-    const glm::vec2 textMax = emitText(ctx, entity, element, clip, scale);
-
-    // Only what draws can block; text over a button is a caption on it.
-    const bool draws = drewImage || drewButton;
-    if (draws && element.blocksPointer && pointerHere) m_pointerBlockers.push_back(entity);
-
-    UIScroll*    scroll    = ctx.scene.tryGet<UIScroll>(entity);
-    const bool   clips     = scroll != nullptr || element.clipChildren;
-    const UIRect childClip = clips ? clip.intersected(element.screenRect) : clip;
-    UIRect       childRect = element.screenRect;
-
-    if (scroll) {
-        // Laid out at the offset clamped to last frame's content; the stored offset is
-        // clamped below, or one set the frame a row was added would stop short for good.
-        scroll->viewSize = element.screenRect.size / scale;
-        childRect.pos   -= glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range()) * scale;
-
-        // A scroll view always clips, so its window is the rect pointerHere tested.
-        if (pointerHere) m_scrollTargets.push_back(ScrollTarget{entity, m_pointerBlockers.size()});
+    // Text on a button is its caption.
+    const bool draws  = drewImage || drewButton;
+    const UIRect seen = parent.clip.intersected(element->screenRect);
+    if (draws && element->blocksPointer && seen.size.x > 0.0f && seen.size.y > 0.0f) {
+        m_blockers.push_back(Blocker{entity, seen});
     }
 
-    glm::vec2 contentMax = nothingDrawn();
-    HierarchyOperations::forEachChild(ctx.scene, entity, [&](EntityId child) {
-        contentMax = glm::max(contentMax, resolveElement(ctx, child, childRect, childClip, scale, depth + 1));
-    });
-
+    UIScroll* scroll = scene.tryGet<UIScroll>(entity);
+    const bool clips = scroll != nullptr || element->clipChildren;
+    UIPlace content{element->screenRect, clips ? seen : parent.clip, parent.scale, opacity};
     if (scroll) {
-        scroll->contentSize = glm::max(contentMax - childRect.pos, glm::vec2(0.0f)) / scale;
+        // The stored offset is clamped only afterwards, with the new content, so that one set in the frame in which a row was added reaches that row.
+        scroll->viewSize = element->screenRect.size / parent.scale;
+        content.rect.pos -= glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range()) * parent.scale;
+        m_scrollViews.push_back(ScrollView{entity, seen, m_blockers.size()});
+    }
+
+    const glm::vec2 drawn = draws ? element->screenRect.max() : nothingDrawn();
+    OpenElement open{firstChildOf(scene, entity), content, scene.tryGet<UIStack>(entity), scroll};
+    open.clips = clips;
+    open.own   = clips ? element->screenRect.max() : glm::max(drawn, textMax);
+    m_open.push_back(open);
+}
+
+glm::vec2 UISystem::closeElement(const OpenElement& open) {
+    if (UIScroll* scroll = open.scroll) {
+        const glm::vec2 spread = glm::max(open.contentMax - open.content.rect.pos, glm::vec2(0.0f));
+        scroll->contentSize = spread / open.content.scale;
         scroll->offset      = glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range());
     }
-
-    m_opacity = inherited;
-    if (clips) return element.screenRect.max();
-
-    const glm::vec2 drawn = draws ? element.screenRect.max() : nothingDrawn();
-    return glm::max(glm::max(drawn, textMax), contentMax);
+    return open.clips ? open.own : glm::max(open.own, open.contentMax);
 }
 
-void UISystem::appendCommand(
-    uint32_t first,
-    uint32_t count,
-    FontHandle font,
-    TextureHandle image,
-    const UIRect& clip
-) {
-    if (!m_drawData.commands.empty()) {
-        UIDrawCmd& last = m_drawData.commands.back();
-        const bool sameAtlas = !font || !last.font || last.font == font;
-        const bool sameImage = !image || !last.image || last.image == image;
-        if (sameAtlas && sameImage && sameClip(last.clip, clip)
-            && last.firstVertex + last.vertexCount == first) {
-            last.vertexCount += count;
-            if (font)  last.font  = font;
-            if (image) last.image = image;
-            return;
-        }
-    }
-    m_drawData.commands.push_back(UIDrawCmd{first, count, clip, font, image});
-}
-
-bool UISystem::emitImage(
-    FrameContext& ctx,
-    EntityId entity,
-    const UIElement& element,
-    const UIRect& clip,
-    float canvasScale
-) {
-    const UIImage* image = ctx.scene.tryGet<UIImage>(entity);
+bool UISystem::drawImage(const Scene& scene, EntityId entity, const UIPlace& place) {
+    const UIImage* image = scene.tryGet<UIImage>(entity);
     if (!image) return false;
-
-    const uint32_t first    = static_cast<uint32_t>(m_drawData.vertices.size());
-    const bool     textured = static_cast<bool>(image->texture);
-    UIShape        shape    = image->shape;
-    shape.bottomColor.a *= m_opacity;
-    shape.borderColor.a *= m_opacity;
-    appendShaped(element.screenRect, faded(image->color, m_opacity), shape, canvasScale, textured);
-    appendCommand(first, 6, {}, image->texture, clip);
+    m_writer.addShape(m_drawData, place, image->color, image->shape, image->texture);
     return true;
 }
 
-bool UISystem::emitButton(
-    FrameContext& ctx,
-    EntityId entity,
-    const UIElement& element,
-    const UIRect& clip,
-    float canvasScale
-) {
-    UIButton* button = ctx.scene.tryGet<UIButton>(entity);
+bool UISystem::drawButton(const Scene& scene, EntityId entity, const UIPlace& place) {
+    const UIButton* button = scene.tryGet<UIButton>(entity);
     if (!button) return false;
-
-    // In the element's authored space, free of canvas scale and viewport offset.
-    button->pointer      = (m_pointer - element.screenRect.pos) / canvasScale;
-    button->resolvedSize = element.screenRect.size / canvasScale;
-
-    const uint32_t first = static_cast<uint32_t>(m_drawData.vertices.size());
-    UIShape        shape = button->shape;
-    shape.bottomColor.a *= m_opacity;
-    shape.borderColor.a *= m_opacity;
-    const glm::vec4 tint = faded(tintOf(ctx.scene, entity, *button), m_opacity);
-    appendShaped(element.screenRect, tint, shape, canvasScale, false);
-    appendCommand(first, 6, {}, {}, clip);
-
-    m_buttonHits.push_back(ButtonHit{entity, first, m_opacity});
+    m_writer.addShape(m_drawData, place, tintOf(scene, entity, *button), button->shape);
+    m_buttons.push_back(ButtonHit{entity, place.rect, place.scale});
     return true;
 }
 
-bool UISystem::resolveInteraction(FrameContext& ctx) {
-    const EntityId topmost = m_pointerBlockers.empty() ? EntityId{} : m_pointerBlockers.back();
-    bool           moved   = false;
-
-    m_drawData.pointerTarget = topmost;
-    ctx.input.setPointerOverUI(static_cast<bool>(topmost));
-
-    if (m_mouseDownEdge) {
-        // has() answers false for the null `topmost`, so no separate check.
-        const bool onAButton = ctx.scene.has<UIButton>(topmost);
-        m_pressedButton = onAButton ? topmost : EntityId{};
-    }
-
-    for (const ButtonHit& hit : m_buttonHits) {
-        UIButton& button = ctx.scene.get<UIButton>(hit.entity);
-
-        // The topmost blocker is under the pointer by construction.
-        const bool isTopmost = button.interactable && m_pointerIsOurs && hit.entity == topmost;
-        button.held          = button.interactable && m_mouseDown && m_pressedButton == hit.entity;
-        const bool held      = isTopmost && button.held;
-
-        if (m_mouseUpEdge && isTopmost && m_pressedButton == hit.entity) {
-            if (UIToggle* toggle = ctx.scene.tryGet<UIToggle>(hit.entity)) {
-                toggle->on   = !toggle->on;
-                moved        = true;
-                ctx.events.enqueue(UIValueEvent{hit.entity, button.eventId, toggle->on ? 1.0f : 0.0f});
-            }
-            moved |= stepChoice(ctx.scene, hit.entity, button.eventId, ctx.events);
-            ctx.events.enqueue(UIClickEvent{hit.entity, button.eventId});
-        }
-
-        // Followed wherever the pointer goes while the press lasts, as a scrollbar is.
-        UISlider* slider = button.held ? ctx.scene.tryGet<UISlider>(hit.entity) : nullptr;
-        if (slider && dragSlider(*slider, button)) {
-            moved = true;
-            ctx.events.enqueue(UIValueEvent{hit.entity, button.eventId, slider->value});
-        }
-
-        if (!button.interactable) button.state = UIButton::State::Disabled;
-        else if (held)            button.state = UIButton::State::Pressed;
-        else if (isTopmost)       button.state = UIButton::State::Hover;
-        else                      button.state = UIButton::State::Normal;
-
-        const glm::vec4& tint = tintOf(ctx.scene, hit.entity, button);
-        const glm::vec4  end  = fadeEnd(tint, button.shape);
-        recolourQuad(hit.firstVertex, faded(tint, hit.opacity), faded(end, hit.opacity));
-    }
-
-    if (m_mouseUpEdge) m_pressedButton = {};
-
-    // The innermost window entered after the topmost blocker lies in or over it, so
-    // takes the wheel. Failing one, the wheel goes to the nearest scroll view holding
-    // the blocker, so a panel over a list takes the wheel as well as the click.
-    if (m_wheel != 0.0f) {
-        EntityId target;
-        for (auto it = m_scrollTargets.rbegin(); it != m_scrollTargets.rend(); ++it) {
-            if (it->blockersBefore < m_pointerBlockers.size()) continue;
-            target = it->entity;
-            break;
-        }
-        if (!target && topmost) {
-            target = HierarchyOperations::findInSelfOrAncestors<UIScroll>(ctx.scene, topmost);
-        }
-
-        if (UIScroll* scroll = ctx.scene.tryGet<UIScroll>(target)) {
-            const glm::vec2 room = scroll->range();
-            // One wheel drives whichever axis overflows, vertical first.
-            const int axis = room.y > 0.0f ? 1 : 0;
-            scroll->offset[axis] = glm::clamp(
-                scroll->offset[axis] - m_wheel * scroll->wheelStep,
-                0.0f,
-                room[axis]
-            );
-        }
-    }
-    return moved;
+void UISystem::clearHits() {
+    m_blockers.clear();
+    m_buttons.clear();
+    m_scrollViews.clear();
 }
 
-void UISystem::breakLines(
-    std::string_view text,
-    const FontAsset& font,
-    float scale,
-    float maxWidth,
-    bool wrap
-) {
-    m_lines.clear();
-
-    size_t lineStart = 0;
-    while (lineStart <= text.size()) {
-        size_t hardEnd = text.find('\n', lineStart);
-        if (hardEnd == std::string_view::npos) hardEnd = text.size();
-
-        if (!wrap) {
-            m_lines.push_back(text.substr(lineStart, hardEnd - lineStart));
-        } else {
-            size_t cursor = lineStart;
-            while (cursor < hardEnd) {
-                const std::string_view rest = text.substr(cursor, hardEnd - cursor);
-                size_t overflow  = std::string_view::npos;
-                size_t lastSpace = std::string_view::npos;
-                // A space never overflows a line: it hangs past the edge and the break eats it.
-                walkGlyphs(font, rest, scale, [&](size_t at, const FontGlyph& glyph, float pen) {
-                    if (rest[at] == ' ') {
-                        lastSpace = at;
-                        return true;
-                    }
-                    if (at > 0 && pen + glyph.advance * scale > maxWidth) {
-                        overflow = at;
-                        return false;
-                    }
-                    return true;
-                });
-                if (overflow == std::string_view::npos) {
-                    m_lines.push_back(rest);
-                    cursor = hardEnd;
-                    break;
-                }
-                const size_t breakAt = (lastSpace != std::string_view::npos) ? lastSpace : overflow;
-                m_lines.push_back(rest.substr(0, breakAt));
-                // Skip the space that ended the line; a mid-word break has none.
-                cursor += (lastSpace != std::string_view::npos) ? breakAt + 1 : breakAt;
-            }
-            if (cursor == lineStart && lineStart == hardEnd) m_lines.emplace_back();
-        }
-
-        if (hardEnd == text.size()) break;
-        lineStart = hardEnd + 1;
-        if (lineStart == text.size()) {
-            m_lines.emplace_back();
-            break;
-        }
-    }
-}
-
-glm::vec2 UISystem::emitText(
-    FrameContext& ctx,
-    EntityId entity,
-    const UIElement& element,
-    const UIRect& clip,
-    float canvasScale
-) {
-    const glm::vec2 nothing = nothingDrawn();
-
-    const UIText* held = ctx.scene.tryGet<UIText>(entity);
-    if (!held) return nothing;
-
-    const UIText& text = *held;
-    if (text.text.empty() || text.font.empty()) return nothing;
-
-    // By name, the serializable identity, so the component stays plain data.
-    const FontHandle fontHandle = ctx.resources.findByName<FontAsset>(text.font);
-    if (!fontHandle) return nothing;
-    const FontAsset& font = ctx.resources.get(fontHandle);
-    if (font.pixelHeight <= 0.0f) return nothing;
-
-    const float renderScale = text.pixelSize * canvasScale / font.pixelHeight;
-
-    breakLines(text.text, font, renderScale, element.screenRect.size.x, text.wrap);
-    if (m_lines.empty()) return nothing;
-
-    // The block spans ascent above the first baseline to descent (negative) below the
-    // last; vertical alignment offsets it by the unused height.
-    const float lineStep    = font.lineHeight * renderScale;
-    const float blockHeight = (font.ascent - font.descent) * renderScale
-        + static_cast<float>(m_lines.size() - 1) * lineStep;
-
-    float firstBaseline = element.screenRect.pos.y + font.ascent * renderScale;
-    if (text.valign == UIText::VAlign::Middle) {
-        firstBaseline += (element.screenRect.size.y - blockHeight) * 0.5f;
-    } else if (text.valign == UIText::VAlign::Bottom) {
-        firstBaseline += element.screenRect.size.y - blockHeight;
-    }
-
-    // Each line's baseline and start snap to whole pixels for sharp small labels; glyph
-    // advances stay fractional.
-    const uint32_t first    = static_cast<uint32_t>(m_drawData.vertices.size());
-    uint32_t       emitted  = 0;
-    glm::vec2      drawnTo  = nothing;
-    float          baseline = firstBaseline;
-    for (size_t index = 0; index < m_lines.size(); ++index) {
-        const std::string_view line = m_lines[index];
-        baseline = std::round(firstBaseline + static_cast<float>(index) * lineStep);
-
-        const float lineWidth = walkGlyphs(
-            font,
-            line,
-            renderScale,
-            [](size_t, const FontGlyph&, float) { return true; }
+void UISystem::publishBlockers(FrameContext& ctx, const UIRect& cover) {
+    m_blockingAreas.clear();
+    // Wherever the pointer is now, because the next frame checks them against its own.
+    const auto block = [&](const UIRect& seen) {
+        m_blockingAreas.emplace_back(
+            (seen.pos + m_viewportOrigin) / m_pointerScale,
+            seen.size / m_pointerScale
         );
-        float lineX = element.screenRect.pos.x;
-        if (text.align == UIText::Align::Center)     lineX += (element.screenRect.size.x - lineWidth) * 0.5f;
-        else if (text.align == UIText::Align::Right)  lineX += element.screenRect.size.x - lineWidth;
-        lineX = std::round(lineX);
-
-        // The line's shadow first, all of it, so no letter's shadow falls on its neighbour.
-        const auto emitLine = [&](const glm::vec2& offset, const glm::vec4& color) {
-            walkGlyphs(font, line, renderScale, [&](size_t, const FontGlyph& glyph, float pen) {
-                if (glyph.size.x <= 0.0f || glyph.size.y <= 0.0f) return true;
-                const glm::vec2 p0 = offset + glm::vec2{
-                    lineX + pen + glyph.offset.x * renderScale,
-                    baseline + glyph.offset.y * renderScale
-                };
-                const glm::vec2 p1 = p0 + glyph.size * renderScale;
-                appendQuad(
-                    p0,
-                    p1,
-                    glyph.uvMin,
-                    glyph.uvMax,
-                    faded(color, m_opacity),
-                    faded(color, m_opacity),
-                    glm::vec2(UI_TEXT_MARK, 0.0f),
-                    glm::vec4(0.0f),
-                    false
-                );
-                drawnTo = glm::max(drawnTo, p1);
-                emitted += 6;
-                return true;
-            });
-        };
-        const float drop = text.pixelSize * canvasScale * UIText::SHADOW_DROP;
-        if (text.shadow.a > 0.0f) emitLine(glm::vec2(drop), text.shadow);
-        emitLine(glm::vec2(0.0f), text.color);
-    }
-
-    if (emitted == 0) return nothing;
-
-    appendCommand(first, emitted, fontHandle, {}, clip);
-    // Measured to the last line's descent, not the lowest ink.
-    drawnTo.y = glm::max(drawnTo.y, baseline - font.descent * renderScale);
-    return drawnTo;
-}
-
-void UISystem::appendShaped(
-    const UIRect& rect,
-    const glm::vec4& color,
-    const UIShape& shape,
-    float scale,
-    bool image
-) {
-    // Floored at zero: a negative radius is what marks a glyph.
-    appendQuad(
-        rect.pos,
-        rect.max(),
-        glm::vec2(0.0f),
-        glm::vec2(1.0f),
-        color,
-        fadeEnd(color, shape),
-        glm::vec2(glm::max(shape.cornerRadius, 0.0f), shape.borderWidth) * scale,
-        shape.borderColor,
-        image
-    );
-}
-
-void UISystem::appendQuad(
-    const glm::vec2& p0,
-    const glm::vec2& p1,
-    const glm::vec2& uv0,
-    const glm::vec2& uv1,
-    const glm::vec4& color,
-    const glm::vec4& bottom,
-    const glm::vec2& shape,
-    const glm::vec4& border,
-    bool image
-) {
-    const uint32_t  first   = static_cast<uint32_t>(m_drawData.vertices.size());
-    const glm::vec4 geometry(p1 - p0, shape);
-    const float     sampled = image ? 1.0f : 0.0f;
-    const auto push = [&](float x, float y, float u, float v) {
-        m_drawData.vertices.push_back(UIVertex{{x, y}, {u, v}, glm::vec4(0.0f), geometry, border, sampled});
     };
-
-    // Two triangles covering the rect, top-left origin, in the corner order
-    // recolourQuad reads: TL TR BR, TL BR BL.
-    push(p0.x, p0.y, uv0.x, uv0.y);
-    push(p1.x, p0.y, uv1.x, uv0.y);
-    push(p1.x, p1.y, uv1.x, uv1.y);
-
-    push(p0.x, p0.y, uv0.x, uv0.y);
-    push(p1.x, p1.y, uv1.x, uv1.y);
-    push(p0.x, p1.y, uv0.x, uv1.y);
-
-    recolourQuad(first, color, bottom);
-}
-
-void UISystem::recolourQuad(uint32_t first, const glm::vec4& top, const glm::vec4& bottom) {
-    UIVertex* quad = &m_drawData.vertices[first];
-    quad[0].color = quad[1].color = quad[3].color = top;
-    quad[2].color = quad[4].color = quad[5].color = bottom;
+    if (m_cursorFree) {
+        for (const Blocker& blocker : m_blockers) block(blocker.seen);
+    }
+    if (cover.size.x > 0.0f && cover.size.y > 0.0f) block(cover);
+    ctx.input.setPointerBlockers(m_blockingAreas);
 }
 
 } // namespace Vkm::Engine

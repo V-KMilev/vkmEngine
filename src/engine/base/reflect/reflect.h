@@ -1,0 +1,151 @@
+#pragma once
+
+#include <cstddef>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace Vkm::Engine::Reflect {
+
+/**
+ * @brief Always false, but known only once T is, so a static_assert at the end of an `if constexpr` chain fails only for a type that no branch takes.
+ *
+ * @tparam T The type that the chain tests.
+ */
+template<typename T>
+inline constexpr bool DEPENDENT_FALSE = false;
+
+/**
+ * @brief One reflected field: its name, the pointer to the member, and what the inspector shows for it.
+ */
+template<typename T, typename M>
+struct Field {
+    std::string_view name;
+    M T::*           ptr;
+    float            min = 0.0f;     ///< Limits dragging in the inspector, and nothing else. When min equals max, dragging has no limits.
+    float            max = 0.0f;
+    const char*      tip = nullptr;  ///< The text that explains the field, shown as its tooltip.
+};
+
+/// Lets `Field{"position", &Transform::position}` work out T and M.
+template<typename T, typename M>
+Field(const char*, M T::*, float = 0.0f, float = 0.0f, const char* = nullptr) -> Field<T, M>;
+
+/**
+ * @brief The first argument of a reflect block's list of fields, so that each VKM_F can start with a comma.
+ */
+struct FieldsBegin {};
+
+/**
+ * @brief All fields of a reflect block as one tuple.
+ */
+template<typename... Fields>
+constexpr std::tuple<Fields...> fieldTuple(FieldsBegin, Fields... fields) {
+    return std::tuple<Fields...>(fields...);
+}
+
+/**
+ * @brief What is known about a reflected type: NAME, its name without its namespace, and fields(), a tuple of Field. VKM_REFLECT_BEGIN specializes it.
+ */
+template<typename T>
+struct Traits;
+
+/**
+ * @brief Call @p fn for every reflected field of an object, in the order of the reflect block.
+ *
+ * @tparam T  A reflected type, const or not.
+ * @tparam Fn Takes the name and the field.
+ * @param obj When it is const, @p fn gets const references.
+ * @param fn  Callable taking (std::string_view name, field reference).
+ */
+template<typename T, typename Fn>
+constexpr void forEachField(T& obj, Fn&& fn) {
+    using Bare = std::remove_const_t<T>;
+    constexpr auto tup = Traits<Bare>::fields();
+    const auto visit   = [&](auto&&... f) { ((fn(f.name, obj.*(f.ptr))), ...); };
+    std::apply(visit, tup);
+}
+
+/**
+ * @brief A type's name without its namespace.
+ *
+ * @param qualified The name as written, with its namespace.
+ * @return A pointer into @p qualified.
+ */
+constexpr const char* shortName(const char* qualified) {
+    const char* last = qualified;
+    for (const char* p = qualified; *p; ++p) {
+        if (p[0] == ':' && p[1] == ':') last = p + 2;
+    }
+    return last;
+}
+
+/**
+ * @brief Whether T is a reflected type. Asking does not build its list of fields.
+ */
+template<typename T, typename = void>
+inline constexpr bool IS_REFLECTED = false;
+
+template<typename T>
+inline constexpr bool IS_REFLECTED<T, std::void_t<decltype(Traits<T>::NAME)>> = true;
+
+/**
+ * @brief Whether T's reflect block has a `static void fieldsRead(T&)`, which ReflectJson::loadFields calls once it has read T's fields from a file.
+ */
+template<typename T, typename = void>
+inline constexpr bool HAS_FIELDS_READ = false;
+
+template<typename T>
+inline constexpr bool HAS_FIELDS_READ<T, std::void_t<decltype(
+    Traits<T>::fieldsRead(std::declval<T&>())
+)>> = true;
+
+/// Whether T is a std::vector.
+template<typename T>             struct IsVector                    : std::false_type {};
+template<typename E, typename A> struct IsVector<std::vector<E, A>> : std::true_type  {};
+
+} // namespace Vkm::Engine::Reflect
+
+/**
+ * @brief Start the reflect block of a type. Use it at global scope, with the type's full name. A field without a row is not saved.
+ *
+ *   VKM_REFLECT_BEGIN(::Vkm::Engine::Transform)
+ *       VKM_F(position)
+ *   VKM_REFLECT_END()
+ *
+ * Each row is VKM_F(name), VKM_F(name, "tip") or VKM_F(name, min, max, "tip"). No commas go between the rows.
+ */
+#define VKM_REFLECT_BEGIN(Type) VKM_REFLECT_TRAITS(Type, )
+
+/// VKM_REFLECT_BEGIN with @p Members declared beside NAME in the Traits.
+#define VKM_REFLECT_TRAITS(Type, Members) VKM_REFLECT_SPECIALIZE(template<>, Type, Type, Members)
+
+/// VKM_REFLECT_TRAITS for a class template with one type parameter, which @p Members and the fields call `T`.
+#define VKM_REFLECT_TEMPLATE(Template, Members) \
+    VKM_REFLECT_SPECIALIZE(template<typename T>, Template, Template<T>, Members)
+
+/// Open the Traits of @p Type, with the name @p Name, declared under @p Head. The list of fields follows.
+#define VKM_REFLECT_SPECIALIZE(Head, Name, Type, Members)                              \
+    namespace Vkm::Engine::Reflect {                                                   \
+    Head struct Traits<Type> {                                                         \
+        static constexpr const char* NAME = ::Vkm::Engine::Reflect::shortName(#Name); \
+        Members                                                                        \
+        template<typename VkmReflected = Type>                                         \
+        static constexpr auto fields() {                                               \
+            return ::Vkm::Engine::Reflect::fieldTuple(::Vkm::Engine::Reflect::FieldsBegin{}
+
+#define VKM_F(...) \
+    VKM_F_PICK(__VA_ARGS__, VKM_F_RANGE, VKM_F_RANGE_WANTS_A_TIP, VKM_F_TIP, VKM_F_NAME, )(__VA_ARGS__)
+#define VKM_F_PICK(a, b, c, d, chosen, ...) chosen
+#define VKM_F_NAME(name) VKM_F_RANGE(name, 0.0f, 0.0f, nullptr)
+#define VKM_F_TIP(name, tip) VKM_F_RANGE(name, 0.0f, 0.0f, tip)
+#define VKM_F_RANGE(name, min, max, tip) \
+    , ::Vkm::Engine::Reflect::Field{#name, &VkmReflected::name, min, max, tip}
+
+#define VKM_REFLECT_END()                                                              \
+            );                                                                         \
+        }                                                                              \
+    };                                                                                 \
+    }

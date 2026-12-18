@@ -1,0 +1,45 @@
+{
+  "actions": {
+    "Fire": [
+      "Left mouse"
+    ],
+    "Jump": [
+      "Space"
+    ],
+    "Menu": [
+      "Escape"
+    ],
+    "Move/Forward": [
+      "W",
+      {
+        "bind": "S",
+        "scale": -1
+      }
+    ],
+    "Move/Right": [
+      "D",
+      {
+        "bind": "A",
+        "scale": -1
+      }
+    ],
+    "Paint/Blue": [
+      "2"
+    ],
+    "Paint/Green": [
+      "3"
+    ],
+    "Paint/Red": [
+      "1"
+    ],
+    "Paint/Yellow": [
+      "4"
+    ]
+  },
+  "engineVersion": "2.0.0",
+  "entryScene": "scenes/yard.json",
+  "icon": "icon.png",
+  "maxPlayers": 4,
+  "name": "Paintball",
+  "version": "0.1.0"
+}

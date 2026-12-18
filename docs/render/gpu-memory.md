@@ -1,0 +1,71 @@
+# What the graphics card holds
+
+This page says how the backend keeps the world's assets on the graphics card: where the meshes, the textures and the materials live, and how they go up without making a frame late. Read it before you change how an asset is sent to the graphics card or kept there.
+
+How the frame runs is in [Inside the renderer](inside.md). How an asset says that it changed is in [Inside resource](../resource/inside.md#versions-and-revisions).
+
+## Uploads
+
+`GLAssetMirror` mirrors the meshes, materials, textures and font atlases that the asset graph holds. It sends an asset up again only when the asset's version moves.
+
+- **What the frame draws goes up at once**, whatever it costs.
+- **The rest goes up ahead of need**, in the order it changed, as much a frame as the budget allows, before the frame's draws (the `Render/Uploads` job, [Work ahead of need](../core/work-ahead-of-need.md)). So no frame uploads a whole world, and no later frame pays for an object that it first turns to.
+- **A large asset goes up in pieces.** A mesh or a texture of more than a band (`BAND_BYTES`) goes up a piece at a time, beside the copy that is drawn. It is drawn as it was until its last piece is up. One that finds no room makes its page first, as a piece of the same job.
+
+An asset that changes again while it waits keeps its place in the queue. One that changed while its pieces came goes up whole when its turn comes, in one piece, as its pieces might never all be of one version. Once up, it goes to the back of the queue when it changes next. So something that a game writes in every frame, out of view, is shown whole a few turns of the queue late, and holds back nothing.
+
+The loading screen waits for what had entered the queue by one moment (`GLAssetMirror::leftUpTo`), not for the queue to be empty. The walk of the graph runs again when an asset is added, committed or removed, so a terrain's chunks go up as they are made. The backend says whether a mesh or a texture is up at its version (`AssetUploads::isUploaded`). A texture's pixels are freed after that, and a terrain is shown once its own meshes and weight map are up, whatever else the world owes.
+
+A copy goes once the graph no longer holds its asset. A graph replaced whole drops every copy, as `ResourceManager::epoch()` moves.
+
+## Meshes
+
+Every mesh lives in one pool (`GLMeshPool`), in pages. A page is an index buffer and a vertex buffer of one layout, with a vertex array over them. Each `GLMesh` is a range of a page, so a run of meshes of one page is one `glMultiDrawElementsIndirect`.
+
+- **Pages are made ahead.** The pool is made with a page of each layout. A layout whose meshes fill its pages past `FILL_MARK` has its next page made by the `Render/Uploads` job, before its next upload. The new page is as big as the layout's pages together, up to `PAGE_BYTES`, or as big as a mesh that is larger. So few pages are made, no mesh moves, and no upload ahead of need waits for room. A mesh that the frame draws and that finds no room makes its page at once.
+- **A removed range is free again `RETIRE_FRAMES` frames later**, when the GPU is done with the frames that drew it. So neither a write over it nor a page's deletion makes the driver wait. A mesh sent up again whole takes another range, of its page or of another page of its layout. A page that then holds no mesh goes, unless its layout's meshes would fill the rest past `FILL_MARK` without it. So what a removal lets go of is not made again.
+- **A mesh goes up from the CPU** into its page, a band (`BAND_BYTES`) at a time, unlike a texture. A driver moves a page that the GPU copies into from video memory to host memory at its first draw, but leaves a page that the CPU writes where it is.
+- **A new page is written at once.** A driver lays out a page's buffers at their first write, at a cost that grows with the page. So a new page has a word written at the start of each buffer, and its making pays that cost, not a later upload.
+
+Skin data and lightmap coordinates ride in streams of their own ([Inside animation](../animation/inside.md)).
+
+## Textures
+
+Every texture asset is a layer of a page (`GLTexturePages`). A page is an array texture of the textures that read alike: one format, size, chain, wrap and filter. A driver charges a frame for each distinct texture that its draws bind. So a world that would bind a texture for each object binds a few pages instead.
+
+A material's block names the layer of each of its maps (`MaterialUBO::mapLayers`, read through `mapAt()` in `shaders/opengl/include/material.glsl`). The block is written again when the material is bound after a map has moved. Every program that reads a texture asset samples a `sampler2DArray` at the layer it is given.
+
+- **A kind's new page holds as many layers as its pages hold together**, up to `GLTexturePages::mostLayers`. So its layers double, and no layer is ever copied.
+- **A kind whose layers are taken past `FILL_MARK`** has its next page made ahead by the `Render/Uploads` job. A kind of one layer, or whose page holds one, grows none ahead, as most kinds hold one texture.
+- **A freed texture gives its layer back `RETIRE_FRAMES` frames later**, as a mesh gives back its range, and the next texture of its kind takes it then. A page that then holds none goes, unless its kind's layers would be taken past `FILL_MARK` without it. A texture made again in another kind moves to that kind's pages.
+
+**Only the GPU writes a page.** A driver lays a texture out again, whole, when writes from the CPU and from the GPU take turns in it, and the first time it is drawn into. So a page that will be drawn into is drawn into when it is made, while it holds nothing. An upload goes through a stream of the pages' own, from which the GPU fills the layer. The stream is made with the pages. A region of it holds `REGION_BANDS` bands of `BAND_BYTES`, and an upload fills a layer a band at a time.
+
+The stream turns at the end of every frame. Only a frame that wrote to it places a fence there, as a fence ends a batch of commands, which the driver charges the frame for. What goes up ahead of need writes no more in a frame than a region holds, so it waits only for copies asked for frames before. What goes up at once turns the stream early where it must, and waits for the GPU region by region. So the stream stays a few bands long, whatever the size of an upload.
+
+**A chain built at upload** is drawn a level at a time, a band of its rows a piece. Each texel is the mean of the area under it in the level above, in linear light (`shaders/opengl/offline/page_level`). The driver's `glGenerateMipmap` is not used, as it would build the chain of every layer of the page.
+
+## Materials
+
+A material's block lies in a page of blocks, `MATERIALS_PER_PAGE` to a page. The next page is made ahead, as a texture kind's is. A block is written through a stream of the mirror's own, in the same way as a texture.
+
+## Room for what grows
+
+The pools' pages, the objects' columns (`Render/Columns`) and the frame's ring have room made before it is needed. What grows with a world's content in play is made by the job that uses it, one large target a piece:
+
+- a layered material's arrays (`GLLayerMaps`), made beside the ones drawn and put in their place once every layer is in;
+- the probes' arrays (`GLProbeArray::step`);
+- an irradiance volume's targets (`GLIrradianceBaker::make`);
+- a lightmap bake's pages and maps.
+
+Arrays out of use are freed a piece at a time too (`GLSpentTextures`). Two things are made where they are first needed: the shadow maps that a capture draws into, with the first capture that has casters, and a run's first sky's cubes, with the first step of its bake. Their size is fixed, and making them costs no more than the piece beside them.
+
+A layered material whose layer's map changes size is drawn with its old arrays, whole, until the new ones are in. One shown for the first time in play draws with its layers' factors alone until its arrays are in, a few pieces later. Arrays of a few neutral texels stand in for them (`GLAssetMirror::neutralMaps()`).
+
+## Key files
+
+- `src/backend/opengl/asset/gl_asset_mirror.h` - `GLAssetMirror`, the copies of the assets
+- `src/backend/opengl/asset/gl_mesh_pool.h` - `GLMeshPool`
+- `src/backend/opengl/asset/gl_texture_pages.h` - `GLTexturePages`
+- `src/backend/opengl/asset/gl_layer_maps.h` - `GLLayerMaps`, a layered material's arrays
+- `src/backend/opengl/asset/gl_upload_sizes.h` - `BAND_BYTES`, `REGION_BANDS`, `FILL_MARK`, `PAGE_BYTES`, `RETIRE_FRAMES`

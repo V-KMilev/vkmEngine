@@ -4,18 +4,17 @@
 #include <vector>
 
 #include "core/system.h"
-#include "system/splash/splash_frame.h"
+#include "core/frame/splash_frame.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief Shows the vendor logo, then the project's, over black at startup.
- *
- * Lives on the system rather than in a boot scene, so it survives a world swap.
- * Steps on the frame clock, not the tick, so it keeps fading while paused. Runs
- * once per process.
+ * @brief Shows the engine's ident at startup, then the game's logos (Project::splash), over black. It plays once per process.
  */
 class SplashSystem : public System {
+    public:
+        static constexpr float FADE_SECONDS = 1.0f;  ///< How long each entry fades in, and how long it fades out.
+
     public:
         SplashSystem() = default;
         ~SplashSystem() override = default;
@@ -27,40 +26,37 @@ class SplashSystem : public System {
         SplashSystem& operator=(SplashSystem && other) = delete;
 
     public:
+        /// Add the engine's ident and then the logos of the project that is open.
+        void init(FrameContext& ctx) override;
+
         void update(FrameContext& ctx) override;
-
-        /**
-         * @brief Append @p path to the sequence.
-         *
-         * A missing file is dropped with a log line rather than shown as a black pause.
-         *
-         * @param path    Image to show, as an absolute path.
-         * @param hold    Seconds at full opacity, besides the two fades.
-         * @param caption An image of a line to show small at the foot of the screen with it, as an
-         *                absolute path; empty for none, as a missing file is too.
-         */
-        void add(const std::string& path, float hold, const std::string& caption = {});
-
-        /**
-         * @brief Set the fade at each end of every entry.
-         *
-         * @param seconds Fade length, in and out; zero cuts.
-         */
-        void setFade(float seconds) { m_fade = seconds; }
 
     private:
         struct Entry {
-            std::string path;
-            float       hold = 0.0f;
-            std::string caption;
+            SplashImage logo;
+            SplashImage shape;           ///< Only for the ident.
+            SplashImage glow;            ///< Only for the ident.
+            SplashImage caption;
+            float       hold   = 0.0f;   ///< How long it shows between its fades, in seconds. Unused for the ident.
+            bool        reveal = false;  ///< Only for the ident (SplashFrame::reveal).
         };
 
     private:
+        /// How many seconds @p entry shows, with its fades.
+        static float spanOf(const Entry& entry);
+
+        /**
+         * @brief Add @p entry to the end of the sequence. One whose logo is missing is skipped with a warning.
+         *
+         * @param entry What to show, and for how long.
+         */
+        void addEntry(Entry entry);
+
+    private:
         std::vector<Entry> m_entries;
-        size_t             m_current = 0;      ///< Index into m_entries; == size() when done.
-        float              m_elapsed = 0.0f;   ///< Seconds into the current entry.
-        float              m_fade    = 0.5f;   ///< Seconds.
-        SplashFrame        m_frame;            ///< Published on ctx.splash.
+        size_t             m_current = 0;     ///< m_entries.size() when all are done.
+        float              m_elapsed = 0.0f;  ///< How many seconds the current entry has shown.
+        SplashFrame        m_frame;           ///< What ctx.splash points to.
 };
 
 } // namespace Vkm::Engine

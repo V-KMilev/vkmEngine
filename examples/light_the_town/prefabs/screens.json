@@ -1,0 +1,1503 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "Screens"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "HUD"
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "bannerSeconds": 4.0
+              },
+              "type": "Hud"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UICanvas": {
+          "pausesGame": false,
+          "referenceHeight": 1080.0,
+          "sortOrder": 0,
+          "toggleAction": ""
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Hidden": {},
+        "Name": {
+          "value": "Pause Menu"
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {},
+              "type": "Menus"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UICanvas": {
+          "pausesGame": true,
+          "referenceHeight": 1080.0,
+          "sortOrder": 10,
+          "toggleAction": "Menu"
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Lamps"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            0.0
+          ],
+          "position": [
+            56.0,
+            44.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            700.0,
+            96.0
+          ]
+        },
+        "UIText": {
+          "align": "Left",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "LAMPS",
+          "valign": "Top",
+          "wrap": false
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Clock"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            0.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.0
+          ],
+          "position": [
+            -56.0,
+            44.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            400.0,
+            96.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "0:00",
+          "valign": "Top",
+          "wrap": false
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Hidden": {},
+        "Name": {
+          "value": "Prompt"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            1.0
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            1.0
+          ],
+          "position": [
+            0.0,
+            -90.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            800.0,
+            96.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 72,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "E  LIGHT",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 2,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Hidden": {},
+        "Name": {
+          "value": "Banner"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            -140.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            1700.0,
+            150.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 110,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 2,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Shade"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            1.0,
+            1.0
+          ],
+          "size": [
+            0.0,
+            0.0
+          ]
+        },
+        "UIImage": {
+          "color": [
+            0.02,
+            0.03,
+            0.05,
+            0.55
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 0.0,
+            "gradient": false
+          },
+          "texture": ""
+        }
+      },
+      "parent": 3,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Paused"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            -300.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            1000.0,
+            140.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 110,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "PAUSED",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 8
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Resume"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIButton": {
+          "disabledColor": [
+            0.15,
+            0.15,
+            0.17,
+            0.6
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "interactable": true,
+          "normalColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ],
+          "pressedColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.2
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          }
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            -140.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            520.0,
+            96.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "RESUME",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 9
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Volume Label"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.5
+          ],
+          "position": [
+            -30.0,
+            10.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            400.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "VOLUME",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 10
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Volume"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIButton": {
+          "disabledColor": [
+            0.15,
+            0.15,
+            0.17,
+            0.6
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.35
+          ],
+          "interactable": true,
+          "normalColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.25
+          ],
+          "pressedColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.35
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          }
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            170.0,
+            10.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            320.0,
+            16.0
+          ]
+        },
+        "UISlider": {
+          "fill": 16,
+          "knob": 17,
+          "maxValue": 1.0,
+          "minValue": 0.0,
+          "step": 0.0,
+          "value": 1.0
+        }
+      },
+      "parent": 3,
+      "uid": 11
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Quality Label"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            1.0,
+            0.5
+          ],
+          "position": [
+            -30.0,
+            110.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            400.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Right",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "QUALITY",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 12
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Quality"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIChoice": {
+          "back": 18,
+          "index": 4,
+          "next": 19,
+          "options": [],
+          "text": 14
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            170.0,
+            110.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            320.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            0.85,
+            0.55,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 13
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Quit"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIButton": {
+          "disabledColor": [
+            0.15,
+            0.15,
+            0.17,
+            0.6
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "interactable": true,
+          "normalColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ],
+          "pressedColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.2
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          }
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            250.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            520.0,
+            96.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "QUIT",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 3,
+      "uid": 14
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Fill"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.0,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            1.0
+          ],
+          "size": [
+            0.0,
+            0.0
+          ]
+        },
+        "UIImage": {
+          "color": [
+            1.0,
+            0.85,
+            0.55,
+            1.0
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          },
+          "texture": ""
+        }
+      },
+      "parent": 12,
+      "uid": 15
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Knob"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIElement": {
+          "anchor": [
+            0.5,
+            0.5
+          ],
+          "blocksPointer": false,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            30.0,
+            30.0
+          ]
+        },
+        "UIImage": {
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 15.0,
+            "gradient": false
+          },
+          "texture": ""
+        }
+      },
+      "parent": 12,
+      "uid": 16
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Back"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIButton": {
+          "disabledColor": [
+            0.15,
+            0.15,
+            0.17,
+            0.6
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "interactable": true,
+          "normalColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ],
+          "pressedColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.2
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          }
+        },
+        "UIElement": {
+          "anchor": [
+            0.0,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            80.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": "<",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 14,
+      "uid": 17
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Next"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "UIButton": {
+          "disabledColor": [
+            0.15,
+            0.15,
+            0.17,
+            0.6
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "interactable": true,
+          "normalColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ],
+          "pressedColor": [
+            1.0,
+            1.0,
+            1.0,
+            0.2
+          ],
+          "shape": {
+            "borderColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "borderWidth": 0.0,
+            "bottomColor": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "cornerRadius": 8.0,
+            "gradient": false
+          }
+        },
+        "UIElement": {
+          "anchor": [
+            1.0,
+            0.5
+          ],
+          "blocksPointer": true,
+          "clipChildren": false,
+          "opacity": 1.0,
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "position": [
+            0.0,
+            0.0
+          ],
+          "relativeSize": [
+            0.0,
+            0.0
+          ],
+          "size": [
+            80.0,
+            80.0
+          ]
+        },
+        "UIText": {
+          "align": "Center",
+          "color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "font": "",
+          "pixelSize": 56,
+          "shadow": [
+            0.0,
+            0.0,
+            0.0,
+            0.8
+          ],
+          "text": ">",
+          "valign": "Middle",
+          "wrap": false
+        }
+      },
+      "parent": 14,
+      "uid": 18
+    }
+  ],
+  "nextUid": 19,
+  "version": 6
+}

@@ -1,74 +1,64 @@
-# The SDK install, every rule of it in this file. An SDK is what games are built
-# with; packaging a game is `vkm package`. The layout is in
-# docs/reference/building.md.
+# Installs the SDK, which is what games are built with, and lays the build tree out in the same way (docs/tools/building.md, "Installing an SDK").
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+include(${CMAKE_CURRENT_LIST_DIR}/compiler_runtime.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/licenses.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/engine_json.cmake)
 
-set(VKM_CMAKE_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/vkmEngine)
+# The folder of the CMake package a module builds against, in the build tree and in an install.
+set(VKM_PACKAGE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
 
-# A folder option an install script reads: absolute, or the script would resolve it
-# against the build tree, and with forward slashes, as a Windows backslash is an
-# escape inside the script.
-macro(vkm_install_source_dir VAR)
-    if(${VAR})
-        if(NOT IS_ABSOLUTE "${${VAR}}")
-            message(FATAL_ERROR "${VAR} must be an absolute path, not '${${VAR}}'")
+# A folder that an install script reads must be absolute, because the script would resolve a relative one against the build tree. A backslash is an escape inside the script.
+macro(vkm_install_source_dir variable)
+    if(${variable})
+        if(NOT IS_ABSOLUTE "${${variable}}")
+            message(FATAL_ERROR "${variable} must be an absolute path, not '${${variable}}'")
         endif()
-        file(TO_CMAKE_PATH "${${VAR}}" ${VAR})
+        file(TO_CMAKE_PATH "${${variable}}" ${variable})
     endif()
 endmacro()
 
-# A project links vkm_core alone. Its dependencies are exported with it because
-# CMake will not export a target without them, private ones included.
-set(VKM_EXPORTED_DEPS
+# A project links only vkm_core. CMake does not export a target without its dependencies, not even without the private ones.
+set(_vkm_exported
     glm
     glm-header-only
     glfw
     vkm_log
+    vkm_platform
     nlohmann_json
-    stb
     miniaudio
-    vkm_build_info
-    vkm_warnings
+    vkm_audio
+    vkm_network
+    vkm_physics
 )
 if(VKM_PROFILER)
-    list(APPEND VKM_EXPORTED_DEPS TracyClient)
+    list(APPEND _vkm_exported TracyClient)
 endif()
 
-# Shared libraries go in bin/ beside the hosts, where Windows and the rpath look.
-install(TARGETS vkm_core ${VKM_EXPORTED_DEPS}
-    EXPORT  vkmEngineTargets
+# Into bin/ beside the hosts, where Windows and the rpath look for them.
+install(TARGETS vkm_core ${_vkm_exported}
+    EXPORT  ${PROJECT_NAME}Targets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-# Shared libraries the hosts load but a project never links: they ship as files,
-# not as imported targets.
-install(TARGETS vkm_render vkm_gl glew
+# The hosts load these, but a project never links them, so they ship as files and not as imported targets.
+install(TARGETS vkm_render vkm_opengl
     LIBRARY DESTINATION ${CMAKE_INSTALL_BINDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-# The hosts; a shipping engine has only the two a game runs.
-set(VKM_HOSTS vkm_runtime_app vkm_server_app)
-if(NOT VKM_SHIPPING)
-    list(APPEND VKM_HOSTS vkm_editor_app vkm_cook_app)
-endif()
-install(TARGETS ${VKM_HOSTS}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
-
-# The shipping engine an SDK carries for `vkm package`: a VKM_SHIPPING build tree
-# of this source, installed whole into <prefix>/shipping.
+# The shipping engine that an SDK carries for `vkm package`: a VKM_SHIPPING build tree of this source, installed whole into <prefix>/VKM_SHIPPING_FOLDER.
 set(VKM_SHIPPING_ENGINE "" CACHE PATH "A VKM_SHIPPING build tree whose engine the SDK carries")
+set(VKM_SHIPPING_FOLDER shipping)
 vkm_install_source_dir(VKM_SHIPPING_ENGINE)
 if(VKM_SHIPPING_ENGINE AND NOT VKM_SHIPPING)
     install(CODE "
         execute_process(
             COMMAND \"${CMAKE_COMMAND}\" --install \"${VKM_SHIPPING_ENGINE}\"
-                --prefix \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/shipping\"
+                --prefix \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${VKM_SHIPPING_FOLDER}\"
             RESULT_VARIABLE _vkm_shipping_installed
         )
         if(_vkm_shipping_installed)
@@ -77,16 +67,13 @@ if(VKM_SHIPPING_ENGINE AND NOT VKM_SHIPPING)
     ")
 endif()
 
-# src/engine's headers alone, laid out as the include path ("ecs/scene.h"). Not
-# build_info.h, whose macros vkm_core keeps private, so no consumer compiles it.
+# Laid out as the include path has them ("ecs/scene.h").
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/src/engine/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.h"
-    PATTERN "build_info.h" EXCLUDE
 )
 
-# The third-party headers the engine's own public headers include - the complete
-# set, so a project compiles against the SDK without vendoring anything itself.
+# Every third-party header that the engine's public headers include.
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/glm/glm
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
     FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h" PATTERN "*.inl"
@@ -94,21 +81,20 @@ install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/glm/glm
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/json/single_include/nlohmann
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/glfw/include/GLFW
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
 
-# No GL headers: nothing a project can reach names a graphics API. GLEW is the
-# OpenGL backend's, through vkmGL.
-install(FILES
-    ${CMAKE_SOURCE_DIR}/modules/vkmLog/src/logger.h
-    ${CMAKE_SOURCE_DIR}/modules/vkmLog/src/l_assert.h
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+# The libraries' public headers, without each library's private detail/. Nothing a project can reach names a graphics or a window API.
+foreach(_vkm_library Log Platform Audio Network Physics)
+    string(TOLOWER ${_vkm_library} _vkm_folder)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/modules/vkm${_vkm_library}/vkm_${_vkm_folder}
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        FILES_MATCHING PATTERN "*.h"
+        PATTERN "detail" EXCLUDE
+        PATTERN "glfw_api.h" EXCLUDE     # for code that links glfw itself, which a game never does
+        PATTERN "windows_api.h" EXCLUDE  # for the library's sources and glfw_api.h
+    )
+endforeach()
 
-# Tracy's headers, when the engine profiles. Three directories under
-# include/tracy/, as TracyClient's INSTALL_INTERFACE names them: Tracy.hpp
-# includes "../common/..." and "../client/..." from beside itself.
+# Tracy.hpp includes "../common/..." and "../client/...", so the three folders stay side by side.
 if(VKM_PROFILER)
     install(DIRECTORY
         ${CMAKE_SOURCE_DIR}/modules/tracy/public/tracy
@@ -119,53 +105,63 @@ if(VKM_PROFILER)
     )
 endif()
 
-# The compiler's runtime libraries (VKM_COMPILER_RUNTIME, CMakeLists.txt).
-install(FILES ${VKM_COMPILER_RUNTIME} DESTINATION ${CMAKE_INSTALL_BINDIR})
+vkm_compiler_runtime(_vkm_compiler_runtime)
+install(FILES ${_vkm_compiler_runtime} DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-# The Python the SDK runs vkm on: a folder holding the pinned one (`vkm toolchain
-# python --dir`). Without it, vkm runs on the system's.
+# Every install carries the licenses, a shipping engine inside an SDK too.
+set(_vkm_licenses ${CMAKE_BINARY_DIR}/licenses)
+vkm_gather_licenses(${_vkm_licenses})
+install(DIRECTORY ${_vkm_licenses} DESTINATION .)
+
+# The Python the SDK runs vkm with, as `vkm toolchain python --dir` leaves it. Without it, vkm runs with the system's.
 set(VKM_PYTHON "" CACHE PATH "The pinned Python an SDK carries, unpacked")
 vkm_install_source_dir(VKM_PYTHON)
 
-# The names in tools/generated.txt, which vkm reads too: what the tools write into a project.
+# The names of what the tools write into a project, which vkm reads too.
 set(_vkm_generated_file ${CMAKE_SOURCE_DIR}/tools/generated.txt)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_vkm_generated_file})
 file(STRINGS ${_vkm_generated_file} _vkm_generated REGEX "^[^#]")
 list(TRANSFORM _vkm_generated REPLACE "^/|/$" "")
 
-# A shipping engine installs only into an SDK's shipping/, whose root holds the
-# data and the tool below: `vkm package` takes both from the root.
+# A shipping engine installs only into an SDK's VKM_SHIPPING_FOLDER, and `vkm package` takes the data and the tool below from the SDK's root.
 if(NOT VKM_SHIPPING)
-    # Shaders are engine chrome: they ship with the engine and a project never
-    # edits them. Everything a project owns - its scenes, its assets, its cooked
-    # library - belongs to the project and is not the SDK's to install.
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/shaders DESTINATION .)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/${VKM_SHADERS_FOLDER} DESTINATION .)
 
-    # The engine's font and logo, less the logo's design sources (as LOGO_SOURCES
-    # in tools/vkmcli/package.py leaves them out of a package).
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/assets/fonts ${CMAKE_SOURCE_DIR}/assets/logo
-        DESTINATION assets
-        OPTIONAL
-        PATTERN "_preview" EXCLUDE
-        PATTERN "source_split" EXCLUDE
+    # The cook this tree builds cooks the engine's own folder (vkm_cook --engine) into the tree's own cooked folder, because every tree of one source cooks it separately.
+    # The cook's table is touched afterwards, because a cook that changed nothing writes nothing.
+    if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+        message(FATAL_ERROR "A cross build cooks the engine's folder with the cook it builds: name what runs that program here as CMAKE_CROSSCOMPILING_EMULATOR in the toolchain file")
+    endif()
+    file(GLOB_RECURSE _vkm_engine_sources CONFIGURE_DEPENDS
+        ${CMAKE_SOURCE_DIR}/${VKM_ASSETS_FOLDER}/*
+        ${CMAKE_SOURCE_DIR}/${VKM_SHADERS_FOLDER}/*
     )
+    set(_vkm_engine_table ${CMAKE_BINARY_DIR}/${VKM_COOKED_FOLDER}/${VKM_TABLE_FILE})
+    add_custom_command(
+        OUTPUT  ${_vkm_engine_table}
+        COMMAND vkm_cook_app --engine
+        COMMAND ${CMAKE_COMMAND} -E touch_nocreate ${_vkm_engine_table}
+        DEPENDS vkm_cook_app ${_vkm_engine_sources}
+        COMMENT "Cooking the engine's own folder"
+        VERBATIM
+    )
+    add_custom_target(vkm_engine_assets ALL DEPENDS ${_vkm_engine_table})
 
-    # What `vkm new` copies to make a project, less what running one wrote.
+    # The SDK keeps the engine's own assets and their cook in its folder as a project keeps its own.
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/${VKM_ASSETS_FOLDER} DESTINATION .)
+    install(DIRECTORY ${CMAKE_BINARY_DIR}/${VKM_COOKED_FOLDER} DESTINATION .)
+
+    # What `vkm new` copies, without the files that running a project writes.
     set(_vkm_skip "")
     foreach(_vkm_name ${_vkm_generated})
         list(APPEND _vkm_skip PATTERN "${_vkm_name}" EXCLUDE)
     endforeach()
     install(DIRECTORY ${CMAKE_SOURCE_DIR}/templates ${CMAKE_SOURCE_DIR}/examples DESTINATION . ${_vkm_skip})
 
-    # What the editor's Create > Effect copies into a project: packs laid out as a project is.
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/content DESTINATION .)
-
-    # The engine's license, and what to do first, at the SDK root.
     install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION .)
     install(FILES ${CMAKE_SOURCE_DIR}/tools/install/sdk_readme.md DESTINATION . RENAME README.md)
 
-    # The command at the root, as a person runs it; the program and the tools it
-    # pins in bin/, beside the engine.
+    # The command a person runs is at the root. The program behind it, and the list of tools it pins, are in bin/.
     install(PROGRAMS ${CMAKE_SOURCE_DIR}/tools/vkm DESTINATION .)
     if(WIN32)
         install(PROGRAMS ${CMAKE_SOURCE_DIR}/tools/vkm.cmd DESTINATION .)
@@ -181,7 +177,7 @@ if(NOT VKM_SHIPPING)
         DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
 
-    # Less what vkm never imports: Tk, IDLE, pip and the C headers.
+    # Leave out what vkm never imports.
     if(VKM_PYTHON)
         install(DIRECTORY ${VKM_PYTHON}/
             DESTINATION python
@@ -202,44 +198,44 @@ if(NOT VKM_SHIPPING)
     endif()
 endif()
 
-install(EXPORT vkmEngineTargets
-    FILE        vkmEngineTargets.cmake
-    NAMESPACE   vkmEngine::
-    DESTINATION ${VKM_CMAKE_INSTALL_DIR}
+install(EXPORT ${PROJECT_NAME}Targets
+    FILE        ${PROJECT_NAME}Targets.cmake
+    NAMESPACE   ${PROJECT_NAME}::
+    DESTINATION ${VKM_PACKAGE_DIR}
 )
 
-# The build tree is a complete package too, under the same lib/cmake/vkmEngine
-# as an install, so a project builds against the engine before any install.
-set(VKM_BUILD_TREE_PACKAGE_DIR ${CMAKE_BINARY_DIR}/${VKM_CMAKE_INSTALL_DIR})
+# The build tree is a complete package too, so a project can build against the engine before anything is installed.
+set(_vkm_tree_package ${CMAKE_BINARY_DIR}/${VKM_PACKAGE_DIR})
 
-export(EXPORT vkmEngineTargets
-    FILE      ${VKM_BUILD_TREE_PACKAGE_DIR}/vkmEngineTargets.cmake
-    NAMESPACE vkmEngine::
+export(EXPORT ${PROJECT_NAME}Targets
+    FILE      ${_vkm_tree_package}/${PROJECT_NAME}Targets.cmake
+    NAMESPACE ${PROJECT_NAME}::
 )
 
-# Written into the build-tree package and installed from there: neither names a path.
+# Written into the build tree's package and installed from there, because neither file names a path.
 configure_file(
     ${CMAKE_SOURCE_DIR}/cmake/vkmEngineConfig.cmake.in
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/vkmEngineConfig.cmake
+    ${_vkm_tree_package}/${PROJECT_NAME}Config.cmake
     @ONLY
 )
 configure_file(
     ${CMAKE_SOURCE_DIR}/cmake/gameplay_module.cmake
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/gameplay_module.cmake
+    ${_vkm_tree_package}/gameplay_module.cmake
     COPYONLY
 )
 
-# For a project that names a version to find_package; project.json's is checked
-# by vkm_check_engine_version.
+# For a project that gives find_package a version. vkm_check_engine_version checks the one in project.json.
 write_basic_package_version_file(
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/vkmEngineConfigVersion.cmake
+    ${_vkm_tree_package}/${PROJECT_NAME}ConfigVersion.cmake
     VERSION       ${PROJECT_VERSION}
     COMPATIBILITY SameMinorVersion
 )
 
 install(FILES
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/vkmEngineConfig.cmake
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/vkmEngineConfigVersion.cmake
-    ${VKM_BUILD_TREE_PACKAGE_DIR}/gameplay_module.cmake
-    DESTINATION ${VKM_CMAKE_INSTALL_DIR}
+    ${_vkm_tree_package}/${PROJECT_NAME}Config.cmake
+    ${_vkm_tree_package}/${PROJECT_NAME}ConfigVersion.cmake
+    ${_vkm_tree_package}/gameplay_module.cmake
+    DESTINATION ${VKM_PACKAGE_DIR}
 )
+
+vkm_write_engine_json()

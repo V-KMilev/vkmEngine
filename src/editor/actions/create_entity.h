@@ -1,0 +1,83 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+#include <glm/glm.hpp>
+
+#include "base/container/storage_index.h"
+#include "ecs/entity.h"
+#include "editor_icon.h"
+#include "resource/asset_type.h"
+
+namespace Vkm::Engine {
+
+struct EditorCoreContext;
+
+namespace EditorActions {
+
+/// The kinds of entity that Create makes, in the order of its list.
+enum class EntityKind {
+    Empty, Camera,
+    DirectionalLight, PointLight, SpotLight, ReflectionProbe, IrradianceVolume,
+    Cube, Sphere, Plane, Cone, Pyramid, Triangle,
+    Character, StaticBody, Trigger,
+    ParticleEmitter, Decal,
+    AudioSource, AudioListener,
+    UICanvas, UIPanel, UIScrollView, UIText, UIButton, UISlider, UIToggle, UIChoice,
+    Terrain, Water, Sea,
+    Count
+};
+
+/// The sections of Create's list.
+enum class CreateGroup { Basics, Lights, Shapes, Physics, Effects, Audio, UI, Landscape, Count };
+
+struct CreateKit;
+
+using MakeEntity = EntityId (*)(CreateKit& kit);
+
+/// A kind of entity and its item in Create's list.
+struct EntityKindRow {
+    EntityKind  kind;
+    const char* name;   ///< The Name of the new entity, and the text of the item.
+    EditorIcon  icon;
+    CreateGroup group;
+    const char* tip;    ///< The tooltip of the item, or null.
+    MakeEntity  build;  ///< Makes the entity with its components and children.
+};
+
+/// The rows of all kinds, indexed by EntityKind.
+const std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)>& entityKinds();
+
+/**
+ * @brief Create an entity as one undo step. Without a parent it goes where the view looks, but a terrain and a sea go to the origin.
+ *
+ * @param ec     The frame.
+ * @param kind   The kind to make.
+ * @param parent The parent. With none, a UI element goes under the selected canvas or element, and the rest to the top of the scene.
+ * @return The new entity, or null with a toast when @p parent is in a prefab instance.
+ */
+EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = {});
+
+/**
+ * @brief Whether createFromAsset() makes an entity from an asset of @p type.
+ *
+ * @param type The asset's kind.
+ * @return True for a mesh, a sound and a terrain.
+ */
+bool makesEntity(AssetType type);
+
+/**
+ * @brief Make an entity from an asset and select it, as one undo step.
+ *
+ * @param ec   The frame.
+ * @param type The asset's kind.
+ * @param key  The asset handle's key.
+ * @param at   The entity's position in the world. A terrain stays at the origin.
+ * @return The new entity, or null when makesEntity() refuses the kind or the asset is not loaded.
+ */
+EntityId createFromAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const glm::vec3& at);
+
+} // namespace EditorActions
+
+} // namespace Vkm::Engine

@@ -1,0 +1,58 @@
+# Cards and previews in the editor
+
+How the editor shows things: the card of a component, the window of an asset, the small picture of each, and the marks over the scene. Read it before you add a card, a picture or a handle. To add a component with its card, follow [the recipe](../recipes/add-a-component.md).
+
+## Inspector cards
+
+The card of a component is two functions: its `cardInfo` (`panels/inspector/card_info.h`), which gives its title, its place in Add Component, its tip and its icon, and its `drawCard` (`cards.h`), which draws its rows. This is the whole card of a reflection probe:
+
+<!-- snippet: ../../src/editor/panels/inspector/cards_light.cpp -->
+```cpp
+CardInfo cardInfo(Tag<ReflectionProbe>) {
+    return {"Reflection Probe", AddSection::Light, "What shiny things nearby reflect", EditorIcon::Probe};
+}
+
+void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
+    c.row<&ReflectionProbe::halfExtents>("%.1f m");
+    c.slider<&ReflectionProbe::falloff>();
+}
+```
+
+A row names a member of the component. Its label is the field's name in words, and its range and tip come from the field's `VKM_F` ([fields](../script/using.md#fields)), so a row holds no number of its own. The type of the member picks the widget (`ui/value_widgets.h`), as it does for the fields of a behavior. Rows that are rarely set fold under **More** (`Rows::more`), and a long card has sections (`Rows::section`).
+
+The build and the tests catch what is missing. Every component that a scene file stores needs the two functions, so one without a card does not link. The docs suite fails on a reflected field that no card names. A component with no field to show (`NetLocal`) is a small label under the entity's name. The card of a behavior is drawn by `drawBehaviorCards`.
+
+When several entities are selected, an edit of a row reaches each that has the component (`Rows::shared`). A list, or a field that names an entity, changes only in the active one. A value that differs among them shows a dash until it is edited (`MixedParts`). The values are compared as the selection changes, and again after each step of the history, so in play the dashes stay those of the moment when you selected.
+
+- **A control over the state of the session pushes no edit.** Playing and scrubbing an Animator, listening to a sound and previewing an effect change nothing that is saved.
+- **Reset and Paste Values take only the authored fields** (`withAuthored`), and leave what the engine works out while it runs.
+- **A card says so when its component will do nothing** (`cardNote`): a `Collider` with no `Rigidbody`, a UI element with no canvas above it. The check lives with the card. Add one wherever a component can do nothing without a word.
+
+## Asset editors
+
+A mesh, a texture, a material or a clip opens as a tab of the one asset window (`AssetEditors`). Each of these kinds has an `AssetEditor`, which knows its asset by handle. A terrain is edited in the Terrain window, and the other kinds have no editor. A tab closes when its asset is deleted, and all of them close with their project.
+
+A mesh, a material or a clip turns in a `PreviewViewport`, which is drawn again only when the view or the asset changes. A texture shows as it is. What is done to an asset as a whole, such as renaming it or finding its users, belongs to the Assets window.
+
+## Previews
+
+One function makes the picture of every tile (`assetPicture`, `preview/asset_pictures.h`). A material, a mesh, a clip, a skeleton or a terrain stands on a stage (`EditorRenderHooks::renderPreview`). The stage is a studio of the editor's own (`assets/editor/studio.hdr`) and not the scene's light. All pictures are framed alike (`PreviewFraming`), and only the tonemap is the scene's. A mesh shows in the material of its model file, or in the engine's clay (`assets/editor/clay.material`).
+
+A picture is made once. It stays on the GPU under a stamp of what it was made from (`PreviewCache::due`), for the tiles on the screen. Making one is [work ahead of need](../core/work-ahead-of-need.md): a frame makes as many as its share holds, and a tile that has to wait shows its icon. It is also kept on disk in the project's cooked folder (`cooked/pictures/`, `preview/kept_pictures.h`), with a list of the keys of the cooked files it was drawn from (`Resource::cooked`). So the next session shows it at once, and an asset that changed is drawn again. A picture that cannot be written is an error in the log, and is drawn again in the next session. The picture of a terrain is never kept on disk, and neither is anything made during play or while a gesture is open.
+
+## Markers and picking
+
+A light, a camera, a probe and an emitter have no mesh. They get a marker, drawn through ImGui (`EntityMarkers::markEntity`). A click on a marker's disc picks it, unless a triangle under the pointer is nearer. Any other click picks by triangle (`mesh_pick.h`).
+
+The shapes in the world, such as colliders, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)). The editor gives it a category for each kind of **View > Show** (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). A line that the editor gives it shows one frame late.
+
+## Shader hot reload
+
+Shaders are not assets. They are read from the engine's `shaders/` and never cooked. The editor looks at them every so often and builds again the programs that read a file that was written (`ReloadWatcher`). The runtime never does. Art that changes on disk is the cook's to follow ([Cooking](../pipeline/importing.md#cooking)).
+
+## Key files
+
+- `src/editor/panels/inspector/card_info.h`, `cards.h` - the cards
+- `src/editor/asset_editors/` - the asset window and its editors
+- `src/editor/preview/asset_pictures.h` - `assetPicture`
+- `src/editor/overlays/gizmo/` - the markers and the gizmo

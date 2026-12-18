@@ -2,32 +2,31 @@
 
 #include <glm/glm.hpp>
 
+#include "vkm_audio/device.h"
+
+#include "ecs/entity.h"
 #include "resource/asset/audio_clip_asset.h"
-#include "system/audio/audio_device.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief A request to hear a clip once, from gameplay that owns no entity for it.
+ * @brief Asks for a clip to be played once, where no AudioSource fits: on an entity that is about to be destroyed, or for a sound that overlaps itself.
  *
- * For when no AudioSource fits: a sound on an entity about to go, or one that must
- * overlap itself. There is no id, so it cannot be stopped or moved; `loop` is ignored.
- * A request made during Simulation is heard the same frame; at the voice ceiling it
- * may be dropped (AudioDevice::play).
- *
- *   events().emit(PlaySoundEvent::at(m_chime, transform->position));
+ * The sound cannot be stopped or moved, and `loop` is ignored. One sent while a tick is replayed is not heard.
  */
 struct PlaySoundEvent {
-    AudioClipHandle clip;
-    VoiceParams     params;
+    AudioClipHandle    clip;
+    Audio::VoiceParams params;            ///< AudioSystem sets `occlusion` and `reverb`.
+    bool               acoustics = true;  ///< Whether the world's colliders muffle it and give it reverb.
+    EntityId           from{};            ///< Its body does not muffle the sound. May be null.
 
     /**
-     * @brief A request to hear @p clip once, from @p position.
+     * @brief A request to play @p clip once at @p position.
      *
-     * @param clip     Clip to play; an invalid handle is heard as nothing.
-     * @param position Where it sounds from, in world space.
-     * @param volume   Linear gain, multiplied into the master.
-     * @return The request, spatial, with every other parameter at its default.
+     * @param clip     An invalid handle plays nothing.
+     * @param position In world space.
+     * @param volume   A linear gain.
+     * @return A sound with a position, and the default for everything else.
      */
     static PlaySoundEvent at(AudioClipHandle clip, const glm::vec3& position, float volume = 1.0f) {
         PlaySoundEvent event{clip, {}};

@@ -8,47 +8,39 @@ struct SkySettings;
 
 } // namespace Vkm::Engine
 
+/**
+ * @brief The atmosphere of the procedural sky: a planet like the Earth, with Rayleigh, Mie and ozone layers, in meters. The backend writes these values into the start of every shader.
+ */
 namespace Vkm::Engine::Atmosphere {
 
-// The procedural sky's atmosphere: an Earth-like planet under Rayleigh, Mie and ozone
-// layers, in metres. The one statement of it: the backend writes it into every shader's
-// prelude, so sky and sunlight agree.
-
-constexpr float PLANET_RADIUS = 6371000.0f;  ///< Sea level, from the planet's centre.
+constexpr float PLANET_RADIUS = 6371000.0f;  ///< At sea level.
 constexpr float TOP_RADIUS    = 6471000.0f;  ///< Where the atmosphere ends.
-constexpr float EYE_ALTITUDE  = 1000.0f;     ///< Where the scene stands, above sea level.
+constexpr float EYE_ALTITUDE  = 1000.0f;     ///< How high above sea level the scene is.
 
-/// Sea-level Rayleigh scattering per metre (Bruneton's); it absorbs nothing.
-inline const glm::vec3 RAYLEIGH_SCATTERING = {5.802e-6f, 13.558e-6f, 33.1e-6f};
+inline const glm::vec3 RAYLEIGH_SCATTERING = {5.802e-6f, 13.558e-6f, 33.1e-6f};  ///< At sea level, per meter (Bruneton's values). Rayleigh absorbs nothing.
 constexpr float RAYLEIGH_SCALE_HEIGHT = 8000.0f;
 
-constexpr float MIE_SCATTERING   = 21.0e-6f;  ///< Sea-level, per metre, grey.
-constexpr float MIE_EXTINCTION   = 1.1f;      ///< Extinction over scattering.
+constexpr float MIE_SCATTERING   = 21.0e-6f;  ///< At sea level, per meter, the same for every color.
+constexpr float MIE_EXTINCTION   = 1.1f;      ///< The ratio of extinction to scattering.
 constexpr float MIE_SCALE_HEIGHT = 1200.0f;
 
-/// Ozone's absorption per metre at its peak (Hillaire's). It scatters nothing; absorbing
-/// orange, it keeps the twilight sky overhead blue.
-inline const glm::vec3 OZONE_ABSORPTION = {0.650e-6f, 1.881e-6f, 0.085e-6f};
-constexpr float OZONE_ALTITUDE   = 25000.0f;  ///< Where its tent-shaped density peaks.
-constexpr float OZONE_HALF_WIDTH = 15000.0f;  ///< Altitude either side where it reaches zero.
+inline const glm::vec3 OZONE_ABSORPTION = {0.650e-6f, 1.881e-6f, 0.085e-6f};  ///< Per meter where the layer is densest (Hillaire's values). Ozone scatters nothing.
+constexpr float OZONE_ALTITUDE   = 25000.0f;  ///< Where the ozone is densest.
+constexpr float OZONE_HALF_WIDTH = 15000.0f;  ///< How far above and below that altitude the density falls to zero, in a straight line.
 
-/// The planet's diffuse reflectance, below the horizon and in the multiple scattering.
-constexpr float GROUND_ALBEDO = 0.3f;
+constexpr float GROUND_ALBEDO = 0.3f;  ///< The share of light that the planet's ground reflects.
 
-/// Midpoint samples along a path to the top of the air, on the CPU and in the GPU's table
-/// alike, so the sun's colour and the sky's agree; within 0.1% of converged at every elevation.
-constexpr int TRANSMITTANCE_STEPS = 256;
+constexpr int TRANSMITTANCE_STEPS = 256;  ///< How many samples are taken along a path to the top of the atmosphere. The GPU's table uses the same number, so the sun's color and the sky's agree.
+
+constexpr float MIE_G = 0.76f;  ///< The asymmetry of the Mie phase function. A higher value keeps the haze closer around the sun.
 
 /**
- * @brief The air's coefficients under an authored sky, per metre at sea level.
- *
- * The constants above scaled by `SkySettings::rayleigh` and `mie`; integrators
- * apply each layer's scale height. Ozone takes no scale.
+ * @brief The coefficients of the air for one sky, per meter at sea level. Mie's are multiplied by `SkySettings::mie`.
  */
 struct Coefficients {
-    glm::vec3 rayleighScattering;  ///< Also its extinction: Rayleigh absorbs nothing
+    glm::vec3 rayleighScattering;  ///< Also the extinction.
     glm::vec3 mieScattering;
-    glm::vec3 mieExtinction;       ///< Scattering plus absorption
+    glm::vec3 mieExtinction;       ///< Scattering plus absorption.
 
     bool operator==(const Coefficients& other) const {
         return rayleighScattering == other.rayleighScattering
@@ -58,38 +50,44 @@ struct Coefficients {
 };
 
 /**
- * @brief The atmosphere's coefficients under @p sky.
+ * @brief The coefficients of the air for @p sky.
  *
- * @param sky The procedural sky whose scattering scales apply.
- * @return Its Rayleigh and Mie coefficients.
+ * @param sky Gives the haze scale.
+ * @return The Rayleigh and Mie coefficients.
  */
 Coefficients coefficients(const SkySettings& sky);
 
 /**
- * @brief How much sunlight reaches the scene, relative to a sun straight overhead.
+ * @brief The share of sunlight that gets through @p air, compared with a sun straight overhead.
  *
- * So an overhead sun keeps its authored colour; zero once the planet blocks it.
+ * @param air       Ozone is always added.
+ * @param sunHeight The sine of the sun's elevation.
+ * @return For each color channel, 1 at the zenith and 0 when the planet hides the sun.
+ */
+glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight);
+
+/**
+ * @brief The share of sunlight that gets through the air of @p sky, compared with a sun straight overhead.
  *
- * @param sky Supplies the sun's elevation and the scattering scales.
- * @return Per-channel transmittance, 1 at the zenith.
+ * @param sky Gives the sun's elevation and the haze.
+ * @return For each color channel, 1 at the zenith.
  */
 glm::vec3 sunTransmittance(const SkySettings& sky);
 
 /**
- * @brief The sun's illuminance above the air, which lights the sky.
+ * @brief The sun's illuminance above the atmosphere, which lights the sky.
  *
- * What, through the air straight down, arrives as `sky.lightColor` times
- * `sky.lightIntensity`: the one sun the scene's light and the sky both stand for.
+ * Light that comes straight down through the air arrives as `sky.lightColor` times `sky.lightIntensity`.
  *
- * @param sky Supplies the sun's colour and intensity and the air.
- * @return Per-channel illuminance at the top of the atmosphere.
+ * @param sky Gives the sun's color and intensity and the haze.
+ * @return For each color channel.
  */
 glm::vec3 solarIlluminance(const SkySettings& sky);
 
 /**
- * @brief The sun's one colour: the authored daylight colour through the atmosphere.
+ * @brief The sun's color as it arrives in the scene.
  *
- * @param sky Supplies the sun's colour, elevation and the air.
+ * @param sky Gives the sun's color and elevation and the haze.
  * @return `sky.lightColor` times sunTransmittance.
  */
 glm::vec3 sunlight(const SkySettings& sky);

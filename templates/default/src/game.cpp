@@ -1,6 +1,7 @@
-#define VKM_LOG_CATEGORY "GAME"
-
 #include "game.h"
+
+// A source file may open the engine's names, which here reach this file alone.
+using namespace Vkm::Engine;
 
 namespace Game {
 
@@ -8,11 +9,13 @@ void Spinner::onStart() {
     LOG_INFO("Spinner on entity %u turns at %.0f degrees a second", entity().slot(), degreesPerSecond);
 }
 
-void Spinner::onUpdate(float dt) {
+// On the tick, as anything that moves the world, and only where this end simulates it.
+void Spinner::onFixedUpdate(float dt) {
+    if (!isSimulated()) return;
     Transform* transform = tryGet<Transform>();
-    if (!transform || glm::dot(axis, axis) <= glm::epsilon<float>()) return;
+    if (!transform || glm::dot(spinAxis, spinAxis) <= glm::epsilon<float>()) return;
 
-    const glm::quat spin = glm::angleAxis(glm::radians(degreesPerSecond * dt), glm::normalize(axis));
+    const glm::quat spin = glm::angleAxis(glm::radians(degreesPerSecond * dt), glm::normalize(spinAxis));
     transform->rotation = glm::normalize(transform->rotation * spin);
 }
 

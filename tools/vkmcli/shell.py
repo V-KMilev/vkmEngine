@@ -1,4 +1,4 @@
-"""Running commands and talking to the person at the terminal."""
+"""Run commands, and talk to the person at the terminal. stdout holds only a command's result, and everything else goes to stderr."""
 
 from __future__ import annotations
 
@@ -20,30 +20,31 @@ def die(msg: str):
 
 
 def say(msg: str):
-    print(f"vkm: {msg}", flush=True)
+    """Say what vkm is doing, in vkm's name."""
+    note(f"vkm: {msg}")
 
 
 def note(msg: str, end: str = "\n"):
-    """Say it on stderr, for a command whose stdout is a result a caller reads."""
+    """Write `msg` unchanged to stderr. With another `end`, the next note can write over this line."""
     print(msg, end=end, file=sys.stderr, flush=True)
 
 
-# Set by -v: echo every command run, and all of its output.
+# Set by -v. Every command that is run is then printed, with all of its output.
 VERBOSE = False
 
 
 def show(cmd):
-    """Print a command as it would be typed, to be rerun by hand."""
+    """Print a command as a person would type it."""
     words = [str(c) for c in cmd]
     quoted = words if os.name == "nt" else [shlex.quote(w) for w in words]
-    print("+ " + " ".join(quoted), flush=True)
+    note("+ " + " ".join(quoted))
 
 
 def run(cmd, **kw) -> int:
-    """Run a command with its output on the terminal, and say so if it fails."""
+    """Run a command with its output on stderr. Say so when it fails."""
     if VERBOSE:
         show(cmd)
-    rc = subprocess.call([str(c) for c in cmd], **kw)
+    rc = subprocess.call([str(c) for c in cmd], stdout=sys.stderr, **kw)
     if rc and not VERBOSE:
         say(f"{Path(str(cmd[0])).name} exited with code {rc}:")
         show(cmd)
@@ -51,7 +52,7 @@ def run(cmd, **kw) -> int:
 
 
 def capture(cmd) -> tuple[int, str]:
-    """Run a command, holding its output for the caller to print or not."""
+    """Run a command and return its exit code and its output."""
     if VERBOSE:
         show(cmd)
     done = subprocess.run(
@@ -68,18 +69,15 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def program(name: str) -> str | None:
-    """The program called `name` on PATH, as this system can run it.
-
-    On Windows, name.exe: a bare name may be a shell script (llvm-mingw's objdump).
-    """
+    """Return the path of the program called `name` on PATH. On Windows that is name.exe, because a bare name may be a shell script, as llvm-mingw's objdump is."""
     return shutil.which(name + ".exe" if os.name == "nt" else name)
 
 
 def platform_tag() -> str:
-    """What a package runs on, as its name says: linux-x64, windows-x64."""
+    """Return the system a package made here runs on, such as linux-x64 or windows-x64."""
     system = "windows" if os.name == "nt" else re.sub(r"\d+$", "", sys.platform)
     machine = platform.machine().lower()
-    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(machine, machine)
+    arch = {"x86_64": "x64", "amd64": "x64"}.get(machine, machine)
     return f"{system}-{arch}"
 
 
@@ -94,10 +92,11 @@ def megabytes(n: int) -> str:
 
 
 @contextlib.contextmanager
-def step(label: str, measured: Path | None = None):
-    """Print a package step with how long it took and what it wrote."""
+def step(label: str, *measured: Path):
+    """Print a step of the packaging, how long it took, and the size of the `measured` paths that exist."""
     start = time.monotonic()
-    print(f"  {label} ...", end="", flush=True)
+    note(f"  {label} ...", end="")
     yield
-    size = f", {megabytes(size_of(measured))}" if measured is not None and measured.exists() else ""
-    print(f" {time.monotonic() - start:.1f} s{size}", flush=True)
+    there = [m for m in measured if m.exists()]
+    size = f", {megabytes(sum(size_of(m) for m in there))}" if there else ""
+    note(f" {time.monotonic() - start:.1f} s{size}")

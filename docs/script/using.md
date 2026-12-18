@@ -1,0 +1,192 @@
+# Behaviors in a game
+
+A behavior is a C++ class of your game that gives an entity its rules. This page shows how to write one, which values a designer can tune, and what it can ask the engine for. It also says what happens while the game is paused, and how your code is reloaded. Read it when you write your first one, and come back for the rules.
+
+A behavior derives from `Behavior<T>`, overrides the hooks it needs, and sits on an entity in a `ScriptComponent`. In each tick behaviors run before animation and physics, so what `onFixedUpdate` writes moves the world in that same tick. A character's input is the exception. The controller reads it after the physics step, so the character moves from the next tick ([physics](../physics/using.md#the-character-controller)). A frame runs its ticks first, and `onUpdate` after them.
+
+## Your first behavior
+
+Your code is every `.cpp` file in the project's `src/`, and `vkm build` makes the project's module from it. Include `system/script/behavior_api.h`. It brings what gameplay commonly needs: the base class, every component, input, physics queries, the UI, the network session and the log, where a game's lines have the category `GAME`. Include anything else by its path under `src/engine/`.
+
+**The class and its fields.** Derive from `Behavior<YourClass>`, put the values a designer tunes in a public block, and list them in a reflect block below the class, one `VKM_F` row for each field. The class name is the behavior's name: what a scene file stores, and what the editor lists.
+
+```cpp
+// src/crate.h
+#pragma once
+
+#include "system/script/behavior_api.h"
+
+namespace Game {
+
+namespace Engine = Vkm::Engine;
+
+class Crate : public Engine::Behavior<Crate> {
+    public:
+        void onStart() override;
+        void onFixedUpdate(float dt) override;
+        void onCollisionEnter(const Engine::Collision& hit) override;
+
+    public:
+        float     pushStrength = 6.0f;
+        glm::vec4 glowColor    = {1.0f, 0.6f, 0.2f, 1.0f};
+
+        Engine::AssetRef<Engine::AudioClipAsset> thud;
+};
+
+} // namespace Game
+
+VKM_BEHAVIOR(::Game::Crate)
+    VKM_F(pushStrength, 0.0f, 20.0f, "How hard a push shoves it, m/s")
+    VKM_F(glowColor)
+    VKM_F(thud, "Played when it lands")
+VKM_REFLECT_END()
+```
+
+A row takes the field alone, the field and a tip, or the field, a range and a tip. The inspector keeps the value in the range and shows the tip over the row, so the tip is the field's description and the class needs no comment for it. A `glm::vec3` or `glm::vec4` whose name ends in `color` gets a color picker. A field without a row is runtime state: it is not saved, shown or copied. A behavior with nothing to tune still needs the block, without rows.
+
+**Registering it.** The block registers the behavior, so `src/module.cpp` names none of them. A behavior whose header no `.cpp` includes is not compiled, and so not registered.
+
+```cpp
+#include "system/script/behavior_api.h"
+
+VKM_GAME_MODULE()
+```
+
+**Attaching it.** In the editor, pick it from the entity's Add Component, under **Behaviors**. In code, `addBehavior` gives the entity a `ScriptComponent` if it has none, and returns the new behavior:
+
+```cpp
+addBehavior<Game::Crate>(entity).pushStrength = 9.0f;            // inside a behavior
+Game::Crate& crate = addBehavior<Game::Crate>(scene, entity);  // elsewhere, such as where a player is made
+```
+
+**Reading input.** List the action once, in `project.json`'s `actions` - `"Push": ["E"]` - and ask for it by name ([input](../input.md)):
+
+```cpp
+// src/crate.cpp
+#include "crate.h"
+
+using namespace Vkm::Engine;
+
+void Game::Crate::onStart() {
+    LOG_INFO("Crate %u ready", entity().slot());
+}
+
+void Game::Crate::onFixedUpdate(float) {
+    Rigidbody* body = tryGet<Rigidbody>();
+    if (body && isSimulated() && pressed("Push")) body->linearVelocity += Math::WORLD_FORWARD * pushStrength;
+}
+```
+
+**Collisions.** A body is a `Collider` and a `Rigidbody` together; a Collider alone touches nothing. `onCollisionEnter` / `onCollisionStay` / `onCollisionExit` and `onTriggerEnter` / `onTriggerStay` / `onTriggerExit` hear this entity's contacts ([physics](../physics/using.md#events)).
+
+**A sound.** `playSoundAt` plays a sound once at a place, and `playSound` plays it at this entity. A sound that must follow something, loop or stop is an `AudioSource` ([audio](../audio/using.md)).
+
+```cpp
+void Game::Crate::onCollisionEnter(const Collision& hit) {
+    playSoundAt(thud, hit.point);
+}
+```
+
+**Another behavior.** `findBehavior<T>(entity)` gives the `T` on an entity, or null. `findInScene<T>()` gives the one `T` of the whole scene, for a behavior that a game has one of, such as a director or a menu.
+
+**An event.** `subscribe` listens for the event that the lambda takes, until the behavior goes. The event can be a struct of your own ([events](../core/events.md)). A UI control is heard by its entity: `onClick(button, fn)` and `onChange(control, fn)` ([ui](../ui/using.md#interaction)).
+
+```cpp
+subscribe([this](const CrateReset& event) { reset(); });
+```
+
+Before writing a second behavior, read [Time and pause](#time-and-pause).
+
+## Behavior
+
+`BehaviorBase` (`system/script/behavior_base.h`) holds every hook and every call, and the comment at each says what it does. These are the rules that span several of them:
+
+- **The services**, from `scene()` to `debugDraw()`, work in every hook and callback, and not in a constructor. Ask for them each time, as keeping one saves nothing.
+- **A game gets a part of some services.** `input()`, `clock()` and `net()` (`system/script/game_handles.h`) leave out what only the engine's programs may do. `window()` is read only: the window's mode, vsync and frame cap change through `graphics()`.
+- **`destroy()` waits until every behavior has run, and `loadScene()` and `restartScene()` until the end of the frame.** So a behavior may end its own entity or its scene.
+- **`project()`** is the game's `project.json`: its name and version for a menu. `playerFile(name)` is a file of the game's own in the player's folder ([io](../io/using.md#a-games-own-files)). `quit()` leaves the game at the frame's end; in the editor it stops Play.
+- **Spawning.** `spawn(name, parent)` makes an entity, and `instantiate(prefab, at, parent)` builds a prefab, both on this computer only. For something that every player should see, the server calls `instantiateShared` ([networking](../net/using.md#spawning)). `at` is a place in the world, also for an instance with a parent, which moves with it from there.
+- **Where things are.** `worldPosition()` and `worldRotation()` say where this entity stands now, with any move made in this tick, and they take another entity too. `findPart(name)` and `findPartWith<T>()` find one part at or below this entity. `HierarchyOperations::collectSubtree(scene(), entity())` lists every part ([hierarchy](../ecs/hierarchy.md#walking-it)). `setHidden(scene(), part, true)` hides a part with everything below it ([hiding](../ecs/hierarchy.md#hiding)).
+- **The screen.** To aim the cursor into the world or pin a label, ask `screen()`, not `window()`: in the editor the scene is not the whole window ([ui](../ui/using.md#the-world-on-the-screen)).
+- **Networking.** A behavior that asks [the five questions](../net/using.md#the-five-questions) runs offline and online.
+
+## Fields
+
+One block serves the inspector, saving, copying and hot reload. A field may be a `float`, `int`, `bool`, `std::string`, a glm vector or quaternion, a `VKM_ENUM_NAMES` enum, an `AssetRef<Asset>`, a `PrefabRef`, or a `VKM_REFLECT`-ed struct; anything else is a compile error that says so.
+
+**An asset is an `AssetRef<Asset>`** (`resource/asset_ref.h`), never a string. The asset loads with the scene, and the field is its handle, as in `resources().get(thud)` and `playSound(thud)`. An empty one names no asset. A name for which there is no file is kept, so a save writes it back. **A prefab is a `PrefabRef`** (`io/scene/prefab_ref.h`), its path in the project, which `instantiate` takes.
+
+### Where your types live
+
+**In your own namespace, never in `Vkm::Engine`.** A behavior is known by its class name alone, so a module with two behaviors of one name is refused, even when their namespaces differ. **A header names the engine as `Engine::`**, through `namespace Engine = Vkm::Engine;` inside your namespace, and never says `using namespace`, which would open the engine's names in every file that includes it. **A `.cpp` says `using namespace Vkm::Engine;`** after its includes.
+
+### Authored fields inside a prefab instance
+
+Every instance of a prefab has the prefab's values in its behaviors' fields. To change one, edit the prefab.
+
+## Time and pause
+
+Three tick hooks, two timelines:
+
+| Hook | Timeline | Runs | `dt` is |
+|------|----------|------|---------|
+| `onFixedUpdate(dt)` | simulation | once per fixed step: never, once or many times in a frame | `fixedStep()` |
+| `onUpdate(dt)` | simulation | only on frames where simulation time advanced | `simDelta()`, always `> 0` |
+| `onRealtimeUpdate(dt)` | real | every frame, paused or not: menus, unscaled timers, a key that quits | `deltaTime()`, always `> 0` |
+
+1. **Paused, `onUpdate` and `onFixedUpdate` do not run at all** - not with a zero delta. Time scale reaches both.
+2. **In `onFixedUpdate`, `pressed()` reads the tick's command**, never the frame, so a press counts once however many ticks a frame has ([input](../input.md#on-the-tick)). A behavior that moves anything also asks `isSimulated()`.
+3. **A behavior starts in the first frame that its world plays**, before its other hooks. While the game's own pause or a menu stops time, new ones start before `onRealtimeUpdate`, so a menu that pauses the game answers its buttons even when it is shown from the first frame ([ui](../ui/using.md#menus-that-pause-the-game)). A scene that is only open in the editor runs nothing. Under the editor's Pause, a new behavior waits for Play or Step.
+4. **`destroy()` and `loadScene()` work while paused**, so a pause menu can quit to the main menu. The game's own pause outlasts a load: in the new world time stands still until one of its behaviors resumes the clock.
+5. **Contact hooks run at the start of the next tick**, before its `onFixedUpdate`. By then the body's velocity has changed, so read the hit from the hook's `Collision`, not from the body.
+6. **Within a frame `onUpdate` runs before `onRealtimeUpdate`**, and both see the same press: put a toggle in one of them.
+7. **In `onUpdate` a moving body stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
+8. **`clock()` is the game's clock.** It has `setPaused()`, `setTimeScale()` and `requestStep()`, and `isStopped()` says whether a pause, a menu or a time scale of 0 stops the game's time. The game's pause and the editor's are two: resuming one never resumes the other.
+9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Let a timer that the player must see count only while `isCovered()` is false.
+
+Not supported: per-entity time scales, a nested pause stack, pausing single systems, behaviors in Edit mode.
+
+## Work beside the frame
+
+Work that takes longer than a frame runs on the engine's thread pool (`vkm_platform/threading/thread_pool.h`), as a `Batch` that the behavior holds. The batch does not copy the work, so declare the work as a member before it:
+
+```cpp
+std::atomic<bool>           m_found{false};
+std::function<void(size_t)> m_search = [this](size_t) { m_path = findPath(m_from, m_to); m_found = true; };
+Vkm::Platform::Batch        m_batch{m_search};
+```
+
+`Vkm::Platform::addBatch(m_batch, 1)` starts the work. `onUpdate` asks whether it is done, and then waits for it, which returns at once:
+
+```cpp
+if (m_found.exchange(false)) {
+    Vkm::Platform::waitForBatch(m_batch);
+    follow(m_path);
+}
+```
+
+- **Wait for every batch as soon as its work is done.** The pool has a fixed number of slots, which the engine's batches and yours share. A batch holds a slot from `addBatch` until `waitForBatch`, even when its work is over. When no slot is free, a new batch runs only once you wait for it, on the thread that waits, and the engine's own loops run on one thread.
+- **Put many pieces of work in one batch.** `addBatch(m_batch, count)` calls the work once for each index below `count`. So one behavior that finds the paths of a hundred walkers holds one slot. With a batch in each walker, they would hold a hundred.
+- **Wait in `onDestroy` too,** because the work may still run. The behavior is gone after it, and so may be your code, as the editor unloads the module for a reload. A wait for work that is over, or that never started, returns at once.
+- **Read the result only once the work says that it is done.** Here the work sets `m_found` last. The work itself must not touch an entity, an asset or an event.
+- **Do not use `addTask`.** Nothing can wait for such a task, so a reload could unload the code while it runs. A thread that the game starts itself must also end in `onDestroy`.
+
+For a loop over many things, `Vkm::Platform::parallelFor(count, 1, fn)` shares the loop between the threads and returns once all of it is done. Raise the 1 when one step is so short that a thread should take several.
+
+## The gameplay module
+
+The engine holds no gameplay: **the project brings its code**, built into `game.dll` / `libgame.so` in its own `bin/` ([building](../tools/building.md#build-and-run)). The editor, the runtime and the server load it the same way. A module has up to three functions that they call (`system/script/module/module_entry.h`). `VKM_GAME_MODULE()` writes the two that are required. A networked game writes the third itself, marked `VKM_MODULE_ENTRY`:
+
+| Entry | Required? | Purpose |
+|-------|-----------|---------|
+| `vkmModuleEngineVersion` | Yes | The engine version the module was built with; another one is refused, as it may lay out its types in another way |
+| `vkmRegisterBehaviors` | Yes | Registers every `VKM_BEHAVIOR` |
+| `vkmSetupNetwork` | Optional | What a joining player is given ([networking](../net/using.md#what-a-player-is)) |
+
+### Hot reload
+
+The editor reloads a new build on its own ([editor](../editor/using.md#projects-and-builds)). During play it stops, swaps the module and plays again. Every behavior is made again from its fields, so `onStart` runs again.
+
+- **Statics do not survive a reload.** State that must survive belongs in reflected fields, a component or an asset.
+- **Assets made in `onStart` need no check**: `resources().add` replaces the asset that has the same name.
+- **A reload that fails is reported**, and play stays stopped. The module that ran stays loaded, so you can play the old build. Only when two behaviors of the new build share a name does the old one go too: the scene then keeps its behaviors as text, until a build that loads.

@@ -1,0 +1,287 @@
+#include "session/asset/file_import.h"
+
+#include <algorithm>
+#include <exception>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "base/free_name.h"
+#include "base/utf8.h"
+#include "cook/cook.h"
+#include "core/frame_context.h"
+#include "editor_core_context.h"
+#include "editor_state.h"
+#include "import/model/model_import.h"
+#include "import/model/source_model.h"
+#include "io/asset/asset_folder.h"
+#include "io/asset/asset_loader.h"
+#include "io/asset/asset_names.h"
+#include "io/project/roots.h"
+#include "undo/entity_commands.h"
+#include "undo/entity_snapshot.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
+#include "resource/asset/texture_asset.h"
+#include "resource/resource_manager.h"
+#include "session/asset/editor_cook.h"
+#include "session/play_session.h"
+
+namespace Vkm::Engine::FileImport {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+enum class Imported { Model, Image, Sound, Font };
+
+template<typename List>
+bool among(const List& list, const std::string& extension) {
+    return std::find(list.begin(), list.end(), extension) != list.end();
+}
+
+std::optional<Imported> importedAs(const fs::path& file) {
+    const std::string extension = lowercaseExtension(file);
+    if (among(MODEL_EXTENSIONS, extension)) return Imported::Model;
+    if (among(IMAGE_EXTENSIONS, extension)) return Imported::Image;
+    if (among(AUDIO_EXTENSIONS, extension)) return Imported::Sound;
+    if (among(FONT_EXTENSIONS, extension))  return Imported::Font;
+    return std::nullopt;
+}
+
+std::string_view homeOf(Imported kind) {
+    switch (kind) {
+        case Imported::Model: return Roots::MODELS_FOLDER;
+        case Imported::Image: return Roots::TEXTURES_FOLDER;
+        case Imported::Sound: return Roots::SOUNDS_FOLDER;
+        case Imported::Font:  return Roots::FONTS_FOLDER;
+    }
+    return {};
+}
+
+struct Placed {
+    fs::path    file;  ///< Empty when it could not be copied into the project.
+    std::string note;  ///< Why the import failed, or which files were not copied.
+};
+
+fs::path below(const fs::path& file, const fs::path& dir) {
+    std::error_code ec;
+    const fs::path inside = fs::weakly_canonical(file, ec).lexically_relative(fs::weakly_canonical(dir, ec));
+    if (inside.empty() || *inside.begin() == "..") return {};
+    return inside;
+}
+
+bool sameBytes(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    if (fs::file_size(a, ec) != fs::file_size(b, ec) || ec) return false;
+    std::ifstream ia(a, std::ios::binary);
+    std::ifstream ib(b, std::ios::binary);
+    return std::equal(
+        std::istreambuf_iterator<char>(ia),
+        std::istreambuf_iterator<char>(),
+        std::istreambuf_iterator<char>(ib)
+    );
+}
+
+fs::path freeName(const fs::path& wanted) {
+    const std::string extension = wanted.extension().string();
+    const auto taken = [&](const std::string& stem) {
+        std::error_code ec;
+        return fs::exists(wanted.parent_path() / (stem + extension), ec);
+    };
+    return wanted.parent_path() / (firstFreeName(wanted.stem().string(), taken) + extension);
+}
+
+Placed placeFile(const fs::path& file, const fs::path& dir) {
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::path target = dir / file.filename();
+    if (fs::exists(target, ec)) {
+        if (sameBytes(file, target)) return {target, {}};
+        target = freeName(target);
+    }
+    if (!fs::copy_file(file, target, ec)) {
+        return {{}, "Could not copy " + file.string() + " into the project: " + ec.message()};
+    }
+    return {target, {}};
+}
+
+size_t placeModelFiles(const fs::path& model, const fs::path& folder) {
+    std::error_code ec;
+    const std::vector<fs::path> named = filesNamedBy(model, ModelFiles::AndImages);
+    size_t left = 0;
+    for (size_t i = 1; i < named.size(); ++i) {
+        const fs::path from     = named[i];
+        const fs::path relative = from.lexically_relative(model.parent_path().lexically_normal());
+        const fs::path to       = (folder / relative).lexically_normal();
+        const bool found = !relative.empty() && !below(to, folder).empty() && fs::exists(from, ec);
+        if (!found || !Utf8::isValid(relative.string())) {
+            ++left;
+            continue;
+        }
+        fs::create_directories(to.parent_path(), ec);
+        if (!fs::exists(to, ec)) fs::copy_file(from, to, ec);
+    }
+    return left;
+}
+
+Placed placeModel(const fs::path& model, const fs::path& models) {
+    std::error_code ec;
+    fs::path folder = models / model.stem();
+    if (fs::exists(folder, ec) && !sameBytes(model, folder / model.filename())) folder = freeName(folder);
+    fs::create_directories(folder, ec);
+
+    const fs::path placed = folder / model.filename();
+    if (!fs::exists(placed, ec) && !fs::copy_file(model, placed, ec)) {
+        return {{}, "Could not copy " + model.string() + " into the project: " + ec.message()};
+    }
+    const size_t left = placeModelFiles(model, folder);
+    if (left == 0) return {placed, {}};
+    const std::string note = std::to_string(left) + " file(s) " + model.filename().string()
+        + " names were missing, outside its folder or not named in UTF-8; it may import without them";
+    return {placed, note};
+}
+
+Placed intoProject(const fs::path& file, Imported kind, const fs::path& assets) {
+    if (!below(file, assets).empty()) return {file, {}};
+    const fs::path home = assets / homeOf(kind);
+    return kind == Imported::Model ? placeModel(file, home) : placeFile(file, home);
+}
+
+// @p world is the Document::open of the world that the import was asked in.
+void placeImported(const std::string& name, const std::weak_ptr<char>& world, EditorCoreContext& ec) {
+    EditorState& state = ec.state;
+    const bool playing = ec.play.isPlaying();
+    if (playing || world.expired() || ec.frame.sceneChange.replacing()) {
+        const std::string why = playing ? "the game is playing" : "another scene was opened";
+        const std::string message = name + " is imported but not placed, because " + why
+            + ". Import it again to place it.";
+        state.shell.toasts.push(ToastKind::Info, message);
+        return;
+    }
+    const ModelImport imported = importModelIntoScene(name, ec.frame.resources, ec.frame.scene);
+    if (imported.root) {
+        // An undo step, because the new entities may have taken a slot that the undo of an earlier delete needs.
+        SubtreeSnapshot made = SubtreeSnapshot::capture(ec.frame.scene, imported.root);
+        state.document.commands.push(std::make_unique<CreateSubtreeCommand>(std::move(made), "Import Model"));
+        state.document.selection.select(imported.root);
+    } else if (imported.ok) {
+        // The file has clips but no mesh.
+        const std::string message = "Imported " + std::to_string(imported.clips)
+            + " clip(s). The file has no mesh, so nothing was added to the scene.";
+        state.shell.toasts.push(ToastKind::Done, message);
+    } else {
+        state.shell.toasts.push(ToastKind::Error, "Could not import '" + name + "'");
+    }
+}
+
+// The image is read as a color texture.
+void showImage(const std::string& name, EditorCoreContext& ec) {
+    ResourceManager& resources = ec.frame.resources;
+    EditorState& state = ec.state;
+    // Checked first, because a load would return the existing texture without saying so.
+    if (resources.findByName<TextureAsset>(name)) {
+        state.shell.toasts.push(ToastKind::Info, name + " is already imported");
+        return;
+    }
+    DeferredReads reads;
+    if (!loadTexture(name, {}, Loader(resources).readingLater(reads))) {
+        state.shell.toasts.push(ToastKind::Error, "Could not import " + name);
+        return;
+    }
+    auto bake = [name, reads = std::move(reads)]() mutable -> EditorCook::Completion {
+        // The cook reports an image that it cannot cook, and the texture stays empty.
+        Cook::cookAsset(AssetFolder::project(), AssetType::Texture, name, {});
+        return [reads = std::move(reads)](EditorCoreContext&) mutable { startReads(reads); };
+    };
+    state.project.cook->post("cooking " + name, std::move(bake));
+}
+
+template<typename Asset>
+void loadCooked(const std::string& name, EditorCoreContext& ec) {
+    ResourceManager& resources = ec.frame.resources;
+    if (resources.findByName<Asset>(name)) {
+        ec.state.shell.toasts.push(ToastKind::Info, name + " is already imported");
+        return;
+    }
+    if (loadAsset<Asset>(name, resources)) return;
+    ec.state.shell.toasts.push(ToastKind::Error, "Could not decode " + name);
+}
+
+EditorCook::Completion say(ToastKind kind, std::string what) {
+    return [kind, what = std::move(what)](EditorCoreContext& ec) { ec.state.shell.toasts.push(kind, what); };
+}
+
+void importCooked(
+    const std::string& name,
+    Imported kind,
+    const std::weak_ptr<char>& world,
+    EditorCoreContext& ec
+) {
+    switch (kind) {
+        case Imported::Model: placeImported(name, world, ec); return;
+        case Imported::Image: showImage(name, ec); return;
+        case Imported::Sound: loadCooked<AudioClipAsset>(name, ec); return;
+        case Imported::Font:  loadCooked<FontAsset>(name, ec); return;
+    }
+}
+
+EditorCook::Completion bringIn(const fs::path& dropped, const std::weak_ptr<char>& world) {
+    AssetFolder& folder = AssetFolder::project();
+    std::error_code notThere;
+    if (!fs::is_regular_file(dropped, notThere)) {
+        return say(ToastKind::Error, dropped.string() + " is not a file; bring in the files themselves");
+    }
+    if (const std::string file = dropped.filename().string(); !Utf8::isValid(file)) {
+        const std::string why = "' is not named in UTF-8, so nothing could name it: rename it first";
+        return say(ToastKind::Error, "'" + Utf8::mended(file) + why);
+    }
+    const std::optional<Imported> kind = importedAs(dropped);
+    if (!kind) {
+        const std::string file = dropped.filename().string();
+        return say(ToastKind::Error, file + ": not a model, an image, a sound or a font the editor reads");
+    }
+    Placed placed;
+    // A file whose reading throws ends only its own import.
+    try {
+        placed = intoProject(dropped, *kind, folder.assetsDir());
+    } catch (const std::exception& e) {
+        placed = {{}, "Could not read " + dropped.string() + ": " + e.what()};
+    }
+    if (placed.file.empty()) return say(ToastKind::Error, placed.note);
+
+    const fs::path    root = folder.root().lexically_normal();
+    const std::string name = placed.file.lexically_normal().lexically_relative(root).generic_string();
+    // An image is cooked when it is loaded.
+    const bool cooked = *kind == Imported::Image || Cook::cookFile(folder, name);
+    return [name, note = placed.note, kind = *kind, cooked, world](EditorCoreContext& ec) {
+        if (!note.empty()) ec.state.shell.toasts.push(ToastKind::Info, note);
+        if (!cooked) {
+            const std::string message = "Could not import " + name + ": the Console says why";
+            ec.state.shell.toasts.push(ToastKind::Error, message);
+            return;
+        }
+        try {
+            importCooked(name, kind, world, ec);
+        } catch (const std::exception& e) {
+            ec.state.shell.toasts.push(ToastKind::Error, "Could not import " + name + ": " + e.what());
+        }
+    };
+}
+
+} // namespace
+
+void importFiles(const std::vector<std::string>& paths, EditorState& state) {
+    for (const std::string& named : paths) {
+        const fs::path dropped = Roots::resolveProjectPath(named);
+        auto job = [dropped, world = std::weak_ptr<char>(state.document.open)] { return bringIn(dropped, world); };
+        state.project.cook->post("bringing in " + dropped.string(), std::move(job));
+    }
+}
+
+} // namespace Vkm::Engine::FileImport

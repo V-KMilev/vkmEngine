@@ -2,151 +2,242 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
 
-#include <GL/glew.h>
 #include <glm/gtc/type_ptr.hpp>
 
-#include "gl_compute_shader.h"
-#include "gl_error_handle.h"
-#include "gl_texture.h"
+#include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/shader/compute_shader.h"
+#include "vkm_opengl/texture/texture.h"
 
+#include "asset/gl_texture_conversion.h"
+#include "asset/gl_upload_id.h"
+#include "base/fnv1a.h"
 #include "convention/gl_bindings.h"
+#include "resource/asset/texture_params.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-/// The anisotropy the arrays take, as the ocean's fields do: a terrain is mostly seen at a slant.
-constexpr float MAX_ANISOTROPY = 8.0f;
-
-/// The units the LAYERED programs read the arrays on (shaders/surface.glsl).
 constexpr uint32_t ARRAY_UNITS[3] = {
-    GLBindings::TextureSlots::CLEARCOAT,
-    GLBindings::TextureSlots::TRANSMISSION,
-    GLBindings::TextureSlots::METALLIC,
-};
+    GLBindings::LayerTextureSlots::ALBEDO,
+    GLBindings::LayerTextureSlots::NORMAL,
+    GLBindings::LayerTextureSlots::SURFACE,
+};  ///< The units the LAYERED programs read the arrays on, in the arrays' order.
+
+uint64_t chainTexels(const glm::uvec2& size) {
+    uint64_t texels = 0;
+    for (uint32_t level = 0; level < mipChainLength(size.x, size.y); ++level) {
+        texels += uint64_t{mipExtent(size.x, level)} * mipExtent(size.y, level);
+    }
+    return texels;
+}
 
 } // namespace
 
-GLLayerMaps::~GLLayerMaps() {
-    for (Array& array : m_arrays) release(array);
+GLLayerMaps::GLLayerMaps()  = default;
+GLLayerMaps::~GLLayerMaps() = default;
+
+uint64_t GLLayerMaps::Array::oldest() const {
+    return std::min_element(layers.begin(), layers.end(), [](const Filled& a, const Filled& b) { return a.at < b.at; })->at;
+}
+
+std::optional<GLLayerMaps::Work> GLLayerMaps::next(const Layers& layers) const {
+    const std::array<Fill, ARRAYS> fills = fillsOf(layers);
+    std::optional<Work> first;
+    const auto offer = [&](const Work& work) {
+        if (!first || work.last < first->last) first = work;
+    };
+    for (size_t a = 0; a < ARRAYS; ++a) {
+        const glm::uvec2 size = sizeOf(fills[a]);
+        const bool begun = m_coming[a].isMade();
+        const Array& filled = begun ? m_coming[a] : m_drawn[a];
+        if (!begun && (filled.texture.width() != size.x || filled.texture.height() != size.y)) {
+            offer({a, std::nullopt, MaterialAsset::MAX_LAYERS * chainTexels(size), filled.oldest()});
+            continue;
+        }
+        const uint64_t texels = chainTexels({filled.texture.width(), filled.texture.height()});
+        for (uint32_t layer = 0; layer < MaterialAsset::MAX_LAYERS; ++layer) {
+            const Filled& held = filled.layers[layer];
+            if (begun ? held.at == 0 : isStale(held, fills[a], layer)) offer({a, layer, texels, held.at});
+        }
+    }
+    return first;
+}
+
+void GLLayerMaps::run(
+    const Work& work,
+    const Layers& layers,
+    Vkm::OpenGL::ComputeShader& copy,
+    float anisotropy,
+    GLSpentTextures& spent
+) {
+    const Fill fill = fillsOf(layers)[work.array];
+    Array& drawn    = m_drawn[work.array];
+    Array& coming   = m_coming[work.array];
+    if (!work.layer) {
+        coming = make(fill, anisotropyFor(fill.color, anisotropy));
+        return;
+    }
+    Array& filled = coming.isMade() ? coming : drawn;
+    fillLayer(filled.texture, fill, *work.layer, copy);
+    filled.layers[*work.layer] = filledFrom(fill, *work.layer);
+    Vkm::OpenGL::memoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+    if (!coming.isFilled()) return;
+    if (drawn.isMade()) spent.add(std::move(drawn.texture), std::move(drawn.colors));
+    drawn = std::exchange(coming, {});
 }
 
 void GLLayerMaps::build(
-    const std::array<Layer, MaterialAsset::MAX_LAYERS>& layers,
-    uint64_t key,
-    const Vkm::GL::ComputeShader& copy
+    const Layers& layers,
+    Vkm::OpenGL::ComputeShader& copy,
+    float anisotropy,
+    GLSpentTextures& spent
 ) {
-    if (m_built && key == m_key) return;
-    m_key   = key;
-    m_built = true;
+    for (std::optional<Work> work = next(layers); work; work = next(layers)) run(*work, layers, copy, anisotropy, spent);
+}
 
-    Fill albedo;
-    Fill normal;
-    Fill surface;
-    albedo.srgb = true;
+void GLLayerMaps::spend(GLSpentTextures& spent) {
+    for (std::array<Array, ARRAYS>* arrays : {&m_drawn, &m_coming}) {
+        for (Array& array : *arrays) {
+            if (array.isMade()) spent.add(std::move(array.texture), std::move(array.colors));
+            array = {};
+        }
+    }
+}
+
+bool GLLayerMaps::isFilled() const {
+    return std::all_of(m_drawn.begin(), m_drawn.end(), [](const Array& array) { return array.isMade(); });
+}
+
+uint64_t GLLayerMaps::look() const {
+    uint64_t look = FNV1A_OFFSET_BASIS;
+    for (const Array& array : m_drawn) {
+        for (const Filled& layer : array.layers) look = fnv1a64Words(&layer.at, 1, look);
+    }
+    return look;
+}
+
+void GLLayerMaps::setAnisotropy(float anisotropy) {
+    for (std::array<Array, ARRAYS>* arrays : {&m_drawn, &m_coming}) {
+        for (size_t a = 0; a < ARRAYS; ++a) {
+            Array& array = (*arrays)[a];
+            if (!array.isMade()) continue;
+            Vkm::OpenGL::Sampling sampling = array.texture.sampling();
+            sampling.maxAnisotropy = anisotropyFor(a == 0, anisotropy);
+            array.texture.setSampling(sampling);
+            array.colors.setSampling(sampling);
+        }
+    }
+}
+
+void GLLayerMaps::bind(const GLLayerMaps& neutral) const {
+    for (size_t a = 0; a < ARRAYS; ++a) {
+        const Array& array = m_drawn[a].isMade() ? m_drawn[a] : neutral.m_drawn[a];
+        if (array.colors.id() != 0) array.colors.bindSlot(ARRAY_UNITS[a]);
+        else                        array.texture.bindSlot(ARRAY_UNITS[a]);
+    }
+}
+
+std::array<GLLayerMaps::Fill, GLLayerMaps::ARRAYS> GLLayerMaps::fillsOf(const Layers& layers) {
+    std::array<Fill, ARRAYS> fills{};
+    Fill& albedo  = fills[0];
+    Fill& normal  = fills[1];
+    Fill& surface = fills[2];
+    albedo.color    = true;
     normal.empty[0] = normal.empty[1] = 0.5f;
     for (size_t i = 0; i < layers.size(); ++i) {
         const Layer& layer = layers[i];
         albedo.sources[i]  = layer.albedo;
-        albedo.copies[i]   = layer.albedo ? Copy::Albedo : Copy::Fill;
+        albedo.copies[i]   = layer.albedo.place.page ? Copy::Albedo : Copy::Fill;
         normal.sources[i]  = layer.normal;
-        normal.copies[i]   = layer.normal ? Copy::Normal : Copy::Fill;
+        normal.copies[i]   = layer.normal.place.page ? Copy::Normal : Copy::Fill;
         surface.sources[i] = layer.surface;
-        surface.copies[i]  = !layer.surface ? Copy::Fill
-            : layer.gltfSurface             ? Copy::RoughnessMetallic
+        surface.copies[i]  = !layer.surface.place.page ? Copy::Fill
+            : layer.gltfSurface                     ? Copy::RoughnessMetallic
             : Copy::AoRoughnessMetallic;
     }
-    fillArray(m_arrays[0], albedo, copy);
-    fillArray(m_arrays[1], normal, copy);
-    fillArray(m_arrays[2], surface, copy);
-    VKM_GL_CHECK(glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT));
+    return fills;
 }
 
-void GLLayerMaps::bind() const {
-    for (size_t i = 0; i < m_arrays.size(); ++i) {
-        VKM_GL_CHECK(glBindTextureUnit(ARRAY_UNITS[i], m_arrays[i].view));
-    }
+GLLayerMaps::Filled GLLayerMaps::filledFrom(const Fill& fill, uint32_t layer) {
+    const Copy copy = fill.copies[layer];
+    return {copy == Copy::Fill ? uint64_t{0} : fill.sources[layer].upload, copy, newUploadId()};
 }
 
-void GLLayerMaps::fillArray(Array& array, const Fill& fill, const Vkm::GL::ComputeShader& copy) {
-    // The largest map's size, so no layer is read coarser than it was made.
-    uint32_t width  = 4;
-    uint32_t height = 4;
-    for (const Vkm::GL::Texture2D* source : fill.sources) {
-        if (!source) continue;
-        width  = std::max(width, source->getParams().width);
-        height = std::max(height, source->getParams().height);
-    }
-    width  = std::min(width, MAX_SIZE);
-    height = std::min(height, MAX_SIZE);
+bool GLLayerMaps::isStale(const Filled& filled, const Fill& fill, uint32_t layer) {
+    const Copy copy = fill.copies[layer];
+    return filled.copy != copy || (copy != Copy::Fill && filled.upload != fill.sources[layer].upload);
+}
 
-    if (array.width != width || array.height != height || !array.texture) {
-        release(array);
-        array.width  = width;
-        array.height = height;
-        array.levels = static_cast<uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1;
-        const auto layers = static_cast<GLsizei>(MaterialAsset::MAX_LAYERS);
-        VKM_GL_CHECK(glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &array.texture));
-        VKM_GL_CHECK(glTextureStorage3D(array.texture, array.levels, GL_RGBA8, width, height, layers));
-        array.view = array.texture;
-        if (fill.srgb) {
-            // Written as sRGB bytes, sampled decoded: an image cannot be written as sRGB.
-            VKM_GL_CHECK(glGenTextures(1, &array.view));
-            const GLuint view = array.view;
-            VKM_GL_CHECK(
-                glTextureView(
-                    view,
-                    GL_TEXTURE_2D_ARRAY,
-                    array.texture,
-                    GL_SRGB8_ALPHA8,
-                    0,
-                    array.levels,
-                    0,
-                    layers
-                )
-            );
-        }
-        VKM_GL_CHECK(glTextureParameteri(array.view, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR));
-        VKM_GL_CHECK(glTextureParameteri(array.view, GL_TEXTURE_MAG_FILTER, GL_LINEAR));
-        VKM_GL_CHECK(glTextureParameteri(array.view, GL_TEXTURE_WRAP_S, GL_REPEAT));
-        VKM_GL_CHECK(glTextureParameteri(array.view, GL_TEXTURE_WRAP_T, GL_REPEAT));
-        const float anisotropy = std::min(Vkm::GL::maxSupportedAnisotropy(), MAX_ANISOTROPY);
-        if (anisotropy > 1.0f) {
-            VKM_GL_CHECK(glTextureParameterf(array.view, GL_TEXTURE_MAX_ANISOTROPY, anisotropy));
-        }
+glm::uvec2 GLLayerMaps::sizeOf(const Fill& fill) {
+    glm::uvec2 size(4);
+    for (const Map& source : fill.sources) {
+        if (!source.place.page) continue;
+        size = glm::max(size, glm::uvec2(source.place.page->width(), source.place.page->height()));
     }
+    return size;
+}
 
-    copy.bind();
+GLLayerMaps::Array GLLayerMaps::make(const Fill& fill, float anisotropy) {
+    const glm::uvec2 size   = sizeOf(fill);
+    const uint32_t   levels = mipChainLength(size.x, size.y);
+    const Vkm::OpenGL::TextureShape shape = {
+        GL_TEXTURE_2D_ARRAY,
+        GL_RGBA8,
+        size.x,
+        size.y,
+        MaterialAsset::MAX_LAYERS,
+        levels
+    };
+    Vkm::OpenGL::Sampling tiled;
+    tiled.wrapS         = GL_REPEAT;
+    tiled.wrapT         = GL_REPEAT;
+    tiled.minFilter     = GL_LINEAR_MIPMAP_LINEAR;
+    tiled.maxAnisotropy = anisotropy;
+    Array array;
+    array.texture = Vkm::OpenGL::Texture("layer_maps", shape, tiled);
+    // Written as sRGB bytes, sampled decoded: an image cannot be written as sRGB.
+    if (fill.color) array.colors = Vkm::OpenGL::TextureView(
+        "layer_maps_srgb",
+        array.texture,
+        GL_SRGB8_ALPHA8,
+        0,
+        levels,
+        tiled
+    );
+    return array;
+}
+
+void GLLayerMaps::fillLayer(
+    const Vkm::OpenGL::Texture& array,
+    const Fill& fill,
+    uint32_t layer,
+    Vkm::OpenGL::ComputeShader& copy
+) {
+    const GLTexturePlace& source = fill.sources[layer].place;
     copy.setUniform4fv("u_fill", glm::make_vec4(fill.empty));
+    if (source.page) source.bind(GLBindings::LayerTextureSlots::COPY_SOURCE);
+    const float sourceWidth = source.page ? static_cast<float>(source.page->width()) : 1.0f;
+    copy.setUniform1i("u_copy", static_cast<int>(fill.copies[layer]));
+    copy.setUniform1i("u_sourceLayer", static_cast<int>(source.layer));
+    copy.setUniform1i("u_layer", static_cast<int>(layer));
     constexpr uint32_t TARGET_UNIT = 0;
-    for (uint32_t layer = 0; layer < MaterialAsset::MAX_LAYERS; ++layer) {
-        const Vkm::GL::Texture2D* source = fill.sources[layer];
-        const Copy                what   = fill.copies[layer];
-        if (source) source->bindSlot(0);
-        const float sourceWidth = source ? static_cast<float>(source->getParams().width) : 1.0f;
-        copy.setUniform1i("u_copy", static_cast<int>(what));
-        copy.setUniform1i("u_layer", static_cast<int>(layer));
-        for (uint32_t level = 0; level < array.levels; ++level) {
-            const uint32_t w = std::max(array.width >> level, 1u);
-            const uint32_t h = std::max(array.height >> level, 1u);
-            // The source level whose texels are this level's: a smaller map is read at its base.
-            copy.setUniform1f("u_lod", std::max(std::log2(sourceWidth / static_cast<float>(w)), 0.0f));
-            const auto mip    = static_cast<GLint>(level);
-            const bool layers = true;  // the whole array is bound; the shader writes one layer
-            VKM_GL_CHECK(
-                glBindImageTexture(TARGET_UNIT, array.texture, mip, layers, 0, GL_WRITE_ONLY, GL_RGBA8)
-            );
-            namespace Groups = GLBindings::ComputeGroups;
-            copy.dispatch(Groups::covering(w, Groups::IMAGE), Groups::covering(h, Groups::IMAGE));
-        }
+    for (uint32_t level = 0; level < array.shape().levels; ++level) {
+        const uint32_t w = mipExtent(array.width(), level);
+        const uint32_t h = mipExtent(array.height(), level);
+        // The source level whose texels are this level's: a smaller map is read at its base.
+        copy.setUniform1f("u_lod", std::max(std::log2(sourceWidth / static_cast<float>(w)), 0.0f));
+        // The whole array is bound; the shader writes one layer.
+        array.bindImage(TARGET_UNIT, GL_WRITE_ONLY, level);
+        namespace Groups = GLBindings::ComputeGroups;
+        copy.dispatch(Groups::covering(w, Groups::IMAGE), Groups::covering(h, Groups::IMAGE));
     }
-}
-
-void GLLayerMaps::release(Array& array) {
-    if (array.view && array.view != array.texture) VKM_GL_CHECK(glDeleteTextures(1, &array.view));
-    if (array.texture) VKM_GL_CHECK(glDeleteTextures(1, &array.texture));
-    array = Array{};
 }
 
 } // namespace Vkm::Engine

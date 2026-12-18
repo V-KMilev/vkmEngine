@@ -1,0 +1,85 @@
+# Inside the pipeline
+
+This page says how the cook turns source art into cooked files, how it knows that one is still good, and how it cooks a whole game. Read it before you change an importer, add a format, or change anything that the cook writes.
+
+What a game maker does with art is in [Importing art](importing.md). How a cooked file is found and loaded is in [Inside io](../io/inside.md#loading-an-asset).
+
+## The folders of the pipeline
+
+The importers and the cook live in `src/pipeline/`, outside the engine. Only the editor and `vkm_cook` link them, so a shipped game carries no importer.
+
+- `import/` turns the bytes of a source file into assets. `loadSourceModel` reads a model of any format into one set of terms, `SourceModel`, and `model_import.cpp` builds the parts from it. So what happens after the parse is written once for every format.
+- `cook/` is the one caller of the importers. It also has the bakes of a texture and a font.
+- `mesh/` holds what both use: levels of detail, decimation and the lightmap unwrap.
+
+The engine makes no meshes of its own. The shapes of a game are files of its project. A mesh that code builds names no file, so it is never cooked and never loaded back.
+
+## The cook
+
+The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art. It is given a name, its kind and its use, and it writes cooked files and rows of the table. `cookAsset` is what a load calls for a missing or stale row, where a host installed it (`setCooker`).
+
+- **A model file is cooked whole, in one parse:** every part, and each level that its `.import` asks for.
+- **An image is cooked once for each use** that it is asked under. A mesh has one use beside the plain one, for [baked light](#the-unwrap).
+- **Any thread may cook.** One source file is cooked by one thread at a time, and a thread that waited for another finds the row already made. Two names of the same bytes share a cooked file, which is written once. The editor's cook has a thread of its own and is no task of the pool, because the work of a pool task cannot spread over the pool.
+
+- **An exception in a cook is a failure of that cook,** so whoever asked for it gets an answer.
+- **A cook that failed is not run again** until a file that it read changes, whoever asks ([io](../io/inside.md#loading-an-asset)). Only when the disk refused a cooked file does the next request cook again.
+
+**A cooked file is named by a key made of what it was cooked from** (`cookedKey`). The key hashes `COOKER_VERSION`, the kind, the part, the use and the bytes of each file that the cook read. It holds no times. So a new export moves the key, a file that was only touched keeps it, and two images of the same bytes share one cooked file. A model's key holds the file's name as well, because its parts name each other in what they store: a mesh names its rig, and a material its images.
+
+**A key never names bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
+
+**A row lists the files that its cook read or looked for, and no others.** A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks no mesh again.
+
+**The table's check and the cook's own skip ask the same two things:** the key, and whether the cooked file can still be read (`AssetCook::isCookedCurrent`). So they cannot disagree.
+
+**Every name is UTF-8,** because the table, the scenes and the settings are JSON, which holds no other text. A file or a folder with any other name is no asset (`AssetName::kindOf`). A walk over a folder leaves it out and says to rename it (`listFiles`), an import refuses it, and a model that reads such a file beside it does not load.
+
+**Raise `COOKER_VERSION` whenever anything that the cook writes changes.** A test fails when the bytes of any kind but a font change under the same version.
+
+**A cook gives the same bytes on every platform.** For that, the trigonometry and the sort of the unwrap, and the power function of an sRGB mip, are the engine's own (`src/pipeline/portable_math.h`). MikkTSpace, ufbx and the distance field of a font (stb_truetype) still use the C library's, so what they make may differ in a last bit.
+
+The layouts of the cooked files (`.vkmc`) are in `asset_cook.cpp`. The writer and the reader hold each kind to the rules stated beside its asset, so nothing cooks that will not read.
+
+## The bake of a texture
+
+`bakeTexture` (`src/pipeline/cook/texture/texture_bake.h`) makes every mip level from the one above it, in linear floats, and rounds only what it stores. What the texels mean decides how they are filtered:
+
+- **A color** is filtered as linear light and weighted by its alpha.
+- **A cut-out** keeps the share of its texels that pass the alpha test in every level, so that leaves do not thin out.
+- **A normal map** is filtered as a direction.
+- **A metallic-roughness map** gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
+- **Half floats** are averaged, because a sharper filter makes negative values around bright light.
+
+R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
+
+## The unwrap
+
+The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (`LIGHTMAP_USE`), beside the plain mesh and not instead of it. An import does not wait for them, and a mesh that moves never has them.
+
+- **The world says which meshes** (`meshesToUnwrap`): those of its fixed, opaque entities and of its terrains' plants that have no coordinates yet.
+- **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs.
+- **A load takes the unwrapped mesh where it is current,** and the plain one otherwise (`servingRow`). Nothing has to ask for it. When the plain mesh changes, its unwrapped row goes with it.
+- **The editor** unwraps on a thread beside its cook. It stops at once when the world no longer wants the mesh, or when the mesh's file is saved. Once the row is there, the editor reads the mesh again as it does any changed asset.
+- **`vkm_cook`** unwraps after each world that it loads. A package carries one cooked file of a mesh: the unwrapped one where a world wants it.
+
+`MeshAsset::lightmapSide` is the side of the lightmap that the charts were packed for. A mesh of many charts needs a larger one, and a smaller lightmap would let them run into each other.
+
+## Cooking a game
+
+`vkm_cook` opens no world to play. `cookGame` (`src/pipeline/cook/game_cook.h`) loads every scene and every prefab as a game loads it, and then what `project.json` names: the fonts, the splash's logos and the grading strip. Each asset cooks as it loads.
+
+Each load notes what it left empty (`Loader::notingFailures`). The cook fails when anything was, because a package of that world would ship the gap. It fails too when a file that a world uses is saved while the world cooks, because the package would leave that asset out. It still goes on to the next world first, so one run names every failure. A cook that failed writes no list for the package and deletes nothing.
+
+A cook that succeeded writes that list, `cooked/package.json` (`package_list.h`), and deletes the cooked files that no row of the table names. It keeps those that a row another process saved names, and those written since the table was last saved, which another process may be about to name. `vkm_cook --engine` does the same for the engine's own folder, and the build runs it.
+
+## Key files
+
+[Pipeline](../pipeline.md#where-the-code-is) names the folders and the headers to start with. Beside them:
+
+- `src/pipeline/cook/game_cook.h`, `package_list.h` - a whole game, and what a package carries
+- `src/pipeline/import/model/source_model.h`, `model_import.h` - a model
+- `src/pipeline/cook/texture/texture_bake.h`, `font/font_bake.h` - the bakes
+- `src/pipeline/mesh/lod_generator.h`, `mesh_decimate.h`, `lightmap_unwrap.h` - the work on meshes
+- `src/engine/io/asset/cooked/asset_cook.h` - the cooked format
+- `src/editor/session/asset/editor_cook.h`, `asset_files.h` - the editor's cook, its moves and deletes

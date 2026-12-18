@@ -7,20 +7,11 @@
 namespace Vkm::Engine {
 
 /**
- * @brief A rig's playback head crossed one of its clip's markers this tick.
- *
- * Enqueued on the EventBus by SkeletalAnimationSystem; a Behavior subscribes:
- *
- *   subscribe([this](const AnimationEvent& e) {
- *       if (e.entity == m_player && e.marker == "footstep") playFootstep();
- *   });
- *
- * Once per crossing, either direction, and only for the clip the Animator is playing, so a crossfade
- * cannot double a footstep.
+ * @brief Sent when a rig's playback passes one of its clip's markers.
  */
 struct AnimationEvent {
-    EntityId    entity;  ///< The entity carrying the Animator.
-    std::string marker;  ///< The crossed ClipMarker's name.
+    EntityId    entity;  ///< Has the Animator.
+    std::string marker;  ///< The ClipMarker's name.
 };
 
 } // namespace Vkm::Engine
