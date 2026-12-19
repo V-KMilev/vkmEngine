@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "core/render_mode.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/ui_build.h"
+#include "gl_backend.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/texture_uses.h"
@@ -261,11 +263,28 @@ TEST("auto-exposure is off by default, so a dark scene draws dark, and on it dra
     const float noon = sky.sky.sunElevation;
     CHECK(!screen.graphics().settings().autoExposure);
 
-    const std::vector<Picture> frames = screen.shots({
+    // A frame under way, then one after each change: once the bakes rest, as readiness does not wait for the sky's light to follow a sun, and ADAPT frames more for the exposure.
+    constexpr int ADAPT = 40;
+    constexpr int MOST  = 3000;  // The most frames a change is given to show; it only stops a hang.
+    const std::vector<std::function<void()>> changes{
         [&] { sky.sky.sunElevation = -20.0f; },
         setting(screen, [](RenderSettings& s) { s.autoExposure = true; }),
         [&] { sky.sky.sunElevation = noon; },
-    }, 40);
+    };
+    std::vector<Picture> frames;
+    int rested = 0;  // Frames the bakes have rested since the last change.
+    screen.play(UNDER_WAY + static_cast<int>(changes.size()) * MOST, [&](int frame) {
+        rested = screen.gl().bakesRest() ? rested + 1 : 0;
+        if (frame < UNDER_WAY || (!frames.empty() && rested < ADAPT)) return;
+        frames.push_back(screen.picture());
+        if (frames.size() > changes.size()) {
+            screen.finish();
+            return;
+        }
+        changes[frames.size() - 1]();
+        rested = 0;
+        screen.freezeUntilReady();
+    }, 16);
 
     REQUIRE(frames.size() == 4u);
     const float bright      = luminance(frames[0].mean()), dark = luminance(frames[1].mean());

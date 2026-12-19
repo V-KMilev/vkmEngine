@@ -732,50 +732,63 @@ TEST_WITH_INFO_LOG("a probe and a volume moved together in play: the probe takes
     CHECK(shown.width == WIDTH);
 }
 
-TEST_WITH_INFO_LOG("a light changed behind the loading screen as a world's volume bakes, then again as the screen lifts: once the bakes rest the room is the one a world made with that light shows") {
-    for (const bool lamp : {true, false}) {
-        const auto last = [lamp](Screen& screen, EntityId light) {
-            if (lamp) screen.scene().get<Light>(light).color = GREEN;
-            else      screen.scene().environment().sky.sunElevation = 15.0f;
-        };
-        FromTheLift changed;
-        {
-            // The work spent until the first change, so the volume's bake is under way then.
-            Arriving arrival;
-            Screen& screen = arrival.screen;
-            SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-            Room room;
-            EntityId light;
-            constexpr int BAKING = static_cast<int>(FrameWork::PROGRESS_FRAMES) + 1;  // Frames from the captures' stage to the first change.
-            int began   = 0;
-            bool rested = false;  // At the last frame's end. The next draws what its bakes made.
-            arrival.play([&] { light = litRoom(screen, room, WARM, false); }, [&] {
-                light = litRoom(screen, room, WARM, true);
-            }, [&](int after) {
-                if (began == 0 && reached(screen, ArrivalStages::Stage::Captures)) began = after;
-                if (began > 0 && after == began + BAKING) {
-                    REQUIRE(arrival.covered());
-                    screen.scene().get<Light>(light).color = COOL;
-                    slow.setSlow(false);
-                }
-                const bool taken = changed.look(arrival, after);
-                if (after == changed.lifted) last(screen, light);
-                // In play a relight follows the light and is counted nowhere.
-                return std::exchange(rested, screen.gl().bakesRest()) && rested && taken;
-            });
-            REQUIRE(!changed.later.rgb.empty());
-        }
+namespace {
 
-        // A world arriving with the last light from the start.
-        Arriving made;
+/// The lamp, or with @p lamp false the sun, changed behind the loading screen as a world's volume bakes, then again as the screen lifts: once the bakes rest the room is the one a world made with that light shows. A test for each, as both in one outlast a test's time limit where frames are slow.
+void changedAsItLifts(bool lamp) {
+    const auto last = [lamp](Screen& screen, EntityId light) {
+        if (lamp) screen.scene().get<Light>(light).color = GREEN;
+        else      screen.scene().environment().sky.sunElevation = 15.0f;
+    };
+    FromTheLift changed;
+    {
+        // The work spent until the first change, so the volume's bake is under way then.
+        Arriving arrival;
+        Screen& screen = arrival.screen;
+        SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
         Room room;
-        FromTheLift held;
-        made.play([&] { litRoom(made.screen, room, WARM, false); }, [&] {
-            last(made.screen, litRoom(made.screen, room, COOL, true));
-        }, [&](int after) { return held.look(made, after); });
-        REQUIRE(!held.later.rgb.empty());
-        checkSame(changed.later, held.later);
+        EntityId light;
+        constexpr int BAKING = static_cast<int>(FrameWork::PROGRESS_FRAMES) + 1;  // Frames from the captures' stage to the first change.
+        int began   = 0;
+        bool rested = false;  // At the last frame's end. The next draws what its bakes made.
+        arrival.play([&] { light = litRoom(screen, room, WARM, false); }, [&] {
+            light = litRoom(screen, room, WARM, true);
+        }, [&](int after) {
+            if (began == 0 && reached(screen, ArrivalStages::Stage::Captures)) began = after;
+            if (began > 0 && after == began + BAKING) {
+                REQUIRE(arrival.covered());
+                screen.scene().get<Light>(light).color = COOL;
+                slow.setSlow(false);
+            }
+            const bool taken = changed.look(arrival, after);
+            if (after == changed.lifted) last(screen, light);
+            // In play a relight follows the light and is counted nowhere.
+            return std::exchange(rested, screen.gl().bakesRest()) && rested && taken;
+        });
+        REQUIRE(!changed.later.rgb.empty());
     }
+
+    // A world arriving with the last light from the start.
+    Arriving made;
+    Room room;
+    FromTheLift held;
+    made.play([&] { litRoom(made.screen, room, WARM, false); }, [&] {
+        last(made.screen, litRoom(made.screen, room, COOL, true));
+    }, [&](int after) { return held.look(made, after); });
+    REQUIRE(!held.later.rgb.empty());
+    checkSame(changed.later, held.later);
+}
+
+} // namespace
+
+TEST_WITH_INFO_LOG("a lamp changed behind the loading screen as a world's volume bakes, then again as the screen lifts: once the bakes rest the room is the one a world made with that light shows") {
+    const bool lamp = true;
+    changedAsItLifts(lamp);
+}
+
+TEST_WITH_INFO_LOG("a sun moved behind the loading screen as a world's volume bakes, then again as the screen lifts: once the bakes rest the room is the one a world made with that sun shows") {
+    const bool lamp = false;
+    changedAsItLifts(lamp);
 }
 
 TEST_WITH_INFO_LOG("a probe or a volume moved as a world starts over, its fixed world kept, or moved again by the world's first tick, is baked again once before the loading screen lifts: the room holds still from the lift") {

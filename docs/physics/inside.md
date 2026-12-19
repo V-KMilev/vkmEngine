@@ -80,6 +80,7 @@ The same world run twice ends the same to the bit, on any number of threads. Rep
 
 - The step orders everything by a body's id, which is its entity's slot. Joints between the same two bodies are ordered by their own entity's slot. So the order in which the system gathers them decides nothing.
 - vkmPhysics and the engine both forbid fused multiply-add ([building](../tools/building.md#compiler-flags)).
+- A math library's sin, cos and the like can differ in the last bit between Linux and Windows. So a world is the same on both only where the game feeds the physics none of their results, as the stress project does.
 
 ## Key files
 

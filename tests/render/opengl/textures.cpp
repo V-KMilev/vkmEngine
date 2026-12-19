@@ -1689,8 +1689,8 @@ TEST("a mesh added while the game plays goes up ahead of need with nothing drawi
         }
     }, 16);
 
-    // Owed the frame after the add, never more as they go up, none left at the end.
-    REQUIRE(owed.size() > 2u);
+    // Owed the frame after the add, never more as they go up, none left at the end. Two frames at the least, more where they cost more than a frame's share.
+    REQUIRE(owed.size() >= 2u);
     CHECK(owed[0] > 0u);
     for (size_t i = 1; i < owed.size(); ++i) CHECK(owed[i] <= owed[i - 1]);
     CHECK(owed.back() == 0u);

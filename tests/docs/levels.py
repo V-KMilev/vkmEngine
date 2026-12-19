@@ -3,7 +3,7 @@
 The place of a page gives its level. docs/README.md is level 0, docs/<part>.md level 1 and docs/<part>/<topic>.md level 2. The pages of BESIDE, the recipes and the reference stand beside the levels.
 """
 import functools
-import os
+import posixpath
 import re
 import textwrap
 from collections import Counter
@@ -51,9 +51,9 @@ class Docs:
 
     def links(self, page):
         """The files that @p page links to, by their path from docs/."""
-        here = os.path.dirname(page)
+        here = posixpath.dirname(page)
         targets = re.findall(r'\]\(([^)\s#]+)(?:#[^)\s]*)?\)', self.text(page))
-        return {os.path.normpath(os.path.join(here, target)) for target in targets if not re.match(r'[a-z]+:', target)}
+        return {posixpath.normpath(posixpath.join(here, target)) for target in targets if not re.match(r'[a-z]+:', target)}
 
     def section(self, page, title):
         """The text of @p page under the second-level heading @p title, or None if the page does not have it."""

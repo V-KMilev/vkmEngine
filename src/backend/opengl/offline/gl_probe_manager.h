@@ -184,7 +184,7 @@ class GLProbeManager {
         /**
          * @brief Give every probe in @p view a cube-array layer, into m_layerOf.
          *
-         * A layer belongs to a probe entity, not to its list position, which moves when a probe is destroyed. A gone probe's layer is freed; a new probe takes a free one unbaked, the nearest first (m_nearest). Past GLProbeArray::MAX_PROBES only the nearest have one, logged once.
+         * A layer belongs to a probe entity, not to its list position, which moves when a probe is destroyed. A gone probe's layer is freed; a new probe takes a free one unbaked, the nearest first (m_nearest), and behind the loading screen those the world came with before any other (arrive()). Past GLProbeArray::MAX_PROBES only the nearest have one, logged once.
          *
          * @param view Supplies the probes.
          */
@@ -239,7 +239,8 @@ class GLProbeManager {
         GLProbeBaker                   m_baker;            ///< Bakes probes, a step a piece.
         GLProbeArray                   m_array;            ///< Shared irradiance + prefilter cube arrays.
         std::vector<BakeState>         m_state;            ///< Per layer: owner, baked, what it was baked from.
-        std::vector<uint32_t>          m_nearest;          ///< The view's probes this frame, nearest the eye first by their own size.
+        std::vector<uint32_t>          m_nearest;          ///< The view's probes this frame, nearest the eye first by their own size; behind the loading screen those the world came with first.
+        std::vector<uint32_t>          m_arrived;          ///< The entity slots of the probes the world had when arrive() asked, sorted.
         std::vector<int>               m_layerOf;          ///< Per view probe this frame: its layer, -1 for none.
         size_t                         m_waiting = 0;      ///< How many of this frame's probes wait for a layer of grown arrays.
         std::vector<uint8_t>           m_seen;             ///< Scratch: per layer, whether its owner is in this frame's view.

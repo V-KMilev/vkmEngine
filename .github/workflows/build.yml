@@ -40,7 +40,7 @@ jobs:
           ]
           compilers = [{"compiler": "gcc", "label": "GCC"}, {"compiler": "clang", "label": "Clang"}]
           builds = [{**compiler, **platform} for platform in platforms for compiler in compilers]
-          shards = 4
+          shards = 8
           gpu = [{**compiler, "shard": shard, "shards": shards}
                  for compiler in compilers for shard in range(1, shards + 1)]
           print("builds=" + json.dumps({"include": builds}))
@@ -135,8 +135,9 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
+      # The compiler too, as each library's own CI has it: a library's suite builds programs of its own and runs them.
       - name: Fetch the pinned tools
-        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
+        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python ${{ matrix.compiler }} --path >> "$GITHUB_PATH"
 
       # Build everything, which the Build job does not. A target that nothing ships must still compile.
       - name: Build

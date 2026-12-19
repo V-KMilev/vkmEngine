@@ -242,6 +242,7 @@ TEST("the cooked files no row names any more are deleted, and those a row names 
     const fs::path after = folder.cookedFile(colorRow("assets/rock.png").cooked);
     REQUIRE(after != before);
     CHECK(fs::exists(before));
+    markBack(before);  // a coarse file clock can give the first cook the last save's time
 
     CHECK(folder.removeUnnamedCooked() == 3u);
     CHECK(!fs::exists(before));

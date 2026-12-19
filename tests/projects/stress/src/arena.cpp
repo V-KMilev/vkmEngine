@@ -863,19 +863,24 @@ void StressArena::updateDebris(float dt) {
         }
         m_debrisAccum -= 1.0f;
 
-        const float angle  = m_churnRng.nextFloat(0.0f, glm::two_pi<float>());
+        // A direction drawn in the disc, not by sin and cos: their last bit differs between math libraries, and a body must start alike on every platform.
+        float dirX     = 0.0f;
+        float dirZ     = 0.0f;
+        float lengthSq = 0.0f;
+        while (lengthSq == 0.0f || lengthSq > 1.0f) {
+            dirX     = m_churnRng.nextFloat(-1.0f, 1.0f);
+            dirZ     = m_churnRng.nextFloat(-1.0f, 1.0f);
+            lengthSq = dirX * dirX + dirZ * dirZ;
+        }
         const float radius = m_churnRng.nextFloat(PIT_HALF, PROP_ZONE_OUTER);
+        const float scale  = radius / std::sqrt(lengthSq);
         const float size   = m_churnRng.nextFloat(0.25f, 0.8f);
 
         EntityId piece = spawnMesh(
             m_cube,
             m_propMaterials[static_cast<size_t>(m_debris.size()) % m_propMaterials.size()],
             "Debris",
-            {
-                std::cos(angle) * radius,
-                GROUND_Y + m_churnRng.nextFloat(14.0f, 26.0f),
-                std::sin(angle) * radius
-            },
+            {dirX * scale, GROUND_Y + m_churnRng.nextFloat(14.0f, 26.0f), dirZ * scale},
             glm::vec3(size)
         );
 

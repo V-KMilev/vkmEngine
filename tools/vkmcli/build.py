@@ -50,6 +50,11 @@ def configured_for_another(build: Path, source: Path, configure: list, compiler:
     return None
 
 
+def cmake_path(path) -> str:
+    """Return `path` as CMake reads it, with forward slashes: CMake takes a backslash for an escape."""
+    return Path(path).as_posix()
+
+
 def cmake_build(
     label: str,
     source: Path,
@@ -83,7 +88,7 @@ def cmake_build(
             # CMake would fall back to another compiler.
             if not Path(compiler).exists() and not shutil.which(compiler):
                 die(f"the engine was built with '{compiler}', which is not on this machine.\n     Install it, or rebuild the engine here.")
-            cfg.append(f"-DCMAKE_CXX_COMPILER={compiler}")
+            cfg.append(f"-DCMAKE_CXX_COMPILER={cmake_path(compiler)}")
         if program("ninja"):
             cfg += ["-G", "Ninja"]
 
@@ -122,9 +127,9 @@ def build_module(project: Project, engine: Engine, jobs: int | None = None) -> i
         die(f"no {engine.name} package in {engine.package}, where {engine.file} says; build the engine again, or reinstall the SDK")
 
     found_at = f"{engine.name}_DIR"
-    configure = [f"-D{found_at}={engine.package}"]
+    configure = [f"-D{found_at}={cmake_path(engine.package)}"]
     if engine.shipping:
-        configure.append(f"-DVKM_MODULE_DIR={module_file(project, engine).parent}")
+        configure.append(f"-DVKM_MODULE_DIR={cmake_path(module_file(project, engine).parent)}")
     # Without a configuration, CMake would not optimize.
     if engine.build_type:
         configure.append(f"-DCMAKE_BUILD_TYPE={engine.build_type}")

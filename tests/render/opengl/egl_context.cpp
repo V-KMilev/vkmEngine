@@ -127,9 +127,12 @@ bool GLContext::attachSurface(int width, int height) {
     m_surface = surface;
 
     // A context first made current with no surface keeps GL_NONE as its draw and read buffers; without these, draws go nowhere.
+    // A pbuffer holds one color buffer, the front or the back by the driver, which may draw to the one it lacks yet clear nothing there by glClearBuffer. GL refuses a front the surface lacks.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glDrawBuffer(GL_BACK);
-    glReadBuffer(GL_BACK);
+    glDrawBuffer(GL_FRONT);
+    const GLenum held = glGetError() == GL_NO_ERROR ? GL_FRONT : GL_BACK;
+    glDrawBuffer(held);
+    glReadBuffer(held);
     return glGetError() == GL_NO_ERROR;
 }
 

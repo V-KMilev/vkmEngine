@@ -11,6 +11,7 @@ target_link_libraries(vkm_app PUBLIC
 )
 target_link_libraries(vkm_app PRIVATE
     vkm_build_info
+    vkm_render
     vkm_warnings
 )
 

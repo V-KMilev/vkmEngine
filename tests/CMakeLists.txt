@@ -106,14 +106,12 @@ target_compile_definitions(vkm_e2e_tests PRIVATE
 # Record the new hash here when a change is meant to move a body or alters how the hash is taken.
 add_executable(vkm_physics_hash ${CMAKE_CURRENT_SOURCE_DIR}/determinism/physics_hash.cpp)
 target_link_libraries(vkm_physics_hash PRIVATE
-    vkm_render
-    vkm_image
     vkm_app
     vkm_warnings
 )
 vkm_utf8_code_page(vkm_physics_hash)
 add_dependencies(vkm_physics_hash stress_module)
-vkm_determinism_tests(${_projects}/stress 465a9ce34f2d5550)
+vkm_determinism_tests(${_projects}/stress 5e96f9993069a5d2)
 
 # Every file of tests/cli/ is a ctest, except a helper, whose name starts with `_`.
 find_package(Python3 3.8 COMPONENTS Interpreter QUIET)

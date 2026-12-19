@@ -220,13 +220,14 @@ TEST("a world that arrives naming a sky image is covered until its image is in, 
 
     // Another world arrives under the cool sky with the workers held for HELD frames: it stays covered while its sky's image cannot be read, then shows lit by it.
     constexpr int HELD = 32;
+    constexpr int MOST = 3000;  // The most frames it is given to show once its image can be read; it only stops a hang.
     std::optional<HeldWorkers> held;
     int coveredHeld = 0;
     int shownAt     = 0;
+    double faded    = 0.0;  // Seconds played since it showed.
     Picture shown;
-    constexpr int SHOWN = HELD + 40;  // past its warming and its bakes
     SceneChange& change = screen.game().engine().sceneChange();
-    screen.play(UNDER_WAY + SHOWN, [&](int frame) {
+    screen.play(UNDER_WAY + HELD + MOST, [&](int frame) {
         const int after = frame - UNDER_WAY;
         if (after == 0) {
             held.emplace();
@@ -237,8 +238,14 @@ TEST("a world that arrives naming a sky image is covered until its image is in, 
         if (after >= 1 && after <= HELD) coveredHeld += change.arrival().waiting() ? 1 : 0;
         if (after == HELD) held->release();
         if (after > HELD && shownAt == 0 && !change.arrival().waiting()) shownAt = after;
-        if (after == SHOWN) shown = screen.picture();
+        // Taken once the screen has faded from it.
+        if (shownAt == 0 || after == shownAt) return;
+        faded += screen.game().clock().deltaTime();
+        if (faded < LoadingSystem::FADE_SECONDS) return;
+        shown = screen.picture();
+        screen.finish();
     }, 16);
+    std::printf("  shown %d frames on\n", shownAt);
 
     const Rect ball = Rect::around(pixelOf(scene, eye, glm::vec3(0.0f)), 10);
     const Rect sky{0, 0, 40, 40};

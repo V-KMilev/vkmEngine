@@ -17,7 +17,7 @@ This page walks through all of `src/`, in the order you would write it. [Scripti
 
 ## The project
 
-`project.json` names the game, the scene it opens on and its actions. `CMakeLists.txt` compiles every `.cpp` under `src/` into the gameplay module, which every host loads. `src/module.cpp` is the module's entry and nothing more, as each behavior registers itself through its `VKM_BEHAVIOR` block:
+`project.json` names the game, its icon, the scene it opens on and its actions. `CMakeLists.txt` compiles every `.cpp` under `src/` into the gameplay module, which every host loads. `src/module.cpp` is the module's entry and nothing more, as each behavior registers itself through its `VKM_BEHAVIOR` block:
 
 <!-- snippet: src/module.cpp -->
 ```cpp

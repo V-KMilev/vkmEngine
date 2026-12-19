@@ -243,83 +243,103 @@ TEST("behind the loading screen a sky whose frames' work is spent before the ren
     CHECK(landed);
 }
 
-TEST_WITH_INFO_LOG("a baked room holds still from the moment the loading screen lifts, whatever lit its captures before or changed while it hid them") {
-    // The light differs from the one its kept captures were taken under, or it changes behind the screen: a lamp, the sun, and the sun over kept captures, whose sky bakes longer than the volume and the probe.
-    enum class Change { BeforeItArrives, LampBehind, SunBehind, SunOverKept };
-    for (const Change change : {Change::BeforeItArrives, Change::LampBehind, Change::SunBehind, Change::SunOverKept}) {
-        Arriving arrival;
-        Screen& screen = arrival.screen;
-        Scene& scene   = screen.scene();
-        // Slow, so a sky, a relight and a capture each span frames; at speed for the lightmaps once the bakes are begun.
-        SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-        const bool arrivesNew = change == Change::LampBehind || change == Change::SunBehind;
-        EntityId lamp;
-        Room room;
-        const auto world = [&](const glm::vec3& color, bool another) {
-            room = plainRoom(screen);
-            // By the wall behind the eye, so the chrome ball shows it only as the probe captured it.
-            lamp = addLamp(scene, {2.6f, 1.6f, 3.9f}, color, 30.0f, 6.0f);
-            if (!another) return;
-            const Shapes shapes(screen.resources());
-            const MaterialHandle look = material(screen.resources(), "test:new", glm::vec3(0.7f));
-            const EntityId block = place(scene, shapes.cube, look, {2.0f, 0.4f, -2.5f});
-            scene.get<Mesh>(block).movable = false;
-        };
-        const glm::vec3 warm(1.0f, 0.2f, 0.05f);
-        const glm::vec3 cool(0.05f, 0.2f, 1.0f);
+namespace {
 
-        // First once the screen has faded, then once a capture's rest has passed and the renderer owes nothing.
-        int began  = 0;
-        int lifted = 0;
-        double since = 0.0;  // Seconds played since the lift.
-        bool overAgain = change != Change::BeforeItArrives;
-        Picture first, later;
-        const auto each = [&](int after) {
-            const bool sun = change == Change::SunBehind || change == Change::SunOverKept;
-            if (after == 1 && change == Change::LampBehind) scene.get<Light>(lamp).color = cool;
-            if (after == 1 && sun)                          scene.environment().sky.sunElevation = 15.0f;
-            if (began == 0 && reached(screen, Stage::Captures)) began = after;
-            if (began > 0 && after == began + 4) slow.setSlow(false);
-            if (lifted == 0 && !arrival.covered()) lifted = after;
-            if (lifted > 0 && !overAgain) {
-                overAgain = true;
-                lifted    = 0;
-                arrival.startOver([] {});
-                return false;
-            }
-            if (lifted == 0 || after == lifted) return false;
-            since += screen.game().clock().deltaTime();
-            if (first.rgb.empty()) {
-                if (since >= LoadingSystem::FADE_SECONDS) first = screen.picture();
-                return false;
-            }
-            if (since < CAPTURE_REST || !screen.readiness().ready()) return false;
-            later = screen.picture();
-            return true;
-        };
-        if (arrivesNew) {
-            arrival.play([&] { world(warm, false); }, [&] { world(warm, true); }, each);
-        } else {
-            arrival.playOver([&] { world(warm, false); }, [&] {
-                if (change == Change::BeforeItArrives) scene.get<Light>(lamp).color = cool;
-            }, each);
-            REQUIRE(countInLog("Scene replaced by the same fixed world") > 0);
+/// What lights a baked room otherwise than its kept captures were taken under, or changes while the loading screen hides it.
+enum class Change { BeforeItArrives, LampBehind, SunBehind, SunOverKept };
+
+/// A baked room arrives with @p change, and holds still from the moment the loading screen lifts. A test for each change, as all in one outlast a test's time limit where frames are slow.
+void holdsStill(Change change) {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    Scene& scene   = screen.scene();
+    // Slow, so a sky, a relight and a capture each span frames; at speed for the lightmaps once the bakes are begun.
+    SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
+    const bool arrivesNew = change == Change::LampBehind || change == Change::SunBehind;
+    EntityId lamp;
+    Room room;
+    const auto world = [&](const glm::vec3& color, bool another) {
+        room = plainRoom(screen);
+        // By the wall behind the eye, so the chrome ball shows it only as the probe captured it.
+        lamp = addLamp(scene, {2.6f, 1.6f, 3.9f}, color, 30.0f, 6.0f);
+        if (!another) return;
+        const Shapes shapes(screen.resources());
+        const MaterialHandle look = material(screen.resources(), "test:new", glm::vec3(0.7f));
+        const EntityId block = place(scene, shapes.cube, look, {2.0f, 0.4f, -2.5f});
+        scene.get<Mesh>(block).movable = false;
+    };
+    const glm::vec3 warm(1.0f, 0.2f, 0.05f);
+    const glm::vec3 cool(0.05f, 0.2f, 1.0f);
+
+    // First once the screen has faded, then once a capture's rest has passed and the renderer owes nothing.
+    int began  = 0;
+    int lifted = 0;
+    double since = 0.0;  // Seconds played since the lift.
+    bool overAgain = change != Change::BeforeItArrives;
+    Picture first, later;
+    const auto each = [&](int after) {
+        const bool sun = change == Change::SunBehind || change == Change::SunOverKept;
+        if (after == 1 && change == Change::LampBehind) scene.get<Light>(lamp).color = cool;
+        if (after == 1 && sun)                          scene.environment().sky.sunElevation = 15.0f;
+        if (began == 0 && reached(screen, Stage::Captures)) began = after;
+        if (began > 0 && after == began + 4) slow.setSlow(false);
+        if (lifted == 0 && !arrival.covered()) lifted = after;
+        if (lifted > 0 && !overAgain) {
+            overAgain = true;
+            lifted    = 0;
+            arrival.startOver([] {});
+            return false;
         }
-
-        REQUIRE(lifted > 0);
-        REQUIRE(!later.rgb.empty());
-        const Rect ball = Rect::around(pixelOf(scene, room.eye, {1.0f, 0.6f, -1.0f}), 10);
-        std::printf(
-            "  lifted %d frames on: %.4f of the frame moves after, %.3f levels on average, %.3f on the ball\n",
-            lifted,
-            differing(first, later),
-            meanApart(first, later),
-            meanApart(first, later, ball)
-        );
-        CHECK(differing(first, later) < 0.002f);
-        CHECK(meanApart(first, later) < 0.2f);
-        CHECK(meanApart(first, later, ball) < 0.5f);
+        if (lifted == 0 || after == lifted) return false;
+        since += screen.game().clock().deltaTime();
+        if (first.rgb.empty()) {
+            if (since >= LoadingSystem::FADE_SECONDS) first = screen.picture();
+            return false;
+        }
+        if (since < CAPTURE_REST || !screen.readiness().ready()) return false;
+        later = screen.picture();
+        return true;
+    };
+    if (arrivesNew) {
+        arrival.play([&] { world(warm, false); }, [&] { world(warm, true); }, each);
+    } else {
+        arrival.playOver([&] { world(warm, false); }, [&] {
+            if (change == Change::BeforeItArrives) scene.get<Light>(lamp).color = cool;
+        }, each);
+        REQUIRE(countInLog("Scene replaced by the same fixed world") > 0);
     }
+
+    REQUIRE(lifted > 0);
+    REQUIRE(!later.rgb.empty());
+    const Rect ball = Rect::around(pixelOf(scene, room.eye, {1.0f, 0.6f, -1.0f}), 10);
+    std::printf(
+        "  lifted %d frames on: %.4f of the frame moves after, %.3f levels on average, %.3f on the ball\n",
+        lifted,
+        differing(first, later),
+        meanApart(first, later),
+        meanApart(first, later, ball)
+    );
+    CHECK(differing(first, later) < 0.002f);
+    CHECK(meanApart(first, later) < 0.2f);
+    CHECK(meanApart(first, later, ball) < 0.5f);
+}
+
+} // namespace
+
+TEST_WITH_INFO_LOG("a baked room started over under another lamp than its kept captures were taken under holds still from the moment the loading screen lifts") {
+    holdsStill(Change::BeforeItArrives);
+}
+
+TEST_WITH_INFO_LOG("a baked room whose lamp changes while the loading screen hides it holds still from the moment the screen lifts") {
+    holdsStill(Change::LampBehind);
+}
+
+TEST_WITH_INFO_LOG("a baked room whose sun moves while the loading screen hides it holds still from the moment the screen lifts") {
+    holdsStill(Change::SunBehind);
+}
+
+TEST_WITH_INFO_LOG("a baked room started over as its sun moves holds still from the moment the loading screen lifts, though its sky bakes longer than its kept volume and probe") {
+    holdsStill(Change::SunOverKept);
 }
 
 TEST("a light that never holds still holds no loading screen, with a volume that takes it and one whose every probe is refused, and in play it owes none, nor one that held still till then") {
@@ -364,66 +384,91 @@ TEST("a light that never holds still holds no loading screen, with a volume that
     }
 }
 
-TEST_WITH_INFO_LOG("a lamp, a sun, a probe, a volume or a fixed block that rests and changes again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
-    enum class Changed { Lamp, Sun, Probe, Volume, Block };
-    for (const Changed what : {Changed::Lamp, Changed::Sun, Changed::Probe, Changed::Volume, Changed::Block}) {
-        Arriving arrival;
-        Screen& screen = arrival.screen;
-        Scene& scene   = screen.scene();
-        // Slow, so the bake a change asks for outlasts its rest.
-        SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-        EntityId lamp;
-        EntityId block;
-        const auto change = [&](int times) {
-            const float by = times % 2 == 0 ? 0.0f : 1.0f;
-            switch (what) {
-                case Changed::Lamp:
-                    scene.get<Light>(lamp).intensity = 10.0f + 10.0f * by;
-                    break;
-                case Changed::Sun:
-                    scene.environment().sky.sunElevation = 20.0f + 20.0f * by;
-                    break;
-                case Changed::Probe:
-                    scene.forEach<ReflectionProbe, Transform>([&](EntityId, ReflectionProbe&, Transform& at) { at.position.x = 0.5f * by; });
-                    break;
-                case Changed::Volume:
-                    scene.forEach<IrradianceVolume, Transform>([&](EntityId, IrradianceVolume&, Transform& at) { at.position.x = 0.5f * by; });
-                    break;
-                case Changed::Block:
-                    scene.get<Transform>(block).position.x = 0.5f * by;
-                    break;
-            }
-        };
+namespace {
 
-        constexpr int EVERY = 12;    // Frames from a change to the next.
-        constexpr int CAP   = 2000;  // The most frames each world is given.
-        int changes = 0;
-        int lifted  = 0;
-        int rested  = 0;
-        arrival.play([&] { yard(scene, screen.resources()); }, [&] {
-            yard(scene, screen.resources());
-            lamp = addLamp(scene, {0.0f, 2.5f, 2.0f}, glm::vec3(1.0f), 10.0f, 8.0f);
-            addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
-            addProbe(scene, {0.0f, 1.5f, 0.0f});
-            const Shapes shapes(screen.resources());
-            block = place(scene, shapes.cube, material(screen.resources(), "test:block", glm::vec3(0.7f)), {0.0f, 0.5f, 0.0f}, glm::vec3(0.3f));
-            // Fixed only when it is what changes, as its lightmap bakes in many pieces.
-            scene.get<Mesh>(block).movable = what != Changed::Block;
-        }, [&](int after) {
-            if (lifted == 0 && !arrival.covered()) {
-                lifted = after;
-                slow.setSlow(false);
-            }
-            if (lifted == 0 && after % EVERY == 0) change(++changes);
-            if (lifted > 0 && screen.gl().bakesRest()) rested = after;
-            return after >= CAP || rested > 0;
-        }, 1);
+/// What rests and changes again for ever behind the loading screen.
+enum class Changed { Lamp, Sun, Probe, Volume, Block };
 
-        std::printf("  lifted %d frames on, after %d changes; its bakes rested %d on\n", lifted, changes, rested - lifted);
-        REQUIRE(lifted > 0);
-        CHECK(changes > 1);
-        CHECK(rested > 0);
-    }
+/// @p what rests and changes again for ever: it holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it. A test for each, as all in one outlast a test's time limit where frames are slow.
+void changesForEver(Changed what) {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    Scene& scene   = screen.scene();
+    // Slow, so the bake a change asks for outlasts its rest.
+    SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
+    EntityId lamp;
+    EntityId block;
+    const auto change = [&](int times) {
+        const float by = times % 2 == 0 ? 0.0f : 1.0f;
+        switch (what) {
+            case Changed::Lamp:
+                scene.get<Light>(lamp).intensity = 10.0f + 10.0f * by;
+                break;
+            case Changed::Sun:
+                scene.environment().sky.sunElevation = 20.0f + 20.0f * by;
+                break;
+            case Changed::Probe:
+                scene.forEach<ReflectionProbe, Transform>([&](EntityId, ReflectionProbe&, Transform& at) { at.position.x = 0.5f * by; });
+                break;
+            case Changed::Volume:
+                scene.forEach<IrradianceVolume, Transform>([&](EntityId, IrradianceVolume&, Transform& at) { at.position.x = 0.5f * by; });
+                break;
+            case Changed::Block:
+                scene.get<Transform>(block).position.x = 0.5f * by;
+                break;
+        }
+    };
+
+    constexpr int EVERY = 12;    // Frames from a change to the next.
+    constexpr int CAP   = 2000;  // The most frames each world is given.
+    int changes = 0;
+    int lifted  = 0;
+    int rested  = 0;
+    arrival.play([&] { yard(scene, screen.resources()); }, [&] {
+        yard(scene, screen.resources());
+        lamp = addLamp(scene, {0.0f, 2.5f, 2.0f}, glm::vec3(1.0f), 10.0f, 8.0f);
+        addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        addProbe(scene, {0.0f, 1.5f, 0.0f});
+        const Shapes shapes(screen.resources());
+        block = place(scene, shapes.cube, material(screen.resources(), "test:block", glm::vec3(0.7f)), {0.0f, 0.5f, 0.0f}, glm::vec3(0.3f));
+        // Fixed only when it is what changes, as its lightmap bakes in many pieces.
+        scene.get<Mesh>(block).movable = what != Changed::Block;
+    }, [&](int after) {
+        if (lifted == 0 && !arrival.covered()) {
+            lifted = after;
+            slow.setSlow(false);
+        }
+        if (lifted == 0 && after % EVERY == 0) change(++changes);
+        if (lifted > 0 && screen.gl().bakesRest()) rested = after;
+        return after >= CAP || rested > 0;
+    }, 1);
+
+    std::printf("  lifted %d frames on, after %d changes; its bakes rested %d on\n", lifted, changes, rested - lifted);
+    REQUIRE(lifted > 0);
+    CHECK(changes > 1);
+    CHECK(rested > 0);
+}
+
+} // namespace
+
+TEST_WITH_INFO_LOG("a lamp that rests and changes again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
+    changesForEver(Changed::Lamp);
+}
+
+TEST_WITH_INFO_LOG("a sun that rests and moves again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
+    changesForEver(Changed::Sun);
+}
+
+TEST_WITH_INFO_LOG("a probe that rests and moves again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
+    changesForEver(Changed::Probe);
+}
+
+TEST_WITH_INFO_LOG("a volume that rests and moves again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
+    changesForEver(Changed::Volume);
+}
+
+TEST_WITH_INFO_LOG("a fixed block that rests and moves again for ever holds no loading screen, though its bake outlasts each rest, and once it rests in play the bakes follow it") {
+    changesForEver(Changed::Block);
 }
 
 TEST("the first world shown, with nothing to send up when its programs have compiled, is drawn whole no sooner than its sky is baked") {
@@ -737,16 +782,25 @@ TEST_WITH_INFO_LOG("a probe added in every frame and another probe resolution se
     constexpr int HAD  = 2;
     constexpr int MOST = 300;  // The most frames it is given.
     const auto baked = [] { return countInLog("Reflection probe baked"); };
+    // The world's probe @p i stands at x = 2 i, z = 0; each added since stands further along z.
+    const auto at = [](int i) { return glm::vec3(2.0f * static_cast<float>(i), 1.0f, 0.0f); };
+    const auto bakedAt = [&](int i) {
+        char place[64];
+        std::snprintf(place, sizeof(place), "a face, at (%.1f, %.1f, %.1f)", at(i).x, at(i).y, at(i).z);
+        return countInLog(place);
+    };
     RenderSettings look = screen.graphics().settings();
     int lifted = 0;
-    int behind = 0;  // Bakes as the screen lifted.
+    int behind = 0;                    // Bakes as the screen lifted.
+    std::vector<int> bakesOf(HAD, 0);  // Of them, each of the world's probes'.
     arrival.play([&] { yard(screen.scene(), screen.resources()); }, [&] {
         yard(screen.scene(), screen.resources());
-        for (int i = 0; i < HAD; ++i) addProbe(screen.scene(), {2.0f * static_cast<float>(i), 1.0f, 0.0f});
+        for (int i = 0; i < HAD; ++i) addProbe(screen.scene(), at(i));
     }, [&](int after) {
         if (!arrival.covered()) {
             lifted = after;
             behind = baked();
+            for (int i = 0; i < HAD; ++i) bakesOf[static_cast<size_t>(i)] = bakedAt(i);
             return true;
         }
         look.probeResolution = RenderSettings::PROBE_RESOLUTIONS[after % 2];
@@ -758,6 +812,7 @@ TEST_WITH_INFO_LOG("a probe added in every frame and another probe resolution se
     std::printf("  lifted %d frames on\n", lifted);
     CHECK(lifted > 0);
     CHECK(behind == HAD);
+    for (const int bakes : bakesOf) CHECK(bakes == 1);
 }
 
 TEST("a world that arrives while its window is minimized keeps its screen until the window is back, and is up, warmed and baked before it shows") {

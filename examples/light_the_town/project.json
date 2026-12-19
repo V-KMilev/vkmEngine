@@ -42,6 +42,7 @@
   },
   "engineVersion": "2.0.0",
   "entryScene": "scenes/square.json",
+  "icon": "icon.png",
   "name": "Light the Town",
   "version": "1.0.0"
 }

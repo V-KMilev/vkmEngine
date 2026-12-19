@@ -125,9 +125,12 @@ TEST("a sound saved while it is cooked leaves no cooked file of the new bytes un
     fs::create_directories(root / "assets");
     writeWav(root / "old.wav", 22050, 1, std::vector<int16_t>(SAMPLES, OLD));
     writeWav(root / "new.wav", 22050, 1, std::vector<int16_t>(SAMPLES, NEW));
-    // The copy is renamed over the file, as a program saves.
+    // The copy is renamed over the file, as a program saves. Each is a second later than the last, which neither a coarse file clock nor Windows' copy, keeping its source's time, would give.
+    const auto firstSave = fs::last_write_time(root / "old.wav") - std::chrono::hours(1);
+    int saves = 0;
     const auto laid = [&](const char* from) {
         fs::copy_file(root / from, root / "saved.wav", fs::copy_options::overwrite_existing);
+        fs::last_write_time(root / "saved.wav", firstSave + std::chrono::seconds(++saves));
         return root / "saved.wav";
     };
     const auto heard = [&](uint64_t key) -> int16_t {

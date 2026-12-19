@@ -61,7 +61,12 @@ void GLProbeManager::assignLayers(const RenderView& view) {
     const std::vector<ProbeData>& probes = view.lists.probes;
     m_nearest.resize(probes.size());
     std::iota(m_nearest.begin(), m_nearest.end(), 0u);
+    // Behind the loading screen the probes the world came with go first, so one added since, which is play's, takes none of their layers.
+    const auto cameWith = [&](uint32_t i) {
+        return m_due != ArrivalDue::None && std::binary_search(m_arrived.begin(), m_arrived.end(), probes[i].entitySlot);
+    };
     std::sort(m_nearest.begin(), m_nearest.end(), [&](uint32_t a, uint32_t b) {
+        if (cameWith(a) != cameWith(b)) return cameWith(a);
         const float toA = apartFrom(view.camera.position, probes[a]);
         const float toB = apartFrom(view.camera.position, probes[b]);
         return toA != toB ? toA < toB : probes[a].entitySlot < probes[b].entitySlot;
@@ -344,6 +349,9 @@ void GLProbeManager::invalidate() {
 void GLProbeManager::arrive(const RenderView& view) {
     request(shapeFor(view));
     m_due = ArrivalDue::Asked;
+    m_arrived.clear();
+    for (const ProbeData& probe : view.lists.probes) m_arrived.push_back(probe.entitySlot);
+    std::sort(m_arrived.begin(), m_arrived.end());
 }
 
 uint32_t GLProbeManager::arrivalLeft() const {

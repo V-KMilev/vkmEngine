@@ -667,28 +667,29 @@ TEST("a lightmap bake makes its pages' further levels from their first as a mipm
     bake.bake({ground, roof}, {sun({0.3f, -1.0f, 0.2f})});
     const Texels first = bake.page(0, 0), next = bake.page(0, 1);
     REQUIRE(GLLightmaps::LEVELS == 2);
-    // The most a texel of the next level is off the mean of the four under it, of @p channels a texel, and how many of the means are not all lit.
+    // The most a texel of the next level is off the mean of the four under it, in quarter steps of its 8 bits, of @p channels a texel, and how many of the means are not all lit. In steps the mean of four is exact, as floats are not.
     const auto apart = [](const std::vector<float>& from, const std::vector<float>& to, uint32_t channels) {
         constexpr uint32_t SIDE = PAGE / 2;
-        float most = 0.0f;
+        const auto step = [](float texel) { return static_cast<int>(std::lround(texel * 255.0f)); };
+        int most = 0;
         size_t shaded = 0;
         for (uint32_t y = 0; y < SIDE; ++y) {
             for (uint32_t x = 0; x < SIDE; ++x) {
                 for (uint32_t c = 0; c < channels; ++c) {
-                    const auto at = [&](uint32_t dx, uint32_t dy) { return from[((2 * y + dy) * PAGE + 2 * x + dx) * channels + c]; };
-                    const float mean = 0.25f * (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1));
-                    most = std::max(most, std::abs(to[(y * SIDE + x) * channels + c] - mean));
-                    shaded += mean < 1.0f;
+                    const auto at = [&](uint32_t dx, uint32_t dy) { return step(from[((2 * y + dy) * PAGE + 2 * x + dx) * channels + c]); };
+                    const int four = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                    most = std::max(most, std::abs(4 * step(to[(y * SIDE + x) * channels + c]) - four));
+                    shaded += four < 4 * 255;
                 }
             }
         }
         return std::make_pair(most, shaded);
     };
-    // A level's texel is 8 bits: the mean of four is rounded either way to one.
-    constexpr float ONE = 1.0f / 255.0f;
+    // A level's texel is 8 bits: the mean of four is rounded either way to one, four quarter steps.
+    constexpr int ONE = 4;
     const auto [mask, maskShaded] = apart(first.mask, next.mask, 4);
     const auto [sky, skyShaded]   = apart(first.sky, next.sky, 1);
-    std::printf("  next level off the mean by at most %.4f in the mask (%zu shaded), %.4f in the sky (%zu)\n", mask, maskShaded, sky, skyShaded);
+    std::printf("  next level off the mean by at most %d quarter steps in the mask (%zu shaded), %d in the sky (%zu)\n", mask, maskShaded, sky, skyShaded);
     CHECK(maskShaded > 0u);
     CHECK(skyShaded > 0u);
     CHECK(mask <= ONE);
