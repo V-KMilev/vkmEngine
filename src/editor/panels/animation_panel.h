@@ -13,12 +13,13 @@ struct Animation;
 struct EditorContext;
 struct Transform;
 
-/// A drag of a keyframe's dot on the timeline.
+/// A drag on the timeline, of a keyframe's dot or of the playhead.
 struct TimelineDrag {
     int    track = -1;    ///< The lane of the dot: 0 position, 1 rotation, 2 scale. -1 while no dot is dragged.
     size_t index = 0;     ///< The keyframe's index in its track.
     float  fromX = 0.0f;  ///< The pointer's x when the drag began, in screen pixels.
-    float  from  = 0.0f;  ///< The keyframe's time when the drag began, in seconds.
+    float  from  = 0.0f;  ///< The time of the dot or the playhead when the drag began, in seconds.
+    float  span  = 0.0f;  ///< The time that the ruler showed when the drag began, in seconds. 0 while nothing is dragged.
 };
 
 /**
@@ -76,15 +77,14 @@ class AnimationPanel {
         /**
          * @brief Draw the timeline: the ruler, a lane of keyframes for each track, and the playhead.
          *
-         * Dragging a dot changes the time of its keyframe. A press anywhere else moves the playhead.
+         * Dragging a dot changes the time of its keyframe, and past the end the ruler shows more. A press anywhere else moves the playhead, which stays on the ruler.
          *
          * @param anim     The animation being edited.
-         * @param duration The length that the ruler covers, in seconds.
          * @param laneSize The height of each lane, in screen pixels.
          * @param pose     Called when the playhead or a keyframe may have moved.
          * @return Whether a keyframe's time changed.
          */
-        bool drawTimeline(Animation& anim, float duration, float laneSize, const std::function<void()>& pose);
+        bool drawTimeline(Animation& anim, float laneSize, const std::function<void()>& pose);
 
         /// What the section of one track needs, besides the track itself.
         struct TrackSection {

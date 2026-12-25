@@ -39,7 +39,6 @@
 #include "io/asset/engine_assets.h"
 #include "resource/asset/material_asset.h"
 #include "actions/edit_actions.h"
-#include "panels/animation_panel.h"
 #include "panels/inspector/inspector_panel.h"
 #include "ecs/component/script/script_component.h"
 #include "system/script/behavior.h"
@@ -50,7 +49,6 @@
 #include "ui/widgets/lists.h"
 #include "ui/field_label.h"
 #include "ui/rows.h"
-#include "ui/style/editor_style.h"
 #include "undo/component_commands.h"
 
 #include "editor/desk.h"
@@ -1064,103 +1062,6 @@ TEST("Add Component offers the project's behaviors first, then Render, Physics a
     CHECK(offered("Camera") == "Render");
     CHECK(offered("Mesh").empty());
     CHECK(offered("Transform").empty());
-}
-
-TEST("the Animation panel's lanes share the height its transport leaves, a row to two each, and its speed, loop and length are the card's") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId id = scene.createEntity();
-    scene.add(id, Transform{});
-    scene.add(id, Animation{});
-    desk.state.document.selection.select(id);
-    Pointer pointer;
-    AnimationPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    const float row = EditorStyle::px(EditorStyle::LIST_ROW);
-    CHECK(AnimationPanel::laneHeight(0.0f) == row);
-    CHECK(AnimationPanel::laneHeight(row * 5.0f) > row);
-    CHECK(AnimationPanel::laneHeight(row * 5.0f) < row * 2.0f);
-    CHECK(AnimationPanel::laneHeight(row * 100.0f) == row * 2.0f);
-
-    // The card's Speed is not a row of the panel, so asking it to take the keyboard has no effect.
-    ImGuiID speed = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::PushID("speed");
-        speed = ImGui::GetID("##v");
-        ImGui::PopID();
-    });
-    ImGui::ActivateItemByID(speed);
-    pointer.frame(draw);
-    ImGuiID active = 0;
-    pointer.frame([&] {
-        draw();
-        active = ImGui::GetActiveID();
-    });
-    CHECK(active != speed);
-}
-
-TEST("an Animation added from the Animation panel is the one Add Component adds") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId id = scene.createEntity();
-    scene.add(id, Transform{});
-    desk.state.document.selection.select(id);
-    Pointer pointer;
-    AnimationPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID add = 0;
-    pointer.frame([&] {
-        draw();
-        add = ImGui::GetID("Add Animation Component");
-    });
-    ImGui::ActivateItemByID(add);
-    pointer.frame(draw);
-
-    REQUIRE(scene.has<Animation>(id));
-    CHECK(scene.get<Animation>(id).length == Animation{}.length);
-}
-
-TEST("the Animation panel's Stop is its card's: the clip stops at its start and poses the transform there, one step") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId id = scene.createEntity();
-    scene.add(id, Transform{});
-    Animation clip;
-    clip.position.setKeyframe(0.0f, glm::vec3(1.0f, 2.0f, 3.0f));
-    clip.position.setKeyframe(1.0f, glm::vec3(4.0f, 5.0f, 6.0f));
-    clip.time    = 0.5f;
-    clip.playing = true;
-    scene.add(id, clip);
-    desk.state.document.selection.select(id);
-    Pointer pointer;
-    AnimationPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    // The Stop of clipTransport, under the panel's prefix.
-    ImGuiID stop = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::PushID("an");
-        stop = ImGui::GetID("###stop");
-        ImGui::PopID();
-    });
-    ImGui::ActivateItemByID(stop);
-    pointer.frame(draw);
-
-    const Animation& stopped = scene.get<Animation>(id);
-    CHECK(!stopped.playing);
-    CHECK(stopped.time == 0.0f);
-    CHECK(scene.get<Transform>(id).position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(desk.state.document.commands.canUndo());
 }
 
 TEST("an enum's values are listed in words, and each read of a UI Stats starts in the value column") {

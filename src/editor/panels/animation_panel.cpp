@@ -36,7 +36,8 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr int RULER_TICKS = 10;  ///< How many parts the ruler is divided into.
+constexpr int   RULER_TICKS = 10;    ///< How many parts the ruler is divided into.
+constexpr float LEAST_SPAN  = 1.0f;  ///< The least time that the ruler shows, in seconds, so that a short animation has room to grow.
 
 constexpr const char* LANES[3] = {"Position", "Rotation", "Scale"};  ///< From the top. TimelineDrag::track is an index into them.
 
@@ -76,7 +77,7 @@ float xOf(const Timeline& timeline, float t) {
 }
 
 float timeAt(const Timeline& timeline, float x) {
-    return std::clamp(((x - timeline.left) / timeline.along) * timeline.span, 0.0f, timeline.span);
+    return ((x - timeline.left) / timeline.along) * timeline.span;
 }
 
 float laneY(const Timeline& timeline, int index) {
@@ -130,43 +131,52 @@ KeyDot dotUnder(const Timeline& timeline, ImVec2 pointer) {
     return hot;
 }
 
+// The ruler shows the whole animation. It does not shrink during a drag, or the last dot would slip from under the pointer.
+void fitTimeline(Timeline& timeline, const Animation& anim, const TimelineDrag& drag) {
+    timeline.span  = std::max({LEAST_SPAN, Animation::computeDuration(anim), drag.span});
+    timeline.times = timesOf(anim);
+    timeline.hot   = dotUnder(timeline, ImGui::GetIO().MousePos);
+}
+
 bool dragOnTimeline(
     TimelineDrag& drag,
     Animation& anim,
     const Timeline& timeline,
     const std::function<void()>& pose
 ) {
-    const KeyDot hot = timeline.hot;
+    if (!ImGui::IsItemActive()) {
+        drag = {};
+        return false;
+    }
+    const KeyDot hot    = timeline.hot;
     const float pointer = ImGui::GetIO().MousePos.x;
-    bool changed = false;
     if (ImGui::IsItemActivated()) {
         drag.track = hot.lane;
         drag.index = hot.index;
         drag.fromX = pointer;
-        drag.from  = hot.lane >= 0 ? timeline.times[hot.lane][hot.index] : 0.0f;
+        drag.from  = hot.lane >= 0 ? timeline.times[hot.lane][hot.index] : timeAt(timeline, pointer);
+        drag.span  = timeline.span;
     }
-    if (ImGui::IsItemActive()) {
-        // By as much as the pointer has moved, so a dot that is clicked without moving keeps its time and makes no undo step.
-        const float moved = timeAt(timeline, pointer) - timeAt(timeline, drag.fromX);
-        const float to    = std::clamp(drag.from + moved, 0.0f, timeline.span);
-        // The track is sorted again when a keyframe is dragged past another one.
-        const auto retime = [&](auto& track) {
-            if (drag.index >= track.keyframes.size() || track.keyframes[drag.index].t == to) return false;
-            drag.index = track.setKeyframeTime(drag.index, to);
-            return true;
-        };
-        switch (drag.track) {
-            case 0:  changed = retime(anim.position); break;
-            case 1:  changed = retime(anim.rotation); break;
-            case 2:  changed = retime(anim.scale);    break;
-            default:
-                anim.time    = timeAt(timeline, pointer);
-                anim.playing = false;
-                break;
-        }
-        pose();
+    // By as much as the pointer has moved, so a dot that is clicked without moving keeps its time and makes no undo step. At the scale of the press, because the ruler's own changes as the drag goes past the end.
+    const float moved = ((pointer - drag.fromX) / timeline.along) * drag.span;
+    const float to    = std::max(drag.from + moved, 0.0f);
+    // The track is sorted again when a keyframe is dragged past another one.
+    const auto retime = [&](auto& track) {
+        if (drag.index >= track.keyframes.size() || track.keyframes[drag.index].t == to) return false;
+        drag.index = track.setKeyframeTime(drag.index, to);
+        return true;
+    };
+    bool changed = false;
+    switch (drag.track) {
+        case 0:  changed = retime(anim.position); break;
+        case 1:  changed = retime(anim.rotation); break;
+        case 2:  changed = retime(anim.scale);    break;
+        default:
+            anim.time    = std::min(to, timeline.span);
+            anim.playing = false;
+            break;
     }
-    if (ImGui::IsItemDeactivated()) drag.track = -1;
+    pose();
     return changed;
 }
 
@@ -248,7 +258,7 @@ bool AnimationPanel::drawEditor(Animation& anim, Transform& pose, float simDelta
     ImGui::Spacing();
     // The lanes take the height that is visible under the playhead, less one row. The tracks' tables are scrolled to.
     const float room = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing();
-    keyed |= drawTimeline(anim, Animation::computeDuration(anim), laneHeight(room), poseHere);
+    keyed |= drawTimeline(anim, laneHeight(room), poseHere);
 
     ImGui::Spacing();
     sectionLabel("Tracks");
@@ -295,12 +305,7 @@ float AnimationPanel::laneHeight(float room) {
     return std::clamp(share, least, least * 2.0f);
 }
 
-bool AnimationPanel::drawTimeline(
-    Animation& anim,
-    float duration,
-    float laneSize,
-    const std::function<void()>& pose
-) {
+bool AnimationPanel::drawTimeline(Animation& anim, float laneSize, const std::function<void()>& pose) {
     Timeline timeline;
     timeline.origin = ImGui::GetCursorScreenPos();
     timeline.width  = ImGui::GetContentRegionAvail().x;
@@ -310,22 +315,22 @@ bool AnimationPanel::drawTimeline(
     const float names = EditorStyle::px(LANE_NAMES);
     timeline.left  = timeline.origin.x + names;
     timeline.along = std::max(timeline.width - names - EditorStyle::px(EditorStyle::PAD), 1.0f);
-    timeline.span  = duration > 1e-4f ? duration : 1.0f;
     ImGui::InvisibleButton("##timeline", ImVec2(timeline.width, timeline.height));
+
+    fitTimeline(timeline, anim, m_drag);
+    const bool changed = dragOnTimeline(m_drag, anim, timeline, pose);
+    fitTimeline(timeline, anim, m_drag);
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const ImVec2 end(timeline.origin.x + timeline.width, timeline.origin.y + timeline.height);
     const float round = EditorStyle::px(EditorStyle::RADIUS_FIELD);
     draw->AddRectFilled(timeline.origin, end, ImGui::GetColorU32(ImGuiCol_FrameBg), round);
     drawRuler(draw, timeline);
-
-    timeline.times     = timesOf(anim);
-    timeline.hot       = dotUnder(timeline, ImGui::GetIO().MousePos);
-    const bool changed = dragOnTimeline(m_drag, anim, timeline, pose);
     drawLanes(draw, timeline, m_drag);
 
     const ImU32 lit  = ImGui::GetColorU32(EditorStyle::ACCENT);
-    const float head = xOf(timeline, anim.time);
+    // A last key that is pulled left of the playhead leaves it past the end.
+    const float head = xOf(timeline, std::min(anim.time, timeline.span));
     draw->AddLine(
         ImVec2(head, timeline.origin.y),
         ImVec2(head, end.y),
@@ -457,9 +462,11 @@ void AnimationPanel::drawAddOffer(EditorContext& ec, EntityId entity, const Tran
     // Measured before the disabled editor is drawn, which is taller than the panel.
     const float visibleHeight = ImGui::GetContentRegionAvail().y;
 
-    // The real editor, on copies that are thrown away.
+    // The real editor, on copies that are thrown away. A disabled item takes the pointer from the button over it, unless it allows the overlap.
     ImGui::BeginDisabled();
+    ImGui::PushItemFlag(ImGuiItemFlags_AllowOverlap, true);
     drawEditor(preview, pose, ec.frame.clock.simDelta());
+    ImGui::PopItemFlag();
     ImGui::EndDisabled();
 
     const float endY         = std::min(ImGui::GetCursorScreenPos().y, start.y + visibleHeight);
