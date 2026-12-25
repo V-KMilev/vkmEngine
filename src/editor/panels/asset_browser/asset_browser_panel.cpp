@@ -32,7 +32,7 @@
 #include "actions/create_entity.h"
 #include "actions/asset_actions.h"
 #include "actions/prefab_actions.h"
-#include "preview/asset_pictures.h"
+#include "preview/preview_cache.h"
 #include "session/asset/editor_cook.h"
 #include "session/asset/file_import.h"
 #include "system/audio/audio_system.h"
@@ -315,12 +315,12 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
     }
     TileFace look;
     look.glyph = EditorIcon::Prefab;
-    // A figure that has lost an asset refers to something that does not exist.
-    if (prefab.figured && (builds || stands)) {
-        look.picture = prefabPicture(ec.previews, resources, prefab.path, prefab.figure);
-    }
+    // A figure that waits to be built again may refer to an asset that is gone, so its picture stays as it is.
+    look.picture = prefab.figured && (builds || stands)
+        ? prefabPicture(ec.previews, resources, prefab.path, prefab.figure)
+        : ec.previews.latest(PreviewCache::prefabKey(prefab.path));
     // Faint while the picture is still to come. A prefab without meshes never gets one.
-    const bool none = prefab.figured && prefab.figure.empty();
+    const bool none = prefab.figured && prefab.figure.draws.empty();
     if (!look.picture && !none) look.tint.w = FAINT_GLYPH;
 
     ImGui::PushID(prefab.path.c_str());

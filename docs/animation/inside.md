@@ -41,6 +41,7 @@ Two limits are there on purpose:
 - `src/engine/system/animation/playback.h` - where a clip's playback stands, and `crossesMarker`
 - `src/engine/system/animation/pose/clip_pose.h` - `composePose`
 - `src/engine/system/animation/pose/ragdoll_pose.h` - the pose of a ragdoll's bones
+- `src/engine/system/animation/pose/scene_pose.h` - a whole scene as it stands before Play, without the systems (`poseAtRest`), for the editor's pictures of prefabs
 - `src/engine/core/frame/pose_buffer.h` - `PoseBuffer`
 - `src/pipeline/import/model/model_import.cpp` - a clip's markers from its `.import` (`buildClip`)
 - `src/backend/opengl/frame/gl_skin_palette.h` - the frame's palettes

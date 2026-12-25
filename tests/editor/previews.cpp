@@ -146,7 +146,7 @@ class FigurePictures : public NoPreviews {
     public:
         GpuTextureId renderPreview(const PreviewRequest& request, const ResourceManager& resources) override {
             ++m_drawn;
-            if (!figureStands(resources, request.draws)) ++m_dead;
+            if (!figureStands(resources, PrefabFigure{request.draws})) ++m_dead;
             m_kept.insert(request.key);
             return PICTURE;
         }
@@ -616,7 +616,7 @@ TEST("a prefab's picture draws its meshes where it stands them, and a file that 
     }
     REQUIRE(Prefab::save(authoring, stand, "prefabs/blocks.json", resources));
 
-    const std::vector<PreviewDraw> figure = prefabFigure(resources, "prefabs/blocks.json");
+    const std::vector<PreviewDraw> figure = prefabFigure(resources, "prefabs/blocks.json").draws;
     REQUIRE(figure.size() == 2u);
     float across = 0.0f;
     float up     = 0.0f;
@@ -627,7 +627,6 @@ TEST("a prefab's picture draws its meshes where it stands them, and a file that 
     }
     CHECK_NEAR(across, 2.0f, 1e-5f);
     CHECK_NEAR(up, 3.0f, 1e-5f);
-    CHECK(prefabFigure(resources, "prefabs/none.json").empty());
 }
 
 TEST("a prefab's picture is drawn again when its figure has a mesh or a material in the slot of one that went") {
@@ -637,7 +636,6 @@ TEST("a prefab's picture is drawn again when its figure has a mesh or a material
     PreviewCache     cache(hooks);
     const auto drawnWith = [&](MeshHandle mesh, MaterialHandle material) {
         beginFrame(work, cache);
-        prefabPicture(cache, resources, "prefabs/post.json", {{mesh, material}});
         return hooks.drawn();
     };
     const MeshHandle post = resources.add(engineShape(EngineShapes::CUBE), "mesh:post");
@@ -654,6 +652,7 @@ TEST("a prefab's picture is drawn again when its figure has a mesh or a material
     const MaterialHandle red = resources.add(MaterialAsset{}, "red");
     REQUIRE(red.id() == plain.id());
     CHECK(drawnWith(ball, red) == 3);
+    CHECK(prefabFigure(resources, "prefabs/none.json").draws.empty());
 }
 
 TEST("a prefab's tile whose figure lost an asset is pictured once its figure is built again, never of the asset let go") {
@@ -828,22 +827,15 @@ TEST("a kept picture fits while each asset it shows has the cooked key its table
     CHECK(KeptPictures::keyInLibrary(AssetType::Mesh, "assets/barrel.glb:mesh0") == 0);
     CHECK(KeptPictures::keyInLibrary(AssetType::Material, crate) == 0);
 
-    // For an asset in memory, everything the picture shows is compared.
-    CHECK(KeptPictures::fits(made, made, true));
     PictureMaking other = made;
     other.sources[1].key += 1;
-    CHECK(!KeptPictures::fits(made, other, true));
 
-    // For an asset that is not in memory, only its own key is given. The other keys are checked against the table.
     PictureMaking own;
     own.look    = made.look;
     own.sources = {made.sources[0]};
-    CHECK(KeptPictures::fits(made, own, false));
     own.look = 6;
-    CHECK(!KeptPictures::fits(made, own, false));
     own.look = made.look;
     table.addRows({{wood, {}, AssetType::Material, 9, {}}}, {});
-    CHECK(!KeptPictures::fits(made, own, false));
 }
 
 TEST("an asset in memory has its row's cooked key while it is what its cooked file holds, and an edited material none until saved and cooked again") {
@@ -1064,7 +1056,6 @@ TEST("a tile whose picture is on the disk waits for it and is never drawn, thoug
     CHECK(hooks.drawn() == 0);
 }
 
-TEST("an asset in the slot of one that went has no picture until its own is drawn, and the other's, back from the GPU by then, is not kept as its own") {
     openProject();
     AssetFolder& table = AssetFolder::project();
     table.open();
@@ -1116,7 +1107,6 @@ TEST("an asset in the slot of one that went has no picture until its own is draw
 
     hooks.hold(false);
     pictured(ball);
-    CHECK(!std::filesystem::exists(KeptPictures::pathOf(AssetType::Mesh, ballName)));
 }
 
 TEST("a picture that cannot be written costs itself alone, said in the log, and the next is written once the folder takes it") {

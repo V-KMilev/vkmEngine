@@ -2,8 +2,8 @@
 
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include "preview/asset_pictures.h"
 #include "system/render/editor_render_hooks.h"
 #include "ui/file_picker.h"
 
@@ -50,7 +50,7 @@ class PlacePrefabDialog {
     private:
         FilePicker m_picker;
 
-        std::unordered_map<std::string, std::vector<PreviewDraw>> m_figures;  ///< For each prefab file, its meshes where the prefab places them. Cleared each time the picker opens.
+        std::unordered_map<std::string, PrefabFigure> m_figures;  ///< For each prefab file, its meshes where the prefab places them. Cleared each time the picker opens.
 };
 
 } // namespace Vkm::Engine

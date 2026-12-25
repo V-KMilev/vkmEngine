@@ -21,6 +21,8 @@
 #include "system/animation/animation_events.h"
 #include "system/animation/bone_socket_system.h"
 #include "system/animation/playback.h"
+#include "system/animation/pose/scene_pose.h"
+#include "system/animation/skeletal_animation_system.h"
 #include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
@@ -819,6 +821,46 @@ TEST("a socketed item a frame drops, unsockets or hangs from another parent stay
     CHECK(world.scene.get<Transform>(hat).position == dropped);
     CHECK(world.scene.get<Transform>(sword).position == racked);
     CHECK(world.scene.get<Transform>(torch).position == lowered);
+}
+
+TEST("poseAtRest stands a scene as the systems do while time stands still: a rig, what hangs from its bones, and a rig below it") {
+    World world;
+    Scene& scene = world.scene;
+    const SkeletonHandle rig = addRig(world.resources);
+    const EntityId walker = addCharacter(scene, rig, addTurn(world.resources, "test:turn", 30.0f, 90.0f), {5.0f, 0.0f, 0.0f});
+    const EntityId skin = scene.createEntity();
+    const EntityId bow = addCharacter(scene, rig, {});
+    const EntityId hat = scene.createEntity();
+    scene.add(skin, Transform{});
+    scene.add(hat, Transform{});
+    BoneSocket socket;
+    socket.bone            = "lower";
+    socket.offset.position = {0.0f, 0.5f, 0.0f};
+    scene.add(hat, socket);
+    HierarchyOperations::setParent(scene, skin, walker);
+    HierarchyOperations::setParent(scene, bow, skin);
+    HierarchyOperations::setParent(scene, hat, walker);
+
+    SkeletalAnimationSystem rigs;
+    BoneSocketSystem        sockets;
+    world.clock.setPaused(true);
+    rigs.update(world);
+    sockets.update(world);
+    const Transform worn = scene.get<Transform>(hat);
+    scene.get<Transform>(hat) = {};
+
+    PoseBuffer rest;
+    poseAtRest(scene, world.resources, rest);
+    CHECK_NEAR(placeOf(boneIn(&rest, walker, LOWER)), lowerAt(30.0f), 1e-5f);
+    CHECK_NEAR(placeOf(boneIn(&rest, bow, LOWER)), lowerAt(0.0f), 1e-5f);
+    for (const EntityId posed : {walker, skin, bow, hat}) {
+        for (const int32_t bone : {ROOT, UPPER, LOWER}) {
+            CHECK(boneIn(&rest, posed, bone) == boneIn(world.poses, posed, bone));
+        }
+    }
+    CHECK_NEAR(worn.position, lowerAt(30.0f) + aboutZ(30.0f) * glm::vec3(0.0f, 0.5f, 0.0f), 1e-5f);
+    CHECK(scene.get<Transform>(hat).position == worn.position);
+    CHECK(scene.get<Transform>(hat).rotation == worn.rotation);
 }
 
 TEST("a clip made for another rig holds the bind pose, and says so once") {

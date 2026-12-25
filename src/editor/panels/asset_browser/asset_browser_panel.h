@@ -10,6 +10,7 @@
 #include "panels/asset_browser/asset_grid.h"
 #include "panels/asset_browser/asset_kinds.h"
 #include "panels/asset_browser/asset_tile.h"
+#include "preview/asset_pictures.h"
 #include "ui/file_picker.h"
 #include "ui/style/editor_style.h"
 #include "resource/asset_type.h"
@@ -59,7 +60,7 @@ class AssetBrowserPanel {
             std::string                     path;             ///< Its file, relative to the project's root.
             std::string                     caption;          ///< The name of its file without the extension.
             std::filesystem::file_time_type written;          ///< As of the listing. A prefab that was written since is read again.
-            std::vector<PreviewDraw>        figure;           ///< Its meshes, from prefabFigure.
+            PrefabFigure                    figure;
             bool                            figured = false;  ///< Whether `figure` was built.
         };
 

@@ -349,6 +349,15 @@ bool AssetFolder::contains(const std::string& name) const {
     return it != m_rows.end() && it->first.first == name;
 }
 
+bool AssetFolder::serves(const std::string& name, uint64_t cooked) const {
+    const std::shared_lock<std::shared_mutex> lock(m_lock);
+    // The rows of one name are next to each other.
+    for (auto it = m_rows.lower_bound({name, std::string{}}); it != m_rows.end() && it->first.first == name; ++it) {
+        if (it->second.cooked == cooked) return true;
+    }
+    return false;
+}
+
 std::vector<std::string> AssetFolder::namesOf(AssetType kind) const {
     std::vector<std::string> names;
     const std::shared_lock<std::shared_mutex> lock(m_lock);

@@ -178,6 +178,9 @@ class AssetFolder {
         /// Whether there is a row for @p name, under any use.
         bool contains(const std::string& name) const;
 
+        /// Whether one of the rows for @p name, under any use, has the cooked file @p cooked.
+        bool serves(const std::string& name, uint64_t cooked) const;
+
         /// The name of every asset of @p kind that has a row, sorted, each once.
         std::vector<std::string> namesOf(AssetType kind) const;
 

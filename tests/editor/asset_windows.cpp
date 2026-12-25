@@ -9,12 +9,17 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include "asset_editors/asset_editor.h"
 #include "asset_editors/asset_editors.h"
 #include "asset_editors/material_editor.h"
+#include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
+#include "io/asset/material_file.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
 
@@ -22,6 +27,7 @@
 #include "harness/art.h"
 #include "harness/check.h"
 #include "harness/cooking.h"
+#include "harness/projects.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
