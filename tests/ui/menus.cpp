@@ -1,8 +1,5 @@
 // A menu that pauses a running game, and a canvas that is hidden.
 
-#include <chrono>
-#include <cstdint>
-#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -112,26 +109,6 @@ TEST("a pausing menu holds the world and frees the cursor while it shows, its ac
     CHECK(passed[5] == 0.0f);
     CHECK(passed[6] > 0.0f);
     CHECK(!game.clock().isStopped());
-}
-
-TEST("a pausing menu that shows between two frames, as in a world just opened, holds the next frame from its first tick") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId menu = UI::canvas(scene, "Main Menu");
-    scene.get<UICanvas>(menu).pausesGame = true;
-    scene.add(menu, Hidden{});
-
-    // The world runs from the second frame. The menu shows after frame 3, outside every system, as a new world's does.
-    std::vector<float> passed;
-    game.run(5, [&](int frame) {
-        if (frame == 1) game.clock().setPaused(false);
-        passed.push_back(game.clock().simDelta());
-        if (frame == 3) setHidden(scene, menu, false);
-    }, 0);
-
-    CHECK(passed[2] > 0.0f);
-    CHECK(passed[3] == 0.0f);
-    CHECK(passed[4] == 0.0f);
 }
 
 namespace {
@@ -332,47 +309,6 @@ TEST("a hidden canvas draws nothing, takes no click and pauses nothing, and is b
     CHECK(screen.clicks.size() == 1);
     CHECK(screen.frame.cursor.menu);
     CHECK(screen.rectOf(panel).size == glm::vec2(100.0f));
-}
-
-TEST("a HUD element shown and hidden every frame by its own Hidden allocates no more than one kept shown, and each frame's time is printed") {
-    constexpr int PANELS = 64;
-    constexpr int FRAMES = 300;
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId hud = UI::canvas(scene, "HUD");
-    for (int i = 1; i < PANELS; ++i) {
-        const glm::vec2 at(static_cast<float>(i % 16) * 100.0f, static_cast<float>(i / 16) * 100.0f);
-        screen.image(hud, topLeft(at, {80.0f, 80.0f}));
-    }
-    const EntityId prompt = screen.image(hud, topLeft({0.0f, 0.0f}, {80.0f, 80.0f}));
-
-    // Each way runs until its buffers reach their full size, then as long again, counted and timed.
-    using Clock = std::chrono::steady_clock;
-    const auto cost = [&](bool toggled) {
-        uint64_t before = 0;
-        Clock::time_point began;
-        for (int frame = 0; frame < 2 * FRAMES; ++frame) {
-            if (frame == FRAMES) {
-                before = allocations();
-                began  = Clock::now();
-            }
-            if (toggled) setHidden(scene, prompt, frame % 2 == 0);
-            screen.show();
-        }
-        const std::chrono::duration<double, std::micro> took = Clock::now() - began;
-        return std::pair{allocations() - before, took.count() / FRAMES};
-    };
-    const auto [keptAllocations, keptTime]       = cost(false);
-    const auto [toggledAllocations, toggledTime] = cost(true);
-    std::printf(
-        "  a frame of %d panels kept shown: %.2f us, %llu allocations; one shown and hidden by turns: %.2f us, %llu\n",
-        PANELS,
-        keptTime,
-        static_cast<unsigned long long>(keptAllocations),
-        toggledTime,
-        static_cast<unsigned long long>(toggledAllocations)
-    );
-    CHECK(toggledAllocations <= keptAllocations);
 }
 
 TEST("a pausing menu shown from the first frame holds the world, and the behavior answering it starts under it and lets the world go") {

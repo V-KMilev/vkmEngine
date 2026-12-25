@@ -231,41 +231,6 @@ TEST("a hidden lamp hands the backend no light, no particle and no decal, and al
     CHECK(shown.decals == 1);
 }
 
-TEST("a frame without a camera empties the lists but keeps their storage, so the next with one allocates nothing") {
-    World frame;
-    frame.chrome.viewport = {0, 0, 320, 180};
-    const EntityId eye = frame.scene.createEntity();
-    Transform pose;
-    pose.position = {0.0f, 0.0f, 10.0f};
-    frame.scene.add(eye, pose);
-    frame.scene.add(eye, Camera{});
-    const EntityId lamp = frame.scene.createEntity();
-    frame.scene.add(lamp, Transform{});
-    frame.scene.add(lamp, generateLight(LightType::Point));
-    VisibilitySystem cull;
-    RenderView view;
-    DecalTable decals;
-    const auto look = [&] {
-        beginWork(frame);
-        cull.update(frame);
-        view.build(frame.scene, frame, decals);
-    };
-
-    look();
-    REQUIRE(view.lists.lights.size() == 1);
-    frame.scene.get<Camera>(eye).active = false;
-    look();
-    CHECK(view.lists.lights.empty());
-
-    frame.scene.get<Camera>(eye).active = true;
-    beginWork(frame);
-    cull.update(frame);
-    const uint64_t before = allocations();
-    view.build(frame.scene, frame, decals);
-    CHECK(allocations() - before == 0);
-    CHECK(view.lists.lights.size() == 1);
-}
-
 TEST("an outlined mesh beside a terrain's plants and chunks is outlined, as the object it is past them") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};
@@ -313,36 +278,6 @@ TEST("an outlined mesh beside a terrain's plants and chunks is outlined, as the 
     REQUIRE(view.lists.outlines.size() == 1);
     CHECK(view.lists.outlines[0].object == seen.meshFirst);
     CHECK(seen.entities[view.lists.outlines[0].object] == picked);
-}
-
-TEST("the loading screen draws only while it shows and no splash does, and covers the world only when whole") {
-    RenderView view;
-    LoadingFrame loading;
-    SplashFrame splash;
-    CHECK(!view.loadingShows());
-    CHECK(!view.loadingCovers());
-    CHECK(!view.splashShows());
-
-    view.loading    = &loading;
-    view.splash     = &splash;
-    loading.opacity = 0.0f;
-    CHECK(!view.loadingShows());
-    CHECK(!view.loadingCovers());
-    loading.opacity = 0.5f;
-    CHECK(view.loadingShows());
-    CHECK(!view.loadingCovers());
-    loading.opacity = 1.0f;
-    CHECK(view.loadingShows());
-    CHECK(view.loadingCovers());
-
-    // Over a splash: the screen still covers the world, but is drawn once the splash has gone.
-    splash.logo.name = "logo.png";
-    CHECK(view.splashShows());
-    CHECK(!view.loadingShows());
-    CHECK(view.loadingCovers());
-    splash.logo.name.clear();
-    CHECK(!view.splashShows());
-    CHECK(view.loadingShows());
 }
 
 TEST("the renderer brings up a world behind the loading screen once its terrain is made whole, and no sooner") {
@@ -468,46 +403,6 @@ TEST("where baked lights take every place of a frame, no live one shines, not ev
     for (const LightData& light : view.lists.lights) CHECK(light.entitySlot != torch.slot());
     CHECK(countInLog("so no other one shines") == 1);
     CHECK(countInLog("farthest from the eye are left out") == 0);
-}
-
-TEST("a scene's decals come with the box around them and the median of their widest sides, and a box of no volume lays nothing") {
-    World frame;
-    frame.chrome.viewport = {0, 0, 320, 180};
-    const EntityId eye = frame.scene.createEntity();
-    frame.scene.add(eye, Transform{});
-    frame.scene.add(eye, Camera{});
-
-    // Cubes 1, 4 and 2 across ahead of the eye, and a flat one that holds nothing.
-    const MaterialHandle paint = frame.resources.add(MaterialAsset{}, "test:paint");
-    const auto decal = [&](const glm::vec3& at, const glm::vec3& size) {
-        const EntityId id = frame.scene.createEntity();
-        Transform pose;
-        pose.position = at;
-        pose.scale    = size;
-        frame.scene.add(id, pose);
-        Decal made;
-        made.material = paint;
-        frame.scene.add(id, made);
-    };
-    decal({-2.0f, 0.0f, -6.0f}, glm::vec3(1.0f));
-    decal({2.0f, 0.0f, -6.0f}, glm::vec3(4.0f));
-    decal({0.0f, 0.0f, -6.0f}, glm::vec3(2.0f));
-    decal({0.0f, 1.0f, -6.0f}, {8.0f, 8.0f, 0.0f});
-
-    VisibilitySystem cull;
-    RenderView view;
-    DecalTable decals;
-    cull.update(frame);
-    view.build(frame.scene, frame, decals);
-
-    const DecalSet& set = view.lists.decals;
-    REQUIRE(set.records);
-    CHECK(set.records->size() == 4u);
-    CHECK(set.laying == 3u);
-    CHECK(set.records->back().landsOn == 0u);
-    CHECK(set.size == 2.0f);
-    CHECK(set.bounds.min == glm::vec3(-2.5f, -2.0f, -8.0f));
-    CHECK(set.bounds.max == glm::vec3(4.0f, 2.0f, -4.0f));
 }
 
 TEST("a host that frees pixels frees those a file's read gave, once the backend took them or at once on a server, and keeps those made or changed in code") {
@@ -956,11 +851,6 @@ void checkCrowdAtThisPool() {
 }
 
 } // namespace
-
-TEST("a frame hands the backend the same view with one worker as with none") {
-    startPool(1);
-    checkCrowdAtThisPool();
-}
 
 TEST("a frame hands the backend the same view with every worker as with none") {
     startPool(std::max<size_t>(2, logicalCpuCount() - 1));

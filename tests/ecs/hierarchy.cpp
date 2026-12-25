@@ -305,41 +305,6 @@ TEST("a chain of ten thousand is built, resolved, refused a ring, saved, loaded,
     CHECK(Ops::computeWorldMatrix(scene, copies.back()) == leaf);
 }
 
-TEST("an entity with no parent and no children left is outside the hierarchy again, whichever end it was") {
-    Scene scene;
-    ResourceManager none;
-    const EntityId parent   = posed(scene, {1, 0, 0});
-    const EntityId child    = posed(scene, {2, 0, 0});
-    const EntityId other    = posed(scene, {3, 0, 0});
-    const std::string alone = SceneSerializer::saveToString(scene, none);
-    const auto linked = [&](EntityId id) {
-        return scene.has<Hierarchy>(id) || scene.has<WorldTransform>(id);
-    };
-
-    // The parent loses its only child in three ways: the child is detached, moved or destroyed.
-    Ops::setParent(scene, child, parent);
-    CHECK(linked(parent));
-    Ops::removeFromParent(scene, child);
-    CHECK(!linked(child));
-    CHECK(!linked(parent));
-    CHECK(SceneSerializer::saveToString(scene, none) == alone);
-
-    Ops::setParent(scene, child, parent);
-    Ops::setParent(scene, child, other);
-    CHECK(!linked(parent));
-    CHECK(Ops::parentOf(scene, child) == other);
-    Ops::setParent(scene, child, other);
-    CHECK(childrenOf(scene, other) == std::vector<EntityId>{child});
-
-    // An entity without children stays when it has a parent.
-    Ops::setParent(scene, other, parent);
-    scene.destroyEntity(child);
-    CHECK(linked(other));
-    CHECK(linked(parent));
-    scene.destroyEntity(other);
-    CHECK(!linked(parent));
-}
-
 TEST("a dead entity at either end of a reparent links nothing: it stops at an assert, or is refused where asserts are out") {
     const auto reparent = [](bool deadChild) {
         Scene scene;

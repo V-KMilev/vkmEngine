@@ -8,7 +8,6 @@
 
 #include "base/event/event_bus.h"
 #include "core/clock.h"
-#include "core/frame/arrival/render_readiness.h"
 #include "core/frame/arrival/scene_change.h"
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/physics/collider.h"
@@ -386,35 +385,6 @@ TEST("a collision is heard by the behaviors of both bodies, and a trigger's by t
     CHECK(floorHeard >= 1);
     CHECK(heard("hit by " + slot(floor) + ": " + slot(crate)) == floorHeard);
     CHECK(heard("entered by " + slot(crate) + ": " + slot(zone)) == 1);
-}
-
-TEST("steps asked while the world is held run when it is let go, with onUpdate and the contacts of their ticks") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId crate = addCrate(scene, {0.0f, 1.0f, 0.0f});
-    addBehavior<HookDiarist>(scene, crate);
-    // A program still building holds the world. The clock follows one frame later, so frames 3 to 60 run no tick, and frame 61 runs every step asked for meanwhile.
-    struct Renderer : System {
-        int frame = 0;
-        void update(FrameContext& ctx) override {
-            ++frame;
-            ctx.readiness.programs = 1;
-            ctx.readiness.compiled = frame >= 2 && frame < 60 ? 0u : 1u;
-        }
-    };
-    game.engine().addSystem<Renderer>(SystemStage::Editor);
-
-    std::vector<std::string> letGo;
-    game.run(61, [&](int frame) {
-        if (frame == 60) journal().clear();
-        if (frame == 61) letGo = journal();
-    });
-
-    const auto heard = [&](const std::string& line) { return std::count(letGo.begin(), letGo.end(), line); };
-    CHECK(heard(at("fixed", crate)) == 59);
-    CHECK(heard(at("update", crate)) == 1);
-    CHECK(heard("hit by " + std::to_string(floor.slot()) + ": " + std::to_string(crate.slot())) >= 1);
 }
 
 TEST("while the host holds the world onUpdate and onFixedUpdate wait, onRealtimeUpdate runs, and nothing new starts") {

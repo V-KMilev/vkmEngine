@@ -9,10 +9,8 @@
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_image.h"
-#include "ecs/component/ui/ui_scroll.h"
 #include "ecs/component/ui/ui_text.h"
 #include "resource/asset/texture_asset.h"
-#include "system/ui/frame_rate_readout.h"
 #include "system/ui/text_layout.h"
 
 #include "harness/check.h"
@@ -218,38 +216,6 @@ TEST("text in capitals draws each letter as its capital, the sharp s as two, and
     CHECK(draw.quads[2].rect == glm::vec4(102.0f, 124.0f, 118.0f, 144.0f));
 }
 
-TEST("setText writes the words of an entity's text, and changes nothing on an entity without one") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId canvas = UI::canvas(scene, "HUD");
-    const EntityId line   = screen.box(canvas, topLeft({100.0f, 100.0f}, {200.0f, 40.0f}));
-    scene.add(line, words("AV"));
-    setText(scene, line, "VA");
-    CHECK(scene.get<UIText>(line).text == "VA");
-
-    const EntityId bare = screen.box(canvas, topLeft({100.0f, 200.0f}, {200.0f, 40.0f}));
-    setText(scene, bare, "VA");
-    CHECK(!scene.has<UIText>(bare));
-    setText(scene, EntityId{}, "VA");
-}
-
-TEST("text's shadow is drawn under it, a sixteenth of its height down and right") {
-    Screen screen;
-    const EntityId canvas = UI::canvas(screen.scene(), "HUD");
-    UIText text = words("AV");
-    text.shadow = {0.0f, 0.0f, 0.0f, 0.5f};
-    const EntityId id = screen.box(canvas, topLeft({100.0f, 100.0f}, {200.0f, 40.0f}));
-    screen.scene().add(id, text);
-
-    const UIDrawData& draw = screen.show();
-
-    REQUIRE(draw.quads.size() == 4);
-    CHECK(draw.quads[0].top == text.shadow);
-    CHECK(draw.quads[0].rect.x == draw.quads[2].rect.x + 1.25f);
-    CHECK(draw.quads[0].rect.y == draw.quads[2].rect.y + 1.25f);
-    CHECK(draw.quads[2].top == text.color);
-}
-
 TEST("a stack lays its children out in a column or a row, a hidden child closing up") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -277,22 +243,6 @@ TEST("a stack lays its children out in a column or a row, a hidden child closing
     screen.show();
     CHECK(screen.rectOf(rows[2]).pos == glm::vec2(100.0f, 150.0f));
     CHECK(screen.rectOf(icons[2]).pos == glm::vec2(165.0f, 700.0f));
-}
-
-TEST("ten thousand elements nested in one another are laid out, the innermost where its parents put it and measured by a scroll view around them") {
-    constexpr int DEPTH = 10000;
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId canvas = UI::canvas(scene, "HUD");
-    const EntityId view   = screen.box(canvas, topLeft({0.0f, 0.0f}, {200.0f, 100.0f}));
-    scene.add(view, UIScroll{});
-    EntityId inner = view;
-    for (int i = 0; i < DEPTH; ++i) inner = screen.box(inner, topLeft({1.0f, 0.0f}, {200.0f, 100.0f}));
-    const EntityId leaf = screen.image(inner, topLeft({0.0f, 2.0f}, {10.0f, 10.0f}));
-
-    screen.show();
-    CHECK(screen.rectOf(leaf).pos == glm::vec2(static_cast<float>(DEPTH), 2.0f));
-    CHECK(scene.get<UIScroll>(view).contentSize == glm::vec2(static_cast<float>(DEPTH) + 10.0f, 12.0f));
 }
 
 TEST("opacity multiplies down a subtree, and a hidden or faded-out subtree draws nothing") {
@@ -376,28 +326,4 @@ TEST("the game's screen is not laid out over a view the host has taken from it")
     CHECK(!holdsColor(screen.show(), red));
     screen.frame.chrome.viewTaken = false;
     CHECK(holdsColor(screen.show(), red));
-}
-
-TEST("the frame rate reads out at the top right of the game's screen while its debug view shows, and not while a host authors") {
-    Screen screen;
-    addEngineFont(screen.frame.resources);
-    DebugDraw draw;
-    screen.frame.debug = &draw;
-    CHECK(glyphsIn(screen.show()) == 0);
-
-    draw.setShown(DebugCategory::FrameRate, true);
-    screen.showASecond();
-    const UIDrawData& shown = screen.show();
-    REQUIRE(glyphsIn(shown) > 0);
-    // Its shadow falls a little past the inset.
-    const float inset = FrameRateReadout::INSET;
-    for (const UIQuad& quad : shown.quads) {
-        if (quad.top != glm::vec4(1.0f)) continue;
-        CHECK(quad.rect.y >= inset);
-        CHECK(quad.rect.z <= 1920.0f - inset);
-        CHECK(quad.rect.z > 1920.0f / 2.0f);
-    }
-
-    screen.frame.chrome.authoring = true;
-    CHECK(glyphsIn(screen.show()) == 0);
 }

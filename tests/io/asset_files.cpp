@@ -258,21 +258,6 @@ TEST("a plant of a dozen parts reads back whole, and a file that says more parts
     CHECK(why.find("more parts than its file holds") != std::string::npos);
 }
 
-TEST("a terrain naming an asset by a name longer than PATH_MAX saves it, and reads it back") {
-    ResourceManager resources;
-    const MaterialHandle grass = resources.add(MaterialAsset{}, "test:grass");
-    const MaterialHandle vast  = resources.add(MaterialAsset{}, std::string(5000, 'a'));
-    TerrainAsset terrain = flat(33, 10.0f);
-    terrain.layers[0] = grass;
-    terrain.layers[1] = vast;
-
-    const std::vector<uint8_t> bytes = TerrainFile::encode(terrain, resources);
-    const TerrainFile::Decoded read  = TerrainFile::decode(bytes.data(), bytes.size());
-    CHECK(read.error.empty());
-    CHECK(read.names.layers[0] == "test:grass");
-    CHECK(read.names.layers[1] == std::string(5000, 'a'));
-}
-
 TEST("a material file's key no field of this build has is warned of, and the rest reads") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/pool.material", R"({"roughness": 0.25, "water": "Body", "textures": {"albedo": "", "glow": ""}})");

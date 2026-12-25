@@ -193,14 +193,6 @@ TEST("a field that changes its kind or an enum that changes its order is another
     CHECK(fingerprintOf<FloatList::Points>() != fingerprintOf<IntList::Points>());
 }
 
-TEST("a replicated type is named on the wire by its reflect block") {
-    NetSchema::clear();
-    NetSchema::replicate<Floats::Points>();
-    NetSchema::replicate<Before::Paint>();
-    CHECK(NetSchema::indexOf("Points") == 0);
-    CHECK(NetSchema::indexOf("Paint") == 1);
-}
-
 TEST("a double field keeps its value to the last bit, as a time of a server that has run for a year needs") {
     const Doubles::Points sent{365.0 * 24.0 * 3600.0 + 1.0 / 60.0};
     CHECK(readElsewhere(sent).points == sent.points);

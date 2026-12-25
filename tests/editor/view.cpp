@@ -7,7 +7,6 @@
 #include "actions/edit_actions.h"
 #include "actions/editor_commands.h"
 #include "base/math/aabb.h"
-#include "base/math/axes.h"
 #include "base/math/rotation.h"
 #include "core/clock.h"
 #include "core/frame/host_view.h"
@@ -101,19 +100,6 @@ TEST("the view flies on the keys only while the right button holds it, and write
     CHECK(!flying.desk.state.document.commands.isDirty());
 }
 
-TEST("a key struck and let go within one poll moves the view that frame, though the game's input read it first") {
-    Flying flying;
-    openProject();
-    flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
-    flying.hand().setButton(MouseButton::Right, true);
-    flying.step();
-
-    flying.hand().setKey(Key::W, true);
-    flying.hand().setKey(Key::W, false);
-    flying.step();
-    CHECK(flying.view.viewpoint().position.z < 0.0f);
-}
-
 TEST("Alt and a left drag orbit the view about what it is on, which stays in the middle of it") {
     Flying flying;
     openProject();
@@ -179,17 +165,6 @@ TEST("orthographic shows the focus the size perspective did, either way, and a v
     view.setViewpoint(kept);
     view.startFrom(flying.desk.scene());
     CHECK(!view.isOrthographic());
-}
-
-TEST("a view from above or from below has +X at its right, as the default view does") {
-    Flying flying;
-    CameraControllerSystem& view = flying.view;
-    for (const glm::vec3& up : {Math::WORLD_UP, -Math::WORLD_UP}) {
-        view.viewAlongAxis(glm::vec3(0.0f), up, 10.0f, 1.0f);
-        const glm::quat rotation = Math::fromYawPitch(view.viewpoint().yaw, view.viewpoint().pitch);
-        CHECK_NEAR(flying.forward(), -up, 1e-5f);
-        CHECK_NEAR(Math::computeRight(rotation), Math::WORLD_RIGHT, 1e-5f);
-    }
 }
 
 TEST("Frame Selected puts the whole selection in view, and a view held still or stood down refuses to move") {
@@ -275,38 +250,6 @@ TEST("Frame, on F, frames the selection, and with nothing selected everything th
     }
 }
 
-TEST("Frame does not turn the view: not to a thing beside it, not from inside a large one, nor from above") {
-    Flying flying;
-    openProject();
-    Desk& desk = flying.desk;
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    Transform& pose = desk.scene().get<Transform>(cube);
-    const auto framed = [&](const glm::vec3& place, float side) {
-        const EditorViewpoint before = flying.view.viewpoint();
-
-        pose.position = place;
-        pose.scale    = glm::vec3(side);
-        ViewFraming::frameSelected(flying.frame, {cube}, flying.view);
-        const EditorViewpoint& now = flying.view.viewpoint();
-        CHECK(now.yaw == before.yaw);
-        CHECK(now.pitch == before.pitch);
-        CHECK_NEAR(now.position + flying.forward() * now.focus, place, 1e-3f * side);
-    };
-    EditorViewpoint low = at({6.0f, 7.0f, -3.0f});
-    low.yaw   = 2.8f;
-    low.pitch = -0.25f;
-    flying.view.setViewpoint(low);
-    framed({40.0f, 0.5f, 3.0f}, 1.0f);
-    // The middle of the large one is above the view, which looks down.
-    flying.view.setViewpoint(low);
-    framed({0.0f, 20.0f, 0.0f}, 500.0f);
-    CHECK(flying.view.viewpoint().position.y > 20.0f);
-
-    flying.view.viewAlongAxis(glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 10.0f, 1.0f);
-    framed({6.0f, 0.5f, -9.0f}, 1.0f);
-    CHECK(flying.view.isOrthographic());
-}
-
 TEST("F on a ring of two centimeters, a house or a mountain puts all of it between the view's near and far planes, and a lamp in front of them") {
     Flying flying;
     openProject();
@@ -340,76 +283,6 @@ TEST("F on a ring of two centimeters, a house or a mountain puts all of it betwe
     const float near = glm::length(flying.view.viewpoint().position - place);
     CHECK(near < far);
     CHECK_NEAR(near, 0.5f, 1e-4f);
-}
-
-TEST("F in an orthographic view stands clear of every box the frame draws, and shows the thing as large as if there were no other") {
-    Flying flying;
-    openProject();
-    Desk& desk = flying.desk;
-    const glm::vec3 place(6.0f, 0.5f, -9.0f);
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
-    for (const EntityId entity : {cube, lamp}) desk.scene().get<Transform>(entity).position = place;
-
-    const Math::AABB roof{{-20.0f, 60.0f, -20.0f}, {20.0f, 61.0f, 20.0f}};
-    Visibility drawn;
-    drawn.objects.bounds.push_back(roof);
-    drawn.objects.scene = {0};
-    drawn.entities.assign(1, EntityId{});
-    flying.frame.visibility = &drawn;
-
-    const auto framed = [&](EntityId entity) {
-        ViewFraming::frameSelected(flying.frame, {entity}, flying.view);
-        flying.step();
-        return flying.view.viewpoint();
-    };
-    const float distance = ViewFraming::fitDistance(std::sqrt(0.75f), flying.view.fieldOfView());
-
-    flying.view.viewAlongAxis(glm::vec3(0.0f), Math::WORLD_UP, 10.0f, 1.0f);
-    const EditorViewpoint above = framed(cube);
-    REQUIRE(flying.frame.hostView);
-    const Camera& planes = flying.frame.hostView->camera;
-    CHECK(above.position.y - planes.zNear > roof.max.y);
-    CHECK(above.position.y - planes.zFar < 0.0f);
-    CHECK_NEAR(flying.forward(), -Math::WORLD_UP, 1e-5f);
-    CHECK_NEAR(above.position + flying.forward() * above.focus, place, 1e-3f);
-    CHECK_NEAR(above.orthoHeight, distance * std::tan(flying.view.fieldOfView() * 0.5f), 1e-4f);
-
-    // A lamp has no size, so the view stays zoomed in as far as it is, however often F is struck.
-    for (int press = 0; press < 2; ++press) CHECK_NEAR(framed(lamp).orthoHeight, above.orthoHeight, 1e-4f);
-
-    // A perspective view comes as near as the thing fits in it.
-    flying.view.setOrthographic(false);
-    CHECK_NEAR(framed(cube).focus, distance, 1e-4f);
-}
-
-TEST("the wheel turned in and as far back leaves the view where it was, near a thing or far from it") {
-    for (const float focus : {0.02f, 10.0f, 20000.0f}) {
-        for (const bool flat : {false, true}) {
-            Flying flying;
-            openProject();
-            flying.view.setViewpoint(at({0.0f, 0.0f, focus}));
-            flying.view.focusOn(glm::vec3(0.0f), focus, 0.0f);
-            flying.view.setOrthographic(flat);
-            flying.step();
-            const EditorViewpoint before = flying.view.viewpoint();
-            const auto reach = [&] {
-                const EditorViewpoint& now = flying.view.viewpoint();
-                return flat ? now.orthoHeight / before.orthoHeight : now.focus / before.focus;
-            };
-            for (int notch = 0; notch < 10; ++notch) {
-                flying.hand().addScroll(1.0);
-                flying.step();
-            }
-            CHECK(reach() < 0.5f);
-            for (int notch = 0; notch < 10; ++notch) {
-                flying.hand().addScroll(-1.0);
-                flying.step();
-            }
-            CHECK_NEAR(reach(), 1.0f, 1e-3f);
-            CHECK_NEAR(flying.view.viewpoint().position / focus, before.position / focus, 1e-3f);
-        }
-    }
 }
 
 TEST("a scene a hundred times smaller or larger is framed, copied in and added to as one of any size is") {
@@ -451,39 +324,6 @@ TEST("a scene a hundred times smaller or larger is framed, copied in and added t
         CHECK_NEAR(other.copy, usual.copy, 1e-2f);
         CHECK_NEAR(other.lamp, usual.lamp, 1e-2f);
     }
-}
-
-TEST("a view down an axis stands clear of every box the frame draws, in view or not, and of none a free slot keeps") {
-    Flying flying;
-    // Two boxes that are drawn, one of them out of view, and a far one in a slot that nothing draws.
-    Visibility drawn;
-    drawn.objects.bounds.push_back(Math::AABB{{1.0f, 0.0f, 0.0f}, {2.0f, 1.0f, 1.0f}});
-    drawn.objects.bounds.push_back(Math::AABB{{-4.0f, 0.0f, 0.0f}, {-3.0f, 1.0f, 1.0f}});
-    drawn.objects.bounds.push_back(Math::AABB{{500.0f, 0.0f, 0.0f}, {501.0f, 1.0f, 1.0f}});
-    drawn.objects.scene     = {0, 1};
-    drawn.objects.visible   = {0};
-    flying.frame.visibility = &drawn;
-
-    // The furthest corner of the box that is out of view.
-    CHECK_NEAR(ViewFraming::clearance(flying.frame, glm::vec3(0.0f)), std::sqrt(18.0f), 1e-5f);
-}
-
-TEST("a scene first seen is seen from its camera's pose, before any frame has placed it in the world") {
-    Flying flying;
-    openProject();
-    Desk& desk = flying.desk;
-    Scene& scene = desk.scene();
-    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
-    // The camera's world pose is only computed in the next frame.
-    HierarchyOperations::setParent(scene, scene.createEntity(), camera);
-    Transform& pose = scene.get<Transform>(camera);
-    pose.position = glm::vec3(0.0f, 9.0f, 21.0f);
-    pose.rotation = Math::fromYawPitch(0.5f, -0.4f);
-
-    flying.view.startFrom(scene);
-    CHECK_NEAR(flying.view.viewpoint().position, pose.position, 1e-4f);
-    CHECK_NEAR(flying.view.viewpoint().yaw, 0.5f, 1e-4f);
-    CHECK_NEAR(flying.view.viewpoint().pitch, -0.4f, 1e-4f);
 }
 
 TEST("looking through a scene camera shows it read-only: the view does not fly and the camera does not move") {

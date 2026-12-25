@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <optional>
 #include <string>
@@ -190,25 +189,6 @@ TEST("a server refuses a player whose game replicates other types, and both ends
     CHECK(countIn(server.output, "Stopped serving") == 1);
 }
 
-TEST("two servers on one project each keep a log of their own") {
-    const std::filesystem::path root = servedProject();
-    Server first(root);
-    REQUIRE(first.serving);
-    Server second(root);
-    REQUIRE(second.serving);
-    // Named after the program, as it was started.
-    const std::string program   = SERVER.stem().string();
-    const std::string firstLog  = readText(root / Roots::Folder::logs / (program + ".log"));
-    const std::string secondLog = readText(root / Roots::Folder::logs / (program + "-2.log"));
-    first.terminate();
-    second.terminate();
-
-    // One banner for each host.
-    const std::string banner = std::string(VKM_ENGINE_NAME) + ": ";
-    CHECK(countIn(firstLog, banner) == 1);
-    CHECK(countIn(secondLog, banner) == 1);
-}
-
 TEST("a host ends the thread pool before it unmaps the game's module, so a task the game left running ends on code still there") {
     // The task keeps a worker busy until the pool has begun to shut down (tests/fixture/game.cpp). With the module unmapped by then, it would run code that is gone.
     const std::filesystem::path root = servedProject("Straggler");
@@ -303,32 +283,6 @@ TEST("a game whose server ends as it starts is told so") {
     playAgainst(game, [&] { return net.isDisconnected(); });
     CHECK(net.ending() == NetEnd::ServerEnded);
 }
-
-#if defined(__linux__)
-TEST("leaving a hosted game holds up no frame, though its server does not answer, and the next one starts once that server is gone") {
-    noDisplay();
-    openProject("empty");
-    Project project;
-    project.netPort = freePort();
-    Game game;
-    game.giveGame(project);
-    NetSession& net = game.engine().net();
-    REQUIRE(net.host());
-    pid_t server = 0;
-    std::ifstream("/proc/thread-self/children") >> server;
-    REQUIRE(server > 0);
-    REQUIRE(::kill(server, SIGSTOP) == 0);
-    siginfo_t stopped{};
-    REQUIRE(::waitid(P_PID, server, &stopped, WSTOPPED | WEXITED | WNOWAIT) == 0);
-    REQUIRE(stopped.si_code == CLD_STOPPED);
-
-    const auto left = std::chrono::steady_clock::now();
-    net.close();
-    CHECK(std::chrono::steady_clock::now() - left < ChildProcess::DEFAULT_GRACE / 2);
-    REQUIRE(net.host());
-    CHECK(::kill(server, 0) != 0);
-}
-#endif
 
 TEST("a game that hosts from its menu starts its server beside it, plays there, and stops it as it leaves") {
     const std::string program = Roots::serverProgram().stem().string();

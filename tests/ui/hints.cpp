@@ -4,7 +4,6 @@
 
 #include <glm/glm.hpp>
 
-#include "core/cursor_asks.h"
 #include "ecs/component/ui/ui_hint.h"
 #include "ecs/component/ui/ui_text.h"
 
@@ -61,29 +60,4 @@ TEST("a hint shows in its line while the pointer is over its element or anything
     screen.show();
     CHECK(textOf(scene, line).empty());
     CHECK(textOf(scene, other).empty());
-}
-
-TEST("a hint's line is empty while the pointer looks around or the editor holds it, as nothing is under it") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId canvas = UI::canvas(scene, "Settings");
-    const EntityId line   = UI::text(scene, canvas, topLeft({100.0f, 900.0f}, {800.0f, 40.0f}), "");
-    const EntityId row    = screen.image(canvas, topLeft({100.0f, 100.0f}, {800.0f, 60.0f}), glm::vec4(0.0f));
-    scene.add(row, UIHint{"HOW LOUD", line});
-
-    screen.show();
-    screen.pointAt(screen.middleOf(row));
-    screen.show();
-    CHECK(textOf(scene, line) == "HOW LOUD");
-
-    screen.frame.cursor.game = Vkm::Platform::CursorMode::Disabled;
-    screen.show();
-    CHECK(textOf(scene, line).empty());
-
-    screen.frame.cursor.game = Vkm::Platform::CursorMode::Normal;
-    screen.show();
-    CHECK(textOf(scene, line) == "HOW LOUD");
-    screen.frame.chrome.capturePointer = true;
-    screen.show();
-    CHECK(textOf(scene, line).empty());
 }

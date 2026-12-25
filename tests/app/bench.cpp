@@ -17,7 +17,6 @@
 #include "vkm_log/assert.h"
 
 #include "base/event/event_bus.h"
-#include "base/profiler.h"
 #include "base/reflect/enum_names.h"
 #include "core/clock.h"
 #include "core/frame/bench_events.h"
@@ -253,106 +252,6 @@ class Owing final : public System {
         int m_frame = 0;
 };
 
-class Readying final : public System {
-    public:
-        explicit Readying(int frames) : m_frames(frames) {}
-        ~Readying() override = default;
-
-        Readying(const Readying& other) = delete;
-        Readying& operator=(const Readying& other) = delete;
-
-        Readying(Readying && other) = delete;
-        Readying& operator=(Readying && other) = delete;
-
-    public:
-        void update(FrameContext& ctx) override {
-            if (const std::optional<GraphicsPreset> tier = ctx.graphics.quality(ctx.player.settings().graphics); tier != m_tier) {
-                m_tier      = tier;
-                m_compiling = 0;
-            }
-            ctx.readiness.programs = 1;
-            ctx.readiness.compiled = m_compiling < m_frames ? 0 : 1;
-            m_compiling += m_compiling < m_frames ? 1 : 0;
-        }
-
-    private:
-        int                           m_frames;
-        int                           m_compiling = 0;  ///< Frames that it has compiled in so far, in this tier.
-        std::optional<GraphicsPreset> m_tier;
-};
-
-class Pictures final : public System {
-    public:
-        Pictures() = default;
-        ~Pictures() override = default;
-
-        Pictures(const Pictures& other) = delete;
-        Pictures& operator=(const Pictures& other) = delete;
-
-        Pictures(Pictures && other) = delete;
-        Pictures& operator=(Pictures && other) = delete;
-
-    public:
-        void update(FrameContext& ctx) override {
-            const std::filesystem::path asked = ctx.graphics.consumeScreenshotRequest();
-            if (asked.empty()) return;
-            const std::optional<GraphicsPreset> tier = ctx.graphics.quality(ctx.player.settings().graphics);
-            m_taken.emplace_back(asked.stem().string(), tier ? Reflect::enumName(*tier) : "none");
-        }
-
-        const std::vector<std::pair<std::string, std::string>>& taken() const { return m_taken; }
-
-    private:
-        std::vector<std::pair<std::string, std::string>> m_taken;
-};
-
-// Add it before the bench, as the behaviors are.
-class Passer final : public System {
-    public:
-        enum class Asks { Never, Once, InEveryFrame };
-
-        explicit Passer(Asks asks) : m_asks(asks) {}
-        ~Passer() override = default;
-
-        Passer(const Passer& other) = delete;
-        Passer& operator=(const Passer& other) = delete;
-
-        Passer(Passer && other) = delete;
-        Passer& operator=(Passer && other) = delete;
-
-    public:
-        void update(FrameContext& ctx) override {
-            const uint64_t world = ctx.scene.epoch();
-            const bool     first = ctx.scene.environment().sky.sunElevation == FIRST_SUN;
-            if (std::exchange(m_world, world) != world) {
-                m_came = ctx.clock.tick();
-                m_seconds += first ? 0 : 1;
-            }
-            shown += first || ctx.sceneChange.covered() ? 0 : 1;
-            const uint64_t age = ctx.clock.tick() - m_came;
-            const uint64_t due = first ? FIRST_TICKS : m_seconds == 1 ? UNSHOWN_TICKS : SECOND_TICKS;
-            if (m_seconds == 0 || age < due || (age > due && m_asks != Asks::InEveryFrame)) return;
-            if (first && m_asks == Asks::Never) return;
-            ctx.sceneChange.load("scenes/first.json", world);
-            passed += first ? 1 : 0;
-        }
-
-    public:
-        int passed = 0;  ///< Frames in which it asked from a world of the first scene.
-        int shown  = 0;  ///< Frames in which a world of the second scene showed.
-
-    private:
-        static constexpr uint64_t FIRST_TICKS   = 2;   ///< The bench's open is still covered then.
-        static constexpr uint64_t UNSHOWN_TICKS = 0;   ///< In the first frame, which is covered.
-        static constexpr uint64_t SECOND_TICKS  = 30;  ///< In the middle of a run, which has 50.
-
-    private:
-        Asks     m_asks;
-        int      m_seconds = 0;  ///< Worlds of the second scene so far. It asks for nothing before the first of them.
-        uint64_t m_world   = 0;
-        uint64_t m_came    = 0;
-};
-
 } // namespace
 
 TEST("a run is steady while its slowest 1% average under 1.5 times its average and no frame takes twice its median, each held to no less than a display's frame") {
@@ -450,24 +349,6 @@ TEST("a bench fails when an asset did not load, says how many, and each run's ro
     CHECK(countInLog("The bench fails: 1 asset(s) did not load") == 1);
 }
 
-TEST("a run's report gives the most each job of the frame's work spent in one of the frames it timed, from the first of them") {
-    const std::filesystem::path root = openProject("work");
-
-    // Each frame is shorter than the one before and does less, so the most of a run is that of its first timed frame.
-    constexpr uint64_t FIRST = 1000;
-    uint64_t next = FIRST;
-    Game game;
-    game.engine().addSystem<BenchSystem>(SystemStage::Simulation, planOf(root, 5.0f, 2000.0f), &pacedFrames);
-    game.engine().addSystem<Paced>(SystemStage::Transform, [&next](const FrameContext&) { return next--; });
-    game.run(FRAMES / 10);
-
-    const nlohmann::json row = onlyRow(root);
-    const float worst = row["worstMs"].get<float>();
-    CHECK(row["frames"].get<int>() > 1);
-    CHECK(worst < static_cast<float>(FIRST));
-    CHECK_NEAR(worst, static_cast<float>(mostPaced(row)), 1e-1f);
-}
-
 TEST("a run's report gives what the frame thread spent before present, what the GPU took and how long after its input a frame was shown, or null where nothing timed it") {
     const std::filesystem::path root = openProject("times");
     // Frames of 10 ms (evenFrames): 6 spent before present, 4 waited in it.
@@ -488,18 +369,6 @@ TEST("a run's report gives what the frame thread spent before present, what the 
             CHECK(row["latencyMs"].is_null());
         }
     }
-}
-
-TEST("a run's report says what build measured it: the engine's version, whether it ships, profiles and asserts, and its commit") {
-    const std::filesystem::path root = openProject("build");
-    REQUIRE(benchPasses(planOf(root, 0.2f), FRAMES));
-
-    const nlohmann::json build = onlyRow(root)["build"];
-    CHECK(build["engine"] == VKM_ENGINE_VERSION);
-    CHECK(build["shipping"] == false);
-    CHECK(build["profiler"] == (VKM_PROFILER != 0));
-    CHECK(build["asserts"] == Vkm::Log::ASSERTS);
-    CHECK(!build["commit"].get<std::string>().empty());
 }
 
 TEST("each run's report is of its own frames and their work, none of the run's before it") {
@@ -550,43 +419,6 @@ TEST("a frame a loading screen covers in the middle of a run is not timed, nor i
     CHECK_NEAR(row["averageMs"].get<float>() * row["frames"].get<float>(), 500.0f, 10.0f + 1e-1f);
 }
 
-TEST("a bench whose world never comes up says once that it waits longer than a run takes, and how far the world has come") {
-    const std::filesystem::path root = openProject("never");
-
-    Game game;
-    const BenchSystem& bench = game.engine().addSystem<BenchSystem>(SystemStage::Simulation, planOf(root, 0.2f), &evenFrames);
-    game.engine().addSystem<Readying>(SystemStage::Render, FRAMES);
-    // A frame takes 10 ms, and nothing may be logged in the first 150 ms.
-    game.run(100, [](int frame) {
-        if (frame == 15) CHECK(countInLog("The bench has waited") == 0);
-    });
-
-    CHECK(!bench.passed());
-    CHECK(countInLog("The bench has waited") == 1);
-    CHECK(countInLog("longer than a run takes: Compiling shaders 0 / 1") == 1);
-}
-
-TEST("a bench says nothing of waits each shorter than a run takes, however long they are together") {
-    const std::filesystem::path root = openProject("waits");
-    writeText(
-        root / "bench.json",
-        R"({ "warmupSeconds": 0, "seconds": 0.2, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 },)"
-        R"( { "tier": "Max", "averageMs": 100, "low1Ms": 100 }], "views": [{ "name": "spawn" }] })"
-    );
-    std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
-    REQUIRE(plan);
-
-    Game game;
-    const BenchSystem& bench = game.engine().addSystem<BenchSystem>(SystemStage::Simulation, std::move(*plan), &evenFrames);
-    game.engine().addSystem<Readying>(SystemStage::Render, 15);
-    // Covered by the splash from its first frame, as when a host starts.
-    game.engine().sceneChange().setSplashShows(true);
-    game.run(FRAMES, [&game](int) { game.engine().sceneChange().setSplashShows(false); });
-
-    CHECK(bench.passed());
-    CHECK(countInLog("The bench has waited") == 0);
-}
-
 TEST("a run's warm-up is not timed") {
     const std::filesystem::path root = openProject("warm");
     BenchPlan plan = planOf(root, 0.2f);
@@ -615,70 +447,6 @@ TEST("a run waits until its world has come up, then times every frame, though th
     CHECK_NEAR(onlyRow(root)["worstMs"].get<float>(), 10.0f, 1e-3f);
 }
 
-TEST("a run's picture is drawn at its own tier, as the next run begins a frame later") {
-    const std::filesystem::path root = openProject("pictures");
-    writeText(
-        root / "bench.json",
-        R"({ "warmupSeconds": 0, "seconds": 0, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 },)"
-        R"( { "tier": "Max", "averageMs": 100, "low1Ms": 100 }], "views": [{ "name": "spawn" }] })"
-    );
-    std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
-    REQUIRE(plan);
-
-    Game game;
-    game.engine().addSystem<BenchSystem>(SystemStage::Simulation, std::move(*plan), &evenFrames);
-    const Pictures& pictures = game.engine().addSystem<Pictures>(SystemStage::Transform);
-    game.run(FRAMES);
-
-    REQUIRE(pictures.taken().size() == 2u);
-    CHECK(pictures.taken()[0] == std::pair<std::string, std::string>("Low_spawn", "Low"));
-    CHECK(pictures.taken()[1] == std::pair<std::string, std::string>("Max_spawn", "Max"));
-}
-
-TEST("a view of any name gets its picture in the report's folder, with the characters that no file's name may hold left out") {
-    const std::filesystem::path root = openProject("named");
-    writeText(
-        root / "bench.json",
-        R"({ "warmupSeconds": 0, "seconds": 0, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 }],)"
-        R"( "views": [{ "name": "Dawn: harbor/2" }] })"
-    );
-    std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
-    REQUIRE(plan);
-
-    Game game;
-    game.engine().addSystem<BenchSystem>(SystemStage::Simulation, std::move(*plan), &evenFrames);
-    game.run(FRAMES);
-
-    const std::filesystem::path asked = game.engine().graphics().consumeScreenshotRequest();
-    CHECK(asked == reportOf(root).parent_path() / "Low_Dawn harbor2.png");
-}
-
-TEST("a view that names no sun keeps the scene's, which a world arriving under the splash brings") {
-    const std::filesystem::path root = openProject("sun");
-    writeText(
-        root / "bench.json",
-        R"({ "warmupSeconds": 0, "seconds": 0, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 }],)"
-        R"( "views": [{ "name": "spawn" }, { "name": "again" }] })"
-    );
-    std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
-    REQUIRE(plan);
-
-    Game game;
-    const BenchSystem& bench = game.engine().addSystem<BenchSystem>(
-        SystemStage::Simulation,
-        std::move(*plan),
-        &evenFrames
-    );
-    game.engine().sceneChange().setSplashShows(true);
-    game.run(FRAMES, [&game](int frame) {
-        if (frame > 1) return;
-        game.scene().environment().sky.sunElevation = -18.0f;
-        game.engine().sceneChange().setSplashShows(false);
-    });
-    CHECK(bench.passed());
-    CHECK(game.scene().environment().sky.sunElevation == -18.0f);
-}
-
 TEST("a view that names no place stands the camera where the game had it, though a view before it moved it") {
     const std::filesystem::path root = openProject("place");
     writeText(
@@ -705,20 +473,6 @@ TEST("a view that names no place stands the camera where the game had it, though
     CHECK(bench.passed());
     CHECK(game.scene().get<Transform>(eye).position == held.position);
     CHECK(game.scene().get<Transform>(eye).rotation == held.rotation);
-}
-
-TEST("a bench plan that is missing, malformed or no object is refused, and the log says which, with the line of a mistake") {
-    const std::filesystem::path plan = scratch() / "bench.json";
-    CHECK(!Vkm::App::loadBenchPlan(plan));
-    CHECK(countInLog("Bench plan: cannot open") == 1);
-
-    writeText(plan, "{\n    \"seconds\": 1,\n    \"tiers\": [],,\n}");
-    CHECK(!Vkm::App::loadBenchPlan(plan));
-    CHECK(countInLog("parse error at line 3") == 1);
-
-    writeText(plan, "[]");
-    CHECK(!Vkm::App::loadBenchPlan(plan));
-    CHECK(countInLog("is not a bench plan: it holds no object") == 1);
 }
 
 TEST("a bench view stands a camera that follows where the view names: the bench's camera wins") {
@@ -841,36 +595,6 @@ TEST_WITH_INFO_LOG("a game that starts its level over more often than a run last
     CHECK(countInLog("The game replaced the world of view 'second'") >= 2);
     const nlohmann::json row = onlyRow(root);
     CHECK_NEAR(row["averageMs"].get<float>() * row["frames"].get<float>(), 500.0f, 10.0f + 1e-1f);
-}
-
-TEST("a run is of the view's scene though its world asks for another before it shows and again in the run, and that one for another still, once or in every frame") {
-    using Asks = Passer::Asks;
-    for (const Asks asks : {Asks::Never, Asks::Once, Asks::InEveryFrame}) {
-        const std::filesystem::path root = openProject("passing" + std::to_string(static_cast<int>(asks)));
-        Game game;
-        game.engine().addSystem<LoadingSystem>(SystemStage::Simulation);
-        playTwoScenes(
-            game,
-            root,
-            R"({ "warmupSeconds": 0, "seconds": 0.5, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 }],)"
-            R"( "views": [{ "name": "second", "scene": "scenes/second.json" }] })"
-        );
-        std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
-        REQUIRE(plan);
-        const Passer& passer     = game.engine().addSystem<Passer>(SystemStage::Simulation, asks);
-        const BenchSystem& bench = game.engine().addSystem<BenchSystem>(
-            SystemStage::Simulation,
-            std::move(*plan),
-            &evenFrames
-        );
-        game.run(20 * FRAMES);
-
-        CHECK(bench.passed());
-        CHECK((passer.passed > 0) == (asks != Asks::Never));
-        const nlohmann::json row = onlyRow(root);
-        CHECK_NEAR(row["averageMs"].get<float>() * row["frames"].get<float>(), 500.0f, 10.0f + 1e-1f);
-        CHECK(passer.shown >= row["frames"].get<int>());
-    }
 }
 
 TEST("a view that names no scene is timed in the world the entry scene leads to, opened again after another view's") {

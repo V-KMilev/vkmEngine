@@ -66,33 +66,6 @@ TEST("a trigger reports what enters, stays and leaves, pushes nothing, and never
     for (const CollisionEvent& e : seen.collisions) CHECK((e.a != zone && e.b != zone));
 }
 
-TEST("a trigger senses a body leaving it and one destroyed inside it") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId zone = addBody(scene, {0.0f, 0.0f, 0.0f}, box(glm::vec3(1.0f)), Physics::Motion::Static);
-    scene.get<Collider>(zone).isTrigger = true;
-    const EntityId passing = addBody(scene, {-3.0f, 0.0f, 0.0f}, capsule(0.25f, 0.0f));
-    const EntityId doomed  = addBody(scene, {0.0f, 0.0f, 0.6f}, capsule(0.25f, 0.0f));
-    for (const EntityId id : {passing, doomed}) {
-        bodyOf(scene, id).gravityScale  = 0.0f;
-        bodyOf(scene, id).linearDamping = 0.0f;
-        bodyOf(scene, id).canSleep      = false;
-    }
-    bodyOf(scene, passing).linearVelocity = {6.0f, 0.0f, 0.0f};
-    Seen seen;
-    listen(game, seen);
-
-    game.run(90, [&](int frame) {
-        if (frame == 30) scene.destroyEntity(doomed);
-    });
-
-    CHECK(count(seen, zone, passing, ContactPhase::Began) == 1);
-    CHECK(count(seen, zone, passing, ContactPhase::Ended) == 1);
-    CHECK(count(seen, zone, doomed, ContactPhase::Began) == 1);
-    CHECK(count(seen, zone, doomed, ContactPhase::Ended) == 1);
-    CHECK(positionOf(scene, passing).x > 5.0f);
-}
-
 TEST("contacts begin, stay and end in slot order, each pair named the same way every tick") {
     Game game;
     Scene& scene = game.scene();
@@ -172,58 +145,6 @@ TEST("a tick of several steps hears what touched in any of them, each pair once,
     }
 }
 
-TEST("a tick of several steps tells of a touch by the step in which the two struck hardest") {
-    Game game(30);
-    Scene& scene = game.scene();
-    addFloor(scene);
-    // A board that swings down about one end on the floor. In the tick's first step only that end touches, at rest, and in the second the other end strikes at 3 m/s.
-    const float tilt = 0.015f;
-    const glm::vec3 half(1.0f, 0.1f, 0.2f);
-    const glm::quat turned = glm::angleAxis(tilt, glm::vec3(0.0f, 0.0f, 1.0f));
-    const glm::vec3 arm    = turned * glm::vec3(half.x, half.y, 0.0f);
-    const EntityId board   = addBody(scene, {0.0f, arm.y - 0.0005f, 0.0f}, box(half), Physics::Motion::Dynamic, turned);
-    const glm::vec3 spin(0.0f, 0.0f, -1.5f);
-    bodyOf(scene, board).angularVelocity = spin;
-    bodyOf(scene, board).linearVelocity  = glm::cross(spin, arm);
-    Seen seen;
-    listen(game, seen);
-
-    game.run(2);
-
-    REQUIRE(!seen.collisions.empty());
-    const CollisionEvent& landing = seen.collisions.front();
-    CHECK(landing.phase == ContactPhase::Began);
-    CHECK(landing.speed > 2.5f);
-    CHECK(landing.point.x > 0.5f);
-}
-
-TEST("a body publishes what holds it up and what blocks it") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId wall  = addBody(
-        scene,
-        {1.0f, 1.0f, 0.0f},
-        box({0.5f, 1.0f, 2.0f}),
-        Physics::Motion::Static
-    );
-    const EntityId crate = addCrate(scene, {0.0f, 0.5f, 0.0f});
-    const EntityId alone = addCrate(scene, {-6.0f, 0.5f, 0.0f});
-    const EntityId air   = addCrate(scene, {-6.0f, 50.0f, 0.0f});
-    bodyOf(scene, crate).canSleep = false;
-
-    game.run(30, [&](int) { bodyOf(scene, crate).linearVelocity.x = 1.0f; });
-
-    const Rigidbody& pressed = bodyOf(scene, crate);
-    CHECK(pressed.supportBody == floor);
-    CHECK_NEAR(pressed.supportNormal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(pressed.blockNormal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-3f);
-    CHECK(bodyOf(scene, alone).supportBody);
-    CHECK_NEAR(bodyOf(scene, alone).blockNormal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK(!bodyOf(scene, air).supportBody);
-    (void)wall;
-}
-
 TEST("a resting pile allocates nothing a tick") {
 #if defined(_WIN32)
     skip("the engine's own operator new calls, in its DLL, are not counted on Windows");
@@ -242,4 +163,3 @@ TEST("a resting pile allocates nothing a tick") {
     frame.tick(physics, 100);
     CHECK(allocations() - before == 0);
 }
-

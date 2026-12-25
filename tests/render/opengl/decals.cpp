@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <iterator>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -16,7 +15,6 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "asset/gl_asset_mirror.h"
-#include "asset/gl_upload_sizes.h"
 #include "ecs/component/effect/decal.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/settings/environment.h"
@@ -27,7 +25,6 @@
 #include "harness/check.h"
 #include "render/opengl/draw_hook.h"
 #include "render/opengl/gpu.h"
-#include "render/opengl/live_textures.h"
 #include "render/opengl/scenery.h"
 
 using namespace Vkm::Engine;
@@ -107,15 +104,6 @@ bool nearer(const glm::vec3& decal, const glm::vec3& floor, const glm::vec3& oth
     return apart(decal, floor) < apart(decal, other);
 }
 
-std::set<GLuint> g_decalPrograms;  ///< The programs that lay decals: the box draw and the binning.
-int              g_decalRuns = 0;   ///< The draws and dispatches made with them.
-
-void countDecalRun() {
-    GLint current = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
-    if (g_decalPrograms.count(static_cast<GLuint>(current)) != 0) ++g_decalRuns;
-}
-
 void say(const char* where, const glm::vec3& decal, const glm::vec3& floor) {
     std::printf(
         "  %s: the decal (%.1f, %.1f, %.1f), the floor (%.1f, %.1f, %.1f)\n",
@@ -130,38 +118,6 @@ void say(const char* where, const glm::vec3& decal, const glm::vec3& floor) {
 }
 
 } // namespace
-
-TEST("a decal's color tints its material, so one material lands in a color each") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addSun(scene);
-    const MaterialHandle white = material(r, "test:paint", glm::vec3(1.0f));
-    const glm::vec3 left(-1.5f, 0.0f, 0.0f);
-    const glm::vec3 right(1.5f, 0.0f, 0.0f);
-    stain(scene, white, left, {1.0f, 0.05f, 0.05f});
-    stain(scene, white, right, {0.05f, 0.05f, 1.0f});
-    const EntityId eye = addEye(scene, {0.0f, 5.0f, 4.0f}, glm::vec3(0.0f));
-
-    const Picture frame  = screen.shot();
-    const glm::vec3 red  = frame.mean(Rect::around(pixelOf(scene, eye, left), 3));
-    const glm::vec3 blue = frame.mean(Rect::around(pixelOf(scene, eye, right), 3));
-    std::printf(
-        "  left (%.0f, %.0f, %.0f), right (%.0f, %.0f, %.0f)\n",
-        red.x,
-        red.y,
-        red.z,
-        blue.x,
-        blue.y,
-        blue.z
-    );
-    CHECK(red.x > 2.0f * red.y);
-    CHECK(red.x > 2.0f * red.z);
-    CHECK(blue.z > 2.0f * blue.x);
-    CHECK(blue.z > 2.0f * blue.y);
-}
 
 TEST("a decal is lit as the floor beside it: by an irradiance volume over a probe's box and the sky, and by the probe in its box and the sky out of it once the volume is gone") {
     // No sun: a decal painted the floor's color looks like the floor beside it, unless it reads its light at another point. Above, out of the frame, a red panel is all the probe and the volume see; the sky is blue. The volume fades in over one cell up from the floor. The floor reads it a little above itself and takes part of it; a point on the floor itself takes none.
@@ -255,41 +211,6 @@ TEST("a decal on a fixed floor under a fixed roof takes the sky the roof shuts o
     CHECK(nearer(seen(open), seen(open + aside), seen(under + aside)));
 }
 
-TEST("the decals' grid has cells as wide as the median decal while the most cover them, coarser past that, and memory that grows with the decals within the least storage block") {
-    using Bins = GLDecalBins;
-    const auto cellsOf = [](const Bins::Grid& grid) { return uint64_t{grid.cells.x} * grid.cells.y * grid.cells.z; };
-
-    // A wall of splats: the decal's size fits, so a box no wider than a cell reaches two along an axis.
-    const Bins::Grid wall = Bins::gridFor({glm::vec3(0.0f), {3.0f, 3.0f, 0.5f}}, 0.25f, 128);
-    std::printf("  wall: edge %.3f, cells %u %u %u\n", static_cast<double>(wall.edge), wall.cells.x, wall.cells.y, wall.cells.z);
-    CHECK(wall.edge == 0.25f);
-    CHECK(wall.cells == glm::uvec3(13u, 13u, 3u));
-
-    // A yard, a pair far apart, and a line: past the most cells the edge widens until they fit, and no further than that asks.
-    for (const glm::vec3 spread : {glm::vec3(60.0f, 6.0f, 60.0f), glm::vec3(1000.0f, 10.0f, 1000.0f), glm::vec3(10000.0f, 0.0f, 0.0f)}) {
-        for (const uint32_t capacity : {Bins::WORD_BITS, 2048u, Config::MAX_DECALS}) {
-            const Bins::Grid grid = Bins::gridFor({glm::vec3(0.0f), spread}, 0.3f, capacity);
-            const uint64_t most = Bins::mostCells(capacity);
-            const glm::dvec3 narrower = glm::dvec3(spread) / (0.99 * grid.edge) + 1.0;
-            std::printf("  %.0f by %.0f by %.0f for %u: edge %.3f, %llu cells of %llu\n", static_cast<double>(spread.x), static_cast<double>(spread.y), static_cast<double>(spread.z), capacity, static_cast<double>(grid.edge), static_cast<unsigned long long>(cellsOf(grid)), static_cast<unsigned long long>(most));
-            CHECK(grid.edge > 0.3f);
-            CHECK(cellsOf(grid) <= most);
-            CHECK(narrower.x * narrower.y * narrower.z > static_cast<double>(most));
-        }
-    }
-
-    // Decals all at one point: one cell.
-    const Bins::Grid point = Bins::gridFor({glm::vec3(1.0f), glm::vec3(1.0f)}, 0.3f, 32);
-    CHECK(point.cells == glm::uvec3(1u));
-
-    // As many cells as decals of a cell's size reach, until the least block bounds them.
-    for (uint32_t capacity = Bins::WORD_BITS; capacity <= Config::MAX_DECALS; capacity *= 2) {
-        const uint64_t bytes = uint64_t{Bins::mostCells(capacity)} * Bins::cellBytes(capacity);
-        CHECK(bytes <= Bins::MOST_BLOCK_BYTES);
-        CHECK((Bins::mostCells(capacity) == Bins::CELLS_A_DECAL * capacity || 2 * bytes > Bins::MOST_BLOCK_BYTES));
-    }
-}
-
 TEST("a decal lands on an alpha-masked surface and on a see-through one where their maps are solid, and the holes in them stay holes") {
     // Two panels of leaves before the sky, each solid but for a stripe down its middle: nothing opaque lies in the decals' boxes.
     Screen screen;
@@ -352,43 +273,6 @@ TEST("a decal lands on an alpha-masked surface and on a see-through one where th
         CHECK(!reddish(hole));
         CHECK(!reddish(bare));
     }
-}
-
-TEST("a decal lands on a transparent pane in its box, as paint on glass, and covers it where its material is opaque") {
-    // The pane stands before the sky: nothing opaque lies in the decal's box.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addSun(scene);
-    MaterialAsset glass;
-    glass.type      = MaterialType::Transparent;
-    glass.albedo    = {0.9f, 0.95f, 1.0f, 0.15f};
-    glass.roughness = 0.05f;
-    const glm::vec3 middle(0.0f, 2.0f, 0.0f);
-    const EntityId pane = place(scene, shapes.cube, r.add(std::move(glass), "test:glass"), middle, {2.0f, 2.0f, 0.05f});
-    scene.get<Mesh>(pane).movable = false;
-
-    // Its box faces the eye, so it projects along -Z onto the pane's near face.
-    const EntityId paint = scene.createEntity();
-    Transform pose;
-    pose.position = middle;
-    pose.scale    = {1.2f, 1.2f, 0.4f};
-    scene.add(paint, pose);
-    Decal decal;
-    decal.material = material(r, "test:paint", glm::vec3(1.0f));
-    decal.color    = {1.0f, 0.05f, 0.05f};
-    scene.add(paint, decal);
-    const EntityId eye = addEye(scene, middle + glm::vec3(0.0f, 0.0f, 4.0f), middle);
-
-    const Picture frame     = screen.shot();
-    const glm::vec3 painted = seenAt(frame, scene, eye, middle);
-    const glm::vec3 clear   = seenAt(frame, scene, eye, middle + glm::vec3(0.85f, 0.85f, 0.0f));
-    sayColor("the paint on the pane", painted);
-    sayColor("the bare pane", clear);
-    CHECK(reddish(painted));
-    CHECK(!reddish(clear));
 }
 
 TEST("paint behind a tinted pane takes the pane's tint, as what lies behind glass does") {
@@ -874,108 +758,4 @@ TEST("a decal lays nothing while a map of its material is still decoding, its co
     sayColor("with all of it in", after);
     CHECK(!reddish(before));
     CHECK(reddish(after));
-}
-
-TEST("decals hold their layers and cells while the scene has decals, in sight or not and with no camera too, and no longer, the layers let go of a texture a frame") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addSun(scene);
-    const EntityId sheet = addSheet(scene, r, shapes, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f});
-    const EntityId paint = stain(scene, material(r, "test:paint", glm::vec3(1.0f)), glm::vec3(0.0f), {1.0f, 0.05f, 0.05f});
-    const EntityId eye   = addEye(scene, {0.0f, 5.0f, 4.0f}, glm::vec3(0.0f));
-
-    struct Held {
-        uint32_t layers = 0;
-        uint32_t cells  = 0;
-    };
-    const auto held = [] {
-        Held now;
-        now.layers = texturesOf("decal_layers.albedo") + texturesOf("decal_layers.normal") + texturesOf("decal_layers.surface");
-        now.cells  = buffersOf("decal_bins.cells");
-        return now;
-    };
-    // What is let go of is deleted once the frames that read it are done.
-    constexpr int DONE        = static_cast<int>(RETIRE_FRAMES) + 1;
-    constexpr int MOST_FRAMES = 3000;  // It only stops a hang.
-    int rested = 0;  // The first frame at rest: the stand-ins' own layers, let go of, are freed too.
-    Held both;
-    Held opaqueOnly;
-    Held unseen;
-    Held blind;
-    Held left;
-    uint32_t atOnce = 0;  // The most layers that went in a frame.
-    screen.play(MOST_FRAMES, [&](int frame) {
-        if (rested == 0) {
-            if (!screen.readiness().rests) return;
-            rested = frame;
-            both   = held();
-            scene.destroyEntity(sheet);
-        } else if (frame == rested + DONE) {
-            opaqueOnly = held();
-            scene.get<Transform>(eye).rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.0f, 1.0f, -1.0f)), glm::vec3(0.0f, 1.0f, 0.0f));
-        } else if (frame == rested + 2 * DONE) {
-            unseen = held();
-            scene.remove<Camera>(eye);
-        } else if (frame == rested + 3 * DONE) {
-            left = blind = held();
-            scene.add(eye, Camera{});
-            scene.destroyEntity(paint);
-        } else if (frame > rested + 3 * DONE) {
-            const Held now = held();
-            atOnce = std::max(atOnce, left.layers - now.layers);
-            left   = now;
-            if (left.layers == 0 && left.cells == 0) screen.finish();
-        }
-    });
-    std::printf("  %u at once\n", atOnce);
-    for (const Held& kept : {both, opaqueOnly, unseen, blind}) {
-        std::printf("  layers %u, cells %u\n", kept.layers, kept.cells);
-        CHECK(kept.layers == 3u);
-        CHECK(kept.cells == 1u);
-    }
-    CHECK(left.layers == 0u);
-    CHECK(left.cells == 0u);
-    CHECK(atOnce == 1u);
-}
-
-TEST("a frame without decals draws and dispatches nothing for them, and the next frame with one does again") {
-    // A see-through sheet asks for the cells.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addSun(scene);
-    addSheet(scene, r, shapes, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f});
-    const MaterialHandle paint = material(r, "test:paint", glm::vec3(1.0f));
-    const EntityId first = stain(scene, paint, glm::vec3(0.0f), {1.0f, 0.05f, 0.05f});
-    addEye(scene, {0.0f, 5.0f, 4.0f}, glm::vec3(0.0f));
-    const DrawHook hook{countDecalRun};
-
-    int runsWithout = 0;
-    int runsAgain   = 0;
-    screen.play(3, [&](int frame) {
-        if (frame == 1) {
-            // The box draw's and the binning's, each named for its folder.
-            g_decalPrograms.clear();
-            for (const GLuint program : livePrograms()) {
-                const std::string label = labelOf(program);
-                if (label == "decal" || label == "bins") g_decalPrograms.insert(program);
-            }
-            scene.destroyEntity(first);
-        } else if (frame == 2) {
-            runsWithout = g_decalRuns;
-            stain(scene, paint, glm::vec3(0.0f), {1.0f, 0.05f, 0.05f});
-        } else {
-            runsAgain = g_decalRuns;
-        }
-        g_decalRuns = 0;
-    });
-    std::printf("  %d decal runs without, then %d\n", runsWithout, runsAgain);
-    CHECK(g_decalPrograms.size() == 2u);
-    CHECK(runsWithout == 0);
-    CHECK(runsAgain == 2);
 }

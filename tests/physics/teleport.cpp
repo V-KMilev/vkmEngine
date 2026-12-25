@@ -72,9 +72,6 @@ TEST("a teleport puts an entity at a pose in the world whatever its parent, and 
     }
 }
 
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId parent = scene.createEntity();
 TEST("a teleport under a parent scaled to zero or nearly so counts once the parent has its size again") {
     for (const float least : {0.0f, 1e-4f}) {
         World frame;

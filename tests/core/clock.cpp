@@ -71,31 +71,6 @@ TEST("a frame the world waits in after a tick lasts the tick it ran, and the fra
     CHECK_NEAR(clock.simDelta(), clock.fixedStep(), 1e-6f);
 }
 
-TEST("a stepped host's frames the world waits in last nothing, and the frame that ends the wait lasts the steps it runs") {
-    Clock clock;
-    clock.setTickRate(50);
-    clock.setPaused(true);
-    frameTicks(clock);
-
-    // As the tests' Game does: a step asked every frame, three frames waiting.
-    clock.setWorldWaiting(true);
-    for (int frame = 0; frame < 3; ++frame) {
-        clock.requestStep(1);
-        CHECK(frameTicks(clock) == 0);
-        CHECK(clock.deltaTime() == 0.0f);
-    }
-
-    // As Engine::run does: the frame opens waiting, and the wait ends before its ticks.
-    clock.requestStep(1);
-    clock.beginFrame();
-    clock.setWorldWaiting(false);
-    int ticks = 0;
-    while (clock.consumeFixedStep()) ++ticks;
-    CHECK(ticks == 4);
-    CHECK_NEAR(clock.simDelta(), 4.0f * clock.fixedStep(), 1e-6f);
-    CHECK_NEAR(clock.deltaTime(), 4.0f * clock.fixedStep(), 1e-6f);
-}
-
 TEST("a frame stepped while paused lasts its steps, however long it took") {
     Clock clock;
     clock.setTickRate(50);

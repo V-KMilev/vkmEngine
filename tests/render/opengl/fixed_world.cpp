@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <utility>
-#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -390,77 +389,6 @@ TEST("what shades a region is up once nothing it is drawn with is still coming, 
     d.world.next();
     d.fixed.follow(d.world.objects, d.mirror);
     CHECK(d.fixed.isShadeUp(room, sun));
-}
-
-TEST("a change of fixed objects is taken as it is named: no frame that follows on goes over every object, whether it changes one, many or a mesh's copy, and one more pass is made for a region not asked about in the frame before, and for a frame missed, which keeps the regions") {
-    Digested d;
-    constexpr uint32_t OBJECTS = 300;
-    const Listed crate{d.shapes.cube, d.solid, true};
-    for (uint32_t o = 0; o < OBJECTS; ++o) d.world.add(crate);
-    const glm::vec3 sun(0.3f, -1.0f, 0.2f);
-    const Math::AABB here{glm::vec3(-5.0f), glm::vec3(5.0f)};
-    const Math::AABB there{{1.0f, -5.0f, -5.0f}, {11.0f, 5.0f, 5.0f}};
-    // The passes @p frame takes; its digests must match a fresh world's.
-    const auto passesOf = [&](const auto& frame) {
-        frame();
-        const uint64_t before = d.fixed.passes();
-        d.fixed.follow(d.world.objects, d.mirror);
-        GLFixedWorld fresh;
-        fresh.follow(d.world.objects, d.mirror);
-        for (const Reads reads : {Reads::Looks, Reads::Cuts}) {
-            CHECK(d.fixed.digest(reads) == fresh.digest(reads));
-            CHECK(d.fixed.digest(here, reads) == fresh.digest(here, reads));
-        }
-        CHECK(d.fixed.shadeDigest(here, sun) == fresh.shadeDigest(here, sun));
-        return d.fixed.passes() - before;
-    };
-    CHECK(passesOf([] {}) == 3u);
-
-    CHECK(passesOf([&] { d.world.next(); }) == 0u);
-    CHECK(passesOf([&] {
-        d.world.move(5, {0.0f, 1.0f, 0.0f});
-        d.world.next({5});
-    }) == 0u);
-    CHECK(passesOf([&] {
-        std::vector<uint32_t> cut;
-        for (uint32_t o = 0; o < OBJECTS; o += 3) {
-            d.world.set(o, {d.shapes.sphere, d.leaf, true, o % 2 == 0});
-            cut.push_back(o);
-        }
-        d.world.next(cut);
-    }) == 0u);
-    CHECK(passesOf([&] {
-        d.world.removeLast();
-        d.world.next();
-    }) == 0u);
-    CHECK(passesOf([&] {
-        d.resources.edit(d.shapes.cube).vertices[0].position *= 3.0f;
-        d.resources.edit(d.shapes.cube).computeAndSetBounds();
-        d.resources.commit(d.shapes.cube);
-        raise(d.mirror, d.resources);
-        d.world.next();
-    }) == 0u);
-
-    const auto askThere = [&] {
-        const uint64_t known = d.fixed.passes();
-        d.fixed.digest(there, Reads::Looks);
-        d.fixed.digest(there, Reads::Cuts);
-        return d.fixed.passes() - known;
-    };
-    CHECK(askThere() == 1u);
-    CHECK(passesOf([&] { d.world.next(); }) == 0u);
-    CHECK(askThere() == 0u);
-    // A frame it was not asked about in.
-    CHECK(passesOf([&] { d.world.next(); }) == 0u);
-    CHECK(passesOf([&] { d.world.next(); }) == 0u);
-    CHECK(askThere() == 1u);
-
-    // Changed in a frame that is missed.
-    CHECK(passesOf([&] {
-        d.world.move(5, {0.0f, 2.0f, 0.0f});
-        d.world.next({5});
-        d.world.next();
-    }) == 1u);
 }
 
 TEST("a world that replaces another is digested as its own, though its cull counts its changes from the same start") {

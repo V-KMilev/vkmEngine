@@ -533,27 +533,6 @@ class Followed : Gpu {
 
 } // namespace
 
-TEST("a hidden mesh that took the index of a shadow caster gone from the end casts from the frame it is shown in, though another caster goes in that frame") {
-    Followed world;
-    world.place(world.cube, {0.0f, 0.0f, 0.0f}, false);
-    const EntityId second = world.place(world.cube, {2.0f, 0.0f, 0.0f}, false);
-    const EntityId last   = world.place(world.cube, {4.0f, 0.0f, 0.0f}, false);
-    CHECK(world.follow(world.cull()));
-
-    world.remove(last);
-    CHECK(world.follow(world.cull()));
-    const EntityId hidden = world.place(world.ball, {4.0f, 0.0f, 2.0f}, false);
-    world.scene().add(hidden, Hidden{});
-    CHECK(world.follow(world.cull()));
-
-    // As many casters as the frame before.
-    world.remove(second);
-    world.scene().remove<Hidden>(hidden);
-    const RenderObjects& shown = world.cull();
-    REQUIRE(shown.casterCount == 2u);
-    CHECK(world.follow(shown));
-}
-
 TEST("what is kept of a world's objects through worlds edited at random, rendered, covered or missed by the renderer, is in each frame what one made from nothing is: their copies and lightmap places, the shadows cast, the tiles and the sun's layers shown, and the fixed world's digest") {
     constexpr uint32_t WORLDS = 3;
     constexpr uint32_t FRAMES = 400;

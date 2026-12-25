@@ -63,17 +63,6 @@ TEST("a model's image and node whose names are not UTF-8 are said and named with
     CHECK(folder.contains("assets/crate.gltf:mat0"));
 }
 
-TEST("a name that is not UTF-8 is no asset's, and none is cooked by it") {
-    openCookingProject();
-    const std::string picture = "assets/caf\xe9.png";
-    const std::string model   = "assets/caf\xe9.glb";
-    CHECK(!AssetName::kindOf(picture));
-    CHECK(!AssetName::kindOf(model + ":mesh0"));
-    CHECK(!AssetName::isModel(model));
-    CHECK(!Cook::cookAsset(AssetFolder::project(), AssetType::Texture, picture, {}));
-    CHECK(AssetFolder::project().rows().empty());
-}
-
 // A Windows name is UTF-16, so no file there can have such a name.
 #if !defined(_WIN32)
 

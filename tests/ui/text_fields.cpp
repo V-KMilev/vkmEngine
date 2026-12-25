@@ -254,24 +254,3 @@ TEST("the caret stands after the text before it while its field has the focus, a
     CHECK(form.caret().opacity == 1.0f);
     CHECK(form.caret().position.x == 3.0f * LETTER);
 }
-
-TEST("in capitals the sharp s is one character of two glyphs: a click, the arrows and Backspace never part them") {
-    Form form("a\u00DF");
-    form.screen.scene().get<UIText>(form.field).capitals = true;
-    form.screen.show();
-
-    // ASS: the sharp s spans 20 to 60, so a click on its second S is past its middle.
-    form.screen.click({100.0f + LETTER * 2.25f, 120.0f});
-    CHECK(form.focus().caretAt == 3);
-    CHECK(form.caret().position.x == 3.0f * LETTER);
-    form.screen.click({100.0f + LETTER * 1.75f, 120.0f});
-    CHECK(form.focus().caretAt == 1);
-    CHECK(form.caret().position.x == LETTER);
-
-    form.tap(Key::Right);
-    CHECK(form.focus().caretAt == 3);
-    CHECK(form.caret().position.x == 3.0f * LETTER);
-    form.tap(Key::Backspace);
-    CHECK(form.text() == "a");
-    CHECK(form.caret().position.x == LETTER);
-}

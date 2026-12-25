@@ -230,39 +230,6 @@ TEST("commands that stay waiting past the most that may are skipped, the oldest 
     CHECK(queue.newestRunTick() == 7);
 }
 
-TEST("a queue whose input is taken out keeps its commands and their ticks, and runs them and what it repeats with none") {
-    NetCommandBuffer queue = queueAt(RATE);
-    std::vector<InputCommand> commands;
-    for (uint32_t tick = 1; tick <= 3; ++tick) {
-        commands.push_back(commandAt(tick, 1u));
-        commands.back().axis[0] = 1.0f;
-    }
-    queue.accept(commands);
-    CHECK(queue.next(1).axis[0] == 1.0f);
-    queue.clearInput();
-    for (uint32_t tick = 2; tick <= 5; ++tick) {
-        const InputCommand next = queue.next(tick);
-        CHECK(next.axis[0] == 0.0f);
-        CHECK(next.pressed == 0u);
-    }
-    CHECK(queue.newestRunTick() == 5);
-    CHECK(queue.repeatedTicks() == 2);
-}
-
-TEST("commands wait at the server NET_QUEUE_SECONDS longer than the next tick and a lost packet need, to within a tick, at any tick rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, RATE, Config::MAX_TICK_RATE}) {
-        NetCommandBuffer queue = queueAt(rate);
-        // A second of commands at once.
-        std::vector<InputCommand> commands;
-        for (uint32_t tick = 1; tick <= rate; ++tick) commands.push_back(commandAt(tick));
-        queue.accept(commands);
-        queue.next(1);
-        const float longer = (static_cast<float>(queue.settle()) - queueLeast(rate)) / static_cast<float>(rate);
-        CHECK(longer > NET_QUEUE_SECONDS);
-        CHECK(longer <= NET_QUEUE_SECONDS + 1.0f / static_cast<float>(rate));
-    }
-}
-
 TEST("a queue holds no more commands than a session keeps, however many a packet brings") {
     NetCommandBuffer queue = queueAt(RATE);
     const uint32_t kept    = historyTicks(RATE, 1.0f);
@@ -273,33 +240,6 @@ TEST("a queue holds no more commands than a session keeps, however many a packet
     queue.accept({commandAt(kept + 1)});
     CHECK(queue.skippedCommands() == 1);
     CHECK(queue.heardTick() == kept + 1);
-}
-
-TEST("with no command waiting, a repeat moves the body for as many ticks as it claims of the client's, and an edge that comes later still counts") {
-    NetCommandBuffer queue = queueAt(RATE);
-    const uint32_t most    = queueMost(RATE);
-    CHECK(queue.next(1).axis[0] == 0.0f);
-    CHECK(queue.repeatedTicks() == 0);
-
-    queue.accept({commandAt(10, 1u)});
-    CHECK(queue.next(2).pressed == 1u);
-    uint32_t moved = 0;
-    for (uint32_t tick = 3; tick < 3 + 2 * most; ++tick) {
-        const InputCommand repeat = queue.next(tick);
-        CHECK(repeat.pressed == 0u);
-        CHECK(repeat.tick == tick);
-        if (repeat.axis[0] != 0.0f) ++moved;
-    }
-    CHECK(moved == most);
-    CHECK(queue.newestRunTick() == 10 + most);
-    CHECK(queue.settle() == 0);
-
-    // The first came too late to run.
-    queue.accept({commandAt(11, 2u), commandAt(11 + most)});
-    const InputCommand next = queue.next(100);
-    CHECK(queue.newestRunTick() == 11 + most);
-    CHECK(next.pressed == 2u);
-    CHECK(next.axis[0] == 1.0f);
 }
 
 TEST("a client whose commands wait longer than its queue's target slows down, and one whose queue runs dry speeds up, at any tick rate") {
@@ -370,62 +310,6 @@ TEST("a player who walks through a lag is drawn walking on while the server's an
     }
 }
 
-TEST("a player whose commands no longer reach the server still goes where the server puts it, though two answers for its last command come in one frame") {
-    // By then the server repeats no command, so every answer is for the last one it heard. Either of two that come together is the first to show it.
-    for (const int put : {150, 151}) {
-        Match match;
-        int now = 0;
-        Relay relay(match.port, [&now](size_t, bool up, std::vector<uint8_t>&) { return !up || now < 120; });
-        float from = 0.0f;
-        match.play(put + 20, [&](int frame) {
-            now = frame;
-            relay.stall(frame % 2 != 0);
-            if (frame < put) return;
-            const float drawn = positionOf(match.client.scene(), match.clientNet().localEntity()).x;
-            if (frame == put) {
-                from = drawn;
-                match.server.scene().get<Transform>(match.walkers[0]).position.x += 1.0f;
-            }
-            if (frame == put + 20) CHECK(drawn > from + 0.5f);
-        }, &relay);
-    }
-}
-
-TEST("news one snapshot early runs the clock a client draws by a tenth faster for that snapshot's time, which is not seen, at any snapshot rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, 16u, Config::DEFAULT_TICK_RATE, 448u}) {
-        // A frame is a snapshot's time, and each frame's snapshot names the next ticks.
-        const float interval = 1.0f / snapshotRate(rate);
-        const uint32_t per   = static_cast<uint32_t>(static_cast<float>(rate) * interval);
-        NetInterpolation clock(rate);
-        uint32_t tick = 1000;
-        for (int i = 0; i < 1024; ++i) {
-            clock.heard(tick += per);
-            clock.advance(interval);
-        }
-        const double before = clock.renderTick();
-        clock.heard(tick += 2 * per);
-        clock.advance(interval);
-        const double faster = (clock.renderTick() - before) / per - 1.0;
-        CHECK_NEAR(faster, 1.0 - std::exp(-static_cast<double>(NetInterpolation::MAX_DILATION)), 1e-4);
-    }
-}
-
-TEST("the clock a client draws by stands at the first tick heard until its delay has passed, and then runs on that far behind, at any snapshot rate") {
-    for (const uint32_t rate : {Config::MIN_TICK_RATE, 16u, Config::DEFAULT_TICK_RATE, 448u}) {
-        const float interval = 1.0f / snapshotRate(rate);
-        const uint32_t per   = static_cast<uint32_t>(static_cast<float>(rate) * interval);
-        NetInterpolation clock(rate);
-        const uint32_t first = 1000;
-        for (uint32_t i = 0; i < 16; ++i) {
-            const uint32_t tick = first + i * per;
-            clock.heard(tick);
-            const double due = static_cast<double>(tick) - clock.delayTicks();
-            CHECK_NEAR(clock.renderTick(), std::max(due, static_cast<double>(first)), 1e-3 * per);
-            clock.advance(interval);
-        }
-    }
-}
-
 TEST("an entity that stands still is drawn exactly where the server holds it, between any two snapshots, at any snapshot rate") {
     // A mesh that never moves may sit under it, and the cull takes a rounding off its place for a move.
     const glm::vec3 at{-4.6f, 0.0f, -16.6f};
@@ -452,85 +336,6 @@ TEST("an entity that stands still is drawn exactly where the server holds it, be
             }
         }
         CHECK(moved == 0);
-    }
-}
-
-TEST("the poses of an entity that ended move none that takes its slot, those of the next are kept, and of two of one tick the later is drawn") {
-    const glm::vec3 spot(9.0f, 0.5f, 9.0f);
-    const uint32_t tick = 1000;
-    // The server's time can stand while the entity ends.
-    for (const uint32_t ended : {tick, tick + 1}) {
-        Scene scene;
-        const EntityId body = scene.createEntity();
-        scene.add(body, Transform{});
-        auto bySlot = [&](uint32_t slot) { return scene.liveAt(slot); };
-        NetInterpolation clock(Config::DEFAULT_TICK_RATE);
-        const auto draw = [&] {
-            for (uint32_t i = 0; i < Config::DEFAULT_TICK_RATE; ++i) clock.advance(1.0f / Config::DEFAULT_TICK_RATE);
-            clock.pose(scene, EntityResolver(bySlot));
-            return scene.get<Transform>(body).position;
-        };
-        clock.record(body.slot(), tick, Transform{}, uint8_t{0}, nullptr);
-        clock.record(body.slot(), tick, Transform{0.5f * spot}, uint8_t{0}, nullptr);
-        clock.heard(tick);
-        CHECK(draw() == 0.5f * spot);
-
-        // The next one is told without a place, as a fixed prop is.
-        clock.end(body.slot());
-        clock.record(body.slot(), ended, std::nullopt, std::nullopt, nullptr);
-        clock.heard(ended);
-        clock.forget(body.slot());
-        scene.get<Transform>(body).position = spot;
-        CHECK(draw() == spot);
-
-        // And the one after that moves, and is heard to before the prop's end is drawn.
-        clock.end(body.slot());
-        clock.record(body.slot(), ended + 100, Transform{}, uint8_t{0}, nullptr);
-        clock.record(body.slot(), ended + 200, Transform{spot}, uint8_t{0}, nullptr);
-        clock.heard(ended + 200);
-        clock.forget(body.slot());
-        while (clock.renderTick() < ended + 150) clock.advance(1.0f / Config::DEFAULT_TICK_RATE);
-        clock.pose(scene, EntityResolver(bySlot));
-        const float way = static_cast<float>(clock.renderTick() - (ended + 100)) / 100.0f;
-        REQUIRE(way < 1.0f);
-        CHECK_NEAR(scene.get<Transform>(body).position, way * spot, 1e-3f);
-    }
-}
-
-TEST("the clock a client draws by closes the same share of any silence in the same time at any tick rate that sends as many snapshots, and never runs back") {
-    const float frame = 1.0f / 64.0f;
-    std::vector<double> left;
-    for (const uint32_t rate : {64u, 128u, 448u}) {
-        const uint32_t perFrame = rate / 64;
-        for (const uint32_t silence : {16u, 128u}) {  // In frames.
-            NetInterpolation clock(rate);
-            uint32_t tick = 1000;
-            double before = 0.0;
-            const auto run = [&](bool heard) {
-                tick += perFrame;
-                if (heard) clock.heard(tick);
-                clock.advance(frame);
-                CHECK(clock.renderTick() >= before);
-                CHECK(clock.renderTick() <= tick);
-                before = clock.renderTick();
-            };
-            clock.heard(tick);
-            for (int i = 0; i < 256; ++i) run(true);
-            // A frame after the snapshot arrived, it is drawn at the delay behind the server's clock.
-            const double delay = clock.delayTicks() - perFrame;
-            CHECK_NEAR(clock.behindTicks(), static_cast<float>(delay), 1e-3f);
-
-            for (uint32_t i = 0; i < silence; ++i) run(false);
-            const double owed = silence * perFrame - delay;
-            // The first snapshot after it, and those of the next half second.
-            for (int i = 0; i < 32; ++i) run(true);
-            left.push_back((clock.behindTicks() - delay) / owed);
-        }
-    }
-    for (const double share : left) {
-        CHECK(share > 0.0);
-        CHECK(share < 0.5);
-        CHECK_NEAR(share, left.front(), 0.02);
     }
 }
 

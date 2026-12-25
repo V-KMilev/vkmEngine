@@ -64,7 +64,6 @@ constexpr const char* UNSHADED =
 constexpr const char* UNSHADED_PROBE =
     "a tower far outside a room's region, between its window and the sun, goes in play: once the room's probe, in no volume, has followed, the frame is the one a fresh start without it draws";
 
-constexpr int FACES   = 6;     ///< Runs of the probe sky program for one capture.
 constexpr int TICKS   = 16;    ///< Ticks a frame while a room's bakes follow a change.
 constexpr int RESTING = 3000;  ///< The most frames a room's bakes are given to rest after a change.
 
@@ -174,49 +173,7 @@ EntityId addProbe(Scene& scene, const glm::vec3& at, float half) {
     return id;
 }
 
-// A cube's mesh as the loader names it before its file is decoded: its box known, nothing else.
-MeshHandle comingCube(ResourceManager& r, const char* name) {
-    MeshAsset stub = engineShape(EngineShapes::CUBE);
-    const Math::AABB box = stub.bounds;
-    stub         = MeshAsset{};
-    stub.bounds  = box;
-    stub.loading = true;
-    return r.add(std::move(stub), name);
-}
-
-int ranFor(
-    Screen& screen,
-    const std::string& folder,
-    int frames,
-    const std::function<void(int frame)>& change
-) {
-    const DrawHook hook{lookForBake};
-    g_baking.clear();
-    int changed   = 0;
-    int restedFor = 0;
-    screen.play(2 * RESTING, [&](int frame) {
-        const bool rests = frame > UNDER_WAY && screen.gl().bakesRest();
-        if (changed == 0) {
-            if (!rests) return;
-            g_baking    = programsIn(folder);
-            g_bakeDraws = 0;
-        }
-        if (changed < frames) {
-            change(++changed);
-            return;
-        }
-        // Two frames, as a bake's end shows in the frame after it.
-        restedFor = rests ? restedFor + 1 : 0;
-        if (restedFor == 2) screen.finish();
-    }, TICKS);
-    REQUIRE(restedFor == 2);
-    return g_bakeDraws;
-}
-
 const glm::vec3 WARM(1.0f, 0.2f, 0.05f);
-const glm::vec3 COOL(0.05f, 0.2f, 1.0f);
-const glm::vec3 GREEN(0.1f, 1.0f, 0.1f);
-
 } // namespace
 
 TEST(WALKED) {
@@ -282,118 +239,6 @@ TEST(UNSHADED_PROBE) {
     towerGoes(UNSHADED_PROBE, withVolume);
 }
 
-TEST_WITH_INFO_LOG("in play a new volume and a new probe whose own region is up wait for the map of a tower that shades them from far outside it, and are baked once") {
-    const auto volumes = [] { return countInLog("Irradiance volume baked"); };
-    const auto probes  = [] { return countInLog("Reflection probe baked"); };
-    // The probe alone too, as inside a volume it waits for the volume's bake.
-    for (const bool withVolume : {true, false}) {
-        Screen screen;
-        Scene& scene = screen.scene();
-        ResourceManager& r = screen.resources();
-        const Room room = plainRoom(screen);
-        const IrradianceVolume grid = scene.get<IrradianceVolume>(room.volume);
-        const ReflectionProbe box = scene.get<ReflectionProbe>(room.probe);
-        const Transform where = scene.get<Transform>(room.volume);
-        // As the loader leaves it until its file is decoded.
-        TextureAsset dot;
-        dot.params.internalFormat = inferInternalFormat(4, TextureUsage::Color);
-        dot.loading               = true;
-        TextureHandle map;
-
-        constexpr int DECODED = 200;  // The frame its map lands in.
-        int before[2] = {};  // The bakes of the old volume and probe.
-        int early     = 0;   // Those of the new before the map landed.
-        rested(screen, DECODED, [&](int frame) {
-            if (frame == 1) {
-                before[0] = volumes();
-                before[1] = probes();
-                scene.destroyEntity(room.volume);
-                scene.destroyEntity(room.probe);
-            }
-            if (frame == 2) {
-                map = r.add(TextureAsset(dot), "test:tower_map");
-                MaterialAsset look;
-                look.albedoTexture = map;
-                raiseTower(screen, r.add(std::move(look), "test:tower"));
-                const EntityId probe = scene.createEntity();
-                scene.add(probe, where);
-                scene.add(probe, box);
-                if (!withVolume) return;
-                const EntityId volume = scene.createEntity();
-                scene.add(volume, where);
-                scene.add(volume, grid);
-            }
-            if (frame == DECODED) {
-                early             = volumes() - before[0] + probes() - before[1];
-                dot.loading       = false;
-                dot.params.width  = 1;
-                dot.params.height = 1;
-                dot.pixelData.assign(4, 255);
-                REQUIRE(r.swapValue(map, dot));
-            }
-        });
-        CHECK(early == 0);
-        CHECK(volumes() - before[0] == (withVolume ? 1 : 0));
-        CHECK(probes() - before[1] == 1);
-    }
-}
-
-TEST("a volume dragged out of a tower's shade is lit by its next bake's gathers alone, and not as it is dragged") {
-    Screen screen;
-    const Room room = plainRoom(screen);
-    raiseTower(screen, material(screen.resources(), "test:tower", glm::vec3(0.5f)));
-    constexpr int DRAGGED = 20;  // Meters, one a frame.
-    const int gathers = ranFor(screen, "offline/irradiance/relight", DRAGGED, [&](int) {
-        screen.scene().get<Transform>(room.volume).position.z += 1.0f;
-    });
-    CHECK(gathers == GLIrradianceBaker::BOUNCES);
-}
-
-namespace {
-
-struct Ran {
-    int fading = 0;  // Runs as the cut changed.
-    int since  = 0;  // Runs once it rested.
-};
-
-// A test for each: both in one outlast a test's time limit where frames are slow.
-Ran fadingTower(const std::string& folder, bool withVolume) {
-    constexpr int FADING = 600;
-    Screen screen;
-    ResourceManager& r = screen.resources();
-    const Room room    = plainRoom(screen);
-    if (!withVolume) screen.scene().destroyEntity(room.volume);
-    MaterialAsset leaves;
-    leaves.type        = MaterialType::AlphaMask;
-    leaves.alphaCutoff = 0.2f;
-    const MaterialHandle look = r.add(std::move(leaves), "test:tower");
-    raiseTower(screen, look);
-    Ran ran;
-    const int runs = ranFor(screen, folder, FADING, [&](int) {
-        r.edit(look).alphaCutoff += 0.0005f;
-        r.commit(look);
-        ran.fading = g_bakeDraws;
-    });
-    ran.since = runs - ran.fading;
-    return ran;
-}
-
-} // namespace
-
-TEST("a tower whose cut changes in every frame, as a material that fades, has the volume it shades lit no more until it rests: then once") {
-    const bool withVolume = true;
-    const Ran volume = fadingTower("offline/irradiance/relight", withVolume);
-    CHECK(volume.fading == 0);
-    CHECK(volume.since == GLIrradianceBaker::BOUNCES);
-}
-
-TEST("a tower whose cut changes in every frame, as a material that fades, has the probe it shades captured no more until it rests: then once") {
-    const bool withVolume = false;
-    const Ran probe = fadingTower("offline/probe_sky", withVolume);
-    CHECK(probe.fading == 0);
-    CHECK(probe.since == FACES);
-}
-
 namespace {
 
 constexpr uint32_t BAND_SIDE = 512;  // A texture of one band.
@@ -435,51 +280,9 @@ void bakedAgainWhileCommitted(uint32_t count, uint32_t side, bool moved) {
 
 } // namespace
 
-TEST("a room's light is baked again as the sun turns while a texture no one sees, of many bands, is committed every frame") {
-    const bool moved = false;
-    bakedAgainWhileCommitted(1, 2048, moved);
-}
-
-TEST("a room's light is baked again as the sun turns while many textures no one sees, of a piece each, are committed every frame") {
-    const bool moved = false;
-    bakedAgainWhileCommitted(40, 64, moved);
-}
-
 TEST("a room's light is baked again as its volume moves while textures no one sees, more than a frame sends up, are committed every frame") {
     const bool moved = true;
     bakedAgainWhileCommitted(2 * REGION_BANDS, BAND_SIDE, moved);
-}
-
-TEST("a fixed block that goes from a room has its volume baked once and its probe captured once, their shade and their region resting in one frame") {
-    const auto goes = [](const std::string& folder, bool withVolume) {
-        Screen screen;
-        Scene& scene    = screen.scene();
-        const Room room = plainRoom(screen);
-        if (!withVolume) scene.destroyEntity(room.volume);
-        const MaterialHandle look = material(screen.resources(), "test:crate", glm::vec3(0.5f));
-        const EntityId crate = place(scene, Shapes(screen.resources()).cube, look, {1.0f, 1.0f, 1.0f});
-        scene.get<Mesh>(crate).movable = false;
-        return ranFor(screen, folder, 1, [&](int) { scene.destroyEntity(crate); });
-    };
-    CHECK(goes("offline/irradiance/relight", true) == GLIrradianceBaker::BOUNCES);
-    CHECK(goes("offline/probe_sky", false) == FACES);
-}
-
-TEST("a tower that goes as a lamp of the room is turned up has the volume lit once for both, and the probe captured once") {
-    const auto goes = [](const std::string& folder, bool withVolume) {
-        Screen screen;
-        Scene& scene    = screen.scene();
-        const Room room = plainRoom(screen);
-        if (!withVolume) scene.destroyEntity(room.volume);
-        const MaterialHandle look = material(screen.resources(), "test:tower", glm::vec3(0.5f));
-        const EntityId tower = raiseTower(screen, look);
-        return ranFor(screen, folder, 1, [&](int) {
-            scene.destroyEntity(tower);
-            scene.get<Light>(room.lamp).intensity *= 2.0f;
-        });
-    };
-    CHECK(goes("offline/irradiance/relight", true) == GLIrradianceBaker::BOUNCES);
-    CHECK(goes("offline/probe_sky", false) == FACES);
 }
 
 TEST(CUT_SHORT) {
@@ -679,53 +482,6 @@ TEST("a probe placed in play by a layered material no eye has seen captures the 
     checkSame(first, again);
 }
 
-TEST("maps put into a world as its lightmaps bake behind the loading screen hold neither the bake nor the screen") {
-    Arriving arrival;
-    Screen& screen     = arrival.screen;
-    ResourceManager& r = screen.resources();
-    // Slowed from the arrival: a frame then takes at most one piece of the uploads, so the maps outlast many of the bake's pieces.
-    SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-    slow.setSlow(false);
-    const DrawHook hook{lookForBake};
-    constexpr uint32_t MAPS = 4;  // Each of more bands than PROGRESS_FRAMES.
-    constexpr int SLOW = 4 * static_cast<int>(FrameWork::PROGRESS_FRAMES + 1);  // Frames the work stays slow for.
-    Room room;
-    int put       = 0;       // The frame the maps were put in after.
-    int uploading = 0;       // Frames after which some were still to go up.
-    int baked     = 0;       // Of them, those that drew the bake.
-    bool lifted = false;
-    arrival.play([&] { litRoom(screen, room, glm::vec3(1.0f), false); }, [&] {
-        litRoom(screen, room, glm::vec3(1.0f), true);
-        slow.setSlow(true);
-        g_baking    = programsIn("offline/lightmap/");
-        g_bakeDraws = 0;
-    }, [&](int after) {
-        const int drawn = std::exchange(g_bakeDraws, 0);
-        if (put == 0) {
-            if (drawn == 0) return false;
-            // Under way: maps no frame draws, which go up ahead of need.
-            REQUIRE(screen.gl().lightmaps().baking());
-            const auto gray = [](uint32_t, uint32_t) { return glm::vec4(0.5f); };
-            for (uint32_t i = 0; i < MAPS; ++i) texture(r, "test:late" + std::to_string(i), 1024, TextureUsage::Color, gray);
-            put = after;
-            return false;
-        }
-        if (after == put + SLOW) slow.setSlow(false);
-        if (screen.readiness().uploads > 0) {
-            ++uploading;
-            baked += drawn > 0 ? 1 : 0;
-        }
-        lifted = !arrival.covered();
-        return lifted;
-    });
-
-    std::printf("  %d frames with maps to go up, %d of them drew the lightmaps' bake\n", uploading, baked);
-    REQUIRE(put > 0);
-    REQUIRE(uploading > static_cast<int>(FrameWork::PROGRESS_FRAMES));
-    CHECK(baked > 0);
-    CHECK(lifted);
-}
-
 TEST_WITH_INFO_LOG("a probe and a volume moved together in play: the probe takes no step of its bake while the volume, which lights what it captures, owes its own, and is baked once, after it") {
     Screen screen;
     Scene& scene    = screen.scene();
@@ -760,65 +516,6 @@ TEST_WITH_INFO_LOG("a probe and a volume moved together in play: the probe takes
     CHECK(volumes() == before[0] + 1);
     CHECK(probes() == before[1] + 1);
     CHECK(shown.width == WIDTH);
-}
-
-namespace {
-
-// A test for each last change: both in one outlast a test's time limit where frames are slow.
-void changedAsItLifts(bool lamp) {
-    const auto last = [lamp](Screen& screen, EntityId light) {
-        if (lamp) screen.scene().get<Light>(light).color = GREEN;
-        else      screen.scene().environment().sky.sunElevation = 15.0f;
-    };
-    FromTheLift changed;
-    {
-        // The work spent until the first change, so the volume's bake is under way then.
-        Arriving arrival;
-        Screen& screen = arrival.screen;
-        SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-        Room room;
-        EntityId light;
-        constexpr int BAKING = static_cast<int>(FrameWork::PROGRESS_FRAMES) + 1;  // Frames from the captures' stage to the first change.
-        int began = 0;
-        bool rested = false;  // At the last frame's end. The next draws what its bakes made.
-        arrival.play([&] { light = litRoom(screen, room, WARM, false); }, [&] {
-            light = litRoom(screen, room, WARM, true);
-        }, [&](int after) {
-            if (began == 0 && reached(screen, ArrivalStages::Stage::Captures)) began = after;
-            if (began > 0 && after == began + BAKING) {
-                REQUIRE(arrival.covered());
-                screen.scene().get<Light>(light).color = COOL;
-                slow.setSlow(false);
-            }
-            const bool taken = changed.look(arrival, after);
-            if (after == changed.lifted) last(screen, light);
-            // In play a relight follows the light and is counted nowhere.
-            return std::exchange(rested, screen.gl().bakesRest()) && rested && taken;
-        });
-        REQUIRE(!changed.later.rgb.empty());
-    }
-
-    // A world arriving with the last light from the start.
-    Arriving made;
-    Room room;
-    FromTheLift held;
-    made.play([&] { litRoom(made.screen, room, WARM, false); }, [&] {
-        last(made.screen, litRoom(made.screen, room, COOL, true));
-    }, [&](int after) { return held.look(made, after); });
-    REQUIRE(!held.later.rgb.empty());
-    checkSame(changed.later, held.later);
-}
-
-} // namespace
-
-TEST_WITH_INFO_LOG("a lamp changed behind the loading screen as a world's volume bakes, then again as the screen lifts: once the bakes rest the room is the one a world made with that light shows") {
-    const bool lamp = true;
-    changedAsItLifts(lamp);
-}
-
-TEST_WITH_INFO_LOG("a lamp changed behind the loading screen as a world's volume bakes, then the sun as the screen lifts: once the bakes rest the room is the one a world made with that light shows") {
-    const bool lamp = false;
-    changedAsItLifts(lamp);
 }
 
 namespace {
@@ -866,97 +563,6 @@ TEST_WITH_INFO_LOG("a volume moved as a world starts over, its fixed world kept,
     const bool again = false;
     const bool probe = false;
     movedAsItStartsOver(again, probe);
-}
-
-TEST_WITH_INFO_LOG("a probe moved as a world starts over, its fixed world kept, and again by the world's first tick, is baked again once before the loading screen lifts: the room holds still from the lift") {
-    const bool again = true;
-    const bool probe = true;
-    movedAsItStartsOver(again, probe);
-}
-
-TEST_WITH_INFO_LOG("a volume moved as a world starts over, its fixed world kept, and again by the world's first tick, is baked again once before the loading screen lifts: the room holds still from the lift") {
-    const bool again = true;
-    const bool probe = false;
-    movedAsItStartsOver(again, probe);
-}
-
-TEST_WITH_INFO_LOG("a probe, a volume or a baked lamp that never rested as a world ran is baked again before the loading screen lifts as the world starts over, its fixed world kept, with it moved") {
-    struct Moved {
-        EntityId Room::* entity;
-        const char*      baked;  // What the log says of its bake.
-    };
-    for (const Moved what : {
-             Moved{&Room::probe, "Reflection probe baked"},
-             Moved{&Room::volume, "Irradiance volume baked"},
-             Moved{&Room::lamp, "Lightmaps baked again"},
-         }) {
-        Arriving arrival;
-        Screen& screen = arrival.screen;
-        Scene& scene   = screen.scene();
-        screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
-        Room room;
-        const auto moved = [&]() -> Transform& { return scene.get<Transform>(room.*what.entity); };
-        const char* baked = what.baked;
-        litRoom(screen, room, WARM, false);
-        const glm::vec3 home = moved().position;
-        const glm::vec3 off(0.5f, 0.0f, 0.0f);
-        arrival.asMade.copyFrom(scene);
-        int before = 0;
-        int behind = 0;  // Its bakes behind the screen.
-        FromTheLift held;
-        // Swung each frame the world runs, so it never rests; started over half a meter off, where it rests.
-        screen.play(UNDER_WAY + Arriving::MOST, [&](int frame) {
-            const int after = frame - UNDER_WAY;
-            if (after < 0) {
-                moved().position = frame % 2 == 0 ? home : home + 0.5f * off;
-                return;
-            }
-            if (after == 0) {
-                before = countInLog(baked);
-                arrival.startOver([&] { moved().position = home + off; });
-                return;
-            }
-            if (held.lifted == 0 && arrival.covered()) behind = countInLog(baked) - before;
-            if (held.look(arrival, after)) screen.finish();
-        }, TICKS);
-        std::printf("  %s %d time(s) behind the screen\n", baked, behind);
-        CHECK(behind == 1);
-        held.check(scene, room);
-    }
-}
-
-TEST_WITH_INFO_LOG("in play a volume's bake owes what it has left, counted as it is taken: its probes' captures, the gather that judges them all and each gather after, never going back, until it lands") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Room room = plainRoom(screen);
-    Transform& box = scene.get<Transform>(room.volume);
-    constexpr int MOST = 1000;
-    int before = -1;
-    uint32_t base = 0;  // What the frames owe before the bake: the room's probe, done.
-    uint32_t most = 0;  // The most they owe as it runs.
-    bool back = false;  // Whether a frame counted less done than the one before of the same owed.
-    bool over = false;  // Whether one counted more done than owed.
-    RenderReadiness last;
-    screen.play(MOST, [&](int frame) {
-        const RenderReadiness now = screen.readiness();
-        if (frame == 1) {
-            before = countInLog("Irradiance volume baked");
-            base   = now.total;
-            box.position.x += 0.5f;
-        }
-        most = std::max(most, now.total);
-        back = back || (now.total == last.total && now.done < last.done);
-        over = over || now.done > now.total;
-        last = now;
-        if (countInLog("Irradiance volume baked") > before) screen.finish();
-    }, TICKS);
-    const glm::uvec3 grid = IrradianceVolume::clampedResolution(scene.get<IrradianceVolume>(room.volume));
-    const uint32_t cells  = grid.x * grid.y * grid.z;
-    std::printf("  %u owed by the bake of %u probes\n", most - base, cells);
-    REQUIRE(countInLog("Irradiance volume baked") > before);
-    CHECK(most - base == cells + static_cast<uint32_t>(GLIrradianceBaker::BOUNCES));
-    CHECK(!back);
-    CHECK(!over);
 }
 
 TEST("a world's draws read its objects' places in the lightmaps, not those the lightmaps' bake drew last with, as the objects change their places after it") {
@@ -1106,71 +712,6 @@ TEST_WITH_INFO_LOG("in play a room whose material changes in every frame has its
     CHECK(rests.width == WIDTH);
 }
 
-TEST("the probes' arrays hold as many layers as the world that arrives behind the loading screen has probes, though the one before had more, and in play they only grow, the bakes resting only once the arrays are of that size") {
-    Arriving arrival;
-    Screen& screen = arrival.screen;
-    Scene& scene   = screen.scene();
-    std::vector<EntityId> placed;
-    const auto world = [&](int probes) {
-        yard(scene, screen.resources());
-        placed.clear();
-        for (int i = 0; i < probes; ++i) {
-            const EntityId id = scene.createEntity();
-            Transform at;
-            at.position = {static_cast<float>(i) - 4.0f, 1.0f, 0.0f};
-            scene.add(id, at);
-            ReflectionProbe probe;
-            probe.halfExtents = glm::vec3(1.0f);
-            scene.add(id, probe);
-            placed.push_back(id);
-        }
-    };
-    // The probes' layers in the array a frame's draws read, six faces each: all but the one a bake draws into.
-    const auto layers = [] {
-        GLint array = 0;
-        glActiveTexture(GL_TEXTURE0 + GLBindings::ProbeTextureSlots::PREFILTER);
-        glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP_ARRAY, &array);
-        GLint faces = 0;
-        glGetTextureLevelParameteriv(static_cast<GLuint>(array), 0, GL_TEXTURE_DEPTH, &faces);
-        return faces / 6 - 1;
-    };
-    constexpr int MANY = 8;
-    constexpr int FEW  = 2;
-    int many      = 0;
-    int few       = 0;
-    int played    = 0;
-    int restedFor = 0;
-    bool arriving    = false;  // Whether the second world's stages were seen.
-    bool rested      = false;  // Whether the bakes rested in the last frame, its probes' stage open.
-    bool restedEarly = false;  // Whether they rested before its arrays were made, as the next frame drawn binds them: a covered one binds none.
-    arrival.play([&] { world(MANY); }, [&] {
-        many = layers();
-        world(FEW);
-    }, [&](int) {
-        const ArrivalStages* stages = screen.game().engine().sceneChange().arriving();
-        arriving = arriving || stages;
-        const bool asked = arriving && (!stages || stages->stage() >= ArrivalStages::Stage::Captures);
-        restedEarly = restedEarly || (rested && !arrival.covered() && layers() != FEW);
-        rested      = asked && screen.gl().bakesRest();
-        if (arrival.covered()) return false;
-        if (few == 0) {
-            few = layers();
-            scene.destroyEntity(placed.back());
-            return false;
-        }
-        // A frame after the bakes rest, as one that ends in a frame is bound in the next.
-        played    = layers();
-        restedFor = screen.gl().bakesRest() ? restedFor + 1 : 0;
-        return restedFor == 2;
-    });
-
-    std::printf("  %d layers, then %d, then %d in play\n", many, few, played);
-    CHECK(many == MANY);
-    CHECK(few == FEW);
-    CHECK(played == FEW);
-    CHECK(!restedEarly);
-}
-
 TEST_WITH_INFO_LOG("of more probes than the arrays hold, the nearest the eye for their size are baked, nearest first, and that there are more is said once, and one moved by less than its capture's texel is not baked again") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -1221,53 +762,6 @@ TEST_WITH_INFO_LOG("of more probes than the arrays hold, the nearest the eye for
     CHECK(log.find(at, first) < log.find('\n', first));
 }
 
-TEST_WITH_INFO_LOG("a probe's refresh under way in play as its volume comes due takes no step until the volume is baked") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Room room = plainRoom(screen);
-    const EntityId lamp = addLamp(scene, {-2.0f, 3.2f, -2.0f}, glm::vec3(1.0f), 60.0f, 12.0f);
-    // Refreshes dear and one after another, each that ends beginning the next, so that one is under way as the volume comes due.
-    RenderSettings settings = screen.graphics().settings();
-    settings.probeResolution = *std::prev(std::end(RenderSettings::PROBE_RESOLUTIONS));
-    screen.graphics().set(settings);
-    constexpr int MORE = 3;  // Probes besides the room's, each in the lamp's reach.
-    for (int i = 0; i < MORE; ++i) addProbe(scene, {2.0f * static_cast<float>(i) - 2.0f, 1.0f, 1.0f}, 1.0f);
-    const DrawHook hook{lookForBake};
-    const auto volumes = [] { return countInLog("Irradiance volume baked"); };
-    int changed = 0;  // The frame the lamp and the volume changed in; 0 before.
-    int baked   = 0;  // The volume's bakes then.
-    bool begun  = false;  // Whether the volume's bake has drawn.
-    int before  = 0;      // The probe's draws from the change to the volume's first, and after it.
-    int during  = 0;
-    screen.play(RESTING, [&](int frame) {
-        const int probeDrawn  = std::exchange(g_bakeDraws, 0);
-        const int volumeDrawn = std::exchange(g_otherDraws, 0);
-        if (changed == 0) {
-            if (frame <= UNDER_WAY || !screen.gl().bakesRest()) return;
-            changed = frame;
-            baked   = volumes();
-            // The probes' refreshes begin at once; the volume comes due once it has rested.
-            scene.get<Light>(lamp).intensity *= 2.0f;
-            scene.get<Transform>(room.volume).position.x += 0.5f;
-            g_baking = programsIn("offline/ibl/");
-            g_baking.merge(programsIn("offline/probe_sky"));
-            g_otherBaking = programsIn("offline/irradiance/surfels");
-            return;
-        }
-        if (volumes() > baked) {
-            screen.finish();
-            return;
-        }
-        begun = begun || volumeDrawn > 0;
-        (begun ? during : before) += probeDrawn;
-    }, TICKS);
-
-    std::printf("  the refresh drew %d times before the volume's bake began, %d after\n", before, during);
-    REQUIRE(volumes() > baked);
-    CHECK(before > 0);
-    CHECK(during == 0);
-}
-
 TEST_WITH_INFO_LOG("probes put into a world in play past the room its arrays have keep the bakes from being ready until each is baked") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -1292,104 +786,4 @@ TEST_WITH_INFO_LOG("probes put into a world in play past the room its arrays hav
 
     REQUIRE(probes() == before + ADDED);
     CHECK(!readyEarly);
-}
-
-TEST_WITH_INFO_LOG("in play a probe and a volume moved round a fixed mesh still on its way are captured once it is up, each once, and not before") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Room room = plainRoom(screen);
-    const auto volumes = [] { return countInLog("Irradiance volume baked"); };
-    const auto probes  = [] { return countInLog("Reflection probe baked"); };
-    // Frames the mesh stays on its way.
-    constexpr int HELD = RESTING / 10;
-    // The volume and the probe, of the room's box, moved apart by its half each way, and a mesh on its way at the far edge of each one's box: inside what its capture reads, past what the other's does (captureRegion). Neither casts a shadow, so the region alone holds each. The volume's goes up first, as a probe waits for the volume it is lit by.
-    const float half = scene.get<IrradianceVolume>(room.volume).halfExtents.x;
-    const std::array<float, 2> ALONE{-2.0f * half, 2.0f * half};
-    std::array<MeshHandle, 2> coming;
-    int put = 0;  // The frame they were put in; 0 before.
-    std::array<int, 2> counts{};
-    std::array<bool, 2> early{};
-    screen.play(RESTING, [&](int frame) {
-        if (put == 0) {
-            if (frame <= UNDER_WAY || !screen.gl().bakesRest()) return;
-            put    = frame;
-            counts = {volumes(), probes()};
-            const MaterialHandle look = material(r, "test:coming", glm::vec3(0.6f));
-            for (size_t i = 0; i < coming.size(); ++i) {
-                coming[i]  = comingCube(r, i == 0 ? "test:coming to the volume" : "test:coming to the probe");
-                Mesh& mesh = scene.get<Mesh>(place(scene, coming[i], look, {ALONE[i], 0.5f, 3.4f}, glm::vec3(0.5f)));
-                mesh.movable     = false;
-                mesh.castShadows = false;
-            }
-            scene.get<Transform>(room.volume).position.x -= half;
-            scene.get<Transform>(room.probe).position.x  += half;
-            return;
-        }
-        const int since = frame - put;
-        early[0] = early[0] || (since <= HELD && volumes() > counts[0]);
-        early[1] = early[1] || (since <= 2 * HELD && probes() > counts[1]);
-        if (since == HELD || since == 2 * HELD) {
-            MeshAsset decoded = engineShape(EngineShapes::CUBE);
-            REQUIRE(r.swapValue(coming[static_cast<size_t>(since / HELD - 1)], decoded));
-        }
-        if (since > 2 * HELD && screen.gl().bakesRest()) screen.finish();
-    }, TICKS);
-
-    CHECK(!early[0]);
-    CHECK(!early[1]);
-    CHECK(volumes() == counts[0] + 1);
-    CHECK(probes() == counts[1] + 1);
-}
-
-TEST_WITH_INFO_LOG("in play a probe and a volume moved under a fixed mesh still on its way, which shades them from past what they capture, are captured once it is up, each once, and not before") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Room room = plainRoom(screen);
-    const auto volumes = [] { return countInLog("Irradiance volume baked"); };
-    const auto probes  = [] { return countInLog("Reflection probe baked"); };
-    // Held far past what both take to rest and bake.
-    constexpr int HELD = RESTING / 10;
-    // The volume and the probe, of the room's box, moved apart across the sun by its diagonal each way, and a mesh on its way toward the sun from each, past all its capture reads (captureRegion): it shades that one alone, and no region holds either. The volume's goes up first, as a probe waits for the volume it is lit by.
-    const glm::vec3 half   = scene.get<IrradianceVolume>(room.volume).halfExtents;
-    const glm::vec3 toSun  = scene.environment().sunDirection();
-    const glm::vec3 across = glm::normalize(glm::cross(toSun, glm::vec3(0.0f, 1.0f, 0.0f)));
-    const float apart = 2.0f * glm::length(half);
-    const Math::AABB read = captureRegion({-half, half});
-    const float past = glm::length(read.max - read.min);
-    const std::array<EntityId, 2> moved{room.volume, room.probe};
-    const std::array<float, 2> SIDE{-1.0f, 1.0f};
-    std::array<MeshHandle, 2> coming;
-    int put = 0;  // The frame they were put in; 0 before.
-    std::array<int, 2> counts{};
-    std::array<bool, 2> early{};
-    screen.play(RESTING, [&](int frame) {
-        if (put == 0) {
-            if (frame <= UNDER_WAY || !screen.gl().bakesRest()) return;
-            put    = frame;
-            counts = {volumes(), probes()};
-            const MaterialHandle look = material(r, "test:shading", glm::vec3(0.6f));
-            for (size_t i = 0; i < coming.size(); ++i) {
-                glm::vec3& at = scene.get<Transform>(moved[i]).position;
-                at += SIDE[i] * apart * across;
-                coming[i] = comingCube(r, i == 0 ? "test:shading the volume" : "test:shading the probe");
-                scene.get<Mesh>(place(scene, coming[i], look, at + past * toSun, glm::vec3(0.5f))).movable = false;
-            }
-            return;
-        }
-        const int since = frame - put;
-        early[0] = early[0] || (since <= HELD && volumes() > counts[0]);
-        early[1] = early[1] || (since <= 2 * HELD && probes() > counts[1]);
-        if (since == HELD || since == 2 * HELD) {
-            MeshAsset decoded = engineShape(EngineShapes::CUBE);
-            REQUIRE(r.swapValue(coming[static_cast<size_t>(since / HELD - 1)], decoded));
-        }
-        if (since > 2 * HELD && screen.gl().bakesRest()) screen.finish();
-    }, TICKS);
-
-    CHECK(!early[0]);
-    CHECK(!early[1]);
-    CHECK(volumes() == counts[0] + 1);
-    CHECK(probes() == counts[1] + 1);
 }

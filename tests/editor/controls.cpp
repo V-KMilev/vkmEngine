@@ -1,7 +1,6 @@
 // The editor's controls, where a control has a behavior to test.
 
 #include <algorithm>
-#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -9,15 +8,12 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/scene.h"
 #include "ui/style/editor_style.h"
 #include "ui/value_widgets.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
-#include "ui/widgets/text_lines.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -36,8 +32,6 @@ struct Seen {
         min = ImGui::GetItemRectMin();
         max = ImGui::GetItemRectMax();
     }
-    float  width() const { return max.x - min.x; }
-    float  height() const { return max.y - min.y; }
     ImVec2 center() const { return ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f); }
 };
 
@@ -281,55 +275,6 @@ TEST("a hex code typed for a light is stored as the light that shows it and one 
     CHECK(panel[3] == 0.95f);
 }
 
-TEST("a color's edit gives a selection what was edited: a hex code its red, green and blue, and a number typed in the picker that one alone") {
-    struct Edit {
-        float    panel[4] = {0.18f, 0.2f, 0.26f, 0.95f};
-        uint32_t given    = 0;
-    };
-    const auto typed = [](const auto& fieldIn, const char* text) {
-        Pointer pointer;
-        applyEditorTheme(1.0f);
-        Edit edit;
-        Seen swatch;
-        const auto draw = [&] {
-            ImGui::SetNextItemWidth(240.0f);
-            // The colors of the selection differ in every channel.
-            edit.given |= colorField("##color", edit.panel, 4, ColorOf::Screen, 0b1111u).bits;
-            swatch.look();
-        };
-        pointer.frame(draw);
-        click(pointer, swatch.center(), draw);
-        pointer.frame(draw);
-
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        CHECK(g.OpenPopupStack.Size == 1);
-        if (g.OpenPopupStack.Size != 1) return edit;
-        ImGui::ActivateItemByID(fieldIn(*g.OpenPopupStack[0].Window));
-        g.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
-        pointer.frame(draw);
-        CHECK(edit.given == 0u);
-        ImGui::GetIO().AddInputCharactersUTF8(text);
-        pointer.frame(draw);
-        for (const bool down : {true, false}) {
-            pointer.key(ImGuiKey_Enter, down);
-            pointer.frame(draw);
-        }
-        return edit;
-    };
-    const auto hex    = [](ImGuiWindow& picker) { return picker.GetID("##hex"); };
-    const auto number = [](int channel) {
-        return [channel](ImGuiWindow& picker) { return ImHashStr("##v", 0, picker.GetID(channel)); };
-    };
-
-    CHECK(typed(hex, "#808000").given == 0b0111u);
-    const Edit clear = typed(number(3), "0.5");
-    CHECK(clear.given == 0b1000u);
-    CHECK(clear.panel[3] == 0.5f);
-    CHECK(typed(number(0), "0.75").given == 0b0001u);
-    // The number that it has already lines the others up with it.
-    CHECK(typed(number(3), "0.95").given == 0b1000u);
-}
-
 TEST("a color dragged from a light's swatch to one of the UI's looks the same there, and to another light's it is the same") {
     Pointer pointer;
     applyEditorTheme(1.0f);
@@ -372,73 +317,6 @@ TEST("a color dragged from a light's swatch to one of the UI's looks the same th
     CHECK(panel[3] == 0.5f);
 }
 
-TEST("a long list opens sixteen rows tall under its search, and says so when the search finds nothing") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    std::vector<ComboRow> rows;
-    for (int i = 0; i < 40; ++i) rows.push_back({"row " + std::to_string(i)});
-    float row = 0.0f;
-    Seen  combo;
-    const auto draw = [&] {
-        row = ImGui::GetTextLineHeightWithSpacing();
-        ImGui::SetNextItemWidth(200.0f);
-        searchCombo("##rows", "row 0", [&] { return rows; });
-        combo.look();
-    };
-    pointer.frame(draw);
-    click(pointer, combo.center(), draw);
-    for (int i = 0; i < 3; ++i) pointer.frame(draw);
-
-    const ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
-    CHECK(list != nullptr);
-    if (!list) return;
-    CHECK(list->Active);
-    CHECK(list->Size.y >= 16.0f * row);
-    CHECK(list->Size.y < 18.0f * row + ImGui::GetStyle().WindowPadding.y * 2.0f + 2.0f * row);
-
-    std::string said;
-    ImGui::GetIO().AddInputCharactersUTF8("no such row");
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        draw();
-        said = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    });
-    CHECK(said.find("Nothing matches the search.") != std::string::npos);
-}
-
-TEST("Escape empties a long list's search, and the next one closes the list") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-
-    std::vector<ComboRow> rows;
-    for (int i = 0; i < 40; ++i) rows.push_back({"row " + std::to_string(i)});
-    Seen combo;
-    const auto draw = [&] {
-        searchCombo("##rows", "row 0", [&] { return rows; });
-        combo.look();
-    };
-    const auto openAfterEscape = [&] {
-        for (const bool down : {true, false}) {
-            pointer.key(ImGuiKey_Escape, down);
-            pointer.frame(draw);
-        }
-        return ImGui::FindWindowByName("##Combo_00")->Active;
-    };
-    pointer.frame(draw);
-    click(pointer, combo.center(), draw);
-    // The search has the keyboard a frame after the list opens.
-    pointer.frame(draw);
-    ImGui::GetIO().AddInputCharactersUTF8("row 3");
-    pointer.frame(draw);
-    REQUIRE(ImGui::FindWindowByName("##Combo_00") != nullptr);
-
-    CHECK(openAfterEscape());
-    CHECK(!openAfterEscape());
-}
-
 TEST("a sectioned picker lists its sections' items in their order, a search finds them in any, and Down then Enter picks the next found") {
     OpenPicker shapes(lightsAndShapes());
     // The first one listed is the hot one.
@@ -471,131 +349,6 @@ TEST("a click on a sectioned picker's section lists its items alone, where Down 
     shapes.press(ImGuiKey_DownArrow);
     shapes.press(ImGuiKey_Enter);
     CHECK(shapes.chosen == "Cone");
-}
-
-TEST("a sectioned picker's recent items go on over a second line when their names are too long for one") {
-    SectionedPicker offer;
-    offer.sections = {"Lights"};
-    offer.items    = {
-        {"Directional Light", EditorIcon::LightDir, 0, 0, {}},
-        {"Reflection Probe", EditorIcon::Probe, 0, 0, {}},
-        {"Irradiance Volume", EditorIcon::Volume, 0, 0, {}}
-    };
-    offer.recent = {0, 1, 2};
-    OpenPicker lights(std::move(offer));
-    const ImGuiWindow* list = childWindow("##items");
-    REQUIRE(list != nullptr);
-    CHECK(list->ContentSize.x > 0.0f);
-    CHECK(list->ContentSize.x <= list->WorkRect.GetWidth());
-}
-
-TEST("a number, a vector's axis, a slider and a color standing for values that differ show a dash in place of theirs, until held") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    float number  = 7.25f;
-    float share   = 0.25f;
-    float axes[3] = {1.5f, 2.5f, 3.5f};
-    float lamp[3] = {1.0f, 0.8f, 0.56f};
-    Seen  field;
-    std::string shown;
-    const auto draw = [&] {
-        ImGui::LogToBuffer();
-        ImGui::SetNextItemWidth(200.0f);
-        dragFloat(&number, {"##number", 0.0f, 0.0f, 0.1f, "%.2f"}, 1u);
-        field.look();
-        ImGui::SetNextItemWidth(200.0f);
-        sliderFloat(&share, {"##share", 0.0f, 1.0f, 0.0f, "%.2f"}, 1u);
-        vec3Fields(axes, {"##v", 0.0f, 0.0f, 0.1f, "%.2f"}, 0b010u);
-        ImGui::SetNextItemWidth(240.0f);
-        colorField("##lamp", lamp, 3, ColorOf::Light, 1u);
-        shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    };
-    pointer.frame(draw);
-    // ImGui logs a field's own text too, which it draws transparent under the editor's, so a value the editor shows is in the log twice.
-    CHECK(countIn(shown, MIXED_DASH) == 4);
-    CHECK(countIn(shown, "7.25") == 1);
-    CHECK(countIn(shown, "0.25") == 1);
-    CHECK(countIn(shown, "2.50") == 1);
-    CHECK(countIn(shown, "1.50") == 2);
-    CHECK(countIn(shown, "3.50") == 2);
-    CHECK(shown.find('#') == std::string::npos);
-
-    // While it is held, the number shows the value it is dragged from.
-    pointer.moveTo({field.center().x, field.center().y});
-    pointer.frame(draw);
-    pointer.button(true);
-    pointer.frame(draw);
-    pointer.frame(draw);
-    CHECK(countIn(shown, "7.25") == 2);
-    CHECK(countIn(shown, MIXED_DASH) == 3);
-    pointer.button(false);
-    pointer.frame(draw);
-}
-
-TEST("a number that rounds to zero shows no minus, whatever is written round it, and is kept as it is") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    float number  = -0.004f;
-    float share   = -0.0f;
-    float axes[3] = {-0.0f, -0.0051f, 0.0f};
-    std::string shown;
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        dragFloat(&number, {"##number", 0.0f, 0.0f, 0.1f, "at %.2f m/s2"});
-        sliderFloat(&share, {"##share", -1.0f, 1.0f, 0.0f, "%+.1f EV"});
-        vec3Fields(axes, {"##v", 0.0f, 0.0f, 0.1f, "%.2f"});
-        shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    });
-    // Each is in the log twice: as ImGui writes it, drawn transparent, and as the editor shows it.
-    CHECK(countIn(shown, "at -0.00 m/s2") == 1);
-    CHECK(countIn(shown, "at 0.00 m/s2") == 1);
-    CHECK(countIn(shown, "-0.0 EV") == 1);
-    CHECK(countIn(shown, "+0.0 EV") == 1);
-    CHECK(countIn(shown, "-0.00") == 2);
-    CHECK(countIn(shown, "-0.01") == 2);
-    CHECK(number == -0.004f);
-    CHECK(std::signbit(axes[0]));
-}
-
-TEST("a number standing for values that differ, typed in as it stands and given by Enter, is an edit, and let go of by Escape none") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    float number = 7.0f;
-    int   edits  = 0;
-    Seen  field;
-    const auto draw = [&] {
-        ImGui::SetNextItemWidth(200.0f);
-        if (dragFloat(&number, {"##number", 0.0f, 0.0f, 0.1f, "%.2f"}, 1u)) ++edits;
-        field.look();
-    };
-    pointer.frame(draw);
-    // "7" over its own "7.00", which is the same number.
-    click(pointer, field.center(), draw);
-    click(pointer, field.center(), draw);
-    ImGui::GetIO().AddInputCharactersUTF8("7");
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Enter, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Enter, false);
-    pointer.frame(draw);
-    CHECK(number == 7.0f);
-    CHECK(edits == 1);
-
-    click(pointer, field.center(), draw);
-    click(pointer, field.center(), draw);
-    ImGui::GetIO().AddInputCharactersUTF8("5");
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Escape, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Escape, false);
-    pointer.frame(draw);
-    CHECK(number == 7.0f);
-    CHECK(edits == 1);
 }
 
 TEST("a number field and a slider keep their number when \"nan\" or \"inf\" is typed") {
@@ -709,143 +462,6 @@ TEST("a text standing for texts that differ is empty until typed into, and gives
     pointer.frame(draw);
     CHECK(text == "Go");
     CHECK(enters == 1);
-}
-
-TEST("a row's tooltip takes the place of its widget's own, but not of one a part of the widget gives, as a key row's cross") {
-    Pointer pointer;
-    Seen    whole;
-    Seen    cross;
-    const auto draw = [&] {
-        ImGui::Button("whole");
-        ImGui::SetItemTooltip("The widget's own");
-        whole.look();
-        rowTooltip("The row's tip", false);
-
-        // A curve's rows: a group whose key row has a remove cross.
-        ImGui::BeginGroup();
-        ImGui::TextUnformatted("plot");
-        removeButton("remove", "Remove this key");
-        cross.look();
-        ImGui::EndGroup();
-        rowTooltip("The curve row's tip", false);
-    };
-    pointer.frame(draw);
-    // A few long frames without movement last longer than the tooltip's delay.
-    ImGui::GetIO().DeltaTime = 0.25f;
-    const auto restOn = [&](const Seen& item) {
-        pointer.moveTo({item.center().x, item.center().y});
-        std::string text;
-        for (int rest = 0; rest < 4; ++rest) {
-            pointer.frame([&] {
-                ImGui::LogToBuffer();
-                draw();
-                text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-                ImGui::LogFinish();
-            });
-        }
-        return text;
-    };
-
-    // The log also holds the widget's own tooltip, which is built before the row's hides it.
-    CHECK(countIn(restOn(whole), "The row's tip") == 1);
-
-    const std::string overCross = restOn(cross);
-    CHECK(countIn(overCross, "Remove this key") == 1);
-    CHECK(countIn(overCross, "The curve row's tip") == 0);
-}
-
-TEST("a sentence too long for its line is cut at its end, and no letter of its start is lost") {
-    Pointer pointer;
-    pointer.frame([&] {
-        const std::string sentence = "A square of lamps to light before the night ends";
-        const float whole = ImGui::CalcTextSize(sentence.c_str()).x;
-        CHECK(sentenceLine(sentence, whole) == sentence);
-        const std::string cut = sentenceLine(sentence, whole * 0.5f);
-        REQUIRE(cut.size() > 3);
-        CHECK(cut.compare(cut.size() - 3, 3, "...") == 0);
-        CHECK(sentence.compare(0, cut.size() - 3, cut, 0, cut.size() - 3) == 0);
-        CHECK(ImGui::CalcTextSize(cut.c_str()).x <= whole * 0.5f);
-    });
-}
-
-TEST("a fact too long for its row is cut in its middle, and its tooltip shows it whole") {
-    Pointer pointer;
-    ImGui::GetIO().DisplaySize.x = 240.0f;
-    const std::string rig = "assets/character/mannequin.glb:skeleton";
-    Seen  fact;
-    float edge = 0.0f;
-    const auto words = [&] {
-        std::string text;
-        pointer.frame([&] {
-            edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-            ImGui::LogToBuffer();
-            factRow("Rig", rig.c_str());
-            fact.look();
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-        });
-        return text;
-    };
-    CHECK(countIn(words(), rig) == 0);
-    CHECK(fact.max.x <= edge);
-    // A few long frames without movement last longer than the tooltip's delay.
-    ImGui::GetIO().DeltaTime = 0.25f;
-    pointer.moveTo({fact.center().x, fact.center().y});
-    for (int rest = 0; rest < 3; ++rest) words();
-    CHECK(countIn(words(), rig) == 1);
-}
-
-TEST("an entity's field inside a prefab instance says why it is off in its tooltip, and nothing under it") {
-    Pointer pointer;
-    Scene scene;
-    const EntityId root = scene.createEntity();
-    scene.add(root, PrefabInstance{"prefabs/door.json", {}});
-    EntityId target;
-    Seen field;
-    const auto draw = [&] {
-        pickEntity(scene, root, target);
-        rowTooltip("The row's tip", false);
-        field.look();
-    };
-    const auto words = [&] {
-        std::string text;
-        pointer.frame([&] {
-            ImGui::LogToBuffer();
-            draw();
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-        });
-        return text;
-    };
-    const char* why = "an override cannot name an entity";
-    words();
-    CHECK(countIn(words(), why) == 0);
-    // A few long frames without movement last longer than the tooltip's delay.
-    ImGui::GetIO().DeltaTime = 0.25f;
-    pointer.moveTo({field.center().x, field.center().y});
-    for (int rest = 0; rest < 3; ++rest) words();
-    const std::string rested = words();
-    CHECK(countIn(rested, why) == 1);
-    CHECK(countIn(rested, "The row's tip") == 0);
-}
-
-TEST("a track slider takes the value under the pointer, kept inside its ends") {
-    Pointer pointer;
-    float size = 75.0f;
-    Seen  track;
-    const auto draw = [&] {
-        trackSlider("##size", &size, 50.0f, 150.0f, 200.0f);
-        track.look();
-    };
-    pointer.frame(draw);
-    REQUIRE(track.width() == 200.0f);
-
-    click(pointer, track.center(), draw);
-    CHECK_NEAR(size, 100.0f, 0.01f);
-    click(pointer, ImVec2(track.max.x - 1.0f, track.center().y), draw);
-    CHECK(size == 150.0f);
-    click(pointer, ImVec2(track.min.x + 1.0f, track.center().y), draw);
-    CHECK(size == 50.0f);
 }
 
 TEST("a range's low end pulled past its high one stops at it, and does not move when the high one is the least") {

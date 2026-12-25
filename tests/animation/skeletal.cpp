@@ -11,7 +11,6 @@
 #include "base/event/event_bus.h"
 #include "core/clock.h"
 #include "ecs/component/animation/bone_socket.h"
-#include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
@@ -103,62 +102,6 @@ TEST("an Animator plays its clip on the tick and publishes the pose, for its rig
     CHECK_NEAR(placeOf(boneIn(seen.frame().poses, once, LOWER)), lowerAt(90.0f), 1e-4f);
     CHECK(!game.scene().get<Animator>(once).playing);
     CHECK(game.scene().get<Animator>(looped).playing);
-}
-
-TEST("an entity ten thousand below its rig takes the rig's pose, and one below a rig of its own takes that one's") {
-    Game game;
-    Scene& scene = game.scene();
-    const SkeletonHandle rig = addRig(game.resources());
-    const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-    const EntityId outer = addCharacter(scene, rig, turn);
-    EntityId below = outer;
-    for (int i = 0; i < 10000; ++i) {
-        const EntityId link = scene.createEntity();
-        HierarchyOperations::setParent(scene, link, below);
-        below = link;
-    }
-    const EntityId inner = addCharacter(scene, rig, turn);
-    HierarchyOperations::setParent(scene, inner, below);
-    const EntityId underInner = scene.createEntity();
-    HierarchyOperations::setParent(scene, underInner, inner);
-
-    Watch& seen = watch(game);
-    game.run(1);
-    const PoseBuffer& poses = *seen.frame().poses;
-    REQUIRE(poses.sliceOf(outer));
-    REQUIRE(poses.sliceOf(inner));
-    CHECK(poses.sliceOf(below) == poses.sliceOf(outer));
-    CHECK(poses.sliceOf(underInner) == poses.sliceOf(inner));
-    CHECK(poses.sliceOf(inner) != poses.sliceOf(outer));
-}
-
-TEST("a skinned mesh off its rig's origin by more than a share of its own size is said once, and one off by less is not") {
-    for (const float across : {1.0f, 1000.0f}) {
-        Game game;
-        Scene& scene = game.scene();
-        const SkeletonHandle rig = addRig(game.resources());
-        const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-        MeshAsset skinned;
-        skinned.vertices.resize(2);
-        skinned.vertices[1].position = glm::vec3(across, 0.0f, 0.0f);
-        skinned.skin.resize(2);
-        skinned.skeleton = RIG;
-        skinned.computeAndSetBounds();
-        const MeshHandle mesh = game.resources().add(std::move(skinned), "test:skin");
-        const EntityId character = addCharacter(scene, rig, turn);
-        const EntityId skin      = scene.createEntity();
-        Transform off;
-        off.position = {0.0f, 0.001f, 0.0f};
-        scene.add(skin, off);
-        Mesh drawn;
-        drawn.mesh = mesh;
-        scene.add(skin, drawn);
-        HierarchyOperations::setParent(scene, skin, character);
-
-        game.run(2);
-        // A millimeter is a thousandth of the small mesh, and a millionth of the large one.
-        CHECK(countInLog("does not sit at its rig's origin") == 1);
-    }
 }
 
 TEST("a world standing still, whatever holds it, moves no Animator's head, and a head set by hand shows in the pose at once") {

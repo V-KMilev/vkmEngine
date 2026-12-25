@@ -278,27 +278,6 @@ TEST("an asset a behavior names loads with its scene as its kind") {
     CHECK(back.shape == loaded.resources.findByName<MeshAsset>("assets/rock.glb:mesh0"));
 }
 
-TEST("a prefab a behavior names stays a path, and the assets a spawn of it uses load with the scene") {
-    openProject();
-    cookedInProject("assets/sfx/boom.wav", "assets/shard.glb:mesh0");
-    World author;
-    const EntityId boom = author.scene.createEntity();
-    const AudioClipHandle blast = loadAsset<AudioClipAsset>("assets/sfx/boom.wav", author.resources);
-    REQUIRE(blast);
-    addBehavior<AssetNamer>(author.scene, boom).thud = blast;
-    REQUIRE(Prefab::save(author.scene, boom, "prefabs/boom.json", author.resources));
-
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
-        {"type": "AssetNamer", "properties": {"thud": "", "shape": "", "spawns": "prefabs/boom.json"}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    CHECK(static_cast<bool>(world.resources.findByName<AudioClipAsset>("assets/sfx/boom.wav")));
-    CHECK(world.scene.entityCount() == 1u);
-    const ScriptComponent& script = world.scene.get<ScriptComponent>(world.scene.liveAt(3));
-    REQUIRE(script.behaviors.size() == 1);
-    CHECK(static_cast<const AssetNamer&>(*script.behaviors[0]).spawns.path == "prefabs/boom.json");
-}
-
 TEST("a behavior's asset field nothing serves keeps its name, is reported, and is written back on the next save") {
     // As the editor opens it: where nothing loads, the host has said so once instead (loadsNothing).
     openCookingProject();

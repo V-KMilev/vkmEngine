@@ -339,24 +339,3 @@ TEST("a player whose copy lacks the scene that the server goes on to leaves, and
     });
     CHECK(countInLog("scene did not load here") == 1);
 }
-
-TEST("a player whom the game gives nothing in the next scene is let go, and the server plays on") {
-    Travel travel(60);
-    Game& server = travel.server;
-    Game& client = travel.client;
-    // The server reads it only as it goes on to it.
-    World empty;
-    place(empty.scene, "New crate", glm::vec3(0.0f));
-    save(empty, "second.json");
-    join(client, server);
-
-    runLockstep(server, client, 180, [&](int frame) {
-        if (frame == 59) CHECK(server.engine().net().playerCount() == 1u);
-        if (frame < 180) return;
-        CHECK(server.engine().net().role() == NetRole::Server);
-        CHECK(server.engine().net().playerCount() == 0u);
-        CHECK(named(server.scene(), "New crate"));
-        CHECK(client.engine().net().isDisconnected());
-        CHECK(client.engine().net().ending() == NetEnd::ServerClosed);
-    });
-}

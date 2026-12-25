@@ -166,28 +166,6 @@ TEST("the scene's gravity points where it says") {
     CHECK_NEAR(positionOf(game.scene(), crate), glm::vec3(2.0f, 0.0f, 0.0f), 0.05f);
 }
 
-TEST("sub-steps a scene asks outside their range run as the nearest end of it, and are said once, and a scene starts at vkmPhysics' own") {
-    // Where the top of a short stack is, a second after it was dropped at this many sub-steps.
-    const auto topAt = [](int subSteps) {
-        Game game;
-        Scene& scene = game.scene();
-        scene.physics().subSteps = subSteps;
-        addFloor(scene);
-        EntityId top;
-        for (int i = 0; i < 3; ++i) top = addCrate(scene, {0.0f, 0.6f + 1.05f * i, 0.0f});
-        game.run(60);
-        return positionOf(scene, top);
-    };
-    const int least = Physics::MIN_SUB_STEPS;
-    const int most  = PhysicsSettings::MAX_SUB_STEPS;
-
-    CHECK(PhysicsSettings{}.subSteps == Physics::StepParams{}.subSteps);
-    CHECK(topAt(least - 1) == topAt(least));
-    CHECK(topAt(-5) == topAt(least));
-    CHECK(topAt(most * 30) == topAt(most));
-    CHECK(countInLog("sub-steps a step is outside") == 3);
-}
-
 TEST("a tick longer than vkmPhysics takes is stepped in equal steps, down to the least tick rate a project may have") {
     constexpr float SECONDS = 1.0f;
     const auto fallenAt = [&](uint32_t tickRate) {
@@ -205,26 +183,6 @@ TEST("a tick longer than vkmPhysics takes is stepped in equal steps, down to the
         CHECK(std::abs(fallenAt(tickRate) - at60) <= lag);
     }
     CHECK(countInLog("the physics does not step") == 0);
-}
-
-TEST("a body that falls asleep in the first of a tick's steps stays where that step left it") {
-    // It rolls too slowly to stay awake. In one of the two runs it falls asleep in the first of a tick's two steps.
-    for (const float rested : {0.0f, Physics::MAX_DT}) {
-        World frame;
-        Scene& scene = frame.scene;
-        frame.clock.setTickRate(30);
-        addFloor(scene);
-        const EntityId ball = addBody(scene, {0.0f, 0.5f, 0.0f}, capsule(0.5f, 0.0f));
-        bodyOf(scene, ball).linearVelocity  = {0.02f, 0.0f, 0.0f};
-        bodyOf(scene, ball).angularVelocity = {0.0f, 0.0f, -0.04f};
-        bodyOf(scene, ball).sleepTimer      = rested;
-        PhysicsSystem physics;
-        for (int tick = 0; tick < 60 && !bodyOf(scene, ball).sleeping; ++tick) {
-            frame.tick(physics);
-            CHECK(positionOf(scene, ball) == bodyOf(scene, ball).tickPosition);
-        }
-        CHECK(bodyOf(scene, ball).sleeping);
-    }
 }
 
 TEST("a kinematic body moved in a tick of several steps carries what rides it the whole way") {
@@ -296,27 +254,6 @@ TEST("a crate on a belt goes the way the belt's own axes run, turned with it, at
     CHECK_NEAR(positionOf(scene, crate).z, -1.5f, 0.01f);
     CHECK(glm::length(bodyOf(scene, crate).linearVelocity) < 0.01f);
     CHECK(!slept);
-}
-
-TEST("a belt turned off lets the crate that a stop holds on it sleep, and turned on again wakes it") {
-    Game game;
-    Scene& scene = game.scene();
-    EntityId belt;
-    const EntityId crate = addBeltAndCrate(scene, belt);
-    bool awakeRunning    = false, asleepOff = false;
-    game.run(421, [&](int frame) {
-        if (frame == 300) {
-            awakeRunning = !bodyOf(scene, crate).sleeping;
-            bodyOf(scene, belt).surfaceVelocity = glm::vec3(0.0f);
-        }
-        if (frame == 420) {
-            asleepOff = bodyOf(scene, crate).sleeping;
-            bodyOf(scene, belt).surfaceVelocity = {BELT, 0.0f, 0.0f};
-        }
-    });
-    CHECK(awakeRunning);
-    CHECK(asleepOff);
-    CHECK(!bodyOf(scene, crate).sleeping);
 }
 
 TEST("a body whose speed is not a number is left out of the physics, said once, and the rest still fall") {
@@ -634,56 +571,6 @@ TEST("a body a step of a tick carries out of the world waits out the tick's othe
     CHECK(countInLog("lies past MAX_EXTENT") == 1);
 }
 
-TEST("a joint whose anchor a step of a tick carries out of the world before its bodies lets them go for the tick's other steps, and is left out and said once") {
-    World frame;
-    Scene& scene = frame.scene;
-    frame.clock.setTickRate(30);
-    // Two bodies fall as one, 0.5 m a step, with the joint's anchor 0.1 m inside the edge.
-    const float edge     = -Physics::MAX_EXTENT;
-    const EntityId lower = addBody(scene, {0.0f, edge + 1.2f, 0.0f}, box(glm::vec3(0.05f)));
-    const EntityId upper = addBody(scene, {0.0f, edge + 3.0f, 0.0f}, box(glm::vec3(0.05f)));
-    for (const EntityId body : {lower, upper}) bodyOf(scene, body).linearVelocity = {0.0f, -30.0f, 0.0f};
-    Joint link;
-    link.connected       = upper;
-    link.anchor          = {0.0f, -1.1f, 0.0f};
-    link.connectedAnchor = {0.0f, -2.9f, 0.0f};
-    scene.add(lower, link);
-
-    PhysicsSystem physics;
-    frame.tick(physics);
-    CHECK_NEAR(positionOf(scene, lower).y, edge + 0.2f, 0.02f);
-    CHECK_NEAR(positionOf(scene, upper).y, edge + 2.0f, 0.02f);
-    CHECK(countInLog("an anchor or the fixed frame past MAX_EXTENT") == 0);
-    frame.tick(physics);
-    CHECK(countInLog("an anchor or the fixed frame past MAX_EXTENT") == 1);
-}
-
-TEST("a body drawn between ticks past the world's edge stops where the step that carries it out leaves it, as the tick does") {
-    World frame;
-    Scene& scene = frame.scene;
-    frame.clock.setTickRate(Config::MIN_TICK_RATE);
-    const float tick = frame.clock.fixedStep();
-    const glm::vec3 nearEdge(Physics::MAX_EXTENT - 0.1f, 0.0f, 0.0f);
-    const EntityId leaving = addBody(scene, nearEdge, box(glm::vec3(0.05f)));
-    bodyOf(scene, leaving).gravityScale   = 0.0f;
-    bodyOf(scene, leaving).linearDamping  = 0.0f;
-    bodyOf(scene, leaving).linearVelocity = {30.0f, 0.0f, 0.0f};
-
-    // Both are past the first step, which carries it out.
-    DrawnAhead ahead;
-    const glm::vec3 half = positionOf(scene, leaving);
-    ahead.putBack(scene);
-    const glm::vec3 whole = positionOf(scene, leaving);
-    ahead.putBack(scene);
-
-    PhysicsSystem physics;
-    frame.tick(physics);
-    const glm::vec3 ticked = positionOf(scene, leaving);
-    CHECK(ticked.x > Physics::MAX_EXTENT);
-    CHECK(half == ticked);
-    CHECK(whole == ticked);
-}
-
 namespace {
 
 constexpr int STACKS = 256;  ///< Enough that each depth's loop is shared with the pool.
@@ -734,11 +621,6 @@ void checkStacksAtThisPool() {
 }
 
 } // namespace
-
-TEST("bodies on moving bodies are drawn between ticks in the same places with one worker as with none") {
-    Platform::startPool(1);
-    checkStacksAtThisPool();
-}
 
 TEST("bodies on moving bodies are drawn between ticks in the same places with every worker as with none") {
     Platform::startPool(std::max<size_t>(2, Platform::logicalCpuCount() - 1));

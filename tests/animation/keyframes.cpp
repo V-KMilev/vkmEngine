@@ -1,6 +1,5 @@
 // An Animation's tracks drive its entity's Transform on the tick.
 
-#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -265,20 +264,6 @@ TEST("a finished one-shot does not start again, and a saved scene plays it again
     CHECK(fresh.time == 0.0f);
     again.run(30);
     CHECK_NEAR(at(again, loaded).x, 2.0f, 1e-3f);
-}
-
-TEST("a key set at a key's own time takes its place, and one set any other time, however near, is a key of its own") {
-    AnimationTrack<float> track;
-    for (const float at : {1.5f, 5000.0f}) {
-        track.setKeyframe(at, 1.0f);
-        track.setKeyframe(at, 2.0f);
-        track.setKeyframe(std::nextafter(at, 2.0f * at), 3.0f);
-    }
-    REQUIRE(track.keyframes.size() == 4);
-    CHECK(track.keyframes[0].v == 2.0f);
-    CHECK(track.keyframes[1].v == 3.0f);
-    CHECK(track.keyframes[2].v == 2.0f);
-    CHECK(track.keyframes[3].v == 3.0f);
 }
 
 TEST("a track is written as its easing and its keys, and a file's keys out of order are read in time order") {

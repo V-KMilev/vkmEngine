@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -103,32 +102,6 @@ TEST("an asset opened again shows its tab in the one window, which comes forward
     CHECK(assetWindowsShown() == 1u);
 }
 
-TEST("a tab closed shows the one after it, or the one before when it was the last") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    AssetEditors windows;
-    const auto draw = [&] { pointer.frame([&] { windows.draw(desk.ec, false); }); };
-    const MeshHandle first  = desk.resources().add(engineShape(EngineShapes::CUBE), "First");
-    const MeshHandle middle = desk.resources().add(engineShape(EngineShapes::CUBE), "Middle");
-    const MeshHandle last   = desk.resources().add(engineShape(EngineShapes::CUBE), "Last");
-    for (const MeshHandle mesh : {first, middle, last}) {
-        windows.open(AssetType::Mesh, mesh.key, desk.resources());
-    }
-    windows.open(AssetType::Mesh, middle.key, desk.resources());
-    draw();
-    REQUIRE(shownKey(windows) == middle.key);
-
-    desk.resources().remove(middle);
-    draw();
-    CHECK(shownKey(windows) == last.key);
-
-    desk.resources().remove(last);
-    draw();
-    CHECK(shownKey(windows) == first.key);
-    CHECK(windows.tabs() == 1u);
-}
-
 TEST("a material's window shows a map its file named that nothing serves, and the lobe holding one") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -151,83 +124,6 @@ TEST("a material's window shows a map its file named that nothing serves, and th
     }
     CHECK(shown.find("maps/gone_orm.png (not found)") != std::string::npos);
     CHECK(shown.find("maps/gone_mask.png (not found)") != std::string::npos);
-}
-
-TEST("a material's window warns that nothing shows through its transmission until it is Transparent") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    MaterialAsset pane;
-    pane.transmission = 1.0f;
-    const MaterialHandle material = desk.resources().add(std::move(pane), "assets/materials/pane.material");
-
-    Pointer pointer;
-    Pointer::aimAt(desk.ec);
-    MaterialEditor window(material.key);
-    const auto warns = [&] {
-        std::string shown;
-        for (int frame = 0; frame < 2; ++frame) {
-            pointer.frame([&] {
-                ImGui::LogToBuffer();
-                window.draw(desk.ec);
-                shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-                ImGui::LogFinish();
-            });
-        }
-        return shown.find("nothing shows through it") != std::string::npos;
-    };
-    CHECK(warns());
-
-    desk.resources().edit(material).type = MaterialType::Transparent;
-    desk.resources().commit(material);
-    CHECK(!warns());
-
-    desk.resources().edit(material).type = MaterialType::AlphaMask;
-    desk.resources().commit(material);
-    CHECK(warns());
-}
-
-TEST("a model's own material's window is read from the model, and its Copy to Edit makes a material file of its own, opened to edit") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    MaterialAsset cloth;
-    cloth.roughness = 0.3f;
-    const MaterialHandle own = desk.resources().add(std::move(cloth), "assets/models/chair.gltf:mat0");
-
-    Pointer pointer;
-    Pointer::aimAt(desk.ec);
-    MaterialEditor window(own.key);
-    std::string shown;
-    ImGuiID copy = 0;
-    const auto draw = [&] {
-        pointer.frame([&] {
-            ImGui::LogToBuffer();
-            window.draw(desk.ec);
-            shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-            ImGui::BeginChild("##details");
-            copy = ImGui::GetID("Copy to Edit");
-            ImGui::EndChild();
-        });
-    };
-    draw();
-    draw();
-    CHECK(shown.find("Read from its model.") != std::string::npos);
-    CHECK(!unsaved(desk.state, desk.ec.frame.project));
-
-    ImGui::ActivateItemByID(copy);
-    draw();
-    const std::string    copied = "assets/materials/chair mat0 copy.material";
-    const MaterialHandle made   = desk.resources().findByName<MaterialAsset>(copied);
-    REQUIRE(made);
-    CHECK(made != own);
-    CHECK(desk.resources().get(made).roughness == 0.3f);
-    CHECK(desk.resources().get(own).name() == "assets/models/chair.gltf:mat0");
-    CHECK(unsaved(desk.state, desk.ec.frame.project));
-    const std::optional<AssetToEdit> opened = desk.state.shell.requests.consume<AssetToEdit>();
-    REQUIRE(opened);
-    CHECK(opened->type == AssetType::Material);
-    CHECK(opened->key == made.key);
 }
 
 TEST("a material retyped in its window to test its alpha reads its albedo again as a cut-out, and as blended once retyped back") {

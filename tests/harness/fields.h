@@ -268,9 +268,6 @@ class Uploader : public BlankBackend {
             m_takesTextures = textures;
         }
 
-        /// Take an asset in @p frames frames, as one going up in pieces: it is held once it has stood at one version that long, and one changed meanwhile begins again.
-        void takeIn(int frames) { m_frames = frames; }
-
         void render(const Engine::RenderView&, const Engine::ResourceManager& resources) override {
             if (m_takesMeshes) takeAll<Engine::MeshAsset>(resources, m_meshes);
             if (m_takesTextures) takeAll<Engine::TextureAsset>(resources, m_textures);
@@ -290,31 +287,23 @@ class Uploader : public BlankBackend {
     private:
         static uint64_t keyOf(Engine::StorageIndex key) { return (uint64_t{key.index} << 32) | key.generation; }
 
-        /// A version of an asset, and the frames it has been taken in.
-        struct Copy {
-            uint64_t version = 0;
-            int      frames  = 0;
-        };
-
-        using Copies = std::map<uint64_t, Copy>;  ///< By handle.
+        using Copies = std::map<uint64_t, uint64_t>;  ///< The version taken, by handle.
 
         template <typename T>
         static void takeAll(const Engine::ResourceManager& resources, Copies& taken) {
             resources.forEachOfType<T>([&](const Engine::Handle<T>& handle, const T& asset) {
-                Copy& copy = taken[keyOf(handle.key)];
-                copy = {asset.version(), copy.version == asset.version() ? copy.frames + 1 : 1};
+                taken[keyOf(handle.key)] = asset.version();
             });
         }
 
-        bool holds(const Copies& taken, Engine::StorageIndex key, uint64_t version) const {
+        static bool holds(const Copies& taken, Engine::StorageIndex key, uint64_t version) {
             const auto it = taken.find(keyOf(key));
-            return it != taken.end() && it->second.version == version && it->second.frames >= m_frames;
+            return it != taken.end() && it->second == version;
         }
 
     private:
         Copies m_meshes;
         Copies m_textures;
-        int    m_frames = 1;  ///< takeIn().
 
         bool m_takesMeshes   = false;
         bool m_takesTextures = false;

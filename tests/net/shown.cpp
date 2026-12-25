@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <set>
-#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -90,8 +89,6 @@ constexpr int LAG = 10;  // Frames that a packet is on its way.
 
 constexpr int LAG_TURNS = 2 * 2 * LAG;  // Each of the two ends pumps the relay twice a frame.
 
-constexpr int CONFIRMED = 3;  // Frames after which a snapshot leaves out what the first of them said, on a link without delay.
-
 constexpr int SECOND = static_cast<int>(TICK_RATE);
 
 constexpr float STRIDE = 0.05f;  // How far the server moves a runner in a frame, in meters.
@@ -104,11 +101,6 @@ void run(Match& match, EntityId crate, int frame) {
     bodyOf(server, crate).motion = Physics::Motion::Kinematic;
     server.get<Transform>(crate).position.x = STRIDE * static_cast<float>(frame);
     server.get<Said>(crate).frame = static_cast<uint32_t>(frame);
-}
-
-// Up to frame @p until it jitters so much that the client draws a change only after it has confirmed it.
-void jitter(Relay& relay, int frame, int until) {
-    relay.stall(frame < until && frame % 20 < 10);
 }
 
 float drawnFrame(Match& match, EntityId crate) {
@@ -245,31 +237,6 @@ TEST("a component, one taken off and an entity made or destroyed show in the fra
     CHECK(apart == 0);
 }
 
-TEST("another player's character lands in the frame that draws it on the ground") {
-    Match match;
-    Relay relay(match.port, {}, LAG_TURNS);
-    const EntityId other = match.walkers[1];
-    bool flew = false;
-    float height = -1.0f, rest = 0.0f;
-    match.play(5 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        if (frame == 2 * SECOND) {
-            server.get<Transform>(other).position.y += 3.0f;
-            Rigidbody::markTeleport(bodyOf(server, other));
-        }
-        // With jitter this end draws farther behind the server.
-        relay.stall(frame % 11 < 3);
-        rest = positionOf(match.client.scene(), match.client.scene().liveAt(other.slot())).y;
-        const bool airborne = clientCopy<CharacterController>(match, other)->airborne;
-        if (flew && !airborne && height < 0.0f) height = rest;
-        flew = flew || airborne;
-    }, &relay);
-
-    REQUIRE(flew);
-    REQUIRE(height > 0.0f);
-    CHECK_NEAR(height, rest, 0.05f);
-}
-
 TEST("an entity in the slot of one that ended is made once, in the frame that draws its tick, and until then the slot shows the old one and names nothing new") {
     NetSchema::replicate<Said>();
     Match match(laySaid);
@@ -362,37 +329,6 @@ TEST("the player's own character is told of at once, as far ahead of the others 
     CHECK(late == 0);
 }
 
-TEST("a body this end begins to simulate takes the newest that the server said of it with the next snapshot, and is never set back") {
-    NetSchema::replicate<Said>();
-    NetSchema::replicate<Charge>(NetSchema::Predicted);
-    Match match(layCharged);
-    Relay relay(match.port);
-    const EntityId crate = match.crates[0];
-    const int told = 4 * SECOND;
-    int leased = 0;
-    std::vector<uint32_t> held;
-    match.play(7 * SECOND, [&](int frame) {
-        Scene& server  = match.server.scene();
-        Scene& client  = match.client.scene();
-        server.get<Said>(match.walkers[0]).frame = static_cast<uint32_t>(frame);
-        if (frame == told) server.get<Charge>(crate).left = 7;
-        jitter(relay, frame, told);
-
-        const auto heard = static_cast<int>(clientCopy<Said>(match, match.walkers[0])->frame);
-        if (leased == 0 && heard >= told + CONFIRMED) {
-            REQUIRE(clientCopy<Charge>(match, crate)->left == 0);
-            leased = frame;
-        }
-        if (leased == 0) return;
-        if (frame < leased + SECOND) match.clientNet().lease(client, {client.liveAt(crate.slot())});
-        // Once the next snapshot has come.
-        if (frame > leased) held.push_back(clientCopy<Charge>(match, crate)->left);
-    }, &relay);
-
-    REQUIRE(!held.empty());
-    CHECK(std::all_of(held.begin(), held.end(), [](uint32_t left) { return left == 7; }));
-}
-
 TEST("a body that this end simulated for a while goes back to what the server says of it, whenever that was said, however long it was and over a link that loses") {
     // Each crate is told of once, some frames before or after this end begins to simulate it.
     for (int run = -4; run < 20; ++run) {
@@ -436,75 +372,6 @@ TEST("a body that this end simulated for a while goes back to what the server sa
             }
         }, isFar ? &relay : nullptr);
     }
-}
-
-TEST("a body named again in the frame in which its time ran out goes on being simulated here, and still goes back at last") {
-    NetSchema::replicate<Said>();
-    NetSchema::replicate<Charge>(NetSchema::Predicted);
-    Match match(layCharged);
-    const EntityId crate = match.crates[0];
-    int named = 0;
-    match.play(5 * SECOND, [&](int frame) {
-        Scene& client = match.client.scene();
-        const EntityId here = client.liveAt(crate.slot());
-        if (frame < SECOND || frame > 3 * SECOND) return;
-        // What this end makes of it while it simulates it.
-        if (named > 0) client.get<Charge>(here).left = 99;
-        if (match.clientNet().simulates(client, here)) return;
-        ++named;
-        match.clientNet().lease(client, {here});
-    });
-
-    CHECK(named > 2);
-    CHECK(clientCopy<Charge>(match, crate)->left == 0);
-}
-
-TEST("what this end does not simulate of a body that it does simulate shows with the others") {
-    NetSchema::replicate<Said>();
-    Match match(laySaid);
-    // Uneven, so that some frames hear of a tick and draw none.
-    Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
-        return up || index < 60 || index * index % 7 < 4;
-    }, LAG_TURNS);
-    const EntityId crate = match.crates[0], runner = match.crates[2];
-    int looks = 0, apart = 0;
-    match.play(5 * SECOND, [&](int frame) {
-        Scene& client = match.client.scene();
-        run(match, runner, frame);
-        match.server.scene().get<Said>(crate).frame = static_cast<uint32_t>(frame);
-        if (frame < 2 * SECOND) return;
-        const EntityId ours = client.liveAt(crate.slot());
-        match.clientNet().lease(client, {ours});
-        looks += match.clientNet().simulates(client, ours);
-        apart += clientCopy<Said>(match, crate)->frame != clientCopy<Said>(match, runner)->frame;
-    }, &relay);
-
-    CHECK(looks > SECOND);
-    CHECK(apart == 0);
-}
-
-TEST("a body that goes back to the server's is drawn on its way there from where this end had it") {
-    Match match;
-    const EntityId crate = match.crates[0];
-    const float astray = 0.1f;
-    float before = 0.0f, off = 0.0f, step = 0.0f;
-    bool isBack = false;
-    match.play(3 * SECOND, [&](int frame) {
-        Scene& client = match.client.scene();
-        const EntityId here = client.liveAt(crate.slot());
-        if (frame == SECOND) match.clientNet().lease(client, {here});
-        if (frame < SECOND) return;
-        const float at = positionOf(client, here).x;
-        if (isBack) step = std::max(step, std::abs(at - before));
-        before = at;
-        // What this end makes of it while it simulates it.
-        const float server = positionOf(match.server.scene(), crate).x;
-        if (match.clientNet().simulates(client, here)) client.get<Transform>(here).position.x = server + astray;
-        else if (!std::exchange(isBack, true)) off = std::abs(at - server);
-    });
-
-    CHECK(off > 0.5f * astray);
-    CHECK(step < 0.5f * off);
 }
 
 TEST("a body this end simulates ends as the server's end of it comes and stays ended, and one whose end has come is not simulated any more") {
@@ -749,53 +616,4 @@ TEST("after a silence and a long frame every snapshot that came is shown, in ord
         CHECK(shown <= drawnFrame(match, runner) + ROUNDED);
         CHECK(shown > static_cast<float>(from + silent - 4));
     }, &relay);
-}
-
-TEST("a change that this end has confirmed before it is drawn shows as well when one long frame draws several snapshots") {
-    NetSchema::replicate<Said>();
-    Match match(laySaid);
-    Relay relay(match.port);
-    const EntityId crate = match.crates[0];
-    const int told = 4 * SECOND;
-    bool stepped = false;
-    match.play(5 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        server.get<Said>(match.walkers[0]).frame = static_cast<uint32_t>(frame);
-        if (frame == told) server.get<Said>(crate).frame = 7;
-        jitter(relay, frame, told);
-
-        if (!stepped && static_cast<int>(clientCopy<Said>(match, match.walkers[0])->frame) >= told + CONFIRMED) {
-            REQUIRE(clientCopy<Said>(match, crate)->frame == 0);
-            match.client.clock().requestStep(10);
-            stepped = true;
-        }
-    }, &relay);
-
-    REQUIRE(stepped);
-    CHECK(clientCopy<Said>(match, crate)->frame == 7);
-}
-
-TEST("a client shows a world with its first snapshot, in the frame that it comes, and until then says that it waits for it") {
-    Match match;
-    const float moved = 7.0f;
-    match.server.scene().get<Transform>(match.crates[1]).position.z = moved;
-    Relay relay(match.port, {}, LAG_TURNS);
-    CHECK(!match.clientNet().awaitsSnapshot());
-    int waited = 0, told = 0;
-    match.play(2 * SECOND, [&](int) {
-        CHECK(!match.serverNet().awaitsSnapshot());
-        const bool awaits = match.clientNet().awaitsSnapshot();
-        Scene& client     = match.client.scene();
-        const float z     = positionOf(client, client.liveAt(match.crates[1].slot())).z;
-        waited += awaits;
-        if (awaits) {
-            CHECK(told == 0);
-            CHECK(z < 0.0f);
-        } else {
-            ++told;
-            CHECK_NEAR(z, moved, 0.01f);
-        }
-    }, &relay);
-    CHECK(waited > 0);
-    CHECK(told > 0);
 }

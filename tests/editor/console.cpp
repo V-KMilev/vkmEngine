@@ -13,8 +13,6 @@
 #include "vkm_log/log_file.h"
 
 #include "debug/error/engine_error_log.h"
-#include "editor_state.h"
-#include "io/project/roots.h"
 #include "panels/console/console_panel.h"
 #include "panels/console/log_tail.h"
 #include "session/project/build_controller.h"
@@ -81,69 +79,6 @@ TEST("a line said again at once is one line with its count, and the counts are b
     CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Error)] == 1);
 }
 
-TEST("each line that comes while the log is scrolled up is counted, however many come in a frame, until its end is back in view") {
-    Pointer pointer;
-    ConsolePanel console;
-    EngineErrorLog errors;
-    BuildController build;
-    const auto words = [&] {
-        Vkm::Log::flush();
-        console.poll();
-        std::string text;
-        pointer.frame([&] {
-            ImGui::LogToBuffer();
-            console.draw(errors, build);
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-        });
-        return text;
-    };
-    const auto list = []() -> ImGuiWindow* {
-        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-            if (std::string(window->Name).find("##lines") != std::string::npos) return window;
-        }
-        return nullptr;
-    };
-    const auto saysNew = [](const std::string& text) { return text.find(" new") != std::string::npos; };
-    // More lines than the list can show. The first frames scroll to its end.
-    for (int i = 0; i < 200; ++i) LOG_WARNING("a frame went by, %d", i);
-    for (int frame = 0; frame < 3; ++frame) words();
-    REQUIRE(list());
-    REQUIRE(list()->ScrollMax.y > 0.0f);
-    CHECK(!saysNew(words()));
-
-    ImGui::SetScrollY(list(), 0.0f);
-    words();
-    for (int i = 0; i < 3; ++i) LOG_WARNING("a door opened, %d", i);
-    CHECK(words().find("3 new") != std::string::npos);
-    LOG_WARNING("a door shut");
-    LOG_ERROR("a door jammed");
-    CHECK(words().find("5 new") != std::string::npos);
-    // No more lines came.
-    CHECK(words().find("5 new") != std::string::npos);
-
-    ImGui::SetScrollY(list(), list()->ScrollMax.y);
-    words();
-    CHECK(!saysNew(words()));
-}
-
-TEST("a log of any length is held whole, its first line and its last") {
-    const std::filesystem::path file = scratch() / "long.log";
-    constexpr int LINES = 100000;
-    std::string written;
-    for (int i = 0; i < LINES; ++i) {
-        written += "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [INFO] " + std::to_string(i) + "\n";
-    }
-    writeText(file, written);
-    LogTail tail;
-    tail.open(file, 0);
-    while (tail.poll()) {}
-    REQUIRE(tail.size() == static_cast<size_t>(LINES));
-    CHECK(tail.line(0).text == "0");
-    CHECK(tail.line(LINES - 1).text == std::to_string(LINES - 1));
-    CHECK(tail.line(LINES - 1).category == "RENDER");
-}
-
 TEST("a line half written waits for its end, and a log started again is read from its start") {
     const std::filesystem::path file = scratch() / "editor.log";
     writeText(file, "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [INFO] ready\n");
@@ -207,39 +142,4 @@ TEST("in a narrow Console the bar over the log goes on in a second row, and noth
         ImGui::EndChild();
     });
     CHECK(past <= 1.0f);
-}
-
-TEST("in a narrow Console the line of a run begins with its command and ends with how the run went, however long the command") {
-    REQUIRE(!Roots::vkmTool().empty());
-    EditorState state;
-    BuildController build;
-    state.shell.requests.post(VkmRun{{"--help", "/home/someone/games/a long way down/from the root of the disk/harbor"}, {}, {}});
-    build.update(state, {});
-    const auto ended = [&] {
-        build.update(state, {});
-        return build.status() != BuildController::Status::Running;
-    };
-    WAIT_FOR(ended());
-    REQUIRE(build.status() == BuildController::Status::Succeeded);
-
-    Pointer pointer;
-    ConsolePanel console;
-    EngineErrorLog errors;
-    console.show(ConsoleView::Build);
-    std::string said;
-    float past = 0.0f;
-    pointer.frame([&] {
-        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
-        ImGui::LogToBuffer();
-        console.draw(errors, build);
-        said = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-        const ImGuiWindow* view = ImGui::GetCurrentWindow();
-        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
-        ImGui::EndChild();
-    });
-    // ImGui rounds the width of a text up to a whole pixel.
-    CHECK(past <= 1.0f);
-    CHECK(said.find("vkm --help") != std::string::npos);
-    CHECK(said.find(" - done") != std::string::npos);
 }

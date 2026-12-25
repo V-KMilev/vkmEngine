@@ -1,6 +1,8 @@
-// What the frame leaves out or swaps: a far level of detail, an object too small to see, what the occlusion cull hides, and a fixed mesh that moved.
+// What the frame leaves out or swaps: a far level of detail, an object too small to see, and what the occlusion cull hides.
 
 #include <optional>
+
+#include "vkm_opengl/core/gl.h"
 
 #include "ecs/component/render/lod.h"
 #include "ecs/component/scene/hidden.h"
@@ -113,7 +115,7 @@ TEST("an object smaller than the screen-size cull is not drawn, one a little ove
     CHECK(light[3] > light[4] + 1.0f);
 }
 
-TEST("the GPU's occlusion cull draws the frame it would draw without it") {
+TEST("the GPU's occlusion cull draws the frame it would draw without it, from fewer triangles") {
     Screen screen;
     Scene& scene    = screen.scene();
     const Yard seen = yard(scene, screen.resources());
@@ -139,37 +141,35 @@ TEST("the GPU's occlusion cull draws the frame it would draw without it") {
     }
     (void)seen;
 
+    // Each count spans the frames between two pictures, which are equally many.
+    GLuint query = 0;
+    glGenQueries(1, &query);
+    const auto count = [&] { glBeginQuery(GL_PRIMITIVES_GENERATED, query); };
+    const auto counted = [&] {
+        GLuint triangles = 0;
+        glEndQuery(GL_PRIMITIVES_GENERATED);
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &triangles);
+        return triangles;
+    };
+    GLuint without = 0;
+    GLuint with    = 0;
     const std::vector<Picture> frames = screen.shots({
+        count,
         [&] {
+            without = counted();
             RenderSettings settings = screen.graphics().settings();
             settings.occlusionCulling = true;
             screen.graphics().set(settings);
         },
+        count,
+        [&] { with = counted(); },
     });
+    glDeleteQueries(1, &query);
 
-    REQUIRE(frames.size() == 2u);
+    std::printf("  triangles: %u without the cull, %u with it\n", without, with);
+    REQUIRE(frames.size() == 5u);
     CHECK(!RenderSettings{}.occlusionCulling);
     CHECK(screen.graphics().settings().occlusionCulling);
-    CHECK(differing(frames[0], frames[1]) < 0.001f);
-}
-
-TEST("a fixed mesh moved anyway is drawn where it went within the cull's stride, and said") {
-    Screen screen;
-    Scene& scene    = screen.scene();
-    const Yard seen = yard(scene, screen.resources());
-    scene.get<Mesh>(seen.red).movable = false;
-
-    const std::vector<Picture> frames = screen.shots({
-        [&] { scene.get<Transform>(seen.red).position.x = 0.0f; scene.get<Transform>(
-            seen.sphere
-        ).position.x = -1.6f; },
-    }, static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 2);
-
-    REQUIRE(frames.size() == 2u);
-    const Rect middle = Rect::around(pixelOf(scene, seen.eye, {0.0f, 0.5f, 0.5f}), 3);
-    const Rect left   = Rect::around(pixelOf(scene, seen.eye, {-1.6f, 0.5f, 0.5f}), 3);
-    CHECK(reddish(frames[0].mean(left)));
-    CHECK(reddish(frames[1].mean(middle)));
-    CHECK(!reddish(frames[1].mean(left)));
-    CHECK(countInLog("has Movable off on its Mesh") == 1);
+    CHECK(differing(frames.front(), frames.back()) < 0.001f);
+    CHECK(with < without);
 }

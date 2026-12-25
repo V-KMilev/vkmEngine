@@ -101,9 +101,6 @@ class Lit {
         /// The lights: the sun, the spot, the point light.
         std::vector<Engine::LightData>& lights() { return m_view.lists.lights; }
 
-        /// Have the sun cast as far as @p meters from the eye.
-        void reachTo(float meters) { lights()[0].shadowDistance = meters; }
-
     private:
         Engine::RenderSettings m_settings;
         Engine::Environment    m_environment;

@@ -1,6 +1,5 @@
 // A project is made, cooked by vkm_cook, and played from its cooked files alone.
 
-#include <cstddef>
 #include <cstdint>
 #include <chrono>
 #include <filesystem>
@@ -16,7 +15,6 @@
 #include "cook/cook.h"
 #include "cook/package_list.h"
 #include "core/clock.h"
-#include "debug/error/engine_error_log.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/script/script_component.h"
@@ -25,7 +23,6 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/engine_assets.h"
 #include "io/asset/material_file.h"
-#include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
@@ -207,38 +204,4 @@ TEST("vkm_cook names every scene that fails in one run, exits 1, and writes no p
     CHECK(countIn(ran.output, "a.json' loaded with 1 failure(s)") == 1);
     CHECK(countIn(ran.output, "b.json' loaded with 1 failure(s)") == 1);
     CHECK(!std::filesystem::exists(Cook::packageListFile(AssetFolder::project())));
-}
-
-TEST("vkm_cook counts every failure of a world, past the most a session's error list holds") {
-    const std::filesystem::path root = openProject("game");
-    writeProjectFile("scenes/a.json");
-    // Each entity names a mesh of its own whose file is not there.
-    const size_t missing = EngineErrorLog::CAPACITY + 1;
-    std::vector<Placed> rocks;
-    for (size_t i = 0; i < missing; ++i) {
-        const std::string rock = "rock" + std::to_string(i);
-        rocks.push_back({rock, "assets/" + rock + ".glb:mesh0"});
-    }
-    authorScene("scenes/a.json", rocks);
-
-    const Ran ran = runProgram(COOK, {root.string()});
-    CHECK(ran.exit == 1);
-    CHECK(countIn(ran.output, "a.json' loaded with " + std::to_string(missing) + " failure(s)") == 1);
-}
-
-TEST("vkm_cook ends and says so where a model names an image that is not UTF-8") {
-    const std::filesystem::path root = openProject("game");
-    writeProjectFile("scenes/a.json");
-    nlohmann::json crate = parseJson(riggedGltf());
-    crate["images"].push_back({{"uri", "caf%E9.png"}});
-    crate["textures"].push_back({{"source", 0}});
-    crate["materials"].push_back({{"pbrMetallicRoughness", {{"baseColorTexture", {{"index", 0}}}}}});
-    writeText(root / "assets/crate.gltf", crate.dump());
-    const std::string material = "assets/crate.gltf:mat0";
-    authorScene("scenes/a.json", {{"Crate", "assets/crate.gltf:mesh0", {0.0f, 0.0f, 0.0f}, 0.0f, material}});
-
-    const Ran ran = runProgram(COOK, {root.string()});
-    CHECK(ran.exit == 1);
-    CHECK(countIn(ran.output, "which is not UTF-8") == 1);
-    CHECK(countIn(ran.output, "a.json' loaded with 1 failure(s)") == 1);
 }

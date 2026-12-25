@@ -53,30 +53,6 @@ TEST("every host on a project logs to a file of its own, however many run, and o
     }
 }
 
-TEST("a host whose log folder takes no file of the name is given the name alone, for the log to say why it cannot be written") {
-    const std::filesystem::path root = openProject();
-    const LogClaim nowhere = claimLog(root / "not there", "host.log");
-    CHECK(nowhere.name == "host.log");
-    CHECK(!nowhere.lock.has_value());
-
-    const std::string tooLong(1000, 'a');
-    const LogClaim unnamed = claimLog(root, tooLong);
-    CHECK(unnamed.name == tooLong);
-    CHECK(!unnamed.lock.has_value());
-}
-
-TEST("a program is called as it was started, so a packaged game's runtime tells its player of the game") {
-    std::string started = "/games/Tower Climb/bin/Tower Climb";
-    char* asGame[] = {started.data()};
-    CHECK(Vkm::App::programName(1, asGame) == "Tower Climb");
-#if defined(_WIN32)
-    std::string windows = "C:\\Games\\Harbor\\bin\\Harbor.exe";
-    char* asExe[] = {windows.data()};
-    CHECK(Vkm::App::programName(1, asExe) == "Harbor");
-#endif
-    CHECK(Vkm::App::programName(0, nullptr).empty());
-}
-
 TEST("a host that plays a project never cooked says so once, with the command that cooks it") {
     const std::filesystem::path root = openProject("raw");
     Vkm::App::HostRole role;

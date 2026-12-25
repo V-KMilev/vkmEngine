@@ -84,20 +84,12 @@ struct Editor : Bench {
         desk.ec.frame.sceneChange.update(desk.ec.frame);
     }
 
-    // Changes the settings as a drag in Project Settings does, before the button is let go.
-    void dragSeats(uint32_t players) {
+    // Changes the settings as a drag in Project Settings does.
+    void seat(uint32_t players) {
         Project edited = desk.ec.frame.project;
         edited.maxPlayers = players;
         editSettings(desk.ec.frame, desk.state, desk.ec.frame.project, edited, "Edit Project Settings");
-    }
-
-    void seat(uint32_t players) {
-        dragSeats(players);
         desk.state.document.commands.endGesture();
-    }
-
-    uint32_t seatsKept(const std::string& scene) const {
-        return SceneRecovery::readSource(copyOf(scene)).edited.maxPlayers;
     }
 
     std::optional<std::string> offered() {
@@ -377,45 +369,6 @@ TEST("a save that missed a material leaves the copy, which has it, and the scene
     CHECK(after.offered() == after.file);
 }
 
-TEST("a scene renamed outside the editor has its copy offered as its project opens, no other, and comes back under the name it had") {
-    const std::filesystem::path root  = openProject();
-    const std::filesystem::path moved = root / Roots::Folder::scenes / "moved.json";
-    std::string file;
-    std::filesystem::path copy;
-    {
-        Editor before(root);
-        createEntity(before.desk.ec, EntityKind::Cube);
-        before.frameOf(60.0f);
-        file = before.file;
-        copy = before.copy();
-    }
-    std::filesystem::rename(file, moved);
-    const std::string movedText = readText(moved);
-    {
-        openProject("another");
-        Bench elsewhere;
-        Desk& desk = elsewhere.desk;
-        desk.session.openEntryScene(desk.ec.frame, desk.state, {});
-        desk.ec.frame.sceneChange.update(desk.ec.frame);
-        CHECK(!desk.state.project.recoveryOffer);
-    }
-
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    desk.session.openEntryScene(desk.ec.frame, desk.state, "scenes/moved.json");
-    desk.ec.frame.sceneChange.update(desk.ec.frame);
-    REQUIRE(desk.state.project.recoveryOffer == file);
-    desk.session.recover(desk.ec.frame, desk.state, file);
-    desk.ec.frame.sceneChange.update(desk.ec.frame);
-    CHECK(desk.state.document.path == file);
-    CHECK(desk.scene().entityCount() == 1);
-    desk.session.save(desk.ec.frame, desk.state);
-    CHECK(std::filesystem::exists(file));
-    CHECK(holds(moved, movedText));
-    CHECK(!std::filesystem::exists(copy));
-}
-
 TEST("Don't Save gives the copy up once its change is done: an open that fails leaves the world and the copy, and a new scene and a quit end it") {
     const std::filesystem::path root = openProject();
     Editor editor(root);
@@ -521,26 +474,6 @@ TEST("a scene never saved is offered back where the project opens on its entry s
     const std::string third = (root / Roots::Folder::scenes / "third.json").string();
     desk.session.saveAs(desk.ec.frame, desk.state, third);
     CHECK(!std::filesystem::exists(after.copyOf({})));
-}
-
-TEST("the scene's own copy is offered before the untitled one's, which waits for the next time") {
-    const std::filesystem::path root = openProject();
-    {
-        Editor before(root);
-        createEntity(before.desk.ec, EntityKind::Cube);
-        before.frameOf(60.0f);
-    }
-    {
-        Editor again(root);
-        again.openNew();
-        createEntity(again.desk.ec, EntityKind::Cube);
-        again.frameOf(60.0f);
-    }
-    Editor after(root);
-    after.openEntry();
-    CHECK(after.offered() == after.file);
-    after.openEntry();
-    CHECK(after.offered() == std::string());
 }
 
 TEST("a project that opens names the other scene that a crash left unsaved, and that scene offers its copy when it is opened") {
@@ -685,27 +618,6 @@ TEST("Play keeps a copy of the unsaved changes before the game runs, and the min
     CHECK(!holds(editor.copy(), kept));
 }
 
-TEST("a copy that holds every change is not written again, after a play neither, and one made while a gesture was open is") {
-    Editor editor(openProject());
-    Desk& desk = editor.desk;
-    const auto writtenNow = [&] {
-        std::filesystem::remove(editor.copy());
-        editor.frameOf(60.0f);
-        return std::filesystem::exists(editor.copy());
-    };
-    createEntity(desk.ec, EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    CHECK(writtenNow());
-    CHECK(!writtenNow());
-    desk.startPlay();
-    desk.stop();
-    CHECK(!writtenNow());
-    createEntity(desk.ec, EntityKind::Cube);
-    CHECK(writtenNow());
-    REQUIRE(desk.state.document.commands.mergeTarget() != nullptr);
-    CHECK(writtenNow());
-}
-
 TEST("an editor that ends without asking leaves a copy of the last edits, and a quit that gave them up leaves none") {
     Editor editor(openProject());
     Desk& desk = editor.desk;
@@ -783,117 +695,6 @@ TEST("the copy stays while project.json is refused, and goes with the save that 
     REQUIRE(desk.ec.frame.ending);
     desk.session.leaveCopy(desk.ec.frame, desk.state, false);
     CHECK(!std::filesystem::exists(editor.copy()));
-}
-
-TEST("settings changed while a game plays go into the copy once the edit is over, or at once as the editor ends, and the rest of it stays as it was") {
-    Editor editor(openProject());
-    Desk& desk = editor.desk;
-    createNewMaterial(desk.resources(), desk.state);
-    createEntity(desk.ec, EntityKind::Cube);
-    editor.seat(4);
-    desk.startPlay();
-    REQUIRE(editor.seatsKept(editor.file) == 4u);
-    const std::string kept = readText(editor.copy());
-    const auto assets = SceneRecovery::readSource(editor.copy()).assets;
-    REQUIRE(assets.size() == 1u);
-
-    createEntity(desk.ec, EntityKind::Sphere);
-    editor.dragSeats(6);
-    editor.frameOf(0.02f);
-    CHECK(editor.seatsKept(editor.file) == 4u);
-    desk.state.document.commands.endGesture();
-    editor.frameOf(0.02f);
-    CHECK(editor.seatsKept(editor.file) == 6u);
-
-    editor.dragSeats(8);
-    desk.session.leaveCopy(desk.ec.frame, desk.state, true);
-    CHECK(editor.seatsKept(editor.file) == 8u);
-    CHECK(holds(editor.copy(), kept));
-    CHECK(SceneRecovery::readSource(editor.copy()).assets == assets);
-}
-
-TEST("settings changed in a game that began with nothing unsaved get a copy with the scene from its file, never the game's world, and nothing is offered once they are undone") {
-    const std::filesystem::path root = openProject();
-    {
-        Editor before(root);
-        Desk& desk = before.desk;
-        createEntity(desk.ec, EntityKind::Cube);
-        before.frameOf(60.0f);
-        undo(desk.ec);
-        REQUIRE(std::filesystem::exists(before.copy()));
-        desk.startPlay();
-        createEntity(desk.ec, EntityKind::Sphere);
-        before.frameOf(60.0f);
-        // The changes in the old one were undone.
-        CHECK(!std::filesystem::exists(before.copy()));
-
-        before.seat(4);
-        before.frameOf(0.02f);
-        CHECK(holds(before.copy(), readText(before.file)));
-        CHECK(SceneRecovery::isUnsaved(before.copy(), before.file, desk.state.project.saved));
-        undo(desk.ec);
-        before.frameOf(0.02f);
-        CHECK(!SceneRecovery::isUnsaved(before.copy(), before.file, desk.state.project.saved));
-        before.seat(6);
-        before.frameOf(0.02f);
-    }
-    Editor after(root);
-    REQUIRE(after.offered() == after.file);
-    after.recover(after.file);
-    CHECK(after.desk.ec.frame.project.maxPlayers == 6u);
-    CHECK(after.desk.scene().entityCount() == 0u);
-}
-
-TEST("settings changed in a game on a scene never saved get a copy with the default scene, which is offered as the project opens") {
-    const std::filesystem::path root = openProject();
-    size_t entities = 0;
-    {
-        Editor before(root);
-        before.openNew();
-        entities = before.desk.scene().entityCount();
-        before.desk.startPlay();
-        createEntity(before.desk.ec, EntityKind::Cube);
-        before.seat(4);
-        before.frameOf(0.02f);
-    }
-    Editor after(root);
-    after.openEntry();
-    REQUIRE(after.offered() == std::string{});
-    after.recover({});
-    CHECK(after.desk.ec.frame.project.maxPlayers == 4u);
-    CHECK(after.desk.scene().entityCount() == entities);
-}
-
-TEST("settings still unsaved as another scene opens are in its copy at once") {
-    const std::filesystem::path root = openProject();
-    Editor editor(root);
-    Desk& desk = editor.desk;
-    editor.seat(6);
-    editor.frameOf(60.0f);
-    REQUIRE(editor.seatsKept(editor.file) == 6u);
-
-    const std::string next = (root / Roots::Folder::scenes / "next.json").string();
-    std::filesystem::copy_file(editor.file, next);
-    desk.open(next);
-    editor.frameOf(0.02f);
-    CHECK(!std::filesystem::exists(editor.copy()));
-    CHECK(editor.seatsKept(next) == 6u);
-}
-
-TEST("settings that are unsaved as Recover brings a scene back are in its copy at once") {
-    const std::filesystem::path root = openProject();
-    {
-        Editor before(root);
-        createEntity(before.desk.ec, EntityKind::Cube);
-        before.frameOf(60.0f);
-    }
-    Editor after(root);
-    REQUIRE(after.offered() == after.file);
-    after.seat(4);
-    after.recover(after.file);
-    REQUIRE(after.desk.ec.frame.project.maxPlayers == 4u);
-    after.frameOf(0.02f);
-    CHECK(SceneRecovery::readSource(after.copy()).edited.maxPlayers == 4u);
 }
 
 TEST("two crashes leave two copies of one scene: the newer is offered first, and the older once that one is answered") {

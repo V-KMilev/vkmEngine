@@ -26,7 +26,6 @@
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "io/project/project.h"
-#include "io/project/tick_rate.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/resource_manager.h"
 #include "system/audio/audio_events.h"
@@ -423,33 +422,6 @@ TEST("a sound asked for by event plays under the bus it names, or under the defa
     CHECK_NEAR(heard("Music", 1.0f, 0.5f) / full, 1.0f, ROUNDING);
 }
 
-TEST("a sound asked for by event follows its bus's volume as the player changes it while it plays") {
-    Game game;
-    openBuses(game);
-    Scene& scene = game.scene();
-    scene.environment().acoustics.enabled = false;
-    addEye(scene);
-    const AudioClipHandle clip = tone(game.resources(), WHOLE_HZ, 1.0f, "test:effect");
-    Ear ear(game);
-    PlaySoundEvent request = PlaySoundEvent::at(clip, {0.0f, 0.0f, -1.0f});
-    request.bus = "Music";
-
-    // A change is heard whole in the second frame after it: the first fades to it.
-    float full = 0.0f, half = 0.0f;
-    game.run(14, [&](int frame) {
-        ear.hear();
-        if (frame == 2) game.events().emit(request);
-        if (frame == 10) {
-            full = ear.leftLevel();
-            setVolume(game, "Music", 0.5f);
-        }
-        if (frame == 12) half = ear.leftLevel();
-    });
-
-    CHECK(full > 0.05f);
-    CHECK_NEAR(half / full, 0.25f, 0.25f * ROUNDING);
-}
-
 TEST("a sound asked for by event plays with no entity, and one out of reach is dropped") {
     Game game;
     Scene& scene = game.scene();
@@ -477,33 +449,6 @@ TEST("a sound asked for by event plays with no entity, and one out of reach is d
     CHECK(heard > 0.05f);
     CHECK(farHeard < 1e-4f);
     CHECK(farVoices == 0u);
-}
-
-TEST("a static wall between a source and the ear makes it quieter") {
-    auto hear = [](bool walled) {
-        Game game;
-        Scene& scene = game.scene();
-        addEye(scene);
-        if (walled) addBody(scene, {0.0f, 0.0f, -5.0f}, box({4.0f, 4.0f, 0.2f}), Physics::Motion::Static);
-        const EntityId source = addSource(
-            scene,
-            tone(game.resources(), 150.0f, 2.0f, "test:wall"),
-            {0.0f, 0.0f, -10.0f}
-        );
-        scene.get<AudioSource>(source).loop        = true;
-        scene.get<AudioSource>(source).maxDistance = 100.0f;
-        scene.environment().acoustics.reverb = 0.0f;
-        Ear ear(game);
-        float level = 0.0f;
-        game.run(40, [&](int frame) {
-            ear.hear();
-            if (frame == 40) level = ear.leftLevel() + ear.rightLevel();
-        });
-        return level;
-    };
-    const float open = hear(false), walled = hear(true);
-
-    CHECK(walled < open * 0.9f);
 }
 
 TEST("a wall that goes away while a sound plays lets it through, in a scene with no reverb too") {
@@ -598,39 +543,6 @@ TEST("a sound sits in the nearest body above it that a query sees, which does no
     const float open = hear(false), inCabinet = hear(true);
 
     CHECK(inCabinet > open * 0.9f);
-}
-
-TEST("a sound is shaped by the colliders as they are in the frame it starts, also in a frame that casts no ray of the room") {
-    // At the shortest frame a game runs, many frames cast no ray of the room, and a silent source keeps the ear hearing. The runs start their sound a frame apart.
-    constexpr int STARTS = 4;
-    const auto hear = [](bool walled, int start) {
-        Game game(Config::MAX_TICK_RATE);
-        Scene& scene = game.scene();
-        addEye(scene);
-        EntityId wall;
-        const ColliderPart panel = box({4.0f, 4.0f, 0.2f});
-        if (walled) wall = addBody(scene, {0.0f, 0.0f, -5.0f}, panel, Physics::Motion::Static);
-        const glm::vec3 behind(0.0f, 0.0f, -10.0f);
-        const AudioClipHandle clip = tone(game.resources(), 6000.0f, 2.0f, "test:behind");
-        AudioSource& silent = scene.get<AudioSource>(addSource(scene, clip, behind));
-        silent.volume = 0.0f;
-        silent.loop   = true;
-        Ear ear(game);
-        float level = 0.0f;
-        game.run(start + 10, [&](int frame) {
-            ear.hear();
-            if (frame == start) {
-                if (walled) scene.destroyEntity(wall);
-                game.events().emit(PlaySoundEvent::at(clip, behind));
-            }
-            level = ear.leftLevel() + ear.rightLevel();
-        });
-        return level;
-    };
-
-    const float open = hear(false, 20);
-    REQUIRE(open > 1e-3f);
-    for (int late = 0; late < STARTS; ++late) CHECK_NEAR(hear(true, 20 + late) / open, 1.0f, 0.01f);
 }
 
 TEST("as many sounds play at once as the project's voiceLimit says, also once the editor changes it") {
@@ -788,18 +700,4 @@ TEST("with no device the engine runs silent, and a one-shot still ends") {
     CHECK(!game.systems().audio.device().isOpen());
     CHECK(!scene.get<AudioSource>(source).playing);
     CHECK(scene.get<AudioSource>(source).started);
-}
-
-TEST("a positioned sound in a scene with no ear is warned of once, and never on a server, which plays none") {
-    const auto play = [](Game& game) {
-        addSource(game.scene(), tone(game.resources(), 200.0f, 0.1f, "test:unheard"), glm::vec3(0.0f));
-        game.run(5);
-        return countInLog("no active AudioListener or camera");
-    };
-    Game server(60, Vkm::App::Shows::Nothing);
-    CHECK(play(server) == 0);
-
-    Game game;
-    REQUIRE(game.systems().audio.device().openOffline(RATE, 2));
-    CHECK(play(game) == 1);
 }

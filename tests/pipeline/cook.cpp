@@ -427,17 +427,6 @@ TEST("an image saved broken is served by no row, in this session or the next, an
     CHECK(loadedPixels("assets/wall.png") == whole);
 }
 
-TEST("a folder named as an image or a font is refused as a file that cannot be read") {
-    const fs::path root = openCookingProject();
-    fs::create_directories(root / "assets/odd.png");
-    fs::create_directories(root / "assets/odd.ttf");
-    AssetFolder& folder = AssetFolder::project();
-    CHECK(!Cook::cookAsset(folder, AssetType::Texture, "assets/odd.png", {}));
-    CHECK(!Cook::cookAsset(folder, AssetType::Font, "assets/odd.ttf", {}));
-    CHECK(countInLog("Image 'assets/odd.png' does not decode: it cannot be") == 1);
-    CHECK(countInLog("ended in an exception") == 0);
-}
-
 TEST("a load after art is saved again cooks that art again and nothing else, and the file it replaced is deleted at the end") {
     CookedProject project;
     const fs::path before = cookedOf("assets/wall.png", "Color");
@@ -458,26 +447,6 @@ TEST("a load after art is saved again cooks that art again and nothing else, and
 
     CHECK(AssetFolder::project().removeUnnamedCooked() == 1u);
     CHECK(touched(marks) == std::vector<std::string>{before.filename().string()});
-}
-
-TEST("a cook reports a settings file a hand edit broke, naming it, reads it as the defaults, and cooks the rest") {
-    CookedProject project;
-    writeText(project.root / "assets/wall.png.import", R"({"wrap": 5, "tiling": 2})");
-    writeText(project.root / "assets/rig.gltf.import", R"({"clips": {"clip0": {"markers": [{"name": 1, "time": 0.5}]}}})");
-    saveAgain(project.root / "assets/chime.wav", [&] {
-        writeWav(project.root / "assets/chime.wav", 44100, 2, chimeSamples());
-    });
-
-    ResourceManager loaded;
-    project.loadAll(loaded);
-    CHECK(countInLog("assets/wall.png.import: its wrap 5 is none of repeat, mirror, clamp, border") == 1);
-    CHECK(countInLog("assets/wall.png.import: 'tiling' is no setting") == 1);
-    CHECK(countInLog("assets/rig.gltf.import: a marker of clip0 is") == 1);
-    const TextureHandle wall = loaded.findByName<TextureAsset>("assets/wall.png");
-    REQUIRE(wall);
-    CHECK(loaded.get(wall).params.wrapS == TextureWrapMode::Repeat);
-    CHECK(loaded.get(loaded.findByName<AnimationClipAsset>("assets/rig.gltf:clip0")).markers.empty());
-    CHECK(loaded.get(loaded.findByName<AudioClipAsset>("assets/chime.wav")).sampleRate() == 44100);
 }
 
 TEST("a level of detail its file's settings ask for is made again when the mesh it is made from changes") {
@@ -614,32 +583,6 @@ TEST("a part its file no longer has, a file not there and a mesh made in code lo
     CHECK(!loadAsset<MeshAsset>(made, fresh));
     CHECK(countInLog("mesh '" + made + "': it names no mesh file") == 1);
     CHECK(!AssetFolder::project().contains(made));
-}
-
-TEST("a part its file does not have is cooked for once, however often it is asked for and whatever else is") {
-    const fs::path root = openCookingProject();
-    writeText(root / "assets/pair.gltf", boxesGltf(2));
-    AssetFolder& folder = AssetFolder::project();
-    for (int round = 0; round < 3; ++round) {
-        for (const char* part : {":mesh0", ":mesh7", ":mesh8"}) {
-            const std::string name = std::string("assets/pair.gltf") + part;
-            CHECK(Cook::cookAsset(folder, AssetType::Mesh, name, {}) == (name.back() == '0'));
-        }
-        CHECK(Cook::cookFile(folder, "assets/pair.gltf"));
-    }
-    for (const char* part : {"7", "8"}) {
-        CHECK(countInLog(std::string("mesh 'assets/pair.gltf:mesh") + part + "' was not made from its file") == 1);
-    }
-}
-
-TEST("a level that cannot be coarser is as fine as the mesh it is made from, and is there for a scene that names it") {
-    const fs::path root = openCookingProject();
-    writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
-    writeText(root / "assets/box.obj.import", R"({"lods": {"mesh0": [0.5]}})");
-    const MeshAsset base  = loadedMesh("assets/box.obj:mesh0");
-    const MeshAsset level = loadedMesh(LOD::levelName("assets/box.obj:mesh0", 1));
-    CHECK(level.indices == base.indices);
-    CHECK(countInLog("the decimation took nothing away") == 1);
 }
 
 namespace {

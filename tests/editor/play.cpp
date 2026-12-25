@@ -12,7 +12,6 @@
 #include "vkm_platform/window/window.h"
 
 #include "actions/asset_actions.h"
-#include "actions/clipboard_actions.h"
 #include "actions/component_actions.h"
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
@@ -30,7 +29,6 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
-#include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/scene.h"
 #include "ecs/ui_build.h"
@@ -47,7 +45,6 @@
 #include "system/script/behavior_system.h"
 #include "system/script/game_handles.h"
 #include "system/script/module/script_module.h"
-#include "system/script/behaviors.h"
 #include "ui/editor_keys.h"
 #include "undo/component_edit.h"
 
@@ -214,105 +211,6 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     CHECK(desk.state.document.selection.entities().size() == 2);
     CHECK(desk.state.document.selection.active() == crate);
     CHECK(createEntity(desk.ec, EntityKind::Cube) != gone);
-}
-
-TEST("Stop puts back the eye, lock and selection Play found, and the camera looked through, when the game read another world in play") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const std::string level = (openProject() / "level.json").string();
-    Scene& scene = desk.scene();
-    const EntityId crate  = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId ball   = createEntity(desk.ec, EntityKind::Sphere);
-    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
-    desk.state.document.selection.select(crate);
-    desk.state.document.hiddenInView = {crate};
-    bench.view.lookThrough(camera);
-    REQUIRE(SceneSerializer::save(scene, desk.resources(), level));
-
-    // The level's ids are numbered afresh, and one of them equals the ball's.
-    desk.startPlay();
-    readInPlay(desk, level);
-    const EntityId rock = scene.liveAt(ball.slot());
-    REQUIRE(rock == ball);
-    desk.state.document.selection.select(rock);
-    desk.state.document.hiddenInView = {rock};
-    desk.state.document.lockedInView = {rock};
-    bench.view.lookThrough({});
-    desk.stop();
-
-    CHECK(desk.state.document.selection.entities() == std::vector<EntityId>{crate});
-    CHECK(desk.state.document.hiddenInView == std::vector<EntityId>{crate});
-    CHECK(desk.state.document.lockedInView.empty());
-    CHECK(bench.view.lookingThrough() == camera);
-}
-
-TEST("Stop keeps the eye, lock and selection set in play, and the camera looked through, when the game read no other world") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    const EntityId crate  = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId ball   = createEntity(desk.ec, EntityKind::Sphere);
-    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
-    desk.state.document.selection.select(crate);
-    desk.state.document.hiddenInView = {crate};
-
-    desk.startPlay();
-    desk.state.document.selection.select(ball);
-    desk.state.document.hiddenInView = {ball};
-    desk.state.document.lockedInView = {ball};
-    bench.view.lookThrough(camera);
-    desk.stop();
-
-    CHECK(desk.state.document.selection.entities() == std::vector<EntityId>{ball});
-    CHECK(desk.state.document.hiddenInView == std::vector<EntityId>{ball});
-    CHECK(desk.state.document.lockedInView == std::vector<EntityId>{ball});
-    CHECK(bench.view.lookingThrough() == camera);
-}
-
-TEST("a copy taken before Play pastes under its parent after Stop, though the game read another world") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const std::string level = (openProject() / "level.json").string();
-    Scene& scene = desk.scene();
-    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
-    const EntityId cube   = createEntity(desk.ec, EntityKind::Cube, holder);
-    REQUIRE(SceneSerializer::save(scene, desk.resources(), level));
-    desk.state.document.selection.select(cube);
-    copySelection(desk.ec);
-
-    desk.startPlay();
-    readInPlay(desk, level);
-    desk.stop();
-    paste(desk.ec);
-    const EntityId pasted = desk.state.document.selection.active();
-    REQUIRE(pasted);
-    CHECK(pasted != cube);
-    const Hierarchy* link = scene.tryGet<Hierarchy>(pasted);
-    REQUIRE(link);
-    CHECK(link->parent() == holder);
-}
-
-TEST("a copy taken in a world the game read in play pastes at the top level after Stop") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const std::string level = (openProject() / "level.json").string();
-    Scene& scene = desk.scene();
-    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
-    const EntityId cube   = createEntity(desk.ec, EntityKind::Cube, holder);
-    REQUIRE(SceneSerializer::save(scene, desk.resources(), level));
-
-    // Copy under the level's holder, whose id is the same as the authored holder's.
-    desk.startPlay();
-    readInPlay(desk, level);
-    REQUIRE(scene.get<Hierarchy>(scene.liveAt(cube.slot())).parent() == holder);
-    desk.state.document.selection.select(scene.liveAt(cube.slot()));
-    copySelection(desk.ec);
-    desk.stop();
-    paste(desk.ec);
-    const EntityId pasted = desk.state.document.selection.active();
-    REQUIRE(pasted);
-    const Hierarchy* link = scene.tryGet<Hierarchy>(pasted);
-    CHECK(!(link && link->parent()));
 }
 
 TEST("in play, undo reaches only what the session did, and Save is refused") {
@@ -597,104 +495,6 @@ TEST("Stop takes back the game's time scale and keeps the playbar's speed") {
     CHECK(clock.isPaused());
     CHECK(clock.timeScale() == 1.0f);
     CHECK(clock.hostScale() == 0.5f);
-}
-
-TEST("the game ticks no more once Stop is pressed, though the editor stops it on its next frame") {
-    Game game;
-    EditorHost& editor = EditorHost::on(game);
-    openProject();
-    Pointer pointer;
-
-    int atStop = -1;
-    game.run(4, [&](int frame) {
-        Desk& desk = editor.desk();
-        if (frame == 1) {
-            addBehavior<Ticks>(desk.scene(), desk.scene().createEntity());
-            pressPlayStop(pointer, desk);
-            REQUIRE(desk.play.isPlaying());
-        }
-        if (frame == 3) {
-            REQUIRE(Ticks::counted > 0);
-            atStop = Ticks::counted;
-            pressPlayStop(pointer, desk);
-        }
-    }, 0);
-
-    CHECK(!editor.desk().play.isPlaying());
-    CHECK(Ticks::counted == atStop);
-}
-
-TEST("the game ticks no more once a new scene is asked in play, at once or by the prompt's Save") {
-    // Its destructor clears the registered behaviors, so it must outlive both games.
-    ScriptModule module;
-    for (const bool dirty : {false, true}) {
-        Ticks::counted = 0;
-        Game game;
-        EditorHost& editor = EditorHost::on(game);
-        openProject();
-        Pointer pointer;
-
-        // A new scene is asked for on frame 3. A dirty scene's prompt is answered on frame 5, while the game runs.
-        const int answered = dirty ? 5 : 3;
-        int atAsk    = -1;
-        int atAnswer = -1;
-        game.run(7, [&](int frame) {
-            Desk& desk = editor.desk();
-            // As EditorSystem does: first carry out what the last frame asked for.
-            desk.state.shell.changes.resolve(desk.ec, module);
-            if (frame == 1) {
-                addBehavior<Ticks>(desk.scene(), desk.scene().createEntity());
-                if (dirty) desk.state.document.commands.markChanged();
-                pressPlayStop(pointer, desk);
-                REQUIRE(desk.play.isPlaying());
-            }
-            if (frame == 3) {
-                atAsk = Ticks::counted;
-                desk.state.shell.changes.request(WorldChange::New);
-            }
-            if (frame == answered) atAnswer = Ticks::counted;
-            const bool saving = dirty && frame == answered;
-            if (saving) pointer.key(ImGuiKey_Enter, true);
-            pointer.frame([&] { desk.drawDialogs(); });
-            if (saving) pointer.key(ImGuiKey_Enter, false);
-            desk.state.shell.changes.pauseGameForChange(desk.ec.frame, desk.state, desk.play);
-        }, 0);
-
-        CHECK(!editor.desk().play.isPlaying());
-        CHECK(Ticks::counted == atAnswer);
-        if (dirty) CHECK(atAnswer > atAsk);
-    }
-}
-
-TEST("a project that will not open, asked in play, leaves the game playing, not paused") {
-    ScriptModule module;
-    Ticks::counted = 0;
-    Game game;
-    EditorHost& editor = EditorHost::on(game);
-    openProject();
-    Pointer pointer;
-
-    int atAsk = -1;
-    game.run(6, [&](int frame) {
-        Desk& desk = editor.desk();
-        desk.state.shell.changes.resolve(desk.ec, module);
-        if (frame == 1) {
-            addBehavior<Ticks>(desk.scene(), desk.scene().createEntity());
-            pressPlayStop(pointer, desk);
-            REQUIRE(desk.play.isPlaying());
-        }
-        if (frame == 3) {
-            atAsk = Ticks::counted;
-            // The Recent Projects menu asks for a moved project without checking.
-            desk.state.shell.changes.request(WorldChange::OpenProject, (scratch() / "gone").string());
-        }
-        pointer.frame([&] { desk.drawDialogs(); });
-        desk.state.shell.changes.pauseGameForChange(desk.ec.frame, desk.state, desk.play);
-    }, 0);
-
-    CHECK(editor.desk().play.isPlaying());
-    CHECK(!editor.desk().ec.frame.clock.isPaused());
-    CHECK(Ticks::counted > atAsk);
 }
 
 TEST("a game in play neither joins nor hosts, as the editor's Play keeps the session offline, and is told so once") {

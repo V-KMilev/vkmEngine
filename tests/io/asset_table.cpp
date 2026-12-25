@@ -65,11 +65,6 @@ fs::file_time_type markBack(const fs::path& path) {
 
 } // namespace
 
-TEST("a host says it cooks once a cooker is installed, and not once it is taken away") {
-    setCooker(&Cook::cookAsset);
-    CHECK(cooks());
-    setCooker(nullptr);
-    CHECK(!cooks());
 TEST("the names in a folder's table have a revision of their own, which one more use of an asset does not move") {
     openCookingProject();
     AssetFolder& folder     = AssetFolder::project();

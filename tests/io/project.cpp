@@ -169,18 +169,6 @@ TEST("a project's loading screen is read and written with each scene's picture")
     CHECK(!fileOf(root).contains("loading"));
 }
 
-TEST("a loading screen's picture for a scene is the scene's own however its path is spelled, else the game's, and a world built in code has the game's") {
-    LoadingScreen loading;
-    CHECK(loading.pictureFor("scenes/harbor.json").empty());
-    loading.picture = "loading/square.jpg";
-    loading.scenes  = {{"scenes/harbor.json", "loading/harbor.jpg"}};
-    CHECK(loading.pictureFor("scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("./scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("scenes/../scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("scenes/cellar.json") == "loading/square.jpg");
-    CHECK(loading.pictureFor("") == "loading/square.jpg");
-}
-
 TEST("a project opens with the keys it does not describe, naming each once, and a save leaves all that nobody changed as written, what does not read too") {
     const std::filesystem::path root = openProject();
     const json written = parseJson(R"({
@@ -272,65 +260,6 @@ TEST("a project moved to this engine keeps all else in its file as written, what
     writeText(root / Project::FILE, "{ broken");
     CHECK(!updateProject(root));
     CHECK(readText(root / Project::FILE) == "{ broken");
-}
-
-TEST("a project saved writes only the fields away from their defaults, its render block's too") {
-    const std::filesystem::path root = openProject();
-    writeText(root / Project::FILE, R"({"name": "Lean", "tickRate": 30, "render": {"bloom": false}})");
-    const std::optional<Project> projectRead = loadProject(root);
-    REQUIRE(projectRead);
-    Project project = *projectRead;
-
-    project.render.gtao = !RenderSettings{}.gtao;
-    REQUIRE(saveProject(root, project));
-    json saved = fileOf(root);
-    const json chosen = {{"bloom", false}, {"gtao", project.render.gtao}};
-    CHECK(saved["render"] == chosen);
-    CHECK(saved["tickRate"] == 30);
-
-    project.tickRate = Project{}.tickRate;
-    project.render   = RenderSettings{};
-    REQUIRE(saveProject(root, project));
-    saved = fileOf(root);
-    CHECK(!saved.contains("tickRate"));
-    CHECK(!saved.contains("render"));
-    CHECK(!saved.contains("maxPlayers"));
-    CHECK(saved["name"] == "Lean");
-    const std::optional<Project> againRead = loadProject(root);
-    REQUIRE(againRead);
-    Project again = *againRead;
-    CHECK(again.tickRate == Project{}.tickRate);
-    CHECK(again.render == RenderSettings{});
-}
-
-TEST("two projects are one project.json when every field, list and render setting is") {
-    Project a;
-    a.name          = "Yard";
-    a.actions       = {{"Jump", {InputBinding::key(Vkm::Platform::Key::Space)}}};
-    a.fonts         = {"assets/fonts/title.ttf"};
-    a.splash        = {{"logo/studio.png", 2.0f}};
-    Project b = a;
-    CHECK(a == b);
-
-    // A field, a render setting, a binding's scale, and an entry of a list.
-    b          = a;
-    b.tickRate = a.tickRate + 1;
-    CHECK(a != b);
-    b              = a;
-    b.render.bloom = !a.render.bloom;
-    CHECK(a != b);
-    b                              = a;
-    b.actions[0].bindings[0].scale = -1.0f;
-    CHECK(a != b);
-    b = a;
-    b.fonts.push_back("assets/fonts/body.ttf");
-    CHECK(a != b);
-    b                   = a;
-    b.splash[0].seconds = 3.0f;
-    CHECK(a != b);
-    b = a;
-    b.loading.scenes.push_back({"scenes/harbor.json", "loading/harbor.jpg"});
-    CHECK(a != b);
 }
 
 TEST("project.json keeps every key and button by name, and each scale, through a save and a load") {

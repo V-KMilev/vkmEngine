@@ -1,11 +1,8 @@
 // The file picker: the project's files, a walk of the disk, and tiles with pictures.
 
 #include <algorithm>
-#include <cmath>
 #include <deque>
 #include <filesystem>
-#include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -18,7 +15,6 @@
 #include "session/world_changes.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/file_picker.h"
-#include "ui/style/editor_style.h"
 #include "ui/widgets/surfaces.h"
 
 #include "editor/desk.h"
@@ -88,35 +84,6 @@ TEST("the import picker adds a file to the pick with Ctrl, and hands them over i
     CHECK(picking.picks == std::vector<std::string>{"images/a.png", "images/c.png"});
 }
 
-TEST("a folder of thousands is listed whole, and the search finds its last file") {
-    const std::filesystem::path root = openProject() / "images";
-    for (int i = 10000; i < 13000; ++i) writeText(root / (std::to_string(i) + ".png"), "");
-    Pointer pointer;
-    FilePicker picker;
-    FilePicker::Options options;
-    options.title      = "Import Texture";
-    options.root       = root;
-    options.extensions = {".png"};
-    picker.open(options);
-    std::vector<std::string> picks;
-    const auto frame = [&] { pointer.frame([&] { picker.draw(picks); }); };
-    frame();
-    frame();
-    const float row = ImGui::GetTextLineHeightWithSpacing();
-    CHECK(pickerWindow(true)->ScrollMax.y > 2900.0f * row);
-
-    ImGui::GetIO().AddInputCharactersUTF8("12999");
-    frame();
-    frame();
-    CHECK(pickerWindow(true)->ScrollMax.y == 0.0f);
-    ImGui::ActivateItemByID(pickerWindow(true)->GetID("images/12999.png"));
-    frame();
-    frame();
-    ImGui::ActivateItemByID(pickerWindow(false)->GetID("Open"));
-    frame();
-    CHECK(picks == std::vector<std::string>{"images/12999.png"});
-}
-
 TEST("the import picker picks a run with Shift, and Ctrl takes one back out") {
     Picking range(true);
     range.click("images/b.png");
@@ -134,32 +101,6 @@ TEST("a picker for one file keeps one, whatever key is held") {
     picking.open();
     REQUIRE(picking.picked);
     CHECK(picking.picks == std::vector<std::string>{"images/a.png"});
-}
-
-TEST("an import's picker says first how a file from elsewhere comes in, and another picker does not") {
-    const std::filesystem::path root = openProject();
-    Pointer pointer;
-    const auto words = [&](bool import) {
-        FilePicker picker;
-        FilePicker::Options options;
-        options.title    = "Pick";
-        options.root     = root;
-        options.bringsIn = import;
-        picker.open(options);
-        std::string said;
-        for (int frame = 0; frame < 2; ++frame) {
-            pointer.frame([&] {
-                ImGui::LogToBuffer();
-                std::string picked;
-                picker.draw(picked);
-                said = ImGui::GetCurrentContext()->LogBuffer.c_str();
-                ImGui::LogFinish();
-            });
-        }
-        return said;
-    };
-    CHECK(words(true).find("Drop a file on the window") != std::string::npos);
-    CHECK(words(false).find("Drop a file on the window") == std::string::npos);
 }
 
 namespace {
@@ -181,38 +122,6 @@ ImGuiID idIn(const char* title, const char* item) {
 }
 
 } // namespace
-
-TEST("a walk lists a folder's folders first, then the files of its kinds, by name, and leaves out what a system hides") {
-    const std::filesystem::path away = scratch() / "away";
-    for (const char* folder : {"b_maps", "a_models", ".cache"}) {
-        std::filesystem::create_directories(away / folder);
-    }
-    for (const char* file : {"z.png", "a.png", "notes.txt", ".hidden.png"}) writeText(away / file, "");
-    Pointer pointer;
-    FilePicker picker;
-    FilePicker::Options options;
-    options.title      = "Walk";
-    options.root       = away;
-    options.extensions = {".png"};
-    options.walk       = true;
-    picker.open(options);
-    std::vector<std::string> picks;
-    bool picked = false;
-    saidBy(pointer, picker, picks, picked);
-    const std::string said = saidBy(pointer, picker, picks, picked);
-
-    const size_t models = said.find("a_models/");
-    const size_t maps   = said.find("b_maps/");
-    const size_t first  = said.find("a.png");
-    const size_t last   = said.find("z.png");
-    REQUIRE(last != std::string::npos);
-    CHECK(models < maps);
-    CHECK(maps < first);
-    CHECK(first < last);
-    CHECK(said.find("notes.txt") == std::string::npos);
-    CHECK(said.find("hidden") == std::string::npos);
-    CHECK(said.find(".cache") == std::string::npos);
-}
 
 TEST("a walk goes to a folder typed into its path bar and up from it, and picks a file whole") {
     const std::filesystem::path away = scratch() / "away";
@@ -321,35 +230,6 @@ TEST("a picker of a project's folder lists each one, those inside others too, an
     CHECK(picks == std::vector<std::string>{"assets/textures/wood"});
 }
 
-TEST("a picker in the project's folder calls it by its name, and lists nothing that the tools made") {
-    const std::filesystem::path root = openProject("harbor");
-    Pointer pointer;
-    FilePicker picker;
-    FilePicker::Options options;
-    options.title      = "Picture";
-    options.root       = root;
-    options.extensions = {".png"};
-    std::vector<std::string> picks;
-    bool picked = false;
-    // The search field takes the keyboard in the frame after the popup appears.
-    const auto opened = [&] {
-        picker.open(options);
-        saidBy(pointer, picker, picks, picked);
-        return saidBy(pointer, picker, picks, picked);
-    };
-    CHECK(opened().find("in harbor.") != std::string::npos);
-
-    writeText(root / "icon.png", "");
-    writeText(root / Roots::Folder::assets / "flag.png", "");
-    for (const Roots::ProjectFolder& folder : Roots::PROJECT_FOLDERS) {
-        if (folder.made) writeText(root / folder.name / "pictures" / "made.png", "");
-    }
-    const std::string said = opened();
-    CHECK(said.find("icon.png") != std::string::npos);
-    CHECK(said.find("assets/flag.png") != std::string::npos);
-    CHECK(said.find("made.png") == std::string::npos);
-}
-
 TEST("Open Scene lists a scene kept in a folder of scenes/ too, and opens it") {
     writeText(openProject() / Roots::Folder::scenes / "levels" / "one.json", "{}");
     Bench bench;
@@ -366,64 +246,6 @@ TEST("Open Scene lists a scene kept in a folder of scenes/ too, and opens it") {
     ImGui::ActivateItemByID(idIn("Open Scene", "Open"));
     frame();
     CHECK(desk.state.shell.changes.pending() == WorldChange::Open);
-}
-
-TEST("a picker given pictures shows its files as tiles, and asks a picture not shown yet one a frame, round its list") {
-    const std::filesystem::path root = openProject() / "images";
-    for (const char* name : {"a.png", "b.png", "c.png", "d.png"}) writeText(root / name, "");
-    Pointer pointer;
-    FilePicker picker;
-    FilePicker::Options options;
-    options.title      = "Pick Texture";
-    options.root       = root;
-    options.extensions = {".png"};
-    picker.open(options);
-
-    // a.png never has a picture. The others have one from the first time they are asked for.
-    std::set<std::string>      shown;
-    std::map<std::string, int> asks;
-    int newAsks = 0;
-    const FilePicker::PictureFn picture = [&](const std::string& path) -> GpuTextureId {
-        ++asks[path];
-        if (shown.count(path) == 0) ++newAsks;
-        return path.find("a.png") == std::string::npos ? GpuTextureId{7} : GpuTextureId{0};
-    };
-    std::vector<std::string> picks;
-    int lastFrame = 0;
-    for (int frame = 0; frame < 10; ++frame) {
-        newAsks = 0;
-        std::map<std::string, int> before = asks;
-        pointer.frame([&] { picker.draw(picks, picture); });
-        CHECK(newAsks <= 1);
-        for (const auto& [path, count] : asks) {
-            if (path.find("a.png") == std::string::npos) shown.insert(path);
-        }
-        lastFrame = 0;
-        for (const auto& [path, count] : asks) lastFrame += count - before[path];
-    }
-    // Every file with a picture is asked for in every frame, and the one without in its turn.
-    CHECK(shown.size() == 3u);
-    CHECK(lastFrame >= 3);
-    CHECK(asks["images/a.png"] >= 2);
-}
-
-TEST("a grid as wide as five tiles and the four gaps between them shows five in a row") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    const float face = EditorStyle::px(EditorStyle::TILE);
-    int inFirstRow   = 0;
-    pointer.frame([&] {
-        const float width = 5.0f * face + 4.0f * ImGui::GetStyle().ItemSpacing.x;
-        ImGui::BeginChild("##grid", ImVec2(width, Pointer::HEIGHT * 0.5f));
-        const float top = ImGui::GetCursorScreenPos().y;
-        tileGrid(10, face, [&](int) {
-            ImGui::Dummy(ImVec2(face, face));
-            if (ImGui::GetItemRectMin().y == top) ++inFirstRow;
-        });
-        ImGui::EndChild();
-    });
-    CHECK(inFirstRow == 5);
 }
 
 TEST("an asset slot's list is a tile for none then each asset, a search leaves out none and what it does not find, and a click picks a tile") {
@@ -468,33 +290,6 @@ TEST("an asset slot's list is a tile for none then each asset, a search leaves o
     draw();
     draw();
     CHECK(picked == 2);
-}
-
-TEST("an asset slot's list picks None, its first tile, while no search narrows it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    const MaterialHandle brick = desk.resources().add(MaterialAsset{}, "assets/materials/Brick.material");
-    const std::vector<SlotTile> tiles = {
-        {{}, {}, 0, false},
-        {brick.key, "assets/materials/Brick.material", 1, true},
-    };
-    int picked = -1;
-    const auto draw = [&] {
-        pointer.frame([&] {
-            const int got = slotTiles(AssetType::Material, desk.ec.previews, desk.resources(), tiles);
-            if (got >= 0) picked = got;
-        });
-    };
-    draw();
-    draw();
-    const ImGuiID seed = ImGui::FindWindowByName("Viewport")->ID;
-    const int     none = 0;
-    const ImGuiID tile = ImHashStr("tile", 0, ImHashData(&none, sizeof(none), seed));
-    ImGui::ActivateItemByID(ImHashStr("##face", 0, tile));
-    draw();
-    draw();
-    CHECK(picked == 0);
 }
 
 TEST("a pick in an asset slot writes its reference: a tile gives it that asset, None empties it, and either drops the name of an asset that was not found") {

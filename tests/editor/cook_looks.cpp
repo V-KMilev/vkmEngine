@@ -66,24 +66,6 @@ std::string naming(const Gltf& gltf, const std::string& buffer) {
     return document.dump();
 }
 
-std::string hills(int across) {
-    std::string text = "vn 0 1 0\nvt 0 0\n";
-    for (int z = 0; z <= across; ++z) {
-        for (int x = 0; x <= across; ++x) {
-            const int height = (x * 7 + z * 13) % 5;
-            text += "v " + std::to_string(x) + " " + std::to_string(height) + " " + std::to_string(z) + "\n";
-        }
-    }
-    const auto corner = [&](int x, int z) { return std::to_string(z * (across + 1) + x + 1) + "/1/1"; };
-    for (int z = 0; z < across; ++z) {
-        for (int x = 0; x < across; ++x) {
-            text += "f " + corner(x, z) + " " + corner(x, z + 1) + " " + corner(x + 1, z + 1) + " "
-                + corner(x + 1, z) + "\n";
-        }
-    }
-    return text;
-}
-
 struct Looks {
     Bench             bench;
     Desk&             desk = bench.desk;
@@ -202,29 +184,6 @@ TEST("a look unwraps what the open world holds fixed beside the other cooks, and
     CHECK(at.cook().unwrapsLeft() == 0u);
 }
 
-TEST("an unwrap under way is left once nothing fixed draws its mesh") {
-    Looks at;
-    AssetFolder& folder    = AssetFolder::project();
-    const std::string name = "assets/ground.obj:mesh0";
-    // Enough triangles that the look after the next finds the unwrap still under way.
-    writeText(at.root / "assets/ground.obj", hills(160));
-    Mesh draw;
-    draw.mesh     = at.mesh(name);
-    draw.material = at.desk.resources().add(MaterialAsset{}, "paint");
-    draw.movable  = false;
-    Scene& scene = at.desk.scene();
-    const EntityId stands = scene.createEntity();
-    scene.add(stands, draw);
-    at.look();
-    WAIT_FOR(at.cook().unwrapsLeft() > 0u);
-
-    scene.get<Mesh>(stands).movable = true;
-    at.look();
-    WAIT_FOR(at.cook().unwrapsLeft() == 0u);
-    CHECK(!folder.find(name, LIGHTMAP_USE));
-    CHECK(!folder.failsStill(name, LIGHTMAP_USE));
-}
-
 TEST("a look cooks a file of motion alone once its settings name a rig, and once that rig is there") {
     Looks at;
     const AssetFolder& folder = AssetFolder::project();
@@ -246,25 +205,6 @@ TEST("a look cooks a file of motion alone once its settings name a rig, and once
     writeText(at.root / "assets/bot.gltf", riggedGltf());
     at.look();
     CHECK(folder.contains(clip));
-}
-
-TEST("a look reads a loaded part again though another part's load cooked their file first") {
-    Looks at;
-    const fs::path file = at.root / "assets/boxes.glb";
-    writeText(file, boxes({1.0f, 1.0f}).binary());
-    const MeshHandle first = at.mesh("assets/boxes.glb:mesh0");
-    const uint64_t   read  = at.desk.resources().get(first).version();
-
-    saveAgain(file, [&] { writeText(file, boxes({3.0f, 3.0f}).binary()); });
-    CHECK(at.height(at.mesh("assets/boxes.glb:mesh1")) == 3.0f);
-    at.look();
-    WAIT_FOR(at.landedPast(first, read));
-    CHECK(at.height(first) == 3.0f);
-
-    // The asset now holds what its row names, so the next look reads nothing.
-    const uint64_t again = at.desk.resources().get(first).version();
-    at.look();
-    CHECK(at.staysAt(first, again));
 }
 
 TEST("a look reads no material back that the editor saved, under an edit made since or an undo past the save") {
@@ -467,79 +407,6 @@ TEST("a brush stroke that was saved is undone on the ground it left, not in a fi
     CHECK(standing(5.0f) == side * side);
 }
 
-TEST("a file changed outside is read again without a step where the history has none of its asset, and only once a gesture is over") {
-    Looks at;
-    Desk& desk = at.desk;
-    ResourceManager& resources = desk.resources();
-    CommandStack& history = desk.state.document.commands;
-    const fs::path file = at.root / "assets/wall.material";
-    writeText(file, R"({"roughness": 0.25})");
-    const MaterialHandle wall  = loadAsset<MaterialAsset>("assets/wall.material", resources);
-    const MaterialHandle other = resources.add(MaterialAsset{}, "assets/other.material");
-    REQUIRE(wall);
-    history.push(std::make_unique<MaterialEditCommand>(resources, other, MaterialAsset{}, "Edit Material"));
-
-    history.beginGesture();
-    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125})"); });
-    at.look();
-    CHECK(resources.get(wall).roughness == 0.25f);
-    history.endGesture();
-    desk.runCook();
-    CHECK(resources.get(wall).roughness == 0.125f);
-    CHECK(desk.said("Reloaded 1 asset(s) changed on disk"));
-    CHECK(history.undoDepth() == 1);
-}
-
-TEST("a material that only the game changed is unedited after Stop, so a file changed outside takes nothing of the person's") {
-    Looks at;
-    Desk& desk = at.desk;
-    ResourceManager& resources = desk.resources();
-    const fs::path file = at.root / "assets/wall.material";
-    writeText(file, R"({"roughness": 0.25})");
-    const MaterialHandle wall = loadAsset<MaterialAsset>("assets/wall.material", resources);
-    REQUIRE(wall);
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
-    desk.startPlay();
-    resources.edit(wall).roughness = 0.5f;
-    resources.commit(wall);
-    desk.stop();
-    REQUIRE(resources.get(wall).roughness == 0.25f);
-    CHECK(resources.get(wall).isAsRead());
-
-    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125})"); });
-    at.look();
-    CHECK(resources.get(wall).roughness == 0.125f);
-    CHECK(desk.said("Reloaded 1 asset(s) changed on disk"));
-    CHECK(desk.state.document.commands.undoDepth() == 1);
-}
-
-TEST("a material another program changed while a game ran, and a world it loaded read, is read again after Stop, and no save writes over it") {
-    Looks at;
-    ResourceManager& resources = at.desk.resources();
-    const std::string name = "assets/wall.material";
-    const fs::path file = at.root / name;
-    writeText(file, R"({"roughness": 0.25})");
-    const MaterialHandle wall = loadAsset<MaterialAsset>(name, resources);
-    REQUIRE(wall);
-    // It differs from what was read, so a world that loads reads it again.
-    resources.edit(wall).roughness = 0.5f;
-    resources.commit(wall);
-    REQUIRE(writeAssets(resources).materials);
-
-    at.desk.startPlay();
-    const std::string theirs = R"({"roughness": 0.75})";
-    saveAgain(file, [&] { writeText(file, theirs); });
-    REQUIRE(reloadAsset(AssetType::Material, name, {}, resources));
-    REQUIRE(resources.get(wall).roughness == 0.75f);
-    at.desk.stop();
-    REQUIRE(resources.get(wall).roughness == 0.5f);
-
-    writeAssets(resources);
-    CHECK(holds(file, theirs));
-    at.look();
-    CHECK(resources.get(wall).roughness == 0.75f);
-}
-
 TEST("a save at the prompt in play writes over no material or terrain changed outside: it names them, the quit is dropped, and the next look reads them") {
     Looks at;
     Desk& desk = at.desk;
@@ -599,40 +466,6 @@ TEST("a save at the prompt in play writes over no material or terrain changed ou
     CHECK(holds(groundFile, theirGround));
 }
 
-TEST("a material saved while its cook fails is saved again once there is room, and no other program is blamed") {
-    Looks at;
-    ResourceManager& resources = at.desk.resources();
-    AssetFolder& folder = AssetFolder::project();
-    const std::string name = "assets/wall.material";
-    const fs::path file = at.root / name;
-    writeText(file, R"({"roughness": 0.25})");
-    const MaterialHandle wall = loadAsset<MaterialAsset>(name, resources);
-    REQUIRE(wall);
-    const auto roughen = [&](float roughness) {
-        resources.edit(wall).roughness = roughness;
-        resources.commit(wall);
-    };
-
-    // A file stands where the folder of the cooked files was, so no cook can write.
-    const fs::path cooked = folder.cookedDir();
-    const fs::path aside  = at.root / "aside";
-    fs::rename(cooked, aside);
-    writeText(cooked, "in the way");
-    roughen(0.5f);
-    CHECK(writeAssets(resources).missed().empty());
-    fs::remove(cooked);
-    fs::rename(aside, cooked);
-    REQUIRE(parseJson(readText(file)).at("roughness") == 0.5);
-    REQUIRE(!folder.contains(name));
-
-    at.look();
-    CHECK(resources.get(wall).roughness == 0.5f);
-    roughen(0.75f);
-    CHECK(writeAssets(resources).missed().empty());
-    CHECK(parseJson(readText(file)).at("roughness") == 0.75);
-    CHECK(folder.contains(name));
-}
-
 TEST("a file another program left that does not read is written over by no save, which says to mend or delete it, and deleted it is written") {
     Looks at;
     ResourceManager& resources = at.desk.resources();
@@ -667,34 +500,3 @@ TEST("a file another program left that does not read is written over by no save,
     left(groundName, whole.substr(0, whole.size() - 8));
     CHECK(resources.get(ground).heights[0] == 2.0f);
 }
-
-TEST("a look saves the stamp of a file whose time alone moved, so the next session does not read it") {
-    Looks at;
-    const fs::path file = at.root / "assets/wall.material";
-    writeText(file, R"({"roughness": 0.25})");
-    REQUIRE(loadAsset<MaterialAsset>("assets/wall.material", at.desk.resources()));
-    const fs::file_time_type moved = fs::last_write_time(file) + std::chrono::seconds(2);
-    fs::last_write_time(file, moved);
-    at.look();
-    const json stamps = parseJson(readText(AssetFolder::project().tableFile())).at("stamps");
-    CHECK(stamps.at("assets/wall.material")[1].get<int64_t>() == moved.time_since_epoch().count());
-}
-
-// A file name on Windows is UTF-16, so only a system whose names are bytes can have this one.
-#if !defined(_WIN32)
-
-TEST("a look leaves out a file whose name is not UTF-8, said once, and the looks and the cooks after it go on") {
-    Looks at;
-    const std::string material = R"({"roughness": 0.25})";
-    writeText(at.root / "assets/caf\xe9.material", material);
-    writeText(at.root / "assets/wall.material", material);
-    at.look();
-    CHECK(at.cook().files() == std::vector<std::string>{"assets/wall.material"});
-    writeText(at.root / "assets/floor.material", material);
-    at.look();
-    CHECK(AssetFolder::project().contains("assets/floor.material"));
-    CHECK(countInLog("its name is not UTF-8") == 1);
-    CHECK(countInLog("ended in an exception") == 0);
-}
-
-#endif

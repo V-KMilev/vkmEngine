@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 #include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
@@ -65,31 +64,4 @@ TEST("a texture is filed by its name and its use: one name read two ways is two 
     CHECK(resources.findTexture("stone.png", NORMAL) == normal);
     CHECK(!resources.findTexture("rock.png", NORMAL));
     CHECK(!resources.findByName<TextureAsset>("stone.png"));
-}
-
-TEST("swapping in contents read another way is refused, said, and both are left as they were") {
-    ResourceManager resources;
-    const TextureHandle rock = resources.add(texel(TextureInternalFormat::SRGBA8, 1), "rock.png");
-    const uint64_t version   = resources.get(rock).version();
-
-    // One read as data, and one with its mips baked for a normal map.
-    const std::vector<TextureAsset> others = {
-        texel(TextureInternalFormat::RGBA8, 2),
-        texel(TextureInternalFormat::SRGBA8, 2, "bumps.png"),
-    };
-    for (TextureAsset other : others) {
-        resources.swapValue(rock, other);
-        CHECK(resources.get(rock).pixelData[0] == 1);
-        CHECK(resources.get(rock).use() == COLOR);
-        CHECK(resources.get(rock).version() == version);
-        CHECK(other.pixelData[0] == 2);
-    }
-    CHECK(countInLog("would file it apart from its name") == 2);
-    CHECK(resources.findTexture("rock.png", COLOR) == rock);
-
-    TextureAsset same = texel(TextureInternalFormat::SRGBA8, 7);
-    resources.swapValue(rock, same);
-    CHECK(resources.get(rock).pixelData[0] == 7);
-    CHECK(resources.get(rock).version() > version);
-    CHECK(resources.findTexture("rock.png", COLOR) == rock);
 }

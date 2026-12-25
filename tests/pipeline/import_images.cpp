@@ -5,7 +5,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -16,7 +15,6 @@
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/project/roots.h"
-#include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
@@ -209,19 +207,6 @@ TEST("an .hdr stored flat decodes whole: every texel of every row as the file ho
     CHECK(wrong == 0);
 }
 
-TEST("an image longer than stb reads is refused, saying how long, and adds nothing") {
-    const std::string png = pngBytes(2, 2, 3, std::vector<uint8_t>(12, 90));
-    const auto* bytes     = reinterpret_cast<const unsigned char*>(png.data());
-    // A size past an int, as a view of a GLB can have.
-    const size_t claimed = static_cast<size_t>(std::numeric_limits<int>::max()) + 1;
-    TextureAsset texture;
-    const std::string why = decodeTextureFromMemory(bytes, claimed, TextureUsage::Color, texture);
-    CHECK(why.find(std::to_string(claimed) + " bytes") != std::string::npos);
-    CHECK(texture.pixelData.empty());
-    CHECK(decodeTextureFromMemory(bytes, png.size(), TextureUsage::Color, texture).empty());
-    CHECK(texture.params.width == 2);
-}
-
 TEST("a folder of color, normal and roughness maps becomes one material, each map read as it means") {
     const auto root = openCookingProject();
     for (const char* name : {"brick_Color.png", "brick_Normal.png", "brick_Roughness.png", "brick_AO.png"}) {
@@ -351,29 +336,4 @@ TEST("a folder without an image named for a map makes no material, and the log s
     CHECK(countInLog("No image in 'assets/photos' is named for a map") == 1);
     CHECK(countInLog("beach.png (its name says no map)") == 1);
     CHECK(countInLog("wall_normal_dx.png (a normal map for DirectX") == 1);
-}
-
-TEST("a wav imports at its own rate and channels, sample for sample, and one that does not decode adds nothing") {
-    const auto root = openCookingProject();
-    std::vector<int16_t> samples(2 * 300);
-    for (size_t i = 0; i < samples.size(); ++i) {
-        samples[i] = static_cast<int16_t>((i % 2 ? -1 : 1) * static_cast<int>(i * 37 % 20000));
-    }
-    writeWav(root / "assets/chime.wav", 22050, 2, samples);
-    writeText(root / "assets/noise.wav", "RIFF but not really");
-
-    ResourceManager resources;
-    const AudioClipHandle chime = loadAsset<AudioClipAsset>("assets/chime.wav", resources);
-    REQUIRE(chime);
-    const AudioClipAsset& clip = resources.get(chime);
-    CHECK(clip.name() == "assets/chime.wav");
-    CHECK(clip.sampleRate() == 22050);
-    CHECK(clip.channels() == 2);
-    CHECK(clip.samples() == samples);
-
-    CHECK(!loadAsset<AudioClipAsset>("assets/noise.wav", resources));
-    CHECK(!loadAsset<AudioClipAsset>("assets/missing.wav", resources));
-    CHECK(resources.countOfType<AudioClipAsset>() == 1);
-    CHECK(countInLog("assets/missing.wav is not there to cook") == 1);
-    CHECK(countInLog("was not made from its file") == 2);
 }

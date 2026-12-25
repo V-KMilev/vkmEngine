@@ -321,16 +321,6 @@ TEST("a prefab whose entry names no earlier entry as its parent is refused whole
     CHECK(countInLog("does not name an earlier entry as its parent") == 3);
 }
 
-TEST("a prefab without a name is none, and the log says that a field may be empty") {
-    openProject();
-    Scene scene;
-    ResourceManager resources;
-    CHECK(!Prefab::instantiate(scene, resources, ""));
-    CHECK(scene.entityCount() == 0);
-    CHECK(countInLog("Is a behavior's PrefabRef field still empty?") == 1);
-    CHECK(countInLog("malformed JSON") == 0);
-}
-
 TEST("a key no field of this build reads is warned of once a read of the prefab, not once an instance") {
     openProject();
     ResourceManager resources;

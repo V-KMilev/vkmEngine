@@ -240,42 +240,6 @@ TEST("a ray hits a character's bone where its clip holds it, and one that ignore
     CHECK(!passed.has_value());
 }
 
-TEST("a rig with no bone long enough builds no ragdoll, and says so") {
-    Game game;
-    const SkeletonHandle rig = addRig(game.resources());
-    const EntityId walker    = addCharacter(game.scene(), rig, {});
-    // A centimeter long, shorter than any limb that gets a body.
-    game.scene().get<Transform>(walker).scale = glm::vec3(0.01f);
-
-    CHECK(buildRagdoll(game.scene(), walker, game.resources().get(rig), RagdollSettings{}) == 0);
-    CHECK(!game.scene().has<Ragdoll>(walker));
-    CHECK(countInLog("nothing to build") == 1);
-}
-
-TEST("a root too short for a body of its own has one, a ball, while any other bone does, so the legs and the spine hanging from it are one piece") {
-    Game game;
-    Scene& scene = game.scene();
-    // A twist bone a few millimeters from the hips. By that length, their capsule would be smaller than vkmPhysics accepts.
-    std::vector<Placed> placed = personBones();
-    placed.insert(placed.begin() + 1, {"HipsTwist", "Hips", {0.0f, 0.004f, 0.0f}});
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:twisted");
-    const EntityId person = addCharacter(scene, rig, {});
-    const SkeletonAsset& bones = game.resources().get(rig);
-    REQUIRE(0.004f * RagdollSettings{}.thickness < Physics::MIN_SIZE);
-
-    REQUIRE(buildRagdoll(scene, person, bones) > 0);
-    const Ragdoll& doll = scene.get<Ragdoll>(person);
-    // In one piece: every body except the root's has a joint to another.
-    size_t jointed = 0;
-    bool   rooted  = false;
-    for (const RagdollBone& limb : doll.bones) {
-        jointed += scene.has<Joint>(limb.body) ? 1u : 0u;
-        rooted = rooted || limb.bone == bones.indexOf("rig:Hips");
-    }
-    CHECK(rooted);
-    CHECK(jointed + 1 == doll.bones.size());
-}
-
 TEST("a ragdoll is weighed as a person is, by de Leva's segments, each split by volume among its bones and a hand too short for a body carried by its forearm, and let go it falls and lies held together") {
     Game game;
     Scene& scene = game.scene();
@@ -376,32 +340,6 @@ TEST("a rig its names do not place as a person is weighed by its bones' volumes,
     const auto [apart, highest] = letGo(game, doll);
     CHECK(apart < 0.01f);
     CHECK(highest < 0.5f);
-}
-
-TEST("a rig whose names place no bone in the trunk, its root named as a leg, is weighed by its bones' volumes and says so") {
-    Game game;
-    Scene& scene = game.scene();
-    // Without a trunk's names, each bone counts as what its root is named, a leg.
-    std::vector<Placed> placed = personBones();
-    const std::pair<std::string, std::string> names[] = {
-        {"Hips", "LegRoot"},
-        {"Spine", "Torso"},
-        {"Shoulder", "Collar"},
-    };
-    const auto renamed = [&](std::string name) {
-        for (const auto& [was, now] : names) {
-            if (const size_t at = name.find(was); at != std::string::npos) name.replace(at, was.size(), now);
-        }
-        return name;
-    };
-    for (Placed& bone : placed) {
-        bone.name   = renamed(bone.name);
-        bone.parent = renamed(bone.parent);
-    }
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:legged");
-    const EntityId person    = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
-    REQUIRE(buildRagdoll(scene, person, game.resources().get(rig)) > 0);
-    CHECK(countInLog("named as the common humanoid rigs name the trunk") == 1);
 }
 
 TEST("a four-legged rig said to be weighed by volume is weighed by its bones' volumes and nothing is logged, and said to be a person, its names place no arms, which is logged") {

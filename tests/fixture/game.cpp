@@ -58,6 +58,18 @@ class Counter : public Behavior<Counter> {
         int                      beats  = 0;
 };
 
+// The second build has dropped this behavior.
+#if VKM_FIXTURE_BUILD == 1
+class Retired : public Behavior<Retired> {
+    public:
+        void onStart() override { ++starts; }
+
+    public:
+        float pension = 0.0f;
+        int   starts  = 0;
+};
+#endif
+
 class Searcher : public Behavior<Searcher> {
     public:
         void onStart() override { Vkm::Platform::addBatch(m_batch, 1); }
@@ -156,6 +168,13 @@ VKM_BEHAVIOR(::Fixture::Counter)
     VKM_F(build, "Which build last started it")
     VKM_F(beats)
 VKM_REFLECT_END()
+
+#if VKM_FIXTURE_BUILD == 1
+VKM_BEHAVIOR(::Fixture::Retired)
+    VKM_F(pension)
+    VKM_F(starts)
+VKM_REFLECT_END()
+#endif
 
 VKM_BEHAVIOR(::Fixture::Searcher)
 VKM_REFLECT_END()

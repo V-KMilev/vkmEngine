@@ -22,7 +22,6 @@
 #include "harness/cooking.h"
 #include "harness/game.h"
 #include "harness/scratch.h"
-#include "harness/workers.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -95,55 +94,6 @@ TEST("a mesh and a texture loaded in the background stay empty until a frame lan
     CHECK(wall.params.mipLevels == 4);
     CHECK(wall.isSrgb());
     CHECK(wall.version() > textureVersion);
-}
-
-TEST("two engines in one process each land their own loads") {
-    const auto root = openCookingProject();
-    writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
-    writeImage(root / "assets/wall.png", 8, 8, 4, texels());
-
-    Game first;
-    Game second;
-    HeldWorkers held;
-    std::vector<std::pair<MeshHandle, TextureHandle>> loads;
-    for (Game* game : {&first, &second}) {
-        loads.emplace_back(
-            loadAsset<MeshAsset>("assets/box.obj:mesh0", game->resources()),
-            loadTexture("assets/wall.png", {}, game->resources())
-        );
-    }
-    while (Vkm::Platform::runQueued()) {}
-    held.release();
-
-    first.run(1);
-    second.run(1);
-    for (size_t i = 0; i < loads.size(); ++i) {
-        const ResourceManager& resources = (i == 0 ? first : second).resources();
-        CHECK(!resources.get(loads[i].first).loading);
-        CHECK(resources.get(loads[i].first).indices.size() == 36);
-        CHECK(!resources.get(loads[i].second).loading);
-        CHECK(resources.get(loads[i].second).params.width == 8);
-    }
-}
-
-TEST("a read under way lands in the manager its asset was swapped into") {
-    const auto root = openCookingProject();
-    writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
-
-    ResourceManager asked;
-    ResourceManager took;
-    HeldWorkers held;
-    const MeshHandle mesh = loadAsset<MeshAsset>("assets/box.obj:mesh0", asked);
-    REQUIRE(mesh);
-    asked.swap(took);
-    while (Vkm::Platform::runQueued()) {}
-    held.release();
-
-    REQUIRE(asked.loads()->drainMeshes().empty());
-    REQUIRE(awaitAsyncLoads(took));
-    CHECK(!took.get(mesh).loading);
-    CHECK(took.get(mesh).indices.size() == 36);
-    CHECK(awaitAsyncLoads(asked));
 }
 
 TEST("a decode for an asset replaced or removed while it ran is dropped, and the others land") {

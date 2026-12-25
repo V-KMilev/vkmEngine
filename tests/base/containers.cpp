@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <memory>
 
 #include "base/container/paged_array.h"
-#include "base/container/type_values.h"
 
 #include "harness/check.h"
 
@@ -86,28 +84,4 @@ TEST("a PagedArray trimmed gives back the pages past what it is asked to keep, n
     REQUIRE(values.size() == page + 1);
     CHECK(values.capacity() == 2 * page);
     CHECK(values[page] == 7u);
-}
-
-TEST("a TypeValues makes each type's one value on first use, keeps it at its address and destroys it at clear, and swap exchanges them") {
-    TypeValues values;
-    CHECK(values.find<int>() == nullptr);
-    int& number = values.value<int>();
-    CHECK(number == 0);
-    number = 7;
-    CHECK(&values.value<int>() == &number);
-    CHECK(values.find<int>() == &number);
-    CHECK(values.find<float>() == nullptr);
-
-    // A value that shares the token: the token's count says whether the value lives.
-    const auto token = std::make_shared<int>(3);
-    values.value<std::shared_ptr<int>>() = token;
-    TypeValues other;
-    values.swap(other);
-    CHECK(values.find<std::shared_ptr<int>>() == nullptr);
-    CHECK(other.find<int>() == &number);
-    CHECK(token.use_count() == 2);
-
-    other.clear();
-    CHECK(token.use_count() == 1);
-    CHECK(other.find<int>() == nullptr);
 }

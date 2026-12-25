@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -14,19 +13,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
-#include "chrome/dock_islands.h"
-#include "chrome/dock_layout.h"
 #include "debug/draw/debug_palette.h"
-#include "system/loading/loading_system.h"
-#include "ui/editor_dialogs.h"
 #include "ui/style/editor_fonts.h"
-#include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
-#include "ui/widgets/cards.h"
-#include "ui/widgets/fields.h"
-#include "ui/widgets/lists.h"
-#include "ui/widgets/surfaces.h"
-#include "window_names.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
