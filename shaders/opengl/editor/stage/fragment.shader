@@ -18,6 +18,7 @@ uniform vec3  u_pool;               ///< The floor's shade under the asset.
 uniform float u_floor;              ///< 1 draws a floor, 0 none (a sky is behind).
 uniform float u_aspect;             ///< Width over height.
 
+#include "depth.glsl"  // unproject
 #include "noise.glsl"  // displayDither
 
 const float GLOW_REACH    = 0.62;  ///< In half picture heights from the middle.
@@ -28,8 +29,7 @@ const float BODY          = 0.38;  ///< How dark the wide shadow under the asset
 const float BODY_LEVEL    = 2.6;   ///< The mip level of u_ground that the wide shadow reads.
 
 void main() {
-    vec4 far = u_invViewProjection * vec4(vUV * 2.0 - 1.0, 1.0, 1.0);
-    vec3 ray = normalize(far.xyz / far.w - u_eye);
+    vec3 ray = normalize(unproject(vUV, 1.0, u_invViewProjection) - u_eye);
 
     vec2 off  = (vUV * 2.0 - 1.0) * vec2(u_aspect, 1.0) / GLOW_REACH;
     vec3 back = mix(u_backdrop, u_glow, exp(-dot(off, off)));

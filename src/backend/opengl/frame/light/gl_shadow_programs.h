@@ -5,7 +5,7 @@
 namespace Vkm::Engine {
 
 /**
- * @brief The programs that draw casters into a shadow map's depth: solid or cut by alpha, each stored or posed.
+ * @brief The programs that draw casters into a shadow map's depth: solid or cut by their material, each stored or posed.
  *
  * Whoever binds one sets u_lightVP, and for a cut one u_ditherShift, before drawing.
  */
@@ -24,7 +24,7 @@ class GLShadowPrograms {
         /**
          * @brief The program a caster draws its depth with.
          *
-         * @param cut   Whether its material cuts its shadow by its alpha (GLMaterial::cutsItsShadow).
+         * @param cut   Whether its material cuts its shadow (GLMaterial::cutsItsShadow).
          * @param posed Whether the frame's palette poses it.
          * @return Lives as long as this.
          */

@@ -148,7 +148,7 @@ class GLMaterial {
         uint64_t look() const { return m_look; }
 
         /**
-         * @brief A number for what cuts its shape: its type, its opacity and cutoff, how its UVs are laid, and its albedo map's pixels.
+         * @brief A number for what cuts its shape: its type, its opacity, transmission and cutoff, how its UVs are laid, and the pixels of its albedo and transmission maps.
          *
          * @return Zero where it draws and casts as a solid (cutsItsShadow()).
          */
@@ -161,9 +161,9 @@ class GLMaterial {
         const MaterialUBO& values() const { return m_data; }
 
         /**
-         * @brief Whether its alpha cuts its shadow: a cutout's at its cutoff, a transparent one's dithered by opacity (shaders/opengl/scene/shadow/masked).
+         * @brief Whether it cuts its shadow: a cutout's at its cutoff, a transparent one's dithered by the light that its opacity and transmission let through (shaders/opengl/scene/shadow/masked).
          *
-         * A wholly opaque transparent one casts as a solid.
+         * A transparent one that lets none through casts as a solid.
          */
         bool cutsItsShadow() const { return m_cut != 0; }
 
@@ -212,8 +212,8 @@ class GLMaterial {
         /// Puts each layer's factors from @p mirror's copy into the block, where a layer uploaded since they were last taken.
         void readLayers(const GLAssetMirror& mirror);
 
-        /// What cut() answers with the albedo map's pixels of upload @p map.
-        uint64_t cutWith(uint64_t map) const;
+        /// What cut() answers with its maps' pixels as @p mirror has them.
+        uint64_t cutWith(const GLAssetMirror& mirror) const;
 
         /// Writes m_data to its block through the stream: in the open region, or the next where it does not fit.
         void writeBlock() const;

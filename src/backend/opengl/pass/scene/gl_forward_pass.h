@@ -1,9 +1,5 @@
 #pragma once
 
-#include <cstdint>
-#include <utility>
-#include <vector>
-
 #include "pass/gl_pass.h"
 #include "gl_forward_programs.h"
 #include "frame/draw/gl_instance_batcher.h"
@@ -43,9 +39,6 @@ class GLForwardPass : public GLPass {
         /// The transparent bucket, back to front and blended over the opaque scene, which it may refract.
         void drawTransparent(GLFrameContext& ctx, LitInputs lit);
 
-        /// Fill m_transparentSorted with the frame's transparent objects, farthest first.
-        void sortTransparent(const GLFrameContext& ctx);
-
         /**
          * @brief The Wireframe view's lines: the opaque and alpha-masked draws again, as lines.
          *
@@ -57,10 +50,6 @@ class GLForwardPass : public GLPass {
     private:
         GLForwardPrograms& m_programs;
         GLInstanceBatcher  m_batcher;
-
-        // The transparent bucket, back to front.
-        std::vector<std::pair<float, uint32_t>> m_transparent;
-        std::vector<uint32_t>                   m_transparentSorted;
 };
 
 } // namespace Vkm::Engine

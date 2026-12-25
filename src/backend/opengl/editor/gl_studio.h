@@ -47,7 +47,7 @@ class GLStudio final : public FrameJob {
         std::optional<Piece> next() override;
         uint64_t run(uint64_t most) override;
 
-        /// Binds the room's irradiance and roughness chain where the forward programs read the sky's.
+        /// Binds the room where the sky's cubes are read: its irradiance and roughness chain for the forward programs, and the room itself for GLSceneCapture::drawSky.
         void bind() const;
 
     private:

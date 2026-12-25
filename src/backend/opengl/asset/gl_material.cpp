@@ -123,7 +123,7 @@ void GLMaterial::follow(const GLAssetMirror& mirror) {
         const uint64_t map = mirror.textureUploadId(binding.handle);
         m_look = fnv1a64Words(&map, 1, m_look);
     }
-    m_cut = cutWith(mirror.textureUploadId(mapAt(GLBindings::TextureSlots::ALBEDO)));
+    m_cut = cutWith(mirror);
 }
 
 void GLMaterial::readLayers(const GLAssetMirror& mirror) {
@@ -150,13 +150,19 @@ void GLMaterial::readLayers(const GLAssetMirror& mirror) {
     writeBlock();
 }
 
-uint64_t GLMaterial::cutWith(uint64_t map) const {
-    const bool cutout     = m_type == MaterialType::AlphaMask;
-    const bool seeThrough = m_type == MaterialType::Transparent && (m_data.albedo.w < 1.0f || mapAt(GLBindings::TextureSlots::ALBEDO));
+uint64_t GLMaterial::cutWith(const GLAssetMirror& mirror) const {
+    const TextureHandle albedo = mapAt(GLBindings::TextureSlots::ALBEDO);
+    const bool cutout = m_type == MaterialType::AlphaMask;
+    const bool seeThrough = m_type == MaterialType::Transparent && (m_data.albedo.w < 1.0f || albedo || refracts());
     if (!cutout && !seeThrough) return 0;
+    const uint64_t maps[] = {
+        mirror.textureUploadId(albedo),
+        mirror.textureUploadId(mapAt(GLBindings::TextureSlots::TRANSMISSION))
+    };
     const float values[] = {
         static_cast<float>(m_data.type),
         m_data.albedo.w,
+        m_data.transmission,
         m_data.alphaCutoff,
         m_data.uvTransform.x,
         m_data.uvTransform.y,
@@ -165,7 +171,7 @@ uint64_t GLMaterial::cutWith(uint64_t map) const {
         m_data.boxMapping
     };
     // Never the zero that stands for a solid.
-    return std::max<uint64_t>(fnv1a64Bytes(values, sizeof(values), fnv1a64Words(&map, 1)), 1);
+    return std::max<uint64_t>(fnv1a64Bytes(values, sizeof(values), fnv1a64Words(maps, std::size(maps))), 1);
 }
 
 void GLMaterial::applyFiltering(float maxAnisotropy) {

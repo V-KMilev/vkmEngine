@@ -153,6 +153,10 @@ std::optional<Math::AABB> GLPreview::gather(
     return drawn;
 }
 
+BatchSource GLPreview::batchSource(const GLBackend::PreviewParts& parts) const {
+    return {m_object, parts.mirror, parts.stream, static_cast<uint32_t>(m_bones.size())};
+}
+
 void GLPreview::drawObjects(
     const GLBackend::PreviewParts& parts,
     const std::vector<uint32_t>& list,
@@ -160,8 +164,7 @@ void GLPreview::drawObjects(
     bool culled
 ) {
     // Drawn as the frame draws them: a layered material through its own program, a double-sided one from behind too.
-    const auto bones = static_cast<uint32_t>(m_bones.size());
-    m_batcher.buildGrouped(list, {m_object, parts.mirror, parts.stream, bones});
+    m_batcher.buildGrouped(list, batchSource(parts));
     LitRuns runs;
     runs.culled = culled;
     drawLit({parts.programs, parts.mirror}, m_batcher, lit, runs);
@@ -249,7 +252,7 @@ uint32_t GLPreview::render(
     m_camera.update(req.camera, glm::vec2(targets.size));
     // An empty slot view answers -1 for every light: a preview's lights cast no shadow.
     m_lights.update(sunlit ? m_sun : req.lights);
-    const LitInputs lit = drawAsset(parts, scene, req, targets.scene);
+    const LitInputs lit = drawAsset(parts, scene, req, targets);
 
     shot.floor = studio && drawn->valid();
     if (shot.floor) shot.ground = drawGround(parts, shot, lit);
@@ -273,7 +276,8 @@ GLPreview::Targets GLPreview::targetsFor(const PreviewRequest& req) {
     if (thumb) {
         entry.scene.reset();
         entry.display.reset();
-        return {entry, m_scratch, m_display, glm::uvec2(SCENE_SIZE)};
+        entry.behind.reset();
+        return {entry, m_scratch, m_display, m_behind, glm::uvec2(SCENE_SIZE)};
     }
     const uint32_t   longest = std::max(req.width, req.height);
     const uint32_t   across  = longest * SAMPLES_ACROSS <= LARGEST_SCENE ? SAMPLES_ACROSS : 1u;
@@ -281,10 +285,11 @@ GLPreview::Targets GLPreview::targetsFor(const PreviewRequest& req) {
     if (!entry.scene) {
         entry.scene   = std::make_unique<GLTarget>(GLTarget::Layout::ColorDepth);
         entry.display = std::make_unique<GLTarget>(GLTarget::Layout::Color, GL_RGBA8);
+        entry.behind  = std::make_unique<GLTarget>(GLTarget::Layout::ColorDepth);
     }
     entry.scene->resize(size.x, size.y);
     entry.display->resize(size.x, size.y);
-    return {entry, *entry.scene, *entry.display, size};
+    return {entry, *entry.scene, *entry.display, *entry.behind, size};
 }
 
 GLPreview::Shot GLPreview::shotOf(const Math::AABB& drawn) {
@@ -301,13 +306,13 @@ LitInputs GLPreview::drawAsset(
     const GLBackend::PreviewParts& parts,
     const PreviewScene& scene,
     const PreviewRequest& req,
-    GLTarget& target
+    const Targets& targets
 ) {
     const GLIBL& ibl  = parts.ibl;
     const bool studio = !req.sky;
 
     // The target holds the asset alone: what it does not cover stays nothing, for the backdrop laid under it after the tonemap.
-    target.clearForFrame();
+    targets.scene.clearForFrame();
     Vkm::OpenGL::setDepthTest(true);
     Vkm::OpenGL::setDepthWrite(true);
     Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST);
@@ -315,7 +320,10 @@ LitInputs GLPreview::drawAsset(
 
     // The sky fills the picture, drawn first so a transparent material blends over it. Before its bake finishes the backdrop shows.
     const bool sky = !studio && ibl.isReady();
-    if (sky) parts.capture.drawSky(ibl, req.camera.projection, scene.skyIntensity);
+    if (sky) {
+        ibl.bindEnvCube(GLBindings::IBLTextureSlots::ENV_CUBE);
+        parts.capture.drawSky(req.camera.projection, scene.skyIntensity);
+    }
 
     // Never read, as preview lights are shadowless, but the driver validates every declared sampler at draw time.
     parts.shadows.bind2D(GLBindings::ShadowTextureSlots::ATLAS_2D);
@@ -338,27 +346,61 @@ LitInputs GLPreview::drawAsset(
         ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
     }
     ibl.bindBrdf(GLBindings::IBLTextureSlots::BRDF_LUT);
-    drawGathered(parts, lit);
+    drawGathered(parts, req, targets, lit);
     return lit;
 }
 
-void GLPreview::drawGathered(const GLBackend::PreviewParts& parts, const LitInputs& lit) {
+void GLPreview::drawGathered(
+    const GLBackend::PreviewParts& parts,
+    const PreviewRequest& req,
+    const Targets& targets,
+    LitInputs lit
+) {
     Vkm::OpenGL::setCullFace(GL_BACK);
     const bool culled = true;
     drawObjects(parts, m_opaque, lit, culled);
     if (m_transparent.empty()) return;
 
-    // Its color over what is behind it, then its coverage alone: one blend would square its alpha.
+    const auto refracts = [&](uint32_t object) {
+        return parts.mirror.getMaterial(m_object.draws[object].material)->refracts();
+    };
+    lit.sceneColor = std::any_of(m_transparent.begin(), m_transparent.end(), refracts);
+    if (lit.sceneColor) copyBehind(parts, req, targets);
+
+    // Depth-tested against the opaque parts but not written, so no clear part hides another.
+    m_batcher.buildBackToFront(m_transparent, batchSource(parts), req.camera.position);
+    LitRuns runs;
+    runs.blended = true;
+    Vkm::OpenGL::setDepthWrite(false);
+
+    // A part's color over what is behind it, then its coverage alone: one blend would square its alpha.
     Vkm::OpenGL::setBlending(true);
     Vkm::OpenGL::setColorMask(true, true, true, false);
     Vkm::OpenGL::setBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    drawObjects(parts, m_transparent, lit, culled);
+    drawLit({parts.programs, parts.mirror}, m_batcher, lit, runs);
     Vkm::OpenGL::setColorMask(false, false, false, true);
     Vkm::OpenGL::setBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST_EQUAL);
-    drawObjects(parts, m_transparent, lit, culled);
+    drawLit({parts.programs, parts.mirror}, m_batcher, lit, runs);
     Vkm::OpenGL::setColorMask(true, true, true, true);
     Vkm::OpenGL::setBlending(false);
+}
+
+void GLPreview::copyBehind(
+    const GLBackend::PreviewParts& parts,
+    const PreviewRequest& req,
+    const Targets& targets
+) {
+    GLTarget& behind = targets.behind;
+    behind.resize(targets.size.x, targets.size.y);
+    behind.blitColorFrom(targets.scene, behind.pixels());
+    // Where nothing is drawn, the room: the scene target leaves those pixels to the backdrop. Under a sky, the sky is there already.
+    if (!req.sky) {
+        behind.blitDepthFrom(targets.scene, behind.pixels());
+        behind.bind();
+        parts.capture.drawSky(req.camera.projection);
+    }
+    targets.scene.bind();
+    behind.bindTexture(GLTarget::Attachment::Color, GLBindings::PostTextureSlots::SCENE_COLOR);
 }
 
 void GLPreview::tonemap(
@@ -406,6 +448,7 @@ uint32_t GLPreview::upload(uint64_t key, uint32_t side, const std::vector<uint8_
     Entry& entry = ensureEntry(key, side, side, true);
     entry.scene.reset();
     entry.display.reset();
+    entry.behind.reset();
     entry.ldr->upload(0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     entry.ldr->generateMipmaps();
     return entry.ldr->id();
@@ -422,6 +465,7 @@ uint32_t GLPreview::renderTexture(
     Entry& entry = ensureEntry(request.key, request.width, request.height, levels);
     entry.scene.reset();
     entry.display.reset();
+    entry.behind.reset();
 
     entry.fbo.bind();
     entry.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);

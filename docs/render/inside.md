@@ -61,7 +61,7 @@ RenderSystem::update(FrameContext)
 | 8 | FogCompute | Compute: the froxel fog volume ([Fog](#fog)) |
 | 9 | Atmosphere | Compute, procedural sky only: sky-view table and aerial perspective |
 | 10 | Skybox | The background, before geometry so transparents blend over it |
-| 11 | Forward | The PBR programs: opaque, alpha-mask, then transparents, each surface with its decals laid; the reflection inputs |
+| 11 | Forward | The PBR programs: opaque, alpha-mask, then transparents, farthest first by the middle of each one's box; each surface with its decals laid; the reflection inputs |
 | 12 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
 | 13 | ResolveColor | MSAA only: color, reflection inputs and depth |
 | 14 | Particles | Cards and strips, depth-tested, soft against the scene |

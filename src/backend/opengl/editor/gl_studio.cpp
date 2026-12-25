@@ -157,6 +157,8 @@ uint64_t GLStudio::run(uint64_t) {
 void GLStudio::bind() const {
     m_irradiance.bindSlot(GLBindings::IBLTextureSlots::IRRADIANCE);
     m_prefilter.bindSlot(GLBindings::IBLTextureSlots::PREFILTER);
+    // The chain's first level is the room as painted.
+    m_prefilter.bindSlot(GLBindings::IBLTextureSlots::ENV_CUBE);
 }
 
 } // namespace Vkm::Engine

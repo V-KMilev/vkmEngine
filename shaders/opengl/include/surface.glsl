@@ -107,6 +107,11 @@ Surface sampleSurface(vec2 uv) {
     return s;
 }
 #else
+/// The share of the light at @p uv that goes through the surface: its transmission times the mask's.
+float sampledTransmission(vec2 uv) {
+    return u_material.transmission * (hasTex(MATERIAL_SLOT_TRANSMISSION) ? texture(u_transmissionTexture, mapAt(MATERIAL_SLOT_TRANSMISSION, uv)).r : 1.0);
+}
+
 Surface sampleSurface(vec2 uv) {
     Surface s;
 
@@ -155,9 +160,7 @@ Surface sampleSurface(vec2 uv) {
     s.clearcoat = u_material.clearcoat;
     if (hasTex(MATERIAL_SLOT_CLEARCOAT)) s.clearcoat *= texture(u_clearcoatTexture, mapAt(MATERIAL_SLOT_CLEARCOAT, uv)).r;
 
-    s.transmission = u_material.transmission;
-    if (hasTex(MATERIAL_SLOT_TRANSMISSION)) s.transmission *= texture(u_transmissionTexture, mapAt(MATERIAL_SLOT_TRANSMISSION, uv)).r;
-
+    s.transmission       = sampledTransmission(uv);
     s.roughness          = clamp(s.roughness, MIN_ROUGHNESS, 1.0);
     s.clearcoatRoughness = clamp(u_material.clearcoatRoughness, MIN_ROUGHNESS, 1.0);
     return s;

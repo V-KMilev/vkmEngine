@@ -102,6 +102,10 @@ constexpr Feature FEATURES[] = {
         },
         [](Rows<MaterialAsset>& rows) {
             rows.slider<&MaterialAsset::transmission>();
+            const MaterialAsset& mat = rows.value();
+            if (mat.transmission > 0.0f && mat.type != MaterialType::Transparent) {
+                rows.note(Note::Warning, "Its type is not Transparent: nothing shows through it.");
+            }
             rows.row<&MaterialAsset::thicknessFactor>("%.3f m");
             rows.row<&MaterialAsset::attenuationDistance>("%.3f m");
             rows.row<&MaterialAsset::attenuationColor>();

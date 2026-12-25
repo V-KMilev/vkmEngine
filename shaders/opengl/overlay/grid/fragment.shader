@@ -118,11 +118,8 @@ void main() {
     float sceneView  = linearSceneDepth(sceneDepth, u_camera.invProjection);
 
     // The pixel's ray from the near plane, where an orthographic camera's rays start.
-    vec2 ndc  = vUV * 2.0 - 1.0;
-    vec4 near = u_camera.invViewProjection * vec4(ndc, NEAR_DEPTH, 1.0);
-    vec4 far  = u_camera.invViewProjection * vec4(ndc, FAR_DEPTH, 1.0);
-    vec3 origin = near.xyz / near.w;
-    vec3 dir    = normalize(far.xyz / far.w - origin);
+    vec3 origin = unproject(vUV, NEAR_DEPTH, u_camera.invViewProjection);
+    vec3 dir    = normalize(unproject(vUV, FAR_DEPTH, u_camera.invViewProjection) - origin);
 
     vec4  layer[LAYERS];
     float depth[LAYERS];

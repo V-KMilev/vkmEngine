@@ -116,7 +116,7 @@ void GLSceneCapture::beginFace(
     );
 }
 
-void GLSceneCapture::drawSky(const GLIBL& ibl, const glm::mat4& projection, float intensity) {
+void GLSceneCapture::drawSky(const glm::mat4& projection, float intensity) {
     Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST_EQUAL);
     Vkm::OpenGL::setDepthWrite(false);
     Vkm::OpenGL::setFaceCulling(false);
@@ -129,7 +129,6 @@ void GLSceneCapture::drawSky(const GLIBL& ibl, const glm::mat4& projection, floa
     m_skybox.setUniform1i("u_hasFog", 0);
     // The skybox projects by its own matrix: an orthographic camera's sky takes a perspective one.
     m_skybox.setUniformMatrix4fv("u_skyProjection", projection);
-    ibl.bindEnvCube(GLBindings::IBLTextureSlots::ENV_CUBE);
     m_cube.draw();
     Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST);
     Vkm::OpenGL::setDepthWrite(true);
@@ -147,7 +146,10 @@ void GLSceneCapture::captureFace(
 
     // The global sky, so directions that miss geometry carry sky radiance, not black.
     const GLIBL& ibl = *m_ibl;
-    if (ibl.isReady()) drawSky(ibl, proj);
+    if (ibl.isReady()) {
+        ibl.bindEnvCube(GLBindings::IBLTextureSlots::ENV_CUBE);
+        drawSky(proj);
+    }
 
     // The sky's light at one, as the shader scales probe and volume reads by it and a capture would carry it twice. No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
     LitInputs lit;

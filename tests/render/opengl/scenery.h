@@ -57,6 +57,19 @@ inline Engine::MaterialHandle material(
     return resources.add(std::move(made), name);
 }
 
+/// Half clear, in a light of its own of @p color, so no other light changes it.
+inline Engine::MaterialHandle glowing(
+    Engine::ResourceManager& resources,
+    const std::string& name,
+    const glm::vec3& color
+) {
+    Engine::MaterialAsset made;
+    made.type     = Engine::MaterialType::Transparent;
+    made.albedo   = {0.0f, 0.0f, 0.0f, 0.5f};
+    made.emission = color;
+    return resources.add(std::move(made), name);
+}
+
 /**
  * @brief A square texture made in code, repeating.
  *

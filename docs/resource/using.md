@@ -44,7 +44,7 @@ The fields are in each kind's header under `resource/asset/`. Four kinds are exp
 
 While a game runs, a texture that was read from its file gives up its texels once the renderer has its own copy. On a server, which draws nothing, it gives them up as soon as it is read. From then on `pixelData` is empty, while the texture still draws and its `params` stay. A texture that your code makes, or commits a change to, keeps its texels, so you can write to it again as the game plays. The editor keeps the texels of every texture.
 
-**`MaterialAsset`** holds a type, a set of values, and a texture for each map. The type is `Opaque`, `AlphaMask` (a cut-out), `Transparent` or `Unlit`.
+**`MaterialAsset`** holds a type, a set of values, and a texture for each map. The type is `Opaque`, `AlphaMask` (a cut-out), `Transparent` or `Unlit`. Glass is `Transparent` with a `transmission` of 1. An `Opaque` or `AlphaMask` one with a `transmission` lets light shine through from behind, but shows nothing that is behind it.
 
 - **Where the maps are read:** at `uv * uvScale + uvOffset`. With `boxMapping` set, they are read off the object's own box instead, at that many meters a repeat, so a cube stretched into a beam keeps its texture square. On a mesh that never moves (`movable` off) the count starts at the world's origin, so two walls that meet carry one row of bricks on; on one that moves, at its own. A skinned mesh and water ignore `boxMapping`. A decal ignores all three, because its image fills its box.
 - **What the values mean** is what glTF says of the same names. `emission` is a linear color.

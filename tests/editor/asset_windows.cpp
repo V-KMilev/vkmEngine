@@ -147,6 +147,39 @@ TEST("a material's window shows a map its file named that nothing serves, and th
     CHECK(shown.find("maps/gone_mask.png (not found)") != std::string::npos);
 }
 
+TEST("a material's window warns that nothing shows through its transmission until it is Transparent") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    MaterialAsset pane;
+    pane.transmission = 1.0f;
+    const MaterialHandle material = desk.resources().add(std::move(pane), "assets/materials/pane.material");
+
+    Pointer pointer;
+    Pointer::aimAt(desk.ec);
+    MaterialEditor window(material.key);
+    const auto warns = [&] {
+        std::string shown;
+        for (int frame = 0; frame < 2; ++frame) {
+            pointer.frame([&] {
+                ImGui::LogToBuffer();
+                window.draw(desk.ec);
+                shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+            });
+        }
+        return shown.find("nothing shows through it") != std::string::npos;
+    };
+    CHECK(warns());
+
+    desk.resources().edit(material).type = MaterialType::Transparent;
+    desk.resources().commit(material);
+    CHECK(!warns());
+
+    desk.resources().edit(material).type = MaterialType::AlphaMask;
+    desk.resources().commit(material);
+    CHECK(warns());
+}
+
 TEST("a model's own material's window is read from the model, and its Copy to Edit makes a material file of its own, opened to edit") {
     Bench bench;
     Desk& desk = bench.desk;

@@ -163,6 +163,7 @@ class GLPreview {
             bool                                  levels = false;  ///< Whether ldr has a mip chain, as a thumbnail drawn smaller than it is.
             std::unique_ptr<GLTarget>             scene;           ///< The asset alone, in HDR.
             std::unique_ptr<GLTarget>             display;         ///< It tonemapped, with its coverage.
+            std::unique_ptr<GLTarget>             behind;          ///< What its glass shows, with storage from the first glass on.
         };
 
         /// A texture to draw into and read back: a step of the contact shadow's blur.
@@ -180,12 +181,13 @@ class GLPreview {
             bool       floor  = false;                ///< Whether it stands on the studio's floor; under a sky there is none.
         };
 
-        /// Where a request draws: its entry, and its scene and display targets, its own or the shared ones.
+        /// Where a request draws: its entry, and its targets, its own or the shared ones.
         struct Targets {
             Entry&     entry;
             GLTarget&  scene;    ///< The asset alone, in HDR.
             GLTarget&  display;  ///< It tonemapped, with its coverage.
-            glm::uvec2 size;     ///< Both's, in pixels.
+            GLTarget&  behind;   ///< What its glass shows (copyBehind()).
+            glm::uvec2 size;     ///< Of each, in pixels.
         };
 
     private:
@@ -228,6 +230,9 @@ class GLPreview {
             const ResourceManager& resources
         );
 
+        /// What a batch of the objects gather() listed is built from.
+        BatchSource batchSource(const GLBackend::PreviewParts& parts) const;
+
         /**
          * @brief Draws the objects in @p list lit, as the frame draws them, through the bound camera.
          *
@@ -250,23 +255,35 @@ class GLPreview {
         static Shot shotOf(const Math::AABB& drawn);
 
         /**
-         * @brief Draws what gather() listed into @p target, lit by the studio's room, or by the scene's sky and over it.
+         * @brief Draws what gather() listed into @p targets' scene, lit by the studio's room, or by the scene's sky and over it.
          *
-         * @param parts  The backend's, drawn with.
-         * @param scene  The scene's sky strength.
-         * @param req    The camera, and whether the picture is under the sky.
-         * @param target The scene target, cleared here.
+         * @param parts   The backend's, drawn with.
+         * @param scene   The scene's sky strength.
+         * @param req     The camera, and whether the picture is under the sky.
+         * @param targets The request's; the scene target is cleared here.
          * @return The light it was drawn with, which the ground's draw takes too.
          */
         LitInputs drawAsset(
             const GLBackend::PreviewParts& parts,
             const PreviewScene& scene,
             const PreviewRequest& req,
-            GLTarget& target
+            const Targets& targets
         );
 
-        /// Draws what gather() listed: the opaque first, then the transparent blended over them.
-        void drawGathered(const GLBackend::PreviewParts& parts, const LitInputs& lit);
+        /// Draws what gather() listed: the opaque first, then the transparent blended over them, farthest first, which may refract them.
+        void drawGathered(
+            const GLBackend::PreviewParts& parts,
+            const PreviewRequest& req,
+            const Targets& targets,
+            LitInputs lit
+        );
+
+        /// Copies what is drawn so far, with the studio's room around it where there is no sky, and binds the copy for glass to refract.
+        void copyBehind(
+            const GLBackend::PreviewParts& parts,
+            const PreviewRequest& req,
+            const Targets& targets
+        );
 
         /// Tonemaps @p targets' scene into its display target as @p shown says.
         void tonemap(
@@ -303,6 +320,7 @@ class GLPreview {
 
         GLTarget m_scratch{GLTarget::Layout::ColorDepth};       ///< The square thumbnails' shared HDR scene target; no G-buffer, as a preview runs no screen-space passes.
         GLTarget m_display{GLTarget::Layout::Color, GL_RGBA8};  ///< And what the tonemap makes of it.
+        GLTarget m_behind{GLTarget::Layout::ColorDepth};        ///< And what their glass shows, with storage from the first glass on.
         GLTarget m_under{GLTarget::Layout::ColorDepth, GL_R8};  ///< The asset from under its ground; its depth is what is read.
         Plane    m_across;                                      ///< The contact shadow blurred across,
         Plane    m_ground;                                      ///< then down, with levels: what the stage reads.

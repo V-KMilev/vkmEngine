@@ -31,10 +31,10 @@ float linearSceneDepth(float depth01, mat4 invProjection) {
     return isFarDepth(depth01) ? SKY_DEPTH : linearizeViewDepth(depth01, invProjection);
 }
 
-vec3 worldPosFromDepth(vec2 uv, float depth01, mat4 invViewProj) {
-    vec4 clip = vec4(uv * 2.0 - 1.0, depth01, 1.0);
-    vec4 w    = invViewProj * clip;
-    return w.xyz / w.w;
+/// The point at screen fraction @p uv and window depth @p depth01, in the space that the inverse projection @p fromClip leads to.
+vec3 unproject(vec2 uv, float depth01, mat4 fromClip) {
+    vec4 p = fromClip * vec4(uv * 2.0 - 1.0, depth01, 1.0);
+    return p.xyz / p.w;
 }
 
 /// Exponential slice coordinate to positive linear view depth (slice + 0.5 for a center, slice + 1 for the far bound). What fills a grid of slices and what reads it both slice by this pair, the clusters as far as the far plane and the froxels as far as the fog.

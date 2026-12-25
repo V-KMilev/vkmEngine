@@ -26,6 +26,16 @@ bool coated(Surface s) {
     return FEATURES && s.clearcoat > 0.001;
 }
 
+/// Light passes through @p s, its mask sampled per fragment.
+bool transmits(Surface s) {
+    return FEATURES && s.transmission > 0.001;
+}
+
+/// The share of light left after @p path meters in the material, all of it after none: the attenuation color to the power of the attenuation distances in it (KHR_materials_volume).
+vec3 volumeTransmittance(float path) {
+    return pow(max(u_material.attenuationColor.rgb, vec3(1e-4)), vec3(path / max(u_material.attenuationColor.a, 1e-4)));
+}
+
 /// The sheen lobe's directional albedo at this angle to the normal, from the BRDF LUT's third channel.
 float sheenAlbedo(float NdotX) {
     return texture(u_brdfLUT, vec2(NdotX, u_material.sheenColor.a)).b;
@@ -81,19 +91,12 @@ vec3 evaluateLight(
         diffTint = mix(vec3(1.0), u_material.subsurfaceColor.rgb, blend);
     }
 
-    // Thin transmission trades front diffuse for a back-lit term, tinted by Beer-Lambert absorption when a volume is declared.
+    // Thin transmission trades front diffuse for a back-lit term, tinted by what the material's thickness absorbs.
     vec3 transmitted = vec3(0.0);
-    if (FEATURES && s.transmission > 0.001) {
+    if (transmits(s)) {
         float kt = s.transmission * (1.0 - s.metallic);
         diffuse *= (1.0 - kt);
-        transmitted = kt * s.albedo / PI * max(dot(-N, L), 0.0);
-        if (u_material.thicknessFactor > 0.0) {
-            vec3 transmittance = pow(
-                max(u_material.attenuationColor.rgb, vec3(1e-4)),
-                vec3(u_material.thicknessFactor / max(u_material.attenuationColor.a, 1e-4))
-            );
-            transmitted *= transmittance;
-        }
+        transmitted = kt * s.albedo / PI * max(dot(-N, L), 0.0) * volumeTransmittance(u_material.thicknessFactor);
     }
 
     // Subsurface back translucency: a wrapped back-light through a broad lobe about the light's direction, so that a leaf glows looking toward the sun.
@@ -109,15 +112,14 @@ vec3 evaluateLight(
     // Clear coat: a dielectric GGX lobe on the geometric normal, smooth over the base's bumps, dimming the base by its Fresnel (KHR_materials_clearcoat without a coat normal map).
     vec3 ccContrib = vec3(0.0);
     float underCoat = 1.0;
-    float ccStrength = s.clearcoat;
-    if (FEATURES && ccStrength > 0.001) {
+    if (coated(s)) {
         vec3  Ng   = sh.Ng;
         float cNoL = max(dot(Ng, L), 0.0);
         float cNoV = max(dot(Ng, V), 1e-4);
         float cca = broadenedAlpha(s.clearcoatRoughness * s.clearcoatRoughness, sourceTan);
         float ccD = distributionGGX(max(dot(Ng, H), 0.0), cca);
         float ccV = visSmithCorrelated(cNoV, cNoL, cca);
-        float ccF = fresnelSchlick(VdotH, vec3(COAT_F0)).x * ccStrength;
+        float ccF = fresnelSchlick(VdotH, vec3(COAT_F0)).x * s.clearcoat;
         underCoat = 1.0 - ccF;
         baseLit *= underCoat;
         ccContrib = vec3(ccD * ccV * ccF) * cNoL;

@@ -135,15 +135,14 @@ class GLSceneCapture {
         void captureSurfels(const glm::vec3& position, float farPlane, const AttachFace& attach);
 
         /**
-         * @brief Draws the baked environment behind whatever the bound camera frames.
+         * @brief Draws an environment behind whatever the bound camera frames: the cube that the caller bound at IBLTextureSlots::ENV_CUBE.
          *
          * At the far plane, with depth writes and culling off, and no sun disc, which would blow out a capture. Leaves depth as the geometry after it wants: GLDepth::EYE_TEST, writes on.
          *
-         * @param ibl        The baked environment, found ready by the caller.
          * @param projection The bound camera's projection, which the sky draws by.
          * @param intensity  What the environment's radiance is scaled by.
          */
-        void drawSky(const GLIBL& ibl, const glm::mat4& projection, float intensity = 1.0f);
+        void drawSky(const glm::mat4& projection, float intensity = 1.0f);
 
     private:
         /**

@@ -17,7 +17,7 @@ layout(location = 2) out vec4 o_surface;
 /// The world point the depth puts at @p texel.
 vec3 scenePointAt(ivec2 texel) {
     const vec2 uv = (vec2(texel) + 0.5) / u_camera.viewport;
-    return worldPosFromDepth(uv, texelFetch(u_depth, texel, 0).r, u_camera.invViewProjection);
+    return unproject(uv, texelFetch(u_depth, texel, 0).r, u_camera.invViewProjection);
 }
 
 /// The world step from @p P at @p texel to the next texel along @p axis: the shorter of the steps either side, which across an edge is the one on the same surface, as the forward programs' derivatives are.

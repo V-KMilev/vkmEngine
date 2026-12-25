@@ -18,7 +18,7 @@ inline constexpr MaterialMap MATERIAL_MAPS[] = {
     {"Normal",       &MaterialAsset::normalTexture,              "Tangent-space normal map; the scale beside it sets how far it bends the surface"},
     {"Roughness",    &MaterialAsset::roughnessTexture,           "Roughness from the red channel, multiplied by the Roughness slider"},
     {"Metallic",     &MaterialAsset::metallicTexture,            "Metalness from the red channel, multiplied by the Metallic slider"},
-    {"AO",           &MaterialAsset::aoTexture,                  "Ambient occlusion from the red channel; darkens indirect light only"},
+    {"AO",           &MaterialAsset::aoTexture,                  "Ambient occlusion from the red channel; dims indirect light, and direct at grazing angles"},
     {"Emission",     &MaterialAsset::emissionTexture,            "Emissive color, multiplied by the Emission tint"},
     {"Metal+Rough",  &MaterialAsset::metallicRoughnessTexture,   "glTF packing: roughness in green, metallic in blue. Bound, it is used instead of the separate Roughness and Metallic maps"},
     {"AO+M+R",       &MaterialAsset::aoMetallicRoughnessTexture, "AO in red, roughness in green, metallic in blue. Bound, it is used instead of the three separate maps"},

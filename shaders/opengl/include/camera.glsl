@@ -1,5 +1,7 @@
 /** The per-frame camera block, laid out as CameraUBO (gl_camera.h). */
 
+#include "depth.glsl"
+
 layout(std140, binding = UBO_CAMERA) uniform CameraBlock {
     mat4  view;
     mat4  projection;
@@ -61,8 +63,7 @@ vec3 cameraBack() {
 
 /// The view-space point on the near plane through screen fraction @p uv: in a perspective view, the ray from the eye through it.
 vec3 nearPlaneAt(vec2 uv) {
-    vec4 p = u_camera.invProjection * vec4(uv * 2.0 - 1.0, NEAR_DEPTH, 1.0);
-    return p.xyz / p.w;
+    return unproject(uv, NEAR_DEPTH, u_camera.invProjection);
 }
 
 /// How far the ray through screen fraction @p uv runs per unit of view depth; 1 in an orthographic view.

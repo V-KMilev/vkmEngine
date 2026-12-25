@@ -222,17 +222,20 @@ void GLInstanceBatcher::addRuns(const BatchSource& source, MeshOf meshes) {
     }
 }
 
-const std::vector<InstanceDraw>& GLInstanceBatcher::buildSequential(
+const std::vector<InstanceDraw>& GLInstanceBatcher::buildBackToFront(
     const std::vector<uint32_t>& list,
     const BatchSource& source,
+    const glm::vec3& eye,
     MeshOf meshes
 ) {
     if (!beginBuild(list)) return m_draws;
+    sortByDistance(list, source.objects, eye);
 
     const RenderObjects& objects = source.objects;
     const GLAssetMirror& mirror = source.mirror;
     std::vector<uint32_t>& instances = m_list.instances();
-    for (const uint32_t object : list) {
+    for (const auto& entry : m_farthestFirst) {
+        const uint32_t object = entry.second;
         const ObjectDraw& draw = objects.draws[object];
         const bool mirrored = mirrors(objects.models[object]);
         const bool water    = draw.water != 0;
@@ -259,6 +262,24 @@ const std::vector<InstanceDraw>& GLInstanceBatcher::buildSequential(
 
     m_list.upload(source.stream);
     return m_draws;
+}
+
+void GLInstanceBatcher::sortByDistance(
+    const std::vector<uint32_t>& list,
+    const RenderObjects& objects,
+    const glm::vec3& eye
+) {
+    m_farthestFirst.clear();
+    m_farthestFirst.reserve(list.size());
+    for (const uint32_t object : list) {
+        // Not to its origin, which the parts of one model often share.
+        const glm::vec3 toEye = eye - objects.bounds[object].center();
+        m_farthestFirst.emplace_back(glm::dot(toEye, toEye), object);
+    }
+    // The index settles a tie, as std::stable_sort would without allocating a buffer each call.
+    std::sort(m_farthestFirst.begin(), m_farthestFirst.end(), [](const auto& a, const auto& b) {
+        return a.first != b.first ? a.first > b.first : a.second < b.second;
+    });
 }
 
 } // namespace Vkm::Engine

@@ -138,7 +138,6 @@ void GLForwardPass::drawCutouts(GLFrameContext& ctx, LitInputs lit) {
 
 void GLForwardPass::drawTransparent(GLFrameContext& ctx, LitInputs lit) {
     const RenderView& view = ctx.view;
-    sortTransparent(ctx);
 
     // Copy the opaque + sky scene for transmissive surfaces to refract, when one is drawn; blitColorFrom resolves the multisample color into the single-sample scratch.
     const auto refracts = [&](uint32_t object) {
@@ -161,32 +160,12 @@ void GLForwardPass::drawTransparent(GLFrameContext& ctx, LitInputs lit) {
     // A transparent surface does not reflect through the reflection pass; it dims what the surface behind it reflects, by its own opacity.
     setReflectRoughnessWritable(false);
 
-    m_batcher.buildSequential(m_transparentSorted, batchSource(ctx), ctx.meshes());
+    m_batcher.buildBackToFront(ctx.transparent, batchSource(ctx), view.camera.position, ctx.meshes());
     lit.decalCells = ctx.decals;
     LitRuns runs;
     runs.water   = &ctx.water;
     runs.blended = true;
     drawLit(litDrawing(ctx, m_programs), m_batcher, lit, runs);
-}
-
-void GLForwardPass::sortTransparent(const GLFrameContext& ctx) {
-    const RenderView& view = ctx.view;
-    const PagedArray<glm::mat4>& models = view.objects->models;
-    m_transparent.clear();
-    m_transparent.reserve(ctx.transparent.size());
-    for (const uint32_t object : ctx.transparent) {
-        const glm::vec3 toCam = view.camera.position - glm::vec3(models[object][3]);
-        m_transparent.emplace_back(glm::dot(toCam, toCam), object);
-    }
-    std::sort(
-        m_transparent.begin(),
-        m_transparent.end(),
-        [](const auto& a, const auto& b) { return a.first > b.first; }
-    );
-
-    m_transparentSorted.clear();
-    m_transparentSorted.reserve(m_transparent.size());
-    for (const auto& entry : m_transparent) m_transparentSorted.push_back(entry.second);
 }
 
 void GLForwardPass::drawWireframe(GLFrameContext& ctx, LitInputs lit) {

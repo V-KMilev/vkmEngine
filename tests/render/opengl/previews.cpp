@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -192,6 +193,102 @@ TEST("an asset shades the floor it stands on, and a clear one shows the floor th
     ) / backdrops;
     CHECK(through > 0.25f);
     CHECK(through < 0.75f);
+}
+
+TEST("glass in a picture shows what is behind it, the rest of its model and the studio's room, in its own color") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    MaterialAsset plain;
+    plain.type = MaterialType::Unlit;
+    const MaterialHandle white = r.add(std::move(plain), "test:preview white");
+    // Only blue light comes through it.
+    MaterialAsset blue;
+    blue.type                = MaterialType::Transparent;
+    blue.transmission        = 1.0f;
+    blue.thicknessFactor     = 0.01f;
+    blue.attenuationDistance = 0.001f;
+    blue.attenuationColor    = {0.01f, 0.01f, 1.0f};
+    const MaterialHandle glass = r.add(std::move(blue), "test:preview glass");
+
+    // A white ball inside one of glass: in a tile, and in a view, which has targets of its own.
+    std::vector<Picture> seen;
+    screen.shots({[&] {
+        for (const glm::uvec2 size : {glm::uvec2(SIDE), glm::uvec2(WIDTH, HEIGHT)}) {
+            PreviewRequest request = tileOf(r, seen.size() + 1, ball, glass, PreviewBackground::Dark, size);
+            request.draws.push_back({ball, white, glm::scale(glm::mat4(1.0f), glm::vec3(0.4f))});
+            seen.push_back(preview(screen, request));
+        }
+    }});
+    REQUIRE(seen.size() == 2u);
+    for (const Picture& picture : seen) {
+        REQUIRE(picture.width > 0u);
+        const glm::vec3 model = patch(picture, picture.width / 2 - 4, picture.height / 2 - 4);
+        // Below the white ball, where the glass has only the room behind it.
+        const glm::vec3 room = patch(picture, picture.width / 2 - 4, picture.height * 2 / 3);
+        CHECK(model.z > 10.0f * model.x);
+        CHECK(room.z > 10.0f * room.x);
+        CHECK(model.z > 2.0f * room.z);
+    }
+}
+
+TEST("of a model's two clear parts the nearer lies on top in its picture, and the farther shows through it") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    const MaterialHandle red   = glowing(r, "test:preview red", {1.0f, 0.0f, 0.0f});
+    const MaterialHandle green = glowing(r, "test:preview green", {0.0f, 1.0f, 0.0f});
+
+    // One behind the other, seen through a camera that frames a ball around both: first the red one nearer, then the green one.
+    PreviewRequest request = tileOf(r, 1, ball, red);
+    const glm::mat4& view  = request.camera.view;
+    const glm::vec3 toward = 0.3f * glm::vec3(view[0][2], view[1][2], view[2][2]);
+    std::vector<Picture> seen;
+    screen.shots({[&] {
+        for (const float side : {1.0f, -1.0f}) {
+            const auto part = [&](float along) {
+                const glm::mat4 there = glm::translate(glm::mat4(1.0f), along * toward);
+                return glm::scale(there, glm::vec3(0.4f));
+            };
+            request.key   = seen.size() + 1;
+            request.draws = {{ball, red, part(side)}, {ball, green, part(-side)}};
+            seen.push_back(preview(screen, request));
+        }
+    }});
+    REQUIRE(seen.size() == 2u);
+    const uint32_t middle = SIDE / 2 - 4;
+    const glm::vec3 redNearer   = patch(seen[0], middle, middle);
+    const glm::vec3 greenNearer = patch(seen[1], middle, middle);
+    std::printf("  the red one nearer: red %.0f, green %.0f; the green one: red %.0f, green %.0f\n", redNearer.x, redNearer.y, greenNearer.x, greenNearer.y);
+    // The one on top gives twice the light of the one it half covers.
+    CHECK(redNearer.x > 1.1f * redNearer.y);
+    CHECK(greenNearer.y > 1.1f * greenNearer.x);
+    CHECK_NEAR(redNearer.y, greenNearer.x, 10.0f);
+}
+
+TEST("a two-sided clear part shows its far side through its near one in its picture") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    const MaterialHandle clear = glowing(r, "test:preview clear", glm::vec3(0.3f));
+
+    std::vector<Picture> seen;
+    screen.shots({[&] {
+        for (const bool sides : {false, true}) {
+            r.edit(clear).doubleSided = sides;
+            r.commit(clear);
+            seen.push_back(preview(screen, tileOf(r, seen.size() + 1, ball, clear)));
+        }
+    }});
+    REQUIRE(seen.size() == 2u);
+    const uint32_t middle = SIDE / 2 - 4;
+    const float oneSide   = luminance(patch(seen[0], middle, middle));
+    const float twoSides  = luminance(patch(seen[1], middle, middle));
+    std::printf("  its near side alone %.0f, with its far one %.0f\n", oneSide, twoSides);
+    CHECK(twoSides > 1.1f * oneSide);
 }
 
 TEST("the previews' stage draws as it did") {

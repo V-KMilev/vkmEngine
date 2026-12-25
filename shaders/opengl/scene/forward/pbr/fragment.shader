@@ -50,21 +50,12 @@ vec3 environmentDiffuse(Surface s, vec3 irradiance, vec3 kD) {
 /// Screen-space refraction of @p color: what the surface reflects, @p reflected, stays whole and only the rest blends toward the scene behind, dimmed by the reflected share @p FssEss, so that glass keeps its highlights.
 vec3 refraction(Shading sh, Surface s, vec3 color, vec3 reflected, vec3 FssEss) {
     vec3 rdir = refract(-sh.V, sh.N, 1.0 / max(u_material.ior, 1.0));
-    if (dot(rdir, rdir) <= 0.0) return color;
-
-    float thickness = (u_material.thicknessFactor > 0.0) ? u_material.thicknessFactor : 0.5;
-    vec2 uv0 = screenUvOf(vWorldPos);
-    vec2 uv1 = screenUvOf(vWorldPos + rdir * thickness);
-    vec2 ruv = clamp(gl_FragCoord.xy / u_camera.viewport + (uv1 - uv0), vec2(0.0), vec2(1.0));
+    vec2 uv0  = screenUvOf(vWorldPos);
+    vec2 uv1  = screenUvOf(vWorldPos + rdir * u_material.thicknessFactor);
+    vec2 ruv  = clamp(gl_FragCoord.xy / u_camera.viewport + (uv1 - uv0), vec2(0.0), vec2(1.0));
 
     vec3 transmitted = texture(u_sceneColor, ruv).rgb * s.albedo;
-    if (u_material.thicknessFactor > 0.0 && u_material.attenuationColor.a > 0.0) {
-        float dist = u_material.thicknessFactor / max(abs(dot(sh.N, rdir)), 0.1);
-        transmitted *= pow(
-            max(u_material.attenuationColor.rgb, vec3(1e-4)),
-            vec3(dist / u_material.attenuationColor.a)
-        );
-    }
+    transmitted *= volumeTransmittance(u_material.thicknessFactor / max(abs(dot(sh.N, rdir)), 0.1));
     transmitted *= 1.0 - FssEss;
     return mix(color - reflected, transmitted, s.transmission * (1.0 - s.metallic)) + reflected;
 }
@@ -112,7 +103,7 @@ void main() {
 
     const vec2 dfg = shadingResponse(sh, s);
 
-    const bool litFromBehind = hasSubsurface() || (FEATURES && s.transmission > 0.001);
+    const bool litFromBehind = hasSubsurface() || transmits(s);
     uint count;
     vec3 Lo = directLight(sh, s, litFromBehind, count);
 
@@ -124,7 +115,7 @@ void main() {
     // Before refraction: its scene copy is already fogged.
     const vec4 fog   = fragmentFog();
     vec3       color = fogged(ambient + Lo + s.emission, fog, tracedAs);
-    if (FEATURES && u_hasSceneColor == 1 && s.transmission > 0.0) {
+    if (transmits(s) && u_hasSceneColor == 1) {
         color = refraction(sh, s, color, (ambientSpecular + g_directSpecular) * fog.a, FssEss);
     }
     writeColor(color, s.opacity, maskCoverage);

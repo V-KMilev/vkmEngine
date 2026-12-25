@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
+
+#include <glm/glm.hpp>
 
 #include "vkm_opengl/core/gl.h"
 
@@ -93,16 +96,18 @@ class GLInstanceBatcher {
         );
 
         /**
-         * @brief One instance per run, in input order, for back-to-front blending.
+         * @brief One instance per run, farthest from @p eye first by the middle of each object's box, for blending.
          *
-         * @param list    Indices of the objects to batch, already in draw order.
+         * @param list    Indices of the objects to batch.
          * @param source  What the build reads.
+         * @param eye     Where the view is seen from, in world space.
          * @param meshes  Level or Eye; a next level follows the one it fades from.
-         * @return The draws, in input order.
+         * @return The draws, in draw order.
          */
-        const std::vector<InstanceDraw>& buildSequential(
+        const std::vector<InstanceDraw>& buildBackToFront(
             const std::vector<uint32_t>& list,
             const BatchSource& source,
+            const glm::vec3& eye,
             MeshOf meshes = MeshOf::Level
         );
 
@@ -169,6 +174,13 @@ class GLInstanceBatcher {
         /// Lay m_keys' instances out in runs of equal keys, a command a run.
         void addRuns(const BatchSource& source, MeshOf meshes);
 
+        /// Fill m_farthestFirst with the objects of @p list, as buildBackToFront() orders them.
+        void sortByDistance(
+            const std::vector<uint32_t>& list,
+            const RenderObjects& objects,
+            const glm::vec3& eye
+        );
+
         /**
          * @brief Close a run: write its command, and join it to the last draw or start the next.
          *
@@ -186,6 +198,8 @@ class GLInstanceBatcher {
 
         std::vector<std::optional<SortKey>> m_handOvers;  ///< Each listed object's key for the next level of its hand-over, kept apart while the keys are made on several threads.
         GLDrawList                          m_list;
+
+        std::vector<std::pair<float, uint32_t>> m_farthestFirst;  ///< A back-to-front build's objects in draw order, each after its distance from the eye, squared.
 };
 
 } // namespace Vkm::Engine
