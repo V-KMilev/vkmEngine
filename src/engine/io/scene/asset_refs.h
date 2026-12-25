@@ -21,7 +21,7 @@ namespace SceneAssets {
     /**
      * @brief All the asset references of a set of entities, each with its kind.
      *
-     * `names` has those of behaviors, and of references that nothing served (AssetRef::missingName).
+     * `handles` has the key of each asset that a component holds. `names` has those of behaviors, the font of a UIText, and those of references that nothing served (AssetRef::missingName).
      *
      * What an asset itself refers to, such as a material's textures, is not included.
      */

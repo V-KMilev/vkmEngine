@@ -217,9 +217,12 @@ GpuTextureId prefabPicture(
 ) {
     uint64_t stamp = fnv1a64(path);
     for (const PreviewDraw& draw : figure) {
-        const MeshAsset* mesh  = resources.tryGet(draw.mesh);
-        const uint64_t look    = PreviewCache::materialStamp(resources, draw.material);
-        const uint64_t parts[] = {draw.mesh.id(), mesh ? mesh->version() + 1 : 0, draw.material.id(), look};
+        const MeshAsset* mesh = resources.tryGet(draw.mesh);
+        const uint64_t parts[] = {
+            mesh ? mesh->uid() : 0,
+            mesh ? mesh->version() : 0,
+            PreviewCache::materialStamp(resources, draw.material)
+        };
         stamp = fnv1a64Bytes(parts, sizeof(parts), stamp);
         stamp = fnv1a64Bytes(&draw.model, sizeof(draw.model), stamp);
     }
@@ -269,7 +272,7 @@ GpuTextureId pictureOfMesh(
     const MeshAsset& asset   = resources.get(mesh);
     const MaterialHandle own = resources.findByName<MaterialAsset>(asset.material);
     const uint64_t picture   = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
-    const uint64_t parts[]   = {version, own.id(), PreviewCache::materialStamp(resources, own)};
+    const uint64_t parts[]   = {version, PreviewCache::materialStamp(resources, own)};
     const uint64_t stamp     = fnv1a64Bytes(parts, sizeof(parts));
     if (!previews.due(picture, stamp)) return previews.latest(picture);
 
@@ -390,6 +393,7 @@ GpuTextureId assetPicture(
     StorageIndex key,
     uint64_t version
 ) {
+    previews.evictOther(type, key);
     switch (type) {
         case AssetType::Material:      return pictureOfMaterial(previews, resources, key);
         case AssetType::Mesh:          return pictureOfMesh(previews, resources, key, version);

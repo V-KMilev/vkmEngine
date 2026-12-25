@@ -16,11 +16,11 @@ A revision belongs to the manager, and a cache over many assets compares one of 
 |---|---|---|
 | A list of assets, what each one holds, what names what | `revision<Kinds...>()` for the kinds it reads, or `revision()` for all | Anything that a walk over them could see: an add, a commit, a swap, a replacement, a rename, a removal, another graph |
 | Values worked out from assets that exist already, such as a fixed mesh's box in the world | `revisionWithoutAdds<Kind>()` | The same, but for an add |
-| Handles and versions kept from frame to frame | `epoch()` | Another graph |
+| Handles and versions kept from frame to frame | `epoch()`, and each handle whole | Another graph, and another asset in the slot |
 
 **`revision` is the one to use.** It never repeats a number, whichever graph comes or goes, so a cache needs to compare nothing else. `revisionWithoutAdds` is for `VisibilitySystem`, which would otherwise work out its columns again at every asset that an arriving model adds.
 
-The **graph** is all the assets the manager holds. The editor empties it when it opens another project. The new graph starts again at the same indices, generations and versions, so the backend drops every copy when the epoch moves. A scene's load does not move the epoch, in a game or in the editor: the next world comes into the same graph, and what both worlds use is kept ([Loading a scene](../io/inside.md#loading-a-scene)).
+The **graph** is all the assets the manager holds. The editor empties it when it opens another project. The new graph starts again at the same indices, generations and versions, so the backend drops every copy when the epoch moves. A scene's load does not move the epoch, in a game or in the editor: the next world comes into the same graph, and what both worlds use is kept ([Loading a scene](../io/inside.md#loading-a-scene)). What the old world alone used goes, and the next asset takes its slot, under another generation and at the first version again. So a cache with something for each slot compares the generation too, and drops what is of another asset (`GLAssetMirror`, `PreviewCache::evictOther`).
 
 **An asset that still holds what its file gave is marked as read** (`markRead`, `Resource::isAsRead`). A world's load takes such an asset as it is, and reads any other again as the new world takes its place. So a world starts from its files, whatever a game or an unsaved edit changed, and a load that fails leaves those changes. When a file does not read, the empty asset that stands in for it is marked as read too. When an asset is read again and its file no longer reads, the asset keeps what it held and is not marked.
 

@@ -174,7 +174,7 @@ class MoveFileCommand : public Command {
             std::string said = "Moved " + from + " to " + to;
             if (!outcome.unwritten.empty()) {
                 const std::string count = std::to_string(outcome.unwritten.size());
-                said += "; " + count + " file(s) naming it could not be written: the Console says why";
+                said += "; " + count + " file(s) may still name the old path: the Console says why";
             }
             if (!outcome.code.empty()) {
                 const size_t more = outcome.code.size() - 1;

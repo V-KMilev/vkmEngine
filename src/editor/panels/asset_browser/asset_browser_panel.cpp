@@ -34,7 +34,6 @@
 #include "preview/asset_pictures.h"
 #include "session/asset/editor_cook.h"
 #include "session/asset/file_import.h"
-#include "preview/preview_cache.h"
 #include "system/audio/audio_system.h"
 #include "io/asset/asset_names.h"
 #include "import/material_import.h"
@@ -432,12 +431,7 @@ void AssetBrowserPanel::drawDeleteModal(EditorContext& ec) {
     const DialogResult r = dialogButtons(deletion.open, choice);
     const bool confirmed = r == DialogResult::Confirm;
     if (confirmed && !deletion.kind) EditorActions::deletePrefab(ec, deletion.name);
-    const bool deleted = confirmed && deletion.kind && deletion.key
-        && EditorActions::deleteAsset(ec, *deletion.kind, deletion.key);
-    // The picture is kept under the asset's slot, which the next asset of the kind may take.
-    if (deleted) {
-        ec.previews.evict(PreviewCache::thumbnailKey(*deletion.kind, deletion.key.index));
-    }
+    if (confirmed && deletion.kind && deletion.key) EditorActions::deleteAsset(ec, *deletion.kind, deletion.key);
     if (r != DialogResult::None) deletion.key = {};
     endDialog();
 }

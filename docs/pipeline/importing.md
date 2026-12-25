@@ -98,7 +98,7 @@ A mesh that only code makes fixed, and that no scene or prefab holds so, has no 
 - **The game and the server cook nothing.** They report an asset that is not cooked and leave it out. `vkm run` cooks before it plays.
 - **The names of files and folders must be UTF-8.** Any other is left out and reported, so rename it. An old archive can leave such names on Linux.
 
-**To move or rename a file, use the editor's Rename File,** in the menu of an asset's or a prefab's tile. It writes the new name into every file of the project that names the old one, as one undo step. Code under `src/` that spells the old path is not changed, but the editor says which. A file that `project.json` names is refused: change it in **File > Settings...** first. **Delete File** is refused while anything names the file. When you move a file outside the editor, whatever named it keeps the old name and is reported.
+**To move or rename a file, use the editor's Rename File,** in the menu of an asset's or a prefab's tile. It writes the new name into every file of the project that names the old one, as one undo step. Code under `src/` that spells the old path is not changed, but the editor says which. A file that `project.json` names is refused: change it in **File > Settings...** first. So is a picture that a model names, because the name is in the model's own file, and so is a model that would leave files beside it behind. **Delete File** is refused while anything names the file, and while a file that may name it does not read. When you move a file outside the editor, whatever named it keeps the old name and is reported.
 
 A new engine release may change the form of cooked files. That costs you one cook, and never a change to your own files.
 

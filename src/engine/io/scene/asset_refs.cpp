@@ -1,6 +1,7 @@
 #include "io/scene/asset_refs.h"
 
 #include "ecs/component/script/script_component.h"
+#include "ecs/component/ui/ui_text.h"
 #include "ecs/scene.h"
 #include "io/scene/scene_components.h"
 #include "resource/resource_manager.h"
@@ -20,6 +21,8 @@ void collectAssetRefs(
     VKM_SCENE_COMPONENTS(VKM_SCENE_ADD)
 #undef VKM_SCENE_ADD
 
+    const UIText* text = scene.tryGet<UIText>(id);
+    if (text && !text->font.empty()) refs.names.emplace_back(AssetType::Font, text->font);
     if (const ScriptComponent* script = scene.tryGet<ScriptComponent>(id)) {
         collectBehaviorAssetRefs(*script, resources, refs.names);
     }

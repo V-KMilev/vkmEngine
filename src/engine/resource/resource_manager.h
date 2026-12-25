@@ -530,7 +530,7 @@ class ResourceManager {
         /**
          * @brief A number that moves with every swap().
          *
-         * Code that keeps handles or versions from one frame to the next drops them when it has moved, as the assets that came in use the same handles and versions again.
+         * Code that keeps handles or versions from one frame to the next drops them when it has moved, as the assets that came in use the same handles and versions again. While it stands, a whole handle names an asset, and the slot alone does not: the slot of a removed asset goes to the next one, under another generation and at the first version again.
          *
          * @return The number, never 0.
          */

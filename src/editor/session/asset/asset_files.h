@@ -16,8 +16,10 @@ namespace AssetFiles {
  * @brief The files of the project that name another file or one of its parts.
  */
 struct Namers {
-    std::vector<std::string> files;  ///< Scenes, prefabs, `.material`, `.terrain`, `.import` and `project.json`.
-    std::vector<std::string> code;   ///< Code that contains its path. A move does not change it.
+    std::vector<std::string> files;   ///< Scenes, prefabs, `.material`, `.terrain`, `.import` and `project.json`.
+    std::vector<std::string> models;  ///< Models with the picture in a material, as they were last cooked. The editor cannot write a model's file.
+    std::vector<std::string> code;    ///< Code that contains its path. A move does not change it.
+    std::vector<std::string> unread;  ///< Files that did not read, so that they may name it too. Each is logged.
 };
 
 /**
@@ -25,7 +27,7 @@ struct Namers {
  */
 struct Outcome {
     std::string              refused;    ///< Why nothing was done, for the user. Empty when it was done.
-    std::vector<std::string> unwritten;  ///< The files that still name the old one, because they could not be written. Each is logged.
+    std::vector<std::string> unwritten;  ///< The files that may still name the old one, because they could not be read or written. Each is logged.
     std::vector<std::string> code;       ///< Code that contains the old path. A move does not change it.
 };
 
@@ -64,7 +66,7 @@ Target targetOf(const std::string& from, const std::string& typed);
  *
  * Its loaded assets keep their handles.
  *
- * A model is cooked again in the background. The move is refused when `project.json` names the file, or when a model would leave behind the files that it reads beside it.
+ * A model is cooked again in the background. The move is refused when `project.json` or a model names the file, or when a model would leave behind the files that it needs beside it.
  *
  * @param from      The file's name now.
  * @param to        Its new name.
@@ -84,7 +86,7 @@ Outcome move(
 /**
  * @brief Delete a file with its settings file and its loaded assets.
  *
- * Refused while any file of the project names it. The caller must check that nothing loaded uses it.
+ * Refused while any file of the project names it, or may name it because it does not read. The caller must check that nothing loaded uses it.
  *
  * @param file      The file's name.
  * @param project   The open project.

@@ -28,7 +28,9 @@ struct Handle {
     constexpr bool operator!=(const Handle& other) const noexcept { return key != other.key; }
 
     /**
-     * @brief The slot's index, for use as a map key, for sorting or for a log line.
+     * @brief The slot's index, for sorting, for a log line or for a table with a row for each slot.
+     *
+     * It does not name the asset: another one takes the slot when this one is gone. What is kept from one frame to the next compares the whole handle.
      */
     constexpr uint32_t id() const noexcept { return key.index; }
 };

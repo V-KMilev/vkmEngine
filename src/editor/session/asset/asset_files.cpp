@@ -24,6 +24,7 @@
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/byte_stream.h"
+#include "io/asset/cooked/asset_cook.h"
 #include "io/asset/terrain_file.h"
 #include "io/json/reflect_json.h"
 #include "io/list_files.h"
@@ -62,11 +63,12 @@ std::vector<fs::path> filesUnder(const fs::path& dir, Wanted&& wanted) {
     return files;
 }
 
-std::string textOf(const fs::path& path) {
+std::optional<std::string> textOf(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::string   text;
-    if (!in || !readRest(in, text)) return {};
-    return text;
+    if (in && readRest(in, text)) return text;
+    LOG_WARNING("%s could not be read; the names it holds are not known", path.string().c_str());
+    return std::nullopt;
 }
 
 std::string quoted(const std::string& name) {
@@ -121,10 +123,15 @@ void eachName(TerrainFile::Names& names, const std::function<void(std::string&)>
     }
 }
 
-bool names(const fs::path& path, const std::string& file) {
-    if (lowercaseExtension(path) != TERRAIN_EXTENSION) return spells(textOf(path), file);
+// None when the file does not read.
+std::optional<bool> names(const fs::path& path, const std::string& file) {
+    if (lowercaseExtension(path) != TERRAIN_EXTENSION) {
+        const std::optional<std::string> text = textOf(path);
+        if (!text) return std::nullopt;
+        return spells(*text, file);
+    }
     TerrainFile::Decoded read = readTerrain(path);
-    if (!read.error.empty()) return false;
+    if (!read.error.empty()) return std::nullopt;
     bool named = false;
     eachName(read.names, [&](std::string& name) { named = named || isOf(name, file); });
     return named;
@@ -146,7 +153,7 @@ bool rewriteText(const fs::path& path, const std::string& from, const std::strin
     renameIn(*text, from, to);
     WholeFileWrite file(path, std::ios::binary, "A file naming a moved asset");
     if (!file) return false;
-    file.stream().write(text.data(), static_cast<std::streamsize>(text.size()));
+    file.stream().write(text->data(), static_cast<std::streamsize>(text->size()));
     return file.commit();
 }
 
@@ -199,11 +206,18 @@ std::string whyNotMove(const std::string& from, const std::string& to, const Nam
     if (fs::exists(target, ec)) return to + " is taken";
     // A model finds the files beside it by their relative place.
     if (AssetName::isModel(from) && source.parent_path() != target.parent_path()) {
-        const size_t beside = filesNamedBy(source, ModelFiles::Read).size() - 1;
+        const std::vector<fs::path> needed = filesNamedBy(source, ModelFiles::AndImages);
+        const auto beside = std::count_if(needed.begin() + 1, needed.end(), [&](const fs::path& file) {
+            return fs::exists(file, ec);
+        });
         if (beside > 0) {
             return from + " reads " + std::to_string(beside)
                 + " file(s) beside it, which would stay behind: rename it in its folder";
         }
+    }
+    if (!namers.models.empty()) {
+        return namers.models.front() + " names " + from
+            + " in its own file, which the editor cannot write: it keeps its name and place";
     }
     // The editor holds project.json's values, so the next Save would write the old name back.
     if (std::find(namers.files.begin(), namers.files.end(), Project::FILE) != namers.files.end()) {
@@ -243,11 +257,33 @@ void cookMovedModel(EditorCook& cook, const std::string& to, std::vector<EditorC
     });
 }
 
+// Empty when no file names it or may name it.
 std::string namedBy(const Namers& namers, const std::string& file) {
-    const std::vector<std::string>& first = namers.files.empty() ? namers.code : namers.files;
-    const size_t others = namers.files.size() + namers.code.size() - 1;
-    if (others == 0) return first.front() + " names " + file;
-    return first.front() + " and " + std::to_string(others) + " other file(s) name " + file;
+    std::vector<std::string> all;
+    for (const auto* each : {&namers.files, &namers.models, &namers.code}) {
+        all.insert(all.end(), each->begin(), each->end());
+    }
+    if (all.empty() && namers.unread.empty()) return {};
+    if (all.empty()) return namers.unread.front() + " does not read, so it may name " + file;
+    if (all.size() == 1) return all.front() + " names " + file;
+    return all.front() + " and " + std::to_string(all.size() - 1) + " other file(s) name " + file;
+}
+
+// A model's cooked materials hold the names of its pictures, so that no model has to be parsed.
+std::vector<std::string> modelsNaming(const std::string& picture) {
+    std::vector<std::string> models;
+    if (AssetName::kindOf(picture) != AssetType::Texture) return models;
+    const AssetFolder& folder = AssetFolder::project();
+    for (const TableRow& row : folder.rows()) {
+        if (row.kind != AssetType::Material) continue;
+        const std::string file = AssetName::fileOf(row.name);
+        // The rows are ordered by name, so those of one model follow each other.
+        if (!AssetName::isModel(file) || (!models.empty() && models.back() == file)) continue;
+        std::string material;
+        if (!AssetCook::readMaterial(folder.cookedFile(row.cooked), material)) continue;
+        if (spells(material, picture)) models.push_back(file);
+    }
+    return models;
 }
 
 } // namespace
@@ -269,7 +305,7 @@ Namers namersOf(const std::string& file, const Project& project) {
 
     Namers namers;
     const std::string settings = AssetName::settingsOf(file);
-    for (const fs::path& path : authored) {
+    const auto look = [&](const fs::path& path, std::vector<std::string>& naming) {
         const std::string name = fromRoot(path);
         if (name == file || name == settings) return;
         const std::optional<bool> named = names(path, file);
@@ -282,10 +318,10 @@ Namers namersOf(const std::string& file, const Project& project) {
     if (spells(ReflectJson::toJson(project).dump(), file)) namers.files.push_back(Project::FILE);
     else if (fs::exists(saved, ec)) look(saved, namers.files);
     for (const fs::path& path : filesUnder(Roots::sources(), [](const std::string&) { return true; })) {
-        if (spells(textOf(path), file)) namers.code.push_back(fromRoot(path));
+        look(path, namers.code);
     }
-    std::sort(namers.files.begin(), namers.files.end());
-    std::sort(namers.code.begin(), namers.code.end());
+    namers.models = modelsNaming(file);
+    for (auto* each : {&namers.files, &namers.code, &namers.unread}) std::sort(each->begin(), each->end());
     return namers;
 }
 
@@ -329,6 +365,8 @@ Outcome move(
     for (const std::string& namer : namers.files) {
         if (!rewrite(Roots::resolveProjectPath(namer), from, to)) outcome.unwritten.push_back(namer);
     }
+    const size_t written = namers.files.size() - outcome.unwritten.size();
+    outcome.unwritten.insert(outcome.unwritten.end(), namers.unread.begin(), namers.unread.end());
     outcome.code = namers.code;
 
     AssetFolder& folder = AssetFolder::project();
@@ -341,18 +379,14 @@ Outcome move(
     for (const std::string& name : read) cookWritten(resources, name);
     // The parts of a model name each other in their cooked files.
     if (AssetName::isModel(to)) cookMovedModel(cook, to, loadedOf(resources, to));
-    const size_t written = namers.files.size() - outcome.unwritten.size();
     LOG_INFO("Moved %s to %s; %zu file(s) naming it written again", from.c_str(), to.c_str(), written);
     return outcome;
 }
 
 Outcome remove(const std::string& file, const Project& project, ResourceManager& resources) {
     Outcome outcome;
-    const Namers namers = namersOf(file);
-    if (!namers.files.empty() || !namers.code.empty()) {
-        outcome.refused = namedBy(namers, file);
-        return outcome;
-    }
+    outcome.refused = namedBy(namersOf(file, project), file);
+    if (!outcome.refused.empty()) return outcome;
     std::error_code ec;
     if (!fs::remove(Roots::resolveProjectPath(file), ec) || ec) {
         const std::string why = ec ? ec.message() : "it is not there";

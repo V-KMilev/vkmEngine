@@ -24,7 +24,7 @@ namespace EditorActions {
  *
  * This cannot be undone.
  *
- * Call it only outside a play session and for an asset that nothing uses, or it asserts. Refused with a toast when another asset of the file is used, or when the project still names the file. A delete also clears the undo history. The caller drops the asset's picture.
+ * Call it only outside a play session and for an asset that nothing uses, or it asserts. Refused with a toast when another asset of the file is used, or when the project still names the file. A delete also clears the undo history.
  *
  * @param ec   The frame.
  * @param type The asset's kind.

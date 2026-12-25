@@ -8,7 +8,9 @@
 
 #include "ecs/component/animation/animator.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "io/asset/material_file.h"
+#include "io/asset/texture_uses.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/font_asset.h"
@@ -58,7 +60,12 @@ void markOtherReads(const ResourceManager& resources, UsedSlots& used) {
     });
 }
 
-void texturesInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+void texturesInUse(
+    const EntityRefs& refs,
+    const Scene& scene,
+    const ResourceManager& resources,
+    UsedSlots& used
+) {
     markNamed(AssetType::Texture, refs, resources, used);
     // Also a material that no entity uses names its textures.
     resources.forEachOfType<MaterialAsset>([&](MaterialHandle, const MaterialAsset& m) {
@@ -66,6 +73,10 @@ void texturesInUse(const EntityRefs& refs, const ResourceManager& resources, Use
             if (m.*f.member) used.mark((m.*f.member).id());
         }
     });
+    const SkySettings& sky = scene.environment().sky;
+    if (const TextureHandle image = resources.findTexture(sky.hdrPath, textureUseOf(sky, "hdrPath"))) {
+        used.mark(image.id());
+    }
     markOtherReads(resources, used);
 }
 
@@ -126,7 +137,7 @@ void markUsed(
 ) {
     switch (type) {
         case AssetType::Material:      materialsInUse(refs, resources, used); break;
-        case AssetType::Texture:       texturesInUse(refs, resources, used); break;
+        case AssetType::Texture:       texturesInUse(refs, scene, resources, used); break;
         case AssetType::Mesh:          meshesInUse(refs, resources, used); break;
         case AssetType::Skeleton:      skeletonsInUse(refs, resources, used); break;
         case AssetType::AnimationClip: clipsInUse(refs, scene, resources, used); break;

@@ -87,7 +87,7 @@ class PreviewCache {
         static uint64_t libraryKey(AssetType type, const std::string& name);
 
         /**
-         * @brief A stamp of @p material as a picture shows it: its version and those of its maps.
+         * @brief A stamp of @p material as a picture shows it: which material it is and at which version, and the same of its maps.
          *
          * @param resources Holds the material and its maps.
          * @param material  One that is not loaded gives 0.
@@ -118,16 +118,6 @@ class PreviewCache {
             const TexturePictureRequest& req,
             uint64_t version
         );
-
-        /**
-         * @brief Whether to make a thumbnail now: it is out of date, and this frame can still read or draw one.
-         *
-         * @param key    The thumbnail's key.
-         * @param stamp  Everything that the picture shows.
-         * @param onDisk Whether it may be kept on disk.
-         * @return True when the caller must make it.
-         */
-        bool due(uint64_t key, uint64_t stamp, bool onDisk = true) const;
 
         /**
          * @brief The picture that @p key has now, up to date or not.
@@ -233,11 +223,21 @@ class PreviewCache {
         /**
          * @brief Release the picture of @p key.
          *
-         * Call it when the asset is destroyed.
+         * Call it when what shows the picture closes.
          *
          * @param key The key.
          */
         void evict(uint64_t key);
+
+        /**
+         * @brief Release the thumbnail under an asset's key when it is of another asset, one that had the slot before.
+         *
+         * Call it before the asset's own thumbnail is asked for.
+         *
+         * @param type  The asset's kind.
+         * @param asset The key of its handle.
+         */
+        void evictOther(AssetType type, StorageIndex asset);
 
         /**
          * @brief Release every picture when the asset graph has been replaced.
@@ -274,11 +274,17 @@ class PreviewCache {
          * A look is a stamp combined with the look of the stage (looked()).
          */
         struct Shown {
-            uint64_t stamp   = 0;      ///< The look of its last picture. 0 for none.
-            uint64_t made    = 0;      ///< The PictureMaking::hash of its picture. 0 when it could not be kept.
-            uint64_t asked   = 0;      ///< The PictureMaking::hash last asked of the disk. 0 for none.
-            uint64_t askedAt = 0;      ///< The look at which the disk was asked.
-            bool     waiting = false;  ///< The disk has not answered yet.
+            uint64_t look       = 0;           ///< The look that its step is about.
+            uint64_t made       = 0;           ///< The PictureMaking::hash of its picture. 0 when it could not be kept.
+            uint64_t asked      = 0;           ///< The PictureMaking::hash last asked of the disk. 0 for none.
+            uint32_t generation = UINT32_MAX;  ///< Of the handle of the asset that a thumbnail is of (evictOther). No handle has the empty entry's.
+            Step     step       = Step::Ask;
+        };
+
+        /// What a draw tells of the picture it made.
+        struct Drawn {
+            bool                 whole = true;  ///< Whether everything that it shows was loaded. If not, it is not kept.
+            std::vector<uint8_t> pixels;        ///< Empty when the GPU made them.
         };
 
         /// The last comparison of an asset in memory with the library.
@@ -400,7 +406,7 @@ class PreviewCache {
         KeptPictures       m_disk;
 
         std::unordered_map<uint64_t, Shown>         m_shown;
-        std::unordered_map<uint64_t, PictureMaking> m_keeping;   ///< Being read back from the GPU, each with what it was made from.
+        std::unordered_map<uint64_t, PictureMaking> m_keeping;   ///< Being read back from the GPU, each with what it was made from. Empty for one released since, which is not kept.
         std::unordered_map<uint64_t, InMemory>      m_inMemory;  ///< By Resource::uid.
 
         MemberJob<PreviewCache> m_job{*this, &PreviewCache::nextPiece, &PreviewCache::runPiece};

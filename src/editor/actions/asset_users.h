@@ -18,13 +18,13 @@ class Scene;
 /**
  * @brief Who uses each loaded asset.
  *
- * During a gesture or a play session, the answer is from before it.
+ * During a gesture or a play session, the answer is from before it, unless another world has opened since.
  */
 class AssetUsers {
     public:
         /// What uses the assets of one kind, by slot.
         struct Kind {
-            std::vector<uint8_t>  used;      ///< Not zero where an entity or another asset uses the slot, or another read of its file.
+            std::vector<uint8_t>  used;      ///< Not zero where an entity, the sky or another asset uses the slot, or another read of its file.
             std::vector<uint32_t> entities;  ///< How many entities name the slot.
 
             bool isUsed(uint32_t slot) const { return slot < used.size() && used[slot] != 0; }

@@ -25,7 +25,10 @@
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/ui/ui_image.h"
+#include "ecs/component/ui/ui_text.h"
+#include "ecs/settings/environment.h"
 #include "io/asset/asset_folder.h"
+#include "io/asset/texture_uses.h"
 #include "engine_defaults.h"
 #include "io/json/json_file.h"
 #include "io/project/project.h"
@@ -37,6 +40,7 @@
 #include "panels/inspector/inspector_panel.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -856,6 +860,32 @@ TEST("an asset in use is never deleted, and one nothing uses goes with the histo
     CHECK(!resources.isAlive(loose));
     CHECK(resources.isAlive(used));
     CHECK(desk.state.document.commands.undoDepth() == 0u);
+}
+
+TEST("the sky's image and a text's font, which are named by text alone, are in use") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    ResourceManager& resources = desk.resources();
+    Scene& scene = desk.scene();
+    SkySettings& sky = scene.environment().sky;
+    TextureAsset image;
+    image.params.width          = image.params.height = 1;
+    image.params.internalFormat = inferInternalFormat(4, textureUseOf(sky, "hdrPath").usage);
+    image.pixelData.assign(texelBytes(image.params.internalFormat), 128);
+    const std::string dusk   = "assets/textures/dusk.hdr";
+    const std::string script = "assets/fonts/script.ttf";
+    const TextureHandle painted = resources.add(std::move(image), dusk);
+    const FontHandle lettered = resources.add(FontAsset{}, script);
+    const EntityId sign = createEntity(desk.ec, EntityKind::Empty);
+    scene.add(sign, UIText{});
+    CHECK(!AssetUse::isUsed(AssetType::Texture, painted.key, scene, resources));
+    CHECK(!AssetUse::isUsed(AssetType::Font, lettered.key, scene, resources));
+
+    sky.hdrPath = dusk;
+    scene.get<UIText>(sign).font = script;
+    CHECK(AssetUse::isUsed(AssetType::Texture, painted.key, scene, resources));
+    CHECK(AssetUse::isUsed(AssetType::Font, lettered.key, scene, resources));
+    CHECK(AssetUse::usersOf(AssetType::Font, lettered.key, scene, resources) == std::vector<EntityId>{sign});
 }
 
 TEST("a file read for two uses is one tile in the Assets window, its color's, and what uses either read uses both") {

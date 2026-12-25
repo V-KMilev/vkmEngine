@@ -154,7 +154,7 @@ class FigurePictures : public NoPreviews {
         int                m_dead  = 0;
 };
 
-// A picture that is read comes back at the next collectPicture, as one from a GPU comes a frame later.
+// A picture that is read comes back at the next collectPicture as it was when it was asked for, as one from a GPU comes some frames later (hold).
 class KeepingPreviews : public NoPreviews {
     public:
         KeepingPreviews() = default;
@@ -181,18 +181,17 @@ class KeepingPreviews : public NoPreviews {
         }
 
         bool readPicture(uint64_t key) override {
-            if (m_pictures.count(key) == 0) return false;
+            const auto it = m_pictures.find(key);
+            if (it == m_pictures.end()) return false;
             ++m_reads;
-            m_reading.push_back(key);
+            m_reading.push_back({key, PreviewCache::THUMB_SIZE, it->second});
             return true;
         }
 
         bool collectPicture(PictureRead& read) override {
-            if (m_reading.empty()) return false;
-            read.key = m_reading.front();
+            if (m_held || m_reading.empty()) return false;
+            read = std::move(m_reading.front());
             m_reading.pop_front();
-            read.side   = PreviewCache::THUMB_SIZE;
-            read.pixels = m_pictures[read.key];
             return true;
         }
 
@@ -205,6 +204,8 @@ class KeepingPreviews : public NoPreviews {
 
         const std::vector<uint8_t>& pictureOf(uint64_t key) { return m_pictures[key]; }
 
+        void hold(bool held) { m_held = held; }
+
         int drawn() const { return m_drawn; }
         int laid() const { return m_laid; }
         int reads() const { return m_reads; }
@@ -216,8 +217,9 @@ class KeepingPreviews : public NoPreviews {
         int                                      m_drawn = 0;
         int                                      m_laid  = 0;
         int                                      m_reads = 0;
+        bool                                     m_held  = false;
         std::map<uint64_t, std::vector<uint8_t>> m_pictures;
-        std::deque<uint64_t>                     m_reading;
+        std::deque<PictureRead>                  m_reading;
 };
 
 PreviewRequest drawing(uint64_t key, MeshHandle mesh, MaterialHandle material) {
@@ -575,6 +577,32 @@ TEST("a prefab's picture draws its meshes where it stands them, and a file that 
     CHECK_NEAR(across, 2.0f, 1e-5f);
     CHECK_NEAR(up, 3.0f, 1e-5f);
     CHECK(prefabFigure(resources, "prefabs/none.json").empty());
+}
+
+TEST("a prefab's picture is drawn again when its figure has a mesh or a material in the slot of one that went") {
+    ResourceManager  resources;
+    FrameWork        work(&now);
+    CountingPreviews hooks;
+    PreviewCache     cache(hooks);
+    const auto drawnWith = [&](MeshHandle mesh, MaterialHandle material) {
+        beginFrame(work, cache);
+        prefabPicture(cache, resources, "prefabs/post.json", {{mesh, material}});
+        return hooks.drawn();
+    };
+    const MeshHandle post = resources.add(engineShape(EngineShapes::CUBE), "mesh:post");
+    const MaterialHandle plain = resources.add(MaterialAsset{}, "plain");
+    CHECK(drawnWith(post, plain) == 1);
+    CHECK(drawnWith(post, plain) == 1);
+
+    resources.remove(post);
+    const MeshHandle ball = resources.add(engineShape(EngineShapes::SPHERE), "mesh:ball");
+    REQUIRE(ball.id() == post.id());
+    CHECK(drawnWith(ball, plain) == 2);
+
+    resources.remove(plain);
+    const MaterialHandle red = resources.add(MaterialAsset{}, "red");
+    REQUIRE(red.id() == plain.id());
+    CHECK(drawnWith(ball, red) == 3);
 }
 
 TEST("a prefab's tile whose figure lost an asset is pictured once its figure is built again, never of the asset let go") {
@@ -943,6 +971,61 @@ TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn
     beginFrame(work, unloaded);
     CHECK(unloaded.libraryPicture(away, AssetType::Mesh, crateName) == 0);
     CHECK(shelf.laid() == 0);
+}
+
+TEST("an asset in the slot of one that went has no picture until its own is drawn, and the other's, back from the GPU by then, is not kept as its own") {
+    openProject();
+    AssetFolder& table = AssetFolder::project();
+    table.open();
+    const std::string crateName = "assets/crate.glb:mesh0";
+    const std::string ballName  = "assets/ball.glb:mesh0";
+    table.addRows({{crateName, {}, AssetType::Mesh, 1, {}}, {ballName, {}, AssetType::Mesh, 2, {}}}, {});
+
+    // As the loader adds a mesh: its data lands later, and moves the version on.
+    ResourceManager resources;
+    const auto add = [&](const std::string& name, uint64_t cooked) {
+        MeshAsset decoding = engineShape(EngineShapes::CUBE);
+        decoding.loading = true;
+        const MeshHandle mesh = resources.add(std::move(decoding), name);
+        resources.edit(mesh).setCooked(cooked);
+        return mesh;
+    };
+    const auto land = [&](MeshHandle mesh) {
+        resources.edit(mesh).loading = false;
+        resources.commit(mesh);
+    };
+
+    FrameWork       work(&now);
+    KeepingPreviews hooks;
+    PreviewCache    cache(hooks);
+    const auto pictured = [&](MeshHandle mesh) {
+        beginFrame(work, cache);
+        const uint64_t     version = resources.get(mesh).version();
+        const GpuTextureId picture = assetPicture(cache, resources, AssetType::Mesh, mesh.key, version);
+        diskDone();
+        return picture;
+    };
+
+    hooks.hold(true);
+    const MeshHandle crate = add(crateName, 1);
+    land(crate);
+    for (int i = 0; i < 3; ++i) pictured(crate);
+    REQUIRE(hooks.drawn() == 1);
+    REQUIRE(hooks.reads() == 1);
+
+    // As when the load of a scene drops what that scene does not use.
+    resources.remove(crate);
+    const MeshHandle ball = add(ballName, 2);
+    REQUIRE(ball.id() == crate.id());
+    CHECK(pictured(ball) == 0);
+    land(ball);
+    for (int i = 0; i < 3; ++i) pictured(ball);
+    CHECK(hooks.drawn() == 2);
+    CHECK(pictured(ball) != 0);
+
+    hooks.hold(false);
+    pictured(ball);
+    CHECK(!std::filesystem::exists(KeptPictures::pathOf(AssetType::Mesh, ballName)));
 }
 
 TEST("a picture that cannot be written costs itself alone, said in the log, and the next is written once the folder takes it") {

@@ -52,7 +52,7 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 - **"In use"** counts what saving the scene would name, and what other assets hold, such as the maps of a material or the layers of a terrain. A file read for two uses, such as a color and a normal map, is one tile, in use while either is. **Select Users** selects the entities that use an asset.
 - **Deleting an asset asks first, because there is no undo,** and it clears the undo history.
-- **Rename File**, in the menu of a tile, changes the name in every file of the project that names it, as one undo step. Give a path, and it moves the file too. **Delete File** is refused while anything names the file. Both wait until you stop the game. A prefab's tile has both too, and a prefab stays under `prefabs/`.
+- **Rename File**, in the menu of a tile, changes the name in every file of the project that names it, as one undo step. Give a path, and it moves the file too. Some files [keep their name and place](../pipeline/importing.md#cooking). **Delete File** is refused while anything names the file, and while a file that may name it does not read. Both wait until you stop the game. A prefab's tile has both too, and a prefab stays under `prefabs/`.
 - **Import** copies a file into the project's `assets/` and [cooks](../pipeline/importing.md#cooking) it while you work on. You can drop the file on the window, or browse to it. An image imports as a color. Data maps and normal maps come with their model, or through a material's slot, which knows what they are ([How an image is read](../resource/using.md#how-an-image-is-read)).
 
 ## Creating

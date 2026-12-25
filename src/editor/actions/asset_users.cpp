@@ -17,8 +17,8 @@ const AssetUsers::Kind& AssetUsers::of(const EditorCoreContext& ec, AssetType ty
     const CommandStack& history = ec.state.document.commands;
     const WorldStamp now = WorldStamp::of(scene, history, resources);
     const bool moved      = m_made && *m_made != now && settled(history, ec.play.isPlaying());
-    const bool otherGraph = m_made && m_graph != resources.epoch();
-    if (!m_made || moved || otherGraph) {
+    const bool otherWorld = m_made && (m_made->world != now.world || m_graph != resources.epoch());
+    if (!m_made || moved || otherWorld) {
         work(scene, resources);
         m_made  = now;
         m_graph = resources.epoch();
@@ -47,7 +47,7 @@ void AssetUsers::work(const Scene& scene, const ResourceManager& resources) {
         }
     });
 
-    // With no entity's names, markUsed adds only what another asset uses, and every read of a used texture's file.
+    // With no entity's names, markUsed adds only what the sky or another asset uses, and every read of a used texture's file.
     const SceneAssets::EntityAssetRefs none;
     for (const AssetType type : ASSET_DEPENDENCY_ORDER) {
         Kind& kind = m_kinds[static_cast<size_t>(type)];

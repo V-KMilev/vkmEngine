@@ -49,13 +49,13 @@ void markNamed(
 );
 
 /**
- * @brief Mark what markNamed() marks, and each asset of @p type that another asset uses.
+ * @brief Mark what markNamed() marks, and each asset of @p type that the sky or another asset uses.
  *
  * A texture is marked with every other read of its file.
  *
  * @param type      The kind to mark.
  * @param refs      What the entities name.
- * @param scene     Its Animators hold the clips that they fade from.
+ * @param scene     Its Animators hold the clips that they fade from, and its sky names an image.
  * @param resources The assets.
  * @param used      Takes the marks.
  */
@@ -68,7 +68,7 @@ void markUsed(
 );
 
 /**
- * @brief Whether an entity or another asset uses an asset, or another read of its file.
+ * @brief Whether an entity, the sky or another asset uses an asset, or another read of its file.
  *
  * @param type      The asset's kind.
  * @param key       The asset handle's key.

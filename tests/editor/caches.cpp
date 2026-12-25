@@ -68,6 +68,22 @@ TEST("who uses an asset is one walk for the Assets panel and its window, held th
     CHECK(!marked(desk, first));
 }
 
+TEST("who uses an asset is told of the world that is open, though Play began before anything asked in it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const MaterialHandle material = desk.resources().add(MaterialAsset{}, "test:material");
+    CHECK(entitiesUsing(desk, material) == 0u);
+
+    desk.scene().clear();
+    Mesh drawn;
+    drawn.material = material;
+    desk.scene().add(desk.scene().createEntity(), drawn);
+    desk.startPlay();
+    CHECK(entitiesUsing(desk, material) == 1u);
+    CHECK(marked(desk, material));
+    desk.stop();
+}
+
 TEST("what is worked out of the world stands while its stamp does, and never in play, whose world moves outside the history") {
     Bench bench;
     Desk& desk = bench.desk;

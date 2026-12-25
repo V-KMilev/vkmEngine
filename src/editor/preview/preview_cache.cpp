@@ -93,16 +93,16 @@ uint64_t PreviewCache::libraryKey(AssetType type, const std::string& name) {
 
 uint64_t PreviewCache::materialStamp(const ResourceManager& resources, MaterialHandle material) {
     const MaterialAsset* asset = resources.tryGet(material);
-    uint64_t stamp = asset ? asset->version() + 1 : 0;
-    if (!asset) return stamp;
+    if (!asset) return 0;
 
     // A texture that loads later changes the stamp.
-    const auto fold = [&](TextureHandle map) {
-        const TextureAsset* texture = map ? resources.tryGet(map) : nullptr;
-        const uint64_t version = texture ? texture->version() + 1 : 0;
-        stamp = fnv1a64Bytes(&version, sizeof(version), stamp);
+    uint64_t stamp = FNV1A_OFFSET_BASIS;
+    const auto fold = [&](const Resource* shown) {
+        const uint64_t parts[] = {shown ? shown->uid() : 0, shown ? shown->version() : 0};
+        stamp = fnv1a64Bytes(parts, sizeof(parts), stamp);
     };
-#define VKM_PREVIEW_FOLD_MAP(key, member, slot, usage, doc) fold(asset->member);
+    fold(asset);
+#define VKM_PREVIEW_FOLD_MAP(key, member, slot, usage) fold(resources.tryGet(asset->member));
     VKM_MATERIAL_MAPS(VKM_PREVIEW_FOLD_MAP)
 #undef VKM_PREVIEW_FOLD_MAP
     return stamp;
@@ -398,15 +398,23 @@ GpuTextureId PreviewCache::noted(
 
 void PreviewCache::evict(uint64_t key) {
     m_shown.erase(key);
-    m_keeping.erase(key);
+    // The GPU still hands the picture over, and by then the key may be of another asset.
+    if (const auto it = m_keeping.find(key); it != m_keeping.end()) it->second = {};
     m_hooks.releasePreview(key);
+}
+
+void PreviewCache::evictOther(AssetType type, StorageIndex asset) {
+    const uint64_t key = thumbnailKey(type, asset.index);
+    if (m_shown[key].generation == asset.generation) return;
+    evict(key);
+    m_shown[key].generation = asset.generation;
 }
 
 void PreviewCache::follow(uint64_t graph) {
     if (graph == m_graph) return;
     m_graph = graph;
     m_shown.clear();
-    m_keeping.clear();
+    for (auto& [key, making] : m_keeping) making = {};
     m_inMemory.clear();
     m_disk.forget();
     m_answer.reset();

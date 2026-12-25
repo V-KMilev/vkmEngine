@@ -92,7 +92,7 @@ void selectUsers(EditorContext& ec, const BrowserKind& kind, const AssetRow& row
     const Scene& scene = ec.world();
     const std::vector<EntityId> users = AssetUse::usersOf(kind.type, row.key, scene, ec.frame.resources);
     if (users.empty()) {
-        ec.state.shell.toasts.push(ToastKind::Info, row.name + " is held by another asset, not by an entity");
+        ec.state.shell.toasts.push(ToastKind::Info, "No entity uses " + row.name + ": the sky or another asset does");
         return;
     }
     ec.state.document.selection.clear();
@@ -165,7 +165,7 @@ void drawLoadedItems(TileFrame& frame, const BrowserKind& kind, const AssetRow& 
     ImGui::Separator();
     const char* used = orphan ? nullptr : "(in use - clear the references first)";
     frame.modals.drawItems(kind.type, row.key, row.name, ec.input.playing, used);
-    // When there are none, the loading screen or another asset uses it.
+    // When there are none, the sky or another asset uses it.
     if (!orphan && ImGui::MenuItem("Select Users")) selectUsers(ec, kind, row);
 }
 

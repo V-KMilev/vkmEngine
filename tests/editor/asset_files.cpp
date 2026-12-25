@@ -14,6 +14,7 @@
 #include "actions/asset_actions.h"
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
+#include "cook/cook.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/settings/environment.h"
@@ -281,6 +282,61 @@ TEST("a file that the project's settings name is neither renamed nor deleted, th
 
     project.icon.clear();
     CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "mark"));
+}
+
+TEST("a file that does not read may name any other: it refuses a delete, and a rename says that it may have the old path still") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    const std::string brick  = "assets/textures/brick.png";
+    const std::string ground = "assets/terrain/hill.terrain";
+    writeText(root / brick, png(60));
+    writeText(root / ground, "of another engine");
+    writeText(root / "assets/materials/bare.material", "");
+    const TextureHandle picture = loaded(desk, brick);
+    REQUIRE(picture);
+
+    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
+    CHECK(desk.said(ground + " does not read, so it may name " + brick + ": not deleted"));
+    CHECK(fs::exists(root / brick));
+    CHECK(desk.resources().isAlive(picture));
+    CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "stone"));
+    CHECK(desk.said("; 1 file(s) may still name the old path"));
+
+    // The empty material reads, and names nothing.
+    fs::remove(root / ground);
+    CHECK(EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
+    CHECK(!fs::exists(root / "assets/textures/stone.png"));
+}
+
+TEST("a picture that a model names is neither renamed nor deleted, and the model does not leave its folder without it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    const std::string crate = "assets/models/kit/crate.fbx";
+    const std::string paint = "assets/models/kit/maps/paint.png";
+    writeText(root / crate, fbxText(boxFaces({0, 0, 0}, {1, 1, 1}), 0, "maps/paint.png"));
+    writeText(root / paint, png(60));
+    REQUIRE(Cook::cookFile(AssetFolder::project(), crate));
+    const TextureHandle picture = loaded(desk, paint);
+    REQUIRE(picture);
+
+    // Nothing in the open world uses either.
+    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "wood"));
+    CHECK(desk.said(crate + " names " + paint + " in its own file"));
+    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
+    CHECK(desk.said(crate + " names " + paint + ": not deleted"));
+    CHECK(!EditorActions::moveFile(desk.ec, crate, "assets/props/crate.fbx"));
+    CHECK(desk.said(crate + " reads 1 file(s) beside it, which would stay behind"));
+    CHECK(holds(root / paint, png(60)));
+    CHECK(desk.resources().get(picture).name() == paint);
+    CHECK(fs::exists(root / crate));
+
+    CHECK(EditorActions::moveFile(desk.ec, crate, "assets/models/kit/box.fbx"));
+    desk.runCook();
+    fs::remove(root / paint);
+    CHECK(EditorActions::moveFile(desk.ec, "assets/models/kit/box.fbx", "assets/props/box.fbx"));
+    CHECK(fs::exists(root / "assets/props/box.fbx"));
 }
 
 TEST("a picture saved again outside the editor is read again in place by a look, its handle kept") {
