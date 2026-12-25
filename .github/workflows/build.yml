@@ -224,19 +224,12 @@ jobs:
       VKM_DOWNLOADS: http://127.0.0.1:8765
       VKM_COMPILER: ${{ matrix.compiler }}
     steps:
-      # Check out only the installers that people run, and no source.
+      # Check out only the installers that people run, and no source. Nothing else is installed, because a user's machine needs only the C library's headers, which a runner has.
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           sparse-checkout: tools/install
           sparse-checkout-cone-mode: false
-
-      # A Linux user installs the window system's headers before building. Windows needs none.
-      - name: Install the window system's headers
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
       - uses: actions/download-artifact@v8
         with:
@@ -325,6 +318,22 @@ jobs:
           done
           [ "$failed" = 0 ]
           ls "$RUNNER_TEMP/games"
+
+      # A game that takes players hosts with the server in its package, so each packaged server must serve. The server has no window. It prints `Serving` once it takes players (SERVING, tools/vkmcli/play.py). Each is killed before the next one starts, because two games may use the same port. Where no package holds a server, the pattern itself is run, and the step fails.
+      - name: Host with the packaged games
+        timeout-minutes: 5
+        run: |
+          cd "$RUNNER_TEMP/use-the-sdk"
+          for server in */dist/*/bin/*-server*; do
+            log="$(basename "$server").log"
+            "$server" > "$log" 2>&1 &
+            until grep -s "Serving '" "$log"; do
+              kill -0 $! || { cat "$log"; exit 1; }
+              sleep 0.2
+            done
+            kill -9 $!
+            wait $! || true
+          done
 
       - name: Use the SDK from cmd.exe
         if: runner.os == 'Windows'

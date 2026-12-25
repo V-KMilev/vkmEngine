@@ -123,7 +123,7 @@ Nothing runs on a push. A branch is built by hand, with `gh workflow run ci.yml 
 - **Build** makes the shipping engine and the SDK, and packs it.
 - **Test** builds everything, cooks the examples, and runs every test but the GPU's.
 - **GPU suite** runs the GPU's tests on a software renderer, on Linux.
-- **Use the SDK** installs the archive on a clean machine and makes, builds and packs games with it.
+- **Use the SDK** installs the archive on a clean machine, makes, builds and packs games with it, and starts the server of each package that has one.
 
 A compiler warning fails the build. A release then publishes the archives, the examples as games, the installers and `SHA256SUMS`, with its notes from `CHANGELOG.md`.
 

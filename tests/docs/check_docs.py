@@ -1111,6 +1111,17 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         self.assertGreater(len(tests), 100)
         self.assertEqual(found, [])
 
+    def test_no_workflow_names_an_example(self):
+        # A job that names an example fails once that example changes, and only on GitHub. So a job walks the examples' folder.
+        examples = {f.split('/')[1] for f in OURS if re.match(r'examples/[^/]+/', f)}
+        named = re.compile(rf'\b(?:{"|".join(examples)})\b', re.I)
+        workflows = [f for f in OURS if f.startswith('.github/workflows/')]
+        found = [f'{f}:{number}' for f in workflows
+                 for number, line in enumerate(text(ROOT / f).split('\n'), 1) if named.search(line)]
+        self.assertTrue(examples)
+        self.assertTrue(workflows)
+        self.assertEqual(found, [])
+
     def test_no_header_includes_every_scene_component_or_its_code(self):
         # The component list's own header only declares its types, and the code of each component's row and card is compiled once, in a file of its folder. A header that held them would rebuild every file that includes it when any component changes (docs/io/inside.md, "ComponentSerializer").
         every = {'io/scene/scene_component_types.h', 'io/scene/rows/component_rows.h', 'panels/inspector/component_cards.h'}

@@ -69,9 +69,9 @@ jobs:
           publish() {
             if gh release view "$TAG" > /dev/null 2>&1; then
               gh release upload "$TAG" release/* --clobber || return 1
-              # When a release's tag was deleted, GitHub keeps the release as a draft, so publish it again. With `legacy`, GitHub picks the latest release by version, so running an older one again never makes it the latest.
+              # When a release's tag was deleted, GitHub keeps the release as a draft, so publish it again. It still has the old tag's notes, so send the new ones too. With `legacy`, GitHub picks the latest release by version, so running an older one again never makes it the latest.
               gh api -X PATCH "$(gh release view "$TAG" --json apiUrl -q .apiUrl)" \
-                -f draft=false -f make_latest=legacy > /dev/null
+                -F draft=false -f make_latest=legacy -F body=@notes.md > /dev/null
             else
               gh release create "$TAG" release/* --title "vkmEngine ${TAG#v}" --notes-file notes.md
             fi
