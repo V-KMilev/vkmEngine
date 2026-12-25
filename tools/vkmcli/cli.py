@@ -150,11 +150,6 @@ def main() -> int:
         action="store_true",
         help="build it on the development engine: quicker, asserts on, for testing only"
     )
-    p.add_argument(
-        "--debug-info",
-        action="store_true",
-        help="keep the debug info in the binaries rather than beside them"
-    )
 
     subcommand(sub, [common, builds], "bench", (
         "  vkm bench                   a table, and a picture of each view in the logs; fails over budget or unsteady\n"

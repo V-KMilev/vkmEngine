@@ -27,12 +27,21 @@ function(vkm_gameplay_module_options target)
         )
     endif()
 
+    # A Release build asks for no debug info by itself, and an installed engine is one. A game's maker debugs the module, and a crash report needs its lines.
+    target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-g>)
+
     # The log category is set here, because a #define in a file would redefine the precompiled header's.
     target_precompile_headers(${target} PRIVATE <system/script/behavior_api.h>)
     target_compile_definitions(${target} PRIVATE VKM_LOG_CATEGORY="GAME")
 
-    # The host has already loaded the engine, and the loader matches it by name.
-    set_target_properties(${target} PROPERTIES SKIP_BUILD_RPATH ON)
+    # No search path, because the host has already loaded the engine, and the loader matches it by name.
+    set_target_properties(${target} PROPERTIES
+        SKIP_BUILD_RPATH         ON
+        BUILD_WITH_INSTALL_RPATH OFF
+    )
+
+    # For a code editor, which reads from compile_commands.json how each file is compiled.
+    set_target_properties(${target} PROPERTIES EXPORT_COMPILE_COMMANDS ON)
 endfunction()
 
 # vkm_check_engine_version(<project dir>)

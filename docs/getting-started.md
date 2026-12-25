@@ -101,7 +101,7 @@ mygame/
 
 - A new `.cpp` under `src/` is in the next build. You edit no list.
 - To bring in a model, an image or a sound, drop its file on the editor, or put it under `assets/`.
-- To use a library in your code, link it in `CMakeLists.txt` with `target_link_libraries(game_module PRIVATE ...)`.
+- To use a library in your code, link it in `CMakeLists.txt` with `target_link_libraries(game_module PRIVATE ...)`. Link it as a static library: a package carries no shared one of the game's own, so `vkm package` refuses a game that needs one.
 
 [Projects, scenes and files](io/using.md) says what every file is for.
 

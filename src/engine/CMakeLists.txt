@@ -49,11 +49,6 @@ target_compile_options(vkm_core PUBLIC
     -ffp-contract=off
 )
 
-# A gameplay module built against a shipping engine keeps its debug info, as the engine does.
-if(VKM_SHIPPING)
-    target_compile_options(vkm_core PUBLIC -g)
-endif()
-
 # Linked privately like the four libraries above. A consumer's PROFILE_ macro compiles a zone only where all of the client's options are defined, so the definitions are passed on.
 if(VKM_PROFILER)
     target_compile_definitions(vkm_core PUBLIC

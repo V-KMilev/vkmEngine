@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -19,36 +18,56 @@ from .project import Project, describe
 from .shell import EXE, capture, die, megabytes, note, platform_tag, program, say, size_of, step, typed
 
 
-def borrowed_libraries(exe: Path) -> list[str]:
-    """Return the libraries that the package loads from outside itself, without the system's own. Empty where no check can run."""
+def binaries(folder: Path) -> list[Path]:
+    """Return each program and library in `folder` once. The links of a versioned library lead to one file."""
+    found = []
+    for f in sorted(folder.iterdir()):
+        if f.is_symlink() or not f.is_file():
+            continue
+        with f.open("rb") as stream:
+            magic = stream.read(4)
+        if magic == b"\x7fELF" or magic[:2] == b"MZ":
+            found.append(f)
+    return found
+
+
+def borrowed_libraries(bindir: Path) -> list[str]:
+    """Return each library that a binary in the package's folder `bindir` loads and that neither the package nor the system has. Empty where no check can run."""
     if sys.platform.startswith("linux"):
-        return borrowed_on_linux(exe)
+        return borrowed_on_linux(bindir)
     if os.name == "nt":
-        return borrowed_on_windows(exe.parent)
+        return borrowed_on_windows(bindir)
     return []
 
 
-def borrowed_on_linux(exe: Path) -> list[str]:
-    """Return what the dynamic loader finds outside the package, as ldd reports it."""
-    try:
-        out = subprocess.run(["ldd", str(exe)], capture_output=True, encoding="utf-8", errors="replace", check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return []
+# What every player's Linux has: the kernel's own library, the loader, the parts of the GNU C library, and the compiler's runtime. The package carries that last one too, unless the system's own compiler built the engine (cmake/compiler_runtime.cmake).
+LINUX_LIBRARIES = {
+    "linux-vdso", "ld-linux-x86-64",
+    "libc", "libm", "libmvec", "libdl", "libpthread", "librt", "libresolv", "libutil", "libanl",
+    "libstdc++", "libgcc_s"
+}
 
-    here = str(exe.parent.resolve())
+
+def borrowed_on_linux(bindir: Path) -> list[str]:
+    """Return each library that a binary in the package loads from outside it, or does not find, as ldd reports it, without LINUX_LIBRARIES."""
+    ldd = program("ldd")
+    if not ldd:
+        return []
+    here = bindir.resolve()
+    # The game's module finds the engine's libraries through the program that loads it, so ldd is told to look in this folder. It gets no path, because LD_LIBRARY_PATH splits one at a colon.
+    env = {**os.environ, "LD_LIBRARY_PATH": ".", "LD_PRELOAD": ""}
+
     bad = []
-    for line in out.splitlines():
-        if "=>" not in line:
-            continue
-        name, _, rest = line.partition("=>")
-        # A line is "name => /path/to/lib (0x...)", and the path may hold a space.
-        path = re.sub(r"\s+\(0x[0-9a-fA-F]+\)$", "", rest.strip())
-        if not path.startswith("/"):
-            continue
-        if path.startswith(("/lib", "/usr/lib", "/lib64", "/usr/lib64")):
-            continue
-        if not path.startswith(here):
-            bad.append(f"{name.strip()} -> {path}")
+    for binary in binaries(here):
+        rc, out = capture([ldd, f"./{binary.name}"], cwd=here, env=env)
+        if rc:
+            die(f"ldd could not read {binary.name}:\n{out}")
+        # A line is "name => /path/to/library (0x...)" or "name => not found". The loader's own name can be a path.
+        for library, found in re.findall(r"^\s*(.+?) => (.*?)(?: \(0x[0-9a-fA-F]+\))?$", out, re.MULTILINE):
+            name = Path(library).name
+            carried = found != "not found" and (here / found).parent == here
+            if not carried and name.partition(".so")[0] not in LINUX_LIBRARIES:
+                bad.append(f"{binary.name} -> {name} ({found})")
     return bad
 
 
@@ -61,9 +80,7 @@ def borrowed_on_windows(bindir: Path) -> list[str]:
     carried = {f.name.lower() for f in bindir.iterdir()}
 
     bad = []
-    for binary in sorted(bindir.iterdir()):
-        if binary.suffix.lower() not in (".exe", ".dll"):
-            continue
+    for binary in binaries(bindir):
         rc, out = capture([objdump, "-p", binary])
         for dll in re.findall(r"DLL Name:\s*(\S+)", out) if rc == 0 else []:
             # Windows resolves the API sets itself.
@@ -81,14 +98,7 @@ def split_debug_info(bindir: Path, symbols: Path) -> bool:
         return False
     symbols.mkdir(parents=True)
 
-    for f in sorted(bindir.iterdir()):
-        # The links of a versioned library lead to one file.
-        if f.is_symlink() or not f.is_file():
-            continue
-        with f.open("rb") as stream:
-            magic = stream.read(4)
-        if magic != b"\x7fELF" and magic[:2] != b"MZ":
-            continue
+    for f in binaries(bindir):
         debug = symbols / (f.name + ".debug")
         for cmd in (
             [objcopy, "--only-keep-debug", f, debug],
@@ -283,8 +293,6 @@ class Package:
     archive: bool = False
     # With asserts on, for testing and not for players.
     development_engine: bool = False
-    # Otherwise the debug info is moved out beside the package.
-    debug_info: bool = False
     # How many jobs the builds of its engine and its module may run at once.
     jobs: int | None = None
 
@@ -301,7 +309,6 @@ def cmd_package(args) -> int:
         server=args.server,
         archive=args.archive,
         development_engine=args.development,
-        debug_info=args.debug_info,
         jobs=args.jobs
     )
     rc, folder, _ = package(choices)
@@ -391,7 +398,7 @@ def say_what_was_made(choices: Package, engine: Engine, game_exe: Path, seconds:
 
 
 def assemble(choices: Package, engine: Engine, module: Path, out: Path) -> Path:
-    """Write the game into the empty folder `out`, laid out as an install of its engine, and return its executable. Its symbols go beside it, unless it keeps its debug info."""
+    """Write the game into the empty folder `out`, laid out as an install of its engine, and return its executable. Its symbols go beside it."""
     programs = out / engine.dir.name
     hosts = copy_programs(choices, engine, module, programs)
     copy_files(choices.project, engine, out)
@@ -453,12 +460,11 @@ def copy_files(project: Project, engine: Engine, out: Path):
 
 
 def finish_programs(choices: Package, game_exe: Path, symbols: Path):
-    """Move the programs' debug info to `symbols` unless it is kept, stamp the executable for Explorer on Windows, and check that it loads no library the package does not carry."""
-    if not choices.debug_info:
-        with step("debug info, moved out beside the package", symbols):
-            split = split_debug_info(game_exe.parent, symbols)
-        if not split:
-            say("no objcopy on PATH, so the package keeps its debug info")
+    """Move the programs' debug info to `symbols`, stamp the executable for Explorer on Windows, and check that it loads no library the package does not carry."""
+    with step("debug info, moved out beside the package", symbols):
+        split = split_debug_info(game_exe.parent, symbols)
+    if not split:
+        say("no objcopy on PATH, so the package keeps its debug info")
 
     # After the split, because objcopy must read the executable as the linker wrote it.
     if os.name == "nt":
@@ -468,9 +474,9 @@ def finish_programs(choices: Package, game_exe: Path, symbols: Path):
             say(f"{game_exe.name}: {unstamped}")
 
     with step("checking it carries every library it loads"):
-        borrowed = borrowed_libraries(game_exe)
+        borrowed = borrowed_libraries(game_exe.parent)
     if borrowed:
         die(
-            "the package borrows libraries it does not carry, so it would run "
-            "only on this machine:\n  " + "\n  ".join(borrowed)
+            "the package borrows libraries it does not carry, so it would run only on this machine. "
+            "Link a library of the game's own as a static one.\n  " + "\n  ".join(borrowed)
         )

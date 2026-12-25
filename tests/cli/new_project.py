@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tarfile
 import time
 import unittest
@@ -15,7 +16,7 @@ from pathlib import Path
 import _vkm
 from _vkm import vkm
 
-from vkmcli import engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import build, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
 from vkmcli.shell import EXE, platform_tag  # noqa: E402
 
 # The project and its folder. Cyrillic, which a Windows code page such as 1252 does not hold.
@@ -68,6 +69,17 @@ class NewProject(unittest.TestCase):
         made = described(self.project)
         for built in (made.module, made.table, made.package_list):
             self.assertTrue(built.is_file(), built)
+
+    def test_a_module_built_on_a_release_is_one_that_a_debugger_and_a_code_editor_read(self):
+        # Every release is a Release build, whose own flags ask for no debug info. The engine of this tree may be of another type.
+        released = engine.Engine(self.engine.file)
+        released.said["buildType"] = "Release"
+        self.assertEqual(vkm("new", self.where / "on_a_release").returncode, 0)
+        made = described(self.where / "on_a_release")
+        self.assertEqual(build.build_module(made, released, jobs=4), 0)
+        self.assertIn(b".debug_line", made.module.read_bytes())
+        listed = json.loads((build.tree(made, released) / "compile_commands.json").read_text(encoding="utf-8"))
+        self.assertLessEqual(set(made.folders.sources.glob("*.cpp")), {Path(entry["file"]) for entry in listed})
 
     def test_the_package_answers_where_it_put_the_game(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
@@ -185,6 +197,18 @@ class NewProject(unittest.TestCase):
         with tarfile.open(self.archive()) as t:
             self.assertEqual({(file.uid, file.gid, file.uname, file.gname) for file in t}, {(0, 0, "root", "root")})
 
+    def test_no_program_or_library_of_the_package_loads_from_the_folder_it_is_started_in(self):
+        if os.name == "nt":
+            self.skipTest("only on Linux does a binary carry a search path")
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        # Each binary loads the C library. One that looks in the folder it is started in finds this empty file, and fails.
+        started_in = _vkm.scratch("started_in")
+        (started_in / "libc.so.6").touch()
+        for binary in (self.programs() / GAME, *self.programs().glob("*.so*")):
+            with self.subTest(binary.name):
+                loads = subprocess.run(["ldd", binary], cwd=started_in, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+                self.assertRegex(loads.stdout, r"libc\.so\.6 => /")
+
     def packaged_with_a_loader_that(self, script: str):
         """Package again, with a scene that only this run has and `script` in place of ldd, which the last check of a package calls. Return what vkm did, and the packages folder as it was before."""
         if os.name == "nt":
@@ -210,6 +234,15 @@ class NewProject(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn("borrows libraries it does not carry", ran.stdout)
         self.assertEqual(listing(self.package.parent), before)
+
+    def test_a_package_whose_own_code_needs_a_library_it_does_not_carry_is_refused(self):
+        module = described(self.project).module.name
+        missing = "libmissing.so => not found"
+        installed = "libinstalled.so.4 => /usr/lib/libinstalled.so.4 (0x0)"
+        ran, _ = self.packaged_with_a_loader_that(f"case $1 in */{module}) echo '{missing}'; echo '{installed}';; esac")
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn(f"{module} -> libmissing.so (not found)", ran.stdout)
+        self.assertIn(f"{module} -> libinstalled.so.4 (/usr/lib/libinstalled.so.4)", ran.stdout)
 
     def test_a_package_stopped_part_way_leaves_the_last_one_whole_and_none_half_made(self):
         # As the editor's Stop does, while the package waits for its last check.

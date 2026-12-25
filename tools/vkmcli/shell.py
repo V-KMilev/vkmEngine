@@ -56,7 +56,7 @@ def run(cmd, **kw) -> int:
     return rc
 
 
-def capture(cmd) -> tuple[int, str]:
+def capture(cmd, **kw) -> tuple[int, str]:
     """Run a command and return its exit code and its output."""
     if VERBOSE:
         show(cmd)
@@ -65,7 +65,8 @@ def capture(cmd) -> tuple[int, str]:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         encoding="utf-8",
-        errors="replace"
+        errors="replace",
+        **kw
     )
     return done.returncode, done.stdout
 

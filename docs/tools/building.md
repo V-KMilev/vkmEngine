@@ -162,7 +162,7 @@ Two flags keep the physics the same on every machine ([determinism](../physics/i
 
 With GCC every target also vectorizes as at `-O2` (`-fvect-cost-model=very-cheap`), because GCC compiles some loops to wrong results with the model of `-O3`.
 
-`RelWithDebInfo` keeps line tables only (`-g1`), enough for a backtrace or a profiler to name the function and the line. Use a `Debug` build to step with locals. The tests' own code, `vkm_engine_harness` and the binaries that link it, compiles at `-O1` in `Release` and `RelWithDebInfo`; the engine it tests keeps its flags.
+`RelWithDebInfo` keeps line tables only (`-g1`), enough for a backtrace or a profiler to name the function and the line. Use a `Debug` build to step with locals. A gameplay module keeps its debug info (`-g`) in `Release` too, because an installed engine is a `Release` build and a game is debugged on it. The tests' own code, `vkm_engine_harness` and the binaries that link it, compiles at `-O1` in `Release` and `RelWithDebInfo`; the engine it tests keeps its flags.
 
 ### Sanitizers
 

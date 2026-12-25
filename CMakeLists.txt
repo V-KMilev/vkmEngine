@@ -31,11 +31,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # A static library that is linked into a shared one must be position-independent.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# The executables look for the shared engine beside them, because `vkm package` copies both out together.
+# The executables look for the shared engine beside them, because `vkm package` copies both out together. They are linked with the search path of an install. CMake pads a path that an install would rewrite with empty parts, and Linux's loader reads an empty part as the folder the program is started in.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
-set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
 set(CMAKE_INSTALL_RPATH "$ORIGIN")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
