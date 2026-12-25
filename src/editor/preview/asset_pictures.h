@@ -24,7 +24,7 @@ struct SkeletonAsset;
 /**
  * @brief The picture of a loaded asset, for a tile, a picker or a slot.
  *
- * It is made only when it is due (PreviewCache::due).
+ * It is made again when what it shows has changed (PreviewCache).
  *
  * @param previews  Holds the picture.
  * @param resources Holds the asset and what its picture draws.

@@ -368,7 +368,7 @@ TEST("a shader of the engine's folder written on disk is taken up whatever the w
     uint32_t swapped = 0, again = 0;
     std::vector<Picture> frames;
     screen.play(UNDER_WAY + 3, [&](int frame) {
-        const uint32_t reloaded = screen.backend().editorHooks()->reloadChangedShaders();
+        const uint32_t reloaded = screen.backend().editorHooks()->lookAtShaders()();
         const int after = frame - UNDER_WAY;
         if (after == 1) swapped = reloaded;
         if (after == 2) again = reloaded;

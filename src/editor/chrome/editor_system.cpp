@@ -56,7 +56,6 @@
 #include "overlays/viewport_notices.h"
 #include "overlays/asset_drop.h"
 #include "resource/resource_manager.h"
-#include "world_stamp.h"
 
 namespace Vkm::Engine {
 
@@ -308,7 +307,7 @@ EditorContext EditorSystem::beginFrame(FrameContext& ctx) {
     serviceFrame(ec);
     m_state.shell.changes.resolve(ec, m_scriptModule);
     m_previews.follow(ctx.resources.epoch());
-    m_previews.onFrameBegin(ctx.work, settled(m_state.document.commands, m_play.isPlaying()));
+    m_previews.onFrameBegin(ctx.work, m_state.document.commands, m_play.isPlaying());
     m_play.update(ctx);
 
     ec.opening = worldOpens(ctx, coverInView(ctx));

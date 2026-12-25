@@ -222,7 +222,7 @@ const BrowserKind BROWSER_KINDS[] = {
     kind<TextureAsset>(
         "Textures",
         {"No textures yet", "Import brings in an image of the project, or drop one on the window from elsewhere."},
-        {"Import...", "Import an image as color - PNG, JPG, TGA or BMP", Verb::ImportTexture},
+        {"Import...", "Import an image - PNG, JPG, TGA or BMP as color, or HDR for a sky", Verb::ImportTexture},
         {},
         &textureBadge
     ),

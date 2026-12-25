@@ -257,7 +257,7 @@ void AssetBrowserPanel::drawGrid(EditorContext& ec) {
 void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
     const ResourceManager& resources = ec.frame.resources;
     const std::array<uint64_t, 2> at = {resources.epoch(), ec.state.document.commands.revision()};
-    if (m_prefabsAt == at || (m_prefabsAt && ec.state.document.commands.mergeTarget())) return;
+    if (m_prefabsAt == at || (m_prefabsAt && ec.state.document.commands.inGesture())) return;
     // A prefab whose file has not changed keeps its figure, as long as the same set of assets is loaded.
     const bool sameGraph = m_prefabsAt && (*m_prefabsAt)[0] == at[0];
     m_prefabsAt = at;

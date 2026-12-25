@@ -1,5 +1,6 @@
 // The editor's previews on the GPU, asked for as the editor asks (preview/preview_framing.h): an asset on the previews' stage, and a texture's picture.
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -15,8 +16,10 @@
 
 #include "core/frame_work.h"
 #include "ecs/settings/environment.h"
+#include "gl_backend.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/render_settings.h"
+#include "offline/gl_sky.h"
 #include "preview/preview_assets.h"
 #include "preview/preview_framing.h"
 #include "resource/asset/texture_asset.h"
@@ -141,6 +144,35 @@ TEST("a preview stands on the editor's dark under either tonemap, and is the sam
     }
     CHECK(differing(seen[0], seen[1], 2) < 0.001f);
     CHECK(differing(seen[0], seen[2]) > 0.02f);
+}
+
+TEST("a preview under the scene's sky is out of date once another sky is baked, and one on the stage is not") {
+    constexpr int MOST = 3000;  // The most frames it plays; it only stops a hang.
+    Screen screen;
+    Scene& scene = screen.scene();
+    yard(scene, screen.resources());
+    const EditorRenderHooks& hooks = *screen.backend().editorHooks();
+    const GLSky& sky = screen.gl().sky();
+    const auto looks = [&hooks] { return std::array{hooks.previewLook(false), hooks.previewLook(true)}; };
+    std::array<uint64_t, 2> before{}, after{};  // On the stage, and under the sky.
+    bool changed = false;
+    bool asked   = false;
+    screen.play(MOST, [&](int) {
+        if (!changed) {
+            if (sky.baking() || !screen.readiness().ready()) return;
+            before = looks();
+            // Of what a preview takes from the scene, only the baked sky holds it.
+            scene.environment().night.radiance = glm::vec3(0.5f);
+            changed = true;
+            return;
+        }
+        asked = asked || sky.baking();
+        if (!asked || sky.baking()) return;
+        after = looks();
+        screen.finish();
+    });
+    CHECK(after[0] == before[0]);
+    CHECK(after[1] != before[1]);
 }
 
 TEST("an asset shades the floor it stands on, and a clear one shows the floor through it") {

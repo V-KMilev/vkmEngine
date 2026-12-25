@@ -93,7 +93,7 @@ void AssetGrid::pickShown(EditorContext& ec, const BrowserKind& kind, bool unuse
 void AssetGrid::readRoles(EditorContext& ec, const BrowserKind& kind) {
     const ResourceManager& resources = ec.frame.resources;
     const uint64_t rolesAt = resources.revision<MaterialAsset>();
-    const bool midGesture = ec.state.document.commands.mergeTarget() != nullptr && m_rolesAt != 0;
+    const bool midGesture = ec.state.document.commands.inGesture() && m_rolesAt != 0;
     if (kind.type != AssetType::Texture || midGesture || m_rolesAt == rolesAt) return;
     m_roles.clear();
     resources.forEachOfType<MaterialAsset>([&](MaterialHandle, const MaterialAsset& material) {

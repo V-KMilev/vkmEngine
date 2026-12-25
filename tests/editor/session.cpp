@@ -1,6 +1,8 @@
-// The scene's files: open, save, paste, and a new build of the module.
+// The scene's files: open, save, paste, and the reload of a new build of the module and of changed shaders.
 
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -70,6 +72,43 @@ int countEntities(const Scene& scene) {
     scene.forEachEntity([&](EntityId) { ++count; });
     return count;
 }
+
+// A look at the shaders lasts until letGo(), and each finds two to reload.
+class HeldShaders : public NoPreviews {
+    public:
+        static constexpr uint32_t FOUND = 2;
+
+    public:
+        HeldShaders() = default;
+        ~HeldShaders() override = default;
+
+        HeldShaders(const HeldShaders& other) = delete;
+        HeldShaders& operator=(const HeldShaders& other) = delete;
+
+        HeldShaders(HeldShaders && other) = delete;
+        HeldShaders& operator=(HeldShaders && other) = delete;
+
+    public:
+        std::function<uint32_t()> lookAtShaders() override {
+            ++m_looks;
+            m_free.wait();
+            return [this] {
+                m_reloadedOn = std::this_thread::get_id();
+                return FOUND;
+            };
+        }
+
+        void letGo() { m_let.set_value(); }
+
+        int looks() const { return m_looks; }
+        std::thread::id reloadedOn() const { return m_reloadedOn; }
+
+    private:
+        std::promise<void>       m_let;
+        std::shared_future<void> m_free = m_let.get_future().share();
+        std::atomic<int>         m_looks{0};
+        std::thread::id          m_reloadedOn;
+};
 
 std::string sceneFile(const fs::path& root, const char* name, int cubes) {
     Bench maker;
@@ -418,6 +457,47 @@ TEST("a new build of the module, seen by its stamp, is reloaded, and a stamp alr
     desk.state.shell.changes.request(WorldChange::ReloadCode);
     CHECK(reloads());
     CHECK(countEntities(desk.scene()) == 1);
+}
+
+TEST("no frame waits for the look at the shaders, one look runs at a time, and the frame that takes it reloads them") {
+    HeldShaders shaders;
+    openProject();
+    Bench bench;
+    Desk& desk   = bench.desk;
+    Clock& clock = desk.ec.frame.clock;
+    clock.setPaused(true);
+    clock.beginFrame();
+    EditorCoreContext ec{
+        desk.ec.frame,
+        desk.state,
+        desk.ec.cameraController,
+        shaders,
+        desk.ec.audioSystem,
+        desk.session,
+        desk.play
+    };
+    const ScriptModule module;
+    ReloadWatcher watcher(module);
+    const auto frameUntilLook = [&] {
+        clock.requestStep(static_cast<int>(std::ceil(EditorCook::LOOK_INTERVAL / clock.fixedStep())));
+        clock.beginFrame();
+        while (clock.consumeFixedStep()) {}
+        watcher.update(ec);
+    };
+
+    frameUntilLook();
+    WAIT_FOR(shaders.looks() == 1);
+    frameUntilLook();
+    CHECK(desk.sayings().empty());
+    shaders.letGo();
+    desk.runCook();
+    CHECK(shaders.looks() == 1);
+    CHECK(shaders.reloadedOn() == std::this_thread::get_id());
+    CHECK(desk.said("Reloaded " + std::to_string(HeldShaders::FOUND) + " shader(s)"));
+
+    frameUntilLook();
+    desk.runCook();
+    CHECK(shaders.looks() == 2);
 }
 
 TEST("the Hierarchy's eye and lock hold over Stop and over a script reload") {

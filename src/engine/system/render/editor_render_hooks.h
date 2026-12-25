@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -177,7 +178,7 @@ class EditorRenderHooks {
          * A preview drawn under another digest is stale, though its asset is not.
          *
          * @param sky Whether the preview stands under the scene's sky (PreviewRequest::sky).
-         * @return The digest; it changes when the tonemap does, and under the sky when the light, sky strength or exposure does.
+         * @return The digest; it changes when the tonemap does, and under the sky when the light, sky strength or exposure does, or when another baked sky lands.
          */
         virtual uint64_t previewLook(bool sky) const = 0;
 
@@ -234,13 +235,13 @@ class EditorRenderHooks {
         virtual UploadedImage engineImage(const EngineImage& image) = 0;
 
         /**
-         * @brief Recompiles the shaders whose source changed on disk.
+         * @brief Looks which shader sources changed on disk since the last look.
          *
-         * A failing edit keeps the old program and logs. A no-op without sources on disk.
+         * It asks the disk about every one, which a frame must not wait for, so call it off the main thread, one look at a time.
          *
-         * @return Number of shaders recompiled.
+         * @return What to call next, on the main thread. It recompiles the shaders that read a changed source, and answers how many. A failing edit keeps the old program and logs. Never empty; without sources on disk it recompiles none.
          */
-        virtual uint32_t reloadChangedShaders() = 0;
+        virtual std::function<uint32_t()> lookAtShaders() = 0;
 
         /**
          * @brief Starts ImGui's renderer on @p window, and ImGui's platform half, which is started for a graphics API.

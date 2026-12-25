@@ -46,7 +46,7 @@ inline bool stands(const std::optional<WorldStamp>& made, const WorldStamp& now,
 }
 
 /**
- * @brief Whether a value worked out now stays right past this frame: no play session runs, and no gesture holds the history open.
+ * @brief Whether a value worked out now stays right past this frame: no play session runs, and no gesture is open.
  *
  * @param history The world's undo history.
  * @param playing Whether a play session runs.

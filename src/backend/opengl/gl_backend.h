@@ -12,6 +12,7 @@
 #include "vkm_opengl/buffer/fence.h"
 #include "vkm_opengl/buffer/in_use_ring.h"
 #include "vkm_opengl/buffer/stream_ring.h"
+#include "vkm_opengl/shader/shader_builds.h"
 #include "vkm_opengl/target/frame_buffer.h"
 
 #include "system/render/render_backend.h"
@@ -106,7 +107,6 @@ class GLBackend : public RenderBackend {
             GLForwardPrograms&        programs;
             GLSceneCapture&           capture;    ///< Draws the sky behind a preview.
             GLCubeConvolver&          convolver;  ///< Convolves the previews' studio.
-            GLAssetPrograms&          uploads;    ///< Uploads the studio's image.
             FrameWork&                work;       ///< The last frame's; making the studio takes from it.
         };
 
@@ -242,14 +242,18 @@ class GLBackend : public RenderBackend {
         /// The GPU copies of the assets.
         GLAssetMirror& mirror() { return m_mirror; }
 
+        /// The light baked from the scene's sky.
+        const GLIBL& ibl() const { return m_ibl; }
+
         /**
          * @brief Builds again each program whose source changed on disk.
          *
          * One that fails to compile keeps its last build.
          *
+         * @param files The latest look at the sources.
          * @return How many were built again. Any rebuild redraws the kept shadow tiles and sun layers, as an include can reach several programs.
          */
-        uint32_t rebuildChangedPrograms();
+        uint32_t rebuildChangedPrograms(Vkm::OpenGL::ShaderFiles files);
 
     private:
         /**

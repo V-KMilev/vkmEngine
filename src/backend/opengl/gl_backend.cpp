@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include <glm/glm.hpp>
 
@@ -15,7 +16,6 @@
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/core/version.h"
 #include "vkm_opengl/shader/shader.h"
-#include "vkm_opengl/shader/shader_builds.h"
 #include "vkm_opengl/shader/shader_sources.h"
 #include "vkm_platform/window/window.h"
 
@@ -869,14 +869,13 @@ std::optional<GLBackend::PreviewParts> GLBackend::previewParts() {
         m_forwardPrograms,
         m_sceneCapture,
         m_cubeConvolver,
-        m_assetPrograms,
         *m_work
     };
 }
 
-uint32_t GLBackend::rebuildChangedPrograms() {
+uint32_t GLBackend::rebuildChangedPrograms(Vkm::OpenGL::ShaderFiles files) {
     // Every Vkm::OpenGL::Shader registers itself, so this reaches all of them.
-    const uint32_t rebuilt = Vkm::OpenGL::reloadChangedShaders();
+    const uint32_t rebuilt = Vkm::OpenGL::reloadChangedShaders(std::move(files));
     if (rebuilt > 0) {
         m_shadowAtlas.invalidate();
         m_shadowPlan.invalidate();

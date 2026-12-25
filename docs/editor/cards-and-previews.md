@@ -32,13 +32,13 @@ When several entities are selected, an edit of a row reaches each that has the c
 
 A mesh, a texture, a material or a clip opens as a tab of the one asset window (`AssetEditors`). Each of these kinds has an `AssetEditor`, which knows its asset by handle. A terrain is edited in the Terrain window, and the other kinds have no editor. A tab closes when its asset is deleted, and all of them close with their project.
 
-A mesh, a material or a clip turns in a `PreviewViewport`, which is drawn again only when the view or the asset changes. A texture shows as it is. What is done to an asset as a whole, such as renaming it or finding its users, belongs to the Assets window.
+A mesh, a material or a clip turns in a `PreviewViewport`, in the studio of the [previews](#previews) or under the scene's sky. It is drawn again only when the view, the asset or that light changes. A texture shows as it is. What is done to an asset as a whole, such as renaming it or finding its users, belongs to the Assets window.
 
 ## Previews
 
 One function makes the picture of every tile (`assetPicture`, `preview/asset_pictures.h`). A material, a mesh, a clip, a skeleton or a terrain stands on a stage (`EditorRenderHooks::renderPreview`). The stage is a studio of the editor's own (`assets/editor/studio.hdr`) and not the scene's light. Through glass you see that studio, and the parts of the model behind the glass. All pictures are framed alike (`PreviewFraming`), and only the tonemap is the scene's. A mesh shows in the material of its model file, or in the engine's clay (`assets/editor/clay.material`).
 
-A picture is made once. It stays on the GPU under a stamp of what it was made from (`PreviewCache::due`), for the tiles on the screen. Making one is [work ahead of need](../core/work-ahead-of-need.md): a frame makes as many as its share holds, and a tile that has to wait shows its icon. It is also kept on disk in the project's cooked folder (`cooked/pictures/`, `preview/kept_pictures.h`), with a list of the keys of the cooked files it was drawn from (`Resource::cooked`). So the next session shows it at once, and an asset that changed is drawn again. A picture that cannot be written is an error in the log, and is drawn again in the next session. The picture of a terrain is never kept on disk, and neither is anything made during play or while a gesture is open.
+A picture is made once, when its tile first shows. It stays on the GPU under a stamp of what it was made from (`PreviewCache`). Making one is [work ahead of need](../core/work-ahead-of-need.md): a frame makes as many as its share holds, and a tile that has to wait shows its icon. It is also kept on disk in the project's cooked folder (`cooked/pictures/`, `preview/kept_pictures.h`), with a list of the keys of the cooked files it was drawn from (`Resource::cooked`). A tile asks the disk first and is drawn only when no picture there fits. So the next session shows it at once, and an asset that changed is drawn again. A picture that cannot be written is an error in the log, and is drawn again in the next session. The picture of a terrain is never kept on disk, and neither is anything made during play or while a gesture is open. A terrain's is made from its whole ground, so its tile stays as it was while a brush stroke is held.
 
 ## Markers and picking
 
@@ -50,7 +50,7 @@ Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overl
 
 ## Shader hot reload
 
-Shaders are not assets. They are read from the engine's `shaders/` and never cooked. The editor looks at them every so often and builds again the programs that read a file that was written (`ReloadWatcher`). The runtime never does. Art that changes on disk is the cook's to follow ([Cooking](../pipeline/importing.md#cooking)).
+Shaders are not assets. They are read from the engine's `shaders/` and never cooked. The editor looks at them every so often, as a job of the cook, so that no frame waits for the disk. It then builds again the programs that read a file that was written (`ReloadWatcher`). The runtime never does. Art that changes on disk is the cook's to follow ([Cooking](../pipeline/importing.md#cooking)).
 
 ## Key files
 

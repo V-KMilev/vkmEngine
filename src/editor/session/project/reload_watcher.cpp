@@ -1,7 +1,10 @@
 #include "session/project/reload_watcher.h"
 
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "core/clock.h"
 #include "core/frame_context.h"
@@ -34,15 +37,23 @@ void ReloadWatcher::update(EditorCoreContext& ec) {
 }
 
 void ReloadWatcher::pollShaders(EditorCoreContext& ec) {
+    if (!m_shaderLook.expired()) return;
     m_shaderPollTimer += ec.frame.clock.deltaTime();
     if (m_shaderPollTimer < EditorCook::LOOK_INTERVAL) return;
     m_shaderPollTimer = 0.0f;
 
-    const uint32_t reloaded = ec.hooks.reloadChangedShaders();
-    if (reloaded > 0) ec.state.shell.toasts.push(
-        ToastKind::Done,
-        "Reloaded " + std::to_string(reloaded) + " shader(s)"
-    );
+    const auto held = std::make_shared<char>();
+    m_shaderLook = held;
+    auto job = [held, &hooks = ec.hooks]() -> EditorCook::Completion {
+        return [held, reload = hooks.lookAtShaders()](EditorCoreContext& frame) {
+            const uint32_t reloaded = reload();
+            if (reloaded > 0) frame.state.shell.toasts.push(
+                ToastKind::Done,
+                "Reloaded " + std::to_string(reloaded) + " shader(s)"
+            );
+        };
+    };
+    ec.state.project.cook->post("looking at the shaders", std::move(job));
 }
 
 } // namespace Vkm::Engine

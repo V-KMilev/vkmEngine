@@ -199,6 +199,7 @@ bool TerrainToolOverlay::update(EditorContext& ec) {
         return true;
     }
     if (clicked && !m_terrain) {
+        state.document.commands.beginGesture();
         m_terrain = handle;
         m_before  = TerrainAsset(terrain);
         m_touched.clear();

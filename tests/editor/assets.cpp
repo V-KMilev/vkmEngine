@@ -21,6 +21,7 @@
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
 #include "actions/prefab_actions.h"
+#include "chrome/dialog/model_import_dialog.h"
 #include "ecs/component/audio/audio_source.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/name.h"
@@ -607,7 +608,11 @@ TEST("a kind of asset with nothing yet says so, and its verb is the empty state'
     Desk& desk = bench.desk;
     Pointer pointer;
     AssetBrowserPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
+    ModelImportDialog models;
+    const auto draw = [&] {
+        panel.draw(desk.ec);
+        models.draw(desk.state);
+    };
 
     struct Import {
         const char* kind;

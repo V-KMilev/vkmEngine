@@ -74,7 +74,7 @@ class NoPreviews : public Engine::EditorRenderHooks {
         Engine::BakedLightSize bakedLight() const override { return {}; }
         Engine::GpuTextureId chromeImage(const std::string&) override { return 0; }
         Engine::UploadedImage engineImage(const Engine::EngineImage&) override { return {}; }
-        uint32_t reloadChangedShaders() override { return 0; }
+        std::function<uint32_t()> lookAtShaders() override { return [] { return 0u; }; }
         void initImGui(Platform::Window&) override {}
         void beginImGuiFrame() override {}
         void renderImGui(ImDrawData*) override {}

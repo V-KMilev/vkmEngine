@@ -2,8 +2,10 @@
 
 #include "editor/gl_editor_backend.h"
 
+#include <functional>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -11,6 +13,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_opengl/core/version.h"
+#include "vkm_opengl/shader/shader_builds.h"
 #include "vkm_opengl/texture/texture.h"
 
 #include "vkm_platform/glfw_api.h"
@@ -80,6 +83,8 @@ uint64_t GLEditorBackend::previewLook(bool sky) const {
     uint64_t digest = fnv1a64Bytes(&m_look.tonemap, sizeof(m_look.tonemap));
     if (!sky) return digest;
 
+    const uint32_t baked = ibl().isReady() ? ibl().version() : 0;
+    digest = fnv1a64Bytes(&baked, sizeof(baked), digest);
     digest = fnv1a64Bytes(&m_look.skyIntensity, sizeof(m_look.skyIntensity), digest);
     digest = fnv1a64Bytes(&m_look.exposure, sizeof(m_look.exposure), digest);
     if (const std::optional<LightData>& sun = m_look.sun) {
@@ -141,8 +146,10 @@ UploadedImage GLEditorBackend::engineImage(const EngineImage& image) {
     return {static_cast<GpuTextureId>(texture.id()), {texture.width(), texture.height()}};
 }
 
-uint32_t GLEditorBackend::reloadChangedShaders() {
-    return rebuildChangedPrograms();
+std::function<uint32_t()> GLEditorBackend::lookAtShaders() {
+    return [this, files = Vkm::OpenGL::lookAtShaderFiles()]() mutable {
+        return rebuildChangedPrograms(std::move(files));
+    };
 }
 
 void GLEditorBackend::initImGui(Platform::Window& window) {

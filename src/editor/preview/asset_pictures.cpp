@@ -227,13 +227,7 @@ GpuTextureId prefabPicture(
         stamp = fnv1a64Bytes(&draw.model, sizeof(draw.model), stamp);
     }
     // Never kept on disk: no library key would tell that the prefab's file changed.
-    const uint64_t key = PreviewCache::prefabKey(path);
-    if (figure.empty() || !previews.due(key, stamp, false)) return previews.latest(key);
-
-    PreviewRequest req;
-    req.key   = key;
-    req.draws = figure;
-    return previews.thumbnail(resources, std::move(req), stamp, {});
+    return previews.thumbnail(resources, PreviewCache::prefabKey(path), stamp, [&] { return figure; }, {});
 }
 
 namespace {
@@ -242,20 +236,18 @@ constexpr float CLIP_MOMENT = 1.0f / 3.0f;  ///< The moment that a clip's pictur
 
 thread_local PoseBuffer t_pose;
 
-// Each kind's function asks due() before it gathers anything.
 GpuTextureId pictureOfMaterial(PreviewCache& previews, ResourceManager& resources, StorageIndex key) {
     const MaterialHandle material{key};
     const uint64_t picture = PreviewCache::thumbnailKey(AssetType::Material, material.id());
     const uint64_t stamp   = PreviewCache::materialStamp(resources, material);
-    if (!previews.due(picture, stamp)) return previews.latest(picture);
-
-    PreviewRequest req;
-    req.key   = picture;
-    req.draws = {{previewMesh(resources, PreviewShape::Sphere), material}};
+    const auto sphere = [&]() -> std::vector<PreviewDraw> {
+        return {{previewMesh(resources, PreviewShape::Sphere), material}};
+    };
     return previews.thumbnail(
         resources,
-        std::move(req),
+        picture,
         stamp,
+        sphere,
         {{AssetType::Material, &resources.get(material)}},
         SPHERE_FRAMED
     );
@@ -274,12 +266,10 @@ GpuTextureId pictureOfMesh(
     const uint64_t picture   = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
     const uint64_t parts[]   = {version, PreviewCache::materialStamp(resources, own)};
     const uint64_t stamp     = fnv1a64Bytes(parts, sizeof(parts));
-    if (!previews.due(picture, stamp)) return previews.latest(picture);
-
-    PreviewRequest req;
-    req.key   = picture;
-    req.draws = {{mesh, own ? own : neutralPreviewMaterial(resources)}};
-    return previews.thumbnail(resources, std::move(req), stamp, {{AssetType::Mesh, &asset}});
+    const auto figure = [&]() -> std::vector<PreviewDraw> {
+        return {{mesh, own ? own : neutralPreviewMaterial(resources)}};
+    };
+    return previews.thumbnail(resources, picture, stamp, figure, {{AssetType::Mesh, &asset}});
 }
 
 GpuTextureId pictureOfTexture(
@@ -290,7 +280,6 @@ GpuTextureId pictureOfTexture(
 ) {
     const TextureHandle texture{key};
     const uint64_t picture = PreviewCache::thumbnailKey(AssetType::Texture, texture.id());
-    if (!previews.due(picture, version)) return previews.latest(picture);
     return previews.texturePicture(resources, picture, version, texture);
 }
 
@@ -301,15 +290,13 @@ GpuTextureId pictureOfSkeleton(
     uint64_t version
 ) {
     const uint64_t picture = PreviewCache::thumbnailKey(AssetType::Skeleton, SkeletonHandle{key}.id());
-    if (!previews.due(picture, version)) return previews.latest(picture);
-
-    const SkeletonAsset& rig    = resources.get(SkeletonHandle{key});
-    const PreviewDraw    figure = boneFigure(resources, rig, t_pose);
-    if (!figure.mesh) return 0;
-    PreviewRequest req;
-    req.key   = picture;
-    req.draws = {figure};
-    return previews.thumbnail(resources, std::move(req), version, {{AssetType::Skeleton, &rig}});
+    const SkeletonAsset& rig = resources.get(SkeletonHandle{key});
+    const auto bones = [&]() -> std::vector<PreviewDraw> {
+        const PreviewDraw figure = boneFigure(resources, rig, t_pose);
+        if (!figure.mesh) return {};
+        return {figure};
+    };
+    return previews.thumbnail(resources, picture, version, bones, {{AssetType::Skeleton, &rig}});
 }
 
 GpuTextureId pictureOfClip(
@@ -334,17 +321,15 @@ GpuTextureId pictureOfClip(
         AnimationClipHandle{key}.id()
     );
     const uint64_t stamp = fnv1a64Bytes(parts, sizeof(parts));
-    if (!previews.due(picture, stamp) || !clipFitsRig(clip, *rig)) return previews.latest(picture);
-
-    PreviewRequest req;
-    req.key = picture;
-    const PoseSample moment{&clip, clip.duration * CLIP_MOMENT};
-    req.draws = posedFigure(resources, *rig, moment, t_pose, clay);
-    if (req.draws.empty()) return 0;
+    const auto posed = [&]() -> std::vector<PreviewDraw> {
+        if (!clipFitsRig(clip, *rig)) return {};
+        return posedFigure(resources, *rig, PoseSample{&clip, clip.duration * CLIP_MOMENT}, t_pose, clay);
+    };
     return previews.thumbnail(
         resources,
-        std::move(req),
+        picture,
         stamp,
+        posed,
         {{AssetType::AnimationClip, &clip}, {AssetType::Skeleton, rig}}
     );
 }
@@ -356,7 +341,6 @@ GpuTextureId pictureOfSound(
     uint64_t version
 ) {
     const uint64_t picture = PreviewCache::thumbnailKey(AssetType::AudioClip, AudioClipHandle{key}.id());
-    if (!previews.due(picture, version)) return previews.latest(picture);
     const AudioClipAsset& clip = resources.get(AudioClipHandle{key});
     const auto loudness = [&clip] { return soundPicture(clip, PreviewCache::THUMB_SIZE); };
     return previews.picture(resources, picture, version, {AssetType::AudioClip, &clip}, loudness);
@@ -369,19 +353,18 @@ GpuTextureId pictureOfTerrain(
     uint64_t version
 ) {
     const TerrainHandle terrain{key};
+    const uint64_t picture = PreviewCache::thumbnailKey(AssetType::Terrain, terrain.id());
+    // A brush changes the terrain in every frame of a stroke, and a picture is made from all of its ground.
+    if (!previews.settled() && previews.latest(picture)) return previews.latest(picture);
+
     uint64_t stamp = version;
     for (const MaterialHandle layer : resources.get(terrain).layers) {
         const uint64_t look = PreviewCache::materialStamp(resources, layer);
         stamp = fnv1a64Bytes(&look, sizeof(look), stamp);
     }
     // Never kept on disk: the brushes change a terrain in memory (KeptPictures::keyInMemory).
-    const uint64_t picture = PreviewCache::thumbnailKey(AssetType::Terrain, terrain.id());
-    if (!previews.due(picture, stamp, false)) return previews.latest(picture);
-
-    PreviewRequest req;
-    req.key   = picture;
-    req.draws = terrainGround(resources, terrain);
-    return previews.thumbnail(resources, std::move(req), stamp, {});
+    const auto ground = [&] { return terrainGround(resources, terrain); };
+    return previews.thumbnail(resources, picture, stamp, ground, {});
 }
 
 } // namespace

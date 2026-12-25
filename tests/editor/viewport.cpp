@@ -32,6 +32,7 @@
 #include "ui/style/editor_style.h"
 #include "undo/component_edit.h"
 #include "vkm_platform/input/input_state.h"
+#include "world_stamp.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -765,6 +766,8 @@ TEST("a terrain stroke held over many frames is one undo step") {
         pointer.moveTo(onScreen(desk.ec.frame, {static_cast<float>(frame - 8), 0.0f, 0.0f}));
         pointer.button(frame <= 12);
         pointer.frame([&] { brush.update(desk.ec); });
+        // What waits for the world to settle waits for the stroke's end.
+        if (brush.stroking()) CHECK(!settled(desk.state.document.commands, false));
         if (frame == 13) raised = desk.resources().get(land).heights;
     }, 0);
 

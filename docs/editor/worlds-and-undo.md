@@ -55,7 +55,7 @@ Every change goes through a `Command` that holds the value before and the value 
 - **The value of a component** goes through `EditScope<T>`, opened in each frame of a gesture, or `editStep<T>` for a step that joins others (`undo/component_edit.h`). Each makes a `ComponentEditCommand<T>`, or a `PrefabOverrideCommand` inside a prefab's instance. Both cover every value row of the scene format (`VKM_SCENE_VALUE_COMPONENTS`), so a new component needs nothing here.
 - **Everything else** has its command: `undo/component_commands.h`, `script_edit_command.h`, `entity_commands.h`, `asset_commands.h`. `CompositeCommand` makes several commands one step.
 - **The project's settings** go through `editSettings` (`undo/settings_edit_command.h`), which gives the session what a page of Project Settings or Render Settings changed. Its step writes only the fields that the edit changed.
-- **A gesture is one step.** `push` merges into the top step only while the gesture is open.
+- **A gesture is one step.** `push` merges into the top step only while the gesture is open. A gesture begins with its first push. One whose step is pushed at its end, such as a stroke of the terrain brush, begins with `CommandStack::beginGesture`.
 - **A step that could not be undone or done again leaves the history** (`Command::refused`), such as the rename of a file that is in the way, so it does not hold back the steps before it.
 - **The history says whether the scene is saved** (`CommandStack::markSaved`, `isDirty`). A change that no step holds keeps the scene unsaved (`markChanged`). A step of the project's settings leaves it as it was (`Command::changesScene`), because `project.json` holds them.
 
@@ -70,7 +70,7 @@ The rules that every command keeps:
 - **Only the top step takes a merge.** So an edit of two things in one frame pushes one `CompositeCommand`.
 - **The value of an asset goes back through `ResourceManager::swapValue`,** which moves the version that previews compare. A brush's stroke puts back only the part of the terrain that it touched, through `edit` and `commit`. The step says which asset it changes (`Command::changesAsset`), so that a file that changes outside is read as a step after it.
 - **A step says how much memory it holds** (`Command::bytes`): its object, and every array it holds, by capacity, such as a grid or a set of components. Text is not counted, nor what a component owns outside itself, such as the parts of a collider, because both are small.
-- **A cache over the world compares one stamp** (`WorldStamp`): the scene's epoch, the history's revision, and the resource manager's, which also moves for an added asset ([versions and revisions](../resource/inside.md#versions-and-revisions)). It works again only once the world has `settled`, which is never in a play session, where the world changes outside the history.
+- **A cache over the world compares one stamp** (`WorldStamp`): the scene's epoch, the history's revision, and the resource manager's, which also moves for an added asset ([versions and revisions](../resource/inside.md#versions-and-revisions)). It works again only once the world has `settled`, which is never while a gesture is open, nor in a play session, where the world changes outside the history. The count of who uses an asset (`AssetUsers`) works again for another world too, settled or not.
 
 ## Key files
 

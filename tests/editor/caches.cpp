@@ -109,4 +109,11 @@ TEST("what is worked out of the world stands while its stamp does, and never in 
     history.endGesture();
     CHECK(settled(history, false));
     CHECK(!settled(history, true));
+
+    // A gesture that pushes its step at its end is open from its beginning, and no push is merged into the step before it.
+    history.beginGesture();
+    CHECK(!settled(history, false));
+    CHECK(history.mergeTarget() == nullptr);
+    history.endGesture();
+    CHECK(settled(history, false));
 }

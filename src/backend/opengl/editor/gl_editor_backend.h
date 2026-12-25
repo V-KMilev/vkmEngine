@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -61,7 +62,8 @@ class GLEditorBackend final : public GLBackend, public EditorRenderHooks {
 
         GpuTextureId  chromeImage(const std::string& path) override;
         UploadedImage engineImage(const EngineImage& image) override;
-        uint32_t      reloadChangedShaders() override;
+
+        std::function<uint32_t()> lookAtShaders() override;
 
         void initImGui(Platform::Window& window) override;
         void beginImGuiFrame() override;

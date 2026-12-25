@@ -37,18 +37,28 @@ class CommandStack {
         /**
          * @brief Push a command whose change was just made, and clear the redo steps.
          *
-         * In a gesture it is merged into the top step if Command::tryMerge accepts it.
+         * After the first push of a gesture, each is merged into the top step if Command::tryMerge accepts it.
          *
          * @param cmd Null is ignored.
          */
         void push(std::unique_ptr<Command> cmd);
 
         /**
+         * @brief Begin a gesture that pushes its step only at its end, such as a stroke of a brush.
+         *
+         * Any other begins with its first push.
+         */
+        void beginGesture() { m_gesture = Gesture::Begun; }
+
+        /**
          * @brief End the gesture, so that nothing pushed later is merged into the top step.
          *
          * Call it once no mouse button is down and no widget is active.
          */
-        void endGesture() { m_mergeOpen = false; }
+        void endGesture() { m_gesture = Gesture::None; }
+
+        /// Whether a gesture is open, which may change the world again before it ends.
+        bool inGesture() const { return m_gesture != Gesture::None; }
 
         /**
          * @brief Undo the newest step, if there is one.
@@ -150,7 +160,8 @@ class CommandStack {
          * @brief The step that the next push could merge into, or null.
          */
         const Command* mergeTarget() const {
-            return m_mergeOpen && !m_live.undo.empty() ? m_live.undo.back().command.get() : nullptr;
+            const bool open = m_gesture == Gesture::Pushed && !m_live.undo.empty();
+            return open ? m_live.undo.back().command.get() : nullptr;
         }
 
         bool canUndo() const { return !m_live.undo.empty(); }
@@ -183,6 +194,12 @@ class CommandStack {
         uint64_t revision() const { return m_revision; }
 
     private:
+        enum class Gesture : uint8_t {
+            None,
+            Begun,   ///< It has pushed no step yet.
+            Pushed,  ///< The top step is of it, and the next push may merge into that one.
+        };
+
         /**
          * @brief A step.
          *
@@ -217,10 +234,10 @@ class CommandStack {
 
     private:
         History                m_live;
-        std::optional<History> m_parked;               ///< The history from before Play, while a play session runs.
-        bool                   m_mergeOpen   = false;  ///< The next push may merge into the top step.
+        std::optional<History> m_parked;           ///< The history from before Play, while a play session runs.
+        Gesture                m_gesture     = Gesture::None;
         uint64_t               m_revision    = 0;
-        uint64_t               m_serials     = 0;      ///< The serial of the last step that changes the scene. None of those has 0.
+        uint64_t               m_serials     = 0;  ///< The serial of the last step that changes the scene. None of those has 0.
         bool                   m_limitLogged = false;
 };
 

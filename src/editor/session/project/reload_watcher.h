@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 
 #include "io/project/roots.h"
@@ -61,15 +62,18 @@ class ReloadWatcher {
         }
 
         /**
-         * @brief Reload the shaders that have changed, every EditorCook::LOOK_INTERVAL.
+         * @brief Look for shaders that have changed, every EditorCook::LOOK_INTERVAL, and reload them.
+         *
+         * The look is a job of the cook, so that no frame waits for the disk.
          */
         void pollShaders(EditorCoreContext& ec);
 
     private:
         const ScriptModule& m_scriptModule;
 
-        float m_shaderPollTimer = 0.0f;
-        Look  m_last;
+        float               m_shaderPollTimer = 0.0f;  ///< Seconds since the last look at the shaders ended.
+        std::weak_ptr<void> m_shaderLook;              ///< Alive while a look is queued, running, or waiting for the frame to take its result.
+        Look                m_last;
 };
 
 } // namespace Vkm::Engine

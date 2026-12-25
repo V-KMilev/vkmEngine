@@ -11,7 +11,7 @@ WorldStamp WorldStamp::of(const Scene& scene, const CommandStack& history, const
 }
 
 bool settled(const CommandStack& history, bool playing) {
-    return !playing && history.mergeTarget() == nullptr;
+    return !playing && !history.inGesture();
 }
 
 } // namespace Vkm::Engine

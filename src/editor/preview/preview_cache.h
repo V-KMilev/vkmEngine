@@ -21,6 +21,7 @@
 
 namespace Vkm::Engine {
 
+class CommandStack;
 class FrameWork;
 class Resource;
 class ResourceManager;
@@ -30,7 +31,7 @@ class ResourceManager;
  *
  * It decides when a picture is made again, and keeps thumbnails on disk (KeptPictures).
  *
- * Ask due() first. When a thumbnail is due, make it with thumbnail(), picture() or texturePicture(). Each is made on the spot, as a piece of the frame's work ahead of need (FrameWork), or waits for a frame with room. During play and while a gesture is open, no picture is read from the disk, and those drawn then are not kept.
+ * Ask for a thumbnail in each frame that shows it, with thumbnail(), picture() or texturePicture(). One that is out of date is asked of the disk, and drawn when the disk has none that fits. Each of the two is a piece of the frame's work ahead of need (FrameWork), or waits for a frame with room. During play and while a gesture is open, no picture is read from the disk, and those drawn then are not kept.
  */
 class PreviewCache {
     public:
@@ -39,6 +40,13 @@ class PreviewCache {
             AssetType       type  = AssetType::Count;
             const Resource* asset = nullptr;
         };
+
+        /**
+         * @brief Gives what a thumbnail draws, empty when there is nothing to show.
+         *
+         * It is called only when the thumbnail is asked of the disk or drawn.
+         */
+        using Figure = std::function<std::vector<PreviewDraw>()>;
 
     public:
         explicit PreviewCache(EditorRenderHooks& hooks);
@@ -128,32 +136,34 @@ class PreviewCache {
         GpuTextureId latest(uint64_t key) const { return m_hooks.previewTexture(key); }
 
         /**
-         * @brief Make a thumbnail that is due, from its kept picture or by drawing it.
+         * @brief A thumbnail that is drawn by the GPU.
          *
-         * @param resources Holds what the request draws.
-         * @param req       What to draw, under the thumbnail's key. The cache sets its size and its view.
-         * @param stamp     The one due() was asked with.
+         * @param resources Holds what @p figure draws.
+         * @param key       The thumbnail's key.
+         * @param stamp     Everything that the picture shows. An asset beside the thumbnail's own is told by its Resource::uid, as another can take its slot.
+         * @param figure    What to draw.
          * @param pictured  The library assets that the draws do not name, the thumbnail's own first. Empty to never keep the picture.
          * @param framed    The distance, in framed distances.
-         * @return The new picture, or the old one until it is there.
+         * @return The picture, which is the old one until the new one is there, or 0 while there is none.
          */
         GpuTextureId thumbnail(
             ResourceManager& resources,
-            PreviewRequest req,
+            uint64_t key,
             uint64_t stamp,
+            const Figure& figure,
             std::initializer_list<Pictured> pictured,
             float framed = PreviewFraming{}.distance
         );
 
         /**
-         * @brief Make a thumbnail that is due, from its kept picture or with @p paint.
+         * @brief A thumbnail whose pixels the CPU makes.
          *
          * @param resources Holds the asset.
          * @param key       The thumbnail's key.
-         * @param stamp     The one due() was asked with.
+         * @param stamp     As for thumbnail().
          * @param pictured  The asset that the thumbnail is of.
          * @param paint     Makes THUMB_SIZE x THUMB_SIZE RGBA8 pixels, with the bottom row first.
-         * @return The new picture, or the old one until it is there.
+         * @return As for thumbnail().
          */
         GpuTextureId picture(
             const ResourceManager& resources,
@@ -164,13 +174,13 @@ class PreviewCache {
         );
 
         /**
-         * @brief Make a texture's thumbnail that is due, from its kept picture or by drawing it (textureTile).
+         * @brief The thumbnail of a texture (textureTile).
          *
          * @param resources Holds the texture.
          * @param key       The thumbnail's key.
-         * @param stamp     The one due() was asked with.
+         * @param stamp     As for thumbnail().
          * @param texture   The texture.
-         * @return The new picture, or the old one until it is there.
+         * @return As for thumbnail().
          */
         GpuTextureId texturePicture(
             ResourceManager& resources,
@@ -250,9 +260,13 @@ class PreviewCache {
          * @brief Begin a frame: pass finished pictures between the GPU and the disk.
          *
          * @param work    The frame's work ahead of need. It outlives the frame.
-         * @param settled Whether no play session runs and no gesture is open. Only then are pictures read from the disk, and those drawn kept.
+         * @param history The undo history of the open world. It outlives the frame.
+         * @param playing Whether a play session runs.
          */
-        void onFrameBegin(FrameWork& work, bool settled = true);
+        void onFrameBegin(FrameWork& work, const CommandStack& history, bool playing);
+
+        /// Whether what a picture shows now stays past this frame (world_stamp.h).
+        bool settled() const;
 
     public:
         static constexpr uint32_t THUMB_SIZE = 256;  ///< In pixels.
@@ -266,6 +280,14 @@ class PreviewCache {
             PAINTED,  ///< A thumbnail whose pixels the CPU makes.
             PLAYING,  ///< The picture that plays.
             METERS
+        };
+
+        /// How far a key's picture is.
+        enum class Step : uint8_t {
+            Ask,      ///< The disk is to be asked for it.
+            Waiting,  ///< The disk has not answered yet.
+            Draw,     ///< The disk has none that fits, so it is to be drawn.
+            Made,     ///< It is there, or there is nothing to show.
         };
 
         /**
@@ -299,21 +321,12 @@ class PreviewCache {
          * @brief Combine @p stamp with the current look of the stage.
          *
          * @param stamp The stamp of what the picture shows.
-         * @return The value for Shown::stamp.
+         * @return The value for Shown::look.
          */
         uint64_t looked(uint64_t stamp) const;
 
         /// A hash of what all kept pictures share.
         uint64_t diskLook() const;
-
-        /**
-         * @brief Whether the disk may have a picture for @p key at @p look.
-         *
-         * @param key  The thumbnail's key.
-         * @param look From looked().
-         * @return False when the disk was already asked for it, or the key's picture cannot be kept.
-         */
-        bool worthReading(uint64_t key, uint64_t look) const;
 
         /**
          * @brief Run @p make now as a piece of @p meter, if the frame has room for it.
@@ -330,23 +343,21 @@ class PreviewCache {
         uint64_t runPiece(uint64_t most);
 
         /**
-         * @brief Make the thumbnail of @p key, from its kept picture or with @p draw.
+         * @brief Bring the thumbnail of @p key up to date: ask the disk for it, else draw it.
          *
          * @param key   The thumbnail's key.
-         * @param stamp The one due() was asked with.
+         * @param stamp As for thumbnail().
          * @param meter What @p draw is counted as.
-         * @param whole Whether everything the picture shows is loaded. If not, it is not kept.
          * @param from  Says what the picture is made from.
-         * @param draw  Makes the picture. It fills the pixels when the CPU made them. Empty while nothing can be drawn.
-         * @return The new picture, or the old one until it is there.
+         * @param draw  Makes the picture, or releases the old one when there is nothing to show. It returns false while it can do neither.
+         * @return As for thumbnail().
          */
         GpuTextureId make(
             uint64_t key,
             uint64_t stamp,
             Meter meter,
-            bool whole,
             const std::function<PictureMaking()>& from,
-            const std::function<GpuTextureId(std::vector<uint8_t>&)>& draw
+            const std::function<bool(Drawn&)>& draw
         );
 
         /**
@@ -362,7 +373,7 @@ class PreviewCache {
         /**
          * @brief What a picture is made from.
          *
-         * @param pictured  The assets that the picture is of.
+         * @param pictured  The assets that the picture is of, at least one.
          * @param draws     What the picture draws.
          * @param resources Holds the draws' assets.
          * @return The list, without a source when the picture cannot be kept.
@@ -374,32 +385,23 @@ class PreviewCache {
         );
 
         /**
-         * @brief Ask the disk for the picture of @p key, unless its own picture already shows the same.
+         * @brief Start to read the kept picture of @p key from the disk, unless that one was asked for before or is shown.
          *
-         * @param key    The thumbnail's key.
-         * @param look   From looked().
-         * @param making What the picture would be made from.
-         * @return True when the key's own picture stays for now.
+         * @param key    The key.
+         * @param making What the picture would be made from, empty when it is not kept.
+         * @param exact  Whether @p making lists every asset shown (KeptPictures::read).
          */
-        bool fromDisk(uint64_t key, uint64_t look, const PictureMaking& making);
+        void readFromDisk(uint64_t key, PictureMaking making, bool exact);
 
         /**
          * @brief Record that the picture of @p key was drawn, and keep it on disk if it can be.
          *
          * @param key    The key.
          * @param look   From looked().
-         * @param drawn  The picture. With 0 nothing is recorded.
          * @param making What it was made from, empty to not keep it.
          * @param pixels Its pixels, or empty to read them back from the GPU.
-         * @return @p drawn, or the picture before when @p drawn is 0.
          */
-        GpuTextureId noted(
-            uint64_t key,
-            uint64_t look,
-            GpuTextureId drawn,
-            PictureMaking making,
-            std::vector<uint8_t> pixels = {}
-        );
+        void noted(uint64_t key, uint64_t look, PictureMaking making, std::vector<uint8_t> pixels);
 
     private:
         EditorRenderHooks& m_hooks;
@@ -419,7 +421,8 @@ class PreviewCache {
 
         std::optional<KeptPictures::Answer> m_answer;  ///< Taken from the disk, until a frame has room to upload it.
 
-        bool m_settled = false;
+        const CommandStack* m_history = nullptr;  ///< Null before the first frame.
+        bool                m_playing = false;
 
         uint64_t m_graph = 0;  ///< The ResourceManager::epoch that the keys refer to.
 };

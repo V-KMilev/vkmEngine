@@ -21,7 +21,7 @@ void CommandStack::push(std::unique_ptr<Command> cmd) {
 
     std::vector<Step>& steps = m_live.undo;
     const uint64_t serial    = cmd->changesScene() ? ++m_serials : m_live.top();
-    if (m_mergeOpen && !steps.empty() && steps.back().command->tryMerge(*cmd)) {
+    if (m_gesture == Gesture::Pushed && !steps.empty() && steps.back().command->tryMerge(*cmd)) {
         // A save made before the merge no longer matches this step.
         steps.back().serial = serial;
         LOG_DEBUG("Merged into '%s' (undo size %zu)", steps.back().command->label(), steps.size());
@@ -31,7 +31,7 @@ void CommandStack::push(std::unique_ptr<Command> cmd) {
     const char* label = cmd->label();
     steps.push_back({std::move(cmd), serial});
     dropPastLimit();
-    m_mergeOpen = true;
+    m_gesture = Gesture::Pushed;
     LOG_DEBUG("Pushed '%s' (undo size %zu)", label, steps.size());
 }
 
@@ -54,7 +54,7 @@ void CommandStack::dropPastLimit() {
 void CommandStack::undo(Scene& scene, EditorState& state) {
     if (m_live.undo.empty()) return;
     ++m_revision;
-    m_mergeOpen = false;
+    endGesture();
     Step step = std::move(m_live.undo.back());
     m_live.undo.pop_back();
     LOG_DEBUG(
@@ -70,7 +70,7 @@ void CommandStack::undo(Scene& scene, EditorState& state) {
 void CommandStack::redo(Scene& scene, EditorState& state) {
     if (m_live.redo.empty()) return;
     ++m_revision;
-    m_mergeOpen = false;
+    endGesture();
     Step step = std::move(m_live.redo.back());
     m_live.redo.pop_back();
     LOG_DEBUG(
@@ -86,7 +86,7 @@ void CommandStack::redo(Scene& scene, EditorState& state) {
 void CommandStack::retract(Scene& scene, EditorState& state) {
     if (m_live.undo.empty()) return;
     ++m_revision;
-    m_mergeOpen = false;
+    endGesture();
     const Step step = std::move(m_live.undo.back());
     m_live.undo.pop_back();
     LOG_DEBUG("Retract '%s' (undo size %zu)", step.command->label(), m_live.undo.size());
@@ -102,14 +102,14 @@ void CommandStack::clear() {
     m_parked.reset();
     m_live         = History{};
     m_live.changed = dirty;
-    m_mergeOpen    = false;
+    endGesture();
     ++m_revision;
 }
 
 void CommandStack::markSaved() {
     m_live.saved   = m_live.top();
     m_live.changed = false;
-    m_mergeOpen    = false;
+    endGesture();
 }
 
 void CommandStack::markChanged() {
@@ -118,9 +118,9 @@ void CommandStack::markChanged() {
 
 void CommandStack::park() {
     if (m_parked) return;
-    m_parked    = std::move(m_live);
-    m_live      = History{};
-    m_mergeOpen = false;
+    m_parked = std::move(m_live);
+    m_live   = History{};
+    endGesture();
     ++m_revision;
 }
 
@@ -129,7 +129,7 @@ void CommandStack::unpark() {
         m_live = std::move(*m_parked);
         m_parked.reset();
     }
-    m_mergeOpen = false;
+    endGesture();
     ++m_revision;
 }
 
@@ -166,7 +166,7 @@ void CommandStack::forget(
             toRedo.size()
         );
     }
-    m_mergeOpen = false;
+    endGesture();
 }
 
 bool CommandStack::changesAsset(AssetType type, StorageIndex key) const {

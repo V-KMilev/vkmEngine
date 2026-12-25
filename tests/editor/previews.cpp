@@ -49,6 +49,7 @@
 #include "resource/resource_manager.h"
 #include "session/asset/asset_writes.h"
 #include "system/async_loader/async_loader_system.h"
+#include "undo/command_stack.h"
 
 #include "cook/cook.h"
 
@@ -69,10 +70,17 @@ FrameWork::TimePoint g_now;
 
 FrameWork::TimePoint now() { return g_now; }
 
+const CommandStack g_history;
+
 // A frame of the pictures as the engine and EditorSystem begin one: the frame's work, then the cache's.
-void beginFrame(FrameWork& work, PreviewCache& cache, bool settled = true) {
+void beginFrame(
+    FrameWork& work,
+    PreviewCache& cache,
+    const CommandStack& history = g_history,
+    bool playing = false
+) {
     work.beginFrame(now(), 0.0f, false);
-    cache.onFrameBegin(work, settled);
+    cache.onFrameBegin(work, history, playing);
 }
 
 constexpr double SHARE = double(FrameWork::PLAY_SHARE) * double(FrameWork::DEFAULT_REFRESH);
@@ -103,6 +111,8 @@ class CountingPreviews : public NoPreviews {
             const auto it = m_textures.find(key);
             return it == m_textures.end() ? 0 : it->second;
         }
+
+        void releasePreview(uint64_t key) override { m_textures.erase(key); }
 
         uint64_t previewLook(bool sky) const override {
             return sky ? m_sun : 0;
@@ -232,6 +242,18 @@ PreviewRequest drawing(uint64_t key, MeshHandle mesh, MaterialHandle material) {
 // A worker is held only once its earlier work has ended.
 void diskDone() { HeldWorkers{}; }
 
+// Two chunks to a side, under one layer.
+TerrainHandle addYard(ResourceManager& resources) {
+    TerrainAsset yard;
+    yard.resolution = 2 * TerrainChunks::CELLS + 1;
+    yard.size       = 32.0f;
+    const size_t vertices = static_cast<size_t>(yard.resolution) * yard.resolution;
+    yard.heights.assign(vertices, 0.0f);
+    yard.weights.assign(vertices * TerrainAsset::WEIGHTS_PER_VERTEX, 0);
+    yard.layers[0] = resources.add(MaterialAsset{}, "grass");
+    return resources.add(std::move(yard), "terrains/yard.terrain");
+}
+
 } // namespace
 
 TEST("a preview draws again only when what it shows changes, and its texture comes back whole") {
@@ -250,7 +272,7 @@ TEST("a preview draws again only when what it shows changes, and its texture com
     CHECK(hooks.drawn() == 2);
 }
 
-TEST("a thumbnail is drawn only when it is due: as many a frame as its share holds, one that is dearer alone, and again when what it is made of moves") {
+TEST("a thumbnail is drawn only when it is out of date: as many a frame as its share holds, one that is dearer alone, and again when what it is made of moves") {
     ResourceManager resources;
     const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "mesh:cube");
     const MaterialHandle plain = resources.add(MaterialAsset{}, "plain");
@@ -265,21 +287,25 @@ TEST("a thumbnail is drawn only when it is due: as many a frame as its share hol
         CountingPreviews hooks;
         PreviewCache     cache(hooks);
         hooks.cost(cost);
+        int figures = 0;
+        const auto figure = [&]() -> std::vector<PreviewDraw> {
+            ++figures;
+            return {{cube, plain}};
+        };
         std::vector<int> drawn;
         for (int frame = 0; frame < 4; ++frame) {
             beginFrame(work, cache);
-            bool refused = false;
-            for (uint32_t id = 1; id <= 8; ++id) {
-                if (cache.latest(key(id)) != 0) continue;
-                // Once a tile is refused, the rest of the frame's do not ask.
-                CHECK(cache.due(key(id), 1) == !refused);
-                if (cache.due(key(id), 1)) refused = cache.thumbnail(resources, drawing(key(id), cube, plain), 1, {}) == 0;
-            }
+            for (uint32_t id = 1; id <= 8; ++id) cache.thumbnail(resources, key(id), 1, figure, {});
             drawn.push_back(hooks.drawn());
         }
+        // The figure of a tile that waits is not made.
+        CHECK(figures == hooks.drawn());
+
         beginFrame(work, cache);
-        CHECK(cache.due(key(1), 2));
-        CHECK(!cache.due(key(1), 1));
+        cache.thumbnail(resources, key(1), 1, figure, {});
+        CHECK(hooks.drawn() == drawn.back());
+        cache.thumbnail(resources, key(1), 2, figure, {});
+        CHECK(hooks.drawn() == drawn.back() + 1);
         return drawn;
     };
     CHECK(drawnBy(SHARE / 16.0) == std::vector<int>({8, 8, 8, 8}));
@@ -303,12 +329,8 @@ TEST("a tile with nothing to draw yet, its mesh or its texture still decoding, i
     hooks.cost(SHARE);
     const auto key = [](uint32_t id) { return PreviewCache::thumbnailKey(AssetType::Mesh, id); };
     const uint64_t texture = PreviewCache::thumbnailKey(AssetType::Texture, image.id());
-    const auto tile = [&](uint32_t id, std::vector<PreviewDraw> draws) {
-        PreviewRequest request;
-        request.key   = key(id);
-        request.draws = std::move(draws);
-        if (cache.due(key(id), 1)) cache.thumbnail(resources, std::move(request), 1, {});
-        return cache.latest(key(id)) != 0;
+    const auto tile = [&](uint32_t id, const std::vector<PreviewDraw>& draws) {
+        return cache.thumbnail(resources, key(id), 1, [&] { return draws; }, {}) != 0;
     };
     beginFrame(work, cache);
     CHECK(!tile(1, {{cube, plain}, {mesh, plain}}));
@@ -317,7 +339,6 @@ TEST("a tile with nothing to draw yet, its mesh or its texture still decoding, i
     CHECK(tile(3, {{cube, plain}}));
     CHECK(!tile(4, {{cube, plain}}));
     beginFrame(work, cache);
-    REQUIRE(cache.due(texture, 1));
     CHECK(cache.texturePicture(resources, texture, 1, image) == 0);
     CHECK(tile(4, {{cube, plain}}));
     resources.edit(mesh).loading = false;
@@ -481,7 +502,7 @@ TEST("a skeleton's picture is a bone from each joint to its parent's, made again
     CHECK(boneFigure(resources, rig, pose).mesh == figure.mesh);
 }
 
-TEST("a clip's picture is made again as a mesh rigged to its skeleton is added") {
+TEST("a clip's picture is made again as a mesh rigged to its skeleton is added, and goes with the last of them") {
     ResourceManager resources;
     SkeletonAsset   rig;
     rig.bones       = {{"root", -1}, {"spine", 0}};
@@ -498,9 +519,9 @@ TEST("a clip's picture is made again as a mesh rigged to its skeleton is added")
         MeshAsset body = engineShape(EngineShapes::CUBE);
         body.skin.assign(body.vertices.size(), SkinVertex{{0, 0, 0, 0}, {255, 0, 0, 0}});
         body.skeleton = "rig";
-        resources.add(std::move(body), name);
+        return resources.add(std::move(body), name);
     };
-    addRigged("body");
+    const MeshHandle body = addRigged("body");
 
     FrameWork        work(&now);
     CountingPreviews hooks;
@@ -514,21 +535,19 @@ TEST("a clip's picture is made again as a mesh rigged to its skeleton is added")
     frame();
     CHECK(hooks.drawn() == 1);
 
-    addRigged("cape");
+    const MeshHandle cape = addRigged("cape");
     frame();
+    CHECK(hooks.drawn() == 2);
+
+    resources.remove(body);
+    resources.remove(cape);
+    CHECK(frame() == 0);
     CHECK(hooks.drawn() == 2);
 }
 
 TEST("a terrain's picture is its chunks at their coarsest, under its layers, made again under the same assets") {
-    ResourceManager resources;
-    TerrainAsset    yard;
-    yard.resolution = 2 * TerrainChunks::CELLS + 1;
-    yard.size       = 32.0f;
-    const size_t vertices = static_cast<size_t>(yard.resolution) * yard.resolution;
-    yard.heights.assign(vertices, 0.0f);
-    yard.weights.assign(vertices * TerrainAsset::WEIGHTS_PER_VERTEX, 0);
-    yard.layers[0] = resources.add(MaterialAsset{}, "grass");
-    const TerrainHandle terrain = resources.add(std::move(yard), "terrains/yard.terrain");
+    ResourceManager     resources;
+    const TerrainHandle terrain = addYard(resources);
 
     const std::vector<PreviewDraw> ground = terrainGround(resources, terrain);
     REQUIRE(ground.size() == 4u);
@@ -544,6 +563,38 @@ TEST("a terrain's picture is its chunks at their coarsest, under its layers, mad
     const std::vector<PreviewDraw> again = terrainGround(resources, terrain);
     REQUIRE(again.size() == ground.size());
     for (size_t c = 0; c < ground.size(); ++c) CHECK(again[c].mesh == ground[c].mesh);
+}
+
+TEST("a terrain's tile stays as it was while a stroke is held, from the frame of the press, and is drawn once when it ends") {
+    ResourceManager     resources;
+    const TerrainHandle yard = addYard(resources);
+    FrameWork           work(&now);
+    CountingPreviews    hooks;
+    PreviewCache        cache(hooks);
+    CommandStack        history;
+    const auto pictured = [&] {
+        const uint64_t version = resources.get(yard).version();
+        return assetPicture(cache, resources, AssetType::Terrain, yard.key, version);
+    };
+
+    // A tile that has no picture yet does not wait.
+    beginFrame(work, cache, history);
+    history.beginGesture();
+    REQUIRE(pictured() != 0);
+    for (int dab = 0; dab < 3; ++dab) {
+        resources.edit(yard).heights.front() += 1.0f;
+        resources.commit(yard);
+        pictured();
+        beginFrame(work, cache, history);
+    }
+    CHECK(hooks.drawn() == 1);
+
+    history.endGesture();
+    for (int frame = 0; frame < 3; ++frame) {
+        beginFrame(work, cache, history);
+        pictured();
+    }
+    CHECK(hooks.drawn() == 2);
 }
 
 TEST("a prefab's picture draws its meshes where it stands them, and a file that does not read draws nothing") {
@@ -630,7 +681,7 @@ TEST("a prefab's tile whose figure lost an asset is pictured once its figure is 
     AssetBrowserPanel panel;
     // As EditorSystem does: first begin the frame of the pictures, then draw the panel.
     const auto frame = [&] {
-        beginFrame(work, previews, false);
+        beginFrame(work, previews, desk.state.document.commands, true);
         pointer.frame([&] { panel.draw(ec); });
     };
 
@@ -696,7 +747,7 @@ TEST("Create > Prefab's picker pictures a prefab whose figure lost an asset of i
     PlacePrefabDialog dialog;
     // As EditorSystem does: first begin the frame of the pictures, then draw the dialog.
     const auto frame = [&] {
-        beginFrame(work, previews, false);
+        beginFrame(work, previews, desk.state.document.commands, true);
         pointer.frame([&] { dialog.draw(ec); });
     };
 
@@ -901,16 +952,10 @@ TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn
 
     FrameWork work(&now);
     const uint64_t key = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
+    const auto figure = [&]() -> std::vector<PreviewDraw> { return {{mesh, wood}}; };
     const auto frame = [&](PreviewCache& cache, uint64_t stamp) {
         beginFrame(work, cache);
-        if (cache.due(key, stamp)) {
-            cache.thumbnail(
-                resources,
-                drawing(key, mesh, wood),
-                stamp,
-                {{AssetType::Mesh, &resources.get(mesh)}}
-            );
-        }
+        cache.thumbnail(resources, key, stamp, figure, {{AssetType::Mesh, &resources.get(mesh)}});
         diskDone();
     };
 
@@ -971,6 +1016,52 @@ TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn
     beginFrame(work, unloaded);
     CHECK(unloaded.libraryPicture(away, AssetType::Mesh, crateName) == 0);
     CHECK(shelf.laid() == 0);
+}
+
+TEST("a tile whose picture is on the disk waits for it and is never drawn, though each frame has room to ask for one alone") {
+    openProject();
+    AssetFolder& table = AssetFolder::project();
+    table.open();
+    ResourceManager resources;
+    std::vector<MeshHandle> meshes;
+    for (uint64_t cooked = 1; cooked <= 6; ++cooked) {
+        const std::string name = "assets/crate" + std::to_string(cooked) + ".glb:mesh0";
+        table.addRows({{name, {}, AssetType::Mesh, cooked, {}}}, {});
+        meshes.push_back(resources.add(engineShape(EngineShapes::CUBE), name));
+        resources.edit(meshes.back()).setCooked(cooked);
+    }
+    const MaterialHandle clay = neutralPreviewMaterial(resources);
+
+    FrameWork work(&now);
+    std::chrono::duration<double> cost{0.0};
+    const auto frames = [&](PreviewCache& cache, int count) {
+        for (int i = 0; i < count; ++i) {
+            beginFrame(work, cache);
+            for (const MeshHandle mesh : meshes) {
+                const uint64_t key = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
+                const auto figure = [&]() -> std::vector<PreviewDraw> {
+                    g_now += std::chrono::duration_cast<FrameWork::TimePoint::duration>(cost);
+                    return {{mesh, clay}};
+                };
+                cache.thumbnail(resources, key, 1, figure, {{AssetType::Mesh, &resources.get(mesh)}});
+            }
+            diskDone();
+        }
+    };
+    {
+        KeepingPreviews hooks;
+        PreviewCache    cache(hooks);
+        frames(cache, 4);
+        REQUIRE(hooks.drawn() == 6);
+    }
+
+    // The second figure of a frame no longer fits in its share.
+    cost = std::chrono::duration<double>(0.6 * SHARE);
+    KeepingPreviews hooks;
+    PreviewCache    cache(hooks);
+    frames(cache, 8);
+    CHECK(hooks.laid() == 6);
+    CHECK(hooks.drawn() == 0);
 }
 
 TEST("an asset in the slot of one that went has no picture until its own is drawn, and the other's, back from the GPU by then, is not kept as its own") {
@@ -1058,13 +1149,8 @@ TEST("a picture that cannot be written costs itself alone, said in the log, and 
             diskDone();
             for (const MeshHandle mesh : shown) {
                 const uint64_t key = PreviewCache::thumbnailKey(AssetType::Mesh, mesh.id());
-                if (!cache.due(key, 1)) continue;
-                cache.thumbnail(
-                    resources,
-                    drawing(key, mesh, clay),
-                    1,
-                    {{AssetType::Mesh, &resources.get(mesh)}}
-                );
+                const auto figure = [&]() -> std::vector<PreviewDraw> { return {{mesh, clay}}; };
+                cache.thumbnail(resources, key, 1, figure, {{AssetType::Mesh, &resources.get(mesh)}});
             }
             diskDone();
         }
@@ -1110,20 +1196,22 @@ TEST("a picture that plays is drawn every frame with room for it, and the tiles 
     FrameWork        work(&now);
     CountingPreviews hooks;
     PreviewCache     cache(hooks);
-    const uint64_t tile = PreviewCache::thumbnailKey(AssetType::Mesh, cube.key.index);
+    const auto tile = [&] {
+        const uint64_t key = PreviewCache::thumbnailKey(AssetType::Mesh, cube.key.index);
+        const auto figure = [&]() -> std::vector<PreviewDraw> { return {{cube, plain}}; };
+        return cache.thumbnail(resources, key, 1, figure, {});
+    };
 
     for (int frame = 0; frame < 3; ++frame) {
         beginFrame(work, cache);
         cache.reserve();
         CHECK(cache.playing(resources, drawing(0, cube, plain)) != 0);
-        if (cache.due(tile, 1)) cache.thumbnail(resources, drawing(tile, cube, plain), 1, {});
+        CHECK(tile() == 0);
     }
     CHECK(hooks.drawn() == 3);
-    CHECK(cache.latest(tile) == 0);
 
     beginFrame(work, cache);
-    if (cache.due(tile, 1)) cache.thumbnail(resources, drawing(tile, cube, plain), 1, {});
-    CHECK(cache.latest(tile) != 0);
+    CHECK(tile() != 0);
 
     // The frame has no room for another, so the last picture stays.
     hooks.cost(SHARE);
