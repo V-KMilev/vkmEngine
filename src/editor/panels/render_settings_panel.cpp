@@ -38,7 +38,8 @@ namespace {
 bool bringNeutralGrading(EditorState& state) {
     const std::string neutral(EngineImages::NEUTRAL_GRADING.name);
     std::error_code ec;
-    if (std::filesystem::exists(AssetFolder::project().resolve(neutral), ec)) return true;
+    const bool there = std::filesystem::exists(AssetFolder::project().resolve(neutral), ec);
+    // It may be the start of the image alone, from a copy that was stopped.
     if (!AssetFolder::project().copyFileFrom(AssetFolder::engine(), neutral)) {
         state.shell.toasts.push(
             ToastKind::Error,
@@ -46,7 +47,7 @@ bool bringNeutralGrading(EditorState& state) {
         );
         return false;
     }
-    state.shell.toasts.push(ToastKind::Done, "Brought in " + neutral);
+    if (!there) state.shell.toasts.push(ToastKind::Done, "Brought in " + neutral);
     return true;
 }
 

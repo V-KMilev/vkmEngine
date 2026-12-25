@@ -306,7 +306,7 @@ class AssetFolder {
         /**
          * @brief Copy a file to the same path in this folder, with its settings, its rows and their cooked files, and save the table.
          *
-         * A file that is already there is left alone.
+         * A file that is already there is left alone, unless it is the start of the one in @p from and no more, as a copy that was stopped leaves it. That one is copied again.
          *
          * @param from The folder to copy from.
          * @param file The path from both roots.

@@ -138,6 +138,37 @@ std::optional<uint64_t> hashOf(const std::filesystem::path& path) {
     return hash;
 }
 
+// Whether a file holds the start of another and no more, as a copy that was stopped leaves it.
+bool isCutShort(const std::filesystem::path& file, const std::filesystem::path& whole) {
+    const std::optional<FileStamp> has   = sizeAndTime(file);
+    const std::optional<FileStamp> needs = sizeAndTime(whole);
+    if (!has || !needs || has->size >= needs->size) return false;
+    std::ifstream held(file, std::ios::binary);
+    std::ifstream start(whole, std::ios::binary);
+    using Bytes = std::istreambuf_iterator<char>;
+    return held && start && std::equal(Bytes(held), Bytes(), Bytes(start));
+}
+
+// Leaves nothing behind when it fails.
+std::error_code copyBeside(const std::filesystem::path& source, const std::filesystem::path& made) {
+    std::error_code refused;
+    std::filesystem::copy_file(source, made, refused);
+    std::error_code ec;
+    if (refused) std::filesystem::remove(made, ec);
+    return refused;
+}
+
+// Through a temporary file, because a copy may be stopped at any byte.
+bool copyFile(const std::filesystem::path& source, const std::filesystem::path& target) {
+    std::error_code ec;
+    std::filesystem::create_directories(target.parent_path(), ec);
+    const std::filesystem::path made = WholeFileWrite::temporaryFor(target);
+    std::error_code refused = copyBeside(source, made);
+    if (!refused) refused = WholeFileWrite::putInPlace(made, target);
+    if (refused) LOG_ERROR("Could not copy %s to %s: %s", source.string().c_str(), target.string().c_str(), refused.message().c_str());
+    return !refused;
+}
+
 nlohmann::json tableJson(
     const std::map<std::pair<std::string, std::string>, TableRow>& rows,
     const std::map<std::pair<std::string, std::string>, TableRow>& failed,
@@ -474,11 +505,10 @@ std::error_code AssetFolder::putCooked(
 ) {
     const std::lock_guard<std::mutex> saving(m_saving);
     const std::optional<Platform::FileLock> claim = claimTable(path.parent_path() / CLAIM_FILE);
-    std::error_code refused;
-    if (!AssetCook::isCookedCurrent(kind, path)) std::filesystem::rename(made, path, refused);
+    if (!AssetCook::isCookedCurrent(kind, path)) return WholeFileWrite::putInPlace(made, path);
     std::error_code ec;
     std::filesystem::remove(made, ec);
-    return refused;
+    return {};
 }
 
 void AssetFolder::addRows(
@@ -600,32 +630,28 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
         return false;
     }
     std::error_code ec;
-    if (std::filesystem::exists(resolve(file), ec)) return true;
+    const auto isThere = [&](const std::string& input) {
+        return std::filesystem::exists(resolve(input), ec) && !isCutShort(resolve(input), from.resolve(input));
+    };
+    if (isThere(file)) return true;
 
     std::vector<TableRow> rows;
-    std::set<std::string> inputs{file};
+    std::set<std::string> inputs;
     for (TableRow& row : from.rows()) {
         if (AssetName::fileOf(row.name) != file || !from.isCurrent(row)) continue;
         inputs.insert(row.inputs.begin(), row.inputs.end());
         rows.push_back(std::move(row));
     }
+    // The file itself comes last, because the next call copies nothing once it is there.
+    inputs.erase(file);
+    std::vector<std::string> files(inputs.begin(), inputs.end());
+    files.push_back(file);
     // An input that does not exist gets no stamp.
     std::unordered_map<std::string, FileStamp> stamps;
-    for (const std::string& input : inputs) {
-        const std::filesystem::path source = from.resolve(input);
-        const std::filesystem::path target = resolve(input);
-        if (!std::filesystem::exists(source, ec)) continue;
-        std::filesystem::create_directories(target.parent_path(), ec);
-        if (!std::filesystem::exists(target, ec) && !std::filesystem::copy_file(source, target, ec)) {
-            LOG_ERROR(
-                "Could not copy %s to %s: %s",
-                source.string().c_str(),
-                target.string().c_str(),
-                ec.message().c_str()
-            );
-            return false;
-        }
-        if (const std::optional<FileStamp> stamp = FileStamp::of(target)) stamps[input] = *stamp;
+    for (const std::string& input : files) {
+        if (!std::filesystem::exists(from.resolve(input), ec)) continue;
+        if (!isThere(input) && !copyFile(from.resolve(input), resolve(input))) return false;
+        if (const std::optional<FileStamp> stamp = FileStamp::of(resolve(input))) stamps[input] = *stamp;
     }
     if (stamps.count(file) == 0) {
         LOG_ERROR("%s holds no file %s to copy", from.root().string().c_str(), file.c_str());
@@ -636,11 +662,12 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
     std::filesystem::create_directories(cookedDir(), ec);
     const auto uncopied = [&](const TableRow& row) {
         const std::filesystem::path target = cookedFile(row.cooked);
-        return !std::filesystem::exists(target, ec) && !std::filesystem::copy_file(
-            from.cookedFile(row.cooked),
-            target,
-            ec
-        );
+        if (AssetCook::isCookedCurrent(row.kind, target)) return false;
+        const std::filesystem::path made = WholeFileWrite::temporaryFor(target);
+        std::error_code refused = copyBeside(from.cookedFile(row.cooked), made);
+        if (!refused) refused = putCooked(made, target, row.kind);
+        if (refused) LOG_WARNING("%s: its cooked file could not be copied (%s), so it has to be cooked again", row.name.c_str(), refused.message().c_str());
+        return bool(refused);
     };
     rows.erase(std::remove_if(rows.begin(), rows.end(), uncopied), rows.end());
     if (rows.empty()) return true;

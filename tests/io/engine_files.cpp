@@ -205,3 +205,12 @@ TEST("the engine's default scene is a camera, a sun and a cube, whose files a pr
     });
     CHECK(shown == 1u);
 }
+
+TEST("a project's own file under the name of an engine's stays when the engine's is asked for, a shorter one too") {
+    const std::filesystem::path root = openProject();
+    const std::string own = "the project's own cube";
+    writeText(root / EngineShapes::CUBE, own);
+    CHECK(AssetFolder::project().copyFileFrom(AssetFolder::engine(), EngineShapes::CUBE));
+    CHECK(readText(root / EngineShapes::CUBE) == own);
+    CHECK(!AssetFolder::project().contains(AssetName::mesh(EngineShapes::CUBE, 0)));
+}
