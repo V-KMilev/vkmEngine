@@ -86,6 +86,7 @@ Time comes from the clock:
 | `deltaTime()` | The real seconds of this frame. What must run while the game is paused reads this |
 | `simDelta()` | The seconds that the game lives through: scaled by slow motion, and 0 while it is paused |
 | `fixedStep()` | The length of a tick |
+| `simTime()` | The seconds that this computer has simulated so far. What must look alike at every end of a network game goes by `worldTime(ctx.net, ctx.clock)` |
 
 While an editor or a test steps a paused world, `deltaTime()` gives the length of the steps that ran, so everything moves together.
 

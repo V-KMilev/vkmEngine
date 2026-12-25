@@ -51,7 +51,7 @@ A job whose pieces must stay small bounds them itself, as by a band of bytes or 
 
 The engine does not predict what a piece costs from numbers measured once by hand, as those hold only on the machine that measured them. It learns the cost of each meter of each job from what its pieces took, on the machine it runs on. It learns the CPU's cost and the GPU's apart.
 
-A cost has two parts: what a piece costs whatever it holds, and what each unit adds. Both are fitted by least squares to the measures (`FrameLane::Fit`), and neither is below zero. The fit also learns how far its measures fall from their least-squares fit, as one standard error: its spread, the noise of its measures whichever costs it takes. A piece of a size far from those measured is doubted more.
+A cost has two parts: what a piece costs whatever it holds, and what each unit adds. Both are fitted by least squares to the measures (`CostFit`), and neither is below zero. The fit also learns how far its measures fall from their least-squares fit, as one standard error: its spread, the noise of its measures whichever costs it takes. A piece of a size far from those measured is doubted more.
 
 - **The CPU's time** is read off the clock around each piece. A meter's first piece of each frame teaches its fit at once, so the fit sizes the rest of the turn. The pieces after it teach nothing: they are sized by what it took, so they come more often where it was cheap, and would teach the fit a cost below the one it has.
 - **The GPU's time** is measured by the lane's timer around a meter's first run of pieces in a job's turn. It is read a few frames later, and nothing waits for it.
@@ -61,7 +61,7 @@ A cost has two parts: what a piece costs whatever it holds, and what each unit a
 - **The measure after a surprise tells a stall from a change.** When the fit before the surprise expects it, or doubts it no more than the surprise's own fit does, the surprise was a stall, and that fit comes back without it. So a first use that stalled the driver costs the frames after it nothing.
 - **Pieces whose sizes differ too little cannot tell the two parts apart.** Until a unit's cost passes its own standard error, the whole cost is taken for the units'.
 
-The GPU is charged for each piece what its fit says and its doubt beside it, and while the fit cannot tell the two parts apart no less than a usual piece (`FrameLane::Fit::charge`). The frame report shows this charge as an estimate, beside the GPU time the lane's timer measured. What a job learned it keeps for the whole run, world after world. Nothing seeds it.
+The GPU is charged for each piece what its fit says and its doubt beside it, and while the fit cannot tell the two parts apart no less than a usual piece (`CostFit::charge`). The frame report shows this charge as an estimate, beside the GPU time the lane's timer measured. What a job learned it keeps for the whole run, world after world. Nothing seeds it.
 
 Three simpler rules were tried against the fit and lost.
 
@@ -106,7 +106,7 @@ No test asserts what work costs. A test waits for the work itself, by what readi
 
 - `src/engine/core/frame_job.h` - `FrameJob`, `FrameLane`, `GpuTimer`: what an owner of work holds
 - `src/engine/core/frame_work.h` - `FrameWork`
-- `src/engine/core/frame_work.cpp` - what it learns of each job (`FrameLane::Fit`)
+- `src/engine/core/cost_fit.h` - `CostFit`: what it learns of each meter
 - `src/engine/core/member_job.h` - `MemberJob`
 - `src/backend/opengl/asset/gl_upload_sizes.h` - `BAND_BYTES`, `REGION_BANDS`, `FILL_MARK`, `PAGE_BYTES`, `RETIRE_FRAMES`
 - `src/backend/opengl/frame/gl_gpu_timer.h` - `GLGpuTimer`

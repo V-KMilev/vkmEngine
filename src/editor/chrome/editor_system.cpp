@@ -331,6 +331,7 @@ void EditorSystem::applyUiScaleIfMoved(FrameContext& ctx) {
 void EditorSystem::applyPreferences(FrameContext& ctx) {
     const Preferences& prefs = m_state.person.prefs;
     m_cameraController.setSettings(prefs.camera);
+    ctx.player.setHostWindow({prefs.windowMode, prefs.vsync, prefs.fpsCap});
 
     if (m_play.isPlaying()) return;
     Platform::Window& window = *ctx.window;

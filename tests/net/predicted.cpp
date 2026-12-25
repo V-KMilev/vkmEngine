@@ -1,4 +1,4 @@
-// What a client predicts besides movement, the jumps a server makes, a predicted tick's clock, and hosting from the game.
+// What a client predicts besides movement, the jumps a server makes, a predicted tick's clock, a client's play time, and hosting from the game.
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +10,7 @@
 
 #include "base/math/damp.h"
 #include "base/math/rotation.h"
+#include "core/clock.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
@@ -84,6 +85,14 @@ class Stamp : public Behavior<Stamp> {
         static inline double predicted = -1.0;
 };
 
+// The play time, as a behavior reads it.
+class PlayWatch : public Behavior<PlayWatch> {
+    public:
+        void onUpdate(float) override { read.push_back(playTime()); }
+
+        static inline std::vector<double> read;  ///< One entry a frame, in order.
+};
+
 // Turns its body to its player's look, as a first-person game does.
 class Looker : public Behavior<Looker> {
     public:
@@ -112,6 +121,9 @@ VKM_BEHAVIOR(::PredictedPlay::Giver)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::PredictedPlay::Stamp)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::PredictedPlay::PlayWatch)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::PredictedPlay::Looker)
@@ -252,6 +264,30 @@ TEST("worldTime in a client's predicted tick is the time at which the server run
 
     REQUIRE(Stamp::ran > 0.0);
     CHECK(Stamp::predicted == Stamp::ran);
+}
+
+TEST("a client's play time goes on evenly as it joins a server that has run longer or shorter than it, and as it leaves") {
+    for (const bool longer : {true, false}) {
+        Match match;
+        const Clock& own = match.client.clock();
+        addBehavior<PlayWatch>(match.client.scene(), match.walkers[0]);
+        (longer ? match.server : match.client).clock().requestStep(5 * SECOND);
+        match.play(3 * SECOND, [&](int frame) {
+            if (frame == SECOND) {
+                PlayWatch::read.clear();
+                REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
+            }
+            if (frame != 2 * SECOND) return;
+            REQUIRE(match.clientNet().isPlaying());
+            // The two clocks are far apart, so a leap would show.
+            REQUIRE(std::fabs(worldTime(match.clientNet(), own) - own.simTime()) > 4.0);
+            match.clientNet().close();
+        }, nullptr, false);
+
+        const std::vector<double>& read = PlayWatch::read;
+        REQUIRE(read.size() >= static_cast<size_t>(2 * SECOND));
+        for (size_t i = 1; i < read.size(); ++i) CHECK_NEAR(read[i] - read[i - 1], own.fixedStep(), 1e-9);
+    }
 }
 
 TEST("a player the server puts elsewhere with markTeleport while it walks through a lag is drawn there at once at its own end") {

@@ -777,7 +777,7 @@ class BehaviorBase {
         /**
          * @brief How long the player has seen this world: its simulation seconds since the splash or the loading screen last lifted off it (SceneChange::playTime).
          *
-         * A timer the player must see counts by it.
+         * A timer the player must see counts by it. In a network game each end counts its own, and worldTime() is the time that all share.
          *
          * @return 0 until then, and in the editor until Play. It stands while time does, and starts again with each world.
          */
@@ -900,7 +900,7 @@ class BehaviorBase {
          *
          * @param target The entity to destroy.
          */
-        void destroy(EntityId target) { m_ctx->pendingDestroy.push_back(target); }
+        void destroy(EntityId target);
 
         /**
          * @brief Destroy this behavior's entity and everything below it, after the hooks have run.

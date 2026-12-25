@@ -88,17 +88,11 @@ std::optional<Args> readArgs(int argc, char** argv) {
     return args;
 }
 
-// The right mode from the start, so that the desktop does not switch while the game shows.
-Vkm::Platform::WindowMode windowModeOf(const Args& args, const Vkm::Engine::WindowChoices& chosen) {
-    if (args.windowed || !args.bench.empty()) return Vkm::Platform::WindowMode::Windowed;
-    return chosen.mode.value_or(Vkm::Platform::WindowMode::Fullscreen);
-}
-
-void showPlayersWindow(Vkm::Engine::Engine& engine) {
-    Vkm::Engine::WindowChoices shown = engine.player().settings().window;
-    shown.mode.reset();
-    shown.vsync = shown.vsync.value_or(true);
-    Vkm::Engine::showWindow(engine.window(), engine.pacer(), shown);
+// How the window shows the game until its player chooses.
+Vkm::Engine::WindowChoices hostWindow(const Args& args) {
+    using Vkm::Platform::WindowMode;
+    const bool windowed = args.windowed || !args.bench.empty();
+    return {windowed ? WindowMode::Windowed : WindowMode::Fullscreen, true, 0};
 }
 
 // The network is set up also when the command line joins no game, because the game can join or host one from its own menu (NetSession::connect, NetSession::host).
@@ -124,15 +118,19 @@ int play(int argc, char** argv, Vkm::App::Host& host) {
 
     const Vkm::Engine::Project& project = host.project();
     Vkm::Engine::Engine& engine = host.engine();
+    engine.player().setHostWindow(hostWindow(*args));
     // A bench times the game as it ships, whoever runs it.
     if (!benched) {
         engine.player().persistIn(Vkm::Engine::Roots::playerFile(project.name, "settings.json"));
         engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(project.name, "controls.json"));
     }
+    Vkm::Engine::WindowChoices window = engine.player().window();
+    if (args->windowed) window.mode = Vkm::Platform::WindowMode::Windowed;
+    // The right mode from the start, so that the desktop does not switch while the game shows.
     Vkm::App::openWindow(
         engine,
         project.name,
-        windowModeOf(*args, engine.player().settings().window),
+        *window.mode,
         Vkm::App::Backend::windowSurface(),
         Vkm::App::windowIcon(project)
     );
@@ -146,7 +144,7 @@ int play(int argc, char** argv, Vkm::App::Host& host) {
         shown.mode = args->view;
         engine.chrome().display = shown;
     }
-    if (!benched) showPlayersWindow(engine);
+    if (!benched) Vkm::Engine::showWindow(*engine.window(), engine.pacer(), window);
     Vkm::Engine::loadFonts(engine.resources(), project.fonts);
 
     if (!host.playWorld()) return EXIT_FAILURE;

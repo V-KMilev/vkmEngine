@@ -145,6 +145,16 @@ class Clock {
         }
 
         /**
+         * @brief The seconds this clock has simulated so far.
+         *
+         * In a tick it is the tick's own time, and between ticks, or in one that a client runs again, the moment that this frame falls at. In a network game it is this end's own: what must look alike at every end goes by worldTime().
+         */
+        double simTime() const {
+            const double past = m_ticking ? 0.0 : static_cast<double>(fixedAlpha());
+            return (static_cast<double>(m_tick) + past) * static_cast<double>(m_fixedStep);
+        }
+
+        /**
          * @brief How far past the last tick this frame falls, 0..1 of a step.
          */
         float fixedAlpha() const {
@@ -242,6 +252,7 @@ class Clock {
         bool  m_worldWaiting    = false;
         bool  m_waitedThisFrame = false;  ///< The world waited for some part of this frame.
         bool  m_menuShown       = false;
+        bool  m_ticking         = false;  ///< A step runs: from the consumeFixedStep() that gave it to the next call.
         int   m_pendingSteps    = 0;
         int   m_stepsRun        = 0;      ///< Steps handed out this frame.
         float m_timeScale       = 1.0f;

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/container/type_registry.h"
+#include "base/pool_thread.h"
 
 namespace Vkm::Engine {
 
@@ -222,7 +223,7 @@ class Bus : public IBus {
 /**
  * @brief Passes events of any type to the listeners of that type.
  *
- * Main thread only. docs/core/events.md has the rules of delivery.
+ * Main thread only: a call on a thread of the pool asserts. docs/core/events.md has the rules of delivery.
  */
 class EventBus {
     public:
@@ -308,6 +309,7 @@ class EventBus {
          */
         template<typename EventT>
         Bus<EventT>& bus() {
+            assertOffPool("EventBus");
             IBus& base = m_buses.ensure<EventT>([] { return std::make_unique<Bus<EventT>>(); });
             return static_cast<Bus<EventT>&>(base);
         }
@@ -320,6 +322,7 @@ class EventBus {
          */
         template<typename EventT>
         Bus<EventT>* findBus() {
+            assertOffPool("EventBus");
             return static_cast<Bus<EventT>*>(m_buses.find<EventT>());
         }
 

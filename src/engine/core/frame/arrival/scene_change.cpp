@@ -127,12 +127,12 @@ void SceneChange::update(FrameContext& ctx) {
 double SceneChange::playTime(const FrameContext& ctx) const {
     if (ctx.scene.epoch() != m_sight.world) return 0.0;
     if (!m_sight.seen && (covered() || !ctx.clock.isWorldPlayed())) return 0.0;
-    // A client's world time is the server's, which a correction can move back.
-    return std::max(0.0, worldTime(ctx.net, ctx.clock) - m_sight.from);
+    // As the world begins to wait for its assets, the clock goes back by the part of a step it had.
+    return std::max(0.0, ctx.clock.simTime() - m_sight.from);
 }
 
 void SceneChange::watchSeen(const FrameContext& ctx) {
-    const double now = worldTime(ctx.net, ctx.clock);
+    const double now = ctx.clock.simTime();
     if (ctx.scene.epoch() != m_sight.world) m_sight = Sight{ctx.scene.epoch(), now, false};
     if (m_sight.seen) return;
     m_sight.seen = !covered() && ctx.clock.isWorldPlayed();

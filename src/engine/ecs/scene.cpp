@@ -48,6 +48,7 @@ void Scene::swap(Scene& other) noexcept {
 }
 
 void Scene::destroyEntity(EntityId id) {
+    assertOffPool("Scene::destroyEntity");
     VKM_ASSERT(isAlive(id), "Scene::destroyEntity called with dead/stale entity");
     if (!isAlive(id)) return;
 

@@ -13,6 +13,7 @@
 #include "base/container/sparse_set.h"
 #include "base/container/type_registry.h"
 #include "base/container/type_values.h"
+#include "base/pool_thread.h"
 #include "ecs/entity.h"
 
 namespace Vkm::Engine {
@@ -49,7 +50,7 @@ class ISceneObserver {
 /**
  * @brief Holds the entities of a world and their components.
  *
- * Any type can be a component, without being registered.
+ * Any type that can be copied can be a component, without being registered. Only the frame's thread creates or destroys an entity, and adds or removes a component: on a thread of the pool, that asserts.
  */
 class Scene {
     public:
@@ -69,6 +70,7 @@ class Scene {
          * @return Its id.
          */
         EntityId createEntity() {
+            assertOffPool("Scene::createEntity");
             bool recycled = false;
             const EntityId id{m_entityAllocator.allocate(&recycled)};
             if (recycled) {
@@ -84,6 +86,7 @@ class Scene {
          * @return The entity, or null when the slot is taken, is 0, or is past SlotAllocator::MAX_CLAIMED_INDEX.
          */
         EntityId createEntityAt(uint32_t index) {
+            assertOffPool("Scene::createEntityAt");
             const EntityId id{m_entityAllocator.allocateAt(index)};
             if (id) {
                 m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
@@ -119,6 +122,7 @@ class Scene {
          * @return False when its slot holds a live entity.
          */
         bool revive(EntityId id) {
+            assertOffPool("Scene::revive");
             if (!m_entityAllocator.revive(id.key)) return false;
             m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
             return true;
@@ -149,6 +153,7 @@ class Scene {
          */
         template<typename T>
         auto& add(EntityId entity, T && component) {
+            assertOffPool("Scene::add");
             VKM_ASSERT(isAlive(entity), "Scene::add called with dead/stale entity");
             using U = std::remove_cv_t<std::remove_reference_t<T>>;
             VKM_ASSERT(!has<U>(entity), "Scene::add: entity already carries this component type");
@@ -180,6 +185,7 @@ class Scene {
                 !std::is_same_v<T, Hierarchy> && !std::is_same_v<T, WorldTransform>,
                 "an entity leaves the hierarchy through HierarchyOperations::removeFromParent"
             );
+            assertOffPool("Scene::remove");
             VKM_ASSERT(isAlive(entity), "Scene::remove called with dead/stale entity");
             if (!isAlive(entity)) return;
             auto* store = findStorage<T>();

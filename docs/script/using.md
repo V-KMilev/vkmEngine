@@ -146,7 +146,7 @@ Three tick hooks, two timelines:
 6. **Within a frame `onUpdate` runs before `onRealtimeUpdate`**, and both see the same press: put a toggle in one of them.
 7. **In `onUpdate` a moving body stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
 8. **`clock()` is the game's clock.** It has `setPaused()`, `setTimeScale()` and `requestStep()`, and `isStopped()` says whether a pause, a menu or a time scale of 0 stops the game's time. The game's pause and the editor's are two: resuming one never resumes the other.
-9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. `isCovered()` says whether a screen covers the world now.
+9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now.
 
 Not supported: per-entity time scales, a nested pause stack, pausing single systems, behaviors in Edit mode.
 
@@ -186,10 +186,10 @@ if (m_found.exchange(false)) {
 - **Wait for every batch as soon as its work is done.** The pool has a fixed number of slots, which the engine's batches and yours share. A batch holds a slot from `addBatch` until `waitForBatch`, even when its work is over. When no slot is free, a new batch runs only once you wait for it, on the thread that waits, and the engine's own loops run on one thread.
 - **Put many pieces of work in one batch.** `addBatch(m_batch, count)` calls the work once for each index below `count`. So one behavior that finds the paths of a hundred walkers holds one slot. With a batch in each walker, they would hold a hundred.
 - **Wait in `onDestroy` too,** because the work may still run. The behavior is gone after it, and so may be your code, as the editor unloads the module for a reload. A wait for work that is over, or that never started, returns at once.
-- **Read the result only once the work says that it is done.** Here the work sets `m_found` last. The work itself must not touch an entity, an asset or an event.
+- **Read the result only once the work says that it is done.** Here the work sets `m_found` last. The work itself must not touch an entity, an asset or an event. A build with asserts, which is any but a shipped game, stops at work that changes the scene or sends an event.
 - **Do not use `addTask`.** Nothing can wait for such a task, so a reload could unload the code while it runs. A thread that the game starts itself must also end in `onDestroy`.
 
-For a loop over many things, `Vkm::Platform::parallelFor(count, fn)` shares the loop between the threads when that is quicker, and returns once all of it is done.
+For a loop over many things, `Vkm::Platform::parallelFor(count, fn)` shares the loop between the threads when that is quicker, and returns once all of it is done. The body writes only what belongs to its own index. It creates and destroys no entity, adds and removes no component and sends no event: collect what to do, and do it after the loop ([threading](../core/threading.md#the-rules)).
 
 ## The gameplay module
 

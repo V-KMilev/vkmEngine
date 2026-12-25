@@ -60,14 +60,17 @@ void clampToRange(PlayerSettings& chosen, const std::string& source) {
 void PlayerStore::set(PlayerSettings chosen) {
     clampToRange(chosen, "The game");
     if (Reflect::same(chosen, m_settings)) return;
+    const WindowChoices before = m_settings.window;
+    m_settings = std::move(chosen);
+    m_unsaved  = true;
+
+    const WindowChoices shown = window();
     const auto ask = [&](auto choice) {
-        if (chosen.window.*choice != m_settings.window.*choice) m_windowRequest.*choice = chosen.window.*choice;
+        if (m_settings.window.*choice != before.*choice) m_windowRequest.*choice = shown.*choice;
     };
     ask(&WindowChoices::mode);
     ask(&WindowChoices::vsync);
     ask(&WindowChoices::frameCap);
-    m_settings = std::move(chosen);
-    m_unsaved  = true;
 }
 
 void PlayerStore::setQuality(GraphicsPreset tier) {
@@ -94,6 +97,15 @@ float PlayerStore::choice(const Project& project, std::string_view name) {
     }
     const NamedValue* picked = findNamed(m_settings.choices, name);
     return picked ? picked->value : listed->value;
+}
+
+WindowChoices PlayerStore::window() const {
+    const WindowChoices& chosen = m_settings.window;
+    return {
+        chosen.mode ? chosen.mode : m_hostWindow.mode,
+        chosen.vsync ? chosen.vsync : m_hostWindow.vsync,
+        chosen.frameCap ? chosen.frameCap : m_hostWindow.frameCap
+    };
 }
 
 void PlayerStore::warnUnlisted(const char* kind, std::string_view name) {

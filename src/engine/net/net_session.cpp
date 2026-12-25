@@ -134,7 +134,7 @@ struct NetSession::Impl {
 
     float sendAccumulator = 1.0f;   ///< Real seconds counted toward the next send. Full at the start, so the first send goes at once.
     float stateLogSeconds = 0.0f;   ///< Real seconds since the session's state was last logged.
-    bool  tickOpen        = false;  ///< True from beginTick() or beginReplayTick() to endTick(), when worldTime() gives the tick's own time.
+    bool  tickOpen        = false;  ///< True from beginTick() or beginReplayTick() to endTick(), when a client's worldTime() is that of the command it runs.
 
     uint32_t rewindDepth = 0;  ///< How many Rewind scopes are open. Only the outermost moves anything.
     EntityId rewoundFor;       ///< The shooter of the open scope.
@@ -507,7 +507,7 @@ float NetSession::renderDelay() const {
     return m_impl->client() ? m_impl->client()->renderDelay() : 0.0f;
 }
 
-double NetSession::worldTime(uint32_t tick, float alpha, float step) const {
+double NetSession::worldTime(double own, float step) const {
     const double seconds    = static_cast<double>(step);
     const NetClient* client = m_impl->client();
     // A tick runs at the moment the server runs its command, so both decide alike.
@@ -516,9 +516,7 @@ double NetSession::worldTime(uint32_t tick, float alpha, float step) const {
         : std::nullopt;
     if (ranAt) return *ranAt * seconds;
     if (client && client->drawingServerTicks()) return client->drawnTick() * seconds;
-
-    const double at = static_cast<double>(tick);
-    return (m_impl->tickOpen ? at : at + static_cast<double>(alpha)) * seconds;
+    return own;
 }
 
 void NetSession::advance(float seconds) {

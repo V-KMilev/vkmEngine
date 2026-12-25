@@ -118,15 +118,15 @@ class FrameLane {
     private:
         friend class FrameWork;
 
-        struct Measure;
-        struct Sums;
-        struct Fit;
         struct Meter;
         struct Slot;
         struct Record;
 
         /// Push @p record, forgetting the oldest when full.
         void push(const Record& record);
+
+        /// Forget the oldest record of those held.
+        void dropOldest();
 
     private:
         GpuTimer*             m_timer  = nullptr;  ///< Null where made with none, or with one that times nothing.

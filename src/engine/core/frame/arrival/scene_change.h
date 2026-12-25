@@ -144,8 +144,10 @@ class SceneChange {
         /**
          * @brief Simulation seconds since this end first saw the world in place: from the frame that neither the splash nor the loading screen covered, nor the host held (Clock::isWorldPlayed).
          *
-         * @param ctx The frame, whose world, clock and session are read.
-         * @return 0 before then. It stands while the world's time does, and starts again with each world.
+         * It counts by this end's own clock (Clock::simTime), so it goes on evenly as the game joins a server or leaves one.
+         *
+         * @param ctx The frame, whose world and clock are read.
+         * @return 0 before then. It stands while the clock does, and starts again with each world.
          */
         double playTime(const FrameContext& ctx) const;
 
@@ -218,8 +220,8 @@ class SceneChange {
         /// When the player first saw the world in place.
         struct Sight {
             uint64_t world = 0;      ///< Its Scene::epoch.
-            double   from  = 0.0;    ///< The world time playTime() counts from: the last time it was not seen.
-            bool     seen  = false;  ///< Whether it has been; until then `from` follows the world time.
+            double   from  = 0.0;    ///< The Clock::simTime that playTime() counts from: that of the last frame in which it was not seen.
+            bool     seen  = false;  ///< Whether it has been; until then `from` follows the clock.
         };
 
         /// The scenes a world's game asked for that did not load.

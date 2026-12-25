@@ -40,10 +40,10 @@ void Clock::beginFrame() {
 }
 
 bool Clock::consumeFixedStep() {
-    if (m_worldWaiting)                    return false;
-    if (m_pendingSteps > 0)                --m_pendingSteps;
-    else if (m_accumulator >= m_fixedStep) m_accumulator -= m_fixedStep;
-    else return false;
+    m_ticking = !m_worldWaiting && (m_pendingSteps > 0 || m_accumulator >= m_fixedStep);
+    if (!m_ticking) return false;
+    if (m_pendingSteps > 0) --m_pendingSteps;
+    else                    m_accumulator -= m_fixedStep;
 
     ++m_stepsRun;
     ++m_tick;
@@ -57,7 +57,7 @@ void Clock::setWorldWaiting(bool waiting) {
 }
 
 double worldTime(const NetSession& net, const Clock& clock) {
-    return net.worldTime(clock.tick(), clock.fixedAlpha(), clock.fixedStep());
+    return net.worldTime(clock.simTime(), clock.fixedStep());
 }
 
 } // namespace Vkm::Engine

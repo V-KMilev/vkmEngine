@@ -8,6 +8,7 @@ namespace Vkm::Engine {
 
 void EventBus::flush() {
     PROFILE_SCOPE("EventBus::flush");
+    assertOffPool("EventBus");
 
     // Called from a listener. The outer flush still delivers from the batch that setQueueAside() would clear.
     if (m_flushing) return;

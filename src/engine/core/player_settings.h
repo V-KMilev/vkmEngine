@@ -98,7 +98,19 @@ class PlayerStore {
          */
         float choice(const Project& project, std::string_view name);
 
-        /// Take the window choices that set() changed since the last call, for showWindow().
+        /**
+         * @brief Say how the window shows the game where the player has not chosen; for the host.
+         *
+         * reset() leaves it.
+         *
+         * @param window A field left empty leaves the window as it is once the player clears that choice.
+         */
+        void setHostWindow(const WindowChoices& window) { m_hostWindow = window; }
+
+        /// How the window shows the game: as the player chose, else as the host said.
+        WindowChoices window() const;
+
+        /// Take what set() changed of window() since the last call, for showWindow().
         WindowChoices consumeWindowRequest() { return std::exchange(m_windowRequest, WindowChoices{}); }
 
         /**
@@ -126,6 +138,7 @@ class PlayerStore {
 
     private:
         PlayerSettings                     m_settings;
+        WindowChoices                      m_hostWindow;       ///< What a choice the player clears goes back to.
         WindowChoices                      m_windowRequest;    ///< Changed, and not yet asked of the window.
         std::filesystem::path              m_file;             ///< Empty for none.
         bool                               m_unsaved = false;

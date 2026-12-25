@@ -141,6 +141,19 @@ TEST("the fixed step is the tick rate's, and the ticks keep pace with time whate
     CHECK(clock.fixedStep() == 1.0f / static_cast<float>(Config::MAX_TICK_RATE));
 }
 
+TEST("the time simulated is a tick's own while the tick runs, and between ticks the moment that the frame falls at") {
+    Clock clock;
+    clock.setTickRate(60);
+    frameTicks(clock);
+
+    const double step = clock.fixedStep();
+    sleepMs(40);
+    clock.beginFrame();
+    while (clock.consumeFixedStep()) CHECK(clock.simTime() == clock.tick() * step);
+    CHECK(clock.tick() > 0u);
+    CHECK(clock.simTime() == (clock.tick() + static_cast<double>(clock.fixedAlpha())) * step);
+}
+
 TEST("a long hitch runs the capped ticks, not a spiral") {
     Clock clock;
     clock.setTickRate(60);

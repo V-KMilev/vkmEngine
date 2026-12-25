@@ -382,14 +382,13 @@ class NetSession {
          *
          * Use it for what moves by the clock and must look the same at every end, such as waves.
          *
-         * Offline and on a server it stops with the game, and inside a tick it is that tick's own time. On a client, inside a tick it is the time at which the server runs that tick's command, so that a prediction decides as the server does.
+         * Offline and on a server it is this end's own time, which stops with the game. On a client, inside a tick it is the time at which the server runs that tick's command, so that a prediction decides as the server does.
          *
-         * @param tick  Clock::tick.
-         * @param alpha How far past that tick the frame is, in ticks (Clock::fixedAlpha).
-         * @param step  In seconds (Clock::fixedStep).
+         * @param own  What this end has simulated, in seconds (Clock::simTime).
+         * @param step In seconds (Clock::fixedStep).
          * @return In seconds.
          */
-        double worldTime(uint32_t tick, float alpha, float step) const;
+        double worldTime(double own, float step) const;
 
         /**
          * @brief How much faster than the wall clock this end should run its ticks.

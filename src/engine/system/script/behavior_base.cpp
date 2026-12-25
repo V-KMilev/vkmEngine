@@ -12,6 +12,7 @@
 #include "base/math/axes.h"
 #include "base/math/random.h"
 #include "base/math/rotation.h"
+#include "base/pool_thread.h"
 #include "core/frame/arrival/scene_change.h"
 #include "core/frame/water/water_data.h"
 #include "ecs/component/animation/animator.h"
@@ -251,7 +252,13 @@ void BehaviorBase::playFlatSound(AudioClipHandle clip, float volume, float sprea
     sendSound(frame(), PlaySoundEvent::flat(clip, volume), spread);
 }
 
+void BehaviorBase::destroy(EntityId target) {
+    assertOffPool("destroy()");
+    m_ctx->pendingDestroy.push_back(target);
+}
+
 void BehaviorBase::destroyAfter(EntityId target, float seconds) {
+    assertOffPool("destroyAfter()");
     if (isReplaying()) return;  // A second call would start the time again.
     std::vector<TimedDestroy>& timed = m_ctx->timedDestroy;
     const auto held = std::find_if(timed.begin(), timed.end(), [&](const TimedDestroy& entry) {

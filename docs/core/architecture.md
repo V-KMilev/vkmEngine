@@ -46,7 +46,7 @@ A folder includes only its own layer and those below. The engine, bottom to top:
 base < input < resource < ecs < debug < io < net < core (the frame contract) < core/frame < core (its services) < system
 ```
 
-- `core/` is two layers: its contract (`system.h`, `frame_context.h`, `clock`, `frame_job.h`, `member_job.h`, `frame_work`, `host_chrome`, `graphics`, `player_settings`, `input_map`, `cursor_asks.h`, `render_mode.h`, `project_boot`) is what every system includes; its services (`services`) stand above `core/frame/`, as some of them are that folder's.
+- `core/` is two layers: its contract (`system.h`, `frame_context.h`, `clock`, `frame_job.h`, `member_job.h`, `cost_fit`, `frame_work`, `host_chrome`, `graphics`, `player_settings`, `input_map`, `cursor_asks.h`, `render_mode.h`, `project_boot`) is what every system includes; its services (`services`) stand above `core/frame/`, as some of them are that folder's.
 - Inside `system/` the order is `physics < animation, camera, particle, ui < audio < script, loading`: sound, particles and a following camera cast through physics, a footstep is heard at an animation's marker, the loading screen writes with the UI's text, and the behavior API offers games all of them, an animation's markers among them. Every other folder of `system/` is a peer.
 - `system/render/` builds into `vkm_render`, which the cook and a gameplay module do not load, so no other folder includes it.
 - Two seams cross the order by link, not include, as only the script system can read a behavior: the Script row's save and load (`system/script/scene_script.cpp`) and `ScriptComponent`'s constructors (`system/script/behaviors.cpp`).

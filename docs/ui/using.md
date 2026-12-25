@@ -125,7 +125,7 @@ A `UISetting` on a slider, a toggle or a choice ties it to one of the choices th
 
 A game lists its own choices under `choices` in `project.json`, each with its value until the player picks one; Project Settings has a Game Choices page for them. A `Game` setting shows and sets one like any other: a slider's value, a toggle's 1 or 0 or a choice's index is the value. A behavior reads it with `choice("Crosshair")`, which gives the player's pick, else the project's value. A name the project does not list reads 0, is never set, and warns once.
 
-A behavior reads all of the player's settings with `playerSettings()`, and changes them by giving back a copy, `setPlayerSettings(chosen)` (`PlayerSettings`, `src/engine/core/player_settings.h`). What the player never chose is empty there, so it follows the game's next version.
+A behavior reads all of the player's settings with `playerSettings()`, and changes them by giving back a copy, `setPlayerSettings(chosen)` (`PlayerSettings`, `src/engine/core/player_settings.h`). What the game sets and the player never changed is empty there, so it follows the game's next version. A Defaults button calls `setPlayerSettings({})`: from the next frame on, the game and its window are as a new player finds them. `input().resetBindings()` does the same for the keys.
 
 The graphics options are the settings a tier sets ([the player's choices](../render/using.md)): they change the frame from the next one, are kept like the tier, and an effect that the project has off stays off. Once one differs from every tier, `Quality` shows the option after the tiers if the choice has one, such as `"CUSTOM"`, and none otherwise.
 

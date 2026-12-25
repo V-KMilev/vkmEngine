@@ -2,13 +2,16 @@
 
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
+#include "vkm_platform/glfw_api.h"
 #include "vkm_platform/input/input_state.h"
 #include "vkm_platform/time/frame_pacer.h"
+#include "vkm_platform/window/window.h"
 
 #include "base/named_value.h"
 #include "base/reflect/reflect.h"
@@ -17,6 +20,7 @@
 #include "io/json/own_file.h"
 #include "io/project/project.h"
 
+#include "harness/bare_surface.h"
 #include "harness/check.h"
 #include "harness/game.h"
 #include "harness/player.h"
@@ -187,6 +191,31 @@ TEST("a change asks the window for what changed alone, once, and a reset drops w
     player.reset();
     CHECK(!player.settings().window.frameCap.has_value());
     CHECK(!player.consumeWindowRequest().frameCap.has_value());
+}
+
+TEST("a window choice that the player clears gives the window back as the host shows it, in the next frame, and a reset keeps what the host said") {
+    // GLFW's null platform has a monitor to fill.
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+    const WindowChoices host{WindowMode::Fullscreen, true, 0};
+    const WindowChoices own{WindowMode::Windowed, false, 1000};
+    Game game;
+    Window& window = game.engine().openWindow("test", WindowMode::Fullscreen, std::make_unique<BareSurface>());
+    FramePacer& pacer = game.engine().pacer();
+    PlayerStore& player = game.engine().player();
+    player.setHostWindow(host);
+    showWindow(window, pacer, host);
+
+    const auto shown = [&] { return WindowChoices{window.mode(), window.vsync(), pacer.rate()}; };
+    game.run(3, [&](int frame) {
+        if (frame == 1) choose(player, [&](PlayerSettings& chosen) { chosen.window = own; });
+        if (frame == 2) {
+            CHECK(Reflect::same(shown(), own));
+            player.set({});
+        }
+        if (frame == 3) CHECK(Reflect::same(shown(), host));
+    });
+    player.reset();
+    CHECK(Reflect::same(player.window(), host));
 }
 
 TEST("a choice that no frame wrote, such as one of a drag still held, is in the player's file once the host has closed") {

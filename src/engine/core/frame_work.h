@@ -11,6 +11,8 @@
 
 namespace Vkm::Engine {
 
+class CostFit;
+
 /**
  * @brief Runs the work no frame waits on under one budget a frame, which every lane run that frame shares.
  *
@@ -32,7 +34,7 @@ class FrameWork {
         /// What a job did in a turn: the CPU's time measured, the GPU's as charged.
         struct Spend {
             double   cpu        = 0.0;  ///< Seconds.
-            double   gpuCharged = 0.0;  ///< Seconds: an estimate, what its fits charged (FrameLane::Fit::charge()).
+            double   gpuCharged = 0.0;  ///< Seconds: an estimate, what its fits charged (CostFit::charge()).
             uint64_t units      = 0;    ///< Of all its meters together.
         };
 
@@ -140,7 +142,7 @@ class FrameWork {
          * @param must Whether the piece runs whatever it costs: the first piece of this budget, or its meter waited PROGRESS_FRAMES frames.
          * @return 0 when it may not run, else @p least at the fewest.
          */
-        uint64_t fitting(double left, const FrameLane::Fit& fit, uint64_t least, bool must) const;
+        uint64_t fitting(double left, const CostFit& fit, uint64_t least, bool must) const;
 
         /// @p name's report, made at its first turn.
         Report& reportOf(const char* name);

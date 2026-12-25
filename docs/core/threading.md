@@ -24,7 +24,7 @@ parallelFor(entities.size(), [&](size_t i) {
 ## The rules
 
 - **The body of a parallel loop writes only what belongs to its own index**, or scratch memory of its thread that was made large enough before. What the threads made is merged after the loop, in the order of the index. So the result is the same on any number of threads.
-- **The body of a parallel loop never changes the scene's structure.** It creates and destroys no entity, and adds and removes no component.
+- **The body of a parallel loop never changes the scene's structure, and sends no event.** It creates and destroys no entity, and adds and removes no component. It collects what to do, and the frame's thread does it after the loop. A build with asserts stops at such a call on a thread of the pool, but not in the share of the loop that the calling thread runs itself.
 - **Only the main thread calls OpenGL.** The workers decode, and the frame uploads.
 - **What a task made comes back to the main thread before the game sees it.** A decoded asset goes into the `AsyncLoadQueue`, and `AsyncLoaderSystem` puts it into the assets. One whose asset was replaced meanwhile is dropped.
 - **A game gives the pool a batch, and never a task.** It waits for the batch when the work is done, and in `onDestroy` too ([Work beside the frame](../script/using.md#work-beside-the-frame)). A reload unloads the game's module while the pool runs on. When `waitForBatch` returns, every worker has left the batch's code. A task gives no such promise: the worker destroys the task after it has run, and is still in the module's code then. When a program ends, the pool ends before the module goes, so a task that is running there is waited for.
