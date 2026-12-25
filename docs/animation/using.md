@@ -42,7 +42,7 @@ Animator::crossFadeTo(get<Animator>(character), runClip, 0.2f, AnimationEnd::Loo
 
 The old clip goes on playing while it fades out, so the feet do not freeze when a run fades into a walk. If you go back to the old clip during the fade, the fade turns round. Another clip during the fade fades from the pose as it shows, held still, so a character that goes from idle to walk to run within one fade never jumps. In a behavior, `playAnimation(clip)` does all this for the nearest `Animator` on its entity or below it.
 
-A behavior can ask in every tick: a clip that plays goes on, and one with `AnimationEnd::Hold` stays on its last pose once it has run out. To play it again with no other clip in between, as for one shot after another, set the `Animator`'s `playing`.
+A behavior can ask in every tick: a clip that plays goes on, and one with `AnimationEnd::Hold` stays on its last pose once it has run out. To play it again with no other clip in between, as for one shot after another, set the `Animator`'s `playing`. The `Animator`'s `ended` names a clip that has run out, so a behavior sees when to go on with the next one.
 
 ### Choosing a clip by speed
 

@@ -21,7 +21,7 @@
                   -0.047101,
                   0.071872
                 ],
-                "handsUp": "assets/arms/arms_out.glb:clip0",
+                "handUp": "assets/arms/arms_out.glb:clip0",
                 "kickBack": 0.02,
                 "kickUp": 1.0,
                 "loweredAt": [

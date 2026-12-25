@@ -9,7 +9,7 @@ namespace Engine = Vkm::Engine;
 /**
  * @brief The arms, in the player's jersey, and the marker in view, under the camera at its player's own end.
  *
- * The arms' clips stride at the player's speed, reload, and put the hands up while the player is out; on top, the marker lags each turn of the look, kicks and puffs at a shot, and comes to the middle while aiming.
+ * The arms' clips stride at the player's speed, reload, and hold a hand up while the player is out; on top, the marker lags each turn of the look, kicks and puffs at a shot, and comes to the middle while aiming.
  *
  * It aims the camera too: the view narrows by `aimZoom`, and the look slows alike (Camera::zoom). The arms draw at the camera's viewmodelFovY.
  */
@@ -35,7 +35,7 @@ class ViewModel : public Engine::Behavior<ViewModel> {
         float                                        sway        = 0.04f;
         float                                        swayMost    = 1.5f;
         Engine::AssetRef<Engine::AnimationClipAsset> reload;
-        Engine::AssetRef<Engine::AnimationClipAsset> handsUp;
+        Engine::AssetRef<Engine::AnimationClipAsset> handUp;
 
     private:
         Engine::EntityId m_muzzle;
@@ -61,5 +61,5 @@ VKM_BEHAVIOR(::Paintball::ViewModel)
     VKM_F(sway, 0.0f, 1.0f, "The share of each turn of the look that it lags by, and then eases back")
     VKM_F(swayMost, 0.0f, 30.0f, "The most it lags, degrees, so that it never comes over the crosshair")
     VKM_F(reload, "The arms' reload, paced to last the marker's reloadTime")
-    VKM_F(handsUp, "The arms while their player is out")
+    VKM_F(handUp, "The arms while their player is out")
 VKM_REFLECT_END()

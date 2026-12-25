@@ -20,7 +20,7 @@ Add an `AudioSource` to an entity and let it play on start, with no code. [Audio
 
 ## Play an animation
 
-`playAnimation(runClip);` fades to the clip, on the nearest `Animator` on this entity or below it. A clip that should hold its last pose says so after the fade in seconds, and one that has to last a set time gives those seconds after that. The lamplighter's lift:
+`playAnimation(runClip);` fades to the clip, on the nearest `Animator` on this entity or below it. It also takes the fade in seconds, what the clip does at its end, and the seconds it lasts. The lamplighter's lift:
 
 <!-- snippet: ../../examples/light_the_town/src/walker.cpp -->
 ```cpp
@@ -33,7 +33,8 @@ In the `Animator`'s **Speed Clips**, give each clip the speed it starts from, a 
 
 <!-- snippet: ../../examples/paintball/src/runner.cpp -->
 ```cpp
-    if (out)                 playAnimation(handsUp, fade, AnimationEnd::Hold);
+    if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
+    else if (out)            playAnimation(handUp, fade);
     else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
     else if (walk.airborne)  playAnimation(fall, fade);
     else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);

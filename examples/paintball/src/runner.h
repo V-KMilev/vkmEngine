@@ -51,7 +51,8 @@ class Runner : public Engine::Behavior<Runner> {
         Engine::AssetRef<Engine::AudioClipAsset>     click;
         Engine::AssetRef<Engine::AnimationClipAsset> slide;
         Engine::AssetRef<Engine::AnimationClipAsset> fall;
-        Engine::AssetRef<Engine::AnimationClipAsset> handsUp;
+        Engine::AssetRef<Engine::AnimationClipAsset> putOut;
+        Engine::AssetRef<Engine::AnimationClipAsset> handUp;
         Engine::AssetRef<Engine::AnimationClipAsset> hold;
         Engine::PrefabRef                            view;
 
@@ -95,7 +96,8 @@ VKM_BEHAVIOR(::Paintball::Runner)
     VKM_F(click, "Played when its player picks a paint")
     VKM_F(slide, "Played in a slide, from Crouch pressed at a run, held on its last frame")
     VKM_F(fall, "Played in the air")
-    VKM_F(handsUp, "Played while it is out")
-    VKM_F(hold, "The arms holding the marker, in its first frame: they replace the arms of every clip but HandsUp and the prone ones, which hold it their own way")
+    VKM_F(putOut, "Played once as the last hit puts it out")
+    VKM_F(handUp, "Played from the end of that clip until it is back in")
+    VKM_F(hold, "The arms holding the marker, in its first frame: they replace the arms of every clip but the prone ones and those while it is out, which hold it their own way")
     VKM_F(view, "The marker in view, built under the camera at its player's own end")
 VKM_REFLECT_END()

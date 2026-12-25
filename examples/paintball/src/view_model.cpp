@@ -50,7 +50,7 @@ void ViewModel::onUpdate(float dt) {
     const bool out       = player->state == PlayerState::Out;
     const bool reloading = ammo->reloadEnds > 0.0;
     const bool lowered   = !marker->steady();
-    if (out)            playAnimation(handsUp, DEFAULT_FADE, AnimationEnd::Hold);
+    if (out)            playAnimation(handUp);
     else if (reloading) playAnimation(reload, DEFAULT_FADE, AnimationEnd::Hold, marker->reloadTime);
     else                playBySpeed(walk->measuredSpeed);
 

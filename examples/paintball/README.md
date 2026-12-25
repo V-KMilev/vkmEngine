@@ -22,7 +22,7 @@ W A S D walk, Left Shift held runs, Left Ctrl or C held crouches, Z lies prone, 
 - **A slide**: Crouch at a run drops you low and fast, and the ground slows you over about 4 meters; hold Crouch to stay down, or let go to stand. The next slide waits a second after one ends, and you fire in one as you do running.
 - **Prone**, you crawl, slowly and silently, low enough to lie behind the lowest cover. Z, Space or Crouch gets you up, to a crouch under a roof too low to stand. Getting down or up takes 0.6 seconds. Then, and while you crawl, the marker is lowered and does not fire; lying still, you fire with the tightest spread.
 - **Aiming** narrows the view to three quarters and slows the look alike, and brings the marker to the middle.
-- **Hit**, you see a splash of the shooter's paint on the side the ball came from, and at the bottom left how many hits you have left. The tenth puts you out for 3 seconds with your hands up, and you see who did it. You come back in clean, at the spawn point farthest from everyone, with ten hits left and a full marker, and nobody can hit you for 2 seconds or until you fire. So the paint on a player shows the hits they have taken.
+- **Hit**, you see a splash of the shooter's paint on the side the ball came from, and at the bottom left how many hits you have left. The tenth puts you out for 3 seconds with a hand up, and you see who did it. You come back in clean, at the spawn point farthest from everyone, with ten hits left and a full marker, and nobody can hit you for 2 seconds or until you fire. So the paint on a player shows the hits they have taken.
 - **A round** counts down 3, 2, 1, GO, and lasts 4 minutes. Each time you put a player out, with the last hit, you score a point. The most points win, and a tie wins nobody. The scoreboard then shows the winner, and the yard starts again. Your rounds won are kept while you stay.
 - **HOST** starts the game's own server beside the game and joins it. **JOIN** asks for an address; Enter joins it.
 - **PRACTICE**, offline, raises 20 targets in turn over 60 seconds, always in the same order, along a run round the yard: through one ditch, up a deck, past the other ditch and up the other deck. Knock down as many as you can; your best is kept.
@@ -131,7 +131,7 @@ More in [what a player is](../../docs/net/using.md#what-a-player-is) and [spawni
 
 ## The state on the wire
 
-The components are plain structs, reflected like any other. Only the server writes `Player`, and every end reads it for the HUD, the scoreboard, the outline and the hands up:
+The components are plain structs, reflected like any other. Only the server writes `Player`, and every end reads it for the HUD, the scoreboard, the outline and the hand up of a player who is out:
 
 <!-- snippet: src/paint.h -->
 ```cpp
@@ -177,12 +177,13 @@ get<Transform>().rotation = level(command().view);
 
 On the server `axis`, `held` and `pressed` read the command the player sent, so the server moves each player as they asked. `wantedStance` asks the controller for a stance, and `stance` says how it holds itself, lower while a roof leaves no room to rise; `inStance` picks the speed for it. The toggle reads `prone`, this tick's `stance`, which the prediction rolls back with the body, so a replayed tick toggles as the first did. `slideRequested` asks for a slide, which the controller starts only on the ground and crouched, at its `slideSpeed`; the ground's grip slows it, steering turns it a little, and it ends once it is no faster than the walk asked, or as Crouch is let go. `Moves`, predicted like `Ammo`, holds the next slide back a second from a slide's end, and says when the body has got down or up. Each tick the eye eases to the height of the stance, standing, crouched, in a slide or prone, and getting down or up it takes `proneTime`, as the body does. `Moves` keeps that height, so a shot leaves from it at every end, whatever its frame rate, and a frame draws the eye carried on from the last tick as the next would carry it, as the engine draws a body. Prone, only the head and shoulders are in the capsule: the legs reach back out of it, so a ball strikes the capsule, and the legs can pass into a wall behind.
 
-Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones, which hold the marker their own way, and the hands up while out. It fades with the clips, so the arms never snap:
+Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones and those of a player who is out, which hold the marker their own way. It fades with the clips, so the arms never snap. The last hit throws the body back once, and when the `Animator` says that this clip has `ended`, the body stands with a hand up until it is back in:
 
 <!-- snippet: src/runner.cpp -->
 ```cpp
 overlayPose(bare ? AnimationClipHandle{} : AnimationClipHandle{hold}, fade);
-if (out)                 playAnimation(handsUp, fade, AnimationEnd::Hold);
+if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
+else if (out)            playAnimation(handUp, fade);
 else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
 else if (walk.airborne)  playAnimation(fall, fade);
 else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);
@@ -203,7 +204,7 @@ forEachPartWith<Mesh>([](EntityId, Mesh& mesh) { mesh.seenBy = SeenBy::AllButEye
 instantiate(view, Transform{}, lens);
 ```
 
-`prefabs/view_model.json` is the arms in the player's jersey and the marker, drawn as the viewmodel: at the camera's own `viewmodelFovY`, over the world, never into a wall. `ViewModel` (`src/view_model.h`) plays the arms' clips, striding at the player's speed, reloading, and the hands up while out. On top it leaves the marker a share of each turn of the look behind, never more than `swayMost`, which keeps it off the crosshair, and kicks it at a shot. `Loader` (`src/loader.h`) keeps the loader as full of balls as the hopper is, and moves them itself: each step lets them fall and feel the marker's motion, then pushes apart those that overlap and back in those that left the shell. They are all one size in one smooth shell, the hull of three spheres, so they cost far less than as many bodies in the physics, and nothing else ever touches them. A shot takes the lowest, at the neck. A reload opens the lid and pours balls in from the arms' `pour` marker, as the pod tips. Aiming narrows the camera by its `zoom`, which slows the look alike, and turns the arms to the middle; while the marker cannot fire (`Marker::steady`), they lower it instead:
+`prefabs/view_model.json` is the arms in the player's jersey and the marker, drawn as the viewmodel: at the camera's own `viewmodelFovY`, over the world, never into a wall. `ViewModel` (`src/view_model.h`) plays the arms' clips, striding at the player's speed, reloading, and a hand up while out. On top it leaves the marker a share of each turn of the look behind, never more than `swayMost`, which keeps it off the crosshair, and kicks it at a shot. `Loader` (`src/loader.h`) keeps the loader as full of balls as the hopper is, and moves them itself: each step lets them fall and feel the marker's motion, then pushes apart those that overlap and back in those that left the shell. They are all one size in one smooth shell, the hull of three spheres, so they cost far less than as many bodies in the physics, and nothing else ever touches them. A shot takes the lowest, at the neck. A reload opens the lid and pours balls in from the arms' `pour` marker, as the pod tips. Aiming narrows the camera by its `zoom`, which slows the look alike, and turns the arms to the middle; while the marker cannot fire (`Marker::steady`), they lower it instead:
 
 <!-- snippet: src/view_model.cpp -->
 ```cpp
