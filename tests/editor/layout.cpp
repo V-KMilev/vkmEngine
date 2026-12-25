@@ -1,5 +1,7 @@
 // The workspace's layout, through ImGui without a window.
 
+#include <algorithm>
+#include <iterator>
 #include <set>
 #include <string>
 
@@ -59,8 +61,16 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
             && showing.count(CONSOLE_WINDOW) == 0;
     };
 
+    const auto theRestAreBehind = [&] {
+        return std::all_of(std::begin(panels), std::end(panels), [&](const char* panel) {
+            return isBehind(panel) == (showing.count(panel) == 0);
+        });
+    };
+
+    CHECK(!isBehind(TERRAIN_WINDOW));
     for (int i = 0; i < 3; ++i) frame(false, nullptr);
     CHECK(opensOnInspectorAndAssets());
+    CHECK(theRestAreBehind());
 
     frame(false, RENDER_SETTINGS_WINDOW);
     frame(false, nullptr);
@@ -75,6 +85,7 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
     frame(false, nullptr);
     CHECK(showing.count(TERRAIN_WINDOW) == 1);
     CHECK(showing.count(CONSOLE_WINDOW) == 1);
+    CHECK(theRestAreBehind());
     frame(true, nullptr);
     for (int i = 0; i < 2; ++i) frame(false, nullptr);
     CHECK(opensOnInspectorAndAssets());

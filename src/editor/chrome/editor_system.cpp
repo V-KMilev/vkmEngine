@@ -250,13 +250,9 @@ void forwardIf(std::optional<EditorWindow> asked, EditorWindow window) {
 }
 
 // The caller must end it, whatever this returns. It does not take the focus, so a group of tabs that is shown again opens on the tab chosen last.
-bool beginPanel(const char* name, ImVec2 padding) {
-    // ImGui draws the tab of a docked window in the text color that was set at its Begin.
-    const ImGuiWindow* window = ImGui::FindWindowByName(name);
-    const ImGuiDockNode* node = window ? window->DockNode : nullptr;
-    const bool behind = node && node->VisibleWindow && node->VisibleWindow != window;
-
+bool beginPanel(const char* name, ImVec2 padding, bool behind) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
+    // ImGui draws the tab of a docked window in the text color that was set at its Begin.
     ImGui::PushStyleColor(ImGuiCol_Text, behind ? EditorStyle::TEXT_LABEL : EditorStyle::TEXT);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
     const bool showing = beginTitledWindow(name, nullptr, flags);
@@ -267,14 +263,17 @@ bool beginPanel(const char* name, ImVec2 padding) {
 
 template<typename Draw>
 void drawPanel(
+    Shell& shell,
     EditorWindow window,
     const char* name,
     ImVec2 padding,
     std::optional<EditorWindow> forward,
     Draw&& draw
 ) {
+    const bool behind = isBehind(name);
+    shell.behind.set(static_cast<size_t>(window), behind);
     forwardIf(forward, window);
-    if (beginPanel(name, padding)) draw();
+    if (beginPanel(name, padding, behind)) draw();
     ImGui::End();
 }
 
@@ -630,21 +629,21 @@ void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> for
     followTerrainSelection(m_state, ec.frame.scene);
 
     if (shown.showHierarchy) {
-        drawPanel(EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, forward, [&] {
             PROFILE_SCOPE("Panel/Hierarchy");
             windows.hierarchy.draw(ec);
         });
     }
     drawViewport(ec);
     if (shown.showInspector) {
-        drawPanel(EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, forward, [&] {
             PROFILE_SCOPE("Panel/Inspector");
             windows.inspector.draw(ec);
         });
     }
     drawAssetWindow(ec, forward);
     if (shown.showTerrain) {
-        drawPanel(EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, forward, [&] {
             PROFILE_SCOPE("Panel/Terrain");
             // While another world opens, the terrain in the scene still belongs to the old one.
             ImGui::BeginDisabled(ec.opening);
@@ -679,7 +678,7 @@ void EditorSystem::drawRenderSettings(
         if (!m_play.isPlaying()) ec.frame.player.reset();
         return;
     }
-    drawPanel(EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, forward, [&] {
         PROFILE_SCOPE("Panel/RenderSettings");
         ProjectWindows::of(m_state.project).renderSettings.draw(ec, m_play.isPlaying());
     });
@@ -692,11 +691,11 @@ void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optiona
     if (!m_state.person.panels.showAssets) return;
 
     ProjectWindows& windows = ProjectWindows::of(m_state.project);
-    drawPanel(EditorWindow::Assets, ASSETS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Assets, ASSETS_WINDOW, padding, forward, [&] {
         PROFILE_SCOPE("Panel/AssetBrowser");
         windows.assetBrowser.draw(ec);
     });
-    drawPanel(EditorWindow::Animation, ANIMATION_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Animation, ANIMATION_WINDOW, padding, forward, [&] {
         PROFILE_SCOPE("Panel/Animation");
         windows.animation.draw(ec);
     });
@@ -705,7 +704,7 @@ void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optiona
     char console[48];
     if (errors > 0) snprintf(console, sizeof(console), "Console (%zu)%s", errors, CONSOLE_WINDOW);
     else            snprintf(console, sizeof(console), "Console%s", CONSOLE_WINDOW);
-    drawPanel(EditorWindow::Console, console, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Console, console, padding, forward, [&] {
         m_console.draw(ec.frame.errors, m_build);
         m_consoleKeys = m_console.ownsKeys();
     });

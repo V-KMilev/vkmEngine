@@ -4,6 +4,8 @@ What you can rely on in the editor: how the view, Play, prefabs, assets and sett
 
 `vkm edit` starts the editor. Its menus, its tips and **Help > Keys & Mouse** say what each control does, so this page does not list them.
 
+The item of a window in the **Window** menu, or its key, brings that window to the front, and hides it only when it is there already. The Console's item never hides it.
+
 ## The view
 
 The editor looks through an eye of its own, which is not an entity. So flying around changes nothing that is saved, and a scene needs no camera to be edited. The bar over the view can look through any camera of the scene instead, without changing it. The editor remembers where you looked in each scene.

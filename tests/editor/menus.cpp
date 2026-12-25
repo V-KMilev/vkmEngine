@@ -318,11 +318,32 @@ TEST("a name typed in the Hierarchy stays when another row is clicked, as one st
 }
 
 TEST("a panel shown from the Window menu comes forward in its island, and one hidden asks nothing") {
+TEST("a panel behind another one comes forward from the Window menu, and only one in front is hidden") {
+    struct Item {
+        EditorCommand  command;
+        EditorWindow   window;
+        bool Panels::* shown;
+    };
+    const Item items[] = {
+        {EditorCommand::ToggleHierarchy,      EditorWindow::Hierarchy,      &Panels::showHierarchy},
+        {EditorCommand::ToggleInspector,      EditorWindow::Inspector,      &Panels::showInspector},
+        {EditorCommand::ToggleAssets,         EditorWindow::Assets,         &Panels::showAssets},
+        {EditorCommand::ToggleRenderSettings, EditorWindow::RenderSettings, &Panels::showRenderSettings},
+        {EditorCommand::ToggleTerrain,        EditorWindow::Terrain,        &Panels::showTerrain},
+    };
     Bench bench;
     Desk& desk = bench.desk;
     desk.state.project.open = true;
     Panels& shown = desk.state.person.panels;
     shown.showTerrain = false;
+    Shell& shell = desk.state.shell;
+    for (const Item& item : items) {
+        bool& shown = desk.state.person.panels.*item.shown;
+        shown = true;
+        shell.behind.set(static_cast<size_t>(item.window));
+        REQUIRE(runCommand(desk.ec, item.command));
+        CHECK(shown);
+        CHECK(shell.requests.consume<EditorWindow>() == item.window);
 
     REQUIRE(runCommand(desk.ec, EditorCommand::ToggleTerrain));
     CHECK(shown.showTerrain);
@@ -579,6 +600,10 @@ TEST("while a world opens, Build, Package Game and Reload Code say so in the Fil
         for (int rest = 0; rest < 4; ++rest) frame([] {});
         CHECK(words.find("The world is still opening") != std::string::npos);
         CHECK(words.find("no vkm") == std::string::npos);
+        shell.behind.reset();
+        REQUIRE(runCommand(desk.ec, item.command));
+        CHECK(!shown);
+        CHECK(!shell.requests.consume<EditorWindow>().has_value());
     }
 }
 

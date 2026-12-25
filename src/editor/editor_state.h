@@ -73,7 +73,7 @@ inline void showWindow(EditorState& state, EditorWindow window) {
 }
 
 /**
- * @brief Hide @p window if it shows, else show it and bring it forward.
+ * @brief Hide @p window if it shows in front, else show it and bring it forward.
  *
  * @param state  Takes the window's flag and the request.
  * @param window One without a flag is left alone.
@@ -81,8 +81,9 @@ inline void showWindow(EditorState& state, EditorWindow window) {
 inline void toggleWindow(EditorState& state, EditorWindow window) {
     bool* shown = shownFlag(state.person.panels, window);
     if (!shown) return;
-    if (*shown) *shown = false;
-    else        showWindow(state, window);
+    const bool behind = state.shell.behind.test(static_cast<size_t>(window));
+    if (*shown && !behind) *shown = false;
+    else                   showWindow(state, window);
 }
 
 /**
