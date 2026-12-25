@@ -58,7 +58,7 @@ void collectUnread(const json& components, UnreadKeys& unread) {
     }
     // A default ScriptComponent does not show the fields of a behavior.
     const auto script = components.find(sceneKey<ScriptComponent>());
-    if (script != components.end()) ComponentSerializer::unreadBehaviorFields(*script, unread.fields);
+    if (script != components.end()) ComponentSerializer::unreadBehaviors(*script, unread.behaviors, unread.fields);
 }
 
 template<typename Settings>
@@ -86,6 +86,9 @@ void warnUnread(const UnreadKeys& unread, const char* source) {
     }
     for (const std::string& key : unread.components) {
         LOG_WARNING("Unknown component key '%s' in '%s' (schema drift; dropped)", key.c_str(), source);
+    }
+    for (const std::string& type : unread.behaviors) {
+        LOG_ERROR("'%s' names the behavior '%s', which the game's module does not have: check the name, and that one of the module's .cpp files includes the behavior's header", source, type.c_str());
     }
     for (const std::string& field : unread.fields) {
         LOG_WARNING("Unknown field '%s' in '%s' (schema drift; dropped)", field.c_str(), source);

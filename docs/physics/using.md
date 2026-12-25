@@ -136,7 +136,7 @@ To see the contacts, turn on **Contacts** under View > Show in the editor's view
 
 A query asks where things are and moves nothing. `raycast`, `spherecast` and `overlapSphere` (`system/physics/query.h`) read the scene itself, so they answer for where the bodies are now. A ray gives the nearest thing it hits, or nothing.
 
-- A behavior calls its own `cast` and `overlapSphere`, which leave out its own entity.
+- A behavior calls its own `cast` and `overlapSphere`, which leave out its own entity, or in its place the one that the filter's `ignore` names. A behavior on a part of a character, such as a gun in its hand, names the character there.
 - `QueryParts` is for many rays at one moment. It looks for the bodies once and casts every ray against them.
 - `QueryFilter` says which bodies a query sees: by layer, by motion, with or without triggers. A collider that is turned off is never seen.
 

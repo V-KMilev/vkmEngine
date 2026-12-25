@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -84,6 +85,13 @@ template<typename R, typename A>
 struct ListenerEvent<R (*)(A)> {
     using type = std::decay_t<A>;
 };
+
+/// The name of the component T in an error: its reflect block's, or the compiler's own spelling where it has none.
+template<typename T>
+const char* componentName() {
+    if constexpr (Reflect::IS_REFLECTED<T>) return Reflect::Traits<T>::NAME;
+    else return typeid(T).name();
+}
 
 /**
  * @brief The first behavior on @p entity whose typeName() is @p typeName.
@@ -275,6 +283,8 @@ class BehaviorBase {
         /**
          * @brief This entity's component of type T, which must exist.
          *
+         * When there is none, it throws an error that names the entity and T, which ends the hook and turns this behavior off. Where there may be none, use tryGet(). Do not keep the reference, for the reason given at tryGet().
+         *
          * @tparam T The component type.
          * @return The component.
          */
@@ -289,15 +299,21 @@ class BehaviorBase {
          * @brief Another entity's component of type T, which must exist.
          *
          * @tparam T The component type.
-         * @param other The entity.
+         * @param other The entity. A null or dead one has none, so it throws too.
          * @return The component.
          */
         template<typename T>
-        T& get(EntityId other) { return frame().scene.get<T>(other); }
+        T& get(EntityId other) {
+            if (T* found = tryGet<T>(other)) return *found;
+            throwLacking(other, Detail::componentName<T>());
+        }
 
         /// @copydoc get(EntityId)
         template<typename T>
-        const T& get(EntityId other) const { return frame().scene.get<T>(other); }
+        const T& get(EntityId other) const {
+            if (const T* found = tryGet<T>(other)) return *found;
+            throwLacking(other, Detail::componentName<T>());
+        }
 
         /**
          * @brief Whether this entity has a component of type T.
@@ -319,14 +335,18 @@ class BehaviorBase {
         bool has(EntityId other) const { return frame().scene.has<T>(other); }
 
         /**
-         * @brief Add a component to this entity.
+         * @brief Add a component to this entity, which must not have a T yet.
          *
-         * @tparam T The entity must not have one yet.
+         * When it has one, this throws an error that names the entity and T, as get() does. Where it may have one, use getOrAdd().
+         *
+         * @tparam T The component type.
          * @param component The component to store.
          * @return The component in the scene.
          */
         template<typename T>
         auto& add(T && component) {
+            using U = std::remove_cv_t<std::remove_reference_t<T>>;
+            if (has<U>()) throwHaving(Detail::componentName<U>());
             return frame().scene.add(m_entity, std::forward<T>(component));
         }
 
@@ -374,23 +394,21 @@ class BehaviorBase {
         /**
          * @brief Find the entity called @p name among this one and everything below it.
          *
+         * The log warns once a session of a name that is not there. Find a part that only some entities have with findPartWith(), or look for it only where a field of the behavior says that it is there.
+         *
          * @param name The whole name, as in the Name component.
          * @return The entity, or null.
          */
-        EntityId findPart(std::string_view name) const {
-            return findPart(m_entity, name);
-        }
+        EntityId findPart(std::string_view name) const { return findPart(m_entity, name); }
 
         /**
          * @brief Find the entity called @p name among @p root and everything below it, as a part of a part.
          *
-         * @param root A null or dead one has no parts.
+         * @param root A null or dead one has no parts, and is not warned of.
          * @param name The whole name, as in the Name component.
          * @return The entity, or null.
          */
-        EntityId findPart(EntityId root, std::string_view name) const {
-            return HierarchyOperations::findNamed(frame().scene, root, name);
-        }
+        EntityId findPart(EntityId root, std::string_view name) const;
 
         /**
          * @brief Find the nearest entity with a T among this one and everything below it.
@@ -692,12 +710,12 @@ class BehaviorBase {
         std::optional<Math::Ray> pointerRay() const;
 
         /**
-         * @brief Find the nearest body along a ray, without this entity (raycast).
+         * @brief Find the nearest body along a ray (raycast).
          *
          * @param from      In world space.
          * @param direction Of any length but zero.
          * @param distance  In meters.
-         * @param filter    Which bodies can be hit. Its `ignore` is set to this entity.
+         * @param filter    Which bodies can be hit. Its `ignore` is this entity unless it names another, such as the player who holds this gun.
          * @return No value when nothing was hit.
          */
         std::optional<RayHit> cast(
@@ -708,12 +726,12 @@ class BehaviorBase {
         ) const;
 
         /**
-         * @brief Find every body that overlaps a sphere, without this entity (Vkm::Engine::overlapSphere).
+         * @brief Find every body that overlaps a sphere (Vkm::Engine::overlapSphere).
          *
          * @param center In world space.
          * @param radius In meters.
          * @param found  Replaced by the bodies, the lowest slot first.
-         * @param filter Which bodies can be found. Its `ignore` is set to this entity.
+         * @param filter Which bodies can be found. Its `ignore` is as for cast().
          */
         void overlapSphere(
             const glm::vec3& center,
@@ -1044,7 +1062,7 @@ class BehaviorBase {
         /**
          * @brief Find the entity called @p name in the whole scene.
          *
-         * Of several, the lowest slot.
+         * Of several, the lowest slot. The log warns once a session of a name that is not there.
          *
          * @param name The whole name, as in the Name component.
          * @return The entity, or null.
@@ -1196,6 +1214,21 @@ class BehaviorBase {
             }
             return true;
         }
+
+        /**
+         * @brief Throw the error of a get() that found no component.
+         *
+         * @param other     What get() was asked of. It may be null or dead.
+         * @param component The component's name.
+         */
+        [[noreturn]] void throwLacking(EntityId other, const char* component) const;
+
+        /**
+         * @brief Throw the error of an add() that found the component there already.
+         *
+         * @param component The component's name.
+         */
+        [[noreturn]] void throwHaving(const char* component) const;
 
         /**
          * @brief Connect @p found to this session, so that its functions work although it has not started yet.

@@ -33,15 +33,7 @@ bool add(std::string name, Factory factory) {
 
 std::unique_ptr<BehaviorBase> create(const std::string& name) {
     const auto it = factories().find(name);
-    if (it != factories().end()) return it->second();
-
-    // No module was loaded, so the fault is not in the scene.
-    if (factories().empty()) {
-        LOG_INFO("No gameplay module loaded, so behavior '%s' is left unbuilt", name.c_str());
-    } else {
-        LOG_ERROR("No behavior registered for '%s' (typo? unregistered behavior?)", name.c_str());
-    }
-    return nullptr;
+    return it != factories().end() ? it->second() : nullptr;
 }
 
 bool contains(const std::string& name) {

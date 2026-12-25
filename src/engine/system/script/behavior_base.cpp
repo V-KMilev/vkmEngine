@@ -1,13 +1,19 @@
+#define VKM_LOG_CATEGORY "SCRIPT"
+
 #include "system/script/behavior_base.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <deque>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include "vkm_log/logger.h"
 
 #include "base/math/axes.h"
 #include "base/math/random.h"
@@ -83,12 +89,41 @@ void sendSound(FrameContext& frame, PlaySoundEvent request, float spread) {
     frame.events.emit(request);
 }
 
+// The names that behaviors asked for and nothing had. The session carries them, so the next one warns again.
+struct MissingNames {
+    std::set<std::string> warned;
+};
+
+// Warn once a session that nothing has the name @p asker looks for.
+void warnMissing(
+    TypeValues& session,
+    const std::string& asker,
+    std::string_view name,
+    const std::string& where
+) {
+    const std::string missing = asker + " finds nothing called '" + std::string(name) + "'";
+    if (!session.value<MissingNames>().warned.insert(missing).second) return;
+    LOG_WARNING("%s %s; it asks for the whole name, as the Hierarchy shows it", missing.c_str(), where.c_str());
+}
+
 // What keepNewest() kept in a scene, by prefab, oldest first.
 struct KeptNewest {
     std::unordered_map<std::string, std::deque<EntityId>> byPrefab;
 };
 
 } // namespace
+
+void BehaviorBase::throwLacking(EntityId other, const char* component) const {
+    throw std::runtime_error(
+        described(frame().scene, other) + " has no " + component + "; where there may be none, ask with tryGet()"
+    );
+}
+
+void BehaviorBase::throwHaving(const char* component) const {
+    throw std::runtime_error(
+        described(frame().scene, m_entity) + " already has its " + component + "; where it may, use getOrAdd()"
+    );
+}
 
 glm::vec3 BehaviorBase::worldPosition(EntityId other) const {
     const Scene& world = frame().scene;
@@ -102,13 +137,22 @@ glm::quat BehaviorBase::worldRotation(EntityId other) const {
     return Math::worldRotationOf(HierarchyOperations::computeWorldMatrix(world, other));
 }
 
+EntityId BehaviorBase::findPart(EntityId root, std::string_view name) const {
+    const Scene& world   = frame().scene;
+    const EntityId found = HierarchyOperations::findNamed(world, root, name);
+    if (!found && world.isAlive(root)) {
+        warnMissing(frame().carried, typeName(), name, "at or below " + described(world, root));
+    }
+    return found;
+}
+
 std::optional<RayHit> BehaviorBase::cast(
     const glm::vec3& from,
     const glm::vec3& direction,
     float distance,
     QueryFilter filter
 ) const {
-    filter.ignore = m_entity;
+    if (!filter.ignore) filter.ignore = m_entity;
     return raycast(frame().scene, from, direction, distance, filter);
 }
 
@@ -118,7 +162,7 @@ void BehaviorBase::overlapSphere(
     std::vector<EntityId>& found,
     QueryFilter filter
 ) const {
-    filter.ignore = m_entity;
+    if (!filter.ignore) filter.ignore = m_entity;
     Vkm::Engine::overlapSphere(frame().scene, center, radius, found, filter);
 }
 
@@ -210,7 +254,12 @@ EntityId BehaviorBase::instantiateShared(const PrefabRef& prefab, const Transfor
     return frame().net.spawn(frame().scene, frame().resources, prefab.path, at);
 }
 
-EntityId BehaviorBase::instantiateOn(const PrefabRef& prefab, EntityId struck, const glm::vec3& point, const glm::vec3& normal) {
+EntityId BehaviorBase::instantiateOn(
+    const PrefabRef& prefab,
+    EntityId struck,
+    const glm::vec3& point,
+    const glm::vec3& normal
+) {
     Scene& world = frame().scene;
     if (isReplaying() || (struck && !world.isAlive(struck))) return {};
     const Rigidbody* body = world.tryGet<Rigidbody>(struck);
@@ -276,7 +325,12 @@ void BehaviorBase::teleport(EntityId target, const Transform& to) {
     Vkm::Engine::teleport(frame().scene, target, to);
 }
 
-bool BehaviorBase::playAnimation(AnimationClipHandle clip, float fadeSeconds, AnimationEnd end, float lasting) {
+bool BehaviorBase::playAnimation(
+    AnimationClipHandle clip,
+    float fadeSeconds,
+    AnimationEnd end,
+    float lasting
+) {
     if (isReplaying()) return false;  // The next live tick would change it back.
     Animator* animator = frame().scene.tryGet<Animator>(findPartWith<Animator>());
     const AnimationClipAsset* asset = animator ? frame().resources.tryGet(clip) : nullptr;
@@ -303,7 +357,9 @@ bool BehaviorBase::overlayPose(AnimationClipHandle clip, float fadeSeconds) {
 }
 
 EntityId BehaviorBase::findNamed(std::string_view name) const {
-    return Vkm::Engine::findNamed(frame().scene, name);
+    const EntityId found = Vkm::Engine::findNamed(frame().scene, name);
+    if (!found) warnMissing(frame().carried, typeName(), name, "in the scene");
+    return found;
 }
 
 void BehaviorBase::setText(EntityId part, std::string_view text) {

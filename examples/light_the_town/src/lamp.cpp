@@ -30,7 +30,7 @@ void Lamp::burn() {
         m_full          = bulb->intensity;
         bulb->intensity = 0.0f;
     }
-    setHidden(findPart("Bulb"), true);
+    if (kind == LampKind::Lamp) setHidden(findPart("Bulb"), true);
     setHidden(findPart("Lit"), false);
 }
 

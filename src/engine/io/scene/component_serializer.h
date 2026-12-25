@@ -154,14 +154,17 @@ namespace ComponentSerializer {
     void load(const nlohmann::json& json, ScriptComponent& script, const Loader& loader);
 
     /**
-     * @brief Add every key in a behavior's `properties` that no field of its type reads, as "Script.<type>.<key>".
+     * @brief Add each behavior whose type is not registered, and each key in the `properties` of the others that no field reads.
      *
-     * A type that is not registered adds none.
-     *
-     * @param script As save(const ScriptComponent&, const ResourceManager&) returned it.
-     * @param out    Receives the keys.
+     * @param script  As save(const ScriptComponent&, const ResourceManager&) returned it.
+     * @param missing Receives the types that are not registered. It receives none while no module is loaded, because the host has reported that.
+     * @param fields  Receives the keys, as "Script.<type>.<key>".
      */
-    void unreadBehaviorFields(const nlohmann::json& script, std::set<std::string>& out);
+    void unreadBehaviors(
+        const nlohmann::json& script,
+        std::set<std::string>& missing,
+        std::set<std::string>& fields
+    );
 
 } // namespace ComponentSerializer
 

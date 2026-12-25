@@ -381,12 +381,12 @@ TEST("a behavior no module registered is held as text in its place, written back
     CHECK(written["behaviors"][2]["properties"]["ran"] == 8);
 }
 
-TEST("a behavior's key no field of its type reads is warned of once a file, and one held as text is not") {
+TEST("a behavior's key no field of its type reads is warned of once a file, and one no module registers is named with the file") {
     World world;
-    // Saved before a field was renamed and a struct's field removed. Two entities carry the old keys, and each key is named once.
+    // Saved before a field was renamed and a struct's field removed. Two entities carry the old keys and the missing behavior, and each is named once.
     const std::string doc = R"({"version": 1, "entities": [
         {"id": 1, "components": {"Script": {"behaviors": [{"type": "TunedFields",
-            "properties": {"speed": 2, "pace": 4, "reach": {"distance": 3, "width": 1}}}]}}},
+            "properties": {"speed": 2, "pace": 4, "reach": {"distance": 3, "width": 1}}}, {"type": "NobodysBehavior"}]}}},
         {"id": 2, "components": {"Script": {"behaviors": [
             {"type": "TunedFields", "properties": {"pace": 5}},
             {"type": "NobodysBehavior", "properties": {"pace": 6}}]}}}]})";
@@ -394,7 +394,7 @@ TEST("a behavior's key no field of its type reads is warned of once a file, and 
     CHECK(countInLog("Unknown field 'Script.TunedFields.pace'") == 1);
     CHECK(countInLog("Unknown field 'Script.TunedFields.reach.width'") == 1);
     CHECK(countInLog("Unknown field") == 2);
-    CHECK(countInLog("No behavior registered for 'NobodysBehavior'") == 1);
+    CHECK(countInLog("names the behavior 'NobodysBehavior', which the game's module does not have") == 1);
 
     const ScriptComponent& read = world.scene.get<ScriptComponent>(world.scene.liveAt(1));
     REQUIRE(read.behaviors.size() == 1);
@@ -470,6 +470,7 @@ TEST("a list read replaces the one held, with an element of the wrong type at it
     CHECK(trip.reaches[0].distance == 7.0f);
     CHECK(trip.reaches[0].cone == Reach{}.cone);
     CHECK(trip.reaches[1].distance == Reach{}.distance);
+    CHECK(countInLog("Behavior field 'reaches' holds '\"far\"' (not an object)") == 1);
 }
 
 TEST("the assets a behavior's list names load with its scene and are its entity's, and a name nothing serves stays in its place") {

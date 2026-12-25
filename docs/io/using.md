@@ -52,7 +52,7 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 - **A field of the wrong type fails the load,** and the log names the entity, the component and the type that was expected. Two cases only warn. A behavior's field keeps its value, and an enum name that this build lacks gives the default.
 - **A missing asset or prefab costs only itself,** and is reported.
 - **A name that found nothing is kept.** The field keeps the name while its handle is empty (`AssetRef::missingName`), and a save writes it back. So you can open a scene whose art is missing, save it, and lose nothing.
-- **A key that this build does not know is reported once,** and the next save leaves it out.
+- **A key that this build does not know is reported once,** and the next save leaves it out. A behavior that the game's module does not have is reported once too, but a save keeps it.
 - **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). After a power cut it depends on the file system whether the new file has its data.
 
 ## Prefabs

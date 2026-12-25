@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -65,7 +66,7 @@ class Scene {
 
     public:
         /**
-         * @brief Create an entity without components, even where an add to a dead id left one on its slot.
+         * @brief Create an entity without components.
          *
          * @return Its id.
          */
@@ -73,6 +74,7 @@ class Scene {
             assertOffPool("Scene::createEntity");
             bool recycled = false;
             const EntityId id{m_entityAllocator.allocate(&recycled)};
+            // A component whose destructor adds to its own entity leaves that one on the slot.
             if (recycled) {
                 m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
             }
@@ -147,15 +149,17 @@ class Scene {
          * @brief Add a component to an entity that has none of that type.
          *
          * @tparam T The component's type.
-         * @param entity    Must be alive.
+         * @param entity    Must be alive. A dead one asserts and gets nothing.
          * @param component Moved or copied. When the entity has a T already, this asserts, and the first is kept.
-         * @return The component in storage.
+         * @return The component in storage. For a dead entity, one that no entity has, valid until the next such add or until the world goes.
          */
         template<typename T>
         auto& add(EntityId entity, T && component) {
             assertOffPool("Scene::add");
-            VKM_ASSERT(isAlive(entity), "Scene::add called with dead/stale entity");
             using U = std::remove_cv_t<std::remove_reference_t<T>>;
+            if (!VKM_GUARD(isAlive(entity), "Scene::add: entity %u is dead and gets no component", entity.slot())) {
+                return state<Spare<U>>().value.emplace(std::forward<T>(component));
+            }
             VKM_ASSERT(!has<U>(entity), "Scene::add: entity already carries this component type");
             return getStorage<U>().add(entity.slot(), std::forward<T>(component));
         }
@@ -177,7 +181,7 @@ class Scene {
          * @brief Remove the T of an entity, if it has one.
          *
          * @tparam T Not Hierarchy or WorldTransform.
-         * @param entity Must be alive.
+         * @param entity Must be alive. A dead one asserts and loses nothing.
          */
         template<typename T>
         void remove(EntityId entity) {
@@ -186,8 +190,7 @@ class Scene {
                 "an entity leaves the hierarchy through HierarchyOperations::removeFromParent"
             );
             assertOffPool("Scene::remove");
-            VKM_ASSERT(isAlive(entity), "Scene::remove called with dead/stale entity");
-            if (!isAlive(entity)) return;
+            if (!VKM_GUARD(isAlive(entity), "Scene::remove: entity %u is dead", entity.slot())) return;
             auto* store = findStorage<T>();
             if (store && store->contains(entity.slot())) {
                 store->remove(entity.slot());
@@ -414,6 +417,13 @@ class Scene {
         /// The scene's one T, or null when none was made yet.
         template<typename T>
         const T* findState() const { return m_states.find<T>(); }
+
+    private:
+        /// What add() gives for a dead entity, so that its caller has a T to write to.
+        template<typename T>
+        struct Spare {
+            std::optional<T> value;
+        };
 
     private:
         /// Destroy one entity that has no children.

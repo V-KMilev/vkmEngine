@@ -12,6 +12,7 @@ namespace Vkm::Engine::SceneSerializer {
 struct UnreadKeys {
     std::set<std::string> blocks;      ///< Top-level keys that the format does not have.
     std::set<std::string> components;  ///< Keys of no component.
+    std::set<std::string> behaviors;   ///< Types of behaviors that the loaded module does not have.
     std::set<std::string> fields;      ///< Keys inside a component that a save never writes, as "Key.field".
 };
 
@@ -57,9 +58,9 @@ void collectUnreadBlocks(
 );
 
 /**
- * @brief Log one warning for each key.
+ * @brief Log one warning for each key, and one error for each missing behavior.
  *
- * @param unread The unread keys of one file.
+ * @param unread The unread keys of one file, or of the running scene.
  * @param source The name of the file, for the warnings.
  */
 void warnUnread(const UnreadKeys& unread, const char* source);

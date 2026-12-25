@@ -18,7 +18,7 @@ Hooks and `subscribe()` listeners run guarded: what they throw goes to `reportEr
 
 ## ScriptComponent
 
-`ScriptComponent` (`ecs/component/script/script_component.h`) holds an entity's behaviors. A behavior whose type no module registered is held as text (`UnknownBehavior`), and a save writes it back unchanged. So a project whose module did not load loses nothing.
+`ScriptComponent` (`ecs/component/script/script_component.h`) holds an entity's behaviors. A behavior whose type no module registered is held as text (`UnknownBehavior`), and a save writes it back unchanged. So a project whose module did not load loses nothing. When a module is loaded, the log names each type that it lacks, once for a file and once for a reload.
 
 A copy of the component holds new behaviors with the same authored fields, none of them started (`BehaviorBase::clone`). The editor relies on this when Play sets the authored world aside and when an undo step keeps an entity. The component saves under `"Script"`, each behavior by its registered name and its fields ([io](../io/inside.md#componentserializer)). An asset field loads with the scene through `BehaviorFieldVisitor::assetField`.
 

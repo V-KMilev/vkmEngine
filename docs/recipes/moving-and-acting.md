@@ -4,7 +4,7 @@ How to move a character, aim, shoot, and make things appear and go. Each answer 
 
 ## Move a character, and jump
 
-List the actions `Move/Forward`, `Move/Right`, `Run` and `Jump` in `project.json` ([Listing actions](../input.md#listing-actions)). Then steer the entity's `CharacterController` in the tick, where the camera looks ([Add a character](add-a-character.md)). Light the Town's walker sprints while `Run` is held:
+List `Move/Forward`, `Move/Right`, `Run` and `Jump` in `project.json` ([Listing actions](../input.md#listing-actions)). Then steer the `CharacterController` in the tick, where the camera looks ([Add a character](add-a-character.md)), as Light the Town does:
 
 <!-- snippet: ../../examples/light_the_town/src/walker.cpp -->
 ```cpp
@@ -31,7 +31,7 @@ if (auto ray = pointerRay())
 
 ## Shoot, or see whether something is in the way
 
-`cast` finds the first thing that a line meets. It passes over the entity that asks, and a `QueryFilter` narrows it more:
+`cast` finds the first thing that a line meets. It passes over the entity that asks, or over the one that its `QueryFilter` says to `ignore`, such as the player who holds the gun ([Queries](../physics/using.md#queries)):
 
 ```cpp
 if (auto hit = cast(eye, forward, range)) damage(hit->entity);

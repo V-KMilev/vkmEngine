@@ -13,6 +13,7 @@
 #include "core/host_chrome.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/hierarchy.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/entity_copy.h"
@@ -334,6 +335,41 @@ TEST("a dead entity at either end of a reparent links nothing: it stops at an as
         CHECK(inChild([&] { reparent(true); }) == Ended::Stopped);
         CHECK(inChild([&] { reparent(false); }) == Ended::Stopped);
     }
+}
+
+TEST("a search finds the part nearest to its root, the root itself first, and of two as near the one under the earlier child") {
+    Scene scene;
+    const EntityId root = scene.createEntity();
+    const auto childOf = [&](EntityId parent) {
+        const EntityId id = scene.createEntity();
+        Ops::setParent(scene, id, parent);
+        return id;
+    };
+    const auto gemIn = [&](EntityId parent) {
+        const EntityId id = childOf(parent);
+        scene.add(id, makeName("Gem"));
+        return id;
+    };
+    const auto gem = [&] { return Ops::findNamed(scene, root, "Gem"); };
+    const EntityId first  = childOf(root);
+    const EntityId second = childOf(root);
+
+    // A walk down one branch after the other would meet this one first.
+    gemIn(childOf(first));
+    const EntityId nearer = gemIn(second);
+    CHECK(gem() == nearer);
+    // Only the gems have a Name.
+    CHECK(Ops::findInSelfOrDescendants<Name>(scene, root) == nearer);
+    CHECK(!Ops::findNamed(scene, root, "Crown"));
+
+    const EntityId earlier = gemIn(first);
+    CHECK(gem() == earlier);
+    scene.add(root, makeName("Gem"));
+    CHECK(gem() == root);
+
+    scene.destroyEntity(root);
+    CHECK(!gem());
+    CHECK(!Ops::findNamed(scene, EntityId{}, "Gem"));
 }
 
 TEST("destroying an entity destroys its whole subtree and nothing else, and its parent keeps its other children") {

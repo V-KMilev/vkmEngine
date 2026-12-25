@@ -46,7 +46,7 @@ bool add() {
  * @brief Make a new behavior from its name.
  *
  * @param name The registered name.
- * @return The new instance, or nullptr when no such name is registered, which is logged.
+ * @return The new instance, or nullptr when no such name is registered.
  */
 std::unique_ptr<BehaviorBase> create(const std::string& name);
 

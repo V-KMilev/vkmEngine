@@ -257,12 +257,34 @@ TEST("a reload that finds a broken build keeps the module running, with its beha
     CHECK(errors.entries()[0].message.find("Reload refused") == 0);
 }
 
+TEST("a behavior that the new build lacks is named once, however many entities hold it, and stays as text") {
+    openProject();
+    installModule("game_v1");
+    ScriptModule loader;
+    REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
+    Game game;
+    const EntityId crate = addScripted(game.scene(), "NobodysBehavior", {{"speed", 2.0f}});
+    addScripted(game.scene(), "NobodysBehavior", {{"speed", 3.0f}});
+
+    bool reloaded = false;
+    game.run(20, [&](int frame) {
+        if (frame != 10) return;
+        rebuildAs("game_v2");
+        reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+    });
+
+    REQUIRE(reloaded);
+    CHECK(countInLog("'the running scene' names the behavior 'NobodysBehavior'") == 1);
+    CHECK(counterOf(game.scene(), crate)["speed"] == 2.0f);
+}
+
 TEST("behaviors held as text while no module is loaded come to life, fields and all, when one is built") {
     openProject();
     ScriptModule loader;
     Game game;
     REQUIRE(loader.load(Roots::gameplayModule(), &game.events()) == ModuleLoad::Missing);
     const EntityId crate = addCounter(game.scene(), 3.0f, "waiting");
+    addScripted(game.scene(), "NobodysBehavior", {});
     CHECK(game.scene().get<ScriptComponent>(crate).unknown.size() == 1);
 
     bool loaded = false;
@@ -280,6 +302,7 @@ TEST("behaviors held as text while no module is loaded come to life, fields and 
     CHECK(counter["speed"] == 3.0f);
     CHECK(counter["label"] == "waiting");
     CHECK(counter["starts"] == 1);
+    CHECK(countInLog("'the running scene' names the behavior 'NobodysBehavior'") == 1);
     // Sixty ticks at 3 m/s, from the tick after the load.
     CHECK_NEAR(game.scene().get<Transform>(crate).position.x, 3.0f, 1e-4f);
 }

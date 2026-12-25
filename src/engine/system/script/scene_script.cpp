@@ -183,7 +183,11 @@ class BehaviorJsonReader : public BehaviorFieldVisitor {
 
         bool beginStruct(const FieldInfo& info) override {
             const nlohmann::json* node = present(info.name);
-            if (!node || !node->is_object()) return false;   // The struct keeps its values.
+            if (!node) return false;
+            if (!node->is_object()) {
+                warnUnreadable(info.name, *node, "not an object");
+                return false;
+            }
             m_scopes.push_back({node});
             return true;
         }
@@ -315,7 +319,11 @@ void load(const nlohmann::json& j, ScriptComponent& sc, const Loader& loader) {
     }
 }
 
-void unreadBehaviorFields(const nlohmann::json& script, std::set<std::string>& out) {
+void unreadBehaviors(
+    const nlohmann::json& script,
+    std::set<std::string>& missing,
+    std::set<std::string>& fields
+) {
     const auto behaviors = script.find("behaviors");
     if (behaviors == script.end() || !behaviors->is_array()) return;
     // A new behavior names no asset, so an empty manager will do.
@@ -323,15 +331,19 @@ void unreadBehaviorFields(const nlohmann::json& script, std::set<std::string>& o
     for (const nlohmann::json& entry : *behaviors) {
         const auto type       = entry.find("type");
         const auto properties = entry.find("properties");
-        if (type == entry.end() || !type->is_string() || properties == entry.end()) continue;
+        if (type == entry.end() || !type->is_string()) continue;
 
-        // Kept as text with every key, and load() has already reported it.
         const std::string name = type->get<std::string>();
-        if (!BehaviorRegistry::contains(name)) continue;
+        if (!BehaviorRegistry::contains(name)) {
+            // It is kept as text, with every key.
+            if (!BehaviorRegistry::names().empty()) missing.insert(name);
+            continue;
+        }
+        if (properties == entry.end()) continue;
         nlohmann::json written = nlohmann::json::object();
         BehaviorJsonWriter writer(written, noAssets, EmptyLists::Grown);
         BehaviorRegistry::create(name)->visitFields(writer);
-        ReflectJson::unreadKeys(*properties, written, "Script." + name, out);
+        ReflectJson::unreadKeys(*properties, written, "Script." + name, fields);
     }
 }
 

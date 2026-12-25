@@ -18,6 +18,7 @@
 #include "ecs/scene.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/unread_keys.h"
 #include "net/wire/codecs.h"
 #include "net/wire/schema.h"
 #include "net/net_session.h"
@@ -75,6 +76,14 @@ void restoreBehaviors(
         }
     }
     for (size_t i = 0; i < held.size(); ++i) ComponentSerializer::load(saved.held[i], *held[i], resources);
+}
+
+void warnMissingBehaviors(Scene& scene, const std::vector<ScriptComponent*>& held) {
+    SceneSerializer::UnreadKeys unread;
+    forEachScript(scene, held, [&](const ScriptComponent& sc) {
+        for (const UnknownBehavior& unknown : sc.unknown) unread.behaviors.insert(unknown.type);
+    });
+    SceneSerializer::warnUnread(unread, "the running scene");
 }
 
 } // namespace
@@ -241,6 +250,7 @@ bool ScriptModule::reload(
         );
         return false;
     }
+    warnMissingBehaviors(scene, held);
     LOG_INFO("Script reload complete (%zu entit(y/ies) restored)", saved.world.size());
     return true;
 }
@@ -266,6 +276,7 @@ bool ScriptModule::retryLoad(
     forEachScript(scene, held, [&](ScriptComponent& sc) {
         ComponentSerializer::load(ComponentSerializer::save(sc, resources), sc, resources);
     });
+    warnMissingBehaviors(scene, held);
     return true;
 }
 

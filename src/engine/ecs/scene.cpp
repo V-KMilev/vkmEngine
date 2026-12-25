@@ -49,8 +49,7 @@ void Scene::swap(Scene& other) noexcept {
 
 void Scene::destroyEntity(EntityId id) {
     assertOffPool("Scene::destroyEntity");
-    VKM_ASSERT(isAlive(id), "Scene::destroyEntity called with dead/stale entity");
-    if (!isAlive(id)) return;
+    if (!VKM_GUARD(isAlive(id), "Scene::destroyEntity: entity %u is dead", id.slot())) return;
 
     const Hierarchy* node = tryGet<Hierarchy>(id);
     if (!node || !node->firstChild()) {

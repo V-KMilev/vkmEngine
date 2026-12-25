@@ -157,7 +157,7 @@ TEST("an element that clips its children bounds what they draw and what they tak
     CHECK(draw.commands[0].clip.size == glm::vec2(1920.0f, 1080.0f));
 }
 
-TEST("a scroll view measures its content, and the wheel moves the axis that overflows, vertical first") {
+TEST("a scroll view measures its content, and the wheel moves the axis that overflows, vertical first, and nothing in the game") {
     Screen screen;
     Scene& scene = screen.scene();
     const EntityId canvas = UI::canvas(scene, "HUD");
@@ -186,6 +186,7 @@ TEST("a scroll view measures its content, and the wheel moves the axis that over
     screen.show();
     CHECK(listScroll.offset == glm::vec2(0.0f, 60.0f));
     CHECK(screen.rectOf(rows[0]).pos.y == 40.0f);
+    CHECK(screen.frame.input.wheel() == 0.0f);
     screen.turnWheel(-10.0f);
     screen.show();
     CHECK(listScroll.offset.y == 150.0f);
@@ -200,10 +201,12 @@ TEST("a scroll view measures its content, and the wheel moves the axis that over
     screen.show();
     CHECK(scene.get<UIScroll>(sheet).offset == glm::vec2(0.0f, 60.0f));
 
+    // Over no element, the wheel is the game's.
     screen.pointAt({100.0f, 900.0f});
     screen.turnWheel(1.0f);
     screen.show();
     CHECK(listScroll.offset.y == 150.0f);
+    CHECK(screen.frame.input.wheel() == 1.0f);
 }
 
 TEST("sliders, toggles and choices change under the pointer and say so, and a value the game writes says nothing") {

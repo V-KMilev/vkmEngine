@@ -39,7 +39,7 @@ for (EntityId e : nearby)
 
 `m_game = findInScene<Director>();` in `onStart` finds the one behavior of that type in the scene. You may keep the pointer for as long as its entity lives.
 
-`m_door = findNamed("Door");` looks through the whole scene. `findPart("Lid")` looks on this entity and below it, so every copy of a prefab finds its own.
+`m_door = findNamed("Door");` looks through the whole scene. `findPart("Lid")` looks on this entity and below it, so every copy of a prefab finds its own. The log names once what neither finds.
 
 ## Find the nearest of a kind
 

@@ -102,6 +102,48 @@ TEST("a destroyed entity's handle goes stale, and the next entity in its slot is
     CHECK(!scene.isAlive(EntityId{}));
 }
 
+TEST("a component added to a dead entity goes to no other: it stops at an assert, or is refused where asserts are out") {
+    const auto addTo = [](bool destroyed) {
+        Scene scene;
+        const EntityId gone = scene.createEntity();
+        scene.destroyEntity(gone);
+        const EntityId next = scene.createEntity();
+        CHECK(next.slot() == gone.slot());
+        CHECK(scene.add(destroyed ? gone : EntityId{}, Health{80}).hp == 80);
+        CHECK(!scene.has<Health>(next));
+        CHECK(scene.count<Health>() == 0u);
+    };
+    if (!Vkm::Log::ASSERTS) {
+        addTo(true);
+        addTo(false);
+        CHECK(countInLog("gets no component") == 2);
+    } else {
+        CHECK(inChild([&] { addTo(true); }) == Ended::Stopped);
+        CHECK(inChild([&] { addTo(false); }) == Ended::Stopped);
+    }
+}
+
+TEST("a second destroy of an entity, or a remove from a dead one, takes nothing from another: it stops at an assert, or is refused where asserts are out") {
+    const auto takeFrom = [](bool whole) {
+        Scene scene;
+        const EntityId gone = scene.createEntity();
+        scene.destroyEntity(gone);
+        const EntityId next = scene.createEntity();
+        scene.add(next, Health{80});
+        if (whole) scene.destroyEntity(gone);
+        else       scene.remove<Health>(gone);
+        CHECK(scene.has<Health>(next));
+    };
+    if (!Vkm::Log::ASSERTS) {
+        takeFrom(true);
+        takeFrom(false);
+        CHECK(countInLog("is dead") == 2);
+    } else {
+        CHECK(inChild([&] { takeFrom(true); }) == Ended::Stopped);
+        CHECK(inChild([&] { takeFrom(false); }) == Ended::Stopped);
+    }
+}
+
 TEST("forEach visits every entity that holds every type asked, once, and no other") {
     Scene scene;
     std::vector<EntityId> made;

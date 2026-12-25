@@ -88,7 +88,7 @@ More in [prefabs](../../docs/io/using.md#prefabs), [cameras](../../docs/render/u
 
 ## The lamp
 
-`Lamp` (`src/lamp.h`) rides the root of `prefabs/lamp.json`, `prefabs/lantern.json` and `prefabs/brazier.json`. Its `kind` says which it is: a lamp the level must light, a lantern it may, or the brazier, lit from the start. A lamp holds both of its looks: a cold `Bulb`, and a `Lit` part authored `Hidden`, holding the glowing bulb, the light, a flame, a burst of sparks and the sound of its lighting, set to play on start. Lighting it swaps the two. Showing `Lit` starts its flame, fires its burst and plays its sound, so the effects are made in the prefab, not in code:
+`Lamp` (`src/lamp.h`) rides the root of `prefabs/lamp.json`, `prefabs/lantern.json` and `prefabs/brazier.json`. Its `kind` says which it is: a lamp the level must light, a lantern it may, or the brazier, lit from the start. A lamp holds both of its looks: a cold `Bulb`, and a `Lit` part authored `Hidden`, holding the glowing bulb, the light, a flame, a burst of sparks and the sound of its lighting, set to play on start. Lighting it swaps the two; a lantern has no cold bulb, so it only shows its `Lit`. Showing `Lit` starts its flame, fires its burst and plays its sound, so the effects are made in the prefab, not in code:
 
 <!-- snippet: src/lamp.cpp -->
 ```cpp
@@ -104,7 +104,7 @@ void Lamp::burn() {
         m_full          = bulb->intensity;
         bulb->intensity = 0.0f;
     }
-    setHidden(findPart("Bulb"), true);
+    if (kind == LampKind::Lamp) setHidden(findPart("Bulb"), true);
     setHidden(findPart("Lit"), false);
 }
 ```

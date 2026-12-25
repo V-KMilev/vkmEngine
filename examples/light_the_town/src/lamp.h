@@ -10,7 +10,7 @@ namespace Engine = Vkm::Engine;
 enum class LampKind { Lamp, Lantern, Brazier, Count };
 
 /**
- * @brief A flame the player lights, which then relights the pole's: light() hides its cold Bulb, shows its Lit part, whose light fades up, and sends LampLit.
+ * @brief A flame the player lights, which then relights the pole's: light() hides a lamp's cold Bulb, shows the Lit part, whose light fades up, and sends LampLit.
  *
  * What it lights is authored under Lit, which is Hidden until then; a brazier's is shown from the start.
  */

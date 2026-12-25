@@ -58,6 +58,17 @@ class HookDiarist : public Behavior<HookDiarist> {
         }
 };
 
+// Notes each of its contact hooks that runs, with the entity that the hook names.
+class Witness : public Behavior<Witness> {
+    public:
+        void onCollisionEnter(const Collision& hit) override { note("collision enter", hit.other); }
+        void onCollisionStay(const Collision& hit) override  { note("collision stay", hit.other); }
+        void onCollisionExit(const Collision& hit) override  { note("collision exit", hit.other); }
+        void onTriggerEnter(EntityId other) override         { note("trigger enter", other); }
+        void onTriggerStay(EntityId other) override          { note("trigger stay", other); }
+        void onTriggerExit(EntityId other) override          { note("trigger exit", other); }
+};
+
 class Fuse : public Behavior<Fuse> {
     public:
         void onFixedUpdate(float) override {
@@ -80,6 +91,38 @@ class Grumbler : public Behavior<Grumbler> {
 
     public:
         static inline int ticks = 0;
+};
+
+// A component of a game's own, with no reflect block.
+struct Score {
+    int points = 0;
+};
+
+// Gets a component of an entity in every tick, as if it had to be there.
+class Getter : public Behavior<Getter> {
+    public:
+        void onFixedUpdate(float) override {
+            ++ticks;
+            if (wantsScore) ++get<Score>(from).points;
+            else            get<Rigidbody>(from).gravityScale = 0.0f;
+        }
+
+    public:
+        EntityId from;
+        bool     wantsScore = false;
+        int      ticks      = 0;
+};
+
+// Adds a Transform to its entity in every tick, as if there were none.
+class Adder : public Behavior<Adder> {
+    public:
+        void onFixedUpdate(float) override {
+            ++ticks;
+            add(Transform{});
+        }
+
+    public:
+        int ticks = 0;
 };
 
 class PauseMenu : public Behavior<PauseMenu> {
@@ -216,10 +259,19 @@ class Census : public Behavior<Census> {
 VKM_BEHAVIOR(::ScriptHooks::HookDiarist)
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::ScriptHooks::Witness)
+VKM_REFLECT_END()
+
 VKM_BEHAVIOR(::ScriptHooks::Fuse)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptHooks::Grumbler)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptHooks::Getter)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptHooks::Adder)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptHooks::PauseMenu)
@@ -522,6 +574,34 @@ TEST("a scene asked for by a world replaced before the frame's end is not loaded
     CHECK(!findNamed(world.scene, "Title"));
 }
 
+TEST("a behavior hears a collision and a trigger begin, last and end, each in a hook of its own, and the end too when the other is destroyed") {
+    World world;
+    BehaviorSystem behaviors;
+    behaviors.init(world);
+    const EntityId wall = world.scene.createEntity();
+    const EntityId ball = world.scene.createEntity();
+    addBehavior<Witness>(world.scene, wall);
+    const auto touch = [&](ContactPhase phase) {
+        world.events.enqueue(CollisionEvent{wall, ball, phase});
+        frame(world, behaviors, 1);
+        world.events.enqueue(TriggerEvent{wall, ball, phase});
+        frame(world, behaviors, 1);
+    };
+
+    touch(ContactPhase::Began);
+    touch(ContactPhase::Stayed);
+    world.scene.destroyEntity(ball);
+    touch(ContactPhase::Ended);
+    behaviors.shutdown(world);
+
+    const std::vector<std::string> expected = {
+        at("collision enter", ball), at("trigger enter", ball),
+        at("collision stay", ball),  at("trigger stay", ball),
+        at("collision exit", ball),  at("trigger exit", ball),
+    };
+    CHECK(journal() == expected);
+}
+
 TEST("a contact is heard as the tick after its own begins, however long the game stands between them") {
     World world;
     BehaviorSystem behaviors;
@@ -651,6 +731,65 @@ TEST("a throwing hook is reported once and turns its behavior off, a throwing li
     CHECK(errors.entries()[0].repeatCount == 1u);
     CHECK(errors.entries()[1].source == "Grumbler / event listener");
     CHECK(errors.entries()[1].message == "the listener blew");
+}
+
+TEST("get of a component that is not there turns only its behavior off, and the error names the entity and the component") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId crate = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+    const EntityId lamp  = scene.createEntity();
+    const EntityId plain = scene.createEntity();
+    const EntityId gone  = scene.createEntity();
+    scene.add(lamp, makeName("Lamp"));
+    scene.destroyEntity(gone);
+    const auto getterOf = [&](EntityId from) -> Getter& {
+        Getter& getter = addBehavior<Getter>(scene, scene.createEntity());
+        getter.from = from;
+        return getter;
+    };
+    const Getter& fine = getterOf(crate);
+    std::vector<const Getter*> wrong;
+    for (const EntityId from : {lamp, plain, gone, EntityId{}}) wrong.push_back(&getterOf(from));
+    Getter& scorer = getterOf(lamp);
+    scorer.wantsScore = true;
+    wrong.push_back(&scorer);
+
+    game.run(3);
+
+    CHECK(fine.ticks == 3);
+    for (const Getter* getter : wrong) CHECK(getter->ticks == 1);
+    const auto number = [](EntityId id) { return "entity " + std::to_string(id.slot()); };
+    const std::vector<std::string> openings = {
+        "'Lamp' (" + number(lamp) + ") has no Rigidbody",
+        number(plain) + " has no Rigidbody",
+        number(gone) + ", which is destroyed, has no Rigidbody",
+        "a null entity has no Rigidbody",
+        "'Lamp' (" + number(lamp) + ") has no ",
+    };
+    const std::vector<EngineErrorLog::Entry>& entries = game.engine().errors().entries();
+    REQUIRE(entries.size() == openings.size());
+    for (size_t i = 0; i < openings.size(); ++i) {
+        CHECK(entries[i].source == "Getter / onFixedUpdate");
+        CHECK(entries[i].message.find(openings[i]) == 0u);
+    }
+    // Without a reflect block the name is the compiler's own spelling of the type.
+    CHECK(entries.back().message.find("Score") != std::string::npos);
+}
+
+TEST("add of a component that is there already turns its behavior off, and the error names the entity and the component") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId lamp = scene.createEntity();
+    scene.add(lamp, makeName("Lamp"));
+    const Adder& adder = addBehavior<Adder>(scene, lamp);
+
+    game.run(4);
+
+    CHECK(adder.ticks == 2);
+    const std::vector<EngineErrorLog::Entry>& entries = game.engine().errors().entries();
+    REQUIRE(entries.size() == 1u);
+    CHECK(entries[0].source == "Adder / onFixedUpdate");
+    CHECK(entries[0].message.find("'Lamp' (entity " + std::to_string(lamp.slot()) + ") already has its Transform") == 0u);
 }
 
 TEST("a behavior is told the world is covered while the splash shows, and that it is not once it has gone") {

@@ -15,10 +15,12 @@
 #include "base/event/event_bus.h"
 #include "base/math/axes.h"
 #include "base/math/rotation.h"
+#include "core/frame/ui_events.h"
 #include "core/input_map.h"
 #include "debug/draw/debug_draw.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/effect/decal.h"
+#include "ecs/component/light/light.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -99,6 +101,41 @@ class BeaconSeeker : public Behavior<BeaconSeeker> {
         bool             absentFound = true;
         EntityId         gate;
         std::vector<int> order;
+};
+
+// Asks each tick for two parts that a chest has, one that it lacks, a part of that one, and an entity that the scene lacks.
+class PartFinder : public Behavior<PartFinder> {
+    public:
+        void onFixedUpdate(float) override {
+            lid   = findPart("Lid");
+            knob  = findPart(lid, "Knob");
+            hinge = findPart("Hinge");
+            pin   = findPart(hinge, "Pin");
+            key   = findNamed("Key");
+        }
+
+    public:
+        EntityId lid;
+        EntityId knob;
+        EntityId hinge;
+        EntityId pin;
+        EntityId key;
+};
+
+// Notes the nearest light at or below its entity, and every one there as it switches it off.
+class LampPost : public Behavior<LampPost> {
+    public:
+        void onStart() override {
+            nearest = findPartWith<Light>();
+            forEachPartWith<Light>([this](EntityId part, Light& light) {
+                light.intensity = 0.0f;
+                lights.push_back(part);
+            });
+        }
+
+    public:
+        EntityId              nearest;
+        std::vector<EntityId> lights;
 };
 
 // Changes to its camera on its second tick, and notes the one in use after each.
@@ -264,6 +301,24 @@ class PingListener : public Behavior<PingListener> {
         void onStart() override {
             subscribe([](const Ping& ping) { g_heard += ping.value; });
         }
+};
+
+// Hears one control of each kind, as a settings screen does.
+class FormReader : public Behavior<FormReader> {
+    public:
+        void onStart() override {
+            onClick(button, [this] { ++clicks; });
+            onChange(slider, [this](float value) { values.push_back(value); });
+            onSubmit(field, [this](const std::string& text) { texts.push_back(text); });
+        }
+
+    public:
+        EntityId                 button;
+        EntityId                 slider;
+        EntityId                 field;
+        int                      clicks = 0;
+        std::vector<float>       values;
+        std::vector<std::string> texts;
 };
 
 class OfflineAsker : public Behavior<OfflineAsker> {
@@ -496,6 +551,22 @@ class Prober : public Behavior<Prober> {
         bool                  pointed = true;
 };
 
+// On a part that has no body, as a gun in a hand.
+class Gun : public Behavior<Gun> {
+    public:
+        void onStart() override {
+            QueryFilter others;
+            others.ignore = holder;
+            if (const auto hit = cast(worldPosition(), {1.0f, 0.0f, 0.0f}, 20.0f, others)) struck = hit->entity;
+            overlapSphere(worldPosition(), 3.0f, near, others);
+        }
+
+    public:
+        EntityId              holder;
+        EntityId              struck;
+        std::vector<EntityId> near;
+};
+
 class JumpClicker : public Behavior<JumpClicker> {
     public:
         void onFixedUpdate(float) override {
@@ -548,6 +619,12 @@ VKM_REFLECT_END()
 VKM_BEHAVIOR(::ScriptVerbs::BeaconSeeker)
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::ScriptVerbs::PartFinder)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptVerbs::LampPost)
+VKM_REFLECT_END()
+
 VKM_BEHAVIOR(::ScriptVerbs::Director)
 VKM_REFLECT_END()
 
@@ -589,6 +666,9 @@ VKM_REFLECT_END()
 VKM_BEHAVIOR(::ScriptVerbs::PingListener)
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::ScriptVerbs::FormReader)
+VKM_REFLECT_END()
+
 VKM_BEHAVIOR(::ScriptVerbs::OfflineAsker)
 VKM_REFLECT_END()
 
@@ -627,6 +707,9 @@ VKM_BEHAVIOR(::ScriptVerbs::Blinker)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Prober)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptVerbs::Gun)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::JumpClicker)
@@ -734,6 +817,70 @@ TEST("findInScene, forEachBehavior and findNamed answer lowest slot first, and f
     CHECK(seeking.selfFound);
     CHECK(!seeking.absentFound);
     CHECK(seeking.gate == low);
+}
+
+TEST("findPart and findNamed warn once a session of a name that is not there, however many ask for it, and never of a part of that one") {
+    Game game;
+    Scene& scene = game.scene();
+    struct Chest {
+        EntityId          lid;
+        EntityId          knob;
+        const PartFinder* finder;
+    };
+    std::vector<Chest> chests;
+    for (const char* name : {"Chest", "Other chest"}) {
+        const EntityId chest = named(scene, name);
+        const EntityId lid   = named(scene, "Lid");
+        const EntityId knob  = named(scene, "Knob");
+        HierarchyOperations::setParent(scene, lid, chest);
+        HierarchyOperations::setParent(scene, knob, lid);
+        chests.push_back({lid, knob, &addBehavior<PartFinder>(scene, chest)});
+    }
+    const std::string noHinge = "PartFinder finds nothing called 'Hinge' at or below 'Chest'";
+    const std::string noKey   = "PartFinder finds nothing called 'Key' in the scene";
+
+    game.run(6, [&](int frame) {
+        if (frame != 3) return;
+        CHECK(countInLog(noHinge) == 1);
+        CHECK(countInLog(noKey) == 1);
+        game.engine().carried().clear();  // As the end of a session does
+    });
+
+    for (const Chest& chest : chests) {
+        CHECK(chest.finder->lid == chest.lid);
+        CHECK(chest.finder->knob == chest.knob);
+        CHECK(!chest.finder->hinge);
+        CHECK(!chest.finder->pin);
+        CHECK(!chest.finder->key);
+    }
+    CHECK(countInLog(noHinge) == 2);
+    CHECK(countInLog(noKey) == 2);
+    CHECK(countInLog("finds nothing called") == 4);
+}
+
+TEST("findPartWith finds the nearest part that has the component, and forEachPartWith reaches every one, a parent before its children") {
+    Game game;
+    Scene& scene = game.scene();
+    const auto partOf = [&](EntityId parent, const char* name) {
+        const EntityId id = named(scene, name);
+        HierarchyOperations::setParent(scene, id, parent);
+        return id;
+    };
+    const EntityId post = named(scene, "Post");
+    const EntityId bulb = partOf(partOf(post, "Arm"), "Bulb");
+    const EntityId sign = partOf(post, "Sign");
+    const EntityId glow = partOf(sign, "Glow");
+    const EntityId moon = named(scene, "Moon");
+    for (const EntityId id : {bulb, sign, glow, moon}) scene.add(id, generateLight(LightType::Point));
+    const float shining  = scene.get<Light>(moon).intensity;
+    const LampPost& lamp = addBehavior<LampPost>(scene, post);
+
+    game.run(1);
+
+    CHECK(lamp.nearest == sign);
+    CHECK(lamp.lights == std::vector<EntityId>{sign, bulb, glow});
+    for (const EntityId id : lamp.lights) CHECK(scene.get<Light>(id).intensity == 0.0f);
+    CHECK(scene.get<Light>(moon).intensity == shining);
 }
 
 TEST("destroy and spawn wait for the hook pass to end, and instantiate builds a prefab where it is told") {
@@ -1098,6 +1245,28 @@ TEST("subscribe hears the event its lambda takes, until its behavior goes") {
     CHECK(beforeEnd == 5);
 }
 
+TEST("onClick, onChange and onSubmit hear the control that they are given and no other, with its value or its text") {
+    Game game;
+    Scene& scene     = game.scene();
+    FormReader& form = addBehavior<FormReader>(scene, scene.createEntity());
+    form.button = scene.createEntity();
+    form.slider = scene.createEntity();
+    form.field  = scene.createEntity();
+    const EntityId other = scene.createEntity();
+
+    game.run(1, [&](int) {
+        for (const EntityId button : {form.button, other}) game.events().emit(UIClickEvent{button});
+        game.events().emit(UIValueEvent{form.slider, 0.25f});
+        game.events().emit(UIValueEvent{other, 0.75f});
+        game.events().emit(UISubmitEvent{form.field, "Ada"});
+        game.events().emit(UISubmitEvent{other, "Bob"});
+    });
+
+    CHECK(form.clicks == 1);
+    CHECK(form.values == std::vector<float>{0.25f});
+    CHECK(form.texts == std::vector<std::string>{"Ada"});
+}
+
 TEST("offline, every question a networked behavior asks answers yes, and the tick's command is the player's") {
     Game game;
     game.engine().input().setActions({{"Jump", {InputBinding::key(Key::Space)}}});
@@ -1401,6 +1570,23 @@ TEST("a behavior's pose is its world pose, as another's is theirs, its casts pas
     CHECK(probing.struck == other);
     CHECK(probing.near == std::vector<EntityId>{other});
     CHECK(!probing.pointed);
+}
+
+TEST("a behavior's casts pass over the entity that their filter names, as those of a gun without a body pass over the player who holds it") {
+    Game game;
+    Scene& scene = game.scene();
+    const ColliderPart cube = box(glm::vec3(0.5f));
+    const EntityId player = addBody(scene, glm::vec3(0.0f), cube, Physics::Motion::Static);
+    const EntityId target = addBody(scene, {3.0f, 0.0f, 0.0f}, cube, Physics::Motion::Static);
+    const EntityId hand   = named(scene, "Hand");
+    HierarchyOperations::setParent(scene, hand, player);
+    Gun& gun = addBehavior<Gun>(scene, hand);
+    gun.holder = player;
+
+    game.run(2);
+
+    CHECK(gun.struck == target);
+    CHECK(gun.near == std::vector<EntityId>{target});
 }
 
 TEST("a replayed tick plays no sound, sent through playSound or as an event of the game's: each is heard once, from the live tick") {
