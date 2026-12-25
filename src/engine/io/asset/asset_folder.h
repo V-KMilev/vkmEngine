@@ -7,6 +7,7 @@
 #include <optional>
 #include <shared_mutex>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -162,7 +163,7 @@ class AssetFolder {
         /// The file of the table: `<cooked>/table`.
         std::filesystem::path tableFile() const;
 
-        /// The file a process holds while it reads or writes the table, so that no other process's save comes between: `<cooked>/table.lock`.
+        /// The file a process holds while it reads or writes the table or puts a cooked file in place, so that no other process does meanwhile: `<cooked>/table.lock`.
         std::filesystem::path claimFile() const;
 
         /**
@@ -202,6 +203,22 @@ class AssetFolder {
          * @return True when the row can be used as it is.
          */
         bool isCurrent(const TableRow& row);
+
+        /**
+         * @brief Put a cooked file in place, unless another process has put the same file there meanwhile.
+         *
+         * That one stays, because Windows lets nobody open a file while it is replaced, and the other process may be about to load it.
+         *
+         * @param made The whole file, beside @p path. It is gone afterwards.
+         * @param path Where it belongs, as cookedFile() gave it when the cook began.
+         * @param kind The kind of the asset in it.
+         * @return No error when the file is in place, and else why it is not.
+         */
+        std::error_code putCooked(
+            const std::filesystem::path& made,
+            const std::filesystem::path& path,
+            AssetType kind
+        );
 
         /**
          * @brief Put rows in the table, each in place of the one with the same name and use.
@@ -373,7 +390,7 @@ class AssetFolder {
         uint64_t                                   m_revision = 0;
         bool                                       m_unsaved  = false;  ///< Whether saveChanges() has something to write.
         mutable std::shared_mutex                  m_lock;
-        std::mutex                                 m_saving;            ///< Held during a save, so that two saves write in the order in which they read the rows.
+        std::mutex                                 m_saving;            ///< Held during a save, so that two saves write in the order in which they read the rows. Held while a cooked file is put in place too, so that one thread at a time waits for the claim.
         std::map<RowKey, TableRow>                 m_savedRows;         ///< m_rows as the table on disk held them when this folder last read or wrote it.
         std::map<RowKey, TableRow>                 m_savedFailed;       ///< The same of m_failed.
         std::optional<uint64_t>                    m_savedTable;        ///< The hash of the table file's bytes then, or none when there was none.

@@ -26,7 +26,7 @@ struct TextureAsset;
  */
 namespace AssetCook {
 
-constexpr uint16_t COOKER_VERSION = 31;  ///< Raise it when anything that the cooker writes changes: the layout of a kind, an importer's flag, the rule for mips or for welding. It is in every file's key and header, so a new version cooks everything again.
+constexpr uint16_t COOKER_VERSION = 33;  ///< Raise it when anything that the cooker writes changes: the layout of a kind, an importer's flag, the rule for mips or for welding. It is in every file's key and header, so a new version cooks everything again.
 
 constexpr std::streamoff HEADER_BYTES = 4 + sizeof(uint32_t) + sizeof(uint16_t) * 2 + sizeof(uint64_t);  ///< The magic, the byte order marker, the kind, the version and the number of payload bytes. Written field by field, so without padding.
 

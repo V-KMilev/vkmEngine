@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "vkm_log/logger.h"
 #include "vkm_platform/process/this_process.h"
@@ -41,9 +42,10 @@ int cookEngine() {
     }
     const bool cooked = images && Cook::cookFolder(engine);
     // The shapes that a person creates are copied into the project with their rows. One that cannot be unwrapped is lit live.
-    for (const std::string& mesh : engine.namesOf(AssetType::Mesh)) {
-        Cook::cookUnwrapped(engine, mesh, [] { return !Vkm::Platform::stopRequested(); });
-    }
+    const std::vector<std::string> shapes = engine.namesOf(AssetType::Mesh);
+    Vkm::Platform::parallelFor(shapes.size(), 1, [&](size_t i) {
+        Cook::cookUnwrapped(engine, shapes[i], [] { return !Vkm::Platform::stopRequested(); });
+    });
     if (!cooked || Vkm::Platform::stopRequested() || !Cook::writeEngineList(engine)) {
         LOG_ERROR("The cook of the engine's folder did not complete: %s", whyIncomplete());
         return EXIT_FAILURE;

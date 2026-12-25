@@ -61,6 +61,22 @@ bool hasRow(const std::string& name, const char* use) {
     return AssetFolder::project().find(name, use).has_value();
 }
 
+// The project's one scene, in which the meshes stand fixed.
+void saveScene(const fs::path& root, const std::vector<std::string>& meshes) {
+    World author;
+    const MaterialHandle wall = author.resources.add(MaterialAsset{}, "assets/wall.material");
+    for (const std::string& name : meshes) {
+        Mesh draw;
+        draw.mesh     = author.resources.add(MeshAsset{}, name);
+        draw.material = wall;
+        draw.movable  = false;
+        author.scene.add(author.scene.createEntity(), draw);
+    }
+    const fs::path scene = root / Roots::Folder::scenes / "main.json";
+    fs::create_directories(scene.parent_path());
+    REQUIRE(SceneSerializer::save(author.scene, author.resources, scene.string()));
+}
+
 MeshAsset loaded(const std::string& name) {
     ResourceManager resources;
     const MeshHandle mesh = loadAsset<MeshAsset>(name, resources);
@@ -242,6 +258,13 @@ TEST("a mesh of a quarter of a million triangles gets its charts, on the side th
     }
 }
 
+TEST("the unwrap of a large mesh asks whether to go on at least once for every ten thousand triangles") {
+    MeshAsset ground = rolling(354);
+    size_t asks = 0;
+    REQUIRE(unwrapLightmap(ground, "ground", [&] { return ++asks > 0; }));
+    CHECK(asks >= ground.indices.size() / 3 / 10000);
+}
+
 TEST("a game carries one cooked file of a mesh: with charts where a world holds it fixed, and else without") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/box.obj", boxText(1.0f));
@@ -274,22 +297,34 @@ TEST("a game carries one cooked file of a mesh: with charts where a world holds 
     CHECK(meshes == (std::vector<std::string>{ball + " ", BOX + " " + LIGHTMAP_USE}));
 }
 
+TEST("the meshes of a world are unwrapped beside each other") {
+    const fs::path root    = openWithBox();
+    AssetFolder& folder    = AssetFolder::project();
+    const std::string ball = "assets/ball.obj:mesh0";
+    writeText(root / "assets/ball.obj", boxText(2.0f));
+    writeText(root / "assets/wall.material", "{}");
+    for (const char* file : {"assets/ball.obj", "assets/wall.material"}) REQUIRE(Cook::cookFile(folder, file));
+    saveScene(root, {BOX, ball});
+
+    // With the claim held, an unwrap writes its file and does not end.
+    std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
+    REQUIRE(held->held());
+    std::optional<Cook::CookedGame> game;
+    std::thread cooking([&] { game = Cook::cookGame(Project{}); });
+    WAIT_FOR(filesBeingCooked() == 2);
+    held.reset();
+    cooking.join();
+    CHECK(game);
+}
+
 TEST_WITH_INFO_LOG("an asset saved again while its world is cooked fails that world, by name, rather than leaving the game without it") {
     const fs::path root = openWithBox();
     writeText(root / "assets/wall.material", "{}");
     AssetFolder& folder = AssetFolder::project();
     REQUIRE(Cook::cookFile(folder, "assets/wall.material"));
-    World author;
-    Mesh draw;
-    draw.mesh     = author.resources.add(MeshAsset{}, BOX);
-    draw.material = author.resources.add(MaterialAsset{}, "assets/wall.material");
-    draw.movable  = false;
-    author.scene.add(author.scene.createEntity(), draw);
-    const fs::path scene = root / Roots::Folder::scenes / "main.json";
-    fs::create_directories(scene.parent_path());
-    REQUIRE(SceneSerializer::save(author.scene, author.resources, scene.string()));
+    saveScene(root, {BOX});
 
-    // The world loads what is cooked already, so its first save, and so its first wait for the claim, is that of the box's unwrap.
+    // The world loads what is cooked already, so its first wait for the claim is that of the box's unwrap.
     const std::string waiting = "Waiting for '" + folder.claimFile().string() + "'";
     std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
     REQUIRE(held->held());

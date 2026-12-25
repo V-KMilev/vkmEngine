@@ -14,13 +14,14 @@
 
 #include <nlohmann/json.hpp>
 
+#include "vkm_platform/process/file_lock.h"
+
 #include "cook/cook.h"
 #include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
 #include "io/json/json_file.h"
-#include "io/whole_file_write.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
 
@@ -115,6 +116,51 @@ TEST("names of the same bytes asked for by several threads at once share one coo
     }
 }
 
+TEST("the pictures inside one model are cooked beside each other") {
+    const fs::path root     = openCookingProject();
+    AssetFolder& folder     = AssetFolder::project();
+    const std::string crate = "assets/crate.glb";
+    writeText(root / crate, pictured(0));
+    REQUIRE(Cook::cookFile(folder, crate));
+
+    // With the claim held, a cook writes its file and does not end.
+    std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
+    REQUIRE(held->held());
+    std::vector<std::thread> cooks;
+    for (const char* picture : {":img0", ":img1"}) {
+        cooks.emplace_back([&folder, name = crate + picture] {
+            Cook::cookAsset(folder, AssetType::Texture, name, {});
+        });
+    }
+    WAIT_FOR(filesBeingCooked() == 2);
+    held.reset();
+    for (std::thread& cook : cooks) cook.join();
+}
+
+TEST("a cooked file that another process put in place first is not replaced") {
+    const fs::path root    = openCookingProject();
+    AssetFolder& folder    = AssetFolder::project();
+    const std::string rock = "assets/rock.png";
+    writeImage(root / rock, 8, 8, 4, std::vector<uint8_t>(8 * 8 * 4, 90));
+    REQUIRE(Cook::cookAsset(folder, AssetType::Texture, rock, {}));
+    const fs::path file   = folder.cookedFile(rowOf(rock, "Color").cooked);
+    const fs::path theirs = root / "theirs";
+    fs::rename(file, theirs);
+
+    // With the claim held, a cook writes its file and does not put it in place.
+    std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
+    REQUIRE(held->held());
+    std::atomic<bool> cooked{false};
+    std::thread cooking([&] { cooked = Cook::cookAsset(folder, AssetType::Texture, rock, {}); });
+    WAIT_FOR(filesBeingCooked() == 1);
+    fs::create_hard_link(theirs, file);
+    held.reset();
+    cooking.join();
+    CHECK(cooked);
+    CHECK(fs::equivalent(file, theirs));
+    CHECK(filesBeingCooked() == 0);
+}
+
 TEST("a sound saved while it is cooked leaves no cooked file of the new bytes under the old ones' key, and is cooked at the next ask") {
     const fs::path root = openCookingProject();
     AssetFolder& folder = AssetFolder::project();
@@ -183,10 +229,7 @@ TEST("a sound saved while it is cooked leaves no cooked file of the new bytes un
         CHECK(heard(rowOf(name).cooked) == (changes ? NEW : OLD));
     }
     CHECK(caught > 0);
-    const fs::path served = folder.cookedFile(key);
-    for (const fs::directory_entry& made : fs::directory_iterator(served.parent_path())) {
-        CHECK(!WholeFileWrite::isLeftover(made.path(), served.extension().string()));
-    }
+    CHECK(filesBeingCooked() == 0);
 }
 
 TEST("a model that does not read fails what reads it, a clip of its rig too, until it is saved mended") {

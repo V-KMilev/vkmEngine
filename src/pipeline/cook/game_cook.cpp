@@ -3,6 +3,7 @@
 #include "cook/game_cook.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <string>
@@ -11,6 +12,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_platform/process/this_process.h"
+#include "vkm_platform/threading/thread_pool.h"
 
 #include "cook/cook.h"
 #include "ecs/scene.h"
@@ -117,11 +119,13 @@ bool loadWorld(const fs::path& file, const WorldLoad& load, GameRows& rows) {
         );
         return false;
     }
-    for (const std::string& mesh : meshesToUnwrap(scene, resources)) {
-        LOG_INFO("Unwrapping '%s' for baked light", mesh.c_str());
-        cookUnwrapped(AssetFolder::project(), mesh, [] { return !Platform::stopRequested(); });
-        if (Platform::stopRequested()) return false;
-    }
+    const std::vector<std::string> meshes = meshesToUnwrap(scene, resources);
+    Platform::parallelFor(meshes.size(), 1, [&](size_t i) {
+        if (Platform::stopRequested()) return;
+        LOG_INFO("Unwrapping '%s' for baked light", meshes[i].c_str());
+        cookUnwrapped(AssetFolder::project(), meshes[i], [] { return !Platform::stopRequested(); });
+    });
+    if (Platform::stopRequested()) return false;
     if (!addRowsOf(file, resources, rows)) return false;
     LOG_INFO("Cooked '%s'", file.string().c_str());
     return true;

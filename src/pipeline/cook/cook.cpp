@@ -53,7 +53,7 @@ namespace Vkm::Engine::Cook {
 namespace {
 
 std::mutex                                                   g_locksMutex;  ///< Held while a file's lock is looked up.
-std::map<std::filesystem::path, std::unique_ptr<std::mutex>> g_fileLocks;   ///< One for each source file, held while it is cooked, and one for each cooked file, held while it is made. The source file's is taken first.
+std::map<std::filesystem::path, std::unique_ptr<std::mutex>> g_fileLocks;   ///< One for each source file and each picture inside a model, held while it is cooked, and one for each cooked file, held while it is made. The source's is taken first.
 
 std::mutex& lockOf(const std::filesystem::path& path) {
     const std::lock_guard<std::mutex> lock(g_locksMutex);
@@ -138,26 +138,22 @@ bool put(
 template<typename Write>
 bool makeCooked(FileCook& cook, const TableRow& row, Write&& write) {
     const std::filesystem::path path = cook.folder.cookedFile(row.cooked);
-    // Assets with the same bytes share the file. Windows refuses to replace it while a load has it open.
+    // Assets with the same bytes share the file, so one of them makes it and the others wait.
     const std::lock_guard<std::mutex> lock(lockOf(path));
     if (AssetCook::isCookedCurrent(row.kind, path)) return true;
     // The key is of the stamped inputs, so a file made from newer ones must not get its name.
     const std::filesystem::path made = WholeFileWrite::temporaryFor(path);
     if (!write(made)) return false;
-    std::error_code ec;
-    if (areInputsAsStamped(cook)) {
-        std::filesystem::rename(made, path, ec);
-        if (!ec) return true;
-        const std::string refused = ec.message();
+    if (!areInputsAsStamped(cook)) {
+        LOG_ERROR("%s: a file it is made from was saved meanwhile; the next ask cooks it again", row.name.c_str());
+        std::error_code ec;
         std::filesystem::remove(made, ec);
-        // Another process can have put the same file there.
-        if (AssetCook::isCookedCurrent(row.kind, path)) return true;
-        LOG_ERROR("%s: its cooked file cannot be put in place (%s)", row.name.c_str(), refused.c_str());
-        cook.unwritten = true;
         return false;
     }
-    LOG_ERROR("%s: a file it is made from was saved meanwhile; the next ask cooks it again", row.name.c_str());
-    std::filesystem::remove(made, ec);
+    const std::error_code refused = cook.folder.putCooked(made, path, row.kind);
+    if (!refused) return true;
+    LOG_ERROR("%s: its cooked file cannot be put in place (%s)", row.name.c_str(), refused.message().c_str());
+    cook.unwritten = true;
     return false;
 }
 
@@ -517,15 +513,15 @@ bool cookAsset(AssetFolder& folder, AssetType type, const std::string& name, con
     }
     const std::string file    = AssetName::fileOf(name);
     const std::string spelled = rowUse(type, use);
-    const std::lock_guard<std::mutex> lock(lockOf(folder.resolve(file)));
+    const bool image = type == AssetType::Texture;
+    const std::lock_guard<std::mutex> lock(lockOf(folder.resolve(image ? name : file)));
     // While this thread waited, another one may have cooked the file.
     const std::optional<TableRow> current = folder.find(name, spelled);
     if (current && folder.isCurrent(*current)) return true;
     // It was logged when it failed.
     if (folder.failsStill(name, spelled)) return false;
 
-    FileCook   cook{folder};
-    const bool image = type == AssetType::Texture;
+    FileCook cook{folder};
     run(cook, name, [&] { return image ? cookImage(cook, name, use) : cookFileLocked(cook, file); });
     if (folder.root() != cook.root) return false;
     const bool made = std::any_of(cook.rows.begin(), cook.rows.end(), [&](const TableRow& row) {

@@ -27,7 +27,7 @@ using UnwrapProgress = std::function<bool()>;
  *
  * @param mesh     The mesh, which is changed in place. It stays as it was when the unwrap fails or is ended.
  * @param name     Its name, for the log and as the name of the charts (MeshAsset::chartsOf). A mesh that is still being built has no name of its own.
- * @param progress Called on this thread. Empty unwraps to the end.
+ * @param progress Called on this thread, at least once for every ten thousand triangles. Empty unwraps to the end.
  * @return Whether the mesh has its coordinates now. False for a mesh that is skinned, malformed or without any surface, or that xatlas refuses, which is logged.
  */
 bool unwrapLightmap(MeshAsset& mesh, const std::string& name, const UnwrapProgress& progress = {});

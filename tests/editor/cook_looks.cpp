@@ -164,7 +164,7 @@ TEST("a look cooks a loaded model again once the buffer it names is back, and re
     CHECK(at.height(mesh) == 3.0f);
 }
 
-TEST("a look unwraps what the open world holds fixed beside the other cooks, and the next one reads it again with its charts") {
+TEST("a look unwraps what the open world holds fixed beside the other cooks, and the next one reads it again with its charts, not as a file that changed") {
     Looks at;
     const AssetFolder& folder = AssetFolder::project();
     const std::string name    = "assets/box.gltf:mesh0";
@@ -194,6 +194,7 @@ TEST("a look unwraps what the open world holds fixed beside the other cooks, and
     WAIT_FOR(at.landedPast(box, read));
     const MeshAsset& charted = at.desk.resources().get(box);
     CHECK(charted.lightmapUVs.size() == charted.vertices.size());
+    CHECK(!at.desk.said("changed on disk"));
     at.look();
     CHECK(at.cook().unwrapsLeft() == 0u);
 }

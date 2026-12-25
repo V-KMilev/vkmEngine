@@ -645,8 +645,8 @@ TEST("a level that cannot be coarser is as fine as the mesh it is made from, and
 namespace {
 
 // The hash of what COOKER_VERSION bakes from the inputs below, the same on every platform. When it changes, bump COOKER_VERSION and pin the pair the test prints.
-constexpr uint32_t PINNED_COOKER_VERSION = 31;
-constexpr uint64_t PINNED_COOKER_OUTPUT  = 0x8b72585f3dc2f1aeull;
+constexpr uint32_t PINNED_COOKER_VERSION = 33;
+constexpr uint64_t PINNED_COOKER_OUTPUT  = 0xf75184b93bc41ba8ull;
 
 struct Hash {
     uint64_t value = FNV1A_OFFSET_BASIS;

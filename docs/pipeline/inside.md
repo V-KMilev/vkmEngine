@@ -20,7 +20,7 @@ The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art
 
 - **A model file is cooked whole, in one parse:** every part, and each level that its `.import` asks for.
 - **An image is cooked once for each use** that it is asked under. A mesh has one use beside the plain one, for [baked light](#the-unwrap).
-- **Any thread may cook.** One source file is cooked by one thread at a time, and a thread that waited for another finds the row already made. Two names of the same bytes share a cooked file, which is written once. The editor's cook has a thread of its own and is no task of the pool, because the work of a pool task cannot spread over the pool.
+- **Any thread may cook.** One source file is cooked by one thread at a time, and a thread that waited for another finds the row already made. The pictures inside one model are cooked beside each other, as files of their own are. Two names of the same bytes share a cooked file, which is written once. The editor's cook has a thread of its own and is no task of the pool, because the work of a pool task cannot spread over the pool.
 
 - **An exception in a cook is a failure of that cook,** so whoever asked for it gets an answer.
 - **A cook that failed is not run again** until a file that it read changes, whoever asks ([io](../io/inside.md#loading-an-asset)). Only when the disk refused a cooked file does the next request cook again.
@@ -59,9 +59,10 @@ The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (
 
 - **The world says which meshes** (`meshesToUnwrap`): those of its fixed, opaque entities and of its terrains' plants that have no coordinates yet.
 - **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs. A level that is asked for later is made from the unwrapped mesh too, by the cook of the model.
+- **A large mesh is cut into compact pieces** of `PIECE_TRIANGLES`, and no chart crosses from one to the next. The time that xatlas takes grows with the square of the triangles it makes charts of at once, and it can only be ended between two pieces.
 - **A load takes the unwrapped mesh where it is current,** and the plain one otherwise (`servingRow`). Nothing has to ask for it. When the plain mesh changes, its unwrapped row goes with it.
-- **The editor** unwraps on a thread beside its cook. It stops at once when the world no longer wants the mesh, or when the mesh's file is saved. Once the row is there, the editor reads the mesh again as it does any changed asset.
-- **`vkm_cook`** unwraps after each world that it loads. A package carries one cooked file of a mesh: the unwrapped one where a world wants it.
+- **The editor** unwraps on a thread beside its cook. It ends after the piece in hand when the world no longer wants the mesh, or when the mesh's file is saved. Once the row is there, the editor reads the mesh again as it does any changed asset, but does not say that a file changed.
+- **`vkm_cook`** unwraps after each world that it loads, one mesh on each worker. A package carries one cooked file of a mesh: the unwrapped one where a world wants it.
 
 `MeshAsset::lightmapSide` is the side of the lightmap that the charts were packed for. A mesh of many charts needs a larger one, and a smaller lightmap would let them run into each other.
 

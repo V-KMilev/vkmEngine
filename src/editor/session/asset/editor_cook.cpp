@@ -113,6 +113,12 @@ bool isCharted(AssetFolder& folder, const std::string& mesh) {
     return charts && folder.isCurrent(*charts);
 }
 
+// Only the charts of a mesh are new then, and the editor made them itself.
+bool isFileAsLoaded(const AssetFolder& folder, const EditorCook::Watched& asset) {
+    const std::optional<TableRow> plain = folder.find(asset.name, {});
+    return plain && plain->cooked == asset.cooked;
+}
+
 } // namespace
 
 EditorCook::~EditorCook() {

@@ -30,7 +30,7 @@ set_source_files_properties(cook/texture/bc4_encoder.cpp PROPERTIES
     SKIP_PRECOMPILE_HEADERS ON
 )
 
-# xatlas is built here, with the pipeline's own trigonometry and sort (mesh/xatlas_portable.h) and no fused multiply-add, so that an unwrap gives the same result on every platform. It is optimized in a Debug build too. Its own threads are off, because the cook already runs a worker on each core.
+# xatlas is built here, with the pipeline's own trigonometry and sort (mesh/xatlas_portable.h) and no fused multiply-add, so that an unwrap gives the same result on every platform. It is optimized in a Debug build too. Its own threads are off, because the cook unwraps a mesh on each of its workers.
 set(_xatlas_unit ${CMAKE_CURRENT_BINARY_DIR}/xatlas_unit.cpp)
 file(CONFIGURE OUTPUT ${_xatlas_unit} CONTENT "#include \"mesh/xatlas_portable.h\"\n#include \"xatlas.cpp\"\n")
 add_library(xatlas STATIC ${_xatlas_unit})

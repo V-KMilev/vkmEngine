@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <meshoptimizer.h>
 #include <xatlas.h>
 
 #include "vkm_log/logger.h"
@@ -29,6 +30,8 @@ namespace {
 
 using Atlas = std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)>;
 
+constexpr size_t PIECE_TRIANGLES = 8192;  ///< How many triangles xatlas makes charts of at once. Its time grows with their square, and it can only be ended between two pieces, but no chart crosses from one piece to the next.
+
 double surfaceArea(const MeshAsset& mesh) {
     double area = 0.0;
     for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
@@ -38,6 +41,24 @@ double surfaceArea(const MeshAsset& mesh) {
         area += 0.5 * static_cast<double>(glm::length(glm::cross(b - a, c - a)));
     }
     return area;
+}
+
+// The piece of each triangle. A piece is a compact block of the mesh, so that few charts end at its border.
+std::vector<uint32_t> cutIntoPieces(const MeshAsset& mesh) {
+    std::vector<glm::vec3> centers;
+    centers.reserve(mesh.indices.size() / 3);
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const glm::vec3& a = mesh.vertices[mesh.indices[i]].position;
+        const glm::vec3& b = mesh.vertices[mesh.indices[i + 1]].position;
+        const glm::vec3& c = mesh.vertices[mesh.indices[i + 2]].position;
+        centers.push_back((a + b + c) / 3.0f);
+    }
+    std::vector<uint32_t> triangles(centers.size());
+    meshopt_spatialClusterPoints(triangles.data(), &centers[0].x, centers.size(), sizeof(glm::vec3), PIECE_TRIANGLES);
+
+    std::vector<uint32_t> pieces(triangles.size());
+    for (size_t i = 0; i < triangles.size(); ++i) pieces[triangles[i]] = static_cast<uint32_t>(i / PIECE_TRIANGLES);
+    return pieces;
 }
 
 bool report(xatlas::ProgressCategory, int, void* progress) {
@@ -53,6 +74,7 @@ Atlas packCharts(const MeshAsset& mesh, double area, const std::string& name, co
     };
     Atlas atlas(xatlas::Create(), &xatlas::Destroy);
     xatlas::SetProgressCallback(atlas.get(), &report, const_cast<UnwrapProgress*>(&watched));
+    const std::vector<uint32_t> pieces = cutIntoPieces(mesh);
     xatlas::MeshDecl decl;
     decl.vertexCount          = static_cast<uint32_t>(mesh.vertices.size());
     decl.vertexPositionData   = &mesh.vertices[0].position;
@@ -62,6 +84,7 @@ Atlas packCharts(const MeshAsset& mesh, double area, const std::string& name, co
     decl.indexCount           = static_cast<uint32_t>(mesh.indices.size());
     decl.indexData            = mesh.indices.data();
     decl.indexFormat          = xatlas::IndexFormat::UInt32;
+    decl.faceMaterialData     = pieces.data();
     if (xatlas::AddMesh(atlas.get(), decl) != xatlas::AddMeshError::Success) {
         LOG_WARNING("xatlas refused '%s'; it is lit live", name.c_str());
         return Atlas(nullptr, &xatlas::Destroy);

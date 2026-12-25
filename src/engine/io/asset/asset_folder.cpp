@@ -410,6 +410,20 @@ bool AssetFolder::isCurrent(const TableRow& row) {
     return keyNow(row) == row.cooked && AssetCook::isCookedCurrent(row.kind, cookedFile(row.cooked));
 }
 
+std::error_code AssetFolder::putCooked(
+    const std::filesystem::path& made,
+    const std::filesystem::path& path,
+    AssetType kind
+) {
+    const std::lock_guard<std::mutex> saving(m_saving);
+    const std::optional<Platform::FileLock> claim = claimTable(path.parent_path() / CLAIM_FILE);
+    std::error_code refused;
+    if (!AssetCook::isCookedCurrent(kind, path)) std::filesystem::rename(made, path, refused);
+    std::error_code ec;
+    std::filesystem::remove(made, ec);
+    return refused;
+}
+
 void AssetFolder::addRows(
     std::vector<TableRow> rows,
     const std::unordered_map<std::string, FileStamp>& stamps

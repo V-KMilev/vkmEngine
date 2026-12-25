@@ -10,6 +10,7 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
+#include "io/whole_file_write.h"
 
 #include "harness/projects.h"
 #include "harness/scratch.h"
@@ -43,6 +44,17 @@ inline std::filesystem::path engineFont() {
 /// Copy the engine's UI font into the project at @p root as its font @p name.
 inline void addProjectFont(const std::filesystem::path& root, const std::string& name) {
     writeText(root / name, readText(engineFont()));
+}
+
+/// How many cooked files of the open project are being written, or are whole and not in place yet.
+inline int filesBeingCooked() {
+    const Engine::AssetFolder& folder = Engine::AssetFolder::project();
+    const std::string extension = folder.cookedFile(0).extension().string();
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder.cookedDir())) {
+        if (Engine::WholeFileWrite::isLeftover(entry.path(), extension)) ++count;
+    }
+    return count;
 }
 
 /// Cook a mesh of the open project with its lightmap coordinates, to the end.
