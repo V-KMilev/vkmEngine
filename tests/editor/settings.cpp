@@ -10,6 +10,7 @@
 #include <imgui_internal.h>
 #include <nlohmann/json.hpp>
 
+#include "actions/editor_commands.h"
 #include "base/reflect/reflect.h"
 #include "cook/import_settings.h"
 #include "core/clock.h"
@@ -156,13 +157,16 @@ struct SettingsPage {
 
 } // namespace
 
-TEST("the project's editor settings come back as they went, and only for scenes still on disk") {
+TEST("the project's editor settings come back as they went, the grid lines that its key hid too, and only for scenes still on disk") {
     const std::filesystem::path root = openProject();
     const std::string level = (root / Roots::Folder::scenes / "level.json").string();
     const std::string gone  = (root / Roots::Folder::scenes / "gone.json").string();
     writeText(level, "{}");
 
-    EditorState saved;
+    Bench bench;
+    Desk& desk = bench.desk;
+    EditorState& saved = desk.state;
+    saved.project.open              = true;
     saved.project.gizmos.hidden     = {DebugCategory::Lights, DebugCategory::Bounds};
     saved.project.gizmos.overGame   = {DebugCategory::Colliders};
     saved.project.display.mode      = RenderMode::Wireframe;
@@ -177,12 +181,18 @@ TEST("the project's editor settings come back as they went, and only for scenes 
     saved.project.sceneViews["scenes/level.json"] = view;
     saved.project.sceneViews["scenes/gone.json"]  = view;
     saved.project.recentScenes                    = {level, gone};
+    REQUIRE(runCommand(desk.ec, EditorCommand::ToggleGrid));
     REQUIRE(EditorSettings::save(saved));
 
-    ProjectView read;
+    const GizmoVisibility gizmos = saved.project.gizmos;
+    saved.project = {};
+    ProjectView& read = saved.project;
+    read.open = true;
     REQUIRE(EditorSettings::load(read));
-    CHECK(Reflect::same(read.gizmos, saved.project.gizmos));
+    CHECK(Reflect::same(read.gizmos, gizmos));
     CHECK(read.display.mode == RenderMode::Wireframe);
+    CHECK(!read.display.gridAxisY);
+    REQUIRE(runCommand(desk.ec, EditorCommand::ToggleGrid));
     CHECK(!read.display.gridAxisX);
     CHECK(read.display.gridAxisY);
     CHECK(read.display.gridAxisZ);

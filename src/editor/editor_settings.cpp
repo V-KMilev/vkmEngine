@@ -222,6 +222,8 @@ bool load(ProjectView& view) {
 
     ReflectJson::fromJson(objectAt(j, "display"), view.display, projectFile().string());
     ReflectJson::fromJson(objectAt(j, "gizmos"), view.gizmos, projectFile().string());
+    const auto hidden = j.find("hiddenGrid");
+    if (hidden != j.end() && fitsIn<int>(*hidden)) view.hiddenGrid = hidden->get<int>();
 
     // The paths are relative to the project, so the list still works when the project moves.
     if (j.contains("recentScenes") && j["recentScenes"].is_array()) {
@@ -249,9 +251,10 @@ bool load(ProjectView& view) {
 bool save(const EditorState& state) {
     json j;
     const ProjectView& view = state.project;
-    j["version"] = FILE_VERSION;
-    j["display"] = ReflectJson::toJson(view.display);
-    j["gizmos"]  = ReflectJson::toJson(view.gizmos);
+    j["version"]    = FILE_VERSION;
+    j["display"]    = ReflectJson::toJson(view.display);
+    j["hiddenGrid"] = view.hiddenGrid;
+    j["gizmos"]     = ReflectJson::toJson(view.gizmos);
 
     json recents = json::array();
     for (const std::string& scenePath : view.recentScenes) {

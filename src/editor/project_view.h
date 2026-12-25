@@ -57,12 +57,18 @@ inline HostChrome::Display displayedView(HostChrome::Display chosen, bool gameHa
  * All of it ends when the project closes.
  */
 struct ProjectView {
+    // The bits of hiddenGrid.
+    static constexpr int GRID_X = 1;
+    static constexpr int GRID_Y = 2;
+    static constexpr int GRID_Z = 4;
+
     bool    open = false;  ///< False on the start screen.
     Project saved;         ///< project.json as last read or written.
 
     uint64_t fileHash = 0;  ///< The hash of that project.json.
 
-    HostChrome::Display display = editorDisplay();  ///< View > Shading and the grid's axes.
+    HostChrome::Display display    = editorDisplay();  ///< View > Shading and the grid's axes.
+    int                 hiddenGrid = 0;                ///< The grid's axes that the grid key hid, to bring back, as GRID_X, GRID_Y and GRID_Z bits. 0 when it hid none.
     GizmoVisibility     gizmos;
 
     std::vector<std::string>               recentScenes;  ///< Absolute paths, most recent first.
