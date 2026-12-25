@@ -358,31 +358,7 @@ TEST("an asset slot shows the name of an asset that was not found, and none only
     CHECK(!shows("(none)"));
 }
 
-TEST("a path row's Pick... keeps its column with no path, where Clear stands beside it with one") {
-    Pointer pointer;
-    FilePicker picker;
-    FilePicker::Options options;
-    options.title = "Pick Icon";
-    options.root  = openProject();
-    std::string none;
-    float right   = 0.0f;
-    float gap     = 0.0f;
-    float pickEnd = 0.0f;
-    float pick    = 0.0f;
-    for (int frame = 0; frame < 2; ++frame) {
-        pointer.frame([&] {
-            right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-            gap   = ImGui::GetStyle().ItemSpacing.x;
-            picker.pathRow(none, options);
-            pickEnd = ImGui::GetItemRectMax().x;
-            pick    = ImGui::GetItemRectSize().x;
-        });
-    }
-    // Pick... ends the width of Clear and one gap before the row's end.
-    CHECK(std::abs(pickEnd - (right - pick - gap)) < 1.0f);
-}
-
-TEST("a pick goes to the path row that opened the picker, though the row's path lies elsewhere in every frame") {
+TEST("a pick goes to the path row that opened the picker, though the row's path lies elsewhere in every frame, and the row shows its path in a narrow panel too") {
     const std::filesystem::path root = openProject();
     writeText(root / "images/wall.png", "");
     Pointer pointer;
@@ -420,4 +396,23 @@ TEST("a pick goes to the path row that opened the picker, though the row's path 
     }
     CHECK(first.empty());
     CHECK(second == "images/wall.png");
+
+    // The path has the room of the row, also in a narrow panel.
+    ImGui::GetIO().DisplaySize.x = 240.0f;
+    ImGuiID clear = 0;
+    std::string shown;
+    pointer.frame([&] {
+        ImGui::LogToBuffer();
+        draw();
+        shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::PushID("second");
+        clear = ImGui::GetID("Clear");
+        ImGui::PopID();
+    });
+    CHECK(shown.find("images/wall.png") != std::string::npos);
+    ImGui::ActivateItemByID(clear);
+    pointer.frame(draw);
+    pointer.frame(draw);
+    CHECK(second.empty());
 }

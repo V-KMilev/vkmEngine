@@ -15,6 +15,7 @@
 #include "io/project/roots.h"
 
 #include "ui/editor_dialogs.h"
+#include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -58,11 +59,7 @@ constexpr const char* PICK   = "Pick...";
 constexpr const char* CLEAR  = "Clear";
 constexpr const char* BROWSE = "Browse...";
 
-float rowButtonWidth() {
-    float widest = 0.0f;
-    for (const char* word : {PICK, CLEAR, BROWSE}) widest = std::max(widest, ImGui::CalcTextSize(word).x);
-    return widest + 2.0f * ImGui::GetStyle().FramePadding.x;
-}
+float browseWidth() { return ImGui::CalcTextSize(BROWSE).x + 2.0f * ImGui::GetStyle().FramePadding.x; }
 
 constexpr const char* BRINGING_IN =
     "Files in this project. Drop a file on the window to bring one in, or Browse.";
@@ -250,7 +247,7 @@ bool FilePicker::draw(std::vector<std::string>& outPaths, const PictureFn& pictu
 
 std::optional<std::vector<std::string>> FilePicker::drawBringIn() {
     if (!m_options.bringsIn) return std::nullopt;
-    const float button = rowButtonWidth();
+    const float button = browseWidth();
     const float right  = ImGui::GetContentRegionMax().x;
     ImGui::PushTextWrapPos(right - button - ImGui::GetStyle().ItemSpacing.x);
     ImGui::AlignTextToFramePadding();
@@ -403,12 +400,11 @@ int FilePicker::drawTiles(const std::vector<int>& view, const PictureFn& picture
 bool FilePicker::pathRow(std::string& path, const Options& options, const PictureFn& picture) {
     const ImGuiID row = ImGui::GetID(PICK);
     const float gap    = ImGui::GetStyle().ItemSpacing.x;
-    const float button = rowButtonWidth();
+    const float button = ImGui::GetFrameHeight();
     float left  = ImGui::GetCursorPosX();
     float width = ImGui::GetContentRegionAvail().x;
     const bool none = path.empty();
-    // The room for Clear is kept when it is not shown, so that the buttons of several rows line up.
-    const float buttons = 2.0f * button + gap;
+    const float buttons = none ? button : 2.0f * button + gap;
     if (picture) {
         const bool clicked = pictureSlot("##picture", none ? 0 : picture(path), ImGui::GetFrameHeight());
         if (clicked) {
@@ -423,15 +419,15 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
     clippedLine(none ? "None" : path.c_str(), width - buttons - gap, none);
     if (!none) ImGui::SetItemTooltip("%s", path.c_str());
     ImGui::SameLine(left + width - buttons);
-    if (ImGui::Button(PICK, ImVec2(button, 0.0f))) {
-        open(options);
-        m_row = row;
-    }
     bool changed = false;
     if (!none) {
-        ImGui::SameLine();
-        changed = ImGui::Button(CLEAR, ImVec2(button, 0.0f));
+        changed = iconButton(CLEAR, EditorIcon::Cross, CLEAR, button);
         if (changed) path.clear();
+        ImGui::SameLine();
+    }
+    if (iconButton(PICK, EditorIcon::Folder, PICK, button)) {
+        open(options);
+        m_row = row;
     }
     if (m_row != row) return changed;
     std::string picked;
@@ -444,7 +440,7 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
 }
 
 bool FilePicker::folderRow(const char* id, char* buf, size_t size, const char* title, const fs::path& from) {
-    const float button = rowButtonWidth();
+    const float button = browseWidth();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - button - ImGui::GetStyle().ItemSpacing.x);
     const bool entered = ImGui::InputText(id, buf, size, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
