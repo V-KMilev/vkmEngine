@@ -755,7 +755,7 @@ class BehaviorBase {
          *
          * Check it before you write a Transform or a velocity.
          *
-         * @return Always true offline and on a server. On a client, true for what it predicts (NetSession::simulates).
+         * @return Always true offline and on a server. On a client, true for what it predicts and for what the server never tells of (NetSession::simulates).
          */
         bool isSimulated() const { return isSimulated(m_entity); }
 

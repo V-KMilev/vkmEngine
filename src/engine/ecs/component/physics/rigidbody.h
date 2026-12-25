@@ -51,6 +51,7 @@ struct Rigidbody {
     glm::quat tickRotation = {1.0f, 0.0f, 0.0f, 0.0f};  ///< The rotation there.
     bool      tickPosed    = false;                     ///< Whether the two hold a pose. False before the first tick and after markTeleport().
     uint8_t   teleports    = 0;                         ///< How many times markTeleport() was called, counting round. It travels, so every end draws the jump as a cut. Not saved.
+    bool      couldMove    = false;                     ///< Whether a tick has run the body while it was not Static, so it may no longer stand where its file has it. Not saved.
 
     std::optional<glm::quat> teleportFacing;  ///< The world rotation that teleport() gave it last, which a FollowCamera on it turns to. None after markTeleport(), and cleared by a game to leave the player's look as it is. It travels. Not saved.
 

@@ -11,6 +11,7 @@
 
 #include "core/clock.h"
 #include "ecs/component/animation/animation.h"
+#include "ecs/component/net/net_local.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -50,6 +51,16 @@ struct Charge {
     uint32_t left = 0;
 };
 
+// A platform that each end moves by the world's clock.
+struct ByClock : Behavior<ByClock> {
+    void onFixedUpdate(float) override {
+        const double lap = std::fmod(worldTime(), static_cast<double>(path.duration()));
+        get<Transform>().position = path.valueAt(static_cast<float>(lap));
+    }
+
+    static inline AnimationTrack<glm::vec3> path;
+};
+
 } // namespace ShownPlay
 
 VKM_REFLECT_BEGIN(::ShownPlay::Said)
@@ -63,6 +74,9 @@ VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::ShownPlay::Charge)
     VKM_F(left)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ShownPlay::ByClock)
 VKM_REFLECT_END()
 
 using namespace Vkm::Engine;
@@ -123,6 +137,64 @@ void layCharged(Scene& scene) {
     std::vector<EntityId> bodies;
     scene.forEach<Said>([&](EntityId id, const Said&) { bodies.push_back(id); });
     for (const EntityId id : bodies) scene.add(id, Charge{});
+}
+
+// How the first player's character rode a platform through LAG.
+struct Ride {
+    int       fell  = 0;    // How often an end did not have it standing on the platform.
+    glm::vec3 there{0.0f};  // The furthest that the server had it from its place on the platform, along each axis.
+    glm::vec3 drawn{0.0f};  // The furthest that the client drew it from there.
+    int       again = 0;    // The ticks that the client ran again.
+};
+
+// The platform goes @p way in four seconds and back in four, moved by the server's Animation or by each end's clock.
+Ride ride(const glm::vec3& way, bool byClock) {
+    const glm::vec3 half{1.0f, 0.25f, 1.0f};
+    const glm::vec3 start{-2.0f, half.y, 0.0f};  // Under the first player's character.
+    AnimationTrack<glm::vec3> path;
+    path.addKeyframe(0.0f, start);
+    path.addKeyframe(4.0f, start + way);
+    path.addKeyframe(8.0f, start);
+
+    EntityId platform;
+    Match match([&](Scene& scene) {
+        platform = addBody(scene, start, box(half), Physics::Motion::Kinematic);
+        if (byClock) {
+            ByClock::path = path;
+            scene.add(platform, NetLocal{});
+            addBehavior<ByClock>(scene, platform);
+        } else {
+            scene.add(platform, Animation{}).position = path;
+        }
+        scene.forEach<CharacterController, Transform>([&](EntityId, const CharacterController&, Transform& at) {
+            at.position.y += 2.0f * half.y;
+        });
+    });
+    const EntityId  rider = match.walkers[0];
+    const glm::vec3 place = positionOf(match.client.scene(), rider) - start;
+    if (!byClock) {
+        // As if the server had run for so long when the client came.
+        match.server.scene().get<Animation>(platform).time = 2.0f;
+        match.server.scene().get<Transform>(rider).position += 0.5f * way;
+    }
+
+    Ride ridden;
+    const auto look = [&](Scene& scene, glm::vec3& most) {
+        const EntityId on = scene.liveAt(platform.slot());
+        const EntityId by = scene.liveAt(rider.slot());
+        ridden.fell += scene.get<CharacterController>(by).groundEntity != on;
+        most = glm::max(most, glm::abs(positionOf(scene, by) - positionOf(scene, on) - place));
+    };
+    Relay relay(match.port, {}, LAG_TURNS);
+    // Three seconds to join and to come down on it, and then a lap.
+    match.play(11 * SECOND, [&](int frame) {
+        if (frame == 3 * SECOND) Walker::replayed = 0;
+        if (frame < 3 * SECOND) return;
+        look(match.server.scene(), ridden.there);
+        look(match.client.scene(), ridden.drawn);
+    }, &relay);
+    ridden.again = Walker::replayed;
+    return ridden;
 }
 
 } // namespace
@@ -591,6 +663,25 @@ TEST("a client shows a platform where the server's Animation has it, and plays t
     // The delay that it draws by, and as much again.
     CHECK(most < 2.0f * NET_SNAPSHOTS_BEHIND / snapshotRate(TICK_RATE));
     CHECK(clientCopy<Animation>(match, platform)->time == 0.0f);
+}
+
+TEST("a player's character rides a platform that the server's Animation moves along, at both ends through lag, and is drawn no further from its place on it than the platform goes in that lag") {
+    const Ride along = ride({4.0f, 0.0f, 0.0f}, false);
+    CHECK(along.fell == 0);
+    CHECK(along.there.x < 0.1f);
+    // It goes a meter a second, and is drawn late by the round trip and by what the session adds.
+    const float rate = static_cast<float>(TICK_RATE);
+    CHECK(along.drawn.x < static_cast<float>(historyTicks(TICK_RATE, 2.0f * LAG / rate)) / rate);
+}
+
+TEST("a lift carries a player's character at both ends through lag, with no tick run again, moved by the server's Animation or by each end's worldTime") {
+    for (const bool byClock : {false, true}) {
+        const Ride lift = ride({0.0f, 4.0f, 0.0f}, byClock);
+        CHECK(lift.fell == 0);
+        // The turns at its ends jolt it at the server too.
+        CHECK(lift.drawn.y < lift.there.y + Quantize::POSITION_STEP);
+        CHECK(lift.again == 0);
+    }
 }
 
 TEST("a snapshot that does not decode to its end leaves nothing of what it said") {

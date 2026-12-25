@@ -261,17 +261,26 @@ class NetSession {
 
     public:
         /**
-         * @brief Whether this end decides what happens to an entity.
+         * @brief Whether this end decides what happens to an entity: the one question that says who moves what.
          *
-         * A server and a game offline decide everything, and a client its own character, what it leases, what the server does not name, and what each end runs for itself (runsAtEachEnd).
+         * A server and a game offline decide everything. A client decides over its own character, over what it leases, and over all that the server never tells it of: what only this end has, and what each end moves for itself (movesAtEachEnd).
          *
-         * During a replay a client says yes only to what it predicts, and a Disconnected end says no to the server's world.
+         * During a replay a client says yes only to what it predicts. A Disconnected end says no to what the server moved.
          *
          * @param scene  The world @p entity is in.
          * @param entity A client never simulates a null id.
          * @return Whether this end decides.
          */
         bool simulates(const Scene& scene, EntityId entity) const;
+
+        /**
+         * @brief Whether this end draws an entity between the poses that the server sent, so that it stands where the frame falls and not where the last tick left it.
+         *
+         * @param scene  The world @p entity is in.
+         * @param entity The entity asked about.
+         * @return True on a client alone, for what the server has moved and this end does not predict.
+         */
+        bool isInterpolated(const Scene& scene, EntityId entity) const;
 
         /**
          * @brief Make a client simulate bodies that its character pushes, until a fixed time after the last call that named them.

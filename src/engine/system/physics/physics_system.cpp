@@ -321,6 +321,7 @@ void PhysicsSystem::gatherBody(
 
     const bool posed = id.slot() < m_posedBone.size() && m_posedBone[id.slot()];
     const Physics::Motion motion = posed ? Physics::Motion::Kinematic : rb.motion;
+    rb.couldMove |= motion != Physics::Motion::Static;
     // No pose can be put back under a parent scaled to zero, so the body waits until the parent has a size again.
     const EntityId parent = HierarchyOperations::parentOf(scene, id);
     if (motion == Physics::Motion::Dynamic && HierarchyOperations::isFlattened(scene, parent)) return;

@@ -202,6 +202,9 @@ class NetClient {
 
         double drawnTick() const { return m_interpolation.renderTick(); }
 
+        /// See NetSession::isInterpolated.
+        bool isInterpolated(const Scene& scene, EntityId entity) const;
+
         /**
          * @brief The server tick that runs the command of one of this end's ticks, as the newest snapshot says.
          *
@@ -424,6 +427,17 @@ class NetClient {
             const CharacterController& now,
             const CharacterController& then
         );
+
+        /**
+         * @brief How far the ground under this end's character rises or sinks, at the most, between the moment it is drawn at here and the one the server has it at.
+         *
+         * How high the character stands goes by that ground, so the two ends can differ by as much with both right.
+         *
+         * @param scene    The world with the server's answer read into it.
+         * @param answered What the answered tick left here.
+         * @return In meters. Zero while the server does not have the character standing, and for ground that never moves or that this end predicts too.
+         */
+        float groundTravel(const Scene& scene, const Outcome& answered) const;
 
         /// The furthest a right prediction can be from the server's answer, in meters, as the wire rounds both the answer and what a replay started from.
         float rounding() const;

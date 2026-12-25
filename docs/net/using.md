@@ -209,11 +209,11 @@ The player's computer then keeps its own value on what it simulates, takes the s
 **Replicate causes, not effects.** What every end can work out from what is already sent must not be sent too, or two things would write it. So the engine does not send:
 
 - **The bones of a ragdoll that is off.** Each end poses them from the clip it plays. `Animator` does not replicate, so let the game pick the clip from replicated state.
-- **A static body**, and **a fixed mesh without a body**. Both ends read them from the same scene file.
+- **A static body**, and **a fixed mesh without a body**. Both ends read them from the same scene file. A body that your code makes `Static` during play is still sent, so every end has it where the server stopped it.
 - **Anything at or below a `NetLocal`**: what every end works out for itself, such as scenery that moves by the clock. Move it by a behavior's `worldTime()` and every end moves it alike.
 - **What a behavior makes with `spawn`, `instantiate` or `instantiateOn`**, such as a spark or a mark, as they put a `NetLocal` on it. What every player should see is made by [`instantiateShared`](#spawning).
 - **A camera, and anything below it.** Each end turns its own for its own player, as a `FollowCamera` does, so a scene's camera needs no `NetLocal`.
-- **An entity inside a prefab instance.** Both ends build it from the same file. So put a ragdoll on a character that stands in the scene itself.
+- **An entity inside a prefab instance**, so anything below its root. Both ends build it from the same file, and then each moves it for itself: a body in it falls and swings there, and its `Animation` plays from that end's own start. So players can see it differently. What all must see alike stands in the scene itself, such as a platform that they ride or a character with a ragdoll.
 
 If you put one of the game's replicated components on such an entity, an error says so once, on every end and in the editor. The server would change the component, and no client would ever hear of it.
 

@@ -379,8 +379,11 @@ bool NetSession::simulates(const Scene& scene, EntityId entity) const {
 
     // A replay runs only what this end predicts, and would run these a second time.
     if (isReplaying() || !scene.isAlive(entity)) return false;
-    if (m_impl->names.slotOf(scene, entity) == 0) return true;
-    return runsAtEachEnd(scene, entity);
+    return m_impl->names.slotOf(scene, entity) == 0 || movesAtEachEnd(scene, entity);
+}
+
+bool NetSession::isInterpolated(const Scene& scene, EntityId entity) const {
+    return m_impl->client() && m_impl->client()->isInterpolated(scene, entity);
 }
 
 void NetSession::lease(const Scene& scene, const std::vector<EntityId>& entities) {

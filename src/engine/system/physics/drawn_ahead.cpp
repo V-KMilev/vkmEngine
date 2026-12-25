@@ -31,6 +31,15 @@ uint32_t depthOf(const Scene& scene, EntityId id) {
     return depth;
 }
 
+bool isUnderInterpolated(const Scene& scene, const NetSession& net, EntityId parent) {
+    bool under = false;
+    HierarchyOperations::forSelfAndAncestors(scene, parent, [&](EntityId at) {
+        under = net.isInterpolated(scene, at);
+        return !under;
+    });
+    return under;
+}
+
 } // namespace
 
 DrawnAhead::DrawnAhead()  = default;
@@ -74,6 +83,9 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
         const EntityId parent = HierarchyOperations::parentOf(scene, id);
         // No pose can be put back under a parent scaled to zero, so the body is drawn where its tick left it.
         if (HierarchyOperations::isFlattened(scene, parent)) return;
+        const bool callerMoves = posed || rb.motion == Physics::Motion::Kinematic;
+        // Its velocity includes the parent's move, and an interpolated parent stands where this frame falls already.
+        if (callerMoves && isUnderInterpolated(scene, net, parent)) return;
         const uint32_t depth = parent ? depthOf(scene, id) : 0u;
         nested = nested || parent;
         Due due;
@@ -82,7 +94,7 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
         due.depth       = depth;
         due.rb          = &rb;
         due.pose        = worldPoseOf(scene, id, at);
-        due.callerMoves = posed || rb.motion == Physics::Motion::Kinematic;
+        due.callerMoves = callerMoves;
         m_due.push_back(due);
     });
     if (nested) {

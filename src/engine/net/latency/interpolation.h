@@ -102,6 +102,12 @@ class NetInterpolation {
 
         size_t tracked() const { return m_tracks.size(); }
 
+        /// Whether the server has moved the entity at its @p slot since this end first had it.
+        bool hasMoved(uint32_t slot) const {
+            const auto found = m_tracks.find(slot);
+            return found != m_tracks.end() && found->second.hasMoved;
+        }
+
         /**
          * @brief The server tick being drawn, with its fraction.
          *

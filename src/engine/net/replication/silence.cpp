@@ -17,9 +17,10 @@ namespace Vkm::Engine {
 
 namespace {
 
-bool isStaticBody(const Scene& scene, EntityId entity) {
+// One made Static while it moves stands where only the server knows.
+bool isFixedBody(const Scene& scene, EntityId entity) {
     const Rigidbody* body = scene.tryGet<Rigidbody>(entity);
-    return body && body->motion == Physics::Motion::Static;
+    return body && body->motion == Physics::Motion::Static && !body->couldMove;
 }
 
 bool isFixedMesh(const Scene& scene, EntityId entity) {
@@ -31,7 +32,7 @@ NetSilence classify(const Scene& scene, EntityId entity, bool posed) {
     if (runsAtEachEnd(scene, entity))            return NetSilence::Local;
     if (Prefab::isInsideInstance(scene, entity)) return NetSilence::InsidePrefabInstance;
     if (posed)                                   return NetSilence::PosedByAnimation;
-    if (isStaticBody(scene, entity))             return NetSilence::StaticBody;
+    if (isFixedBody(scene, entity))              return NetSilence::StaticBody;
     if (isFixedMesh(scene, entity))              return NetSilence::FixedMesh;
     return NetSilence::None;
 }
@@ -56,6 +57,11 @@ bool runsAtEachEnd(const Scene& scene, EntityId entity) {
         return !own;
     });
     return own;
+}
+
+bool movesAtEachEnd(const Scene& scene, EntityId entity) {
+    // Without isPosedByAnimation(), which goes through every ragdoll: the physics asks this of each body in each tick.
+    return classify(scene, entity, false) != NetSilence::None;
 }
 
 NetSilence netSilence(const Scene& scene, EntityId entity) {
@@ -88,8 +94,8 @@ NetSilenceText explain(NetSilence reason) {
         case NetSilence::InsidePrefabInstance:
             return {
                 "inside a prefab instance",
-                "Both ends build the subtree from the same prefab file. "
-                    "The root replicates; the hierarchy carries the rest."
+                "Both ends build the subtree from the same prefab file. The root replicates, "
+                    "and each end moves what moves below it for itself."
             };
         case NetSilence::PosedByAnimation:
             return {

@@ -33,6 +33,8 @@ class DrawnAhead {
         /**
          * @brief Move each body that this end simulates to where it is @p ahead seconds after its last tick, and remember where that tick placed each bone socket.
          *
+         * A kinematic body or a posed bone below what the server moves (NetSession::isInterpolated) stays under it as its tick left it.
+         *
          * @param scene The scene that is about to be drawn.
          * @param net   Says which bodies this end simulates.
          * @param ahead Seconds since the last tick, at most @p tick. With 0 nothing moves.

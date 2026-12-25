@@ -17,10 +17,10 @@ struct NetType;
 enum class NetSilence : uint8_t {
     None,                  ///< It is on the wire.
 
-    /// Both ends build the subtree from the same prefab file, so only the root is described.
+    /// Both ends build the subtree from the same prefab file, so only the root is described, and each end moves the rest for itself.
     InsidePrefabInstance,
     PosedByAnimation,      ///< Both ends work that out alike (isPosedByAnimation).
-    StaticBody,            ///< It cannot move, and both ends have it exactly as the scene file says. A quantized copy would be off.
+    StaticBody,            ///< It never could move (Rigidbody::couldMove), so both ends have it exactly as the scene file says. A quantized copy would be off.
     FixedMesh,             ///< It has a Mesh with Mesh::movable off and no Rigidbody, so it never moves.
     Local,                 ///< Each end runs it for itself (runsAtEachEnd).
 };
@@ -33,6 +33,17 @@ enum class NetSilence : uint8_t {
  * @return True when no end tells another about it.
  */
 bool runsAtEachEnd(const Scene& scene, EntityId entity);
+
+/**
+ * @brief Whether each end moves an entity for itself, because the server never says where it is.
+ *
+ * It is netSilence() without PosedByAnimation: a bone that the animation places follows the pose at every end, and nothing else moves it.
+ *
+ * @param scene  The world that holds the entity.
+ * @param entity The entity asked about.
+ * @return True when no snapshot would ever move it.
+ */
+bool movesAtEachEnd(const Scene& scene, EntityId entity);
 
 /**
  * @brief Find out why an entity is kept off the wire, if it is.

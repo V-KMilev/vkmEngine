@@ -49,6 +49,7 @@
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/collider_fit.h"
+#include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
 #include "harness/lockstep.h"
@@ -79,6 +80,16 @@ int childrenOf(Scene& scene, EntityId parent) {
 }
 
 EntityId sameSlot(Scene& scene, EntityId id) { return scene.liveAt(id.slot()); }
+
+// Below the root of a prefab that the scene places, where the server never tells of it.
+EntityId addPlacedCrate(Scene& scene, const glm::vec3& at) {
+    const EntityId root = scene.createEntity();
+    scene.add(root, Transform{});
+    scene.add(root, PrefabInstance{});
+    const EntityId crate = addCrate(scene, at);
+    HierarchyOperations::setParent(scene, crate, root);
+    return crate;
+}
 
 constexpr float CARRIED = 0.5f * Quantize::POSITION_STEP + 1e-4f;  ///< Each axis of a body at rest, against the server's: half a step, and what the float grid adds.
 
@@ -552,7 +563,111 @@ TEST("a NetLocal entity and a static body stay off the wire") {
         CHECK(positionOf(client, local[1]).y == 3.0f);
         CHECK(positionOf(client, still[1]).y == 1.0f);
         CHECK(match.clientNet().simulates(client, local[1]));
+        CHECK(match.clientNet().simulates(client, still[1]));
         CHECK(!match.clientNet().simulates(client, sameSlot(client, match.crates[0])));
+    });
+}
+
+TEST("a body the server makes static while it moves stands at every client where the server stopped it, and at a later joiner") {
+    openProject();
+    const auto addFloating = [](Scene& scene, const glm::vec3& at) {
+        const EntityId crate = addCrate(scene, at);
+        bodyOf(scene, crate).gravityScale = 0.0f;
+        return crate;
+    };
+    {
+        World author;
+        const EntityId root = addFloating(author.scene, glm::vec3(0.0f));
+        REQUIRE(Prefab::save(author.scene, root, "prefabs/thrown.json", author.resources));
+    }
+    // One of the world that each end loads, and one that the server spawns.
+    std::vector<EntityId> thrown(1);
+    Match match([&](Scene& scene) { thrown[0] = addFloating(scene, {8.0f, 3.0f, 0.0f}); });
+    match.playTwo(160, [&](int frame) {
+        Scene& server = match.server.scene();
+        if (frame == 40) {
+            Transform at;
+            at.position = {12.0f, 3.0f, 0.0f};
+            thrown.push_back(
+                match.serverNet().instantiateShared(server, match.server.resources(), "prefabs/thrown.json", at)
+            );
+            for (const EntityId crate : thrown) bodyOf(server, crate).linearVelocity.z = -10.0f;
+        }
+        if (frame == 60) {
+            for (const EntityId crate : thrown) bodyOf(server, crate).motion = Physics::Motion::Static;
+        }
+        if (frame < 160) return;
+        for (const EntityId crate : thrown) {
+            const glm::vec3 stopped = positionOf(server, crate);
+            CHECK(stopped.z < -3.0f);
+            for (Game* end : {&match.client, &match.second}) {
+                CHECK_NEAR(positionOf(end->scene(), sameSlot(end->scene(), crate)), stopped, CARRIED);
+            }
+        }
+    }, 100);
+}
+
+TEST("a body inside a prefab placed in the scene falls at a client too, as the server never tells of it") {
+    EntityId crate;
+    Match match([&](Scene& scene) { crate = addPlacedCrate(scene, {8.0f, 3.0f, 0.0f}); });
+    match.play(120, [&](int frame) {
+        if (frame < 120) return;
+        REQUIRE(match.clientNet().isPlaying());
+        for (Game* end : {&match.server, &match.client}) {
+            CHECK_NEAR(positionOf(end->scene(), sameSlot(end->scene(), crate)).y, 0.5f, 0.02f);
+        }
+    });
+}
+
+TEST("a body inside a placed prefab stays where a client's character pushed it") {
+    const float from = -1.5f;
+    EntityId crate;
+    Match match([&](Scene& scene) { crate = addPlacedCrate(scene, {-2.0f, 0.5f, from}); });
+    float pushedTo = 0.0f;
+    match.play(240, [&](int frame) {
+        Scene& client = match.client.scene();
+        if (frame == 40) match.hold(Key::W);
+        if (frame == 80) match.hold(Key::W, false);
+        const float at = positionOf(client, sameSlot(client, crate)).z;
+        // At rest again, and long after a lease would have ended.
+        if (frame == 160) pushedTo = at;
+        if (frame < 240) return;
+        CHECK(from - pushedTo > 1.0f);
+        CHECK_NEAR(at, pushedTo, 0.01f);
+    });
+}
+
+TEST("a kinematic part of a prefab that the server moves is drawn between ticks with the rest of it, and one that a client alone moves is drawn ahead") {
+    const glm::vec3 at(8.0f, 3.0f, 0.0f);
+    const float step = 0.05f;
+    EntityId towed, own;
+    Match match([&](Scene& scene) {
+        towed = addPlacedCrate(scene, at);
+        own   = addPlacedCrate(scene, at + glm::vec3(0.0f, 0.0f, 4.0f));
+        for (const EntityId part : {towed, own}) bodyOf(scene, part).motion = Physics::Motion::Kinematic;
+    });
+    match.play(120, [&](int frame) {
+        Scene& server = match.server.scene();
+        Scene& client = match.client.scene();
+        const EntityId towedHere = sameSlot(client, towed);
+        const EntityId ownHere   = sameSlot(client, own);
+        if (frame < 120) {
+            server.get<Transform>(HierarchyOperations::parentOf(server, towed)).position.x += step;
+            client.get<Transform>(ownHere).position.x += step;
+            return;
+        }
+        // Both go alike in the world, a step in each tick.
+        for (const EntityId part : {towedHere, ownHere}) {
+            CHECK_NEAR(bodyOf(client, part).linearVelocity.x, step * TICK_RATE, 0.5f);
+        }
+
+        const float from = positionOf(client, ownHere).x;
+        const float tick = match.client.clock().fixedStep();
+        DrawnAhead ahead;
+        ahead.carry(client, match.clientNet(), 0.5f * tick, tick);
+        CHECK_NEAR(positionOf(client, towedHere), at, 1e-4f);
+        CHECK_NEAR(positionOf(client, ownHere).x - from, 0.5f * step, 1e-3f);
+        ahead.putBack(client);
     });
 }
 

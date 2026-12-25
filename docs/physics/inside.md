@@ -49,7 +49,7 @@ Bodies move on ticks, and frames come at their own rate. Drawn where its last ti
 
 **A body under a parent**, such as a ragdoll's limb, is carried in the world, each parent before its children. The two kinds then differ, as their velocities do:
 
-- The velocity of one that its caller moves is measured in the world and includes the parent's move. It is placed under the parent as this frame draws it.
+- The velocity of one that its caller moves is measured in the world and includes the parent's move. It is placed under the parent as this frame draws it. On a client, one below what the server moves is not carried: that parent stands where the frame falls already (`NetSession::isInterpolated`), and to add its move again would draw the part ahead of the rest.
 - The velocity of one that the step moves is its own. It is placed under the parent as the last tick left it, so the parent's carry moves it too, as the next tick will.
 
 **A body that leaves the world during a step** is parked for the rest of the tick: it stands still and touches nothing, and its joints stay (`PhysicsSystem::parkCarriedOut`). A joint whose anchor leaves the world first, while its body is still inside, is taken out for the rest of the tick. At the end of the tick the body is written back where it left. The next tick leaves both out and logs them. Between ticks, it is drawn where that step leaves it.

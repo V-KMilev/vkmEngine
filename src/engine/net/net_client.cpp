@@ -223,8 +223,7 @@ void NetClient::lease(const Scene& scene, const std::vector<EntityId>& entities)
         if (!entity || entity == m_localEntity) continue;
         // A leased entity runs in a replay too, and this end already simulates these.
         const uint32_t slot = m_names.slotOf(scene, entity);
-        if (slot == 0) continue;
-        if (runsAtEachEnd(scene, entity)) continue;
+        if (slot == 0 || movesAtEachEnd(scene, entity)) continue;
 
         const auto isOf = [entity](const Lease& lease) { return lease.entity == entity; };
         std::vector<Lease>& leases   = m_prediction.leases;
@@ -274,7 +273,10 @@ void NetClient::reconcile(Scene& scene, uint32_t confirmedTick) {
 
     // The next answer can be for the same tick, and is compared with this one.
     Outcome& answered = m_prediction.outcomes[static_cast<size_t>(found - commands.begin())];
-    Outcome  told{scene.get<Transform>(m_localEntity).position, predictedState(scene), std::nullopt};
+    // On ground that rises or sinks, how high it stands is this end's own.
+    float& height = scene.get<Transform>(m_localEntity).position.y;
+    if (std::fabs(height - answered.position.y) <= groundTravel(scene, answered)) height = answered.position.y;
+    Outcome told{scene.get<Transform>(m_localEntity).position, predictedState(scene), std::nullopt};
     if (CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity)) {
         if (answered.controller) *walk = answeredController(*walk, *answered.controller);
         // The physics step runs the walk before the controller does, so a replay starts from the answer's.
@@ -308,6 +310,24 @@ std::optional<double> NetClient::serverTickOf(uint32_t tick) const {
     if (m_prediction.ranClientTick == 0) return std::nullopt;
     const int64_t since = static_cast<int64_t>(tick) - static_cast<int64_t>(m_prediction.ranClientTick);
     return static_cast<double>(static_cast<int64_t>(m_prediction.ranServerTick) + since);
+}
+
+float NetClient::groundTravel(const Scene& scene, const Outcome& answered) const {
+    const Rigidbody* body = scene.tryGet<Rigidbody>(m_localEntity);
+    const CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity);
+    if (!body || !walk || !walk->grounded || !answered.controller) return 0.0f;
+
+    // After a jump the server can have it down first, on what it stands on here by now.
+    const Outcome& last = m_prediction.outcomes.back();
+    EntityId ground     = answered.controller->groundEntity;
+    if (!ground && last.controller) ground = last.controller->groundEntity;
+    const Rigidbody* under = scene.tryGet<Rigidbody>(ground);
+    if (!under || under->motion == Physics::Motion::Static || predicts(ground)) return 0.0f;
+
+    // No answer comes later than the history goes back.
+    const float speed   = std::max(std::fabs(body->linearVelocity.y), std::fabs(answered.controller->groundVelocity.y));
+    const float seconds = static_cast<float>(m_game.history()) / static_cast<float>(m_game.tickRate);
+    return speed * seconds;
 }
 
 float NetClient::rounding() const {
@@ -414,6 +434,10 @@ void NetClient::interpolate(Scene& scene, float deltaTime) {
 
     for (const DrawnFrom& body : m_prediction.returned) correctDraw(scene, body.entity, body.drawn);
     m_prediction.returned.clear();
+}
+
+bool NetClient::isInterpolated(const Scene& scene, EntityId entity) const {
+    return !predicts(entity) && m_interpolation.hasMoved(m_names.slotOf(scene, entity));
 }
 
 void NetClient::show(Scene& scene, const Waiting& said) {
