@@ -379,7 +379,7 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             // Part of the way into the tick. The center of mass has gone straight on. The tolerance is the float rounding of the sub-steps.
             DrawnAhead ahead;
             const float part = 0.4f * tick;
-            ahead.carry(scene, frame.net, part, tick);
+            ahead.carry(scene, frame.net, part, tick, {});
             const Transform between = scene.get<Transform>(spun);
             ahead.putBack(scene);
             const Physics::StepParams steps = stepParamsOf(scene.physics(), tick);
@@ -398,7 +398,7 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             CHECK(glm::length(off) <= rounding);
 
             // A whole tick ahead is the same to the bit, because a coast takes the same steps for a body that nothing touches.
-            ahead.carry(scene, frame.net, tick, tick);
+            ahead.carry(scene, frame.net, tick, tick, {});
             const Transform drawn = scene.get<Transform>(spun);
             CHECK_NEAR(positionOf(scene, lift), liftAt + glm::vec3(0.0f, 2.0f * tick, 0.0f), 1e-6f);
             CHECK(positionOf(scene, unfit) == glm::vec3(-5.0f, 0.0f, 0.0f));
@@ -431,7 +431,7 @@ TEST("a body drawn between ticks falls where nothing held it at its tick, as the
     CHECK(!bodyOf(scene, falling).held);
 
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const glm::vec3 fallingDrawn = positionOf(scene, falling);
     const glm::vec3 restingDrawn = positionOf(scene, resting);
     ahead.putBack(scene);
@@ -461,7 +461,7 @@ TEST("a body under a parent is drawn between ticks where the tick's steps carry 
     const Transform local = scene.get<Transform>(limb);
 
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, limb)[3]);
     ahead.putBack(scene);
     CHECK(scene.get<Transform>(limb).position == local.position);
@@ -473,8 +473,8 @@ TEST("a body under a parent is drawn between ticks where the tick's steps carry 
     CHECK(drawn == ticked);
 }
 
-TEST("a body under a parent scaled to zero waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
-    for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f)}) {
+TEST("a body under a parent scaled to zero or nearly so waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
+    for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f), glm::vec3(1.0f, 1e-4f, 1.0f), glm::vec3(1e-4f)}) {
         World frame;
         Scene& scene = frame.scene;
         const float tick = frame.clock.fixedStep();
@@ -497,7 +497,7 @@ TEST("a body under a parent scaled to zero waits as it is, in the ticks and draw
         scene.get<Transform>(top).scale = flat;
         DrawnAhead ahead;
         for (int t = 0; t < 30; ++t) {
-            ahead.carry(scene, frame.net, 0.5f * tick, tick);
+            ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
             CHECK(positionOf(scene, crate) == left.position);
             ahead.putBack(scene);
             frame.tick(physics);
@@ -563,7 +563,7 @@ TEST("a body under a moving body is drawn between ticks halfway to where the nex
         const glm::vec3 before = tickOn();
 
         DrawnAhead ahead;
-        ahead.carry(scene, frame.net, 0.5f * tick, tick);
+        ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
         const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, part)[3]);
         ahead.putBack(scene);
         const glm::vec3 after = tickOn();
@@ -603,7 +603,7 @@ TEST("a body under a mirrored parent keeps its turn from tick to tick, and is dr
         CHECK(std::abs(glm::dot(now, local)) > 1.0f - 1e-6f);
     }
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const Transform drawn = scene.get<Transform>(crate);
     ahead.putBack(scene);
     frame.tick(physics);
@@ -671,10 +671,8 @@ TEST("a body drawn between ticks past the world's edge stops where the step that
 
     // Both are past the first step, which carries it out.
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, 0.5f * tick, tick);
     const glm::vec3 half = positionOf(scene, leaving);
     ahead.putBack(scene);
-    ahead.carry(scene, frame.net, tick, tick);
     const glm::vec3 whole = positionOf(scene, leaving);
     ahead.putBack(scene);
 
@@ -714,7 +712,7 @@ std::vector<Transform> drawnStacks() {
     DrawnAhead ahead;
     std::vector<Transform> drawn;
     for (const float share : {0.2f, 0.5f, 0.9f}) {
-        ahead.carry(scene, frame.net, share * tick, tick);
+        ahead.carry(scene, frame.net, share * tick, tick, {});
         for (const EntityId id : bodies) drawn.push_back(scene.get<Transform>(id));
         ahead.putBack(scene);
     }

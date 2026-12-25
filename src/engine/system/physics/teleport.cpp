@@ -14,8 +14,14 @@ namespace Vkm::Engine {
 void teleport(Scene& scene, EntityId id, const Transform& to) {
     Transform* local = scene.tryGet<Transform>(id);
     if (!local) return;
+    Rigidbody* self = scene.tryGet<Rigidbody>(id);
     const EntityId parent = HierarchyOperations::parentOf(scene, id);
-    placeAtWorldPose(*local, HierarchyOperations::spaceOf(scene, parent).toWorld, to.position, to.rotation);
+    // Only a dynamic body waits under a parent shrunk to nearly nothing. Anything else stands there now.
+    const bool waits = self && self->motion == Physics::Motion::Dynamic;
+    const HierarchyOperations::Space space = waits
+        ? HierarchyOperations::bodySpaceOf(scene, parent)
+        : HierarchyOperations::spaceOf(scene, parent);
+    placeAtWorldPose(*local, space.toWorld, to.position, to.rotation);
 
     for (const EntityId part : HierarchyOperations::collectSubtree(scene, id)) {
         CharacterController* walk = scene.tryGet<CharacterController>(part);
@@ -28,7 +34,7 @@ void teleport(Scene& scene, EntityId id, const Transform& to) {
         Rigidbody::markTeleport(*body);
     }
     // After the mark, which forgets the last one.
-    if (Rigidbody* body = scene.tryGet<Rigidbody>(id)) body->teleportFacing = to.rotation;
+    if (self) self->teleportFacing = to.rotation;
 }
 
 } // namespace Vkm::Engine

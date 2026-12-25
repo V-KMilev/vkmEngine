@@ -124,27 +124,28 @@ TEST("a joint's hold brings the angle back as fast as its holdHertz says, so a s
     };
     CHECK(sag(2.0f) > 4.0f * sag(30.0f));
 }
+TEST("a joint keeps its place while what holds its other end is scaled to zero or nearly so, a hook's parent or the body itself with the other below it") {
+    for (const float least : {0.0f, 1e-4f}) {
+        World frame;
+        Scene& scene = frame.scene;
+        scene.physics().gravity = glm::vec3(0.0f);
+        const EntityId crane = addPoint(scene, {20.0f, 0.0f, 0.0f});
+        const EntityId hook  = addPoint(scene, {0.0f, 8.0f, 0.0f});
+        HierarchyOperations::setParent(scene, hook, crane);
+        const EntityId load = addCrate(scene, {20.0f, 7.0f, 0.0f});
+        joinTo(scene, load, hook, Physics::JointType::Point, {0.0f, 1.0f, 0.0f});
 
-TEST("a joint keeps its place while what holds its other end is scaled to zero, a hook's parent or the body itself with the other below it") {
-    World frame;
-    Scene& scene = frame.scene;
-    scene.physics().gravity = glm::vec3(0.0f);
-    const EntityId crane = addPoint(scene, {20.0f, 0.0f, 0.0f});
-    const EntityId hook  = addPoint(scene, {0.0f, 8.0f, 0.0f});
-    HierarchyOperations::setParent(scene, hook, crane);
-    const EntityId load = addCrate(scene, {20.0f, 7.0f, 0.0f});
-    joinTo(scene, load, hook, Physics::JointType::Point, {0.0f, 1.0f, 0.0f});
+        const EntityId car   = addCrate(scene, {0.0f, 5.0f, 0.0f});
+        const EntityId wheel = addCrate(scene, {2.0f, 0.0f, 0.0f});
+        HierarchyOperations::setParent(scene, wheel, car);
+        joinTo(scene, car, wheel, Physics::JointType::Point, {1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f});
 
-    const EntityId car   = addCrate(scene, {0.0f, 5.0f, 0.0f});
-    const EntityId wheel = addCrate(scene, {2.0f, 0.0f, 0.0f});
-    HierarchyOperations::setParent(scene, wheel, car);
-    joinTo(scene, car, wheel, Physics::JointType::Point, {1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f});
-
-    for (const EntityId flat : {crane, car}) scene.get<Transform>(flat).scale = glm::vec3(0.0f);
-    PhysicsSystem physics;
-    frame.tick(physics, 30);
-    CHECK_NEAR(positionOf(scene, load), glm::vec3(20.0f, 7.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(positionOf(scene, car), glm::vec3(0.0f, 5.0f, 0.0f), 1e-4f);
+        for (const EntityId flat : {crane, car}) scene.get<Transform>(flat).scale = glm::vec3(least);
+        PhysicsSystem physics;
+        frame.tick(physics, 30);
+        CHECK_NEAR(positionOf(scene, load), glm::vec3(20.0f, 7.0f, 0.0f), 1e-4f);
+        CHECK_NEAR(positionOf(scene, car), glm::vec3(0.0f, 5.0f, 0.0f), 1e-4f);
+    }
 }
 
 TEST("a joint naming no body, or itself, holds nothing, and one naming itself is said once") {

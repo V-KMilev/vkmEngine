@@ -46,8 +46,8 @@ TEST("an active ragdoll's bodies drive the pose the skin draws") {
     }
 }
 
-TEST("a ragdoll whose character is scaled to zero for a while keeps a pose, and is where it was once the character has its size again, switched on before or meanwhile") {
-    for (const int start : {5, 15}) {
+TEST("a ragdoll whose character is scaled to zero or nearly so for a while keeps a pose, and is where it was once the character has its size again, switched on before or meanwhile") {
+    for (const int start : {5, 15}) for (const float least : {0.0f, 1e-4f}) {
         Game game;
         Scene& scene = game.scene();
         // Nothing moves it, so any other place is a lost one.
@@ -64,7 +64,7 @@ TEST("a ragdoll whose character is scaled to zero for a while keeps a pose, and 
             if (frame == start) scene.get<Ragdoll>(walker).active = true;
             if (frame == 10) {
                 before = upper();
-                scene.get<Transform>(walker).scale = glm::vec3(0.0f);
+                scene.get<Transform>(walker).scale = glm::vec3(least);
             }
             if (frame > 10) posed = posed && !glm::any(glm::isnan(upper()));
             if (frame == 20) scene.get<Transform>(walker).scale = glm::vec3(1.0f);
@@ -72,6 +72,47 @@ TEST("a ragdoll whose character is scaled to zero for a while keeps a pose, and 
         CHECK(posed);
         CHECK_NEAR(before, glm::vec3(0.0f, 1.0f, 0.0f), 1e-2f);
         CHECK_NEAR(upper(), before, 1e-3f);
+    }
+}
+
+TEST("a ragdoll whose character shrinks away, by its own size or by its parent's, is drawn in its place until its bodies wait, and then shrinks with the character") {
+    for (const bool byParent : {false, true}) {
+        Game game;
+        Scene& scene = game.scene();
+        scene.physics().gravity = glm::vec3(0.0f);
+        const SkeletonHandle rig = addRig(game.resources());
+        // Far out, where a place in the world is rounded more.
+        const EntityId walker = addCharacter(scene, rig, {}, {37.3f, 3.0f, 81.7f});
+        const EntityId ship   = scene.createEntity();
+        scene.add(ship, Transform{});
+        HierarchyOperations::setParent(scene, walker, ship);
+        REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
+        scene.get<Ragdoll>(walker).active = true;
+
+        Watch& seen = watch(game);
+        glm::vec3 before(0.0f);
+        float size = 1.0f;
+        int shown  = 0;
+        int gone   = 0;
+        game.run(120, [&](int frame) {
+            const glm::mat4 bone  = boneIn(seen.frame().poses, walker, UPPER);
+            const glm::vec3 drawn = placeOf(HierarchyOperations::computeWorldMatrix(scene, walker) * bone);
+            if (frame == 5) before = drawn;
+            if (frame < 5) return;
+            const bool waits = HierarchyOperations::isFlattened(scene, walker);
+            if (waits) {
+                // Seen from the character it has its own size, and is no farther than the ship.
+                CHECK_NEAR(glm::length(glm::vec3(bone[0])), 1.0f, 1e-3f);
+                CHECK(glm::length(placeOf(bone)) < glm::length(before) + 1.0f);
+            } else {
+                CHECK_NEAR(drawn, before, 1e-3f);
+            }
+            ++(waits ? gone : shown);
+            size *= 0.7f;
+            scene.get<Transform>(byParent ? ship : walker).scale = glm::vec3(size);
+        });
+        CHECK(shown > 10);
+        CHECK(gone > 10);
     }
 }
 
