@@ -88,10 +88,10 @@ std::optional<Args> readArgs(int argc, char** argv) {
     return args;
 }
 
-// How the window shows the game until its player chooses.
+// How the window shows the game until its player chooses. Only a packaged game takes the whole screen from whoever starts it.
 Vkm::Engine::WindowChoices hostWindow(const Args& args) {
     using Vkm::Platform::WindowMode;
-    const bool windowed = args.windowed || !args.bench.empty();
+    const bool windowed = args.windowed || !args.bench.empty() || !Vkm::Engine::Roots::isPackagedGame();
     return {windowed ? WindowMode::Windowed : WindowMode::Fullscreen, true, 0};
 }
 
