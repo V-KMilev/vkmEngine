@@ -216,15 +216,17 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     CHECK(createEntity(desk.ec, EntityKind::Cube) != gone);
 }
 
-TEST("Stop puts back the eye, lock and selection Play found when the game read another world in play") {
+TEST("Stop puts back the eye, lock and selection Play found, and the camera looked through, when the game read another world in play") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::string level = (openProject() / "level.json").string();
     Scene& scene = desk.scene();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId ball  = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId crate  = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId ball   = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
     desk.state.document.selection.select(crate);
     desk.state.document.hiddenInView = {crate};
+    bench.view.lookThrough(camera);
     REQUIRE(SceneSerializer::save(scene, desk.resources(), level));
 
     // The level's ids are numbered afresh, and one of them equals the ball's.
@@ -235,19 +237,22 @@ TEST("Stop puts back the eye, lock and selection Play found when the game read a
     desk.state.document.selection.select(rock);
     desk.state.document.hiddenInView = {rock};
     desk.state.document.lockedInView = {rock};
+    bench.view.lookThrough({});
     desk.stop();
 
     CHECK(desk.state.document.selection.entities() == std::vector<EntityId>{crate});
     CHECK(desk.state.document.hiddenInView == std::vector<EntityId>{crate});
     CHECK(desk.state.document.lockedInView.empty());
+    CHECK(bench.view.lookingThrough() == camera);
 }
 
-TEST("Stop keeps the eye, lock and selection set in play when the game read no other world") {
+TEST("Stop keeps the eye, lock and selection set in play, and the camera looked through, when the game read no other world") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId ball  = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId crate  = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId ball   = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
     desk.state.document.selection.select(crate);
     desk.state.document.hiddenInView = {crate};
 
@@ -255,11 +260,13 @@ TEST("Stop keeps the eye, lock and selection set in play when the game read no o
     desk.state.document.selection.select(ball);
     desk.state.document.hiddenInView = {ball};
     desk.state.document.lockedInView = {ball};
+    bench.view.lookThrough(camera);
     desk.stop();
 
     CHECK(desk.state.document.selection.entities() == std::vector<EntityId>{ball});
     CHECK(desk.state.document.hiddenInView == std::vector<EntityId>{ball});
     CHECK(desk.state.document.lockedInView == std::vector<EntityId>{ball});
+    CHECK(bench.view.lookingThrough() == camera);
 }
 
 TEST("a copy taken before Play pastes under its parent after Stop, though the game read another world") {

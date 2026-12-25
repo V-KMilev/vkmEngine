@@ -147,7 +147,7 @@ void CameraControllerSystem::fly(FrameContext& ctx) {
     const float height    = static_cast<float>(ctx.chrome.viewportIn(ctx.window.get()).height);
 
     const bool turning = gesture == Gesture::Look || gesture == Gesture::Orbit;
-    if (m_axisOrtho && turning && (delta.x != 0.0f || delta.y != 0.0f)) setOrthographic(false);
+    if (m_viewpoint.untilTurned && turning && (delta.x != 0.0f || delta.y != 0.0f)) setOrthographic(false);
 
     if (gesture == Gesture::Orbit) orbit(delta);
     if (gesture == Gesture::Pan)   pan(delta, height);
@@ -223,7 +223,7 @@ ViewAim CameraControllerSystem::aim(const Scene& scene) const {
 }
 
 void CameraControllerSystem::startFrom(const Scene& scene) {
-    m_viewpoint.focus = EditorViewpoint{}.focus;
+    m_viewpoint = {};
     // A new ActiveCamera, because no camera was chosen yet in the world that was just opened.
     const EntityId camera = ActiveCamera{}.of(scene);
     if (scene.has<Transform>(camera)) {
@@ -237,15 +237,7 @@ void CameraControllerSystem::startFrom(const Scene& scene) {
         );
         return;
     }
-    m_viewpoint.position = EditorViewpoint{}.position;
     Math::toYawPitch(-m_viewpoint.position, m_viewpoint.yaw, m_viewpoint.pitch);
-}
-
-void CameraControllerSystem::place(const glm::vec3& target, const glm::vec3& dirToCamera, float distance) {
-    m_view.through       = {};
-    m_viewpoint.position = target + dirToCamera * distance;
-    m_viewpoint.focus    = distance;
-    Math::toYawPitch(-dirToCamera, m_viewpoint.yaw, m_viewpoint.pitch);
 }
 
 void CameraControllerSystem::dolly(float notches, const glm::vec3& forward) {
@@ -260,7 +252,7 @@ float CameraControllerSystem::halfHeightPerUnit() const {
 }
 
 void CameraControllerSystem::setOrthographic(bool orthographic) {
-    m_axisOrtho = false;
+    m_viewpoint.untilTurned = false;
     if (orthographic == m_viewpoint.orthographic) return;
 
     if (orthographic) {
@@ -276,22 +268,30 @@ void CameraControllerSystem::setOrthographic(bool orthographic) {
     m_viewpoint.orthographic = orthographic;
 }
 
-void CameraControllerSystem::focusOn(const glm::vec3& target, float distance) {
+void CameraControllerSystem::standBack(const glm::vec3& target, float clearance) {
+    // In an orthographic view, standing further back changes only what the near plane cuts off.
+    if (m_viewpoint.orthographic) {
+        m_viewpoint.focus = std::max(m_viewpoint.focus, clearance + Camera{}.zNear);
+    }
+    const glm::quat rotation = Math::fromYawPitch(m_viewpoint.yaw, m_viewpoint.pitch);
+    m_viewpoint.position = target - Math::computeForward(rotation) * m_viewpoint.focus;
+}
+
+void CameraControllerSystem::focusOn(const glm::vec3& target, float distance, float clearance) {
     if (!isActive()) return;
 
-    // A viewpoint that is exactly at the target moves straight back without turning.
-    glm::vec3 dir    = m_viewpoint.position - target;
-    const float len  = glm::length(dir);
-    const bool there = len < glm::epsilon<float>();
-    if (distance <= 0.0f) distance = there ? flySpeed() : std::min(len, flySpeed());
-    dir = there
-        ? -Math::computeForward(Math::fromYawPitch(m_viewpoint.yaw, m_viewpoint.pitch))
-        : dir / len;
-
-    place(target, dir, distance);
-    if (m_viewpoint.orthographic) {
-        m_viewpoint.orthoHeight = distance * halfHeightPerUnit();
+    if (distance <= 0.0f) {
+        // An orthographic view is as near as it is zoomed in, however far back it stands.
+        const float away = m_viewpoint.orthographic
+            ? m_viewpoint.orthoHeight / halfHeightPerUnit()
+            : glm::length(m_viewpoint.position - target);
+        distance = away < glm::epsilon<float>() ? flySpeed() : std::min(away, flySpeed());
     }
+
+    m_view.through    = {};
+    m_viewpoint.focus = distance;
+    if (m_viewpoint.orthographic) m_viewpoint.orthoHeight = distance * halfHeightPerUnit();
+    standBack(target, clearance);
     LOG_DEBUG("FocusOn target=(%.2f,%.2f,%.2f) distance=%.2f", target.x, target.y, target.z, distance);
 }
 
@@ -307,16 +307,17 @@ void CameraControllerSystem::viewAlongAxis(
     if (length < glm::epsilon<float>()) return;
     const glm::vec3 along = direction / length;
 
-    const bool wasOrthographic = m_viewpoint.orthographic;
-    place(target, along, distance > 0.0f ? distance : m_viewpoint.focus);
-    if (!wasOrthographic) {
+    m_view.through = {};
+    Math::toYawPitch(-along, m_viewpoint.yaw, m_viewpoint.pitch);
+    // Straight up and down have no heading, so +X is at the right, as in the default view.
+    if (along.y != 0.0f) m_viewpoint.yaw = 0.0f;
+    if (distance > 0.0f) m_viewpoint.focus = distance;
+    if (!m_viewpoint.orthographic) {
         setOrthographic(true);
-        m_axisOrtho = true;
+        m_viewpoint.untilTurned = true;
     }
 
-    // In an orthographic view, standing further back changes only what the near plane cuts off.
-    m_viewpoint.focus    = std::max(m_viewpoint.focus, clearance + Camera{}.zNear);
-    m_viewpoint.position = target + along * m_viewpoint.focus;
+    standBack(target, clearance);
 }
 
 } // namespace Vkm::Engine

@@ -26,11 +26,13 @@
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/gizmo/gizmo_snap.h"
 #include "overlays/gizmo/shown_kinds.h"
+#include "overlays/navigation_axes.h"
 #include "overlays/terrain_tool_overlay.h"
 #include "resource/asset/material_asset.h"
 #include "system/ui/ui_system.h"
 #include "ui/style/editor_style.h"
 #include "undo/component_edit.h"
+#include "view/view_placement.h"
 #include "vkm_platform/input/input_state.h"
 #include "world_stamp.h"
 
@@ -481,6 +483,53 @@ TEST("the Scale tool's handles stay on a very small thing while one of them is d
 
     CHECK(on == std::vector<bool>{true, true});
     CHECK(editor.desk().scene().get<Transform>(tiny).scale.x > 0.0015f);
+}
+
+TEST("a click on an end of the corner's axes keeps what the view looks at in its middle, or takes the selected entity there") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    NavigationAxes axes;
+
+    // Both away from the world's origin.
+    const glm::vec3 work(300.0f, 40.0f, -200.0f);
+    const glm::vec3 beside = work + glm::vec3(0.0f, 0.0f, 5.0f);
+    // After a click with nothing selected, then after one with a cube selected.
+    std::vector<ViewAim> aims;
+    game.run(8, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            EditorViewpoint eye;
+            eye.position = work + glm::vec3(0.0f, 0.0f, eye.focus);
+            desk.ec.cameraController.setViewpoint(eye);
+        }
+        if (frame == 5) placed(desk, EntityKind::Cube, beside);
+        if (frame != 4 && frame != 7) return;
+        const auto draw = [&] { axes.draw(desk.ec, true); };
+        // From the right, the pointer first meets the end that points right.
+        const float reach = NavigationAxes::extent();
+        for (float x = Pointer::WIDTH; !axes.isHovered() && x > Pointer::WIDTH - reach; x -= 4.0f) {
+            for (float y = Pointer::HEIGHT; !axes.isHovered() && y > Pointer::HEIGHT - reach; y -= 4.0f) {
+                pointer.moveTo({x, y});
+                pointer.frame(draw);
+            }
+        }
+        pointer.button(true);
+        pointer.frame(draw);
+        pointer.button(false);
+        pointer.frame(draw);
+        aims.push_back(desk.ec.cameraController.aim(desk.scene()));
+    }, 0);
+
+    REQUIRE(aims.size() == 2);
+    const auto middle = [](const ViewAim& aim) { return aim.ray.origin + aim.ray.direction * aim.focus; };
+    // The view stands where the end points: at +X, and seen from there the end on the right is -Z.
+    CHECK_NEAR(aims[0].ray.direction, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-3f);
+    CHECK_NEAR(middle(aims[0]), work, 1e-2f);
+    CHECK_NEAR(aims[1].ray.direction, glm::vec3(0.0f, 0.0f, 1.0f), 1e-3f);
+    CHECK_NEAR(middle(aims[1]), beside, 1e-2f);
 }
 
 TEST("the Hierarchy's eye hides a subtree whole while the editor authors: its canvas draws nothing, its lamp has no marker") {

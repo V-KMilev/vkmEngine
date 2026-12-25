@@ -259,7 +259,7 @@ class TransformGizmo {
         /**
          * @brief The quad of plane handle @p i, in screen pixels.
          *
-         * Empty when the tip of an axis that it spans is behind the near plane.
+         * Empty when the tip of an axis that it spans is behind the near plane, and when it shows thinner than a pixel.
          */
         std::optional<PlaneQuad> planeQuad(int i, const Handles& handles) const;
 

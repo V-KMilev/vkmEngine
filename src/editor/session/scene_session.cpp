@@ -99,10 +99,6 @@ SceneChange::Opened unlessGivenUp(std::function<void(FrameContext&, bool)> opene
 
 } // namespace
 
-EditorMarks EditorMarks::of(const Document& document) {
-    return {document.selection, document.hiddenInView, document.lockedInView};
-}
-
 SceneSession::SceneSession(CameraControllerSystem& cameraController, BehaviorSystem& behaviors)
     : m_cameraController(cameraController)
     , m_behaviors(behaviors)
@@ -460,13 +456,13 @@ void SceneSession::resetDocument(FrameContext& ctx, EditorState& state, const st
     state.document          = Document{};
     state.document.path     = path;
     state.document.fileHash = hashNow(path);
-    onWorldReplaced(ctx.scene, path);
-}
-
-void SceneSession::onWorldReplaced(const Scene& scene, const std::string& path) {
     // The view may look through a camera of the old world.
     m_cameraController.lookThrough({});
-    warnOfActiveCameras(scene, path);
+    warnOfActiveCameras(ctx.scene, path);
+}
+
+EditorMarks SceneSession::marks(const Document& document) const {
+    return {document.selection, document.hiddenInView, document.lockedInView, m_cameraController.lookingThrough()};
 }
 
 void SceneSession::restore(
@@ -483,10 +479,11 @@ void SceneSession::restore(
 
     Document& document = state.document;
     document.commands.unpark();
-    onWorldReplaced(ctx.scene, document.path);
+    warnOfActiveCameras(ctx.scene, document.path);
     document.selection    = marks.selection;
     document.hiddenInView = marks.hidden;
     document.lockedInView = marks.locked;
+    m_cameraController.lookThrough(marks.through);
     document.selection.prune(ctx.scene);
     prune(ctx.scene, document.hiddenInView);
     prune(ctx.scene, document.lockedInView);

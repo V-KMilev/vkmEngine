@@ -25,11 +25,9 @@ class ScriptModule;
 /// What the editor has marked in a world, by entity id.
 struct EditorMarks {
     Selection             selection;
-    std::vector<EntityId> hidden;  ///< As Document::hiddenInView.
-    std::vector<EntityId> locked;  ///< As Document::lockedInView.
-
-    /// The marks of @p document now.
-    static EditorMarks of(const Document& document);
+    std::vector<EntityId> hidden;   ///< As Document::hiddenInView.
+    std::vector<EntityId> locked;   ///< As Document::lockedInView.
+    EntityId              through;  ///< The camera that the view looks through, or null.
 };
 
 /**
@@ -174,6 +172,9 @@ class SceneSession {
          */
         bool reloadCode(FrameContext& ctx, CommandStack& history, ScriptModule& module);
 
+        /// What the editor has marked in the open world, which @p document describes.
+        EditorMarks marks(const Document& document) const;
+
         /**
          * @brief Put back the world of @p snapshot with the same entity ids, its undo history and its marks.
          *
@@ -292,19 +293,13 @@ class SceneSession {
         /**
          * @brief Make a new Document for the world that has replaced the old one, and delete the old one's crash copy.
          *
+         * The view stops looking through a camera of the old world.
+         *
          * @param ctx   Gives the new world.
          * @param state Gets the new Document.
          * @param path  The world's file. Empty for none.
          */
         void resetDocument(FrameContext& ctx, EditorState& state, const std::string& path);
-
-        /**
-         * @brief Stop looking through a camera of the old world, and warn of several active cameras in the new one.
-         *
-         * @param scene The new world.
-         * @param path  Its file, for the warning.
-         */
-        void onWorldReplaced(const Scene& scene, const std::string& path);
 
         /**
          * @brief Store where the open scene is seen from (ProjectView::sceneViews).

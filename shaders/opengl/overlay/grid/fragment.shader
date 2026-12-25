@@ -15,14 +15,14 @@ uniform float u_screenHeight;  ///< The viewport's pixels, which the grid draws 
 const float BASE_EXTENT  = 100.0;   ///< The reach in world units, grown with the log of the distance.
 const float MIN_CELL_PX  = 24.0;    ///< A level fades out as its cells shrink to this.
 const float GRAZING      = 0.12;    ///< The sine of the view angle below which a plane fades.
-const float MINOR_ALPHA  = 0.20;
-const float MAJOR_ALPHA  = 0.35;
-const vec3  LINE_COLOR   = vec3(0.60);
+const float MINOR_ALPHA  = 0.28;
+const float MAJOR_ALPHA  = 0.49;
+const float LINE_GRAY    = 0.40;    ///< Between the default sky's ground and a dark floor, so that the lines show on both.
 const float WALL_ALPHA   = 0.6;     ///< The XY and ZY planes, against the ground's lines.
 const float AXIS_ALPHA   = 0.6;
 const float AXIS_WIDTH   = 1.25;    ///< In pixels.
 const float PAST_PLANE   = 0.35;    ///< An axis's alpha past the plane it pierces, from the camera.
-const float DEPTH_SLACK  = 1.0e-3;  ///< Relative, so that a floor at y = 0 does not hide the grid on it.
+const float DEPTH_SLACK  = 1.0e-3;  ///< Relative, for a depth's rounding.
 
 const int LAYERS = 6;  ///< Three planes, three axes.
 
@@ -38,10 +38,17 @@ float axisCoverage(float distPx) {
     return 1.0 - clamp(distPx / (AXIS_WIDTH * 0.5) - 0.5, 0.0, 1.0);
 }
 
-/// World units across one pixel at view depth @p depth.
-float worldPerPixel(float depth) {
+/// World units across one pixel at view depth @p depth, in a picture @p height pixels high.
+float worldPerPixel(float depth, float height) {
     float scale = cameraIsPerspective() ? depth : 1.0;
-    return scale * 2.0 / (u_camera.projection[1][1] * u_screenHeight);
+    return scale * 2.0 / (u_camera.projection[1][1] * height);
+}
+
+/// Whether the scene leaves a layer at view depth @p depth in view, on a plane that the ray meets at an angle of sine @p slant.
+bool isSeen(float depth, float sceneView, float slant) {
+    // The scene's depth was drawn up to one of its pixels beside the ray, where a floor on that plane may be this much nearer.
+    float nearer = worldPerPixel(depth, u_camera.viewport.y) / max(slant, GRAZING);
+    return depth <= sceneView * (1.0 + DEPTH_SLACK) + nearer;
 }
 
 /// Fades out toward the reach that a camera @p away units from a plane or axis sees.
@@ -82,8 +89,8 @@ vec4 plane(int n, vec3 origin, vec3 dir, float sceneView, out float depth) {
     vec3 eye = u_camera.cameraPosition.xyz;
     alpha *= reachFade(distance(c, vec2(eye[ij.x], eye[ij.y])), abs(eye[n]));
 
-    bool shown = t > 0.0 && depth <= sceneView * (1.0 + DEPTH_SLACK);
-    return shown ? vec4(LINE_COLOR, alpha) : vec4(0.0);
+    bool shown = t > 0.0 && isSeen(depth, sceneView, abs(dir[n]));
+    return shown ? vec4(vec3(LINE_GRAY), alpha) : vec4(0.0);
 }
 
 /// Axis @p a at the ray's nearest approach to it, in straight alpha, and its depth.
@@ -99,10 +106,10 @@ vec4 axis(int a, vec3 origin, vec3 dir, float sceneView, out float depth) {
     vec3 onAxis = vec3(0.0);
     onAxis[a] = h;
     depth = viewDepthOf(onAxis);
-    // A ray aimed away from the axis meets it nearest behind the camera, at no pixel.
-    if (s <= 0.0 || depth <= 0.0 || depth > sceneView * (1.0 + DEPTH_SLACK)) return vec4(0.0);
+    // A ray aimed away from the axis meets it nearest behind the camera, at no pixel. The slant is the ground's, for a floor that two of the axes lie on.
+    if (s <= 0.0 || depth <= 0.0 || !isSeen(depth, sceneView, abs(dir.y))) return vec4(0.0);
 
-    float distPx = distance(origin + dir * s, onAxis) / worldPerPixel(depth);
+    float distPx = distance(origin + dir * s, onAxis) / worldPerPixel(depth, u_screenHeight);
     float alpha  = axisCoverage(distPx) * AXIS_ALPHA;
 
     vec3 eye = u_camera.cameraPosition.xyz;

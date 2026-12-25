@@ -170,12 +170,13 @@ class CameraControllerSystem : public System {
         void startFrom(const Scene& scene);
 
         /**
-         * @brief Look at @p target from @p distance away, from the same side as now.
+         * @brief Look at @p target from @p distance away, in the direction that the view has.
          *
-         * @param target   In world space.
-         * @param distance In world units. 0 for a target without a size, which the view only turns to when it can fly there in a second.
+         * @param target    In world space.
+         * @param distance  In world units. 0 for a target without a size: the view stays as far from it as it is, but no farther than it flies in a second.
+         * @param clearance How far the scene reaches from @p target. An orthographic view stands behind all of it, and shows the target as large as from @p distance.
          */
-        void focusOn(const glm::vec3& target, float distance);
+        void focusOn(const glm::vec3& target, float distance, float clearance);
 
         /**
          * @brief Look at @p target along a world axis.
@@ -218,15 +219,6 @@ class CameraControllerSystem : public System {
         void fly(FrameContext& ctx);
 
         /**
-         * @brief Put the viewpoint @p distance away from @p target, looking at it.
-         *
-         * @param target      In world space.
-         * @param dirToCamera From the target to the viewpoint, of length 1.
-         * @param distance    In world units.
-         */
-        void place(const glm::vec3& target, const glm::vec3& dirToCamera, float distance);
-
-        /**
          * @brief Move closer to the focus or away from it.
          *
          * An orthographic view is zoomed instead.
@@ -238,6 +230,14 @@ class CameraControllerSystem : public System {
 
         /// The planes of the view: the default camera's, or farther apart where the focus needs it.
         void fitPlanes();
+
+        /**
+         * @brief Look at @p target from the focus distance, in the direction that the view has.
+         *
+         * @param target    In world space.
+         * @param clearance How far the scene reaches from @p target. An orthographic view first moves the focus out until all of it is in front of the view.
+         */
+        void standBack(const glm::vec3& target, float clearance);
 
         /**
          * @brief Turn the view around the focus.
@@ -272,7 +272,6 @@ class CameraControllerSystem : public System {
 
         Gesture m_gesture           = Gesture::None;
         Stance  m_stance            = Stance::Flies;  ///< See setStance().
-        bool    m_axisOrtho         = false;          ///< Whether the view is orthographic because of viewAlongAxis().
         bool    m_panelsOwnPointer  = false;          ///< See setCapture().
         bool    m_panelsOwnKeyboard = false;          ///< See setCapture().
 };

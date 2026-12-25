@@ -7,7 +7,7 @@ struct EditorContext;
 /**
  * @brief The axes in the corner of the viewport.
  *
- * A click on an end turns the view to look along that axis.
+ * A click on an end turns the view to look along that axis, at the selected entity, or else at what it looked at.
  */
 class NavigationAxes {
     public:

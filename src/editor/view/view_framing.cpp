@@ -23,9 +23,10 @@ namespace Vkm::Engine::ViewFraming {
 
 namespace {
 
-void frame(const Math::AABB& box, CameraControllerSystem& camera) {
-    const float radius = glm::length(box.max - box.min) * 0.5f;
-    camera.focusOn(box.center(), fitDistance(radius, camera.fieldOfView()));
+void frame(const FrameContext& ctx, const Math::AABB& box, CameraControllerSystem& camera) {
+    const glm::vec3 center = box.center();
+    const float radius     = glm::length(box.max - box.min) * 0.5f;
+    camera.focusOn(center, fitDistance(radius, camera.fieldOfView()), clearance(ctx, center));
 }
 
 } // namespace
@@ -111,17 +112,17 @@ void frameSelected(
         if (!drawn[id.slot()]) box.expand(worldBox(scene, ctx.resources, id));
     }
 
-    frame(box, camera);
+    frame(ctx, box, camera);
 }
 
 void frameAll(const FrameContext& ctx, CameraControllerSystem& camera) {
-    if (!ctx.visibility || ctx.visibility->objects.visible.empty()) return;
+    if (!ctx.visibility || ctx.visibility->objects.scene.empty()) return;
 
     Math::AABB all = Math::AABB::empty();
     const RenderObjects& objects = ctx.visibility->objects;
-    for (const uint32_t object : objects.visible) all.expand(objects.bounds[object]);
+    for (const uint32_t object : objects.scene) all.expand(objects.bounds[object]);
 
-    frame(all, camera);
+    frame(ctx, all, camera);
 }
 
 float clearance(const FrameContext& ctx, const glm::vec3& target) {

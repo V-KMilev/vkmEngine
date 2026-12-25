@@ -18,6 +18,7 @@
 #include "core/frame/visibility.h"
 #include "view/camera_controller_system.h"
 #include "view/view_framing.h"
+#include "view/view_placement.h"
 
 namespace Vkm::Engine {
 
@@ -93,8 +94,9 @@ int hoveredEnd(const EditorContext& ec, const std::array<Endpoint, ENDS>& ends) 
 
 void viewAlong(EditorContext& ec, const glm::vec3& direction) {
     const FrameContext& ctx = ec.frame;
-    const EntityId active   = ec.state.document.selection.active();
-    glm::vec3           target(0.0f);
+    const EntityId active = ec.state.document.selection.active();
+    const ViewAim aim = ec.cameraController.aim(ec.world());
+    glm::vec3 target = aim.ray.origin + aim.ray.direction * aim.focus;
     // The local position of an entity with a parent would make the view orbit an empty point.
     if (const Transform* pose = ec.world().tryGet<Transform>(active)) {
         target = resolvedWorldPosition(ec.world(), active, *pose);

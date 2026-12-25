@@ -36,7 +36,7 @@ void PlaySession::start(FrameContext& ctx, EditorState& state) {
 void PlaySession::capture(FrameContext& ctx, EditorState& state) {
     m_snapshot.capture(ctx.scene, ctx.resources);
     ctx.sceneChange.retainAssets(&m_snapshot.assets());
-    m_marks = EditorMarks::of(state.document);
+    m_marks = m_world.marks(state.document);
     // The steps made during the session act on the world that Stop discards.
     state.document.commands.park();
 }
@@ -95,7 +95,7 @@ void PlaySession::finish(FrameContext& ctx, EditorState& state) {
     const bool edited = state.document.commands.editedSincePark();
     // Marks made in a scene that the game loaded would point at the wrong entities.
     const bool sameWorld = ctx.scene.epoch() == m_snapshot.epochAtCapture();
-    m_world.restore(ctx, state, m_snapshot, sameWorld ? EditorMarks::of(state.document) : m_marks);
+    m_world.restore(ctx, state, m_snapshot, sameWorld ? m_world.marks(state.document) : m_marks);
     m_snapshot.release();
     ctx.sceneChange.retainAssets(nullptr);
     m_marks           = {};

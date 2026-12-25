@@ -24,6 +24,7 @@ struct EditorViewpoint {
     float     focus    = glm::length(position);
 
     bool  orthographic = false;
+    bool  untilTurned  = false;
     float orthoHeight  = 10.0f;
 };
 
@@ -35,5 +36,6 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::EditorViewpoint)
     VKM_F(pitch, "Its tilt above the horizon")
     VKM_F(focus, 0.001f, 1000000.0f, "How far ahead lies what it orbits, in world units")
     VKM_F(orthographic, "Parallel projection, zoomed by Ortho Height")
+    VKM_F(untilTurned, "Orthographic only until the view is turned, as after a click on an end of the corner's axes")
     VKM_F(orthoHeight, 0.001f, 1000000.0f, "Half the view's height in world units")
 VKM_REFLECT_END()

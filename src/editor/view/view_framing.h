@@ -79,11 +79,11 @@ Math::AABB worldBox(const Scene& scene, const ResourceManager& resources, Entity
 Math::AABB subtreeBox(const Scene& scene, const ResourceManager& resources, EntityId entity);
 
 /**
- * @brief Move the view so that everything that is visible in this frame fits in it.
+ * @brief Move the view so that everything the frame draws fits in it.
  *
- * Nothing happens when nothing is visible.
+ * Objects outside the view count too, as this is the way back to them. Nothing happens when nothing is drawn.
  *
- * @param ctx Gives the frame's visibility.
+ * @param ctx Gives the frame's render objects.
  * @param camera The view to move.
  */
 void frameAll(const FrameContext& ctx, CameraControllerSystem& camera);

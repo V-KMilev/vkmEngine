@@ -464,6 +464,48 @@ TEST("each debug view draws unlike the picture and unlike every other") {
     }
 }
 
+TEST("the grid shows on the ground of a new scene, and on a dark and a light floor that lie in its plane") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& resources = screen.resources();
+    const Shapes shapes(resources);
+    const MaterialHandle dark  = material(resources, "test:dark", glm::vec3(0.04f), 0.9f);
+    const MaterialHandle light = material(resources, "test:light", glm::vec3(0.8f), 0.9f);
+    const EntityId floor = addFloor(scene, shapes, dark);
+    addSun(scene);
+    addEye(scene, {0.0f, 1.6f, 4.0f}, {0.0f, 0.0f, 0.0f});
+
+    const auto grid = [&](bool on) {
+        screen.chrome().display.gridAxisX = on;
+        screen.chrome().display.gridAxisZ = on;
+    };
+    const std::vector<Picture> frames = screen.shots({
+        [&] { grid(true); },
+        [&] {
+            grid(false);
+            scene.get<Mesh>(floor).material = light;
+        },
+        [&] { grid(true); },
+        // Without a floor it lies on the sky's ground, as in a new scene.
+        [&] {
+            grid(false);
+            scene.destroyEntity(floor);
+        },
+        [&] { grid(true); },
+    });
+    REQUIRE(frames.size() == 6u);
+    // Before the eye and past the X axis's line, each at the left of the Z axis's.
+    const Rect here{WIDTH / 20, HEIGHT * 6 / 10, WIDTH * 45 / 100, HEIGHT};
+    const Rect there{WIDTH / 20, HEIGHT / 3, WIDTH * 45 / 100, HEIGHT * 45 / 100};
+    for (size_t ground = 0; ground < frames.size(); ground += 2) {
+        for (const Rect& part : {here, there}) {
+            const float shown = differing(frames[ground], frames[ground + 1], SAME_LEVELS, part);
+            std::printf("  ground %zu: %.4f\n", ground / 2, shown);
+            CHECK(shown > SAME_SHARE);
+        }
+    }
+}
+
 TEST("half the render scale draws close to the full frame, and the UI at full size") {
     Screen screen;
     Scene& scene = screen.scene();

@@ -536,6 +536,10 @@ std::optional<TransformGizmo::PlaneQuad> TransformGizmo::planeQuad(int i, const 
         (handles.tips[a2].x - o.x) * PLANE_QUAD_FRAC,
         (handles.tips[a2].y - o.y) * PLANE_QUAD_FRAC
     );
+    // Seen edge-on it lies on a shaft, whose press it would take, and a drag along it would move nothing.
+    const float area = std::abs(dA.x * dB.y - dA.y * dB.x);
+    if (area < std::max(std::hypot(dA.x, dA.y), std::hypot(dB.x, dB.y))) return std::nullopt;
+
     return PlaneQuad{
         ImVec2(o.x + dA.x, o.y + dA.y),
         ImVec2(o.x + dB.x, o.y + dB.y),
