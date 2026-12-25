@@ -68,7 +68,7 @@ void warnOfActiveCameras(const Scene& scene, const std::string& path) {
     LOG_WARNING(
         "SceneSession: %d cameras marked active in %s - a session renders through the one in the lowest slot",
         active,
-        path.c_str()
+        Roots::toProjectRelative(path).c_str()
     );
 }
 
@@ -114,7 +114,7 @@ bool SceneSession::writeScene(FrameContext& ctx, EditorState& state, const std::
 
     const std::string shown = std::filesystem::path(path).filename().string();
     if (!SceneSerializer::save(ctx.scene, ctx.resources, path)) {
-        LOG_ERROR("SceneSession: failed to write %s - scene remains dirty", path.c_str());
+        LOG_ERROR("SceneSession: failed to write %s - scene remains dirty", Roots::toProjectRelative(path).c_str());
         state.shell.toasts.push(ToastKind::Error, "Save failed: " + shown);
         return false;
     }
@@ -335,7 +335,7 @@ void SceneSession::openEntryScene(FrameContext& ctx, EditorState& state, const s
     const uint64_t    world = ctx.scene.epoch();
     const auto opened = [this, &state, path](FrameContext& frame, bool loaded) {
         if (!loaded) {
-            reportError("Scene", path, "entry scene did not load; the default scene stands in");
+            reportError("Scene", Roots::toProjectRelative(path), "entry scene did not load; the default scene stands in");
             openDefaultScene(frame, state, DefaultFor::StandIn, path);
             return;
         }
@@ -380,8 +380,9 @@ void SceneSession::openDefaultScene(
 void SceneSession::finishOpen(FrameContext& ctx, EditorState& state, const Opening& opening, bool loaded) {
     m_arriving.reset();
     if (!loaded) {
-        LOG_ERROR("SceneSession: failed to load %s - editor state preserved", opening.path.c_str());
-        state.shell.toasts.push(ToastKind::Error, "Load failed: " + opening.path);
+        const std::string shown = Roots::toProjectRelative(opening.path);
+        LOG_ERROR("SceneSession: failed to load %s - editor state preserved", shown.c_str());
+        state.shell.toasts.push(ToastKind::Error, "Load failed: " + shown);
         offerRecovery(state, opening.path);
         return;
     }

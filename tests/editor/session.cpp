@@ -152,9 +152,8 @@ TEST("a scene that will not load leaves the open one as it was: its world, its p
     writeText(root / Roots::Folder::scenes / "broken.json", "{ \"version\": ");
     writeText(root / Roots::Folder::scenes / "future.json", "{ \"version\": 999, \"entities\": [] }");
     for (const char* bad : {"broken.json", "future.json", "missing.json"}) {
-        const std::string file = (root / Roots::Folder::scenes / bad).string();
-        desk.open(file);
-        CHECK(desk.said("Load failed: " + file));
+        desk.open((root / Roots::Folder::scenes / bad).string());
+        CHECK(desk.said(std::string("Load failed: scenes/") + bad));
         CHECK(desk.state.document.path == level);
         CHECK(desk.scene().isAlive(added));
         CHECK(countEntities(desk.scene()) == 2);
@@ -228,7 +227,7 @@ TEST("an open given up for another is said to have failed by nobody, and the oth
         WAIT_FOR(doneAtFrameStart(desk, module, [&] { return !desk.ec.frame.sceneChange.replacing(); }));
         CHECK(desk.state.document.path == second);
         CHECK(countEntities(desk.scene()) == 2);
-        CHECK(!desk.said("Load failed: " + first));
+        CHECK(!desk.said("Load failed"));
     }
     desk.ec.frame.loading = nullptr;
 }
@@ -684,7 +683,7 @@ TEST("a scene asked in a play session is opened over the authored world, Stop fi
     desk.state.shell.changes.request(WorldChange::Open, broken);
     desk.state.shell.changes.resolve(desk.ec, module);
     desk.ec.frame.sceneChange.update(desk.ec.frame);
-    CHECK(desk.said("Load failed: " + broken));
+    CHECK(desk.said("Load failed: scenes/broken.json"));
     CHECK(!desk.play.isPlaying());
     CHECK(desk.state.document.path == level);
     CHECK(countEntities(desk.scene()) == 1);
@@ -1022,7 +1021,7 @@ TEST("an entry scene that will not load leaves the default scene with no path an
     CHECK(failed.desk.state.document.path.empty());
     const std::vector<ErrorReport> said = drainErrorReports();
     REQUIRE(said.size() == 1u);
-    CHECK(said[0].source.find("gone.json") != std::string::npos);
+    CHECK(said[0].source == "scenes/gone.json");
 
     writeText(root / Project::FILE, R"({"name": "Empty"})");
     Bench empty;
