@@ -21,6 +21,7 @@
 #include "ecs/component/audio/audio_listener.h"
 #include "ecs/component/audio/audio_source.h"
 #include "ecs/component/effect/particle_emitter.h"
+#include "ecs/component/light/irradiance_volume.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/physics/character_controller.h"
@@ -622,6 +623,29 @@ TEST("a positioned sound is said to be silent only with neither a listener nor a
     CHECK(saysSilent());
     scene.add(ear, AudioListener{}).active = true;
     CHECK(!saysSilent());
+}
+
+TEST("an Irradiance Volume's card shows the grid that its spacing comes to, and how far apart the probes stand where a limit widens it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    Scene& scene = desk.scene();
+    const EntityId id = scene.createEntity();
+    scene.add(id, Transform{});
+    IrradianceVolume volume;
+    volume.halfExtents = {10.0f, 5.0f, 10.0f};
+    volume.spacing     = 2.5f;
+    scene.add(id, volume);
+    desk.state.document.selection.select(id);
+    Pointer pointer;
+    InspectorPanel panel;
+    const std::string asAsked = inspectorText(desk, panel, pointer);
+    CHECK(countIn(asAsked, "8 x 4 x 8: 256 probes") == 1);
+    CHECK(countIn(asAsked, "m apart") == 0);
+
+    scene.get<IrradianceVolume>(id).spacing = 0.5f;
+    const std::string widened = inspectorText(desk, panel, pointer);
+    CHECK(countIn(widened, "20 x 10 x 20: 4000 probes") == 1);
+    CHECK(countIn(widened, "1.00 m apart") == 1);
 }
 
 TEST("a Ragdoll's Bones fold opens, its rows read and not edited") {

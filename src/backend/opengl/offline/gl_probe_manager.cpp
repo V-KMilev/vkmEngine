@@ -158,7 +158,11 @@ int GLProbeManager::bind(const RenderView& view) {
     return static_cast<int>(m_active.size());
 }
 
-void GLProbeManager::update(const GLBakeFrame& frame, const GLIrradianceVolume* volume, const CaptureLighting& lighting) {
+void GLProbeManager::update(
+    const GLBakeFrame& frame,
+    const GLIrradianceVolume* volume,
+    const CaptureAmbient& ambient
+) {
     PROFILE_SCOPE("Bakes/Probes");
     const RenderView& view = frame.view;
     m_seconds += view.frameSeconds;
@@ -171,7 +175,7 @@ void GLProbeManager::update(const GLBakeFrame& frame, const GLIrradianceVolume* 
     }
     assignLayers(view);
     const size_t n = layered(view);
-    seeSources(frame, n, lighting);
+    seeSources(frame, n, ambient);
     m_volume     = volume;
     m_volumeBake = volume ? volume->bakeId() : 0;
     judge(frame.covered);
@@ -232,7 +236,7 @@ void GLProbeManager::request(const GLProbeArray::Shape& shape) {
     m_baker.end();
 }
 
-void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const CaptureLighting& lighting) {
+void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const CaptureAmbient& ambient) {
     // What each probe would be made from, every frame: its place, its box and the fixed world in its region. Also the lights that reach its region, so a lamp moving across the world does not refresh every probe.
     for (size_t i = 0; i < n; ++i) {
         if (m_layerOf[i] < 0) continue;
@@ -244,7 +248,7 @@ void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const Captur
         const uint64_t fixed = frame.fixed.digest(captureRegion(placed.bounds()), GLFixedWorld::Reads::Looks);
         st.seen.see({placed, fixed}, frame.view.frameSeconds);
         // Where it was captured, so one that is carried is not refreshed for what it passes.
-        st.light.follow(frame, lighting, (st.baked ? st.bakedFrom.placed : placed).bounds());
+        st.light.follow(frame, ambient, (st.baked ? st.bakedFrom.placed : placed).bounds());
     }
 }
 
@@ -333,7 +337,7 @@ bool GLProbeManager::beginNext(const GLBakeFrame& frame, size_t n) {
     m_job.needed     = probe == needed;
     m_job.from       = st.seen.last();
     m_job.volumeBake = m_volumeBake;
-    m_job.lighting   = lightOver(frame, st.light.now(), m_job.from.placed.bounds());
+    m_job.lighting   = lightOver(frame, st.light.now().ambient, m_job.from.placed.bounds());
     m_array.ensureCapture();
     m_baker.begin(m_array, m_layerOf[probe], pd);
     return true;

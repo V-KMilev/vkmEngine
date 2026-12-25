@@ -4,6 +4,8 @@
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 namespace Vkm::Engine {
 
 /// How one refused probe is repaired: a blend of trusted probes.
@@ -18,12 +20,10 @@ struct ProbeFill {
  *
  * A probe inside a wall captures the far room, which trilinear filtering would leak, so the grid is repaired before anything samples it. Each fill depends only on which probes were trusted, so a grid judged once is repaired alike whatever light a bake gives it.
  *
- * @param trusted The verdict per cell, X fastest; anything but `x * y * z` cells finds nothing.
- * @param x       Probe count along X.
- * @param y       Probe count along Y.
- * @param z       Probe count along Z.
+ * @param trusted The verdict per cell, X fastest; anything but one for each probe of @p grid finds nothing.
+ * @param grid    Probe counts per axis.
  * @return        A fill per refused probe, in cell order; none when nothing was trusted.
  */
-std::vector<ProbeFill> probeFillWeights(const std::vector<bool>& trusted, uint32_t x, uint32_t y, uint32_t z);
+std::vector<ProbeFill> probeFillWeights(const std::vector<bool>& trusted, const glm::uvec3& grid);
 
 } // namespace Vkm::Engine

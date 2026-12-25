@@ -21,8 +21,7 @@ void GLCasterDepth::draw(
     const GLBakeFrame& frame,
     const std::vector<uint32_t>& casters,
     const glm::mat4& lightVP,
-    uint32_t side,
-    MeshOf meshes
+    uint32_t side
 ) {
     Vkm::OpenGL::setViewport(0, 0, static_cast<int32_t>(side), static_cast<int32_t>(side));
     Vkm::OpenGL::setDepthTest(true);
@@ -47,7 +46,7 @@ void GLCasterDepth::draw(
     const Vkm::OpenGL::Shader* bound = &solid;
     const GLAssetMirror& mirror = frame.mirror;
     const BatchSource source{*frame.view.objects, mirror, frame.stream, 0};
-    const std::vector<InstanceDraw>& draws = m_batcher.buildGrouped(casters, source, meshes);
+    const std::vector<InstanceDraw>& draws = m_batcher.buildGrouped(casters, source, MeshOf::Base);
     for (const InstanceDraw& draw : draws) {
         const GLMaterial* material = mirror.getMaterial(draw.material);
         const bool cuts = material && material->cutsItsShadow();

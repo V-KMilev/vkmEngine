@@ -37,14 +37,12 @@ class GLIrradianceVolume {
         /**
          * @brief Allocates the four volumes for a probe grid; nothing changes when the dimensions match.
          *
-         * @param x Probes along X.
-         * @param y Probes along Y.
-         * @param z Probes along Z.
+         * @param grid Probe counts per axis.
          */
-        void resize(uint32_t x, uint32_t y, uint32_t z);
+        void resize(const glm::uvec3& grid);
 
-        /// Whether the four volumes are there, of a grid of @p x by @p y by @p z probes.
-        bool isSized(uint32_t x, uint32_t y, uint32_t z) const;
+        /// Whether the four volumes are there, with @p grid's probe counts per axis.
+        bool isSized(const glm::uvec3& grid) const;
 
         /// Frees the four volumes, leaving it not ready.
         void release();
@@ -72,7 +70,7 @@ class GLIrradianceVolume {
          * A caller with no volume sets it to 0 itself.
          *
          * @param shader Program whose uniforms are set; bound by the caller.
-         * @param box    The world box the grid fills, what its light is scaled by, and how far inside the box it fades in.
+         * @param box    The world box the grid fills, and how far inside the box its light fades in.
          */
         void bindForShading(Vkm::OpenGL::ShaderBase& shader, const IrradianceVolumeData& box) const;
 
@@ -89,7 +87,7 @@ class GLIrradianceVolume {
         /**
          * @brief @p asked, placed where the grid was baked: a grid shown while its box moves stays where its light was gathered.
          *
-         * @param asked The volume as the frame asks for it, its intensity and fade.
+         * @param asked The volume as the frame asks for it, with its fade.
          * @return @p asked over the baked box.
          */
         IrradianceVolumeData placed(const IrradianceVolumeData& asked) const;

@@ -36712,10 +36712,7 @@
             4.65,
             15.25
           ],
-          "intensity": 1.0,
-          "resolutionX": 20,
-          "resolutionY": 5,
-          "resolutionZ": 16
+          "spacing": 2.03
         },
         "Name": {
           "value": "Yard Light"

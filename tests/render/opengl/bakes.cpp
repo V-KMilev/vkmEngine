@@ -950,8 +950,8 @@ TEST_WITH_INFO_LOG("in play a volume's bake owes what it has left, counted as it
         last = now;
         if (countInLog("Irradiance volume baked") > before) screen.finish();
     }, TICKS);
-    const IrradianceVolume& grid = scene.get<IrradianceVolume>(room.volume);
-    const uint32_t cells = grid.resolutionX * grid.resolutionY * grid.resolutionZ;
+    const glm::uvec3 grid = IrradianceVolume::clampedResolution(scene.get<IrradianceVolume>(room.volume));
+    const uint32_t cells  = grid.x * grid.y * grid.z;
     std::printf("  %u owed by the bake of %u probes\n", most - base, cells);
     REQUIRE(countInLog("Irradiance volume baked") > before);
     CHECK(most - base == cells + static_cast<uint32_t>(GLIrradianceBaker::BOUNCES));
@@ -1007,9 +1007,7 @@ void lightsAlikeAlongWall(Light lamp, float off) {
     scene.add(volume, Transform{});
     IrradianceVolume grid;
     grid.halfExtents = {4.0f, 4.0f, 4.2f};
-    grid.resolutionX = 2;
-    grid.resolutionY = 2;
-    grid.resolutionZ = 2;
+    grid.spacing     = 5.0f;
     scene.add(volume, grid);
     const EntityId light = scene.createEntity();
     Transform at;

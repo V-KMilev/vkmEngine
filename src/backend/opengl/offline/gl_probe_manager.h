@@ -82,11 +82,15 @@ class GLProbeManager {
          *
          * One probe is baked at a time, and none begins while the arrays have steps left (GLProbeArray::step()). Run after the passes: the baker rebinds the camera UBO and the lights SSBO.
          *
-         * @param frame    The frame, with its probes.
-         * @param volume   The baked irradiance volume at the view's box, which lights the captures; null for none.
-         * @param lighting What lights every capture alike; its lights and its shade are unread.
+         * @param frame   The frame, with its probes.
+         * @param volume  The baked irradiance volume at the view's box, which lights the captures; null for none.
+         * @param ambient The frame's, which every capture takes alike.
          */
-        void update(const GLBakeFrame& frame, const GLIrradianceVolume* volume, const CaptureLighting& lighting);
+        void update(
+            const GLBakeFrame& frame,
+            const GLIrradianceVolume* volume,
+            const CaptureAmbient& ambient
+        );
 
         /**
          * @brief The next step: of the bake, else of the arrays' growth; none when there is none.
@@ -232,7 +236,7 @@ class GLProbeManager {
         void request(const GLProbeArray::Shape& shape);
 
         /// Note what each of the view's first @p n probes would be made from now, and what lights it.
-        void seeSources(const GLBakeFrame& frame, size_t n, const CaptureLighting& lighting);
+        void seeSources(const GLBakeFrame& frame, size_t n, const CaptureAmbient& ambient);
 
         /// End the bake under way once its probe lost its layer, a bake it needed was lit by another bake of the volume, or a refresh meets a probe that is owed a bake.
         void endStaleBake(const GLBakeFrame& frame, size_t n);

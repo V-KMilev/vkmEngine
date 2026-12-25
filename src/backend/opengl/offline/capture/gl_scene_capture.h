@@ -112,27 +112,24 @@ class GLSceneCapture {
          * @param target   The framebuffer @p attach attaches the face to, bound.
          * @param face     Cube face index (0..5).
          * @param position World-space center the face looks out from.
-         * @param farPlane Capture far plane; geometry beyond it misses the cube.
          * @param attach   Attaches the destination face and its viewport.
          */
         void captureFace(
             Vkm::OpenGL::FrameBuffer& target,
             int face,
             const glm::vec3& position,
-            float farPlane,
             const AttachFace& attach
         );
 
         /**
          * @brief Draws what the six faces around @p position see as surfels, to be lit later.
          *
-         * The nearest surface through each texel, packed as shaders/opengl/offline/irradiance/surfel.glsl says, into the RGBA32UI target the caller attached. Culling is off, so a probe inside a solid sees a back face. No sky and no clear: the caller clears the atlas once to zero, which reads as sky.
+         * The nearest surface through each texel, packed as shaders/opengl/offline/irradiance/surfel.glsl says, into the RGBA32UI target the caller attached. Culling is off, so a probe inside a solid sees a back face. No sky and no clear: the caller clears the probe's tile to zero, which reads as the sky.
          *
          * @param position World-space center the six faces look out from.
-         * @param farPlane Capture far plane; geometry beyond it misses the cube.
          * @param attach   Sets the face's viewport, once per face.
          */
-        void captureSurfels(const glm::vec3& position, float farPlane, const AttachFace& attach);
+        void captureSurfels(const glm::vec3& position, const AttachFace& attach);
 
         /**
          * @brief Draws an environment behind whatever the bound camera frames: the cube that the caller bound at IBLTextureSlots::ENV_CUBE.

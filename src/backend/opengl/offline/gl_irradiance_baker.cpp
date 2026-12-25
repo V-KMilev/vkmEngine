@@ -18,7 +18,6 @@
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
 #include "base/profiler.h"
-#include "ecs/component/render/camera.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "offline/gl_bake_frame.h"
 #include "offline/gl_fixed_world.h"
@@ -36,7 +35,7 @@ constexpr int MAX_ATLAS_WIDTH = static_cast<int>(MAX_TEXTURE_EDGE);  ///< Widest
 
 // The probes sit at texel centers, so a (worldPos - boxMin) / boxSize lookup interpolates them; the relight places them so too (shaders/opengl/offline/irradiance/relight).
 glm::vec3 probePosition(const IrradianceVolumeData& data, uint32_t cell) {
-    const glm::uvec3 res(data.resolutionX, data.resolutionY, data.resolutionZ);
+    const glm::uvec3& res = data.resolution;
     const glm::uvec3 at(cell % res.x, (cell / res.x) % res.y, cell / (res.x * res.y));
     return data.center - data.halfExtents + data.halfExtents * 2.0f * (glm::vec3(at) + 0.5f) / glm::vec3(res);
 }
@@ -46,7 +45,7 @@ Math::AABB boxOf(const IrradianceVolumeData& data) {
 }
 
 uint32_t cellCount(const IrradianceVolumeData& data) {
-    return data.resolutionX * data.resolutionY * data.resolutionZ;
+    return data.resolution.x * data.resolution.y * data.resolution.z;
 }
 
 constexpr uint32_t TILE_TEXELS = 6 * GLIrradianceBaker::FACE_SIZE * GLIrradianceBaker::FACE_SIZE;  ///< A probe's, its six faces side by side.
@@ -72,7 +71,7 @@ glm::uvec2 GLIrradianceBaker::atlasSize() const {
 
 std::optional<GLIrradianceBaker::Target> GLIrradianceBaker::unmade() const {
     for (const GLIrradianceVolume& scratch : m_scratch) {
-        if (!scratch.isSized(m_baking.resolutionX, m_baking.resolutionY, m_baking.resolutionZ)) return Target::Grids;
+        if (!scratch.isSized(m_baking.resolution)) return Target::Grids;
     }
     if (!m_verdicts || m_verdicts->size() != m_cells * sizeof(uint32_t)) return Target::Verdicts;
 
@@ -100,9 +99,7 @@ uint64_t GLIrradianceBaker::bytesOf(Target target) const {
 void GLIrradianceBaker::make(Target target) {
     switch (target) {
         case Target::Grids:
-            for (GLIrradianceVolume& scratch : m_scratch) {
-                scratch.resize(m_baking.resolutionX, m_baking.resolutionY, m_baking.resolutionZ);
-            }
+            for (GLIrradianceVolume& scratch : m_scratch) scratch.resize(m_baking.resolution);
             return;
         case Target::Verdicts: {
             const auto bytes = static_cast<uint32_t>(m_cells * sizeof(uint32_t));
@@ -130,7 +127,7 @@ void GLIrradianceBaker::make(Target target) {
     }
 }
 
-void GLIrradianceBaker::update(const GLBakeFrame& frame, const CaptureLighting& lighting) {
+void GLIrradianceBaker::update(const GLBakeFrame& frame, const CaptureAmbient& ambient) {
     PROFILE_SCOPE("Bakes/Volume");
     m_asked = frame.view.lists.irradianceVolume.has_value();
     if (!m_asked) {
@@ -143,14 +140,12 @@ void GLIrradianceBaker::update(const GLBakeFrame& frame, const CaptureLighting& 
     const Signature wanted{
         data.center,
         data.halfExtents,
-        data.resolutionX,
-        data.resolutionY,
-        data.resolutionZ,
+        data.resolution,
         frame.fixed.digest(region, GLFixedWorld::Reads::Looks)
     };
     m_wanted.see(wanted, frame.view.frameSeconds);
     // Where its surfels stand, so a volume that is dragged is not lit again for what it passes.
-    m_light.follow(frame, lighting, m_bakedFrom.baked() ? boxOf(m_baking) : box);
+    m_light.follow(frame, ambient, m_bakedFrom ? boxOf(m_baking) : box);
     if (!m_light.isCurrent()) m_relightDue = true;
 
     bool bakes = false;
@@ -160,24 +155,24 @@ void GLIrradianceBaker::update(const GLBakeFrame& frame, const CaptureLighting& 
             && frame.fixed.isShadeUp(box, shadingSun(frame.view.lists.lights));
     } else if (m_due == ArrivalDue::Asked) {
         // A bake or a relight under way took part of what it shows before the world was whole, so it starts over, this once.
-        bakes        = m_bake != Bake::None || m_bakedFrom.differs(wanted);
+        bakes        = m_bake != Bake::None || !(m_bakedFrom == wanted);
         m_relightDue = m_relightDue || relighting();
         m_nextBounce = 0;
         m_due        = bakes || relights() ? ArrivalDue::Taken : ArrivalDue::None;
     }
     if (!bakes) return;
-    m_bakedFrom.adopt(wanted);
-    m_light.setLitBy(lightOver(frame, lighting, box));
+    m_bakedFrom = wanted;
+    m_light.setLitBy(lightOver(frame, ambient, box));
     m_relightDue = false;
     beginBake(data);
 }
 
 bool GLIrradianceBaker::needsBake() const {
-    return m_asked && m_bakedFrom.differs(m_wanted.last()) && (m_wanted.settled() || !m_bakedFrom.baked());
+    return m_asked && !(m_bakedFrom == m_wanted.last()) && (m_wanted.settled() || !m_bakedFrom);
 }
 
 void GLIrradianceBaker::invalidate() {
-    m_bakedFrom.invalidate();
+    m_bakedFrom.reset();
     m_volume.setUnbaked();
     m_bake       = Bake::None;
     m_nextBounce = 0;
@@ -254,7 +249,7 @@ RenderReadiness GLIrradianceBaker::progress() const {
 
 bool GLIrradianceBaker::resting() const {
     if (!m_asked) return true;
-    return m_bake == Bake::None && !relights() && !m_bakedFrom.differs(m_wanted.last())
+    return m_bake == Bake::None && !relights() && m_bakedFrom == m_wanted.last()
         && (!m_volume.isReady() || m_light.isResting());
 }
 
@@ -266,26 +261,19 @@ void GLIrradianceBaker::release() {
     m_atlas.reset();
     for (GLIrradianceVolume& scratch : m_scratch) scratch.release();
     m_volume.release();
-    m_bakedFrom.invalidate();
+    m_bakedFrom.reset();
     m_nextBounce = 0;
     m_relightDue = false;
     m_due        = ArrivalDue::None;
 }
 
 void GLIrradianceBaker::beginBake(const IrradianceVolumeData& data) {
-    m_nextBounce = 0;
-    m_bake       = Bake::None;
-    m_baking     = data;
-    m_cells      = cellCount(data);
-    m_captured   = 0;
-    if (m_cells == 0) {
-        m_volume.setUnbaked();
-        m_due = ArrivalDue::None;
-        return;
-    }
-
-    m_tilesPerRow = std::min<uint32_t>(m_cells, MAX_ATLAS_WIDTH / (6 * FACE_SIZE));
+    m_nextBounce  = 0;
     m_bake        = Bake::Capturing;
+    m_baking      = data;
+    m_cells       = cellCount(data);
+    m_captured    = 0;
+    m_tilesPerRow = std::min<uint32_t>(m_cells, MAX_ATLAS_WIDTH / (6 * FACE_SIZE));
 }
 
 uint64_t GLIrradianceBaker::capture(const GLBakeFrame& frame, uint64_t most) {
@@ -325,14 +313,14 @@ void GLIrradianceBaker::captureProbe(uint32_t cell) {
     const GLSceneCapture::AttachFace tile = [&](int face) {
         Vkm::OpenGL::setViewport(x + face * FACE_SIZE, y, FACE_SIZE, FACE_SIZE);
     };
-    m_capture.captureSurfels(probePosition(m_baking, cell), Camera::MAX_FAR, tile);
+    m_capture.captureSurfels(probePosition(m_baking, cell), tile);
 }
 
 void GLIrradianceBaker::warm(const GLBakeFrame& frame) {
     IrradianceVolumeData one;
     one.center      = frame.view.camera.position;
     one.halfExtents = glm::vec3(1.0f);
-    one.resolutionX = one.resolutionY = one.resolutionZ = 1;
+    one.resolution  = glm::uvec3(1);
     const Math::AABB box = boxOf(one);
     beginBake(one);
     while (const std::optional<Target> target = unmade()) make(*target);
@@ -374,7 +362,7 @@ void GLIrradianceBaker::gatherNext(const GLBakeFrame& frame) {
     const IrradianceVolumeData& data = m_baking;
     // A relight starts with its first gather: due again only for light that changes after it.
     if (m_bake == Bake::None && !relighting()) {
-        m_light.setLitBy(lightOver(frame, m_light.now(), boxOf(data)));
+        m_light.setLitBy(lightOver(frame, m_light.now().ambient, boxOf(data)));
         m_relightDue = false;
     }
     m_capture.beginLighting(frame, boxOf(data));
@@ -392,9 +380,9 @@ void GLIrradianceBaker::gatherNext(const GLBakeFrame& frame) {
     LOG_INFO(
         "Irradiance volume baked: %ux%ux%u probes at (%.1f, %.1f, %.1f), %d bounces; %u were inside "
         "geometry and are filled from their neighbors",
-        data.resolutionX,
-        data.resolutionY,
-        data.resolutionZ,
+        data.resolution.x,
+        data.resolution.y,
+        data.resolution.z,
         data.center.x,
         data.center.y,
         data.center.z,
@@ -439,9 +427,8 @@ void GLIrradianceBaker::gather(int bounce, const IrradianceVolumeData& data) {
         m_relight.setUniformMatrix3fv(FACE_TO_WORLD[face], toWorld);
     }
 
-    // At unit intensity and no fade: the frame scales the finished grid by its intensity, which each bounce would compound, and a fade would let the sky onto a wall at the box's face. The first gather places the box by the other grid, and reads none.
+    // With no fade, which would let the sky onto a wall at the box's face. The first gather places the box by the other grid, and reads none.
     IrradianceVolumeData lit = data;
-    lit.intensity     = 1.0f;
     lit.blendDistance = 0.0f;
     (previous ? *previous : m_scratch[1]).bindForShading(m_relight, lit);
     if (!previous) m_relight.setUniform1i("u_hasIrradianceVolume", 0);
@@ -512,7 +499,7 @@ void GLIrradianceBaker::addCellLights(
     uint32_t index,
     const IrradianceVolumeData& data
 ) {
-    const glm::ivec3 grid(data.resolutionX, data.resolutionY, data.resolutionZ);
+    const glm::ivec3 grid(data.resolution);
     const glm::vec3  boxMin  = data.center - data.halfExtents;
     const glm::vec3  cellLen = data.halfExtents * 2.0f / glm::vec3(grid);
 
@@ -574,8 +561,7 @@ uint32_t GLIrradianceBaker::recordRepair(const IrradianceVolumeData& data) {
     if (refused == 0 || refused == cells) return refused;
 
     // A target per refused probe, three words, then its sources, two words each (see shaders/opengl/offline/irradiance/fill).
-    const std::vector<ProbeFill> fills =
-        probeFillWeights(trusted, data.resolutionX, data.resolutionY, data.resolutionZ);
+    const std::vector<ProbeFill> fills = probeFillWeights(trusted, data.resolution);
     std::vector<uint32_t> words(3 * fills.size());
     for (size_t t = 0; t < fills.size(); ++t) {
         words[3 * t]     = fills[t].cell;

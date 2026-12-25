@@ -9,7 +9,6 @@
 
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
-#include "ecs/component/render/camera.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "offline/gl_bake_frame.h"
 #include "storage/light/gl_probe_array.h"
@@ -86,12 +85,12 @@ bool GLProbeBaker::advance(
         Vkm::OpenGL::FrameBuffer& capture = arr.captureFbo();
         capture.bind();
         const GLSceneCapture::AttachFace attach = [&](int face) { arr.attachEnvFace(face); };
-        m_capture.captureFace(capture, step, m_probe.position, Camera::MAX_FAR, attach);
+        m_capture.captureFace(capture, step, m_probe.position, attach);
         // Before the next face draws over the depth: what of the sky this one shows.
         arr.bindDepth(GLBindings::BakeTextureSlots::SOURCE);
         arr.bindSky();
         if (step > 0) Vkm::OpenGL::memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
-        measureSky(step, m_probe.position, arr.stagingLayer());
+        measureSky(step, arr.stagingLayer());
     } else {
         arr.captureFbo().bind();
         LayerTarget target(arr, arr.stagingLayer());
@@ -116,11 +115,12 @@ void GLProbeBaker::warm() {
     const Vkm::OpenGL::Buffer  sums("probe_warm_sky", static_cast<uint32_t>(sizeof(glm::vec2)));
     depth.bindSlot(GLBindings::BakeTextureSlots::SOURCE);
     Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::PROBE_SKY, sums.span());
-    measureSky(0, glm::vec3(0.0f), 0);
+    measureSky(0, 0);
 }
 
-void GLProbeBaker::measureSky(int face, const glm::vec3& at, int layer) {
-    m_sky.setUniformMatrix3fv("u_toWorld", glm::transpose(glm::mat3(Vkm::OpenGL::cubeFaceView(face, at))));
+void GLProbeBaker::measureSky(int face, int layer) {
+    const glm::mat4 toFace = Vkm::OpenGL::cubeFaceView(face, glm::vec3(0.0f));
+    m_sky.setUniformMatrix3fv("u_toWorld", glm::transpose(glm::mat3(toFace)));
     m_sky.setUniform1i("u_layer", layer);
     m_sky.setUniform1i("u_face", face);
     m_sky.dispatch(1, 1);

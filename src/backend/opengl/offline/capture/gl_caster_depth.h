@@ -35,7 +35,7 @@ class GLCasterDepth {
 
     public:
         /**
-         * @brief Draws @p casters into the bound target's @p side square of depth, over what is there.
+         * @brief Draws @p casters into the bound target's @p side square of depth, over what is there, each as the mesh it was given.
          *
          * A map is cleared first (GLDepth::SHADOW_CLEAR), and may be drawn in parts.
          *
@@ -43,14 +43,12 @@ class GLCasterDepth {
          * @param casters The frame's objects, by index.
          * @param lightVP The map's view-projection, through GLDepth::shadowProjection.
          * @param side    Texels across the target.
-         * @param meshes  Which of each caster's meshes is drawn (GLInstanceBatcher::buildGrouped).
          */
         void draw(
             const GLBakeFrame& frame,
             const std::vector<uint32_t>& casters,
             const glm::mat4& lightVP,
-            uint32_t side,
-            MeshOf meshes
+            uint32_t side
         );
 
     private:

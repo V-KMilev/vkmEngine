@@ -14,14 +14,14 @@ namespace Vkm::Engine {
 GLIrradianceVolume::GLIrradianceVolume()  = default;
 GLIrradianceVolume::~GLIrradianceVolume() = default;
 
-void GLIrradianceVolume::resize(uint32_t x, uint32_t y, uint32_t z) {
-    if (x == 0 || y == 0 || z == 0 || isSized(x, y, z)) return;
+void GLIrradianceVolume::resize(const glm::uvec3& grid) {
+    if (isSized(grid)) return;
 
     for (int i = 0; i < SH_COEFFS; ++i) {
         // Linear, to blend between probes; clamped, so the box edge holds the border probe: the library's default sampling.
         m_sh[i] = std::make_unique<Vkm::OpenGL::Texture>(
             "irradiance_sh",
-            Vkm::OpenGL::TextureShape{GL_TEXTURE_3D, GL_RGBA16F, x, y, z}
+            Vkm::OpenGL::TextureShape{GL_TEXTURE_3D, GL_RGBA16F, grid.x, grid.y, grid.z}
         );
     }
 
@@ -29,8 +29,8 @@ void GLIrradianceVolume::resize(uint32_t x, uint32_t y, uint32_t z) {
     m_ready = false;
 }
 
-bool GLIrradianceVolume::isSized(uint32_t x, uint32_t y, uint32_t z) const {
-    return m_sh[0] && x == m_sh[0]->width() && y == m_sh[0]->height() && z == m_sh[0]->layers();
+bool GLIrradianceVolume::isSized(const glm::uvec3& grid) const {
+    return m_sh[0] && grid == glm::uvec3(m_sh[0]->width(), m_sh[0]->height(), m_sh[0]->layers());
 }
 
 void GLIrradianceVolume::release() {
@@ -78,7 +78,6 @@ void GLIrradianceVolume::bindForShading(
     shader.setUniform1i("u_hasIrradianceVolume", 1);
     shader.setUniform3fv("u_ivMin", box.center - box.halfExtents);
     shader.setUniform3fv("u_ivSize", box.halfExtents * 2.0f);
-    shader.setUniform1f("u_ivIntensity", box.intensity);
     shader.setUniform1f("u_ivBlend", box.blendDistance);
 }
 

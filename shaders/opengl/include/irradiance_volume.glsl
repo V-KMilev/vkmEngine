@@ -11,7 +11,6 @@ layout(binding = IRRADIANCE_SLOT_SH3) uniform sampler3D u_shVolume3;
 uniform int   u_hasIrradianceVolume;
 uniform vec3  u_ivMin;        ///< The box's least corner, in world space.
 uniform vec3  u_ivSize;       ///< The box's size, in world space.
-uniform float u_ivIntensity;
 uniform float u_ivBlend;      ///< How far inside the box it fades in, in meters.
 
 /// 0 outside the box, 1 from u_ivBlend meters inside every face.
@@ -50,9 +49,9 @@ vec3 sampleIrradianceVolume(vec3 worldPos, vec3 n) {
     return max(E, vec3(0.0));
 }
 
-/// The volume's irradiance over PI at @p worldPos around @p n, at its intensity.
+/// The volume's irradiance over PI at @p worldPos around @p n.
 vec3 irradianceVolumeAt(vec3 worldPos, vec3 n) {
-    return sampleIrradianceVolume(worldPos, n) / PI * u_ivIntensity;
+    return sampleIrradianceVolume(worldPos, n) / PI;
 }
 
 /// @p irradiance with the volume blended over it where it covers @p worldPos. @p scale is the one @p irradiance already has.

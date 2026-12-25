@@ -94,10 +94,9 @@ class GLProbeBaker {
          * @brief Measures the sky face @p face shows, from the depth at BakeTextureSlots::SOURCE into @p layer's sums at SSBOBindingPoints::PROBE_SKY.
          *
          * @param face  Cube face index (0..5); the first starts the layer's sums over.
-         * @param at    Where the faces look out from.
          * @param layer The sums' layer.
          */
-        void measureSky(int face, const glm::vec3& at, int layer);
+        void measureSky(int face, int layer);
 
         /// m_next past the last step: the faces', then m_steps.
         int idle() const { return CAPTURE_STEPS + static_cast<int>(m_steps.size()); }

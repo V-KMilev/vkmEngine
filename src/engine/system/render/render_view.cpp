@@ -411,15 +411,11 @@ void buildIrradianceVolume(RenderView& view, const Scene& scene) {
     const IrradianceVolume& volume = scene.get<IrradianceVolume>(id);
     const Transform& transform     = scene.get<Transform>(id);
 
-    // Clamped: the backend sizes the volume's textures from these.
-    const glm::uvec3 res = IrradianceVolume::clampedResolution(volume);
+    // Clamped: the backend sizes the volume's textures from its resolution.
     view.lists.irradianceVolume = IrradianceVolumeData{
         resolvedWorldPosition(scene, id, transform),
         volume.halfExtents,
-        res.x,
-        res.y,
-        res.z,
-        volume.intensity,
+        IrradianceVolume::clampedResolution(volume),
         volume.blendDistance
     };
 }

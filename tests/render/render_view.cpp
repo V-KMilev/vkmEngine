@@ -626,15 +626,12 @@ class ViewHash {
 
         void add(const IrradianceVolumeData& v) {
             static_assert(
-                Reflect::FIELD_COUNT<IrradianceVolumeData> == 7,
+                Reflect::FIELD_COUNT<IrradianceVolumeData> == 4,
                 "a field added is one the hash takes"
             );
             add(v.center);
             add(v.halfExtents);
-            add(v.resolutionX);
-            add(v.resolutionY);
-            add(v.resolutionZ);
-            add(v.intensity);
+            add(v.resolution);
             add(v.blendDistance);
         }
 

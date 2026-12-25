@@ -7,7 +7,6 @@
 #include "core/frame/arrival/render_readiness.h"
 #include "core/frame_job.h"
 #include "offline/gl_air_baker.h"
-#include "offline/gl_baked_from.h"
 #include "offline/gl_ibl_baker.h"
 #include "storage/light/gl_atmosphere.h"
 
@@ -137,7 +136,7 @@ class GLSky final : public FrameJob {
         GLIBL&           m_ibl;         ///< The light baked from the sky.
         GLSpentTextures& m_spent;       ///< Where the light's cubes go once out of use.
 
-        BakedFrom<Atmosphere::Coefficients> m_bakedAir;  ///< The air the tables are drawn for.
+        std::optional<Atmosphere::Coefficients> m_bakedAir;  ///< The air the tables are drawn for; none before the first.
 
         uint64_t m_imageUpload = 0;  ///< The upload of the sky's image the light shows or bakes; 0 while it shows none.
 

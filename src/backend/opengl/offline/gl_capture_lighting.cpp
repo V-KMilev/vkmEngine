@@ -63,27 +63,20 @@ glm::vec3 shadingSun(const std::vector<LightData>& lights) {
     return sun && sun->inCaptures ? sunStep(sun->direction) : glm::vec3(0.0f);
 }
 
-CaptureLighting lightOver(
-    const GLBakeFrame& frame,
-    const CaptureLighting& everywhere,
-    const Math::AABB& box
-) {
+CaptureLighting lightOver(const GLBakeFrame& frame, const CaptureAmbient& ambient, const Math::AABB& box) {
     const std::vector<LightData>& lights = frame.view.lists.lights;
-    CaptureLighting light = everywhere;
-    light.lights = lightingDigest(lights, captureRegion(box));
-    light.shade  = frame.fixed.shadeDigest(box, shadingSun(lights));
+    CaptureLighting light;
+    light.lights  = lightingDigest(lights, captureRegion(box));
+    light.shade   = frame.fixed.shadeDigest(box, shadingSun(lights));
+    light.ambient = ambient;
     return light;
 }
 
-void FollowedLight::follow(
-    const GLBakeFrame& frame,
-    const CaptureLighting& everywhere,
-    const Math::AABB& box
-) {
+void FollowedLight::follow(const GLBakeFrame& frame, const CaptureAmbient& ambient, const Math::AABB& box) {
     const std::vector<LightData>& lights = frame.view.lists.lights;
-    m_now        = everywhere;
-    m_now.lights = lightingDigest(lights, captureRegion(box));
-    m_now.shade  = m_litBy.shade;
+    m_now.lights  = lightingDigest(lights, captureRegion(box));
+    m_now.shade   = m_litBy.shade;
+    m_now.ambient = ambient;
     // A rest is watched whole, from the frame the light is current again.
     if (!isCurrent()) {
         m_shade = {};

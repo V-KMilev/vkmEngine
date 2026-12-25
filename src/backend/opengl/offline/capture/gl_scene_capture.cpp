@@ -22,6 +22,7 @@
 #include "offline/gl_bake_frame.h"
 #include "base/math/frustum.h"
 #include "core/frame/camera_data.h"
+#include "ecs/component/render/camera.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -76,8 +77,6 @@ void GLSceneCapture::begin(
 }
 
 void GLSceneCapture::beginLighting(const GLBakeFrame& frame, const Math::AABB& region) {
-    m_mirror = &frame.mirror;
-    m_stream = &frame.stream;
     if (!m_lights) m_lights.emplace();
     m_shadow.bind(frame, region, *m_lights);
 }
@@ -138,10 +137,9 @@ void GLSceneCapture::captureFace(
     Vkm::OpenGL::FrameBuffer& target,
     int face,
     const glm::vec3& position,
-    float farPlane,
     const AttachFace& attach
 ) {
-    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, farPlane);
+    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, Camera::MAX_FAR);
     beginFace(target, face, position, proj, attach);
 
     // The global sky, so directions that miss geometry carry sky radiance, not black.
@@ -170,8 +168,8 @@ void GLSceneCapture::captureFace(
     drawLit({m_programs, *m_mirror}, seen, lit, LitRuns{});
 }
 
-void GLSceneCapture::captureSurfels(const glm::vec3& position, float farPlane, const AttachFace& attach) {
-    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, farPlane);
+void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace& attach) {
+    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, Camera::MAX_FAR);
 
     Vkm::OpenGL::setDepthTest(true);
     Vkm::OpenGL::setDepthWrite(true);

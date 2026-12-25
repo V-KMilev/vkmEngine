@@ -23,21 +23,23 @@ struct IrradianceVolume {
 
     glm::vec3 halfExtents = glm::vec3(10.0f, 5.0f, 10.0f);
 
-    uint32_t resolutionX = 8;
-    uint32_t resolutionY = 4;
-    uint32_t resolutionZ = 8;
-
-    float intensity = 1.0f;
+    float spacing = 2.5f;
 
     float blendDistance = 1.0f;
 
     /**
-     * @brief The size of the probe grid as it is used.
-     *
-     * A scene file may ask for more.
+     * @brief The fewest probes along each axis that stand no farther apart than its spacing.
      *
      * @param volume The volume.
-     * @return The probes along each axis, within MAX_RESOLUTION and MAX_PROBES.
+     * @return Whole numbers from 1 up, in floats, as a small spacing in a large box asks for more than an integer holds.
+     */
+    static glm::vec3 unclampedResolution(const IrradianceVolume& volume);
+
+    /**
+     * @brief The size of the probe grid as it is used.
+     *
+     * @param volume The volume.
+     * @return unclampedResolution(), or fewer where that is past MAX_RESOLUTION or MAX_PROBES.
      */
     static glm::uvec3 clampedResolution(const IrradianceVolume& volume);
 };
@@ -54,9 +56,6 @@ EntityId findIrradianceVolume(const Scene& scene);
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::IrradianceVolume)
     VKM_F(halfExtents, 0.1f, 1000.0f, "Half its box, in meters")
-    VKM_F(resolutionX, 1.0f, IrradianceVolume::MAX_RESOLUTION, "Probes along X")
-    VKM_F(resolutionY, 1.0f, IrradianceVolume::MAX_RESOLUTION, "Probes along Y")
-    VKM_F(resolutionZ, 1.0f, IrradianceVolume::MAX_RESOLUTION, "Probes along Z")
-    VKM_F(intensity, 0.0f, 8.0f, "Scales its baked light")
+    VKM_F(spacing, 0.1f, 100.0f, "How far apart its probes stand at most, in meters; less is finer light and a longer bake")
     VKM_F(blendDistance, 0.0f, 50.0f, "How far inside the box its light fades in; 0 is a hard edge")
 VKM_REFLECT_END()

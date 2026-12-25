@@ -109,8 +109,8 @@ RenderReadiness GLSky::progress() const {
 }
 
 void GLSky::drawAir(const Atmosphere::Coefficients& air) {
-    if (!m_bakedAir.differs(air)) return;
-    m_bakedAir.adopt(air);
+    if (m_bakedAir == air) return;
+    m_bakedAir = air;
     m_airBaker.bake(m_atmosphere, air);
 }
 

@@ -15,7 +15,6 @@
 #include "core/frame/arrival/render_readiness.h"
 #include "core/frame_job.h"
 #include "offline/gl_bake_frame.h"
-#include "offline/gl_baked_from.h"
 #include "offline/gl_capture_lighting.h"
 #include "offline/gl_capture_settle.h"
 #include "storage/light/gl_irradiance_volume.h"
@@ -73,10 +72,10 @@ class GLIrradianceBaker {
          *
          * In play a first bake waits for the assets of its region and of what shades it, and a re-bake for its change to rest (CaptureSettle). Behind the loading screen it begins only what arrive() asked for.
          *
-         * @param frame    The frame; one with no volume frees what the last one's bakes drew with.
-         * @param lighting What lights every capture alike; its lights and its shade are unread.
+         * @param frame   The frame; one with no volume frees what the last one's bakes drew with.
+         * @param ambient The frame's, which every capture takes alike.
          */
-        void update(const GLBakeFrame& frame, const CaptureLighting& lighting);
+        void update(const GLBakeFrame& frame, const CaptureAmbient& ambient);
 
         /**
          * @brief The next piece of the bake or the relight under way, or of the relight due; none while the first gather's verdicts are on their way back, or nothing is due.
@@ -154,17 +153,15 @@ class GLIrradianceBaker {
 
         /// Everything a bake depends on but the light: its box, its grid and the fixed world in its region.
         struct Signature {
-            glm::vec3 center{0.0f};
-            glm::vec3 halfExtents{0.0f};
-            uint32_t  resolutionX = 0, resolutionY = 0, resolutionZ = 0;
-            uint64_t  fixed       = 0;  ///< GLFixedWorld::digest of its region.
+            glm::vec3  center{0.0f};
+            glm::vec3  halfExtents{0.0f};
+            glm::uvec3 resolution{0};
+            uint64_t   fixed = 0;  ///< GLFixedWorld::digest of its region.
 
             bool operator==(const Signature& other) const {
                 return center      == other.center
                     && halfExtents == other.halfExtents
-                    && resolutionX == other.resolutionX
-                    && resolutionY == other.resolutionY
-                    && resolutionZ == other.resolutionZ
+                    && resolution  == other.resolution
                     && fixed       == other.fixed;
             }
         };
@@ -318,7 +315,7 @@ class GLIrradianceBaker {
         int                m_nextBounce = 0;  ///< The next gather; 0 when none is under way.
 
         bool                     m_asked      = false;             ///< Whether the last frame's world has a volume.
-        BakedFrom<Signature>     m_bakedFrom;                      ///< What the last bake begun is made from.
+        std::optional<Signature> m_bakedFrom;                      ///< What the last bake begun is made from; none before the first, and once it is let go of.
         CaptureSettle<Signature> m_wanted;                         ///< What the frames would bake the volume from.
         FollowedLight            m_light;                          ///< The last bake or relight begun's.
         bool                     m_relightDue = false;             ///< Whether that changed since the last bake or relight began.

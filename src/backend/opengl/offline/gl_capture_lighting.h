@@ -14,20 +14,28 @@ struct GLBakeFrame;
 struct LightData;
 
 /**
+ * @brief The ambient light that every capture takes alike: the sky's, and the volume's where one is lent.
+ */
+struct CaptureAmbient {
+    uint32_t sky         = 0;      ///< GLIBL::version.
+    bool     skyReady    = false;
+    uint32_t volumeLight = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
+
+    bool operator==(const CaptureAmbient& other) const {
+        return sky == other.sky && skyReady == other.skyReady && volumeLight == other.volumeLight;
+    }
+};
+
+/**
  * @brief What lit a capture; one made under other light is out of date.
  */
 struct CaptureLighting {
-    uint64_t lights          = 0;      ///< lightingDigest of the lights that reach what the capture reads.
-    uint64_t shade           = 0;      ///< GLFixedWorld::shadeDigest of the box it describes.
-    uint32_t sky             = 0;      ///< GLIBL::version.
-    bool     skyReady        = false;
-    uint32_t volumeLight     = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
-    float    volumeIntensity = 0.0f;   ///< That volume's intensity.
+    uint64_t       lights = 0;  ///< lightingDigest of the lights that reach what the capture reads.
+    uint64_t       shade  = 0;  ///< GLFixedWorld::shadeDigest of the box it describes.
+    CaptureAmbient ambient;
 
     bool operator==(const CaptureLighting& other) const {
-        return lights == other.lights && shade == other.shade
-            && sky == other.sky && skyReady == other.skyReady
-            && volumeLight == other.volumeLight && volumeIntensity == other.volumeIntensity;
+        return lights == other.lights && shade == other.shade && ambient == other.ambient;
     }
 
     bool operator!=(const CaptureLighting& other) const { return !(*this == other); }
@@ -55,12 +63,12 @@ glm::vec3 shadingSun(const std::vector<LightData>& lights);
 /**
  * @brief What lights a capture begun now.
  *
- * @param frame      Its lights and its fixed casters.
- * @param everywhere What lights every capture alike; its lights and its shade are unread.
- * @param box        World box the capture describes.
- * @return @p everywhere with the capture's own lights and shade.
+ * @param frame   Its lights and its fixed casters.
+ * @param ambient The frame's, which every capture takes alike.
+ * @param box     World box the capture describes.
+ * @return @p ambient with the capture's own lights and shade.
  */
-CaptureLighting lightOver(const GLBakeFrame& frame, const CaptureLighting& everywhere, const Math::AABB& box);
+CaptureLighting lightOver(const GLBakeFrame& frame, const CaptureAmbient& ambient, const Math::AABB& box);
 
 /**
  * @brief What lit one capture, and what lights it now.
@@ -82,11 +90,11 @@ class FollowedLight {
         /**
          * @brief Looks at what lights the capture, once a frame.
          *
-         * @param frame      Its lights and its fixed casters.
-         * @param everywhere What lights every capture alike; its lights and its shade are unread.
-         * @param box        World box the capture describes, where it was captured.
+         * @param frame   Its lights and its fixed casters.
+         * @param ambient The frame's, which every capture takes alike.
+         * @param box     World box the capture describes, where it was captured.
          */
-        void follow(const GLBakeFrame& frame, const CaptureLighting& everywhere, const Math::AABB& box);
+        void follow(const GLBakeFrame& frame, const CaptureAmbient& ambient, const Math::AABB& box);
 
         /**
          * @brief Notes what the capture was lit by.

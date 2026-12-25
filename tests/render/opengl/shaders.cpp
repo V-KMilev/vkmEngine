@@ -470,9 +470,7 @@ TEST("every draw reading the env cube's, the fog's or the irradiance volume's un
     scene.add(volume, over);
     IrradianceVolume grid;
     grid.halfExtents = {8.0f, 2.0f, 8.0f};
-    grid.resolutionX = 2;
-    grid.resolutionY = 2;
-    grid.resolutionZ = 2;
+    grid.spacing     = 8.0f;
     scene.add(volume, grid);
 
     MaterialAsset optics;

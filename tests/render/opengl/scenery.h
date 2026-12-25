@@ -308,6 +308,7 @@ inline Room bakedRoom(Engine::Scene& scene, Engine::ResourceManager& r) {
     scene.add(room.volume, filling);
     Engine::IrradianceVolume grid;
     grid.halfExtents = {4.0f, 2.0f, 4.0f};
+    grid.spacing     = 1.0f;
     scene.add(room.volume, grid);
     room.probe = scene.createEntity();
     scene.add(room.probe, filling);
@@ -336,10 +337,7 @@ inline Room bakedRoom(Engine::Scene& scene, Engine::ResourceManager& r) {
 inline Room plainRoom(Screen& screen) {
     screen.drawAt(Engine::GraphicsPreset::Performance);
     const Room room = bakedRoom(screen.scene(), screen.resources());
-    Engine::IrradianceVolume& grid = screen.scene().get<Engine::IrradianceVolume>(room.volume);
-    grid.resolutionX = 4;
-    grid.resolutionY = 2;
-    grid.resolutionZ = 4;
+    screen.scene().get<Engine::IrradianceVolume>(room.volume).spacing = 2.0f;
     return room;
 }
 

@@ -1,6 +1,7 @@
 #include "panels/inspector/cards.h"
 #include "panels/inspector/component_cards.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include <glm/glm.hpp>
@@ -71,20 +72,24 @@ CardInfo cardInfo(Tag<IrradianceVolume>) {
 void drawCard(Rows<IrradianceVolume>& c, CardContext& card) {
     const IrradianceVolume& v = c.value();
     c.row<&IrradianceVolume::halfExtents>("%.1f m");
-    c.row<&IrradianceVolume::resolutionX>();
-    c.row<&IrradianceVolume::resolutionY>();
-    c.row<&IrradianceVolume::resolutionZ>();
-    c.row<&IrradianceVolume::intensity>();
+    c.row<&IrradianceVolume::spacing>("%.2f m");
     c.row<&IrradianceVolume::blendDistance>("%.2f m");
 
     ImGui::Spacing();
-    // The bake uses the clamped grid, and captures the six faces of a cube around each probe.
+    // The bake captures the six faces of a cube around each probe.
     const glm::uvec3 grid  = IrradianceVolume::clampedResolution(v);
     const uint32_t   count = grid.x * grid.y * grid.z;
-    ImGui::TextDisabled("%u probes, %u scene captures.", count, count * 6u);
-    if (grid != glm::uvec3(v.resolutionX, v.resolutionY, v.resolutionZ)) {
-        const uint32_t most = IrradianceVolume::MAX_PROBES;
-        cardNote(Note::Info, "Baked as %u x %u x %u: at most %u probes.", grid.x, grid.y, grid.z, most);
+    ImGui::TextDisabled("%u x %u x %u: %u probes, %u scene captures.", grid.x, grid.y, grid.z, count, count * 6u);
+    if (glm::vec3(grid) != IrradianceVolume::unclampedResolution(v)) {
+        const glm::vec3 apart  = 2.0f * v.halfExtents / glm::vec3(grid);
+        const float     widest = std::max({apart.x, apart.y, apart.z});
+        cardNote(
+            Note::Info,
+            "Its probes stand up to %.2f m apart: at most %u, and %u along an axis.",
+            static_cast<double>(widest),
+            IrradianceVolume::MAX_PROBES,
+            IrradianceVolume::MAX_RESOLUTION
+        );
     }
 
     const EntityId lit = findIrradianceVolume(card.scene());

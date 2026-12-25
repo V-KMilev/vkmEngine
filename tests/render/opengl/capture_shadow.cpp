@@ -223,7 +223,7 @@ TEST("a change of what shades a capture is one of its light once it has rested, 
     ListedWorld world;
     const uint32_t tower = world.add({captures.shapes.cube, captures.leaf, true});
     world.move(tower, {-12.0f, 40.0f, -8.0f});
-    CaptureLighting everywhere;
+    CaptureAmbient everywhere;
     FollowedLight light;
     // Whether the next frame leaves it lit as it was.
     const auto holds = [&](bool covered = false) {
@@ -235,7 +235,7 @@ TEST("a change of what shades a capture is one of its light once it has rested, 
     };
     const auto begin = [&] {
         captures.inFrame(world, false, [&](const GLBakeFrame& frame) {
-            light.setLitBy(lightOver(frame, light.now(), captures.region));
+            light.setLitBy(lightOver(frame, light.now().ambient, captures.region));
         });
     };
     const auto fade = [&] {

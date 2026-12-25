@@ -1035,7 +1035,7 @@ uint64_t GLLightmapBaker::drawCasters(const GLBakeFrame& frame, uint64_t most) {
         m_chunk.assign(casters.begin() + m_casterAt, casters.begin() + end);
         m_mapTarget.bind();
         m_mapTarget.attachLayer(GL_DEPTH_ATTACHMENT, *m_maps, 0, m_layer);
-        m_casters.draw(frame, m_chunk, m_view.viewProj[m_layer], m_view.side, MeshOf::Base);
+        m_casters.draw(frame, m_chunk, m_view.viewProj[m_layer], m_view.side);
         m_casterAt = end;
         taken += triangles;
     }

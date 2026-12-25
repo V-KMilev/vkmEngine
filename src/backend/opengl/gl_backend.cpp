@@ -768,10 +768,10 @@ void GLBackend::beginBakes(const GLBakeFrame& frame) {
     const RenderView& view = frame.view;
     m_fixedWorld.follow(*view.objects, m_mirror);
 
-    CaptureLighting volumeLighting;
-    volumeLighting.sky      = m_ibl.version();
-    volumeLighting.skyReady = m_ibl.isReady();
-    m_irradianceBaker.update(frame, volumeLighting);
+    CaptureAmbient ambient;
+    ambient.sky      = m_ibl.version();
+    ambient.skyReady = m_ibl.isReady();
+    m_irradianceBaker.update(frame, ambient);
 
     m_lightmapBaker.update(frame);
 
@@ -785,15 +785,13 @@ bool GLBackend::volumeDue(bool covered) const {
 }
 
 void GLBackend::beginProbes(const GLBakeFrame& frame) {
-    const std::optional<IrradianceVolumeData>& box = frame.view.lists.irradianceVolume;
-    const bool lit = box && m_irradiance.isReady();
+    const bool lit = frame.view.lists.irradianceVolume && m_irradiance.isReady();
     const GLIrradianceVolume* volume = lit ? &m_irradiance : nullptr;
-    CaptureLighting probeLighting;
-    probeLighting.sky             = m_ibl.version();
-    probeLighting.skyReady        = m_ibl.isReady();
-    probeLighting.volumeLight     = volume ? volume->lightId() : 0u;
-    probeLighting.volumeIntensity = volume ? box->intensity : 0.0f;
-    m_probes.update(frame, volume, probeLighting);
+    CaptureAmbient ambient;
+    ambient.sky         = m_ibl.version();
+    ambient.skyReady    = m_ibl.isReady();
+    ambient.volumeLight = volume ? volume->lightId() : 0u;
+    m_probes.update(frame, volume, ambient);
 }
 
 void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& resources) {

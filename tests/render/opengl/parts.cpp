@@ -474,10 +474,7 @@ TEST_WITH_INFO_LOG("a probe placed while another's bake is under way, past the r
 
 TEST("a volume whose grid is made finer has its targets made one a piece, its scratch grids the first, and is lit as one made so from the start") {
     const auto finer = [](Screen& screen, const Room& room) {
-        IrradianceVolume& grid = screen.scene().get<IrradianceVolume>(room.volume);
-        grid.resolutionX = 8;
-        grid.resolutionY = 4;
-        grid.resolutionZ = 8;
+        screen.scene().get<IrradianceVolume>(room.volume).spacing = 1.0f;
     };
     FromTheLift held;
     {

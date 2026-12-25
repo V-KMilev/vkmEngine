@@ -722,9 +722,7 @@ void StressArena::buildProbes() {
 
     IrradianceVolume irradiance;
     irradiance.halfExtents = glm::vec3(ARENA_HALF, 20.0f, ARENA_HALF);
-    irradiance.resolutionX = 12;
-    irradiance.resolutionY = 4;
-    irradiance.resolutionZ = 12;
+    irradiance.spacing     = 20.0f;
     scene().add(volume, std::move(irradiance));
 }
 

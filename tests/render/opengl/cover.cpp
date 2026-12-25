@@ -43,14 +43,15 @@ namespace {
 
 using Stage = ArrivalStages::Stage;
 
-void addGrid(Scene& scene, const glm::vec3& center, const glm::vec3& half, uint32_t a) {
+// Two probes along each axis.
+void addGrid(Scene& scene, const glm::vec3& center) {
     const EntityId id = scene.createEntity();
     Transform at;
     at.position = center;
     scene.add(id, at);
     IrradianceVolume grid;
-    grid.halfExtents = half;
-    grid.resolutionX = grid.resolutionY = grid.resolutionZ = a;
+    grid.halfExtents = glm::vec3(2.0f);
+    grid.spacing     = 2.0f;
     scene.add(id, grid);
 }
 
@@ -359,7 +360,7 @@ TEST("a light that never holds still holds no loading screen, with a volume that
             const glm::vec3 center(0.0f, refused ? -20.0f : 1.5f, 0.0f);
             lamp = addLamp(scene, center + glm::vec3(0.0f, 1.0f, 2.0f), glm::vec3(1.0f), 10.0f, 8.0f);
             if (!other) return;
-            addGrid(scene, center, {2.0f, 1.0f, 2.0f}, 2);
+            addGrid(scene, center);
             addProbe(scene, center);
             if (!refused) return;
             const Shapes shapes(screen.resources());
@@ -428,7 +429,7 @@ void changesForEver(Changed what) {
     arrival.play([&] { yard(scene, screen.resources()); }, [&] {
         yard(scene, screen.resources());
         lamp = addLamp(scene, {0.0f, 2.5f, 2.0f}, glm::vec3(1.0f), 10.0f, 8.0f);
-        addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        addGrid(scene, {0.0f, 1.5f, 0.0f});
         addProbe(scene, {0.0f, 1.5f, 0.0f});
         const Shapes shapes(screen.resources());
         block = place(scene, shapes.cube, material(screen.resources(), "test:block", glm::vec3(0.7f)), {0.0f, 0.5f, 0.0f}, glm::vec3(0.3f));
@@ -547,7 +548,7 @@ TEST_WITH_INFO_LOG("a light changed as a world's volume bakes behind the loading
     arrival.play([&] { yard(scene, screen.resources()); }, [&] {
         yard(scene, screen.resources());
         lamp = addLamp(scene, {0.0f, 2.5f, 2.0f}, {1.0f, 0.2f, 0.05f}, 10.0f, 8.0f);
-        addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        addGrid(scene, {0.0f, 1.5f, 0.0f});
     }, [&](int) {
         const uint32_t owed = arrival.owed();
         if (!changed && reached(screen, Stage::Captures) && owed > 0 && owed < WHOLE) {
@@ -590,7 +591,7 @@ TEST_WITH_INFO_LOG("a sun moved as a world starts over: its volume is lit again 
         arrival.playOver([&] {
             yard(scene, screen.resources());
             const glm::vec3 center(0.0f, 1.5f, 0.0f);
-            if (volume) addGrid(scene, center, {2.0f, 1.0f, 2.0f}, 2);
+            if (volume) addGrid(scene, center);
             addProbe(scene, center);
         }, [&] { scene.environment().sky.sunElevation = 20.0f; }, [&](int) {
             const bool baking = screen.gl().sky().baking();
@@ -687,7 +688,7 @@ TEST("a world that bakes a volume, lightmaps or a probe alone shows no sooner th
         bool rested = false;  // As the screen lifted.
         arrival.play([&] { yard(scene, screen.resources()); }, [&] {
             yard(scene, screen.resources());
-            if (bakes == Bakes::Volume)    addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+            if (bakes == Bakes::Volume)    addGrid(scene, {0.0f, 1.5f, 0.0f});
             if (bakes == Bakes::Lightmaps) addFixed(scene, screen.resources());
             if (bakes == Bakes::Probe)     addProbe(scene, {0.0f, 1.5f, 0.0f});
         }, [&](int after) {
@@ -748,7 +749,7 @@ void putInThePlace(Has has) {
     const auto world = [&](float elevation, Has bakes) {
         yard(scene, screen.resources());
         scene.environment().sky.sunElevation = elevation;
-        if (bakes == Has::Volume)   addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        if (bakes == Has::Volume)   addGrid(scene, {0.0f, 1.5f, 0.0f});
         if (bakes == Has::Lightmap) addFixed(scene, screen.resources());
         if (bakes == Has::Probe)    addProbe(scene, {0.0f, 1.5f, 0.0f});
     };
@@ -871,7 +872,7 @@ TEST_WITH_INFO_LOG("a sun that never stops, its shadows baked, holds no loading 
         yard(scene, screen.resources());
         addFixed(scene, screen.resources());
         scene.forEach<Light>([](EntityId, Light& light) { light.shadows = LightShadows::Baked; });
-        addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        addGrid(scene, {0.0f, 1.5f, 0.0f});
         addProbe(scene, {0.0f, 1.5f, 0.0f});
     }, [&](int after) {
         // A degree a frame, past a step of the sun's (sunStep), up and down the sky.
@@ -916,7 +917,7 @@ TEST_WITH_INFO_LOG("behind the loading screen a world whose frames' work is spen
             const auto white = [](uint32_t, uint32_t) { return glm::vec4(1.0f); };
             texture(r, "test:map" + std::to_string(i), 512, TextureUsage::Color, white);
         }
-        addGrid(scene, {0.0f, 1.5f, 0.0f}, {2.0f, 1.0f, 2.0f}, 2);
+        addGrid(scene, {0.0f, 1.5f, 0.0f});
         addProbe(scene, {0.0f, 1.5f, 0.0f});
     }, [&](int after) {
         const RenderReadiness now = screen.readiness();

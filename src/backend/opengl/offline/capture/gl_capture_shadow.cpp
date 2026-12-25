@@ -127,7 +127,7 @@ void GLCaptureShadow::draw(const GLBakeFrame& frame, const ShadowKey& key, Shado
     m_fbo.bind();
     m_fbo.attach(GL_DEPTH_ATTACHMENT, *shadow.map);
     m_fbo.clearDepth(GLDepth::SHADOW_CLEAR);
-    m_casters.draw(frame, m_overRegion, GLDepth::shadowProjection(lightVP), SIDE, MeshOf::Base);
+    m_casters.draw(frame, m_overRegion, GLDepth::shadowProjection(lightVP), SIDE);
 
     // One "cascade" covering everything: the whole map, read as the tile of what moves, with a reach no distance passes and no sun layer.
     ShadowUBOData data{};

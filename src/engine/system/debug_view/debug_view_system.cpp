@@ -40,8 +40,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr uint32_t MAX_DRAWN_PROBES = 4096;  ///< With more probes than this, only the volume's box is drawn.
-
 constexpr uint32_t MAX_DRAWN_TRIANGLES = 2048;  ///< The most triangles drawn for one mesh collider. With more, only every n-th is drawn.
 
 constexpr float CONE_REACH = 1.0f;  ///< How far up a cone emitter's spray is drawn, in meters.
@@ -135,9 +133,7 @@ void drawProbes(const View& view) {
         view.draw.box(pos, volume.halfExtents, style);
         if (!view.detailed(id)) return;
 
-        // Clamped, because the product of the raw values can overflow.
-        const glm::uvec3 res = IrradianceVolume::clampedResolution(volume);
-        if (res.x * res.y * res.z > MAX_DRAWN_PROBES) return;
+        const glm::uvec3 res    = IrradianceVolume::clampedResolution(volume);
         const glm::vec3  boxMin = pos - volume.halfExtents;
         const glm::vec3  size   = volume.halfExtents * 2.0f;
         const DebugStyle dot    = DebugStyle(style).wide(1.0f);

@@ -193,10 +193,8 @@ TEST("a decal is lit as the floor beside it: by an irradiance volume over a prob
     scene.add(volume, over);
     IrradianceVolume grid;
     grid.halfExtents   = {8.0f, 4.0f, 8.0f};
-    grid.resolutionX   = 2;
-    grid.resolutionY   = 2;
-    grid.resolutionZ   = 2;
-    grid.blendDistance = 2.0f * grid.halfExtents.y / static_cast<float>(grid.resolutionY);
+    grid.spacing       = 4.0f;
+    grid.blendDistance = grid.spacing;
     scene.add(volume, grid);
 
     stain(scene, plaster, boxed, glm::vec3(1.0f));

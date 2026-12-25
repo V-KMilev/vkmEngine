@@ -10,18 +10,12 @@ namespace {
 using Blend = std::map<uint32_t, float>;
 
 // Cells X fastest, then Y, then Z: the layout the GPU volume holds.
-struct Grid {
-    uint32_t x = 0;
-    uint32_t y = 0;
-    uint32_t z = 0;
-
-    size_t index(uint32_t cx, uint32_t cy, uint32_t cz) const {
-        return static_cast<size_t>(cx) + static_cast<size_t>(cy) * x + static_cast<size_t>(cz) * x * y;
-    }
-};
+size_t indexOf(const glm::uvec3& grid, uint32_t cx, uint32_t cy, uint32_t cz) {
+    return static_cast<size_t>(cx) + static_cast<size_t>(cy) * grid.x + static_cast<size_t>(cz) * grid.x * grid.y;
+}
 
 std::vector<size_t> sourcesBeside(
-    const Grid& grid,
+    const glm::uvec3& grid,
     const std::vector<bool>& sources,
     uint32_t cx,
     uint32_t cy,
@@ -29,7 +23,7 @@ std::vector<size_t> sourcesBeside(
 ) {
     std::vector<size_t> from;
     const auto gather = [&](uint32_t nx, uint32_t ny, uint32_t nz) {
-        const size_t n = grid.index(nx, ny, nz);
+        const size_t n = indexOf(grid, nx, ny, nz);
         if (sources[n]) from.push_back(n);
     };
     if (cx > 0)          gather(cx - 1, cy, cz);
@@ -42,13 +36,13 @@ std::vector<size_t> sourcesBeside(
 }
 
 // Only cells reached before the round are sources: a cell filled in it is not one until the next, so the visit order does not matter.
-uint32_t spreadOneCell(const Grid& grid, std::vector<Blend>& blend, std::vector<bool>& reached) {
+uint32_t spreadOneCell(const glm::uvec3& grid, std::vector<Blend>& blend, std::vector<bool>& reached) {
     const std::vector<bool> sources = reached;
     uint32_t filled = 0;
     for (uint32_t cz = 0; cz < grid.z; ++cz) {
         for (uint32_t cy = 0; cy < grid.y; ++cy) {
             for (uint32_t cx = 0; cx < grid.x; ++cx) {
-                const size_t cell = grid.index(cx, cy, cz);
+                const size_t cell = indexOf(grid, cx, cy, cz);
                 if (sources[cell]) continue;
                 const std::vector<size_t> from = sourcesBeside(grid, sources, cx, cy, cz);
                 if (from.empty()) continue;
@@ -67,13 +61,8 @@ uint32_t spreadOneCell(const Grid& grid, std::vector<Blend>& blend, std::vector<
 
 } // namespace
 
-std::vector<ProbeFill> probeFillWeights(
-    const std::vector<bool>& trusted,
-    uint32_t x,
-    uint32_t y,
-    uint32_t z
-) {
-    const size_t cells = static_cast<size_t>(x) * y * z;
+std::vector<ProbeFill> probeFillWeights(const std::vector<bool>& trusted, const glm::uvec3& grid) {
+    const size_t cells = static_cast<size_t>(grid.x) * grid.y * grid.z;
     if (cells == 0 || trusted.size() != cells) return {};
 
     // Each cell as a blend of trusted ones: a trusted cell is itself, a refused one nothing yet.
@@ -90,10 +79,9 @@ std::vector<ProbeFill> probeFillWeights(
     if (refused == 0 || refused == cells) return {};
 
     // One cell of spread a round, so the L1 diameter bounds the rounds. Bounded, so a wrong assumption ends unrepaired, not hung.
-    const Grid grid{x, y, z};
     std::vector<bool> reached = trusted;
     uint32_t filled = 0;
-    for (uint32_t round = 0; round < x + y + z && filled < refused; ++round) {
+    for (uint32_t round = 0; round < grid.x + grid.y + grid.z && filled < refused; ++round) {
         filled += spreadOneCell(grid, blend, reached);
     }
 

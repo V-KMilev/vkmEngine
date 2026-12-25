@@ -44,6 +44,8 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 
 **The soft light from all around** comes from the `IrradianceVolume` where it covers the point. Elsewhere it comes from what gives the reflection. A scene has one volume: the one with the lowest slot. It fades in over `blendDistance`, in meters from its faces, so you see no edge.
 
+**How fine that light is** follows from the volume's `spacing`. Its probes stand at most that many meters apart, 2.5 by default, so a larger box has more of them. Closer probes show smaller changes of the light, and take longer to bake. A volume has at most 4096 probes (`IrradianceVolume::MAX_PROBES`), and 64 along an axis (`IrradianceVolume::MAX_RESOLUTION`). Where its box asks for more, they stand farther apart, and its card in the Inspector says how far.
+
 **Screen-space reflections** (`RenderSettings::ssr`) go over both on what is nearly a mirror, such as water or a polished floor. They show only what is on the screen.
 
 **Probes and the volume capture the scene by themselves,** so there is no button for it:
@@ -54,7 +56,7 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 
 **A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame.
 
-**To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness.
+**To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness. Keep `spacing` under the width of the smallest room, so that each room has probes of its own.
 
 ## Baked shadows
 
