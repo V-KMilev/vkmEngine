@@ -40,6 +40,7 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 
 - `playerFile(name)`, in a behavior, gives the path of a file in the player's folder.
 - `writeOwnFile(path, record)` writes the struct by its field names, whole or not at all, and `readOwnFile<T>(path)` reads it back (`src/engine/io/json/own_file.h`).
+- **A save is there when the call returns.** A worker then flushes it to the disk, which can take longer than many frames. From then on a power cut leaves it whole.
 - **A read never fails.** A field that the file lacks keeps its default, so an older save still loads. A field that does not read keeps it too, and so does every field of a file that is missing or damaged. A damaged file is renamed first, `progress.json` to `progress.json.damaged`, so the next write does not wipe what it held. The log says what it could not read.
 - Without the struct, the same two calls write and read the JSON itself, and `ReflectJson` (`src/engine/io/json/reflect_json.h`) turns a struct into JSON and back.
 
@@ -54,7 +55,7 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 - **A missing asset or prefab costs only itself,** and is reported.
 - **A name that found nothing is kept.** The field keeps the name while its handle is empty (`AssetRef::missingName`), and a save writes it back. So you can open a scene whose art is missing, save it, and lose nothing.
 - **A key that this build does not know is reported once,** and the next save leaves it out. A behavior that the game's module does not have is reported once too, but a save keeps it.
-- **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). After a power cut it depends on the file system whether the new file has its data.
+- **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). A game's own files are flushed to the disk too. After a power cut it depends on the file system whether any other new file has its data.
 
 ## Prefabs
 

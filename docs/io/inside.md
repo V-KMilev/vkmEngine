@@ -70,6 +70,12 @@ A name whose asset is there means that asset, and its copy on the graphics card 
 
 `SceneSerializer::load` is a `SceneLoad` finished at once.
 
+## Putting a file in place
+
+What the engine writes whole goes into a temporary file beside its place, which then takes the name (`WholeFileWrite::putInPlace`). So it is with JSON, cooked files and copies of the engine's files.
+
+**On Windows a file that another program has open may refuse to be replaced.** The write then tries again until that program lets go, for as long as the longest frame that the game's clock makes up for (`Config::MAX_FRAME_ACCUMULATOR`). So a game that saves on the frame loses next to nothing of its world's time to a file that is held open for a moment. Each further file that stays held costs its world another such wait. A folder in the file's place and a file that is read-only are refused at once, and the log says which it was.
+
 ## ComponentSerializer
 
 One pair of templates saves and loads every reflected component, with no code for any one of them. The list of components is `VKM_SCENE_COMPONENTS` (`scene_components.h`). It only declares the types, so a file that names a key compiles no component. The saving and loading code of each component is compiled once, in the file of its folder in `io/scene/rows/`, and the files that walk the list only call it. A change to one component rebuilds its folder's file, not every file that saves or loads a scene.

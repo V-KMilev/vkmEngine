@@ -4,7 +4,7 @@ How to save a player's progress, and let the player choose the keys, the graphic
 
 ## Save a player's progress
 
-Keep it in a struct of your own, and list its fields in a reflect block. `playerFile` gives the path of a file in the player's own folder. A field that the file lacks reads as the struct's default, and so does every field of a missing or damaged file. A damaged one is kept beside the new one, as `progress.json.damaged`:
+Keep it in a struct of your own, and list its fields in a reflect block. `playerFile` gives the path of a file in the player's own folder. A field that the file lacks reads as the struct's default, and so does every field of a missing or damaged file. A damaged one is kept beside the new one, as `progress.json.damaged`. A save is written at once, and a worker waits for the disk to have it:
 
 ```cpp
 struct Progress { int best = 0; };  // in a header, with the reflect block

@@ -22,6 +22,8 @@ nlohmann::json readOwnFile(const std::filesystem::path& path);
 /**
  * @brief Write @p doc to one of a project's own files, as a whole or not at all.
  *
+ * The file is there when this returns. A worker then has the disk take it (Platform::flushToDisk), so a power cut a moment later leaves it whole.
+ *
  * @param path Under Roots::playerRoot. Missing folders are created.
  * @param doc  Its numbers are tidied (tidyNumbers).
  * @return False, after logging why, when it could not be written. The old file then stays.

@@ -8,8 +8,12 @@
 #include <system_error>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_flush.h"
+#include "vkm_platform/process/file_replace.h"
+#include "vkm_platform/threading/thread_pool.h"
 
 #include "io/json/json_file.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::Engine {
 
@@ -32,8 +36,7 @@ std::string setAside(const std::filesystem::path& path) {
     if (!std::filesystem::is_regular_file(path, ec)) return {};
     std::filesystem::path aside = path;
     aside += ".damaged";
-    std::filesystem::rename(path, aside, ec);
-    return ec ? std::string() : aside.string();
+    return Platform::replaceFile(path, aside, WholeFileWrite::PATIENCE) ? std::string() : aside.string();
 }
 
 } // namespace
@@ -53,7 +56,10 @@ nlohmann::json readOwnFile(const std::filesystem::path& path) {
 }
 
 bool writeOwnFile(const std::filesystem::path& path, nlohmann::json doc) {
-    return writeJsonFile(path, doc, "Player file");
+    if (!writeJsonFile(path, doc, "Player file")) return false;
+    // The system may keep a new file in memory alone for long after this. A worker flushes it, because that can take longer than many frames.
+    Platform::addTask([path] { Platform::flushToDisk(path); });
+    return true;
 }
 
 } // namespace Vkm::Engine
