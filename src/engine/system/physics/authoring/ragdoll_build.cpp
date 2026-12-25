@@ -28,7 +28,6 @@
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
-#include "ecs/component/animation/animator.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/settings/physics_settings.h"
@@ -445,7 +444,7 @@ uint32_t buildRagdoll(
 ) {
     if (rig.bones.empty()) return 0;
 
-    const EntityId poseEntity  = HierarchyOperations::findInSelfOrDescendants<Animator>(scene, rigEntity);
+    const EntityId poseEntity  = ragdollRig(scene, rigEntity);
     const EntityId frameEntity = poseEntity ? poseEntity : rigEntity;
     if (!scene.has<Transform>(frameEntity)) return 0;
 

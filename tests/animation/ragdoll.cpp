@@ -1,7 +1,10 @@
 // A ragdoll that takes over a rig.
 
+#include <vector>
+
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/scene/world_transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
 #include "resource/resource_manager.h"
@@ -41,6 +44,7 @@ TEST("an active ragdoll's bodies drive the pose the skin draws") {
         CHECK(placeOf(drawn).y < 1.0f);
     }
 }
+
 TEST("a ragdoll whose character is scaled to zero for a while keeps a pose, and is where it was once the character has its size again, switched on before or meanwhile") {
     for (const int start : {5, 15}) {
         Game game;
@@ -70,3 +74,49 @@ TEST("a ragdoll whose character is scaled to zero for a while keeps a pose, and 
     }
 }
 
+TEST("a second rig below a character that falls, such as a bow in its hand, plays on by its own clip") {
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene);
+    const SkeletonHandle rig = addRig(game.resources());
+    const EntityId walker = addCharacter(scene, rig, {}, {0.0f, 3.0f, 0.0f});
+    const EntityId bow    = addCharacter(scene, rig, addLean(game.resources(), "test:lean", 0.5f));
+    HierarchyOperations::setParent(scene, bow, walker);
+    REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
+    scene.get<Ragdoll>(walker).active = true;
+
+    Watch& seen = watch(game);
+    game.run(60);
+
+    // The character has fallen below its rig, which stays where it was.
+    CHECK(placeOf(boneIn(seen.frame().poses, walker, UPPER)).y < 0.0f);
+    CHECK_NEAR(placeOf(boneIn(seen.frame().poses, bow, UPPER)), glm::vec3(0.5f, 1.0f, 0.0f), 1e-4f);
+}
+
+TEST("a ragdoll takes a scaled character over in the pose and the size that its clip gave it") {
+    Game game;
+    Scene& scene = game.scene();
+    const SkeletonHandle rig = addRig(game.resources());
+    // The clip turns the bone about its joint, because a joint that it opened would close within the tick.
+    const EntityId walker = addCharacter(
+        scene,
+        rig,
+        addTurn(game.resources(), "test:bent", 30.0f, 30.0f),
+        {0.0f, 9.0f, 0.0f}
+    );
+    scene.get<Transform>(walker).scale = glm::vec3(1.5f);
+    REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
+
+    Watch& seen = watch(game);
+    std::vector<glm::mat4> held;
+    game.run(3, [&](int frame) {
+        for (const auto bone : {ROOT, UPPER, LOWER}) {
+            const glm::mat4 now = boneIn(seen.frame().poses, walker, bone);
+            if (frame == 2) held.push_back(now);
+            if (frame < 3) continue;
+            // It has fallen for a tick.
+            for (int axis = 0; axis < 4; ++axis) CHECK_NEAR(glm::vec3(now[axis]), glm::vec3(held[bone][axis]), 0.01f);
+        }
+        if (frame == 2) scene.get<Ragdoll>(walker).active = true;
+    });
+}

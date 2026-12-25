@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
 #include <nlohmann/json.hpp>
 
 #include "base/math/easing.h"
@@ -13,6 +14,7 @@
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "io/json/json_file.h"
 #include "io/scene/component_serializer.h"
@@ -172,6 +174,50 @@ TEST("a clip on a kinematic body carries what stands on it, and leaves it still 
     CHECK_NEAR(at(game, crate).x, 6.0f, 0.05f);
     CHECK_NEAR(at(game, crate).y, 1.75f, 0.02f);
     CHECK(glm::length(scene.get<Rigidbody>(crate).linearVelocity) < 0.05f);
+}
+
+TEST("a body on a clip that ends where it began keeps its speed as the clip starts again, and one on a loop that jumps back has none in that tick, nor has a body below it") {
+    Game game;
+    Scene& scene = game.scene();
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const EntityId deck = addBody(scene, {0.0f, 1.0f, 0.0f}, box({2.0f, 0.25f, 2.0f}), Physics::Motion::Kinematic);
+    Animation spin;
+    for (int quarter = 0; quarter <= 4; ++quarter) {
+        const float at = 0.25f * static_cast<float>(quarter);
+        spin.rotation.addKeyframe(at, glm::angleAxis(at * glm::two_pi<float>(), up));
+    }
+    scene.add(deck, spin);
+
+    const EntityId belt = addBody(scene, {0.0f, 1.0f, 9.0f}, box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+    scene.add(belt, slide({0.0f, 1.0f, 9.0f}, {6.0f, 1.0f, 9.0f}, true));
+    const EntityId rider = addBody(scene, {0.0f, 2.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+    HierarchyOperations::setParent(scene, rider, belt);
+
+    int jumps = 0;
+    uint8_t deckMarks = 0;
+    float beltAt = 0.0f;
+    // The belt goes back four times. The deck makes three laps, plays on to its end, and is then played again.
+    game.run(251, [&](int frame) {
+        const Rigidbody& turning = scene.get<Rigidbody>(deck);
+        Animation& clip = scene.get<Animation>(deck);
+        if (frame == 2) deckMarks = turning.teleports;
+        if (frame == 190) clip.looping = false;
+        if (frame == 250) {
+            CHECK(!clip.playing);
+            clip.playing = true;
+        }
+        const bool back = at(game, belt).x < beltAt;
+        beltAt = at(game, belt).x;
+        if (frame < 3) return;
+
+        if (frame <= 190 || frame == 251) CHECK_NEAR(turning.angularVelocity, glm::two_pi<float>() * up, 0.01f);
+        jumps += back;
+        for (const EntityId id : {belt, rider}) {
+            CHECK_NEAR(scene.get<Rigidbody>(id).linearVelocity.x, back ? 0.0f : 6.0f, 0.01f);
+        }
+    });
+    CHECK(jumps == 4);
+    CHECK(scene.get<Rigidbody>(deck).teleports == deckMarks);
 }
 
 TEST("a finished one-shot does not start again, and a saved scene plays it again from the start") {

@@ -43,11 +43,11 @@ bool isIdentity(const Transform& transform, const Math::AABB& bounds) {
 }
 
 const Ragdoll* drivingRagdoll(const Scene& scene, EntityId rig) {
-    // importModelIntoScene can put the Animator below the entity with the Ragdoll.
     const EntityId owner = HierarchyOperations::findInSelfOrAncestors<Ragdoll>(scene, rig);
     if (!owner) return nullptr;
     const Ragdoll& ragdoll = scene.get<Ragdoll>(owner);
-    return ragdoll.active && !ragdoll.bones.empty() ? &ragdoll : nullptr;
+    if (!ragdoll.active || ragdoll.bones.empty()) return nullptr;
+    return ragdollRig(scene, owner) == rig ? &ragdoll : nullptr;
 }
 
 } // namespace
@@ -57,8 +57,8 @@ void SkeletalAnimationSystem::update(FrameContext& ctx) {
 
     ctx.poses = &m_poses;
 
-    // A new world uses the same entity slots, so after a replacement every rig is posed.
-    if (!ctx.clock.isPaused() && ctx.scene.epoch() == m_epoch && reposeRagdolls(ctx)) {
+    // While time stands still, no tick shows what the editor or a behavior changed, so every rig is posed again. So it is in a new world, which uses the same entity slots.
+    if (!ctx.clock.isStopped() && ctx.scene.epoch() == m_epoch && reposeRagdolls(ctx)) {
         poseBetweenTicks(ctx, ctx.window ? ctx.clock.secondsPastTick() : 0.0f);
         return;
     }

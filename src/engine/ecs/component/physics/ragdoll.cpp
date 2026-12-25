@@ -1,5 +1,7 @@
 #include "ecs/component/physics/ragdoll.h"
 
+#include "ecs/component/animation/animator.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 
 namespace Vkm::Engine {
@@ -9,6 +11,10 @@ void destroyRagdollBodies(Scene& scene, const Ragdoll& ragdoll) {
         if (bone.body && scene.isAlive(bone.body)) scene.destroyEntity(bone.body);
     }
     if (ragdoll.root && scene.isAlive(ragdoll.root)) scene.destroyEntity(ragdoll.root);
+}
+
+EntityId ragdollRig(const Scene& scene, EntityId owner) {
+    return HierarchyOperations::findInSelfOrDescendants<Animator>(scene, owner);
 }
 
 namespace {

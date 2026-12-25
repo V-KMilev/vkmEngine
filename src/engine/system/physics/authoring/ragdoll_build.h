@@ -35,7 +35,7 @@ struct RagdollSettings {
  * It replaces a Ragdoll that the entity has.
  *
  * @param scene     The scene to make the bodies in.
- * @param rigEntity Gets the Ragdoll, and a child with the bodies. It must not be scaled.
+ * @param rigEntity Gets the Ragdoll, and a child with the bodies.
  * @param rig       The skeleton to copy.
  * @param settings  The proportions and the weight.
  * @return How many bodies were made; 0 when the entity has no Transform or no bone of the rig is long enough.

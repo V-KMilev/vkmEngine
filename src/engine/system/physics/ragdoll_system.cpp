@@ -12,7 +12,6 @@
 #include "debug/error/engine_error_log.h"
 #include "base/profiler.h"
 #include "ecs/scene.h"
-#include "ecs/component/animation/animator.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
@@ -101,7 +100,7 @@ void RagdollSystem::wakeHandedOver(Scene& scene, Ragdoll& ragdoll) {
 
 void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll) {
     Scene& scene = ctx.scene;
-    const EntityId rigNode = HierarchyOperations::findInSelfOrDescendants<Animator>(scene, self);
+    const EntityId rigNode = ragdollRig(scene, self);
 
     const PoseSlice* slice = nullptr;
     if (ctx.poses && rigNode) slice = ctx.poses->sliceOf(rigNode);

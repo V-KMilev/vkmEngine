@@ -401,7 +401,7 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
     if (ImGui::Button("Clear", ImVec2(-1.0f, 0.0f))) pending = Pending::Clear;
     ImGui::SetItemTooltip("Remove the ragdoll and its bones together");
 
-    const EntityId  rigNode = HierarchyOperations::findInSelfOrDescendants<Animator>(card.scene(), card.id);
+    const EntityId  rigNode = ragdollRig(card.scene(), card.id);
     const Animator* rig     = card.scene().tryGet<Animator>(rigNode);
     if (!rig || !card.resources().tryGet(rig->skeleton)) {
         cardNote(Note::Danger, "No Animator with a skeleton here or below: nothing to build from.");

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "ecs/component/animation/bone_socket.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/world_transform.h"
+#include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "resource/asset/mesh_asset.h"
@@ -157,21 +159,38 @@ TEST("a skinned mesh off its rig's origin by more than a share of its own size i
     }
 }
 
-TEST("a world standing still moves no Animator's head, and a head set by hand shows in the pose at once") {
-    Game game;
-    const SkeletonHandle rig = addRig(game.resources());
-    const EntityId walker    = addCharacter(
-        game.scene(),
-        rig,
-        addTurn(game.resources(), "test:turn", 0.0f, 90.0f)
-    );
-    game.scene().get<Animator>(walker).time = 0.25f;
+TEST("a world standing still, whatever holds it, moves no Animator's head, and a head set by hand shows in the pose at once") {
+    const std::function<void(Game&)> holds[] = {
+        [](Game& game) { game.clock().setPaused(true); },
+        [](Game& game) { game.clock().setGamePaused(true); },
+        [](Game& game) { game.clock().setTimeScale(0.0f); },
+        [](Game& game) {
+            UICanvas menu;
+            menu.pausesGame = true;
+            game.scene().add(game.scene().createEntity(), menu);
+        },
+    };
+    for (const auto& hold : holds) {
+        Game game;
+        const SkeletonHandle rig = addRig(game.resources());
+        const EntityId walker    = addCharacter(
+            game.scene(),
+            rig,
+            addTurn(game.resources(), "test:turn", 0.0f, 90.0f)
+        );
 
-    Watch& seen = watch(game);
-    game.run(10, {}, 0);
+        Watch& seen = watch(game);
+        game.run(10, [&](int frame) {
+            if (frame == 1) {
+                game.clock().setPaused(false);
+                hold(game);
+            }
+            if (frame == 9) game.scene().get<Animator>(walker).time = 0.25f;
+        }, 0);
 
-    CHECK_NEAR(placeOf(boneIn(seen.frame().poses, walker, LOWER)), lowerAt(22.5f), 1e-3f);
-    CHECK(game.scene().get<Animator>(walker).time == 0.25f);
+        CHECK_NEAR(placeOf(boneIn(seen.frame().poses, walker, LOWER)), lowerAt(22.5f), 1e-3f);
+        CHECK(game.scene().get<Animator>(walker).time == 0.25f);
+    }
 }
 
 TEST("a crossfade blends two clips' poses over its length, and turned round mid-way it does not jump") {

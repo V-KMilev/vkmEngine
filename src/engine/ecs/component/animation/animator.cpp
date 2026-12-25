@@ -60,11 +60,7 @@ void Animator::crossFadeTo(Animator& animator, AnimationClipHandle clip, float s
         animator.pace          = 1.0f;
         animator.playing       = !holds;
         // The fade had not moved yet, so there is nothing to fade from.
-        if (animator.fadeRemaining <= 0.0f) {
-            animator.fadeFrom     = {};
-            animator.fadeTime     = 0.0f;
-            animator.fadeDuration = 0.0f;
-        }
+        if (animator.fadeRemaining <= 0.0f) endFade(animator);
         return;
     }
 
@@ -75,11 +71,7 @@ void Animator::crossFadeTo(Animator& animator, AnimationClipHandle clip, float s
         animator.fadeDuration  = seconds;
     } else if (!animator.clip || seconds <= 0.0f) {
         // A cut.
-        animator.fadeFrom      = {};
-        animator.fadeTime      = 0.0f;
-        animator.fadeRemaining = 0.0f;
-        animator.fadeDuration  = 0.0f;
-        animator.fadePose.clear();
+        endFade(animator);
     } else {
         animator.fadeFrom      = animator.clip;
         animator.fadeTime      = animator.time;
@@ -96,6 +88,14 @@ void Animator::crossFadeTo(Animator& animator, AnimationClipHandle clip, float s
     animator.pace    = 1.0f;
     animator.looping = looping;
     animator.playing = true;
+}
+
+void Animator::endFade(Animator& animator) {
+    animator.fadeFrom      = {};
+    animator.fadeTime      = 0.0f;
+    animator.fadeRemaining = 0.0f;
+    animator.fadeDuration  = 0.0f;
+    animator.fadePose.clear();
 }
 
 void Animator::overlay(Animator& animator, AnimationClipHandle clip, float seconds) {

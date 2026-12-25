@@ -85,13 +85,7 @@ PlaybackStep advancePlayback(Animator& animator, float duration, float fromDurat
     animator.playing       = heads.playing;
     animator.fadeTime      = heads.fadeTime;
     animator.fadeRemaining = heads.fadeRemaining;
-    if (!fading || animator.fadeRemaining > 0.0f) return step;
-
-    animator.fadeFrom      = {};
-    animator.fadeTime      = 0.0f;
-    animator.fadeRemaining = 0.0f;
-    animator.fadeDuration  = 0.0f;
-    animator.fadePose.clear();
+    if (fading && animator.fadeRemaining <= 0.0f) Animator::endFade(animator);
     return step;
 }
 

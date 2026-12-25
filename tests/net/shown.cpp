@@ -10,9 +10,12 @@
 #include <glm/glm.hpp>
 
 #include "core/clock.h"
+#include "ecs/component/animation/animation.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
+#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "io/scene/prefab.h"
 #include "net/latency/timing.h"
@@ -544,6 +547,50 @@ TEST("a body that has not moved since the scene file put it there stays exactly 
         if (frame == 4 * SECOND - 1) CHECK_NEAR(client->position, server.position, Quantize::POSITION_STEP);
     });
     CHECK(off == 0);
+}
+
+TEST("a client shows a platform where the server's Animation has it, and plays the one on a part of a prefab by its own start") {
+    // A meter a second, and no lap ends.
+    Animation ride;
+    ride.position.addKeyframe(0.0f, {0.0f, 1.0f, 9.0f});
+    ride.position.addKeyframe(20.0f, {20.0f, 1.0f, 9.0f});
+    const auto addRide = [&](Scene& scene) {
+        const EntityId id = addBody(scene, {0.0f, 1.0f, 9.0f}, box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+        scene.add(id, ride);
+        return id;
+    };
+    EntityId platform, part;
+    Match match([&](Scene& scene) {
+        platform = addRide(scene);
+        const EntityId root = scene.createEntity();
+        Transform aside;
+        aside.position.z = 3.0f;
+        scene.add(root, aside);
+        scene.add(root, PrefabInstance{});
+        part = addRide(scene);
+        HierarchyOperations::setParent(scene, part, root);
+    });
+    // As if the server had run for so long when the client came.
+    const float ahead = 2.0f;
+    for (const EntityId id : {platform, part}) match.server.scene().get<Animation>(id).time = ahead;
+
+    const auto behind = [&](EntityId id) {
+        return positionOf(match.server.scene(), id).x - clientCopy<Transform>(match, id)->position.x;
+    };
+    int looks  = 0;
+    float most = 0.0f;
+    match.play(4 * SECOND, [&](int frame) {
+        if (frame < SECOND) return;
+        ++looks;
+        most = std::max(most, std::abs(behind(platform)));
+        CHECK_NEAR(behind(part), ahead, 0.5f * ahead);
+    });
+
+    REQUIRE(looks > 0);
+    CHECK(most > 0.0f);
+    // The delay that it draws by, and as much again.
+    CHECK(most < 2.0f * NET_SNAPSHOTS_BEHIND / snapshotRate(TICK_RATE));
+    CHECK(clientCopy<Animation>(match, platform)->time == 0.0f);
 }
 
 TEST("a snapshot that does not decode to its end leaves nothing of what it said") {

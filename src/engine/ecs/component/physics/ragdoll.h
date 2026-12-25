@@ -58,6 +58,17 @@ struct Ragdoll {
 void destroyRagdollBodies(Scene& scene, const Ragdoll& ragdoll);
 
 /**
+ * @brief The rig that an entity's ragdoll stands for: its nearest Animator, as an import can put that below the entity.
+ *
+ * Any other rig below it, such as a bow in its hand, is no part of the ragdoll.
+ *
+ * @param scene The scene that holds the entity.
+ * @param owner The entity with the Ragdoll, or one that is to get it.
+ * @return The entity with the Animator, or null when there is none at or below @p owner.
+ */
+EntityId ragdollRig(const Scene& scene, EntityId owner);
+
+/**
  * @brief Whether an entity is a bone of a ragdoll that the animation places.
  *
  * markPosedByAnimation() answers for many at once.

@@ -16,7 +16,7 @@ struct Ragdoll;
  * @brief The world pose of one ragdoll bone's body.
  */
 struct RagdollBodyPose {
-    glm::mat4 world     = glm::mat4(1.0f);
+    glm::mat4 world     = glm::mat4(1.0f);  ///< Without a scale, as the physics has it.
     bool      simulated = false;            ///< False when there is no body. The bone then follows its parent.
 };
 

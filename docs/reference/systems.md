@@ -22,7 +22,7 @@ A system runs on each tick of the simulation, on each frame that is drawn, or bo
 | `AsyncLoaderSystem` | frame |  | all | Finalizes the asset loads that the AsyncLoadQueue has completed, once a frame. | `src/engine/system/async_loader/async_loader_system.h` |
 | `WaterSystem` | tick and frame | yes | all | Builds the scene's water and its waves as Scene::state<WaterData>, and makes bodies float. | `src/engine/system/water/water_system.h` |
 | `BehaviorSystem` | tick and frame | yes | all | Runs the behaviors in every ScriptComponent, from onStart to onDestroy. | `src/engine/system/script/behavior_system.h` |
-| `AnimationSystem` | tick |  | all | Plays every Animation component: it writes the pose into the entity's local Transform. | `src/engine/system/animation/animation_system.h` |
+| `AnimationSystem` | tick |  | all | Plays every Animation on what this end simulates (NetSession::simulates): it writes the pose into the entity's local Transform. | `src/engine/system/animation/animation_system.h` |
 | `SkeletalAnimationSystem` | tick and frame |  | all | Moves every Animator's clips on, poses its rig and publishes the poses as FrameProducts::poses. | `src/engine/system/animation/skeletal_animation_system.h` |
 | `RagdollSystem` | tick |  | all | Places the bodies of an inactive ragdoll on the animated pose, and lets the physics move those of an active one. | `src/engine/system/physics/ragdoll_system.h` |
 | `PhysicsSystem` | tick | yes | all | Gives the scene's bodies and joints to vkmPhysics on each tick, and writes the result back. | `src/engine/system/physics/physics_system.h` |

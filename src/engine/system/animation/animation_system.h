@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "core/system.h"
 
 namespace Vkm::Engine {
@@ -8,7 +11,7 @@ struct Animation;
 struct Transform;
 
 /**
- * @brief Plays every Animation component: it writes the pose into the entity's local Transform.
+ * @brief Plays every Animation on what this end simulates (NetSession::simulates): it writes the pose into the entity's local Transform.
  */
 class AnimationSystem : public System {
     public:
@@ -33,6 +36,8 @@ class AnimationSystem : public System {
          */
         static void poseAt(const Animation& animation, float time, Transform& transform);
 
+    private:
+        std::vector<uint8_t> m_jumped;  ///< For each Animation, in the storage's order: whether this tick put its entity elsewhere without moving it there.
 };
 
 } // namespace Vkm::Engine

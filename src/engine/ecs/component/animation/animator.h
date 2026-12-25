@@ -112,6 +112,9 @@ struct Animator {
      */
     static void crossFadeTo(Animator& animator, AnimationClipHandle clip, float seconds, AnimationEnd end);
 
+    /// End the fade that @p animator is in, if any, so that `clip` shows alone.
+    static void endFade(Animator& animator);
+
     /**
      * @brief Lay the pose of a clip's first frame over whatever the Animator plays, on the bones that the clip turns.
      *

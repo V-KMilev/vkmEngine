@@ -164,6 +164,8 @@ NetSchema::replicate<Health>();
 
 The type's reflect block names it and lists the fields that travel. A list (a `std::vector`, but not of `bool`) travels element by element, up to its first `MAX_LIST_ELEMENTS`. To send less than every field, give the type a codec of its own (`NetSchema::replicate` says how). Two builds whose fields differ refuse each other. A type with a codec is compared by its name alone, so two builds whose codecs differ are not told apart.
 
+**An `Animation` plays on the server**, and the clients see where it moves its entity. So start and stop it where `isAuthority()` is true: at a client its `playing` and `time` stand still. Only on what [does not replicate](#what-does-not-replicate) does each end play its own.
+
 **An effect that the server counts.** To play an effect at every end, let the server raise a replicated count, and play the effect when a `CountWatch` (`net/replication/count_watch.h`) sees it rise. Do not play it whenever the value changes: a client's behaviors start before its first snapshot, so they would take the count so far as news. The count can rise by several between two looks, when a frame is slow or packets are lost, and `rise()` says by how many. If each one needs data of its own, keep a list of the latest few beside the count.
 
 ## When it shows

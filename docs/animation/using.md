@@ -16,9 +16,13 @@ bob.position.addKeyframe(2.0f, {0, 5, 0});
 bob.position.addKeyframe(4.0f, {0, 0, 0});
 ```
 
-`setKeyframe` replaces the key at exactly that time, as the editor's Set Key does at a key the playhead stands on, and adds one at any other time. A track without keyframes leaves its part of the `Transform` alone. The easing curves are in `Math::Easing` (`base/math/easing.h`). Every `Animation` moves on every tick, whether anyone sees it or not.
+`setKeyframe` replaces the key at exactly that time, as the editor's Set Key does at a key the playhead stands on, and adds one at any other time. A track without keyframes leaves its part of the `Transform` alone. The easing curves are in `Math::Easing` (`base/math/easing.h`). Every `Animation` moves on every tick, whether anyone sees it or not. A prop that must move smoothly between ticks gets a `Kinematic` `Rigidbody`, as only cameras, rigs and moving bodies are drawn at the frame's moment.
+
+**A loop that ends in the pose it began with goes on at its speed**, so what rides a circling platform feels no seam. Give the last key the value of the first. Any other loop jumps back at its end: a cut, in which its body has no speed.
 
 **It starts by itself.** With `playOnStart` on, it starts on the first tick, so nothing moves in the editor before Play. It starts only once, so one that does not loop stays at its end. To start it later, turn `playOnStart` off and set `playing` from a behavior. An `Animator` works the same way.
+
+**In a game for several players** the server plays it, and the others see where the thing is. On a part of a prefab instance each computer plays it from its own start, so a platform that players ride stands in the scene itself ([what replicates](../net/using.md#what-replicates)). A prop whose loop jumps back needs a `Kinematic` `Rigidbody`, or the others see it slide back.
 
 ## Skeletal clips
 
