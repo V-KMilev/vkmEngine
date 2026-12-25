@@ -24,6 +24,10 @@ NO_PROJECT = "Name a project's folder, or make one with `vkm new <name>`."
 # The names of what the tools write into a project, in .gitignore's syntax, which becomes a new project's .gitignore. tests/cli checks that describe's `generated` folders agree.
 GENERATED_FILE = TOOL_DIR / "generated.txt"
 
+# The manual on the web, whose first page has no address of its own. Every other page is at its path under docs/.
+MANUAL = "https://vkmengine.com/docs/"
+FIRST_PAGE = "getting-started"
+
 
 class Folders:
     """A project's folders by their role, as the cook gave them (roots.h's VKM_PROJECT_FOLDERS), such as `project.folders.sources`."""
@@ -132,7 +136,7 @@ def make_this_engines(root: Path, *naming: str) -> int:
 
 def template_folder(chosen: str) -> Path:
     """Return the folder of the template `chosen`: a folder's path, or a name among the engine's templates and then among its examples."""
-    if "/" in chosen or os.sep in chosen:
+    if "/" in chosen or os.sep in chosen or chosen in (os.curdir, os.pardir):
         return Path(chosen).resolve()
     engine = development()
     places = (engine.templates, engine.examples)
@@ -143,26 +147,44 @@ def template_folder(chosen: str) -> Path:
     die(f"no template or example called '{chosen}' in {places[0]} or {places[1]} (there are: {', '.join(known) or 'none'})")
 
 
+def on_the_web(readme: str) -> str:
+    """Return an example's `readme` with each link into the engine's docs/ as that page's address on the web."""
+    def address(link) -> str:
+        return f"]({MANUAL}" + ("" if link[1] == FIRST_PAGE else f"{link[1]}/")
+
+    return re.sub(r"\]\(\.\./\.\./docs/([\w/-]+)\.md", address, readme)
+
+
 def cmd_new(args) -> int:
     template = template_folder(args.template)
-    dest = Path(args.name).resolve()
-    existed = dest.exists()
-    if existed and any(dest.iterdir()):
-        die(f"'{dest}' already exists and is not empty")
-
     # Read before anything is copied, so a template that is not a project leaves nothing behind.
     made_from = describe(template)
     if made_from.root.resolve() != template.resolve():
         die(f"'{template}' is no project, but a folder in {made_from.root}")
 
-    # The tools write into the project's root alone. A folder of the same name deeper down is the template's own.
-    shutil.copytree(
-        template,
-        dest,
-        dirs_exist_ok=True,
-        ignore=lambda folder, _names: made_from.generated if Path(folder) == template else ()
-    )
-    shutil.copyfile(GENERATED_FILE, dest / ".gitignore")
+    dest = Path(args.name).resolve()
+    # The copy would copy itself again and again.
+    if template.resolve() in dest.parents:
+        die(f"'{dest}' is inside '{template}', the project to copy")
+    try:
+        existed = dest.exists()
+        if existed and any(dest.iterdir()):
+            die(f"'{dest}' already exists and is not empty")
+        # The tools write into the project's root alone. A folder of the same name deeper down is the template's own. No repository goes along, the project's or a submodule's, because a push from the copy would go to the first project's.
+        shutil.copytree(
+            template,
+            dest,
+            dirs_exist_ok=True,
+            ignore=lambda folder, _names: (".git", *(made_from.generated if Path(folder) == template else ()))
+        )
+    except OSError as e:
+        die(f"could not make {dest}: {e}")
+    if not (dest / ".gitignore").exists():
+        shutil.copyfile(GENERATED_FILE, dest / ".gitignore")
+    # An example's README links the docs/ in the engine's folder, which a copy is not in.
+    readme = dest / "README.md"
+    if template.parent == development().examples and readme.is_file():
+        readme.write_bytes(on_the_web(readme.read_bytes().decode("utf-8")).encode("utf-8"))
     if rc := make_this_engines(dest, NAME, dest.name):
         shutil.rmtree(dest)
         if existed:

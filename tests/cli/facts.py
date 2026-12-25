@@ -125,6 +125,16 @@ class Facts(unittest.TestCase):
             with self.subTest(source.relative_to(_vkm.ENGINE).as_posix()):
                 self.assertEqual([s for s in strings if engine.ENGINE_FILE in s], [])
 
+    def test_a_new_project_keeps_every_kind_of_art_that_the_engine_reads_in_lfs(self):
+        stated = [_vkm.ENGINE / "src" / "engine" / "io" / "asset" / "asset_names.h", _vkm.ENGINE / "modules" / "vkmAudio" / "vkm_audio" / "decode.h"]
+        lists = re.findall(
+            r"\b(?:(?:IMAGE|MODEL|FONT|DECODABLE)_EXTENSIONS|(?:HDR|TERRAIN)_EXTENSION)\s*=\s*([^;]*);",
+            "\n".join(file.read_text(encoding="utf-8") for file in stated)
+        )
+        self.assertEqual(len(lists), 6, "the engine's lists of art")
+        kept = (_vkm.ENGINE / "templates" / "default" / ".gitattributes").read_text(encoding="utf-8")
+        self.assertEqual([kind for kind in re.findall(r'"(\.\w+)"', "".join(lists)) if f"*{kind} filter=lfs" not in kept], [])
+
     def test_the_largest_side_a_packages_icon_may_have_is_the_engines(self):
         header = (_vkm.ENGINE / "src" / "engine" / "io" / "project" / "project.h").read_text(encoding="utf-8")
         side = re.search(r"MAX_ICON_SIDE\s*=\s*(\d+)", header)

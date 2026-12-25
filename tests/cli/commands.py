@@ -5,9 +5,12 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _vkm
 from _vkm import vkm
@@ -82,6 +85,8 @@ class Commands(unittest.TestCase):
         by_path = vkm("new", where / "by_path", "-t", dev.templates / "default")
         self.assertEqual(by_path.returncode, 0, by_path.stdout)
         self.assertEqual(described(where / "by_path").name, "by_path")
+        here = vkm("new", where / "from_here", "-t", ".", cwd=where / "mygame")
+        self.assertEqual(here.returncode, 0, here.stdout)
 
         again = vkm("new", where / "mygame")
         self.assertEqual(again.returncode, 1)
@@ -93,6 +98,45 @@ class Commands(unittest.TestCase):
         self.assertEqual(no_project.returncode, 1)
         self.assertIn(project.NO_PROJECT, no_project.stdout)
         self.assertFalse((where / "other").exists())
+
+    def test_new_says_why_it_can_make_no_folder(self):
+        where = _vkm.scratch("new_no_folder")
+        (where / "file").write_text("mine", encoding="utf-8")
+        for name in ("file", "file/mygame"):
+            with self.subTest(name):
+                ran = vkm("new", where / name)
+                self.assertEqual(ran.returncode, 1, ran.stdout)
+                self.assertIn(f"vkm: could not make {where / name}: ", ran.stdout)
+                self.assertNotIn("Traceback", ran.stdout)
+        self.assertEqual((where / "file").read_text(encoding="utf-8"), "mine")
+
+    def test_a_project_is_not_copied_into_itself(self):
+        game = _vkm.scratch("new_inside") / "game"
+        self.assertEqual(vkm("new", game).returncode, 0)
+        inside = described(game).folders.scenes / "copy"
+        ran = vkm("new", inside, "-t", game)
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn(f"vkm: '{inside}' is inside '{game}', the project to copy", ran.stdout)
+        self.assertFalse(inside.exists())
+
+    def test_a_copy_of_an_example_links_the_manual_on_the_web(self):
+        where = _vkm.scratch("new_example")
+        dev = engine.Engine(engine.development().file)
+        examples = {readme.parent.name: readme for readme in dev.examples.glob("*/README.md")}
+        # Each README on the default template, because the art of an example is large.
+        small = where / "small"
+        for name, readme in examples.items():
+            shutil.copytree(dev.templates / "default", small / name)
+            shutil.copy(readme, small / name)
+        dev.said["examples"] = str(small)
+        for name in examples:
+            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), mock.patch.object(project, "development", lambda: dev):
+                self.assertEqual(project.cmd_new(types.SimpleNamespace(name=where / name, template=name)), 0)
+                self.assertNotIn("](../../", (where / name / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual(
+            project.on_the_web("[a](../../docs/net/using.md#running-one) [b](../../docs/getting-started.md) [c](#play)"),
+            f"[a]({project.MANUAL}net/using/#running-one) [b]({project.MANUAL}) [c](#play)"
+        )
 
     def test_new_says_a_way_into_the_project_that_the_systems_shell_takes(self):
         for name in ("my game", "R&D"):
@@ -116,6 +160,21 @@ class Commands(unittest.TestCase):
         for name in template.generated:
             self.assertFalse((copy.root / name / "left.txt").exists(), name)
             self.assertTrue((copy.folders.assets / name / "left.txt").is_file(), name)
+
+    def test_a_copy_of_a_project_leaves_its_history_behind_and_keeps_what_it_ignores(self):
+        where = _vkm.scratch("new_history")
+        self.assertEqual(vkm("new", where / "first").returncode, 0)
+        (where / "first" / ".git").mkdir()
+        (where / "first" / ".git" / "config").write_text("[remote]\n", encoding="utf-8")
+        # A submodule's is a file.
+        (where / "first" / "library").mkdir()
+        (where / "first" / "library" / ".git").write_text("gitdir: ../.git/modules/library\n", encoding="utf-8")
+        ignored = "/build/\n/secrets/\n"
+        (where / "first" / ".gitignore").write_text(ignored, encoding="utf-8")
+        ran = vkm("new", where / "second", "-t", where / "first")
+        self.assertEqual(ran.returncode, 0, ran.stdout)
+        self.assertEqual(list((where / "second").rglob(".git")), [])
+        self.assertEqual((where / "second" / ".gitignore").read_text(encoding="utf-8"), ignored)
 
     def test_doctor_reads_the_project_it_is_given(self):
         where = _vkm.scratch("doctor")
