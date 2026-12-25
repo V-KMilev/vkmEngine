@@ -9,16 +9,16 @@ namespace Vkm::Engine {
 
 void HelloBody::write(Network::BitWriter& out) const {
     out.writeU32(schema);
-    out.writeU64(actionNames);
+    out.writeU64(game);
     out.writeU64(world);
     out.writeU16(tickRate);
 }
 
 void HelloBody::read(Network::BitReader& in) {
-    schema      = in.readU32();
-    actionNames = in.readU64();
-    world       = in.readU64();
-    tickRate    = in.readU16();
+    schema   = in.readU32();
+    game     = in.readU64();
+    world    = in.readU64();
+    tickRate = in.readU16();
 }
 
 void RefuseBody::write(Network::BitWriter& out) const {

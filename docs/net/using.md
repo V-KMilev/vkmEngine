@@ -28,13 +28,23 @@ A player past the last seat is refused (`NetEnd::Full`), and a project with zero
 
 ## Hosting from the game
 
-A menu hosts with `net().host(port)` (`NetSession::host`). It starts the game's own server beside the game, on the same project, and joins it as its first player. The others join with `net().connect(address, project().netPort)`: the address as the player typed it, `host` or `host:port`, and the port for one that names none. Leaving the session, by `close()`, a lost connection or the program's end, stops that server. No frame waits for it to end, but the next `host` and the program's end do.
+A menu hosts with `net().host()`. It starts the game's own server beside the game, on the same project, and joins it as its first player. The others join with `net().connect(address)`, where the address is as the player typed it, `host` or `host:port`. The port of both is the project's `netPort`, unless the address names another. Leaving the session, by `close()`, a lost connection or the program's end, stops that server. No frame waits for it to end, but the next `host` and the program's end do.
 
 - **The server is the game's own program**: `vkm_server` in the engine's build, `<name>-server` in a game packaged with `vkm package --server`. Without it `host` answers false, as `NetEnd::NoServer`, and so does port 0, as `NetEnd::NoPort`.
 - **The join waits while the server starts**, up to `NET_LOADING_SECONDS`. If the server ends, the session ends as `NetEnd::ServerEnded`, and the server's own log says why.
 - **Only a game that is played starts one.** A server refuses and goes on serving, and the editor never hosts.
-- **Host and join from a scene as it was loaded**, such as a menu's. The two ends compare the scene's file and not what became of it, so what this computer changed in it before, by playing it offline, stays changed here alone. Load the scene again first.
+- **Host and join from any scene.** A player who stands in another one than the server is told to load the server's. One who stands in the same one keeps it as it is, as the two ends compare the scene's file and not what became of it. So what this computer changed in it before, by playing it offline, stays changed here alone, but for the components that [replicate](#what-replicates): load the scene again first.
 - **A join never waits for the address.** It is found on a thread of its own, a host name by the system's lookup, which can take seconds, and numbers by reading them, while the session is already a `Client` that joins and `describe()` says "looking up". A name that no lookup finds ends the session as `NetEnd::NoAddress`, `Disconnected`, as a server's refusal does. The system says how long a lookup may take. `close()` drops one, and the game can quit in the middle of one.
+- **A join that no server answers ends by itself** after `Network::TIMEOUT_SECONDS`, as `NetEnd::NoAnswer`. A server that falls silent once it let this computer in ends the session as `NetEnd::ServerSilent`.
+- **The menu asks how the join went.** `net().isPlaying()` is true from when the server lets this computer in, and `net().isDisconnected()` once the join has failed or the session is lost. `net().ending()` says why, also after a `host` or a `connect` that answered false, and `toString` puts it in words. Ask in `onRealtimeUpdate`, because `onUpdate` does not run while a menu pauses the game.
+
+**A game whose first scene is a menu sends its server on.** The server starts in the project's first scene, as the game does. A menu has no character to give, so every join would be declined there (`NetEnd::Declined`). A behavior of the menu sends the server on to the level, and whoever joins is told to load that:
+
+```cpp
+void onStart() override {
+    if (net().role() == NetRole::Server) loadScene("scenes/arena.json");
+}
+```
 
 ## What a player is
 
@@ -213,7 +223,7 @@ A behavior's `instantiateShared(prefab, at)` builds a prefab on the server and o
 
 ## Changing scene
 
-A server that loads another scene (`BehaviorBase::loadScene`) takes its players along. It calls the spawn callback again for every seated player, who keeps the same number, and each client loads the scene it is told. The path must name a JSON file inside the project. A player whom the callback gives nothing in the new world is let go. Someone who joins later is told which scene to load.
+A server that loads another scene (`BehaviorBase::loadScene`) takes its players along. It calls the spawn callback again for every seated player, in the order they joined. Each keeps the same number, and each client loads the scene it is told. The path must name a JSON file inside the project. A player whom the callback gives nothing in the new world is let go, and that player's session ends as `NetEnd::ServerClosed`. Whoever joins from another scene is told which one to load.
 
 A client that cannot load the scene loses the session, as after a lost connection ([limits](#limits)). A client that loads a world of its own, as a menu's Quit does, leaves the session and plays offline.
 
@@ -234,7 +244,9 @@ Ask inside the braces and act outside them: at the closing brace everyone is put
 
 ## The handshake
 
-A client can join only a server that runs the same game: the same replicated components, the same actions in `project.json` (in any order), the same entry scene and the same `tickRate`. Any difference is refused (`NetRefusal::Mismatch`, `NetRefusal::TickRate`). The client logs why, and the server logs the first such refusal. A server of another engine build is refused as `NetEnd::OtherBuild`. Packets are neither encrypted nor signed.
+A client can join only a server that runs the same game: the same `version` and `tickRate` in `project.json`, the same actions there (in any order), the same replicated components, and the same file of the scene that the server is in, with the prefabs placed there. Whoever stands in another scene is told to load the server's, and is compared then. Any difference ends the join as `NetEnd::OtherBuild`, and so does a server of another engine. Each end logs what it has, the server for the first such join alone. Packets are neither encrypted nor signed.
+
+**Raise `version` with every build that you give to players.** A client moves its own character ahead of the server, with the numbers and the code of its own copy. If those differ from the server's, that player is pulled back at every step. The session does not compare them: neither the code, nor a prefab that is spawned during play, such as the player's own. It compares the version, and two copies with different ones never play together.
 
 ## Limits
 

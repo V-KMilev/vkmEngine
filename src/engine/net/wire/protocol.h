@@ -23,7 +23,7 @@ constexpr float snapshotRate(uint32_t tickRate) {
 
 constexpr float NET_COMMAND_RATE = 64.0f;  ///< How many command packets a client sends in a second.
 
-constexpr float NET_LOADING_SECONDS = 30.0f;  ///< How long a client may be silent while it loads the world the server moved to.
+constexpr float NET_LOADING_SECONDS = 30.0f;  ///< How long a client may be silent while it loads the server's world.
 
 /**
  * @brief The kind of a payload, which is its first byte.

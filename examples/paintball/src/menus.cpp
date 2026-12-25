@@ -58,7 +58,7 @@ void Menus::onStart() {
         setText(findPart(home, "Join Note"), "STILL JOINING");
     });
     onClick(findPart(home, "Host"), [this, home] {
-        const bool hosting = net().host(project().netPort);
+        const bool hosting = net().host();
         setText(findPart(home, "Host Note"), hosting ? "STARTING THE SERVER" : whyGone(net()));
     });
     onClick(findPart(home, "Join"), [this, home] {
@@ -66,7 +66,7 @@ void Menus::onStart() {
         focusField(findPart(home, "Address"));
     });
     onSubmit(findPart(home, "Address"), [this, home](const std::string& address) {
-        const bool joining = net().connect(address, project().netPort);
+        const bool joining = net().connect(address);
         setText(findPart(home, "Join Note"), joining ? "JOINING " + address : whyGone(net()));
     });
 

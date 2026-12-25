@@ -83,6 +83,7 @@ const char* toString(NetEnd ending) {
         case NetEnd::NoPort:          return "could not bind the port";
         case NetEnd::NoAddress:       return "no such address";
         case NetEnd::NoSocket:        return "could not open a socket";
+        case NetEnd::NoAnswer:        return "the server did not answer";
         case NetEnd::Full:            return "the server is full";
         case NetEnd::Declined:        return "the game declined the connection";
         case NetEnd::OtherBuild:      return "the server runs another version of the game";
@@ -90,8 +91,7 @@ const char* toString(NetEnd ending) {
         case NetEnd::ServerSilent:    return "the server stopped answering";
         case NetEnd::BadWelcome:      return "the server's welcome did not say who this end is";
         case NetEnd::BadWorld:        return "the server named a world this end will not open";
-        case NetEnd::WrongWorld:      return "the world this end loaded is not the server's";
-        case NetEnd::WorldFailed:     return "the world the server moved to did not load here";
+        case NetEnd::WorldFailed:     return "the server's scene did not load here";
         case NetEnd::LeftForOwnWorld: return "this end loaded a world of its own, so it left the game";
         case NetEnd::NoServer:        return "this program has no server of the game's to start";
         case NetEnd::ServerEnded:     return "the server this end started has ended";
@@ -110,7 +110,6 @@ struct NetSession::Impl {
 
     std::future<void>                       stopping;              ///< Of the last server that this end started and left, which takes a moment to end. The program's end waits for it.
     std::unique_ptr<Platform::ChildProcess> besideServer;          ///< The game's server that this end started and plays in (NetSession::host), or null. Before half, so that the client says goodbye before the server stops.
-    uint16_t                                besidePort    = 0;     ///< Where that server takes players.
     float                                   besideSeconds = 0.0f;  ///< Wall time since it started.
 
     std::variant<Offline, NetServer, NetClient, Disconnected> half;  ///< The server while this end serves, the client while it joins or plays.
@@ -165,7 +164,7 @@ NetSession::~NetSession() = default;
 
 bool NetSession::hasGame() {
     if (m_impl->game.tickRate > 0) return true;
-    LOG_ERROR("Cannot open a session: it was given no tick rate or actions (NetSession::setGame)");
+    LOG_ERROR("Cannot open a session: it was given no project (NetSession::setGame)");
     return refuseToOpen(NetEnd::NoGame);
 }
 
@@ -190,16 +189,18 @@ void NetSession::stayOffline(std::string why) {
     m_impl->offlineWhy  = std::move(why);
 }
 
-void NetSession::setGame(uint32_t tickRate, float maxLag, uint32_t actionCount, uint64_t actionNames) {
-    VKM_ASSERT(tickRate <= Config::MAX_TICK_RATE, "the wire's fields hold what the highest tick rate brings");
+void NetSession::setGame(const Project& project, uint32_t actionCount, uint64_t actionNames) {
+    VKM_ASSERT(project.tickRate <= Config::MAX_TICK_RATE, "the wire's fields hold what the highest tick rate brings");
     // No packet checks this count again.
     VKM_ASSERT(actionCount <= MAX_INPUT_ACTIONS, "a command carries at most MAX_INPUT_ACTIONS actions");
     const bool live = m_impl->server() || m_impl->client();
     if (!VKM_GUARD(!live, "a live session plays on the game it opened with")) return;
-    m_impl->game.tickRate    = tickRate;
-    m_impl->game.maxLag      = maxLag;
+    m_impl->game.version     = project.version;
+    m_impl->game.tickRate    = project.tickRate;
+    m_impl->game.maxLag      = project.maxLag;
     m_impl->game.actionCount = actionCount;
     m_impl->game.actionNames = actionNames;
+    m_impl->game.port        = project.netPort;
 }
 
 bool NetSession::serve(uint16_t port, uint32_t maxPlayers) {
@@ -237,27 +238,28 @@ bool NetSession::connect(const Network::Address& server) {
     return join(server);
 }
 
-bool NetSession::connect(const std::string& address, uint16_t defaultPort) {
+bool NetSession::connect(const std::string& address) {
     close();
     if (!mayOpen() || !hasGame()) return false;
     NetClient& client = m_impl->half.emplace<NetClient>(m_impl->game, m_impl->names);
-    client.lookUp(address, [address, defaultPort] {
-        return Network::Address::resolve(address, defaultPort);
+    client.lookUp(address, [address, port = m_impl->game.port] {
+        return Network::Address::resolve(address, port);
     });
     m_impl->ending = NetEnd::None;
     LOG_INFO("Looking up %s", address.c_str());
     return true;
 }
 
-bool NetSession::host(uint16_t port) {
+bool NetSession::host() {
     if (m_impl->server()) {
         LOG_ERROR("Cannot host from the game: this end is the server already");
         return false;
     }
     close();
     if (!mayOpen() || !hasGame()) return false;
+    const uint16_t port = m_impl->game.port;
     if (port == 0) {
-        LOG_ERROR("Cannot host on port 0: the players need to know the port they join at");
+        LOG_ERROR("Cannot host: the project's netPort is 0, and the players need to know the port they join at");
         return refuseToOpen(NetEnd::NoPort);
     }
     const std::filesystem::path program = Roots::serverProgram();
@@ -273,7 +275,6 @@ bool NetSession::host(uint16_t port) {
         return refuseToOpen(NetEnd::NoServer);
     }
     m_impl->besideServer  = std::move(server);
-    m_impl->besidePort    = port;
     m_impl->besideSeconds = 0.0f;
     LOG_INFO("Started the game's server on port %u", port);
     return join(Network::Address{LOOPBACK, port});
@@ -595,15 +596,14 @@ void NetSession::receive(Scene& scene, ResourceManager& resources) {
 void NetSession::clientEnded() {
     const NetClient& client = *m_impl->client();
     const bool starting     = m_impl->besideServer
-        && !client.isPlaying()
-        && client.ending() == NetEnd::ServerSilent
+        && client.ending() == NetEnd::NoAnswer
         && m_impl->besideSeconds < NET_LOADING_SECONDS;
     if (!starting) {
         disconnect(client.ending());
         return;
     }
     LOG_INFO("The game's server is still starting; asking it again");
-    join(Network::Address{LOOPBACK, m_impl->besidePort});
+    join(Network::Address{LOOPBACK, m_impl->game.port});
 }
 
 bool NetSession::spawnWaits(const Scene& scene) const {
@@ -660,7 +660,7 @@ std::string NetSession::consumeSceneToLoad() {
 void NetSession::worldFailed() {
     if (!m_impl->client() || !m_impl->client()->awaitingWorld()) return;
     disconnect(NetEnd::WorldFailed);
-    LOG_ERROR("The world the server moved to did not load here; leaving");
+    LOG_ERROR("The server's scene did not load here; leaving");
 }
 
 void NetSession::deliver(const Scene& scene, EventBus& events) {

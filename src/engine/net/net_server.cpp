@@ -80,6 +80,7 @@ bool NetServer::open(uint16_t port) {
 }
 
 void NetServer::beginTick(uint32_t tick) {
+    m_worldBegun = true;
     for (auto& seat : m_seats) {
         seat->current = seat->commands.next(tick);
     }
@@ -222,10 +223,14 @@ bool NetServer::vetHello(const HelloBody& hello) {
         return turnAway(NetRefusal::Mismatch, "a different build or project. This end replicates: " + NetSchema::describe());
     }
 
-    // Once the session has moved to another scene, a client with a different world is seated and told which to load.
-    const bool movedOn = m_worldGeneration != 0 && isProjectJsonPath(m_game.worldPath);
-    if (!loadedCurrentWorld(hello) && !movedOn) {
-        return turnAway(NetRefusal::Mismatch, "it did not load '" + m_game.worldPath + "' and its prefabs as they are here");
+    // A client predicts with the numbers and the code of its version, and a command has one field for each action, in their order.
+    if (hello.game != m_game.fingerprint()) {
+        return turnAway(NetRefusal::Mismatch, "it is not version '" + m_game.version + "' of this game, or lists other input actions");
+    }
+
+    // Whoever stands in another world is seated and told which scene to load, and compares that one (NetClient::completeWorld).
+    if (!loadedCurrentWorld(hello) && !isProjectJsonPath(m_game.worldPath)) {
+        return turnAway(NetRefusal::Mismatch, "it is in another world, and this one has no scene file that it could be told to load");
     }
 
     // A command is one tick, and NetPacing changes the rate by NetPacing::MAX_DILATION at most.
@@ -233,11 +238,6 @@ bool NetServer::vetHello(const HelloBody& hello) {
         const std::string theirs = std::to_string(hello.tickRate);
         const std::string ours   = std::to_string(m_game.tickRate);
         return turnAway(NetRefusal::TickRate, "it ticks at " + theirs + " a second and this game at " + ours);
-    }
-
-    // A command has one field for each action, in the order of the actions.
-    if (hello.actionNames != m_game.actionNames) {
-        return turnAway(NetRefusal::Mismatch, "it lists other input actions than this game's");
     }
 
     if (m_seats.size() >= m_maxPlayers) {
@@ -271,7 +271,16 @@ void NetServer::greet(Scene& scene, ResourceManager& resources) {
     const PlayerId id     = freePlayerId();
     const EntityId entity = id != NO_PLAYER ? spawnFor(scene, resources, id) : EntityId{};
     if (!entity) {
-        LOG_INFO("Refusing %s: the game declined", m_event.from.toString().c_str());
+        // Its behaviors start with the first tick, and one of a menu can send the server on. A guest without an answer asks again.
+        if (!m_worldBegun) return;
+        // The first alone, as in turnAway().
+        if (m_declined++ == 0) {
+            LOG_INFO(
+                "Refusing %s: the game gave it nothing to drive in '%s'",
+                m_event.from.toString().c_str(),
+                m_game.worldPath.c_str()
+            );
+        }
         refuse(NetRefusal::Declined);
         return;
     }
@@ -373,14 +382,15 @@ void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
             m_game.worldPath.c_str()
         );
     }
-    // Zero is kept for the session's first world, in which vetHello() refuses a client that loaded another scene.
-    if (++m_worldGeneration == 0) ++m_worldGeneration;
+    ++m_worldGeneration;
+    m_worldBegun = false;
     // Every seat before the first spawn: the ids of the new world can repeat those of the old one, and a spawn asks which entities are driven.
     for (auto& seat : m_seats) {
         seat->entity = {};
         seat->commands.clear();
     }
-    for (size_t i = m_seats.size(); i-- > 0;) {
+    // In the order they joined, as at first. Where a seat is dropped, the next one moves to its place.
+    for (size_t i = 0; i < m_seats.size();) {
         Seat& seat = *m_seats[i];
         // The client has the world as it was loaded, so it must be told which of those entities are gone.
         for (const EntityId loaded : m_game.loaded) seat.baseline.seed(loaded);
@@ -394,6 +404,7 @@ void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
         drive(seat, entity);
         // The player may be silent while it loads the new world.
         m_host.setTimeout(seat.peer, NET_LOADING_SECONDS);
+        ++i;
     }
     const char* path = m_game.worldPath.c_str();
     LOG_INFO("Moved the session to '%s'; %zu player(s) told to follow", path, m_seats.size());
@@ -647,7 +658,7 @@ std::string NetServer::describe() const {
         sizeof(line),
         "serving on %u, %zu player(s), worst ping %.0f ms, "
             "worst loss since joining %.1f%%, last round %u B for %u entries of %u "
-            "entities (%u deferred), refused %u mismatched and %u full, "
+            "entities (%u deferred), refused %u mismatched, %u full and %u declined, "
             "%u ticks run on a repeat and %u commands skipped",
         m_host.localPort(),
         m_seats.size(),
@@ -659,6 +670,7 @@ std::string NetServer::describe() const {
         m_lastSnapshot.entitiesDeferred,
         m_refusedMismatch,
         m_refusedFull,
+        m_declined,
         repeated,
         skipped
     );

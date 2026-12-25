@@ -16,7 +16,7 @@ This part lets several people play one game together, each on their own computer
 
 ## A game together
 
-The server loads the project's scene and waits. A client loads the same scene and asks to join. The server checks that both play the same game, gives the client a player number, and asks your game which entity that player drives.
+The server loads the project's scene and waits. A client asks to join. The server checks that both play the same game, gives the client a player number, and asks your game which entity that player drives. A client that is in another scene is told which one to load.
 
 From then on each end runs the same ticks at the same rate. In each tick a client runs its own character from its command, and sends the command. The server runs that command in its own tick, and several times a second sends each client a snapshot with the newest of its commands that it has run. The client compares, and corrects itself if it has to. What it does not run itself it draws a moment late, everything that a snapshot says in one frame ([When it shows](net/using.md#when-it-shows)).
 

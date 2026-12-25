@@ -94,10 +94,10 @@ bool NetClient::open(const Network::Address& server) {
     m_simulated = simulatedTypes();
     // The library repeats this Hello until the server answers.
     HelloBody hello;
-    hello.schema      = NetSchema::fingerprint();
-    hello.actionNames = m_game.actionNames;
-    hello.world       = m_game.world;
-    hello.tickRate    = static_cast<uint16_t>(m_game.tickRate);
+    hello.schema   = NetSchema::fingerprint();
+    hello.game     = m_game.fingerprint();
+    hello.world    = m_game.world;
+    hello.tickRate = static_cast<uint16_t>(m_game.tickRate);
     Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
     hello.write(writer);
     if (!m_guest.connect(server, NET_PROTOCOL, m_payload.data(), m_payload.size())) {
@@ -470,11 +470,7 @@ bool NetClient::receive(Scene& scene, ResourceManager& resources) {
                     LOG_INFO("The server closed the game");
                     return end(NetEnd::ServerClosed);
                 }
-                LOG_ERROR(
-                    "Lost the server: nothing heard for %.0f seconds",
-                    static_cast<double>(Network::TIMEOUT_SECONDS)
-                );
-                return end(NetEnd::ServerSilent);
+                return onSilence();
         }
     }
     return true;
@@ -533,17 +529,14 @@ bool NetClient::onWorld(Network::BitReader& reader) {
     WorldBody world;
     world.read(reader);
     if (reader.failed()) {
-        tellMalformed(NetMessage::World, "The world the server moved to");
+        tellMalformed(NetMessage::World, "The name of the server's scene");
         return true;
     }
     if (world.generation == m_worldGeneration) return true;  // already loaded here; the server may repeat the message until it hears so
 
     // The server chooses this path, so only a scene inside the project is opened.
     if (!isProjectJsonPath(world.path)) {
-        LOG_ERROR(
-            "The server moved to '%s', which is no scene inside the project; leaving",
-            world.path.c_str()
-        );
+        LOG_ERROR("The server is in '%s', which is no scene inside the project; leaving", world.path.c_str());
         return end(NetEnd::BadWorld);
     }
     if (m_world.named && m_world.generation == world.generation) return true;
@@ -554,7 +547,7 @@ bool NetClient::onWorld(Network::BitReader& reader) {
         true,
         false
     };
-    LOG_INFO("The server moved to '%s'; loading it", m_world.path.c_str());
+    LOG_INFO("The server is in '%s'; loading it", m_world.path.c_str());
     return true;
 }
 
@@ -574,7 +567,7 @@ bool NetClient::completeWorld() {
             static_cast<unsigned long long>(m_game.world),
             static_cast<unsigned long long>(world.fingerprint)
         );
-        return end(NetEnd::WrongWorld);
+        return end(NetEnd::OtherBuild);
     }
     m_worldGeneration = world.generation;
     LOG_INFO("Playing on in '%s'", world.path.c_str());
@@ -595,7 +588,11 @@ bool NetClient::onRefused() {
     const NetEnd why = endingOf(refusal.reason);
     LOG_ERROR("Refused: %s", toString(why));
     if (refusal.reason == NetRefusal::Mismatch) {
-        LOG_ERROR("This end replicates: %s", NetSchema::describe().c_str());
+        LOG_ERROR(
+            "This end plays version '%s' and replicates: %s",
+            m_game.version.c_str(),
+            NetSchema::describe().c_str()
+        );
     } else if (refusal.reason == NetRefusal::TickRate) {
         LOG_ERROR(
             "This end ticks at %u a second; the project's tickRate must match the server's",
@@ -603,6 +600,16 @@ bool NetClient::onRefused() {
         );
     }
     return end(why);
+}
+
+bool NetClient::onSilence() {
+    const double seconds = static_cast<double>(Network::TIMEOUT_SECONDS);
+    if (!isPlaying()) {
+        LOG_ERROR("Cannot join: no server answered for %.0f seconds", seconds);
+        return end(NetEnd::NoAnswer);
+    }
+    LOG_ERROR("Lost the server: nothing heard for %.0f seconds", seconds);
+    return end(NetEnd::ServerSilent);
 }
 
 void NetClient::savePredicted(const Scene& scene, std::vector<DrawnFrom>& takenFrom) {
@@ -902,9 +909,8 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
 
     // Some slot was already taken here.
     if (slots && Prefab::builtSlotsOf(scene, root) != spawn.slots) {
-        LOG_WARNING(
-            "'%s' (slot %u here) was not built into every slot the server used; a later spawn may "
-                "find one taken",
+        LOG_INFO(
+            "'%s' (slot %u here) was not built into every slot the server used",
             spawn.prefab.c_str(),
             root.slot()
         );

@@ -23,6 +23,7 @@ class EventBus;
 class ResourceManager;
 class Scene;
 struct InputCommand;
+struct Project;
 struct Transform;
 
 /**
@@ -103,7 +104,7 @@ class NetSession {
         void setWorld(uint64_t fingerprint, const Scene& scene, const std::string& path = {});
 
         /**
-         * @brief Take the scene that the server has moved to and this end must load.
+         * @brief Take the scene that the server is in and this end must load.
          *
          * It is given once.
          *
@@ -123,12 +124,11 @@ class NetSession {
          *
          * Not during a session.
          *
-         * @param tickRate    Ticks a second, up to Config::MAX_TICK_RATE. No session opens at zero.
-         * @param maxLag      The longest round trip this end makes up for, in seconds (Project::maxLag).
-         * @param actionCount How many actions the project has, and each command carries.
+         * @param project     Its version, tick rate, longest lag and port.
+         * @param actionCount How many actions it has, and each command carries.
          * @param actionNames InputMap::actionFingerprint().
          */
-        void setGame(uint32_t tickRate, float maxLag, uint32_t actionCount, uint64_t actionNames);
+        void setGame(const Project& project, uint32_t actionCount, uint64_t actionNames);
 
         /**
          * @brief Never open a session from now on.
@@ -167,23 +167,21 @@ class NetSession {
          *
          * No frame waits for the address: it is found on a thread of its own, while the session is a Client that joins. A host given as a name is looked up; one given as numbers is read. When nothing is found the session ends as NetEnd::NoAddress.
          *
-         * @param address     "host" or "host:port".
-         * @param defaultPort The port when @p address names none.
+         * @param address As a player types it: "host", where the project's port is meant, or "host:port".
          * @return False when setGame() was not called, or this end stays offline; ending() says which.
          */
-        bool connect(const std::string& address, uint16_t defaultPort);
+        bool connect(const std::string& address);
 
         /**
-         * @brief Host the game from this end: start the game's server (Roots::serverProgram) beside this program on the open project, and join it.
+         * @brief Host the game from this end: start the game's server (Roots::serverProgram) beside this program, on the open project and its port, and join it.
          *
          * Leaving the session stops that server. No frame waits for it to end, but the next host() and the program's end do.
          *
          * The join waits while the server starts, up to NET_LOADING_SECONDS.
          *
-         * @param port Where the server takes players, this end among them. Not zero.
-         * @return False on a server, which goes on serving. Also when no server starts or no socket opens, @p port is zero, setGame() was not called, or this end stays offline; ending() then says which.
+         * @return False on a server, which goes on serving. Also when no server starts or no socket opens, the project's port is zero, setGame() was not called, or this end stays offline; ending() then says which.
          */
-        bool host(uint16_t port);
+        bool host();
 
         /**
          * @brief Say goodbye and go back to Offline.

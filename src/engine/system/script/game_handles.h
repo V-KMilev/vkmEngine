@@ -188,11 +188,11 @@ class GameNet {
         GameNet& operator=(GameNet && other) = delete;
 
     public:
-        /// @copydoc NetSession::connect(const std::string&, uint16_t)
-        bool connect(const std::string& address, uint16_t defaultPort) { return m_net.connect(address, defaultPort); }
+        /// @copydoc NetSession::connect(const std::string&)
+        bool connect(const std::string& address) { return m_net.connect(address); }
 
         /// @copydoc NetSession::host
-        bool host(uint16_t port) { return m_net.host(port); }
+        bool host() { return m_net.host(); }
 
         /// @copydoc NetSession::close
         void close() { m_net.close(); }

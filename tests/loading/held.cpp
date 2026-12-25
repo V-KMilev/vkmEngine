@@ -232,5 +232,5 @@ TEST("a world whose server never answers is covered until the connection fails, 
         return !match.client.engine().sceneChange().arriving();
     }, &relay);
     CHECK(came >= silence);
-    CHECK(ending == NetEnd::ServerSilent);
+    CHECK(ending == NetEnd::NoAnswer);
 }

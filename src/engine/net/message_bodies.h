@@ -11,12 +11,12 @@ namespace Vkm::Engine {
 
 // What each message of a join carries, and each payload after its kind (writeKind). Every layout is written and read in one place.
 
-/// What a Hello carries: which build and world the client has.
+/// What a Hello carries: which build, game and world the client has.
 struct HelloBody {
-    uint32_t schema      = 0;  ///< NetSchema::fingerprint().
-    uint64_t actionNames = 0;  ///< InputMap::actionFingerprint() of the project's actions.
-    uint64_t world       = 0;  ///< The fingerprint of the world the client loaded.
-    uint16_t tickRate    = 0;  ///< Ticks a second.
+    uint32_t schema   = 0;  ///< NetSchema::fingerprint().
+    uint64_t game     = 0;  ///< NetGame::fingerprint().
+    uint64_t world    = 0;  ///< The fingerprint of the world the client loaded.
+    uint16_t tickRate = 0;  ///< Ticks a second.
 
     /// Write the fields as the bytes of a Hello.
     void write(Network::BitWriter& out) const;
@@ -61,7 +61,7 @@ struct WelcomeBody {
     void read(Network::BitReader& in);
 };
 
-/// What a World message carries: the scene the server moved to, which the client must load.
+/// What a World message carries: the scene the server is in, which the client must load.
 struct WorldBody {
     uint8_t     generation  = 0;  ///< The number of this world, which the server counts up.
     uint64_t    fingerprint = 0;  ///< Of the scene, so the client can tell that it loaded the same one.

@@ -32,7 +32,7 @@
 namespace {
 
 struct Args {
-    std::string             server;            ///< The address of a game to join, as text, because the project gives the port when it has none. Empty for none.
+    std::string             server;            ///< The address of a game to join, as it was typed. Empty for none.
     std::string             bench;             ///< The file of a bench plan to run, or empty.
     bool                    windowed = false;  ///< The game stays in a window, whatever the player chose.
     Vkm::Engine::RenderMode view{};            ///< A debug view to show in place of the picture. Lit is the picture itself.
@@ -104,7 +104,7 @@ bool joinGame(Vkm::App::Host& host, const Args& args) {
         LOG_ERROR("This project has no vkmSetupNetwork entry, so it cannot join a game");
         return false;
     }
-    return net.connect(args.server, host.project().netPort);
+    return net.connect(args.server);
 }
 
 int play(int argc, char** argv, Vkm::App::Host& host) {

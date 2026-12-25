@@ -161,7 +161,7 @@ class NetClient {
         /// See NetSession::consumeSceneToLoad.
         std::string consumeSceneToLoad();
 
-        /// Whether the server has moved to a world that this end does not play in yet.
+        /// Whether the server is in a world that this end does not play in yet.
         bool awaitingWorld() const { return m_world.named; }
 
         /**
@@ -296,6 +296,7 @@ class NetClient {
 
         bool onWelcome();
         bool onRefused();
+        bool onSilence();
         bool onPayload(Scene& scene, ResourceManager& resources);
         void onSnapshot(Scene& scene, ResourceManager& resources, Network::BitReader& reader);
         bool onWorld(Network::BitReader& reader);

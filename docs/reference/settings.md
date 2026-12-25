@@ -125,7 +125,7 @@ What a project.json says about its game. `#include "io/project/project.h"`.
 |---|---|---|---|---|
 | `name` | `std::string` |  |  | Titles the window and names the project everywhere |
 | `icon` | `std::string` |  |  | The game's icon, its window's and its executable's: a small square PNG in the project; none wears the engine's |
-| `version` | `std::string` |  |  | The game's own version, which names its packages |
+| `version` | `std::string` |  |  | The game's own version: it names the packages, and a server takes only players who have the same |
 | `engineVersion` | `std::string` |  |  | The engine release it is made for; `vkm update` moves it to this one |
 | `entryScene` | `std::string` |  |  | The scene the runtime and the server boot, relative to the project root |
 | `tickRate` | `uint32_t` | `DEFAULT_TICK_RATE` | MIN_TICK_RATE to MAX_TICK_RATE | Simulation ticks a second, at both ends |

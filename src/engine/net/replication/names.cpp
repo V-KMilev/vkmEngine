@@ -5,6 +5,7 @@
 #include "vkm_log/logger.h"
 
 #include "base/container/slot_allocator.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/scene.h"
 
 namespace Vkm::Engine {
@@ -33,18 +34,17 @@ EntityId NetNames::find(const Scene& scene, uint32_t slot) const {
 EntityId NetNames::claim(Scene& scene, uint32_t slot) {
     if (const EntityId known = find(scene, slot)) return known;
 
-    // When the server's slot is not free here, an entity of this end's own is in it.
+    // An entity of this end's own, such as one made before the join, can stand in the server's slot.
     EntityId made = scene.liveAt(slot) ? EntityId{} : scene.createEntityAt(slot);
     if (!made) {
         if (slot == 0 || slot > SlotAllocator::MAX_CLAIMED_INDEX) return {};
         made = scene.createEntity();
         if (!m_crowded) {
-            LOG_WARNING(
-                "The server named slot %u, where this end's own entity stands: it is made at slot %u "
-                "instead, out of the server's slot order, as the server has made more entities than the room "
-                "a client leaves it",
+            LOG_INFO(
+                "The server's entity at slot %u is made at slot %u here, as %s stands there",
                 slot,
-                made.slot()
+                made.slot(),
+                described(scene, scene.liveAt(slot)).c_str()
             );
             m_crowded = true;
         }

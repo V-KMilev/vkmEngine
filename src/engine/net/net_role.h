@@ -31,15 +31,15 @@ enum class NetEnd : uint8_t {
     NoPort,           ///< The port would not bind.
     NoAddress,        ///< The address to join named no place: it was null, or no lookup found its host.
     NoSocket,         ///< No socket would open to join from.
+    NoAnswer,         ///< No server answered the join: none runs at the address, or none is reached there.
     Full,             ///< The server has no seat left.
     Declined,         ///< The server's game gave this player nothing to drive (NetSession::onSpawn).
     OtherBuild,       ///< The server is another build of the game: another version, other data or another engine. The two logs say what each end has.
     ServerClosed,     ///< The server said goodbye.
     ServerSilent,     ///< The server stopped answering.
     BadWelcome,       ///< The server's welcome did not say who this end is.
-    BadWorld,         ///< The server moved to a world whose path names no scene inside the project.
-    WrongWorld,       ///< The world this end loaded is not the one the server holds.
-    WorldFailed,      ///< The world the server moved to did not load here.
+    BadWorld,         ///< The server is in a world whose path names no scene inside the project.
+    WorldFailed,      ///< The server's scene did not load here.
     LeftForOwnWorld,  ///< This end loaded a world of its own.
     NoServer,         ///< This program has no server of the game's, or it did not start (NetSession::host).
     ServerEnded,      ///< The server this end started beside it has ended.

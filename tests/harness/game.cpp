@@ -46,6 +46,12 @@ class Driver : public System {
         std::function<bool(int)> m_each;
 };
 
+Project projectAt(const Vkm::Engine::Engine& engine, uint32_t tickRate) {
+    Project project = engine.project();
+    project.tickRate = tickRate;
+    return project;
+}
+
 } // namespace
 
 Game::Game(uint32_t tickRate, App::Shows shows)
@@ -75,17 +81,19 @@ int Game::runUntil(int most, const std::function<bool(int frame)>& done, int ste
     return at;
 }
 
-bool Game::serve(uint16_t port, uint32_t maxPlayers, uint32_t tickRate) {
+void Game::giveGame(const Project& project) {
     const InputMap& input = m_engine.input();
     m_engine.net().close();
-    m_engine.net().setGame(tickRate, Project{}.maxLag, input.actionCount(), input.actionFingerprint());
+    m_engine.net().setGame(project, input.actionCount(), input.actionFingerprint());
+}
+
+bool Game::serve(uint16_t port, uint32_t maxPlayers, uint32_t tickRate) {
+    giveGame(projectAt(m_engine, tickRate));
     return m_engine.net().serve(port, maxPlayers);
 }
 
 bool Game::join(const Network::Address& server, uint32_t tickRate) {
-    const InputMap& input = m_engine.input();
-    m_engine.net().close();
-    m_engine.net().setGame(tickRate, Project{}.maxLag, input.actionCount(), input.actionFingerprint());
+    giveGame(projectAt(m_engine, tickRate));
     return m_engine.net().connect(server);
 }
 

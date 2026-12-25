@@ -61,10 +61,13 @@ class Game {
         Engine::Clock&           clock()     { return m_engine.clock(); }
         Engine::EventBus&        events()    { return m_engine.events(); }
 
-        /// Serves a game on @p port at @p tickRate, as vkm_server does.
+        /// Closes the session, and gives it @p project to play with the actions that the engine has now.
+        void giveGame(const Engine::Project& project);
+
+        /// Serves the engine's project on @p port at @p tickRate, as vkm_server does.
         bool serve(uint16_t port, uint32_t maxPlayers, uint32_t tickRate);
 
-        /// Joins the game at @p server at @p tickRate, as vkm_runtime does.
+        /// Joins the game at @p server with the engine's project at @p tickRate, as vkm_runtime does.
         bool join(const Network::Address& server, uint32_t tickRate);
 
         Engine::Engine&  engine()  { return m_engine; }

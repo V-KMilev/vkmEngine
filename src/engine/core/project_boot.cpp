@@ -16,7 +16,7 @@ void openProject(FrameContext& session, const Project& project) {
     session.clock.setTickRate(opened.tickRate);
     session.input.setActions(opened.actions);
     const InputMap& input = session.input;
-    session.net.setGame(opened.tickRate, opened.maxLag, input.actionCount(), input.actionFingerprint());
+    session.net.setGame(opened, input.actionCount(), input.actionFingerprint());
     if (opened.render != session.graphics.project()) session.graphics.setProject(opened.render);
 }
 

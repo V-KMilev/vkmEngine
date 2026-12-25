@@ -22,7 +22,6 @@
 #include "vkm_network/udp_socket.h"
 #include "vkm_platform/process/child_process.h"
 
-#include "core/input_map.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
 #include "host.h"
@@ -106,13 +105,6 @@ std::filesystem::path servedProject(const std::string& behavior = "") {
     return root;
 }
 
-NetSession& givenGame(Game& client, const Project& project) {
-    const InputMap& input = client.engine().input();
-    NetSession& net = client.engine().net();
-    net.setGame(project.tickRate, project.maxLag, input.actionCount(), input.actionFingerprint());
-    return net;
-}
-
 void playAgainst(Game& client, const std::function<bool()>& done) {
     client.run(60 * 60, [&](int) {
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -191,7 +183,7 @@ TEST("a server refuses a player whose game replicates other types, and both ends
     CHECK(!seated);
     CHECK(refused);
     CHECK(net.ending() == NetEnd::OtherBuild);
-    CHECK(countInLog("This end replicates: ") == 1);
+    CHECK(countInLog("This end plays version '") == 1);
     CHECK(countInLog("Health") == 0);
     CHECK(countIn(server.output, ": a different build or project. This end replicates: ") == 1);
     CHECK(countIn(server.output, ", Health") >= 2);
@@ -302,9 +294,12 @@ TEST("a server stopped while it boots ends at its first frame, though it was sta
 TEST("a game whose server ends as it starts is told so") {
     noDisplay();
     openProject("empty");  // no server can serve it
+    Project project;
+    project.netPort = freePort();
     Game game;
-    NetSession& net = givenGame(game, Project{});
-    REQUIRE(net.host(freePort()));
+    game.giveGame(project);
+    NetSession& net = game.engine().net();
+    REQUIRE(net.host());
     playAgainst(game, [&] { return net.isDisconnected(); });
     CHECK(net.ending() == NetEnd::ServerEnded);
 }
@@ -313,10 +308,12 @@ TEST("a game whose server ends as it starts is told so") {
 TEST("leaving a hosted game holds up no frame, though its server does not answer, and the next one starts once that server is gone") {
     noDisplay();
     openProject("empty");
+    Project project;
+    project.netPort = freePort();
     Game game;
-    NetSession& net     = givenGame(game, Project{});
-    const uint16_t port = freePort();
-    REQUIRE(net.host(port));
+    game.giveGame(project);
+    NetSession& net = game.engine().net();
+    REQUIRE(net.host());
     pid_t server = 0;
     std::ifstream("/proc/thread-self/children") >> server;
     REQUIRE(server > 0);
@@ -328,7 +325,7 @@ TEST("leaving a hosted game holds up no frame, though its server does not answer
     const auto left = std::chrono::steady_clock::now();
     net.close();
     CHECK(std::chrono::steady_clock::now() - left < ChildProcess::DEFAULT_GRACE / 2);
-    REQUIRE(net.host(port));
+    REQUIRE(net.host());
     CHECK(::kill(server, 0) != 0);
 }
 #endif
@@ -347,12 +344,13 @@ TEST("a game that hosts from its menu starts its server beside it, plays there, 
         // The log of the last try could be mistaken for this one's.
         std::error_code ec;
         std::filesystem::remove(log, ec);
+        project.netPort = port;
         Game client;
         client.engine().open(project);
         REQUIRE(Vkm::App::bootPlayedWorld(client.engine()));
-        NetSession& net = givenGame(client, project);
+        NetSession& net = client.engine().net();
         REQUIRE(module.setupNetwork(net, client.engine().carried()));
-        REQUIRE(net.host(port));
+        REQUIRE(net.host());
 
         playAgainst(client, [&] {
             seated = net.isPlaying();

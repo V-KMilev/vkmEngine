@@ -145,10 +145,11 @@ constexpr int LOOKUP_FRAMES = 20000;  ///< Of a millisecond at the least, for an
 // Lets that thread run between two frames.
 void giveWay() { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
 
-// The game that Game::join gives, for a join by name.
-void giveGame(Game& game) {
-    const InputMap& input = game.engine().input();
-    game.engine().net().setGame(TICK_RATE, Project{}.maxLag, input.actionCount(), input.actionFingerprint());
+// The project that Game::join plays in a Match, for a test that changes it.
+Project playedProject() {
+    Project project;
+    project.tickRate = TICK_RATE;
+    return project;
 }
 
 } // namespace
@@ -252,7 +253,7 @@ TEST("a body the server turned before its client joined, or turns in play, is tu
     });
 }
 
-TEST("a slot the server names where this end's own entity stands is made elsewhere, said once a session") {
+TEST_WITH_INFO_LOG("a slot the server names where this end's own entity stands is made elsewhere, said once a session") {
     Scene scene;
     NetNames names;
     names.adoptWorld(scene);
@@ -263,19 +264,19 @@ TEST("a slot the server names where this end's own entity stands is made elsewhe
     const EntityId eight = names.claim(scene, 8);
     CHECK((seven && seven != mine && eight && eight != other));
     CHECK(names.claim(scene, 7) == seven);
-    CHECK(countInLog("where this end's own entity stands") == 1);
+    CHECK(countInLog("is made at slot") == 1);
 
     names.adoptWorld(scene);
     const EntityId later = scene.createEntityAt(20);
     CHECK(names.claim(scene, 20) != later);
-    CHECK(countInLog("where this end's own entity stands") == 2);
+    CHECK(countInLog("is made at slot") == 2);
 
     // A session in the same world logs it again, also when the last one had no entity left at its end.
     names.forget(scene, 20);
     names.endSession();
     names.sweepEnded(scene);
     CHECK(names.claim(scene, 20) != later);
-    CHECK(countInLog("where this end's own entity stands") == 3);
+    CHECK(countInLog("is made at slot") == 3);
 }
 
 TEST("a late joiner gets the whole world as it stands") {
@@ -1137,7 +1138,7 @@ TEST("a client logs each kind of payload that does not decode once, a snapshot, 
         if (frame == 180) CHECK(match.clientNet().isPlaying());
     }, &relay);
     CHECK(countInLog("A snapshot did not decode") == 1);
-    CHECK(countInLog("The world the server moved to did not decode") == 1);
+    CHECK(countInLog("The name of the server's scene did not decode") == 1);
     CHECK(countInLog("A payload of the server's did not decode") == 1);
 }
 
@@ -1218,24 +1219,26 @@ TEST("a join by a name whose lookup stalls holds up neither the frame nor a work
 TEST("a join by a name that no lookup finds is refused, saying so") {
     Game game;
     NetSession& net = game.engine().net();
-    giveGame(game);
+    game.giveGame(playedProject());
 
-    REQUIRE(net.connect(NOWHERE, Project{}.netPort));
+    REQUIRE(net.connect(NOWHERE));
     CHECK(net.role() == NetRole::Client);
     REQUIRE(game.runUntil(LOOKUP_FRAMES, [&](int) { giveWay(); return net.isDisconnected(); }) >= 0);
     CHECK(net.ending() == NetEnd::NoAddress);
     CHECK(countInLog("Cannot join " + NOWHERE) == 1);
 }
 
-TEST("a join by an address in words plays once the server is found") {
+TEST("a join by an address in words that names no port plays at the project's once the server is found") {
     Match match;
     NetSession& net = match.clientNet();
-    giveGame(match.client);
-    REQUIRE(net.connect("127.0.0.1", match.port));
+    Project served  = playedProject();
+    served.netPort = match.port;
+    match.client.giveGame(served);
+    REQUIRE(net.connect("127.0.0.1"));
     CHECK(match.playUntil(LOOKUP_FRAMES, [&](int) { giveWay(); return net.isPlaying(); }, nullptr, false) >= 0);
 }
 
-TEST("a join from another world is refused, saying so") {
+TEST("a join from another world than the server's is refused where no scene file names that one, saying so") {
     Match match(2);
     match.play(60, [&](int frame) {
         if (frame < 60) return;
@@ -1243,6 +1246,23 @@ TEST("a join from another world is refused, saying so") {
         CHECK(match.clientNet().ending() == NetEnd::OtherBuild);
         CHECK(match.serverNet().playerCount() == 0);
     });
+    CHECK(countInLog("no scene file") == 1);
+}
+
+TEST("a join with another version of the game is refused, and each end logs the version it has") {
+    Match match;
+    Project newer = playedProject();
+    newer.version = "1.1.0";
+    match.client.giveGame(newer);
+    REQUIRE(match.clientNet().connect(loopback(match.port)));
+    match.play(60, [&](int frame) {
+        if (frame < 60) return;
+        CHECK(match.clientNet().isDisconnected());
+        CHECK(match.clientNet().ending() == NetEnd::OtherBuild);
+        CHECK(match.serverNet().playerCount() == 0);
+    }, nullptr, false);
+    CHECK(countInLog("it is not version ''") == 1);
+    CHECK(countInLog("This end plays version '1.1.0'") == 1);
 }
 
 TEST("a join with another set of actions is refused, and the server logs the first refusal once") {
@@ -1260,6 +1280,60 @@ TEST("a join with another set of actions is refused, and the server logs the fir
         CHECK(std::atoi(said.c_str() + refused + 8) >= 2);
     }, &relay);
     CHECK(countInLog("Refusing") == 1);
+}
+
+TEST_WITH_INFO_LOG("a join that the game declines is counted each time it comes, and the server logs the first alone") {
+    Match match;
+    match.serverNet().onSpawn([](Scene&, ResourceManager&, PlayerId) { return EntityId{}; }, {});
+    Relay relay(match.port);
+    relay.duplicateUp(true);
+    match.play(120, [&](int frame) {
+        if (frame < 120) return;
+        CHECK(match.clientNet().ending() == NetEnd::Declined);
+        const std::string before = " full and ";
+        const std::string said   = match.serverNet().describe();
+        const size_t declined    = said.find(before);
+        REQUIRE(declined != std::string::npos);
+        CHECK(std::atoi(said.c_str() + declined + before.size()) >= 2);
+    }, &relay);
+    CHECK(countInLog("Refusing") == 1);
+}
+
+TEST("a join that the game gives nothing is declined from the world's first tick on, and goes on asking before") {
+    registerEngineNetTypes();
+    Game host, guest;
+    NetGame game;
+    game.tickRate  = TICK_RATE;
+    game.maxLag    = Project{}.maxLag;
+    game.worldPath = "scenes/menu.json";
+    NetSession::SpawnPlayer   spawn   = [](Scene&, ResourceManager&, PlayerId) { return EntityId{}; };
+    NetSession::DespawnPlayer despawn = [](Scene&, ResourceManager&, PlayerId, EntityId) {};
+    NetServer server(game, 1, spawn, despawn);
+    REQUIRE(server.open(0));
+    NetNames names;
+
+    // Whether a client that asks to join still does after a second.
+    const auto stillAsks = [&](NetClient& client) {
+        constexpr float FRAME = 1.0f / TICK_RATE;
+        for (int i = 0; i < static_cast<int>(TICK_RATE); ++i) {
+            if (!client.receive(guest.scene(), guest.resources())) return false;
+            server.receive(host.scene(), host.resources());
+            client.advance(FRAME);
+            server.advance(FRAME);
+        }
+        return true;
+    };
+    NetClient first(game, names);
+    REQUIRE(first.open(loopback(server.localPort())));
+    CHECK(stillAsks(first));
+    server.beginTick(1);
+    CHECK(!stillAsks(first));
+    CHECK(first.ending() == NetEnd::Declined);
+
+    server.changeWorld(host.scene(), host.resources());
+    NetClient second(game, names);
+    REQUIRE(second.open(loopback(server.localPort())));
+    CHECK(stillAsks(second));
 }
 
 TEST("a server reads no more datagrams in a frame than its seats send in the longest one, so a join behind as many waits a frame") {
@@ -1292,6 +1366,31 @@ TEST("a server that serves again seats its players from number one again") {
     });
     CHECK(first == 1);
     CHECK(again == 1);
+}
+
+TEST("a change of scene asks for each player's character in the order they joined, and lets only the one go who gets none there") {
+    Match match;
+    std::vector<PlayerId> asked;
+    match.serverNet().onSpawn(
+        [&](Scene&, ResourceManager&, PlayerId id) {
+            asked.push_back(id);
+            const bool isFirstThere = asked.size() == 3;
+            return isFirstThere ? EntityId{} : match.walkers[id - 1];
+        },
+        {}
+    );
+    match.playTwo(21, [&](int frame) {
+        if (frame == 20) {
+            CHECK(asked == std::vector<PlayerId>{1, 2});
+            match.server.scene().clear();
+            match.lay(match.server, 1);
+            match.serverNet().setWorld(1, match.server.scene(), "scenes/next.json");
+        }
+        if (frame < 21) return;
+        CHECK(match.serverNet().playerCount() == 1);
+        CHECK(match.serverNet().playerOf(match.walkers[1]) == 2);
+    }, 1);
+    CHECK(asked == std::vector<PlayerId>{1, 2, 1, 2});
 }
 
 TEST("a server that serves again says its first refusal of a mismatched join again") {
@@ -1526,6 +1625,49 @@ TEST("a client whose character the server spawns from a prefab drives it whole f
     CHECK(logText().empty());
 }
 
+TEST("a client that made entities of its own before it joined, as a HUD, drives the character the server spawns from a prefab, and joining logs no warning") {
+    openProject();
+    {
+        World author;
+        const EntityId walker = addWalker(author.scene, glm::vec3(0.0f));
+        const EntityId hat    = author.scene.createEntity();
+        author.scene.add(hat, Transform{});
+        HierarchyOperations::setParent(author.scene, hat, walker);
+        REQUIRE(Prefab::save(author.scene, walker, "prefabs/player.json", author.resources));
+    }
+    Match match;
+    addEye(match.server);
+    addEye(match.client);
+    for (int i = 0; i < 4; ++i) match.client.scene().createEntity();
+    NetSession& net = match.serverNet();
+    EntityId theirs;
+    net.onSpawn(
+        [&](Scene& scene, ResourceManager& resources, PlayerId) {
+            Transform at;
+            at.position = {0.0f, 0.9f, 4.0f};
+            theirs      = net.instantiateShared(scene, resources, "prefabs/player.json", at);
+            return theirs;
+        },
+        [](Scene&, ResourceManager&, PlayerId, EntityId) {}
+    );
+    match.play(90, [&](int frame) {
+        if (frame == 30) match.hold(Key::D);
+        if (frame == 45) match.hold(Key::D, false);
+        if (frame < 90) return;
+        Scene& server = match.server.scene();
+        Scene& client = match.client.scene();
+        const EntityId mine = match.clientNet().localEntity();
+        REQUIRE(mine);
+        CHECK(childrenOf(client, mine) == 1);
+        // The client's own stand in the slots of both.
+        CHECK(mine.slot() != theirs.slot());
+        CHECK(Prefab::builtSlotsOf(client, mine) != Prefab::builtSlotsOf(server, theirs));
+        CHECK(positionOf(client, mine).x > 0.1f);
+        CHECK_NEAR(positionOf(client, mine), positionOf(server, theirs), PREDICTED);
+    });
+    CHECK(logText().empty());
+}
+
 TEST("a client's own entity made before it joined is not written over by the server's in its slot") {
     Match match;
     EntityId mineAlone, serversNew;
@@ -1550,7 +1692,7 @@ TEST("a client's own entity made before it joined is not written over by the ser
     CHECK(serversNew.slot() == mineAlone.slot());
 }
 
-TEST("a client's own entities made while it plays leave the server's slots free, so a spawn lands in them") {
+TEST_WITH_INFO_LOG("a client's own entities made while it plays leave the server's slots free, so a spawn lands in them") {
     openProject();
     {
         World author;

@@ -468,14 +468,16 @@ TEST("a track draws two samples with a jump between them as a cut at the second,
     CHECK(at.x == 2.0f + JUMP);
 }
 
-TEST("hosting from the game is refused on a server, which goes on serving, and on port 0") {
+TEST("hosting from the game is refused on a server, which goes on serving, and in a project whose port is 0") {
     Game game;
     NetSession& net = game.engine().net();
     REQUIRE(game.serve(0, 1, TICK_RATE));
-    CHECK(!net.host(Project{}.netPort));
+    CHECK(!net.host());
     CHECK(net.role() == NetRole::Server);
 
-    net.close();
-    CHECK(!net.host(0));
+    Project portless;
+    portless.netPort = 0;
+    game.giveGame(portless);
+    CHECK(!net.host());
     CHECK(net.ending() == NetEnd::NoPort);
 }

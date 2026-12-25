@@ -31,7 +31,7 @@ When another world replaces this one, the player's entity goes with the old worl
 
 ## Identity is the server's slot
 
-On the wire an entity is named by its slot in the server's `Scene`. Both ends load the same scene file, which records the slots. The program tells the session which world it opened (`NetSession::setWorld`), with a fingerprint of it (`fingerprintWorld`). A client keeps a table of what the server's slots name in its own scene (`NetNames`). While it plays, the entities it makes for itself take slots above those that the server is likely to use (`Scene::reserveSlotsBelow`). The slots matter because the simulation walks entities in slot order, and a replay must visit bodies in the server's order.
+On the wire an entity is named by its slot in the server's `Scene`. Both ends load the same scene file, which records the slots. The program tells the session which world it opened (`NetSession::setWorld`), with a fingerprint of it (`fingerprintWorld`). A client keeps a table of what the server's slots name in its own scene (`NetNames`). While it plays, the entities it makes for itself take slots above those that the server is likely to use (`Scene::reserveSlotsBelow`). One that it made before it joined, such as a HUD, can stand in a slot that the server names. The server's entity is then made at another slot, and the client's log says so once. The slots matter because the simulation walks entities in slot order, and a replay must visit bodies in the server's order.
 
 ## Snapshots
 
@@ -93,7 +93,7 @@ What the client does not own is drawn between two poses that the server sent (`N
 
 A packet is never sent again. A message goes along in every packet until the other end has acknowledged it. Snapshots and commands are sent at fixed rates by the wall clock (`snapshotRate`, `NET_COMMAND_RATE`), and at most one a frame, so a slow frame never ends in a burst. A server whose time stands goes on sending, several snapshots of one tick, so that a client that joins then gets the whole world too.
 
-A join begins with a Hello. It carries fingerprints of the replicated types, of the actions (`InputMap::actionFingerprint`) and of the scene that was loaded, and the tick rate (`HelloBody`). Before those, vkmNetwork checks that both ends speak the same protocol (`NET_PROTOCOL`). The server answers with a Welcome, and sends no snapshot until the client's first packet after it.
+A join begins with a Hello. It carries fingerprints of the replicated types, of the project's version and actions (`NetGame::fingerprint`) and of the scene that was loaded, and the tick rate (`HelloBody`). Before those, vkmNetwork checks that both ends speak the same protocol (`NET_PROTOCOL`). The server answers with a Welcome, and sends no snapshot until the client's first packet after it. If the client stands in another scene, the server first tells it which one to load, as at a change of scene (`WorldBody`), and sends snapshots once it plays there. A join that the game gives nothing to drive is declined, but not before the world's first tick: until then a menu can still send the server on, and a client without an answer asks again.
 
 **Seats.** Everything about a player is made when they join and destroyed when they leave: the connection, the baseline and the command queue. State left over would describe changes to a world that the next player never held.
 

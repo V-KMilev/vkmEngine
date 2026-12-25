@@ -174,6 +174,8 @@ class NetServer {
         /**
          * @brief Answer the Join that m_event holds: check its Hello, then spawn its player and seat it, or refuse it.
          *
+         * One that the game gives nothing gets no answer before the world's first tick.
+         *
          * @param scene     The world a seated player is spawned into.
          * @param resources Passed to the game's SpawnPlayer.
          */
@@ -217,7 +219,7 @@ class NetServer {
          */
         void acceptCommands(Seat& seat, Network::BitReader& reader);
 
-        /// Tell @p seat the scene the session moved to.
+        /// Tell @p seat the scene that the session is in.
         void sendWorld(Seat& seat);
 
         /// Send @p seat the payload m_payload holds, written by @p writer.
@@ -280,10 +282,12 @@ class NetServer {
 
         uint32_t         m_maxPlayers      = 0;
         PlayerId         m_nextPlayer      = FIRST_PLAYER;
-        uint8_t          m_worldGeneration = 0;      ///< The number of the world the session is in. It skips zero when it wraps around.
+        uint8_t          m_worldGeneration = 0;      ///< The number of the world the session is in.
+        bool             m_worldBegun      = false;  ///< Whether a tick has run in it.
         NetSnapshotStats m_lastSnapshot;
         uint32_t         m_refusedMismatch = 0;      ///< The joins that turnAway() refused.
         uint32_t         m_refusedFull     = 0;
+        uint32_t         m_declined        = 0;      ///< The joins that the game gave nothing to drive.
         uint32_t         m_toldOversized   = 0;      ///< One bit for each type that was logged as larger than MAX_COMPONENT_BYTES.
         bool             m_toldUnmade      = false;  ///< That some entities have slots past what a client makes.
         bool             m_toldTooLarge    = false;  ///< That an entity is too large for a snapshot.

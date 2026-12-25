@@ -704,7 +704,7 @@ TEST("a game in play neither joins nor hosts, as the editor's Play keeps the ses
     GameNet net(session, desk.ec.frame.scene);
     // A refused game may ask again in every frame.
     for (int ask = 0; ask < 2; ++ask) {
-        CHECK(!net.connect("127.0.0.1", desk.ec.frame.project.netPort));
+        CHECK(!net.connect("127.0.0.1"));
         CHECK(!session.serve(0, desk.ec.frame.project.maxPlayers));
     }
     CHECK(net.role() == NetRole::Offline);
