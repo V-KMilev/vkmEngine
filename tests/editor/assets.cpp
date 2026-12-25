@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include "vkm_log/assert.h"
 
@@ -26,6 +27,7 @@
 #include "ecs/component/ui/ui_image.h"
 #include "io/asset/asset_folder.h"
 #include "engine_defaults.h"
+#include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_serializer.h"
@@ -33,6 +35,7 @@
 #include "panels/asset_browser/asset_grid.h"
 #include "panels/asset_browser/asset_kinds.h"
 #include "panels/inspector/inspector_panel.h"
+#include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -47,6 +50,7 @@
 #include "editor/desk.h"
 #include "harness/art.h"
 #include "harness/check.h"
+#include "harness/gltf.h"
 #include "harness/projects.h"
 #include "harness/scratch.h"
 
@@ -226,6 +230,78 @@ TEST("a dropped model comes into a folder of its own with the files it names, it
     desk.runCook();
     CHECK(holds(root / Roots::Folder::assets / "models" / "crate" / "maps" / "crate.png", png(200)));
     CHECK(desk.resources().findByName<TextureAsset>("assets/models/crate/maps/crate.png"));
+}
+
+TEST("a dropped model whose animation moves no bones is placed without it, and a toast says that a part is missing") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    AssetFolder::project().open();
+    Gltf gltf;
+    gltf.add("nodes", {{"name", "blades"}, {"mesh", addMesh(gltf, boxFaces({0, 0, 0}, {1, 1, 1}))}});
+    gltf.add("scenes", {{"nodes", {0}}});
+    nlohmann::json samplers = nlohmann::json::array();
+    samplers.push_back({{"input", gltf.floats({0.0f, 1.0f})},
+                        {"output", gltf.vec3s({glm::vec3(0.0f), {0.0f, 1.0f, 0.0f}})}});
+    gltf.add("animations", {
+        {"name", "rise"},
+        {"samplers", samplers},
+        {"channels", {{{"sampler", 0}, {"target", {{"node", 0}, {"path", "translation"}}}}}},
+    });
+    const fs::path file = scratch() / "downloads" / "fan.gltf";
+    writeText(file, gltf.text());
+
+    FileImport::importFiles({file.string()}, desk.state);
+    desk.runCook();
+    CHECK(desk.resources().findByName<MeshAsset>("assets/models/fan/fan.gltf:mesh0"));
+    CHECK(desk.state.document.selection.active());
+    CHECK(desk.state.document.commands.undoDepth() == 1);
+    CHECK(desk.said("Some parts of assets/models/fan/fan.gltf did not cook: the Console says why"));
+    CHECK(!desk.said("Could not import"));
+}
+
+TEST("a dropped file of animations alone gets the one loaded rig that has its bones, and keeps a rig that its settings name") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    AssetFolder::project().open();
+    const fs::path away = scratch() / "downloads";
+    nlohmann::json door = parseJson(riggedGltf());
+    door["nodes"][1]["name"] = "frame";
+    door["nodes"][2]["name"] = "leaf";
+    writeText(away / "door.gltf", door.dump());
+    for (const char* rigged : {"bot.gltf", "twin.gltf"}) writeText(away / rigged, riggedGltf());
+    for (const char* clips : {"sway.gltf", "bow.gltf"}) writeText(away / clips, motionGltf());
+    const auto drop = [&](const char* file) {
+        FileImport::importFiles({(away / file).string()}, desk.state);
+        desk.runCook();
+    };
+    const auto rigOf = [&](const char* clip) {
+        const AnimationClipHandle loaded = desk.resources().findByName<AnimationClipAsset>(clip);
+        return loaded ? desk.resources().get(loaded).skeleton : std::string();
+    };
+
+    // The door's rig has none of the bones, so it is not written into the settings.
+    drop("door.gltf");
+    drop("sway.gltf");
+    CHECK(desk.said("Could not import assets/models/sway/sway.gltf: the Console says why"));
+    CHECK(!fs::exists(root / "assets/models/sway/sway.gltf.import"));
+
+    drop("bot.gltf");
+    drop("sway.gltf");
+    CHECK(rigOf("assets/models/sway/sway.gltf:clip0") == "assets/models/bot/bot.gltf:skeleton");
+    CHECK(desk.said("Imported 1 clip(s)"));
+
+    // Two rigs fit now, so only the settings can say which one.
+    drop("twin.gltf");
+    drop("bow.gltf");
+    CHECK(desk.said("Could not import assets/models/bow/bow.gltf: the Console says why"));
+    const fs::path    settings = root / "assets/models/bow/bow.gltf.import";
+    const std::string byHand   = R"({"clips": {"clip0": {"rig": "assets/models/twin/twin.gltf:skeleton"}}})";
+    writeText(settings, byHand);
+    drop("bow.gltf");
+    CHECK(rigOf("assets/models/bow/bow.gltf:clip0") == "assets/models/twin/twin.gltf:skeleton");
+    CHECK(holds(settings, byHand));
 }
 
 TEST("a dropped model is placed in the world it was dropped in, and not in another opened before its import ends") {

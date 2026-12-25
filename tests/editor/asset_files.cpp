@@ -359,6 +359,25 @@ TEST("no look reads a file a rename wrote back over an edit not saved yet, and o
     CHECK(written.terrain.heights[0] == 0.0f);
 }
 
+TEST("a dropped model comes in without a picture that is missing and one outside its folder, and the log names both") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    const fs::path away  = scratch() / "downloads/crate";
+    nlohmann::json crate = parseJson(riggedGltf());
+    crate["images"].push_back({{"uri", "gone.png"}});
+    crate["images"].push_back({{"uri", "../shared.png"}});
+    writeText(away / "crate.gltf", crate.dump());
+    writeText(away.parent_path() / "shared.png", png(60));
+
+    FileImport::importFiles({(away / "crate.gltf").string()}, desk.state);
+    desk.runCook();
+    CHECK(desk.said("2 file(s) that crate.gltf names were not copied: the Console says why"));
+    CHECK(countInLog("gone.png', which was not copied into the project: it is not there") == 1);
+    CHECK(countInLog("shared.png', which was not copied into the project: it lies outside the model's folder") == 1);
+    CHECK(AssetFolder::project().contains("assets/models/crate/crate.gltf:mesh0"));
+}
+
 // A file name on Windows is UTF-16, so only a system whose names are bytes can have this one.
 #if !defined(_WIN32)
 
@@ -378,7 +397,7 @@ TEST("an import refuses a file whose name is not UTF-8, and brings a model in wi
     CHECK(!fs::exists(root / "assets/textures"));
     FileImport::importFiles({(away / "crate.gltf").string()}, desk.state);
     desk.runCook();
-    CHECK(desk.said("1 file(s) crate.gltf names were missing"));
+    CHECK(desk.said("1 file(s) that crate.gltf names were not copied"));
     CHECK(AssetFolder::project().contains("assets/models/crate/crate.gltf:mesh0"));
     CHECK(!fs::exists(root / "assets/models/crate/caf\xe9.png"));
 }

@@ -53,6 +53,8 @@ struct SourceMesh {
 struct SourceImage {
     std::string                ref;       ///< "*<index>" for an image inside the file, or else its path as the model gives it, always UTF-8.
     std::vector<unsigned char> embedded;  ///< The content of the image file (PNG, JPEG, ...) when it is inside the model.
+
+    bool sharp = false;  ///< Whether the model asks for its nearest texel, as for pixel art. Only the image's own settings give that.
 };
 
 /**
@@ -112,7 +114,8 @@ struct SourceModel {
     std::vector<SourceImage>    images;
     std::vector<SourceClip>     clips;
 
-    int32_t standIn = -1;  ///< The index of the material that a reader makes for the parts that have none; -1 when every part has one.
+    bool    vertexColors = false;  ///< Whether some mesh of the file has colors in its vertices. They are not read.
+    int32_t standIn      = -1;     ///< The index of the material that a reader makes for the parts that have none; -1 when every part has one.
 };
 
 /**

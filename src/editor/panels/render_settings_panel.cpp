@@ -23,6 +23,7 @@
 #include "session/project/project_controller.h"
 
 #include "cook/import_settings.h"
+#include "decoded_image.h"
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
@@ -43,7 +44,7 @@ bool bringNeutralGrading(EditorState& state) {
     if (!AssetFolder::project().copyFileFrom(AssetFolder::engine(), neutral)) {
         state.shell.toasts.push(
             ToastKind::Error,
-            "Could not copy the engine's " + neutral + " into the project; the log says why"
+            "Could not copy the engine's " + neutral + " into the project: the Console says why"
         );
         return false;
     }
@@ -51,19 +52,23 @@ bool bringNeutralGrading(EditorState& state) {
     return true;
 }
 
-// Nearest filtering and no mips. With others, the cook would compress it.
-void readAsTable(const std::string& strip, EditorState& state) {
+// Nearest filtering and no mips. With others, the cook would compress it. Returns whether the image grades now.
+bool readAsTable(const std::string& strip, EditorState& state) {
+    const auto refuse = [&](const std::string& why) {
+        state.shell.toasts.push(ToastKind::Error, why);
+        return false;
+    };
+    const DecodedImage image = decodeImageRGBA(strip);
+    if (RenderSettings::gradingLutSize(image.width, image.height) == 0) {
+        return refuse(strip + " is not a strip of N squares N texels on a side, so it does not grade");
+    }
     const std::filesystem::path file = AssetFolder::project().resolve(strip);
     ImportSettings settings = ImportSettings::of(file);
-    if (settings.filter == TextureFilterOverride::Nearest && !settings.mips) return;
+    if (settings.filter == TextureFilterOverride::Nearest && !settings.mips) return true;
     settings.filter = TextureFilterOverride::Nearest;
     settings.mips   = false;
-    if (!settings.writeFor(file)) {
-        state.shell.toasts.push(
-            ToastKind::Error,
-            "Could not write the settings beside " + strip + ", so it does not grade; the log says why"
-        );
-    }
+    if (settings.writeFor(file)) return true;
+    return refuse("Could not write the settings beside " + strip + ", so it does not grade: the Console says why");
 }
 
 bool anisotropyCombo(uint32_t& degree, uint32_t ceiling) {
@@ -153,9 +158,11 @@ void RenderSettingsPanel::drawGrading(EditorContext& ec, Rows<RenderSettings>& r
     tables.extensions = {IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end()};
     tables.hint       = "A strip of N squares N texels on a side: 1024 by 32 for 32";
     rows.rowWith<&RenderSettings::gradingLut>([&](std::string& table, const FieldInfo&, MixedParts) {
-        const bool picked = m_gradingPicker.pathRow(table, tables);
-        if (picked && !table.empty()) readAsTable(table, ec.state);
-        return picked;
+        const std::string before = table;
+        if (!m_gradingPicker.pathRow(table, tables)) return false;
+        if (table.empty() || readAsTable(table, ec.state)) return true;
+        table = before;
+        return false;
     });
     if (rows.value().gradingLut.empty()) {
         drawPropertyLabel("");

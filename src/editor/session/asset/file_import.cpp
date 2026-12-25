@@ -1,3 +1,5 @@
+#define VKM_LOG_CATEGORY "EDITOR"
+
 #include "session/asset/file_import.h"
 
 #include <algorithm>
@@ -10,6 +12,8 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+
+#include "vkm_log/logger.h"
 
 #include "base/free_name.h"
 #include "base/utf8.h"
@@ -105,21 +109,32 @@ Placed placeFile(const fs::path& file, const fs::path& dir) {
     return {target, {}};
 }
 
-size_t placeModelFiles(const fs::path& model, const fs::path& folder) {
+// Copies a file that the model names to the same place beside its copy. The result says why that failed, or is empty.
+std::string placeBeside(const fs::path& file, const fs::path& model, const fs::path& folder) {
     std::error_code ec;
+    if (!fs::exists(file, ec)) return "it is not there";
+    const fs::path relative = file.lexically_relative(model.parent_path().lexically_normal());
+    const fs::path to       = (folder / relative).lexically_normal();
+    if (relative.empty() || Roots::below(to, folder).empty()) return "it lies outside the model's folder";
+    if (!Utf8::isValid(relative.string())) return "it is not named in UTF-8";
+    fs::create_directories(to.parent_path(), ec);
+    if (!fs::exists(to, ec) && !fs::copy_file(file, to, ec)) return ec.message();
+    return {};
+}
+
+size_t placeModelFiles(const fs::path& model, const fs::path& folder) {
     const std::vector<fs::path> named = filesNamedBy(model, ModelFiles::AndImages);
     size_t left = 0;
     for (size_t i = 1; i < named.size(); ++i) {
-        const fs::path from     = named[i];
-        const fs::path relative = from.lexically_relative(model.parent_path().lexically_normal());
-        const fs::path to       = (folder / relative).lexically_normal();
-        const bool found = !relative.empty() && !Roots::below(to, folder).empty() && fs::exists(from, ec);
-        if (!found || !Utf8::isValid(relative.string())) {
-            ++left;
-            continue;
-        }
-        fs::create_directories(to.parent_path(), ec);
-        if (!fs::exists(to, ec)) fs::copy_file(from, to, ec);
+        const std::string why = placeBeside(named[i], model, folder);
+        if (why.empty()) continue;
+        LOG_WARNING(
+            "%s names '%s', which was not copied into the project: %s",
+            model.filename().string().c_str(),
+            Utf8::mended(named[i].string()).c_str(),
+            why.c_str()
+        );
+        ++left;
     }
     return left;
 }
@@ -136,9 +151,8 @@ Placed placeModel(const fs::path& model, const fs::path& models) {
     }
     const size_t left = placeModelFiles(model, folder);
     if (left == 0) return {placed, {}};
-    const std::string note = std::to_string(left) + " file(s) " + model.filename().string()
-        + " names were missing, outside its folder or not named in UTF-8; it may import without them";
-    return {placed, note};
+    const std::string who = std::to_string(left) + " file(s) that " + model.filename().string();
+    return {placed, who + " names were not copied: the Console says why"};
 }
 
 Placed intoProject(const fs::path& file, Imported kind, const fs::path& assets) {
@@ -146,6 +160,10 @@ Placed intoProject(const fs::path& file, Imported kind, const fs::path& assets) 
     if (!there.empty()) return {assets / there, {}};
     const fs::path home = assets / homeOf(kind);
     return kind == Imported::Model ? placeModel(file, home) : placeFile(file, home);
+}
+
+void sayNotImported(const std::string& name, EditorCoreContext& ec) {
+    ec.state.shell.toasts.push(ToastKind::Error, "Could not import " + name + ": the Console says why");
 }
 
 // @p world is the Document::open of the world that the import was asked in.
@@ -171,7 +189,7 @@ void placeImported(const std::string& name, const std::weak_ptr<char>& world, Ed
             + " clip(s). The file has no mesh, so nothing was added to the scene.";
         state.shell.toasts.push(ToastKind::Done, message);
     } else {
-        state.shell.toasts.push(ToastKind::Error, "Could not import '" + name + "'");
+        sayNotImported(name, ec);
     }
 }
 
@@ -186,7 +204,7 @@ void showImage(const std::string& name, EditorCoreContext& ec) {
     }
     DeferredReads reads;
     if (!loadTexture(name, {}, Loader(resources).readingLater(reads))) {
-        state.shell.toasts.push(ToastKind::Error, "Could not import " + name);
+        sayNotImported(name, ec);
         return;
     }
     auto bake = [name, reads = std::move(reads)]() mutable -> EditorCook::Completion {
@@ -226,6 +244,23 @@ void importCooked(
     }
 }
 
+struct Cooked {
+    bool        usable = true;  ///< Whether there is something to load.
+    std::string note;           ///< What to tell the author when a part of it is missing.
+};
+
+Cooked cookPlaced(AssetFolder& folder, const std::string& name, Imported kind) {
+    // An image is cooked when it is loaded.
+    if (kind == Imported::Image) return {};
+    if (kind != Imported::Model) return {Cook::cookFile(folder, name), {}};
+
+    const std::shared_ptr<const SourceModel> model = loadSourceModel(folder.resolve(name).string(), name);
+    if (!model) return {false, {}};
+    // A file of animations alone cooks as it is loaded, once it has a rig (importModelIntoScene).
+    if (model->meshes.empty() || Cook::cookFile(folder, name)) return {};
+    return {true, "Some parts of " + name + " did not cook: the Console says why"};
+}
+
 EditorCook::Completion bringIn(const fs::path& dropped, const std::weak_ptr<char>& world) {
     AssetFolder& folder = AssetFolder::project();
     std::error_code notThere;
@@ -250,15 +285,14 @@ EditorCook::Completion bringIn(const fs::path& dropped, const std::weak_ptr<char
     }
     if (placed.file.empty()) return say(ToastKind::Error, placed.note);
 
-    const fs::path    root = folder.root().lexically_normal();
+    const fs::path root    = folder.root().lexically_normal();
     const std::string name = placed.file.lexically_normal().lexically_relative(root).generic_string();
-    // An image is cooked when it is loaded.
-    const bool cooked = *kind == Imported::Image || Cook::cookFile(folder, name);
-    return [name, note = placed.note, kind = *kind, cooked, world](EditorCoreContext& ec) {
-        if (!note.empty()) ec.state.shell.toasts.push(ToastKind::Info, note);
-        if (!cooked) {
-            const std::string message = "Could not import " + name + ": the Console says why";
-            ec.state.shell.toasts.push(ToastKind::Error, message);
+    const Cooked cooked    = cookPlaced(folder, name, *kind);
+    return [name, left = placed.note, cooked, kind = *kind, world](EditorCoreContext& ec) {
+        if (!left.empty()) ec.state.shell.toasts.push(ToastKind::Warning, left);
+        if (!cooked.note.empty()) ec.state.shell.toasts.push(ToastKind::Warning, cooked.note);
+        if (!cooked.usable) {
+            sayNotImported(name, ec);
             return;
         }
         try {

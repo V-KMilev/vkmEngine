@@ -165,7 +165,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Equal steps** of the world at the project's tick rate, whatever the frame rate.
 - **Scene files** in JSON, and **prefabs** that each instance can change - no prefab in a prefab.
 - **Assets named by their file**, prepared once for fast loading, and loaded again in the editor when the file changes.
-- **Model import** from glTF, GLB, FBX and OBJ, with rigs and clips - one rig a file, no morph targets.
+- **Model import** from glTF, GLB, FBX and OBJ, with rigs and clips - one rig a file, no morph targets, no vertex colors.
 - **Image import** from jpg, png, tga, bmp and hdr, compressed for the graphics card.
 - **Coarser meshes** for the distance made from a mesh, and **lightmap coordinates** for the meshes that baked light falls on, made while you work.
 - **Player files** for settings and saves, and a save kept as a reflected struct, which a missing or damaged file reads as its defaults.

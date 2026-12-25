@@ -12,9 +12,25 @@
 
 #include "vkm_log/logger.h"
 
+#include "base/math/axes.h"
+#include "base/math/rotation.h"
+
 namespace Vkm::Engine::ModelReaders {
 
 namespace {
+
+void completeNormals(std::vector<Vertex>& corners) {
+    for (size_t t = 0; t + 2 < corners.size(); t += 3) {
+        const glm::vec3 across = glm::cross(
+            corners[t + 1].position - corners[t].position,
+            corners[t + 2].position - corners[t].position
+        );
+        const glm::vec3 facing = Math::hasDirection(across) ? glm::normalize(across) : Math::WORLD_UP;
+        for (size_t c = 0; c < 3; ++c) {
+            if (!Math::hasDirection(corners[t + c].normal)) corners[t + c].normal = facing;
+        }
+    }
+}
 
 // Normal maps are made for the tangents of MikkTSpace. The bitangent is cross(normal, tangent) * w and points in the direction in which V grows.
 bool generateTangents(std::vector<Vertex>& corners) {
@@ -67,6 +83,16 @@ bool generateTangents(std::vector<Vertex>& corners) {
     return genTangSpaceDefault(&context) != 0;
 }
 
+// MikkTSpace gives a tangent of length zero where the texture runs along the normal.
+void completeTangents(std::vector<Vertex>& corners) {
+    for (Vertex& v : corners) {
+        if (Math::hasDirection(glm::vec3(v.tangent))) continue;
+        glm::vec3 tangent, bitangent;
+        Math::orthoBasis(glm::normalize(v.normal), tangent, bitangent);
+        v.tangent = glm::vec4(tangent, v.tangent.w);
+    }
+}
+
 } // namespace
 
 std::string meshLabel(const std::string& ref, size_t index) {
@@ -101,10 +127,12 @@ MeshAsset weldCorners(Corners corners, const std::string& mesh) {
     MeshAsset out;
     if (corners.vertices.empty()) return out;
 
+    completeNormals(corners.vertices);
     // A mesh without UVs has no normal map, so its tangents stay at the default, +X.
     if (!corners.hasTangents && corners.hasUVs && !generateTangents(corners.vertices)) {
         LOG_WARNING("%s: MikkTSpace could not build tangents; left at +X", mesh.c_str());
     }
+    completeTangents(corners.vertices);
 
     const size_t count = corners.vertices.size();
     const meshopt_Stream streams[2] = {

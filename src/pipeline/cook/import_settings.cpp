@@ -82,26 +82,43 @@ std::vector<float> sharesFrom(const nlohmann::json& value, const std::string& fi
     return {};
 }
 
+std::vector<ClipMarker> markersFrom(
+    const nlohmann::json& value,
+    const std::string& file,
+    const std::string& part
+) {
+    std::vector<ClipMarker> markers;
+    if (!value.is_array()) {
+        refuse(file, "the markers of " + part + " are " + value.dump() + ", not a list");
+        return markers;
+    }
+    for (const nlohmann::json& marker : value) {
+        const auto name = marker.find(NAME);
+        const auto time = marker.find(TIME);
+        if (!marker.is_object() || name == marker.end() || !name->is_string() || time == marker.end()
+            || !fitsIn<float>(*time)) {
+            refuse(file, "a marker of " + part + " is " + marker.dump() + ", not a name and a time");
+            continue;
+        }
+        markers.push_back({name->get<std::string>(), time->get<float>()});
+    }
+    return markers;
+}
+
 ImportSettings::Clip clipFrom(const nlohmann::json& value, const std::string& file, const std::string& part) {
     ImportSettings::Clip clip;
     if (!value.is_object()) {
         refuse(file, "clip " + part + " is " + value.dump() + ", not an object");
         return clip;
     }
-    if (const auto rig = value.find(RIG); rig != value.end()) {
-        if (rig->is_string()) clip.rig = rig->get<std::string>();
-        else                  refuse(file, "the rig of " + part + " is " + rig->dump() + ", not a name");
-    }
-    if (const auto markers = value.find(MARKERS); markers != value.end()) {
-        for (const nlohmann::json& marker : markers->is_array() ? *markers : nlohmann::json::array()) {
-            const auto name = marker.find(NAME);
-            const auto time = marker.find(TIME);
-            if (!marker.is_object() || name == marker.end() || !name->is_string() || time == marker.end()
-                || !fitsIn<float>(*time)) {
-                refuse(file, "a marker of " + part + " is " + marker.dump() + ", not a name and a time");
-                continue;
-            }
-            clip.markers.push_back({name->get<std::string>(), time->get<float>()});
+    for (const auto& [key, setting] : value.items()) {
+        if (key == RIG) {
+            if (setting.is_string()) clip.rig = setting.get<std::string>();
+            else                     refuse(file, "the rig of " + part + " is " + setting.dump() + ", not a name");
+        } else if (key == MARKERS) {
+            clip.markers = markersFrom(setting, file, part);
+        } else {
+            refuse(file, "'" + key + "' of " + part + " is no setting");
         }
     }
     return clip;

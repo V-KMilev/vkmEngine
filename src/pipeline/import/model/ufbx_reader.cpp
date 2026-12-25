@@ -209,6 +209,7 @@ class UfbxReader {
             out.material = material;
             const ufbx_skin_deformer* skin = skinOf(mesh, label);
             if (skin) out.bones = readJoints(*skin);
+            if (mesh.vertex_color.exists) m_model.vertexColors = true;
 
             Corners corners;
             corners.hasUVs      = mesh.vertex_uv.exists;

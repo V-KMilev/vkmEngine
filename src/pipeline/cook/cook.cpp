@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -310,6 +311,41 @@ void cookClip(FileCook& cook, const ModelFile& model, int index) {
     });
 }
 
+void cookClips(FileCook& cook, const ModelFile& model) {
+    std::set<std::string> parts;
+    for (size_t i = 0; i < model.source.clips.size(); ++i) {
+        const int index = static_cast<int>(i);
+        cookClip(cook, model, index);
+        parts.insert(AssetName::partOf(AssetName::clip(model.file, index)));
+    }
+    for (const auto& [part, clip] : model.settings.clips) {
+        if (parts.count(part) > 0) continue;
+        LOG_WARNING(
+            "%s: its settings of '%s' name no clip of the file",
+            AssetName::settingsOf(model.file).c_str(),
+            part.c_str()
+        );
+    }
+}
+
+// What the file has and no asset keeps.
+void logUnread(const FileCook& cook, const ModelFile& model) {
+    if (model.source.vertexColors) LOG_WARNING("%s: the colors of its vertices are not read", model.file.c_str());
+    for (const SourceImage& image : model.source.images) {
+        if (!image.sharp) continue;
+        const std::string name = imageName(image, model.file);
+        // An image inside the model has no settings.
+        const bool inside = !AssetName::partOf(name).empty();
+        const ImportSettings own = inside ? ImportSettings{} : ImportSettings::of(cook.folder.resolve(name), false);
+        if (own.filter == TextureFilterOverride::Nearest) continue;
+        LOG_WARNING(
+            "Image '%s' is smoothed, though its model asks for sharp pixels. It needs a file of its own, with "
+            "\"filter\": \"nearest\" in the .import beside it",
+            name.c_str()
+        );
+    }
+}
+
 bool cookModel(FileCook& cook, const std::string& file) {
     std::vector<std::string> inputs;
     const std::shared_ptr<const SourceModel> parsed = readModel(cook, file, inputs);
@@ -321,7 +357,8 @@ bool cookModel(FileCook& cook, const std::string& file) {
     cookMeshes(cook, model);
     cookMaterials(cook, model);
     cookRig(cook, model);
-    for (size_t i = 0; i < parsed->clips.size(); ++i) cookClip(cook, model, static_cast<int>(i));
+    cookClips(cook, model);
+    logUnread(cook, model);
     return cook.complete;
 }
 

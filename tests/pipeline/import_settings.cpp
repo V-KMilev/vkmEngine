@@ -154,7 +154,12 @@ TEST("a setting this build does not read, or a value of the wrong shape, is said
         {"filter", "linear"},
         {"mips", "no"},
         {"lods", {{"mesh0", {0.5, 2.0}}}},
-        {"clips", {{"clip0", 3}, {"clip1", {{"markers", {{{"name", 1}, {"time", 0.5}}}}}}}},
+        {"clips", {
+            {"clip0", 3},
+            {"clip1", {{"markers", {{{"name", 1}, {"time", 0.5}}}}}},
+            {"clip2", {{"marker", {{{"name", "step"}, {"time", 0.5}}}}}},
+            {"clip3", {{"markers", {{"name", "step"}, {"time", 0.5}}}}},
+        }},
         {"tiling", 2},
     };
     const ImportSettings read = ImportSettings::fromJson(wrong, "assets/rock.glb");
@@ -166,15 +171,17 @@ TEST("a setting this build does not read, or a value of the wrong shape, is said
     CHECK(read.filter == TextureFilterOverride::None);
     CHECK(read.mips);
     CHECK(read.lods.empty());
-    CHECK(read.clips.at("clip1").markers.empty());
+    for (const char* clip : {"clip1", "clip2", "clip3"}) CHECK(read.clips.at(clip).markers.empty());
     CHECK(none.toJson().empty());
-    REQUIRE(errors.entries().size() == 8u);
+    REQUIRE(errors.entries().size() == 10u);
     for (const EngineErrorLog::Entry& entry : errors.entries()) {
         CHECK(entry.message.find("read as its default") != std::string::npos);
     }
     CHECK(errors.entries()[0].source == "assets/rock.glb.import");
-    CHECK(errors.entries()[7].source == "assets/rock.png.import");
+    CHECK(errors.entries()[9].source == "assets/rock.png.import");
     CHECK(countInLog("'tiling' is no setting") == 1);
+    CHECK(countInLog("'marker' of clip2 is no setting") == 1);
+    CHECK(countInLog("the markers of clip3 are") == 1);
 }
 
 TEST("a model's settings make levels of its meshes, and of a level, as parts named after what they are made from") {
@@ -208,7 +215,7 @@ TEST("a clip's settings bind it to a rig in another file and carry its markers, 
     CHECK(!loadAsset<AnimationClipAsset>("assets/sway.gltf:clip0", unbound));
     CHECK(countInLog("the file has no rig of its own, and its settings name none") == 1);
 
-    const char* settings = R"({"clips": {"clip0": {"rig": "assets/bot.gltf:skeleton", "markers": [{"name": "step", "time": 0.5}]}}})";
+    const char* settings = R"({"clips": {"clip0": {"rig": "assets/bot.gltf:skeleton", "markers": [{"name": "step", "time": 0.5}]}, "sway": {"markers": []}}})";
     writeText(root / "assets/sway.gltf.import", settings);
     ResourceManager resources;
     const AnimationClipHandle sway = loadAsset<AnimationClipAsset>("assets/sway.gltf:clip0", resources);
@@ -220,6 +227,7 @@ TEST("a clip's settings bind it to a rig in another file and carry its markers, 
     REQUIRE(clip.markers.size() == 1u);
     CHECK(clip.markers[0].name == "step");
     CHECK(clip.markers[0].time == 0.5f);
+    CHECK(countInLog("its settings of 'sway' name no clip of the file") == 1);
 
     // The clip's cook read the rig's file too, so a change to it makes the clip stale.
     AssetFolder& folder = AssetFolder::project();

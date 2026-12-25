@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/reflect/reflect.h"
+#include "cook/import_settings.h"
 #include "core/clock.h"
 #include "core/graphics.h"
 #include "core/host_chrome.h"
@@ -37,6 +38,7 @@
 #include "window_names.h"
 
 #include "editor/desk.h"
+#include "harness/art.h"
 #include "harness/backend.h"
 #include "harness/check.h"
 #include "harness/cooking.h"
@@ -691,6 +693,50 @@ TEST("Render Settings' Reset is one step, which undo takes back at once: the pro
     desk.stop();
     CHECK(project.version == "2.0");
     CHECK(!desk.said("discarded"));
+}
+
+TEST("an image that is no strip is refused as the grading table, which leaves the look and the way the image is read as they were") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::filesystem::path root = openProject();
+    bench.render->setBackend(std::make_unique<BlankBackend>(), bench.frame.window.get());
+    const std::string wall = "assets/textures/wall.png";
+    const std::string dusk = "assets/grading/dusk.png";
+    writeImage(root / wall, 4, 4, 3, std::vector<uint8_t>(4 * 4 * 3));
+    writeImage(root / dusk, 4, 2, 3, std::vector<uint8_t>(4 * 2 * 3));
+    const std::string& table = desk.ec.frame.project.render.gradingLut;
+
+    Pointer pointer;
+    RenderSettingsPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec, false); };
+    const auto pick = [&](const char* searched) {
+        ImGuiID button = 0;
+        pointer.frame([&] {
+            draw();
+            ImGui::PushID("Output");
+            ImGui::PushID("gradingLut");
+            button = ImGui::GetID("Pick...");
+            ImGui::PopID();
+            ImGui::PopID();
+        });
+        ImGui::ActivateItemByID(button);
+        pointer.frame(draw);
+        pointer.frame(draw);
+        ImGui::GetIO().AddInputCharactersUTF8(searched);
+        pointer.frame(draw);
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiKey_Enter, down);
+            pointer.frame(draw);
+        }
+    };
+
+    pick("wall");
+    CHECK(desk.said("not a strip"));
+    CHECK(table.empty());
+    CHECK(ImportSettings::of(root / wall).mips);
+    pick("dusk");
+    CHECK(table == dusk);
+    CHECK(!ImportSettings::of(root / dusk).mips);
 }
 
 TEST("a click on a key of Project Settings opens its menu, which makes it push below zero, as the session and project.json then have it, or removes it") {

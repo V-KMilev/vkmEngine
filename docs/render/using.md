@@ -58,7 +58,7 @@ You make a grade in any image editor:
 
 **What a strip is.** It is N squares side by side, each N by N texels, so 32 squares are 1024 by 32 (`RenderSettings::gradingLutSize`). In a square, red rises to the right and green rises upward, and blue rises from square to square. The values are those that the screen shows.
 
-A strip must be read texel by texel, without compression. The editor writes that into its `.import` file when you pick it (`"filter": "nearest"`, `"mips": false`). A strip of another shape is reported once in the log, and the frame is drawn without a grade.
+A strip must be read texel by texel, without compression. The editor writes that into its `.import` file when you pick it (`"filter": "nearest"`, `"mips": false`), and refuses an image of another shape. When a game names such an image, the log says so once, and the frame is drawn without a grade.
 
 A game changes the grade from code, with the `gradingLut` of the settings that it gives to `graphics().set()`.
 

@@ -304,47 +304,66 @@ nlohmann::json materialDocument(const SourceModel& model, const std::string& fil
 
 namespace {
 
-ModelImport importClipsOnly(const SourceModel& model, const std::string& ref, ResourceManager& resources) {
-    if (model.clips.empty()) {
-        LOG_ERROR("Model import failed '%s': it holds no mesh and no animation", ref.c_str());
-        return {};
+// Only the loaded rigs that have a bone which the file's animations move.
+std::vector<std::string> rigsFitting(const SourceModel& model, const ResourceManager& resources) {
+    std::unordered_set<std::string> moved;
+    for (const SourceClip& clip : model.clips) {
+        for (const SourceChannel& channel : clip.channels) moved.insert(model.nodes[channel.node].name);
     }
-
+    const auto isMoved = [&](const Bone& bone) { return moved.count(bone.name) > 0; };
     std::vector<std::string> rigs;
-    resources.forEachOfType<SkeletonAsset>([&](SkeletonHandle, const SkeletonAsset& asset) {
-        if (!asset.isHidden()) rigs.push_back(asset.name());
+    resources.forEachOfType<SkeletonAsset>([&](SkeletonHandle, const SkeletonAsset& rig) {
+        if (rig.isHidden() || std::none_of(rig.bones.begin(), rig.bones.end(), isMoved)) return;
+        rigs.push_back(rig.name());
     });
+    return rigs;
+}
 
+// A clip whose settings name a rig keeps it.
+bool bindToLoadedRig(const SourceModel& model, const std::string& ref, const ResourceManager& resources) {
+    const std::filesystem::path file = Roots::resolveProjectPath(ref);
+    ImportSettings settings = ImportSettings::of(file);
+    std::vector<std::string> unbound;
+    for (size_t i = 0; i < model.clips.size(); ++i) {
+        const std::string part = AssetName::partOf(AssetName::clip(ref, static_cast<int>(i)));
+        if (settings.clips[part].rig.empty()) unbound.push_back(part);
+    }
+    if (unbound.empty()) return true;
+
+    const std::vector<std::string> rigs = rigsFitting(model, resources);
     if (rigs.size() != 1) {
         LOG_ERROR(
-            "'%s' holds %zu animation(s) and no rig of its own. The project has %zu rig(s) "
-            "loaded, so which one they animate cannot be guessed - import the character "
-            "first, or name the rig in its settings (%s).",
+            "'%s' holds %zu animation(s) and no rig of its own, and %zu of the loaded rigs have the bones they "
+            "move, where it takes one: import the character first, or name the rig in its settings (%s)",
             ref.c_str(),
             model.clips.size(),
             rigs.size(),
             AssetName::settingsOf(ref).c_str()
         );
+        return false;
+    }
+    for (const std::string& part : unbound) settings.clips[part].rig = rigs.front();
+    if (!settings.writeFor(file)) return false;
+    LOG_INFO("'%s': its animations are bound to the rig '%s'", ref.c_str(), rigs.front().c_str());
+    return true;
+}
+
+ModelImport importClipsOnly(const SourceModel& model, const std::string& ref, ResourceManager& resources) {
+    if (model.clips.empty()) {
+        LOG_ERROR("Model import failed '%s': it holds no mesh and no animation", ref.c_str());
         return {};
     }
+    if (!bindToLoadedRig(model, ref, resources)) return {};
 
-    const std::filesystem::path file = Roots::resolveProjectPath(ref);
-    ImportSettings settings = ImportSettings::of(file);
-    for (size_t i = 0; i < model.clips.size(); ++i) {
-        settings.clips[AssetName::partOf(AssetName::clip(ref, static_cast<int>(i)))].rig = rigs.front();
-    }
-    if (!settings.writeFor(file)) return {};
-
-    unsigned imported = 0;
+    uint32_t imported = 0;
     for (size_t i = 0; i < model.clips.size(); ++i) {
         if (loadAsset<AnimationClipAsset>(AssetName::clip(ref, static_cast<int>(i)), resources)) ++imported;
     }
+    if (imported == 0) return {};
     LOG_INFO(
-        "Imported %u clip(s) from '%s', bound to rig '%s'. Nothing was added to the scene: "
-        "the file has no mesh.",
+        "Imported %u clip(s) from '%s'. Nothing was added to the scene: the file has no mesh.",
         imported,
-        ref.c_str(),
-        rigs.front().c_str()
+        ref.c_str()
     );
     return {EntityId{}, imported, true};
 }

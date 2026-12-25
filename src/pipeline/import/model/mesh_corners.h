@@ -33,16 +33,16 @@ SkinVertex quantizeInfluences(std::vector<VertexInfluence>& influences);
  * @brief A mesh as three corners for each triangle, before it has tangents and before equal corners are joined.
  */
 struct Corners {
-    std::vector<Vertex>     vertices;
+    std::vector<Vertex>     vertices;             ///< A normal or a tangent of length zero is one that the file lacks.
     std::vector<SkinVertex> skin;                 ///< Empty, or one entry for each vertex.
     bool                    hasUVs      = false;
     bool                    hasTangents = false;  ///< Whether the file has tangents.
 };
 
 /**
- * @brief Give @p corners their tangents, and join those with the same vertex and skin data into a mesh with an index buffer.
+ * @brief Give @p corners the normals and tangents that they lack, and join those with the same vertex and skin data into a mesh with an index buffer.
  *
- * The vertices are in the order in which they first appear, and the triangles keep the order of the file.
+ * A lacking normal becomes the triangle's. A lacking tangent follows the texture, or is any direction across the normal where the texture gives none. The shaders divide by the length of both, so neither may stay zero. The vertices are in the order in which they first appear, and the triangles keep the order of the file.
  *
  * @param corners The triangles. They are used up.
  * @param mesh The mesh's name in the log.

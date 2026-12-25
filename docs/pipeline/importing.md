@@ -19,7 +19,7 @@ An image's file does not say whether its numbers are a color, a normal or plain 
 
 ## Importing a model
 
-Every format is read into the engine's own space: right-handed, +Y up, in meters. A rig made in centimeters arrives in meters. A mesh without tangents gets them (MikkTSpace).
+Every format is read into the engine's own space: right-handed, +Y up, in meters. A rig made in centimeters arrives in meters. Normals that a file lacks are made from its faces, and tangents from its texture coordinates (MikkTSpace).
 
 The assets of a model are parts of its file, and each part has a [name](../io/using.md#names):
 
@@ -34,9 +34,12 @@ The assets of a model are parts of its file, and each part has a [name](../io/us
 The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good.
 
 - **A vertex keeps its four strongest bones.**
-- **Morph targets are not read.**
+- **Morph targets and the colors of vertices are not read.** The log names a model whose vertices have colors.
+- **A material reads all its maps at one set of texture coordinates,** the model's first, and with one texture transform, that of its color map. The log names a material that asks for more.
+- **How a model wants its images repeated or smoothed is not read.** An image that must stay sharp needs a file of its own, with [settings](#the-files-beside-the-art) beside it, because one inside the model has none. The log names each image that the model wants sharp.
 - **A compressed or sparse glTF is refused,** and so is one that requires an extension the engine does not decode. The log names the reason.
-- **A file with animations and no mesh** is bound to a rig of another file. When the project has exactly one rig loaded, the import uses it. Otherwise name the rig in the file's settings.
+- **An animation moves the bones of a rig.** One that moves the nodes of a model without a skin is not read. The model comes in without it, and the editor says that a part is missing.
+- **A file with animations and no mesh** is bound to a rig of another file. When exactly one of the loaded rigs has any of the bones it moves, the import writes that rig into the file's settings. Otherwise name the rig there yourself. The import keeps a rig that is named.
 
 **A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder. The last of these words in an image's name says which map it is, in capitals or not:
 

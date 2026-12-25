@@ -117,7 +117,7 @@ struct ModelImport {
  *
  * A file with a rig gets one Animator, on the entity in whose space the bones are: the parent of the first bone, or else the root.
  *
- * A file with only animations is used with the one rig that the project has loaded, which is written to the file's `.import`.
+ * An animation of a file without a mesh moves the rig that the file's `.import` names. When it names none, that is the one loaded rig with the bones that the file moves, which is then written there.
  *
  * @param path The model file, in the project.
  * @param resources Receives the assets.

@@ -67,6 +67,7 @@ struct Attributes {
     const cgltf_accessor* normals   = nullptr;
     const cgltf_accessor* uvs       = nullptr;  ///< Only the first set. A material reads every map at the same UVs.
     const cgltf_accessor* tangents  = nullptr;
+    bool                  colors    = false;    ///< Whether there are any.
 
     std::vector<std::pair<const cgltf_accessor*, const cgltf_accessor*>> influenceSets;  ///< The joints and the weights of each set, in the order of the sets.
 };
@@ -86,6 +87,7 @@ Attributes attributesOf(const cgltf_primitive& primitive) {
                 break;
             case cgltf_attribute_type_joints:  joints[attribute.index]  = attribute.data; break;
             case cgltf_attribute_type_weights: weights[attribute.index] = attribute.data; break;
+            case cgltf_attribute_type_color:   attributes.colors = true; break;
             default: break;
         }
     }
@@ -93,6 +95,8 @@ Attributes attributesOf(const cgltf_primitive& primitive) {
         const auto weighted = weights.find(set);
         if (weighted != weights.end()) attributes.influenceSets.push_back({accessor, weighted->second});
     }
+    // glTF asks for flat faces and new tangents where a mesh has no normals.
+    if (!attributes.normals) attributes.tangents = nullptr;
     return attributes;
 }
 
@@ -102,7 +106,7 @@ std::vector<Vertex> readVertices(const Attributes& attributes) {
     for (size_t i = 0; i < vertices.size(); ++i) {
         Vertex& v = vertices[i];
         cgltf_accessor_read_float(attributes.positions, i, glm::value_ptr(v.position), 3);
-        v.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+        v.normal = glm::vec3(0.0f);
         if (attributes.normals) cgltf_accessor_read_float(attributes.normals, i, glm::value_ptr(v.normal), 3);
         v.uv = glm::vec2(0.0f);
         if (attributes.uvs) {
@@ -145,18 +149,6 @@ std::vector<SkinVertex> readWeights(const Attributes& attributes, size_t joints,
     return skin;
 }
 
-void flattenNormals(std::vector<Vertex>& corners) {
-    for (size_t t = 0; t + 2 < corners.size(); t += 3) {
-        const glm::vec3 across = glm::cross(
-            corners[t + 1].position - corners[t].position,
-            corners[t + 2].position - corners[t].position
-        );
-        const float area = glm::length(across);
-        if (!(area > 0.0f)) continue;
-        for (size_t c = 0; c < 3; ++c) corners[t + c].normal = across / area;
-    }
-}
-
 std::vector<uint32_t> triangleIndices(const cgltf_primitive& primitive, size_t vertexCount) {
     std::vector<uint32_t> list;
     const size_t count = primitive.indices ? primitive.indices->count : vertexCount;
@@ -191,7 +183,6 @@ std::vector<uint32_t> triangleIndices(const cgltf_primitive& primitive, size_t v
     return out;
 }
 
-// A mesh without normals gets flat faces, as glTF asks for. Its tangents are then not used.
 Corners cornersOf(
     const cgltf_primitive& primitive,
     const Attributes& attributes,
@@ -207,10 +198,6 @@ Corners cornersOf(
     for (const uint32_t index : triangles) {
         corners.vertices.push_back(vertices[index]);
         if (!skin.empty()) corners.skin.push_back(skin[index]);
-    }
-    if (!attributes.normals) {
-        flattenNormals(corners.vertices);
-        corners.hasTangents = false;
     }
     return corners;
 }
@@ -276,6 +263,12 @@ class GltfReader {
                 if (out.ref.empty()) out.ref = "*" + std::to_string(i);
                 m_model.images.push_back(std::move(out));
             }
+            for (cgltf_size i = 0; i < m_data->textures_count; ++i) {
+                const cgltf_texture& texture = m_data->textures[i];
+                if (!texture.image || !texture.sampler) continue;
+                if (texture.sampler->mag_filter != cgltf_filter_type_nearest) continue;
+                m_model.images[cgltf_image_index(m_data, texture.image)].sharp = true;
+            }
         }
 
         void addMap(
@@ -306,7 +299,7 @@ class GltfReader {
         }
 
         // The engine's material reads every map at the same UVs, so it uses the texture transform of the base color, or of the normal map when there is no base color. The offset is converted for the mesh's V, which was turned around.
-        static void readTextureTransform(const cgltf_material& material, MaterialAsset& v) {
+        void readTextureTransform(const cgltf_material& material, MaterialAsset& v) const {
             const cgltf_pbr_metallic_roughness& pbr = material.pbr_metallic_roughness;
             const cgltf_texture_view& base = pbr.base_color_texture.texture
                 ? pbr.base_color_texture
@@ -324,9 +317,9 @@ class GltfReader {
             const cgltf_texture_transform common = applied(base);
             const auto differs = [&](const cgltf_texture_view* view) {
                 if (!view->texture) return false;
-                if (view->has_transform && view->transform.has_texcoord) return true;
                 const cgltf_texture_transform own = applied(*view);
-                return own.rotation != 0.0f
+                const cgltf_int set = own.has_texcoord ? own.texcoord : view->texcoord;
+                return set != 0 || own.rotation != 0.0f
                     || own.scale[0] != common.scale[0] || own.scale[1] != common.scale[1]
                     || own.offset[0] != common.offset[0] || own.offset[1] != common.offset[1];
             };
@@ -339,8 +332,9 @@ class GltfReader {
             };
             if (std::any_of(std::begin(views), std::end(views), differs)) {
                 LOG_WARNING(
-                    "%s: a map's texture transform rotates, overrides its texCoord or differs from the "
-                    "base color's, which stands for all of them",
+                    "Model '%s': %s has a map on a second UV set, or one whose texture transform rotates or "
+                    "is not the base color's. Each map is read at the first set, with the base color's transform",
+                    m_ref.c_str(),
                     material.name ? material.name : "a material"
                 );
             }
@@ -547,6 +541,7 @@ class GltfReader {
                 ? static_cast<uint32_t>(cgltf_material_index(m_data, primitive.material))
                 : standInMaterial();
             const Attributes attributes = attributesOf(primitive);
+            if (attributes.colors) m_model.vertexColors = true;
             if (!attributes.positions) return out;
 
             const std::vector<Vertex> vertices = readVertices(attributes);

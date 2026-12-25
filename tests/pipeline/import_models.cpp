@@ -14,6 +14,7 @@
 #include <glm/gtc/type_precision.hpp>
 #include <nlohmann/json.hpp>
 
+#include "cook/cook.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -231,6 +232,53 @@ TEST("an OBJ in meters and an FBX in centimeters with Z up import the box the gl
         CHECK_NEAR(world.bounds.max, HIGH, 1e-4f);
         CHECK_NEAR(volumeOf(world), 1.0f, 1e-3f);
         CHECK(cornersOf(world) == cornersOf(faces));
+    }
+}
+
+TEST("a vertex that a model gives no normal gets its face's") {
+    const auto root = openCookingProject();
+    std::vector<Face> whole   = boxFaces(LOW, HIGH);
+    std::vector<Face> lacking = whole;
+    lacking[0].normal = glm::vec3(0.0f);
+    // A face of one point faces nowhere, so it gets +Y.
+    whole.push_back({{}, glm::vec3(0.0f, 1.0f, 0.0f), {}});
+    lacking.push_back({});
+
+    Gltf some;
+    some.add("nodes", {{"mesh", addMesh(some, lacking)}});
+    some.add("scenes", {{"nodes", {0}}});
+    Gltf none = some;
+    none.doc["meshes"][0]["primitives"][0]["attributes"].erase("NORMAL");
+    writeText(root / "assets/some.gltf", some.text());
+    writeText(root / "assets/none.gltf", none.text());
+    writeText(root / "assets/some.obj", objText(lacking));
+
+    for (const char* ref : {"assets/some.gltf", "assets/none.gltf", "assets/some.obj"}) {
+        std::printf("  %s\n", ref);
+        ResourceManager resources;
+        Scene scene;
+        CHECK(cornersOf(resources.get(importBox(ref, resources, scene))) == cornersOf(whole));
+    }
+}
+
+TEST("a vertex whose normal lies along its texture's U gets a tangent across that normal") {
+    const auto root = openCookingProject();
+    std::vector<Face> faces = boxFaces(LOW, HIGH);
+    faces[0].normal = glm::normalize(faces[0].corners[1] - faces[0].corners[0]);
+    Gltf gltf;
+    gltf.add("nodes", {{"mesh", addMesh(gltf, faces)}});
+    gltf.add("scenes", {{"nodes", {0}}});
+    writeText(root / "assets/box.gltf", gltf.text());
+    writeText(root / "assets/box.obj", objText(faces));
+
+    for (const char* ref : {"assets/box.gltf", "assets/box.obj"}) {
+        std::printf("  %s\n", ref);
+        ResourceManager resources;
+        Scene scene;
+        for (const Vertex& v : resources.get(importBox(ref, resources, scene)).vertices) {
+            CHECK_NEAR(glm::length(glm::vec3(v.tangent)), 1.0f, 1e-4f);
+            CHECK_NEAR(glm::dot(glm::vec3(v.tangent), v.normal), 0.0f, 1e-4f);
+        }
     }
 }
 
@@ -549,6 +597,55 @@ TEST("a damaged or missing model file is refused, naming it, and nothing of it i
         // Refused by a check, not by a failed allocation.
         CHECK(countInLog("ended in an exception") == 0);
     }
+}
+
+TEST("a file that a model names and that is not there is named in the log, whether the model loads without it or not") {
+    const auto root = openCookingProject();
+    writeText(root / "assets/crate.obj", "mtllib paint.mtl\n" + objText(boxFaces(LOW, HIGH)));
+    nlohmann::json document = parseJson(riggedGltf());
+    document["buffers"][0]["uri"] = "bot.bin";
+    writeText(root / "assets/bot.gltf", document.dump());
+
+    CHECK(Cook::cookFile(AssetFolder::project(), "assets/crate.obj"));
+    CHECK(countInLog("Model 'assets/crate.obj' names a file that is not there") == 1);
+    CHECK(countInLog("paint.mtl") > 0);
+    CHECK(!Cook::cookFile(AssetFolder::project(), "assets/bot.gltf"));
+    CHECK(countInLog("Model 'assets/bot.gltf' names a file that is not there") == 1);
+    CHECK(countInLog("bot.bin") > 0);
+}
+
+TEST("what a model has and the engine does not read is said: colors of vertices, a second UV set, and sharp pixels that no settings give") {
+    const auto root = openCookingProject();
+    const std::string png = pngBytes(2, 2, 4, std::vector<uint8_t>(16, 90));
+    Gltf gltf;
+    gltf.add("images", {{"bufferView", gltf.view(png.data(), png.size())}, {"mimeType", "image/png"}});
+    gltf.add("samplers", {{"magFilter", 9728}});
+    gltf.add("textures", {{"source", 0}, {"sampler", 0}});
+    nlohmann::json paint = {{"name", "paint"}};
+    paint["pbrMetallicRoughness"]["baseColorTexture"] = {{"index", 0}, {"texCoord", 1}};
+    gltf.add("materials", paint);
+    gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH), 0)}});
+    gltf.add("scenes", {{"nodes", {0}}});
+    nlohmann::json& attributes     = gltf.doc["meshes"][0]["primitives"][0]["attributes"];
+    const nlohmann::json positions = attributes["POSITION"];
+    attributes["COLOR_0"] = positions;
+    writeText(root / "assets/crate.glb", gltf.binary());
+    CHECK(Cook::cookFile(AssetFolder::project(), "assets/crate.glb"));
+    CHECK(countInLog("assets/crate.glb: the colors of its vertices are not read") == 1);
+    CHECK(countInLog("Model 'assets/crate.glb': paint has a map on a second UV set") == 1);
+    CHECK(countInLog("Image 'assets/crate.glb:img0' is smoothed") == 1);
+
+    // An image beside the model can have the settings.
+    gltf.doc["images"][0] = {{"uri", "bricks.png"}};
+    writeText(root / "assets/bricks.png", png);
+    writeText(root / "assets/bricks.png.import", R"({"filter": "nearest"})");
+    writeText(root / "assets/wall.gltf", gltf.text());
+    CHECK(Cook::cookFile(AssetFolder::project(), "assets/wall.gltf"));
+    CHECK(countInLog("is smoothed") == 1);
+
+    writeText(root / "assets/flag.obj", "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 0 1 0 1 0 0\nvn 0 0 1\nvt 0 0\nf 1/1/1 2/1/1 3/1/1\n");
+    CHECK(Cook::cookFile(AssetFolder::project(), "assets/flag.obj"));
+    CHECK(countInLog("assets/flag.obj: the colors of its vertices are not read") == 1);
 }
 
 TEST("a box at the end of a chain of ten thousand nodes imports, in glTF and in FBX, and stands under an entity for each") {

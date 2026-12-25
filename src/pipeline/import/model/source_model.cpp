@@ -66,6 +66,17 @@ void stampFiles(const std::filesystem::path& path, std::vector<SourceFile>& file
     for (size_t i = 1; i < named.size(); ++i) files.push_back({named[i], FileStamp::of(named[i])});
 }
 
+void warnOfMissing(const std::vector<SourceFile>& files, const std::string& ref) {
+    for (size_t i = 1; i < files.size(); ++i) {
+        if (files[i].stamp) continue;
+        LOG_WARNING(
+            "Model '%s' names a file that is not there: %s",
+            ref.c_str(),
+            Utf8::mended(files[i].path.string()).c_str()
+        );
+    }
+}
+
 bool haveUtf8Names(const std::vector<SourceFile>& files, const std::string& ref) {
     const std::filesystem::path folder = files.front().path.lexically_normal().parent_path();
     for (const SourceFile& file : files) {
@@ -123,6 +134,7 @@ class ModelCache {
             try {
                 // Before the parsing, so that a file that is written meanwhile does not count as new with its old content.
                 stampFiles(path, parse.files);
+                warnOfMissing(parse.files, ref);
                 if (haveUtf8Names(parse.files, ref)) parse.model = parseModel(path, ref);
             } catch (const std::exception& e) {
                 LOG_ERROR(
