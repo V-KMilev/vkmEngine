@@ -11,7 +11,8 @@ A directory is a project when it holds a `project.json`. `Project` (`src/engine/
 - **The tick rate is the project's,** because both ends of a networked game must tick alike.
 - **The icon** is a PNG of at most `Project::MAX_ICON_SIDE` pixels a side, the largest that a Windows program can have.
 - **A key that is missing keeps its default.** So does a key that does not read, and the log says so.
-- **A key that the engine does not know is named in the log,** as a mistyped one would otherwise leave its setting at the default in silence. A save keeps such a key at the top of the file, and drops one inside a block such as `render`.
+- **A key that the engine does not know is named in the log,** as a mistyped one would otherwise leave its setting at the default in silence.
+- **A save changes only what you changed.** All else stays as you wrote it, also a key that the engine does not know and a value that does not read. A list or an action that you edited is written whole.
 - **A `project.json` that does not parse stops every program.** Only the editor, from its start screen or its menu, still opens the project, with the defaults, and does not write over the file.
 
 ### Who owns a path
