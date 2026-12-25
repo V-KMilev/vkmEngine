@@ -316,7 +316,7 @@ void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
 
     for (const CanvasRef& ref : m_canvases) {
         const UICanvas& canvas = ctx.scene.get<UICanvas>(ref.entity);
-        const UIPlace screen{viewport, viewport, UICanvas::scaleIn(canvas, viewport.size.y), 1.0f};
+        const UIPlace screen{viewport, viewport, UICanvas::scaleIn(canvas, viewport.size), 1.0f};
         layOutCanvas(ctx, ref.entity, screen);
     }
 }

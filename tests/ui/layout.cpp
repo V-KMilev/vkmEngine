@@ -32,11 +32,12 @@ UIText words(const std::string& said, UIText::Align align = UIText::Align::Left)
 
 } // namespace
 
-TEST("anchor, pivot, position, size and a share of the parent place an element, scaled with its canvas") {
-    // Half the reference height, so a reference pixel is half a screen pixel.
+TEST("anchor, pivot, position, size and a share of the parent place an element, scaled with its canvas, which a view too narrow for it draws whole") {
+    // Half the reference height, and room for the reference width, so a reference pixel is half a screen pixel.
     Screen screen(960, 540);
     const EntityId canvas = UI::canvas(screen.scene(), "HUD");
-    const EntityId panel  = screen.image(canvas, topLeft({100.0f, 50.0f}, {800.0f, 400.0f}));
+    screen.scene().get<UICanvas>(canvas).referenceWidth = 1680.0f;
+    const EntityId panel = screen.image(canvas, topLeft({100.0f, 50.0f}, {800.0f, 400.0f}));
 
     UIElement corner;
     corner.anchor   = {1.0f, 1.0f};
@@ -55,6 +56,11 @@ TEST("anchor, pivot, position, size and a share of the parent place an element, 
     screen.scene().get<UICanvas>(nativeCanvas).referenceHeight = 0.0f;
     const EntityId native = screen.image(nativeCanvas, topLeft({100.0f, 50.0f}, {800.0f, 400.0f}));
 
+    // A quarter of the reference width, so a reference pixel is a quarter of a screen pixel.
+    const EntityId wideCanvas = UI::canvas(screen.scene(), "Menu");
+    screen.scene().get<UICanvas>(wideCanvas).referenceWidth = 3840.0f;
+    const EntityId wide = screen.image(wideCanvas, topLeft({100.0f, 50.0f}, {800.0f, 400.0f}));
+
     const UIDrawData& draw = screen.show();
 
     CHECK(screen.rectOf(panel).pos == glm::vec2(50.0f, 25.0f));
@@ -66,7 +72,9 @@ TEST("anchor, pivot, position, size and a share of the parent place an element, 
     CHECK(screen.rectOf(band).size == glm::vec2(200.0f, 20.0f));
     CHECK(screen.rectOf(native).pos == glm::vec2(100.0f, 50.0f));
     CHECK(screen.rectOf(native).size == glm::vec2(800.0f, 400.0f));
-    REQUIRE(draw.quads.size() == 4);
+    CHECK(screen.rectOf(wide).pos == glm::vec2(25.0f, 12.5f));
+    CHECK(screen.rectOf(wide).size == glm::vec2(200.0f, 100.0f));
+    REQUIRE(draw.quads.size() == 5);
     CHECK(draw.quads[1].rect == glm::vec4(390.0f, 190.0f, 440.0f, 220.0f));
 }
 

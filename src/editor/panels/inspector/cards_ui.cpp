@@ -76,6 +76,7 @@ CardInfo cardInfo(Tag<UICanvas>) {
 
 void drawCard(Rows<UICanvas>& c, CardContext& card) {
     c.row<&UICanvas::referenceHeight>("%.0f");
+    c.row<&UICanvas::referenceWidth>("%.0f");
     c.row<&UICanvas::sortOrder>();
     c.row<&UICanvas::pausesGame>();
     actionRow<&UICanvas::toggleAction>(c, card);

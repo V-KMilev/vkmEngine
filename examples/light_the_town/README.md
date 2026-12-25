@@ -422,6 +422,7 @@ Every other screen is a canvas in `prefabs/screens.json` that pauses the game wh
   "backAction": "",
   "pausesGame": true,
   "referenceHeight": 1080.0,
+  "referenceWidth": 1680.0,
   "sortOrder": 10,
   "toggleAction": "Menu"
 }
