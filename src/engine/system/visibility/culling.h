@@ -28,7 +28,9 @@ namespace Culling {
 
 constexpr float MIN_PIXELS = 3.0f;  ///< In screen pixels: smaller objects are culled, and fade out above it (FADE_BAND).
 
-constexpr float FADE_BAND = 0.075f;  ///< A fade's width, as a share of where it starts: the next LOD level past a level's range, and an object near MIN_PIXELS (RenderObjects::fades).
+constexpr float FADE_BAND = 0.075f;  ///< A fade's width, as a share of where it starts: the next LOD level past a level's range, an object near MIN_PIXELS, and a plant near its layer's reach (RenderObjects::fades).
+
+constexpr float WHOLE = 1.0f + FADE_BAND;  ///< An object this many times over its limit is drawn whole: its size over MIN_PIXELS, or a plant's reach over its distance. Under this it fades, and under 1 the eye does not see it.
 
 /**
  * @brief The size the AABB's bounding sphere projects to, over MIN_PIXELS.

@@ -40,7 +40,7 @@ A plant is one or more parts, each a mesh with a material, such as a trunk and i
 
 **There is a limit on how many are drawn.** All terrains of a scene together draw at most about `TerrainPlants::MAX_PLANT_DRAWS` parts of plants. When the paint asks for more, every square on every terrain is thinned by the same share, and the log says so. A dense spot has a limit of its own: `TerrainSystem::MAX_TILE_DRAWS` for each tile, `TerrainSystem::PLANT_TILE` squares to a side.
 
-**Distance.** A plant is drawn within its layer's `maxDistance` of the eye. If its meshes have [coarser levels](pipeline/importing.md#levels-of-detail), the farther plants use the first two. There are no distances to set for that.
+**Distance.** A plant is drawn within its layer's `maxDistance` of the eye. It fades out as it nears that distance, so none pops as the player walks. If its meshes have [coarser levels](pipeline/importing.md#levels-of-detail), the farther plants use the first two. There are no distances to set for that.
 
 **Shadows.** A plant casts one when both its layer and the `Terrain` cast shadows.
 

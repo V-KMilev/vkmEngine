@@ -162,9 +162,11 @@ bool setLevels(std::vector<ObjectLevel>& levels, const TerrainPlantDraw& plant) 
     return setLevels(levels, count, [&](size_t l) { return ObjectLevel{plant.levels[l], plant.levelFrom[l]}; });
 }
 
+// @p over is what seenSize or seenNearness gives.
 ObjectFade eyeFade(const ObjectFade& level, float over) {
+    if (over < 1.0f) return {};
+    if (over >= Culling::WHOLE) return level;
     const float shown = (over - 1.0f) / Culling::FADE_BAND;
-    if (shown >= 1.0f) return level;
     return {level.next, 1.0f - (1.0f - level.amount) * shown, level.taken * shown};
 }
 
@@ -173,10 +175,10 @@ float seenSize(const Math::Frustum& frustum, const Math::AABB& bounds, const Vis
     return Culling::sizeOverCull(bounds, context);
 }
 
-bool plantSeen(const Math::AABB& bounds, float maxDistance, const VisibilityContext& context) {
-    const glm::vec3 center = 0.5f * (bounds.min + bounds.max);
-    const bool inReach     = glm::distance(center, context.cameraPosition) <= maxDistance;
-    return inReach && Math::frustumIntersectsAABB(context.frustum, bounds);
+// Falls with the distance as sizeOverCull does, so a plant fades out as a mesh does.
+float seenNearness(const Math::AABB& bounds, float maxDistance, const VisibilityContext& context) {
+    if (!Math::frustumIntersectsAABB(context.frustum, bounds)) return 0.0f;
+    return maxDistance / glm::distance(bounds.center(), context.cameraPosition);
 }
 
 // A world of terrain alone has no Mesh storage.
@@ -510,7 +512,7 @@ void VisibilitySystem::cullMesh(const Cull& cull, uint32_t i) {
     }
     const float seen = facts.notTheEye ? 0.0f : seenSize(cull.context.frustum, world, cull.context);
     state.visible    = seen >= 1.0f;
-    objects.fades[o] = state.visible ? eyeFade(fade, seen) : ObjectFade{};
+    objects.fades[o] = eyeFade(fade, seen);
     m_objects[o]     = state;
 }
 
@@ -553,7 +555,7 @@ void VisibilitySystem::cullWorkedOut(const Cull& cull, uint32_t i) {
         state.warning = Warning::Uncharted;
     }
     state.visible    = seen >= 1.0f;
-    objects.fades[o] = state.visible ? eyeFade(now->fade, seen) : ObjectFade{};
+    objects.fades[o] = eyeFade(now->fade, seen);
     m_objects[o]     = state;
 }
 
@@ -682,7 +684,8 @@ void VisibilitySystem::listChunks(const Cull& cull) {
 
         const uint32_t o = cull.chunkFirst() + c;
         const bool otherLevels = setLevels(m_result.objects.levels[o], chunk);
-        writeTerrainObject(cull, o, now, Math::frustumIntersectsAABB(context.frustum, chunk.bounds), otherLevels);
+        const float seen = Math::frustumIntersectsAABB(context.frustum, chunk.bounds) ? Culling::WHOLE : 0.0f;
+        writeTerrainObject(cull, o, now, seen, otherLevels);
     }
     // The indices the terrains took before, up to the meshes, list nothing now.
     const uint32_t gapEnd = std::min(m_terrainEnd, cull.meshFirst);
@@ -767,7 +770,8 @@ void VisibilitySystem::writePlants(const Cull& cull, size_t g) {
         now.listing       = plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn;
 
         const bool otherLevels = setLevels(m_result.objects.levels[p], plant);
-        writeTerrainObject(cull, p, now, plantSeen(now.bounds, plant.maxDistance, context), otherLevels);
+        const float seen = seenNearness(now.bounds, plant.maxDistance, context);
+        writeTerrainObject(cull, p, now, seen, otherLevels);
     }
 }
 
@@ -788,26 +792,18 @@ void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
         }
         record.bounds = Math::transform(placement.model, group.bounds);
     }
-    // A frame with no time passed, as when stepping through frames, takes the new levels whole.
-    const float seconds  = cull.frame.clock.deltaTime();
-    const float handedOn = seconds > 0.0f ? seconds / PLANT_HANDOVER_SECONDS : 1.0f;
-    // One distance picks every plant's level, so a walk remakes fixed objects as seldom as terrain chunks do.
     const float distance = record.bounds.distanceTo(context.cameraPosition);
-    const float scaled   = distance * context.lodDistanceScale;
     const bool inView    = distance <= group.maxDistance
         && Math::frustumIntersectsAABB(context.frustum, record.bounds);
-    // One hand-over at a time: a group picks again once the last has ended.
-    PlantLevels& levels  = record.levels;
-    const bool   handing = levels.shown < 1.0f;
-    if (handing) levels.shown = std::min(levels.shown + handedOn, 1.0f);
-    const bool relevel = !handing && std::abs(scaled - levels.distance) > PLANT_REACH_STEP;
-    if (relevel) levels = {scaled, levels.distance, seconds > 0.0f ? 0.0f : 1.0f};
+    // One distance picks every plant's level, so a walk remakes fixed objects as seldom as terrain chunks do.
+    const float scaled = distance * context.lodDistanceScale;
+    const bool redraws = advancePlantLevels(record.levels, scaled, cull.frame.clock.deltaTime());
 
     // Out of view and unchanged: the plants stay as the last frame left them.
-    const bool redraws = relevel || handing;
     if (!inView && !redraws && !placed && record.quiet) return;
-    // Wholly in view and within every plant's distance: all seen, none tested.
-    const bool allSeen = inView && farthestOf(record.bounds, context.cameraPosition) <= group.leastMaxDistance
+    // Wholly in view and nearer than any plant begins to fade: all drawn whole, none tested.
+    const float farthest = farthestOf(record.bounds, context.cameraPosition);
+    const bool  allWhole = inView && farthest * Culling::WHOLE <= group.leastMaxDistance
         && Math::frustumContainsAABB(context.frustum, record.bounds);
     RenderObjects& objects = m_result.objects;
     // A key is its entity and its slot, so only another entity renames the plants.
@@ -824,8 +820,13 @@ void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
             m_result.entities[p] = placement.entity;
         }
         ObjectState state{plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn};
-        state.visible = inView && (allSeen || plantSeen(objects.bounds[p], plant.maxDistance, context));
-        if (redraws) state.change = drawPlantLevel(p, plant, levels);
+        float seen = 0.0f;
+        if (allWhole) seen = Culling::WHOLE;
+        else if (inView) seen = seenNearness(objects.bounds[p], plant.maxDistance, context);
+        state.visible = seen >= 1.0f;
+        // A plant drawn whole last frame and this one has no fade to write.
+        const bool fading = objects.fades[p].amount > 0.0f || (state.visible && seen < Culling::WHOLE);
+        if (redraws || fading) state.change = drawPlantLevel(p, plant, record.levels, seen);
         // Placed again changes what the fixed objects draw.
         if (placed) state.change = Change::Fixed;
         changed      = changed || state.change != Change::None;
@@ -834,20 +835,33 @@ void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
     record.quiet = !inView && !changed;
 }
 
+bool VisibilitySystem::advancePlantLevels(PlantLevels& levels, float distance, float seconds) {
+    // One hand-over at a time: a group picks again once the last has ended. A frame with no time passed, as when stepping through frames, takes the new levels whole.
+    if (levels.shown < 1.0f) {
+        const float handedOn = seconds > 0.0f ? seconds / PLANT_HANDOVER_SECONDS : 1.0f;
+        levels.shown = std::min(levels.shown + handedOn, 1.0f);
+        return true;
+    }
+    if (std::abs(distance - levels.distance) <= PLANT_REACH_STEP) return false;
+    levels = {distance, levels.distance, seconds > 0.0f ? 0.0f : 1.0f};
+    return true;
+}
+
 VisibilitySystem::Change VisibilitySystem::drawPlantLevel(
     uint32_t i,
     const TerrainPlantDraw& plant,
-    const PlantLevels& levels
+    const PlantLevels& levels,
+    float seen
 ) {
     RenderObjects& objects = m_result.objects;
     const MeshHandle& next = plant.meshAt(levels.distance);
     if (levels.shown < 1.0f && plant.meshAt(levels.fromDistance) != next) {
-        objects.fades[i] = {next, levels.shown, levels.shown};
+        objects.fades[i] = eyeFade({next, levels.shown, levels.shown}, seen);
         return Change::None;
     }
     const Change change = objects.draws[i].mesh != next ? Change::Remade : Change::None;
     objects.draws[i].mesh = next;
-    objects.fades[i]      = {};
+    objects.fades[i]      = eyeFade({}, seen);
     return change;
 }
 
@@ -855,13 +869,13 @@ void VisibilitySystem::writeTerrainObject(
     const Cull& cull,
     uint32_t i,
     const ObjectColumns& now,
-    bool visible,
+    float seen,
     bool otherLevels
 ) {
     ObjectState state{now.listing, changeOf(cull, now, i, otherLevels)};
-    state.visible = visible;
+    state.visible = seen >= 1.0f;
     writeColumns(i, now);
-    m_result.objects.fades[i] = {};
+    m_result.objects.fades[i] = eyeFade(now.fade, seen);
     m_objects[i]              = state;
 }
 

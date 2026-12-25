@@ -48,7 +48,7 @@ Each job has its own room on the pool, so the chunks begun under strokes in ever
 
 A tile's plants are a group (`TerrainPlantGroup`): a run of `TerrainFrame::plants`, in the terrain's own space. The cull writes again only the groups whose revision moved. Each group names its terrain's `TerrainPlacement`, which says where the terrain lies this frame and whether it shows. So a terrain that is moved or hidden lists no plant again, and the cull places a moved terrain's plants again in that frame.
 
-The cull tests a group's box before its plants, a group at a time, in parallel. A group wholly in view and in reach is taken without testing its plants. A tile's plants pick their levels together, and new levels fade in over the old.
+The cull tests a group's box before its plants, a group at a time, in parallel. A group wholly in view, and too near for any plant of it to fade, is taken without testing its plants. A tile's plants pick their levels together, and new levels fade in over the old. Each plant fades out by itself as it nears its layer's reach ([what fades](../render/visibility.md#the-cull)).
 
 **The plants' space.** `TerrainPlantSpace` hands out the runs. A run is a power of two of slots, at a multiple of its size. It is less than twice a tile's draws when it is given, and kept until it is more than four times them (`ROOM_SLACK`). So a tile that is thinned and thickened again keeps its run.
 

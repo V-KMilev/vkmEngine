@@ -279,22 +279,42 @@ class VisibilitySystem : public System {
          */
         void writePlants(const Cull& cull, size_t g);
 
-        /// Updates plant group @p g's plants as their terrain and the eye move: their placement, their levels, one hand-over at a time, and which are seen.
+        /// Updates plant group @p g's plants as their terrain and the eye move: their placement, their levels, one hand-over at a time, which are seen, and how far each has faded out.
         void seePlants(const Cull& cull, size_t g);
 
         /**
-         * @brief Draws plant object @p i at @p levels: the old level, with the new one fading in until whole.
+         * @brief Fades a plant group's new levels in by @p seconds more, or, with none fading in, picks them again once @p distance is far enough from the one that picked them.
+         *
+         * @return Whether the levels are drawn otherwise than last frame.
+         */
+        static bool advancePlantLevels(PlantLevels& levels, float distance, float seconds);
+
+        /**
+         * @brief Draws plant object @p i at @p levels: the old level, with the new one fading in until whole, and both fading out at the plant's reach.
+         *
+         * @p seen is its reach over its distance (Culling::WHOLE), 0 out of view.
          *
          * @return Remade when the mesh drawn changed.
          */
-        Change drawPlantLevel(uint32_t i, const TerrainPlantDraw& plant, const PlantLevels& levels);
+        Change drawPlantLevel(
+            uint32_t i,
+            const TerrainPlantDraw& plant,
+            const PlantLevels& levels,
+            float seen
+        );
 
         /**
          * @brief Writes terrain object @p i, a chunk or a plant, as fixed.
          *
-         * @p otherLevels says its levels changed.
+         * @p seen is how many times over its limit it is (Culling::WHOLE), 0 out of view. @p otherLevels says its levels changed.
          */
-        void writeTerrainObject(const Cull& cull, uint32_t i, const ObjectColumns& now, bool visible, bool otherLevels);
+        void writeTerrainObject(
+            const Cull& cull,
+            uint32_t i,
+            const ObjectColumns& now,
+            float seen,
+            bool otherLevels
+        );
 
         /// Writes object @p i as one that draws nothing: a mesh hidden or unable to draw, or a slot a plant group's run left.
         void clearObject(const Cull& cull, uint32_t i);

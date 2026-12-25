@@ -962,7 +962,67 @@ TEST("a hidden terrain lists none of its plants, though a group of it is listed 
     CHECK(!listed(shown.objects.scene, 3));
 }
 
-TEST("the cull sees each plant a test of every plant sees as the eye walks and turns, a group wholly in view and in reach untested, one out of view passed over") {
+TEST("a plant fades out over the band before its layer's reach, both its levels alike across a hand-over, and still casts its shadow past it") {
+    Seen seen;
+    constexpr float REACH = 40.0f;
+    constexpr float BAND  = Culling::FADE_BAND;
+    TerrainPlantDraw plant;
+    plant.mesh         = seen.cube;
+    plant.material     = seen.stone;
+    plant.bounds       = {glm::vec3(-0.1f), glm::vec3(0.1f)};
+    plant.maxDistance  = REACH;
+    plant.castShadows  = true;
+    plant.levels[0]    = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:tuft_coarse");
+    plant.levelFrom[0] = 30.0f;
+    TerrainFrame terrain;
+    terrain.plants.push_back(plant);
+    terrain.plantGroups.push_back({0, 1, 1, plant.bounds, REACH, REACH, 1, 0});
+    terrain.placements.push_back({seen.frame.scene.createEntity(), glm::mat4(1.0f), true, true, 1});
+    seen.frame.terrain = &terrain;
+    // Where the plant's reach is @p over times its distance, as the cull counts it.
+    const auto stand = [&](float over) { seen.frame.scene.get<Transform>(seen.eye).position.z = REACH / over; };
+    const auto drawnAt = [&](float over) {
+        stand(over);
+        const RenderObjects& o = seen.look().objects;
+        return listed(o.visible, 0) ? 1.0f - o.fades[0].amount : 0.0f;
+    };
+
+    CHECK(drawnAt(2.0f) == 1.0f);
+    CHECK_NEAR(drawnAt(1.0f + 0.5f * BAND), 0.5f, 1e-3f);
+    // Steps too short for its group to pick a level again.
+    CHECK(drawnAt(1.0f + 1.1f * BAND) == 1.0f);
+    CHECK_NEAR(drawnAt(1.0f + 0.1f * BAND), 0.1f, 1e-3f);
+    // Listed anew there, as when its ground is painted, and then at rest.
+    ++terrain.plantGroups[0].revision;
+    CHECK_NEAR(drawnAt(1.0f + 0.1f * BAND), 0.1f, 1e-3f);
+    CHECK_NEAR(drawnAt(1.0f + 0.1f * BAND), 0.1f, 1e-3f);
+    CHECK(seen.frame.visibility->objects.changed.empty());
+    CHECK(drawnAt(0.99f) == 0.0f);
+    CHECK(listed(seen.frame.visibility->objects.scene, 0));
+
+    // Its level changes there too: half of it stays undrawn, and of the other half the new level takes ever more. The clock's first frame takes no time, so it is run before.
+    seen.step();
+    REQUIRE(drawnAt(2.0f) == 1.0f);
+    stand(1.0f + 0.5f * BAND);
+    bool  half  = true;
+    bool  rises = true;
+    float taken = 0.0f;
+    ObjectFade fade;
+    for (int f = 0; f < 1000; ++f) {
+        fade = seen.step().objects.fades[0];
+        half = half && std::abs(fade.amount - fade.taken - 0.5f) < 1e-3f;
+        if (!fade.next) break;
+        rises = rises && fade.next == plant.levels[0] && fade.taken >= taken;
+        taken = fade.taken;
+    }
+    CHECK(half);
+    CHECK(rises);
+    CHECK(taken > 0.4f);
+    CHECK(!fade.next);
+    CHECK(seen.frame.visibility->objects.draws[0].mesh == plant.levels[0]);
+}
+
+TEST("the cull sees and fades each plant as a test of every plant does while the eye walks and turns, a group wholly in view and drawn whole untested, one out of view passed over") {
     Seen seen;
     ResourceManager& resources = seen.frame.resources;
     const MeshHandle bush = resources.add(engineShape(EngineShapes::CUBE), "test:bush");
@@ -1012,6 +1072,8 @@ TEST("the cull sees each plant a test of every plant sees as the eye walks and t
     seen.frame.terrain = &terrain;
 
     int wrong     = 0;
+    int misdrawn  = 0;
+    int fading    = 0;
     int wholly    = 0;
     int outOfView = 0;
     const int walks = 300;
@@ -1036,14 +1098,20 @@ TEST("the cull sees each plant a test of every plant sees as the eye walks and t
             wholly    += inView && Math::frustumContainsAABB(
                 frustum,
                 box
-            ) && glm::length(far) <= group.leastMaxDistance;
+            ) && glm::length(far) * Culling::WHOLE <= group.leastMaxDistance;
             outOfView += !inView;
             for (uint32_t p = group.first; p < group.first + group.count; ++p) {
                 const TerrainPlantDraw& plant = terrain.plants[p];
                 const Math::AABB world = Math::transform(placed, plant.bounds);
                 const glm::vec3 center = 0.5f * (world.min + world.max);
-                const bool reached = glm::distance(center, at) <= plant.maxDistance;
-                if (reached && Math::frustumIntersectsAABB(frustum, world)) expected.insert(p);
+                const float away = glm::distance(center, at);
+                const bool reached = away <= plant.maxDistance;
+                if (!reached || !Math::frustumIntersectsAABB(frustum, world)) continue;
+                expected.insert(p);
+                // Whole up to the band before its reach, and not drawn at all past it.
+                const float shown = std::min((plant.maxDistance / away - 1.0f) / Culling::FADE_BAND, 1.0f);
+                fading   += shown < 1.0f;
+                misdrawn += std::abs(1.0f - v.objects.fades[p].amount - shown) > 1e-4f;
             }
         }
         std::set<uint32_t> got;
@@ -1052,10 +1120,12 @@ TEST("the cull sees each plant a test of every plant sees as the eye walks and t
         }
         wrong += got != expected;
     }
-    // Both short cuts were taken, often.
+    // Both short cuts were taken, often, and many plants were fading.
     REQUIRE(wholly > walks);
     REQUIRE(outOfView > walks);
+    REQUIRE(fading > walks);
     CHECK(wrong == 0);
+    CHECK(misdrawn == 0);
 }
 
 TEST("a world with no camera says so once it has run, not while it is on its way in under the splash") {

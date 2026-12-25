@@ -47,14 +47,14 @@ struct ObjectLevel {
 };
 
 /**
- * @brief How the eye draws an object on a share of its samples: across a hand-over between two levels of detail, or as it shrinks toward the screen-size cull.
+ * @brief How the eye draws an object on a share of its samples: across a hand-over between two levels of detail, as it shrinks toward the screen-size cull, or as a plant nears its layer's reach.
  *
  * A hand-over's two levels read one pattern, so together they cover each sample at most once.
  */
 struct ObjectFade {
     MeshHandle next;           ///< The level fading in; null outside a hand-over.
     float      amount = 0.0f;  ///< The share of its samples ObjectDraw::mesh gives up; 0 draws it whole.
-    float      taken  = 0.0f;  ///< The share `next` takes of them: all of `amount` unless it is shrinking.
+    float      taken  = 0.0f;  ///< The share `next` takes of them: all of `amount` unless the object fades out.
 };
 
 /**
@@ -77,7 +77,7 @@ struct RenderObjects {
 
     PagedArray<std::vector<ObjectLevel>> levels;  ///< Per object: a fixed one's coarser meshes the eye picks among, near to far; none for one that moves or draws its mesh alone.
 
-    PagedArray<ObjectFade> fades;  ///< Per object: how the eye fades it, written every frame for what the camera sees. Not a change (`changed`): only the eye's draws read it.
+    PagedArray<ObjectFade> fades;  ///< Per object: how the eye fades it, right each frame for what the camera sees. Not a change (`changed`): only the eye's draws read it.
 
     std::vector<uint32_t> visible;  ///< The objects the camera sees, in ascending order.
 
