@@ -34,6 +34,8 @@ What the asset names loads before it, in the same way. A mesh or a texture is an
 
 **How a load reads is a value that the load is given,** a `Loader`. It says which manager gets the assets, whose folder is read, whether files are read now or later, whether this is the build of a world, and where failures are noted. Nothing about a load is kept anywhere else.
 
+**Three facts have one place each in the code,** so that every load agrees on them. Only `list_files.cpp` walks a folder, sorted and without the names that JSON cannot hold. Only `rowUse` writes the use of a table's row as text, and only `useOf` reads the use of a texture that is held.
+
 **A failure is reported once, by its cause, where the load meets it** (`Loader::reportFailure`). A failure is something a load left empty: a name that no file serves, a file that does not read, a prefab that does not open. A caller that must act on failures gives its `Loader` a list, and so sees the failures of its own load and of no other. The asset's own load says why it loaded nothing. Whatever refers to the asset, such as a component's field or a material's map, keeps the name for the next save and says nothing more. When a worker reads nothing for a mesh or a texture, that is said on the frame where the result arrives, and whoever waits for it learns of it (`awaitAsyncLoads`).
 
 **A missing asset is said once in its manager, however often it is asked for** (`Loader::reportMissing`). The manager keeps what was asked for and did not load until it loads (`ResourceManager::noteMissing`), and counts it (`missingAssets`). Only a failure touches this, so a load that goes well costs nothing more. A host that does not cook and opens a project without an asset table says once that nothing in it loads (`loadsNothing`), with the `vkm cook` that cooks it, and no asset's load says it again. The bench fails while anything is missing ([measuring a change](../tools/testing.md#measuring-a-change)).
@@ -80,7 +82,7 @@ A field that describes one session, such as `AudioSource::playing` or whether a 
 - **A `Collider` part** writes the fields of every shape, so changing the shape and changing it back loses nothing. The triangles of a mesh part are never written.
 - **`Hierarchy`** writes only `parent`. The loader links the entities once all of them exist.
 
-To make a component of yours survive a save, follow [Add a component](../recipes/add-a-component.md).
+To save a component that you add to the engine, follow [its recipe](../recipes/add-a-component.md).
 
 ## What each format's version gate does
 

@@ -60,11 +60,11 @@ vkm edit
 5. The plus button in the Hierarchy makes a new entity. Make a **Cube**, and move it with the arrows drawn on it.
 6. Save with Ctrl+S, close the editor, and run `vkm run`. The game plays what you saved.
 
-**Help > Keys & Mouse** lists every key, and how to fly around the scene.
+**Help > Keys & Mouse** lists the keys, and how to fly around the scene.
 
 ## Change the code
 
-Open `src/game.cpp` in any text editor. The cube's behavior is the class `Spinner`. Its functions are **hooks**, which the engine calls: `onStart` once, `onFixedUpdate` in every tick of the game's time, and `onCollisionEnter` when something hits the cube.
+Open `src/game.cpp` in any text editor. If it marks the engine's headers as missing, [point it at the file that says where they are](recipes/when-something-goes-wrong.md). The cube's behavior is the class `Spinner`. Its functions are **hooks**, which the engine calls: `onStart` once, `onFixedUpdate` in every tick of the game's time, and `onCollisionEnter` when something hits the cube.
 
 Make the cube throw the ball back up. How fast the ball goes is in its `Rigidbody`, and a file includes the header of each component it names, so add this one at the top of the file:
 
@@ -129,7 +129,7 @@ This makes a folder in `dist/`, such as `mygame-0.1.0-linux-x64`, which holds al
 
 ## The one convention that will catch you
 
-**Forward is `-Z`, right is `+X` and up is `+Y`.** Nothing warns you when you take the wrong axis. The scene only looks wrong, and often dark. So do not write an axis by hand: ask `Math::computeForward`, `Math::computeRight` or `Math::computeUp` for a direction.
+**Forward is `-Z`, right is `+X` and up is `+Y`.** Nothing warns you when you take the wrong axis. The scene only looks wrong, and often dark. So do not write an axis by hand: ask `Math::computeForward`, `Math::computeRight` or `Math::computeUp` (`base/math/rotation.h`) for a direction.
 
 ## The toolchain pin
 
@@ -142,6 +142,7 @@ A build with another compiler stops and says so. A module that was built for ano
 | To | Read |
 |---|---|
 | Do one thing, such as move a character, play a sound or show a score | [Recipes](recipes.md) |
+| Find out why the game does what you did not mean, or crashes | [When something goes wrong](recipes/when-something-goes-wrong.md) |
 | Understand entities and components | [ecs](ecs.md) |
 | Write gameplay | [script](script.md), and [Behaviors in a game](script/using.md) |
 | Know the editor better | [editor](editor.md) |

@@ -38,7 +38,7 @@ struct FramePixels {
 /**
  * @brief The frame's seam between the engine and the graphics API.
  *
- * The backend gets one RenderView a frame and owns all GPU state; the window owns the API context and Engine::run presents. It also answers which assets it holds (AssetUploads), and times the frames as they are drawn and presented (PresentTimer).
+ * The backend gets one RenderView a frame and owns all GPU state; the window owns the API context and Engine::frame presents. It also answers which assets it holds (AssetUploads), and times the frames as they are drawn and presented (PresentTimer).
  */
 class RenderBackend : public AssetUploads, public PresentTimer {
     public:

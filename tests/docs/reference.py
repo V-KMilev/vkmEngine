@@ -2,19 +2,26 @@
 import re
 import sys
 from collections import namedtuple
+from decimal import Decimal
 from pathlib import Path
 
 FOLDER = 'docs/reference'
-NOTE = ('Made from the code by `tests/docs/reference.py`. Do not edit this page: change the code it reads, then run the script again.')
+# For whoever opens the file, so no reader of the page sees it.
+NOTE = '<!-- Made from the code by tests/docs/reference.py. Do not edit this page: change the code it reads, then run the script again. -->'
 
-# A field, as its struct and its reflect block give it. `lowest` and `highest` are None when the block gives no range.
-Field = namedtuple('Field', 'name type default lowest highest tip')
+# A field, as its struct and its reflect block give it. `lowest` and `highest` are None when the block gives no range. `listed` has the only values it may hold, when its struct checks it against a list.
+Field = namedtuple('Field', 'name type default lowest highest tip listed', defaults=('',))
 # A reflected type. `header` is its header as a file includes it, and `brief` the first sentence of its @brief.
 Reflected = namedtuple('Reflected', 'name header brief fields')
+# What the headers declare, by its name with every scope before it: the value of each constant, and the source of the header with each type.
+Declared = namedtuple('Declared', 'constants types')
 
 COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/', re.S)
 STRING = re.compile(r'"((?:\\.|[^"\\])*)"')
 BLOCK = re.compile(r'VKM_REFLECT_(?:BEGIN|TEMPLATE)\(\s*((?:::)?[\w:]+)(.*?)VKM_REFLECT_END', re.S)
+SCOPE = re.compile(r'\b(namespace|struct|class)\s+([\w:]+)[^;{}()]*\{|\bconstexpr\s+[\w:]+\s+([A-Z][A-Z0-9_]+)\s*=\s*([^;{}]+);|[{}]')
+# In a default or a range: a string, a member of another type's default value, or a constant.
+NAMED = re.compile(r'"(?:\\.|[^"\\])*"|([\w:]+)\{\}\.(\w+)|\b((?:\w+::)*[A-Z][A-Z0-9_]+)\b')
 
 
 def split_arguments(written):
@@ -54,6 +61,8 @@ def spelled(value):
     value = re.sub(r'\b(\d+)\.0+f?\b', r'\1', value)
     value = re.sub(r'\b(\d+\.\d*?[1-9])0*f\b', r'\1', value)
     value = re.sub(r'\b(\d+(?:\.\d+)?(?:e-?\d+)?)[fu]\b', r'\1', value)
+    value = re.sub(r'\b\d+(?:\.\d+)?e-?\d+\b', lambda m: format(Decimal(m.group(0)), 'f'), value)
+    value = re.sub(r'\b(\d+) \* (\d+)\b', lambda m: str(int(m.group(1)) * int(m.group(2))), value)
     value = re.sub(r'\b(?:Vkm::)?(?:Engine|Config|Math)::', '', value)
     return re.sub(r'\s+', ' ', value).strip()
 
@@ -92,9 +101,9 @@ def body_of(source, name):
 def declared_fields(body):
     """The type and the default of each data member in @p body, the body of a struct, by its name."""
     depth, flat = 0, []
-    for c in body:  # A nested body is left out, but its braces stay, because a default value may have them.
+    for c in body:  # A semicolon in a nested body ends no member.
         depth += c == '{'
-        flat.append(c if depth == 0 or c in '{}' or depth == 1 else ' ')
+        flat.append(' ' if c == ';' and depth else c)
         depth -= c == '}'
     found = {}
     for statement in ''.join(flat).split(';'):
@@ -105,21 +114,73 @@ def declared_fields(body):
     return found
 
 
-def reflected_types(path, root):
+def declared_in(root):
+    """What the headers of the engine and of its libraries declare."""
+    found = Declared({}, {})
+    for path in (*sorted((root / 'src/engine').rglob('*.h')), *sorted((root / 'modules').glob('vkm*/vkm_*/**/*.h'))):
+        source, scopes = path.read_text(encoding='utf-8'), []
+        for m in SCOPE.finditer(COMMENT.sub('', source)):
+            if m.group(3):
+                found.constants['::'.join((*filter(None, scopes), m.group(3)))] = m.group(4)
+            elif m.group(0) == '}':
+                scopes.pop()
+            else:
+                scopes.append(m.group(2) or '')
+                if m.group(1) in ('struct', 'class'):
+                    found.types['::'.join(filter(None, scopes))] = source
+    return found
+
+
+def looked_up(name, scope, known):
+    """The full name and the entry that @p name has in @p known, as C++ finds it from @p scope: in the innermost scope that has it."""
+    while True:
+        full = f'{scope}::{name}' if scope else name
+        if full in known:
+            return full, known[full]
+        if not scope:
+            raise ValueError(f'no header declares {name}')
+        scope = scope.rpartition('::')[0]
+
+
+def valued(written, scope, declared):
+    """@p written, a default or a limit in @p scope, with the value of each constant in place of its name."""
+    def value(m):
+        kind, member, constant = m.groups()
+        if kind:
+            full, source = looked_up(kind, scope, declared.types)
+            return valued(declared_fields(body_of(source, full.split('::')[-1])[1])[member][1], full, declared)
+        if constant:
+            full, given = looked_up(constant, scope, declared.constants)
+            return valued(given, full.rpartition('::')[0], declared)
+        return m.group(0)
+    return NAMED.sub(value, written)
+
+
+def listed_values(source):
+    """The only values of each field that a struct in @p source checks against a list, by the field's name, as RenderSettings::revertUnrenderable does."""
+    lists = dict(re.findall(r'\bconstexpr\s+[\w:]+\s+(\w+)\[\]\s*=\s*\{([^}]*)\}', source))
+    return {field: lists[name] for name, field in re.findall(r'\blisted\((\w+), \w+\.(\w+)\)', source)}
+
+
+def reflected_types(path, root, enums, declared):
     """Every type that the header @p path reflects, in the order of the reflect blocks."""
     source, found = path.read_text(encoding='utf-8'), []
+    listed = listed_values(source)
     for block in BLOCK.finditer(source):
-        name = block.group(1).split('::')[-1]
-        declared, body = body_of(source, name)
+        scope = block.group(1).strip(':')
+        name = scope.split('::')[-1]
+        start, body = body_of(source, name)
         members, fields = declared_fields(body), []
         for row in re.finditer(r'VKM_F\(', block.group(2)):
             given = arguments_after(block.group(2), row.end() - 1)
             kind, default = members.get(given[0], ('', ''))
+            if kind.split('::')[-1] not in enums:  # The default of an enum is the name of one of its values.
+                default = valued(default, scope, declared)
             tip = STRING.fullmatch(given[-1]) if len(given) > 1 else None
-            ranged = len(given) >= 3
-            fields.append(Field(given[0], spelled(kind), spelled(default), spelled(given[1]) if ranged else None,
-                                spelled(given[2]) if ranged else None, tip.group(1).replace('\\"', '"') if tip else ''))
-        found.append(Reflected(name, path.relative_to(root / 'src/engine').as_posix(), brief_before(source, declared), fields))
+            lowest, highest = [spelled(valued(limit, scope, declared)) for limit in given[1:3]] if len(given) >= 3 else (None, None)
+            fields.append(Field(given[0], spelled(kind), spelled(default), lowest, highest,
+                                tip.group(1).replace('\\"', '"') if tip else '', listed.get(given[0], '')))
+        found.append(Reflected(name, path.relative_to(root / 'src/engine').as_posix(), brief_before(source, start), fields))
     return found
 
 
@@ -157,7 +218,7 @@ def field_rows(kind, enums):
     for field in kind.fields:
         listed = re.fullmatch(r'std::vector<(.+)>', field.type)  # A list of an enum's values holds any of its names.
         names = enums.get((listed.group(1) if listed else field.type).split('::')[-1])
-        allowed = ', '.join(names) if names else f'{field.lowest} to {field.highest}' if field.lowest is not None else ''
+        allowed = ', '.join(names) if names else field.listed or (f'{field.lowest} to {field.highest}' if field.lowest is not None else '')
         yield code(field.name), code(field.type), code(field.default), allowed, field.tip
 
 
@@ -166,6 +227,12 @@ def described(kind, enums, heading, said=''):
     lines = [f'{heading} {kind.name}', '', f'{kind.brief} {said}`#include "{kind.header}"`.'.strip(), '']
     return lines + (table(('Field', 'Type', 'Default', 'Range or names', 'What it is for'), field_rows(kind, enums))
                     if kind.fields else ['It has no fields to author.', ''])
+
+
+def held_by_others(types):
+    """The names of those of @p types that another one holds in a field."""
+    return {part.name for kind in types for field in kind.fields for part in types
+            if part is not kind and re.search(rf'\b{part.name}\b', field.type)}
 
 
 def holders_first(types, saved):
@@ -179,8 +246,7 @@ def holders_first(types, saved):
             for part in types:
                 if part.name not in saved and re.search(rf'\b{part.name}\b', field.type):
                     place(part)
-    held = {part.name for kind in types for field in kind.fields for part in types
-            if part is not kind and re.search(rf'\b{part.name}\b', field.type)}
+    held = held_by_others(types)
     for kind in types:
         if kind.name in saved or kind.name not in held:
             place(kind)
@@ -188,15 +254,19 @@ def holders_first(types, saved):
 
 
 def components_page(root):
-    enums, folder = enum_names(root), root / 'src/engine/ecs/component'
+    enums, declared, folder = enum_names(root), declared_in(root), root / 'src/engine/ecs/component'
     rows = (root / 'src/engine/io/scene/scene_components.h').read_text(encoding='utf-8')
     saved = re.findall(r'^\s*X\((\w+),\s*"', rows, re.M)
     subjects = {}
     for path in sorted(folder.rglob('*.h')):
-        subjects.setdefault(path.relative_to(folder).parts[0], []).extend(reflected_types(path, root))
-    lines = ['# Components', '', 'Every component that a scene file keeps, with the fields you can author and what each is for. Look here for a field\'s name, its range or its default. The part\'s own page says how to use it.', '', NOTE, '']
+        subjects.setdefault(path.relative_to(folder).parts[0], []).extend(reflected_types(path, root, enums, declared))
+    lines = ['# Components', '', 'Every component that a scene file keeps, with the fields you can author and what each is for. Look here for a field\'s name, its range or its default. The part\'s own page says how to use it.', '', NOTE, '',
+             # Neither is reflected, so no table has it.
+             'Two have no table. `ScriptComponent` holds an entity\'s behaviors, and the class of each lists its own fields ([Behaviors in a game](../script/using.md)). `Hierarchy` holds the entity\'s parent, as [its page](../ecs/hierarchy.md) says.', '']
     for subject, types in subjects.items():
-        types = [kind for kind in holders_first(types, saved)]
+        # A component that the engine alone adds, such as NetSpawn, is neither saved nor held.
+        shown = {*saved, *held_by_others(types)}
+        types = [kind for kind in holders_first(types, saved) if kind.name in shown]
         if not any(kind.name in saved for kind in types):
             continue
         lines += [f'## {subject.capitalize() if subject != "ui" else "UI"}', '']
@@ -206,12 +276,15 @@ def components_page(root):
 
 
 def settings_page(root):
-    enums = enum_names(root)
+    enums, declared = enum_names(root), declared_in(root)
     lines = ['# Settings', '', 'Every setting that a scene or a project keeps, with its default and what it is for. A scene\'s settings are saved in the scene file, and a project\'s in its project file.', '', NOTE, '']
-    scene = [kind for path in sorted((root / 'src/engine/ecs/settings').glob('*.h')) for kind in reflected_types(path, root)]
-    project = [kind for name in ('project.h', 'render_settings.h') for kind in reflected_types(root / 'src/engine/io/project' / name, root)]
-    for title, types in (('The scene\'s', scene), ('The project\'s', project)):
-        lines += [f'## {title}', '']
+    scene = sorted((root / 'src/engine/ecs/settings').glob('*.h'))
+    project = [root / 'src/engine/io/project' / name for name in ('project.h', 'render_settings.h')]
+    # `actions` is not reflected, so no table has it.
+    apart = ['The tables leave out a project\'s `actions`: [Listing actions](../input.md#listing-actions) says how to write them.', '']
+    for title, paths, opening in (('The scene\'s', scene, []), ('The project\'s', project, apart)):
+        types = [kind for path in paths for kind in reflected_types(path, root, enums, declared)]
+        lines += [f'## {title}', '', *opening]
         for kind in holders_first(types, ()):
             lines += described(kind, enums, '###')
     return lines
@@ -235,7 +308,10 @@ def systems_page(root):
             stem = re.sub(r'(?<!^)(?=[A-Z][a-z])', '_', name).lower()
             header = headers[stem].read_text(encoding='utf-8')
             if path.name == 'engine_app.cpp':
-                host = 'all' if source.count('{', 0, added.start()) - source.count('}', 0, added.start()) == 2 else 'those that draw'
+                before = source[:added.start()]
+                # Under an `if`, whether its braces are there or not.
+                guarded = before.count('{') - before.count('}') > 2 or 'if (' in re.split('[;{}]', before)[-1]
+                host = 'those that draw' if guarded else 'all'
             else:
                 host = {'editor': 'the editor', 'runtime': 'the runtime, on a bench'}[path.parent.name]
             runs = [word for word, hook in (('tick', 'fixedUpdate'), ('frame', 'update')) if re.search(rf'\bvoid {hook}\((?:\w+::)*FrameContext', header)]

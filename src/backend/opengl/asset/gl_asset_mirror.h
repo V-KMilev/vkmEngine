@@ -531,11 +531,11 @@ class GLAssetMirror {
         /// The next piece for the Fills job: the one whose layer was filled longest ago, of a layered material's arrays or the decal arrays.
         std::optional<Fill> nextFill() const;
 
-        /// The Uploads job's (uploadsJob()): a page ahead of need first, then what planFront() names.
+        /// The uploads job's next piece: of a page that is due (growth()), else of the asset first in the queue, a mesh, a texture, a material or a font.
         std::optional<FrameJob::Piece> uploadsNext();
         uint64_t uploadsRun(uint64_t most);
 
-        /// The Fills job's (fillsJob()): what nextFill() names.
+        /// The fills job's next piece: of a layered material's arrays or the decal arrays, the one whose layer was filled longest ago (nextFill()).
         std::optional<FrameJob::Piece> fillsNext();
         uint64_t fillsRun(uint64_t most);
 

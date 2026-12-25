@@ -35,7 +35,7 @@ To send a surge, fill one of the `WaveSettings::MAX_SURGES` entries of `scene().
 
 ## Where the water is
 
-A behavior asks `waterAt(point)`. The answer (`WaterSample`) says whether the point is in water, and gives the height of the surface there, its normal and its flow. Where waters lie above one another, such as a lake above the sea, the comment on `WaterData::at` says which one answers. This restarts the scene when a player wades in too deep:
+A behavior asks `waterAt(point)`. The answer (`WaterSample`, in `core/frame/water/water_data.h`) says whether the point is in water, and gives the height of the surface there, its normal and its flow. Where waters lie above one another, such as a lake above the sea, the comment on `WaterData::at` says which one answers. This restarts the scene when a player wades in too deep:
 
 ```cpp
 const glm::vec3 feet = worldPosition();

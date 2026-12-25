@@ -2,7 +2,7 @@
 
 A system does one job for the whole world, in every frame or in every tick. The engine's physics and its sound are systems, and so is the camera that follows a player. Use this recipe to add one to the engine. Work for one kind of entity in one game is a [behavior](../script/using.md#behavior).
 
-The example is `FollowCameraSystem`, the smallest whole one: `src/engine/system/camera/`.
+The example is `FollowCameraSystem`, a small one: `src/engine/system/camera/`.
 
 **1. Choose when it runs.** What the game decides by, such as positions, speed and health, changes in a tick: override `fixedUpdate`, and move things by `ctx.clock.fixedStep()`. What only shows the world or prepares the picture runs in a frame: override `update`.
 

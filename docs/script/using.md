@@ -1,6 +1,6 @@
 # Behaviors in a game
 
-A behavior is a C++ class of your game that gives an entity its rules. This page shows how to write one, which values a designer can tune, and what it can ask the engine for. It also says what happens while the game is paused, and how your code is reloaded. Read it when you write your first one, and come back for the rules.
+A behavior is a C++ class of your game that gives an entity its rules. This page shows how to write one, which values a designer can tune, and what it can ask the engine for. It also says where to keep a value, what happens while the game is paused, and how your code is reloaded. Read it when you write your first one, and come back for the rules.
 
 A behavior derives from `Behavior<T>`, overrides the hooks it needs, and sits on an entity in a `ScriptComponent`. In each tick behaviors run before animation and physics, so what `onFixedUpdate` writes moves the world in that same tick. A character's input is the exception. The controller reads it after the physics step, so the character moves from the next tick ([physics](../physics/using.md#the-character-controller)). A frame runs its ticks first, and `onUpdate` after them.
 
@@ -135,9 +135,9 @@ Three tick hooks, two timelines:
 
 | Hook | Timeline | Runs | `dt` is |
 |------|----------|------|---------|
-| `onFixedUpdate(dt)` | simulation | once per fixed step: never, once or many times in a frame | `fixedStep()` |
-| `onUpdate(dt)` | simulation | only on frames where simulation time advanced | `simDelta()`, always `> 0` |
-| `onRealtimeUpdate(dt)` | real | every frame, paused or not: menus, unscaled timers, a key that quits | `deltaTime()`, always `> 0` |
+| `onFixedUpdate(dt)` | simulation | once per fixed step: never, once or many times in a frame | `clock().fixedStep()` |
+| `onUpdate(dt)` | simulation | only on frames where simulation time advanced | `clock().simDelta()`, always `> 0` |
+| `onRealtimeUpdate(dt)` | real | every frame, paused or not: menus, unscaled timers, a key that quits | `clock().deltaTime()`, always `> 0` |
 
 1. **Paused, `onUpdate` and `onFixedUpdate` do not run at all** - not with a zero delta. Time scale reaches both.
 2. **In `onFixedUpdate`, `pressed()` reads the tick's command**, never the frame, so a press counts once however many ticks a frame has ([input](../input.md#on-the-tick)). A behavior that moves anything also asks `isSimulated()`.
@@ -150,6 +150,46 @@ Three tick hooks, two timelines:
 9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now.
 
 Not supported: per-entity time scales, a nested pause stack, pausing single systems, behaviors in Edit mode.
+
+## Where a value lives
+
+Where to keep a value depends on how long it must last and on who must see it:
+
+| The value | Where it lives |
+|---|---|
+| What you tune in the editor, such as a speed, a sound or a prefab | A [field](#fields) of a behavior, with a `VKM_F` row |
+| What changes during play, such as a cooldown, or health in a game for one player | A member of the behavior, without a row |
+| What every player must see, such as health or a score in a game for several players | A component of your own that [replicates](../net/using.md#what-replicates), and is [predicted](../net/using.md#predicted-state) where the player's own press changes it |
+| What the next level needs, such as the coins so far | [`carried<T>()`](#carried-state) |
+| What must be there when the game is opened again, such as the best score | [A file of the player's](../recipes/saves-and-settings.md#save-a-players-progress) |
+| What the player picks on a settings screen, such as a crosshair | [A choice of the game's own](../recipes/add-a-game-choice.md) |
+
+**A component of your own is added by code.** Scenes, prefabs and the editor hold the engine's components and your behaviors, but no component of yours. Write it as a plain struct, with a reflect block if it replicates:
+
+```cpp
+// src/health.h
+#pragma once
+
+#include "base/reflect/reflect.h"
+
+namespace Game {
+
+struct Health {
+    int hp = 0;
+};
+
+} // namespace Game
+
+VKM_REFLECT_BEGIN(::Game::Health)
+    VKM_F(hp)
+VKM_REFLECT_END()
+```
+
+A behavior gives it to its entity in `onStart`. In a game for several players the server does that, and each player's computer has it a moment later. So read it with `tryGet`, which gives null until then. One that is predicted is given at every end, without the question. To tune in the editor what it begins with, give the behavior a field for that, here `fullHealth`:
+
+```cpp
+if (isAuthority()) getOrAdd<Health>().hp = fullHealth;
+```
 
 ## Carried state
 
@@ -165,6 +205,16 @@ m_seconds = carried<Run>().seconds;  // in the next world's onStart
 - **An `EntityId` does not last with it.** The next world may give the same id to another entity, so find the entity again in `onStart`.
 - **It is this end's.** Nothing sends it, and a replayed tick does not roll it back, so change it where no tick replays: in `onStart`, in `onUpdate` or on the server.
 - **A spawn callback reaches it** as `players.carried<T>()` ([networking](../net/using.md#what-a-player-is)).
+
+## Random numbers
+
+```cpp
+const int   side  = Math::Random::range(1, 6);        // a whole number, both ends included
+const float pitch = Math::Random::range(0.9f, 1.1f);  // any number between the two
+const bool  lucky = Math::Random::value() < 0.25f;    // true one time in four
+```
+
+The calls are in `base/math/random.h`. In a game for several players the server draws what decides something, such as which enemy comes. Each computer may draw for itself what it alone shows, such as the pitch of a sound. What several ends must draw alike, such as a shot's spread, comes from a `Math::Rng` with a seed ([Predicted state](../net/using.md#predicted-state)).
 
 ## Work beside the frame
 

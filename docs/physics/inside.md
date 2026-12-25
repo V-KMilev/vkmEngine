@@ -53,7 +53,7 @@ What the character does is on [the page for games](using.md#the-character-contro
 
 ## Drawn between ticks
 
-Bodies move on ticks, and frames come at their own rate. Drawn where its last tick left it, a body would jerk against a camera that moves in every frame. So `Engine::run` carries each moving body that this end simulates to where it is at the moment of the frame, before the frame's stages, and puts it back after them (`DrawnAhead`).
+Bodies move on ticks, and frames come at their own rate. Drawn where its last tick left it, a body would jerk against a camera that moves in every frame. So `Engine::frame` carries each moving body that this end simulates to where it is at the moment of the frame, before the frame's stages, and puts it back after them (`DrawnAhead`).
 
 **A body that the step moves** goes where the tick's steps would take it if it touched nothing (vkmPhysics' `coasted`). It slows by its damping and turns about its center of mass. Gravity and its own `acceleration` pull it only if its last tick found nothing that held it, neither a contact nor a joint (`Rigidbody::held`). So a falling body is drawn where its steps will take it, and one at rest on a floor is not drawn sinking into it.
 

@@ -38,7 +38,7 @@ bool       hasMesh   = scene.has<Mesh>(entity);
 scene.remove<Mesh>(entity);
 ```
 
-Any plain struct can be a component. It needs no base class and no registration. To save it in scenes and show it in the editor, [write down its fields](recipes/add-a-component.md). To send it to the other players, [replicate it](net/using.md#what-replicates).
+Any plain struct that can be copied can be a component. It needs no base class and no registration. A game gives an entity one of its own by code ([Where a value lives](script/using.md#where-a-value-lives)). To send it to the other players, [replicate it](net/using.md#what-replicates).
 
 Do not keep the reference that `get` gives you. Adding or removing a component of that type may move it. Keep the entity's id and ask again.
 
@@ -82,7 +82,7 @@ Every part works on the scene, so only the closest are here.
 |---|---|
 | Give an entity a parent, walk its children, hide it, or find where it stands in the world | [Hierarchy](ecs/hierarchy.md) |
 | See every component and its fields | [Components](reference/components.md) |
-| Add a component of your own | [Add a component](recipes/add-a-component.md) |
+| Add a component of your own, to a game or to the engine | [Where a value lives](script/using.md#where-a-value-lives), [Add a component to the engine](recipes/add-a-component.md) |
 | Place things in a scene, and make a prefab of them | [Scenes and prefabs](io.md) |
 
 ## Where the code is

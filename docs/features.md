@@ -17,8 +17,8 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Screen-space reflections** on near-mirror surfaces, full or half resolution.
 - **Decals** that lay a material's color, roughness, metal and normal map on opaque and see-through surfaces alike, many colors from one material, on scenery or on what moves.
 - **Outlines** around chosen meshes, through walls if asked.
-- **Cameras**, perspective or orthographic - one view a frame, no split screen.
-- **A follow camera** that turns around a character and stays in front of walls, with no code. A post that only passes does not yank it, it eases back out from rest, it glides over the steps and landings of the character it follows, it can glide in from where it stands, and it zooms to aim.
+- **Cameras**, perspective, with a zoom that your code sets, as to aim, or orthographic - one view a frame, no split screen.
+- **A follow camera** that turns around a character and stays in front of walls, with no code. A post that only passes does not yank it, it eases back out from rest, it glides over the steps and landings of the character it follows, and it can glide in from where it stands.
 - **The player's field of view**, set from a game's menu and kept between runs.
 - **First-person play**: a body seen only by its shadow, and arms and a weapon with a field of view of their own, which shade one another.
 - **Levels of detail** that fade into each other, and meshes out of view left out.
@@ -55,7 +55,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 [Water](water.md)
 
 - **Any mesh is water** - a pond, a river, a pool or the sea - and a scene with none pays nothing for it.
-- **Waves** of an ocean, ripples, foam on crests and shores, and calm water where you want it - water with waves lies level and casts no shadow.
+- **Waves** of an ocean, ripples, foam on crests and shores, calm water where you want it, and a surge that your code sends - water with waves lies level and casts no shadow.
 - **Flow** along a mesh, for rivers.
 - **The height of the water** for your code, the same on a server, and bodies that **float**.
 
@@ -72,7 +72,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [Physics](physics/using.md)
 
-- **Bodies**, dynamic, kinematic or static, with box, capsule, mesh and terrain colliders - a mesh never meets a mesh.
+- **Bodies**, dynamic, kinematic or static, with box, capsule, mesh and terrain colliders - a mesh never meets a mesh, and gravity is at most about 2 g.
 - **The same result every time**, bit for bit, on any number of threads.
 - **Triggers**, collision layers, contact events, and bodies at rest that cost next to nothing.
 - **Belts**: a body whose surface runs along itself, as a conveyor's or a moving walkway's, carries what lies on it, a character too.
@@ -145,16 +145,16 @@ What the engine can do, area by area, one line for each feature. A limit follows
 [UI](ui/using.md)
 
 - **Canvases** that fit any window, with anchors, stacks, clipping and scrolling.
-- **Images, shapes and text**, sharp over a wide range of sizes - the letters of Europe's national Latin alphabets and of Vietnamese.
+- **Images, shapes and text**, in the engine's font or your own, sharp over a wide range of sizes - the letters of Europe's national Latin alphabets and of Vietnamese.
 - **Buttons, sliders, toggles and choices**, with styles, and **key buttons** that rebind an action on the next press.
-- **Settings screens with no code**: a control tied to one of the player's choices, such as the volumes, the mouse and its inverted look, the field of view, the quality and each graphics option under it, or the frame cap, and a slider's value as a number in its unit.
+- **Settings screens with no code**: a control tied to one of the player's choices, such as the volumes, the mouse and its inverted look, the field of view, the quality and each graphics option under it, fullscreen, vsync and the frame cap, or a choice of the game's own, such as its crosshair. A slider can show its value as a number in its unit.
 - **Hints**: a line that says what the element under the pointer does, such as a settings row.
 - **Tabs**: a row of buttons that each show their page and hide the others', such as a settings screen's.
 - **Stats the player can show**: the frame rate and its 1% and 0.1% lows, the mean frame, the CPU's and the GPU's time, the latency from reading the input to showing its picture, and online the ping and the packet loss, in the order a game lists them. Each is the last whole second's, and the lows are the last 1000 frames'.
 - **Menus that pause** the game, free the cursor and hide the HUD under them. A menu opened over another goes back to it, on a button or the menu's back key.
 - **World to screen** and back, for names over heads.
 - **Text fields** that the player types into, with a caret, and Enter heard by the game - one line, no selecting or pasting.
-- **Splash and loading screen**, with the project's own logos. The loading screen names the game and the scene and shows how far each step is, over the game's own picture for each scene if it has one.
+- **Splash and loading screen**, with the project's own logos. The loading screen shows how far each step is, under the names of the game and the scene, or over the game's own picture for each scene.
 
 ## World and files
 
@@ -192,6 +192,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 - **`vkm`**: one command from `new` to `package`.
 - **Packaged games** on a shipping engine, with debug symbols kept beside them.
+- **A bench**, `vkm bench`, that plays the packaged game from places you chose and fails when its frames take longer than you allowed.
 - **Pinned toolchain**: the compiler, CMake and Ninja fetched on the first build.
 - **Installers** for Linux and Windows, and an SDK archive.
 - **Examples** to start a game from, each copied by `vkm new -t`: Light the Town, one player against the clock over two levels, with medals and a ghost of the best run, and Paintball, rounds for two to four players online, hosted from its menu, with a practice range alone.

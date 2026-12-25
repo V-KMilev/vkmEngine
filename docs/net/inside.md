@@ -10,7 +10,7 @@ What a game writes is in [Networking in a game](using.md). The connection itself
 
 The session holds one half at most. `serve` makes a `NetServer`, over a `Network::Host`: it has the seats, checks who may join, queues commands and writes snapshots. `connect` makes a `NetClient`, over a `Network::Guest`: it predicts, is corrected and draws the others late. Given an address in words, the client first finds the server on a thread of its own (`NetClient::lookUp`), and opens its guest in the first `receive` after the answer. So neither a frame nor the program's end waits for the system's lookup. `host` first starts the game's server as a child process, and connects to it. `close` destroys the half, and stops that server on a thread, as it takes a moment to end. The role says which half there is. With none it is offline, or `NetRole::Disconnected` for a client that lost its session and has not closed it. Two things outlive a half: the game and the world as loaded (`NetGame`), and the names of the server's slots (`NetNames`).
 
-Each frame, `Engine::run` (`app/engine.cpp`) calls the session in this order:
+Each frame, `Engine::frame` (`app/engine.cpp`) calls the session in this order:
 
 1. The session's timers advance by the wall clock, so a paused game still notices that the other end has left.
 2. What arrived is taken, and whoever joined is seated. A client applies what a snapshot says of the entities that it predicts, and queues the rest. It builds the prefab of the entity it drives as soon as a snapshot spawns it, since the ticks that follow run it.
@@ -23,7 +23,7 @@ Each frame, `Engine::run` (`app/engine.cpp`) calls the session in this order:
 
 ## Offline
 
-Offline the game's own callback [seats this end's player](using.md#what-a-player-is). `Engine::run` asks for it after `receive` (`seatOfflinePlayer`), in any frame in which the program plays the world (`Clock::isPlayed`). So the player is there before anything in the world starts, even when a menu stops time from the first frame. A world that the editor only shows never gets one.
+Offline the game's own callback [seats this end's player](using.md#what-a-player-is). `Engine::frame` asks for it after `receive` (`seatOfflinePlayer`), in any frame in which the program plays the world (`Clock::isPlayed`). So the player is there before anything in the world starts, even when a menu stops time from the first frame. A world that the editor only shows never gets one.
 
 When another world replaces this one, the player's entity goes with the old world and `DespawnPlayer` is not called, as when a server changes scene.
 

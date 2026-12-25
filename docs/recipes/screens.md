@@ -1,8 +1,6 @@
 # Screens
 
-How to show a score, how to make a button, a slider and a pause menu, and how to change to another level. Each answer is the few lines that a behavior needs, and [Recipes](../recipes.md#before-you-copy) says what the names in them stand for.
-
-You can also draw a screen in the editor, under **Create > UI** ([UI in a game](../ui/using.md)), and only fill it from code.
+How to show a score, how to make a button, a slider and a pause menu, and how to change to another level. Each answer is the few lines that a behavior needs, and [Recipes](../recipes.md#before-you-copy) says what the names in them stand for. You can also draw a screen in the editor, under **Create > UI** ([UI in a game](../ui/using.md)), and only fill it from code.
 
 ## Show a score
 
@@ -36,11 +34,12 @@ A canvas can hold the world while it shows, and open with an action. Set both in
 UICanvas& menu    = get<UICanvas>(m_menu);
 menu.pausesGame   = true;
 menu.toggleAction = "Menu";
+setHidden(m_menu, true);  // until the action opens it
 onClick(resume, [this] { closeMenu(m_menu); });
 onClick(settings, [this] { openMenu(m_settings); });
 ```
 
-`openMenu` shows the settings in its place, and `closeMenu` or the settings' `backAction` brings it back. An end screen is the same without the action: show it when the round ends. Its button calls `restartScene()`.
+`openMenu` shows the settings in its place. Give them `pausesGame` too, and `closeMenu` or their `backAction` brings it back. An end screen has no action: show it when the round ends. Its button calls `restartScene()`.
 
 ## Put a label over something in the world
 

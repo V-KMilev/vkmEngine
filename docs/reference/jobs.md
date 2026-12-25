@@ -2,7 +2,7 @@
 
 Every kind of work that the engine does a little at a time, before anything needs it: assets sent to the graphics card, light baked, ground built. Each place in the frame that has such work keeps its jobs in one list, called a lane, and the lanes share one budget a frame. Look here for a job's name as the profiler shows it, and for what goes before what.
 
-Made from the code by `tests/docs/reference.py`. Do not edit this page: change the code it reads, then run the script again.
+<!-- Made from the code by tests/docs/reference.py. Do not edit this page: change the code it reads, then run the script again. -->
 
 A lane runs its jobs from the lowest priority number to the highest. Jobs with the same number take turns at going first. The last column is the first sentence of the code's own comment.
 
@@ -37,8 +37,8 @@ Added in `src/backend/opengl/gl_backend.cpp`.
 | Priority | Job | Its next piece |
 |---|---|---|
 | 0 | `Render/Spent` | The textures out of use, each freed once no frame in flight reads it, and one a frame at the most. |
-| 2 | `Render/Fills` | The Fills job's (fillsJob()): what nextFill() names. |
-| 2 | `Render/Uploads` | The Uploads job's (uploadsJob()): a page ahead of need first, then what planFront() names. |
+| 2 | `Render/Fills` | The fills job's next piece: of a layered material's arrays or the decal arrays, the one whose layer was filled longest ago (nextFill()). |
+| 2 | `Render/Uploads` | The uploads job's next piece: of a page that is due (growth()), else of the asset first in the queue, a mesh, a texture, a material or a font. |
 
 ## Render: m_lane
 

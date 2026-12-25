@@ -18,7 +18,7 @@ Every stroke is one undo step. Plants that stand far away need coarser versions 
 
 ## Dig a hole from code
 
-A [behavior](../script.md) on the terrain's entity can use the editor's own brushes. `TerrainBrush` is in `system/terrain/terrain_brush.h`. `Ground` is the game's behavior, and `dig` a function you write in it:
+A [behavior](../script.md) on the terrain's entity can use the editor's own brushes. `TerrainBrush` is in `system/terrain/terrain_brush.h`, and what `resources()` gives in `resource/resource_manager.h`. `Ground` is the game's behavior, and `dig` a function you write in it:
 
 ```cpp
 void Ground::dig(const glm::vec2& at) {

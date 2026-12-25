@@ -1,8 +1,8 @@
 # Ship a game
 
-This recipe turns your project into a folder that a player can download and run, without the engine, a compiler or your source files. It also says what to keep for yourself, so that you can read the report of a crash on somebody else's computer.
+This recipe turns your project into a folder that a player can download and run, without the engine, a compiler or your source files. It also says what to keep, so that you can read the report of a player's crash.
 
-1. **Name it.** In **File > Settings...**, set the name, the version and the icon. The icon is a PNG file of at most 256 pixels a side. On Windows the program file gets all three.
+1. **Name it.** In **File > Settings...**, set the name, the version and the icon, a PNG of at most 256 pixels a side. On Windows the program file gets all three. The name may hold any character: the files and folders named after the game leave out what a file's name cannot hold, such as `:` and `?`. Keep the name once players have the game: their saves and settings are in a folder of that name, so a new one begins without them.
 2. **Set the scene it starts with,** which is `entryScene` in `project.json`.
 3. **Pack it:**
 
@@ -10,15 +10,15 @@ This recipe turns your project into a folder that a player can download and run,
 vkm package
 ```
 
-The game is now in `dist/`, in a folder such as `mygame-0.1.0-linux-x64`. It holds the program `bin/mygame`, your scenes, the cooked art that they use, and the license of every library. It is for the system you built it on.
+The game is now in `dist/`, in a folder such as `mygame-0.1.0-linux-x64`, for the system you built it on. On Linux it may not start on an older system than yours, because it uses the C library that it finds there. It holds the program `bin/mygame`, your scenes, the cooked art that they use, and every library's license.
 
 4. **Run that game,** and play it once from start to end. It can differ from the one you know in three ways:
     - **It has no art that only your code names.** The log says which asset is missing. Name it in a field of a behavior, and set the field in the editor ([A package](../pipeline/importing.md#a-package)).
-    - **It runs the shipping engine,** without asserts and without debug drawing. `vkm package --development` keeps them, for a test.
+    - **It runs the shipping engine,** without asserts or debug drawing. `--development` packs it with both.
     - **It fills the screen** until the player chooses otherwise.
 5. **Check its speed** on the slowest computer that you promise ([Measuring a change](../tools/testing.md#measuring-a-change)).
 6. **Keep the symbols.** They are beside the game, in a folder that ends in `-symbols`. Keep them for each version that you give out, and do not give them out.
-7. **Send the whole folder,** or let `vkm package --archive` make one file of it: a `.zip` on Windows, and a `.tar.gz` on Linux.
+7. **Send the whole folder,** or the `.zip` or `.tar.gz` that `vkm package --archive` makes of it.
 
 **A game for several players** needs a server. `vkm package` adds one, `bin/mygame-server`, to every game with a `vkmSetupNetwork` ([what a player is](../net/using.md#what-a-player-is)), and its menu starts it with `net().host()` ([hosting from the game](../net/using.md#hosting-from-the-game)). Only copies of one version play together, so raise it for each build you give out ([the handshake](../net/using.md#the-handshake)).
 

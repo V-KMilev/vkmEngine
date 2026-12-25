@@ -179,7 +179,7 @@ onSubmit(m_chat, [this](const std::string& line) { m_lines.push_back(line); });
 
 The text is the `UIText`'s, on one line, and the game reads or writes it there. A line wider than the field is cut at its sides: it shows its start, and scrolls to the caret while the field has the focus. `maxLength` caps how many characters the player can type.
 
-`focusField(field)` gives a field the focus, and takes it from the field that had it; with a null entity it only takes the focus away. The player types into the field from the next frame, so the key that opened a chat line is not in it. `scene().state<TextFocus>().field` says which field has the focus.
+`focusField(field)` gives a field the focus, and takes it from the field that had it; with a null entity it only takes the focus away. The player types into the field from the next frame, so the key that opened a chat line is not in it. `scene().state<TextFocus>().field` (`ecs/component/ui/ui_text_field.h`) says which field has the focus.
 
 For a field of another kind, the pieces are there: `input().text()` gives the characters typed in this frame, `input().typed(key)` says whether an editing key was pressed or repeated, `Utf8::append` and `Utf8::previous` (`base/utf8.h`) edit UTF-8 by whole characters, and `measureText` says how wide the text before a caret is, in capitals or not.
 

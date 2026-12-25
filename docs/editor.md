@@ -42,7 +42,7 @@ Its source has two halves. The core holds what the editor does: the history, the
 | Change how it opens scenes, plays the game, or undoes a step | [Worlds and undo](editor/worlds-and-undo.md) |
 | Change the card of a component, the window of an asset, or the pictures | [Cards and previews](editor/cards-and-previews.md) |
 | Make your first project in it | [Getting started](getting-started.md) |
-| Show the fields of a component you add to the engine | [Add a component](recipes/add-a-component.md) |
+| Show the fields of a component you add to the engine | [Add a component to the engine](recipes/add-a-component.md) |
 
 In the editor itself, **Help > Keys & Mouse** lists the keys, and the controls have tips.
 

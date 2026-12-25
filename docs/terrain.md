@@ -32,7 +32,7 @@ It is cooked and loaded like every other asset ([io](io/using.md#assets)). A ter
 
 `TerrainBrush` (`system/terrain/terrain_brush.h`) makes the changes that a stroke in the editor makes, and its `hit` finds where a ray meets the ground. Each change returns the part of the grid it touched.
 
-Then tell the engine what changed: commit the asset with that part (`ResourceManager::commit`), as in [this example](recipes/make-a-terrain.md#dig-a-hole-from-code). Only the ground there is made again. A commit that does not say where is correct too, but all of the terrain is read again, a little in each frame. The same happens when the list of plant layers changes.
+Then tell the engine what changed: commit the asset with that part ([`ResourceManager::commit`](resource/using.md#using-it)), as in [this example](recipes/make-a-terrain.md#dig-a-hole-from-code). Only the ground there is made again. A commit that does not say where is correct too, but all of the terrain is read again, a little in each frame. The same happens when the list of plant layers changes.
 
 **What code changes lasts until the scene is loaded again,** as a load reads the ground from its file. The network does not send it. So in a network game every end makes the same change itself, from something that [replicates](net/using.md#what-replicates), such as a list of the craters.
 

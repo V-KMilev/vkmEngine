@@ -2,7 +2,7 @@
 
 Every system, in the order a frame runs them. A frame runs the stages below from first to last, and a stage runs its systems one after another. Look here to see what runs before your code and after it.
 
-Made from the code by `tests/docs/reference.py`. Do not edit this page: change the code it reads, then run the script again.
+<!-- Made from the code by tests/docs/reference.py. Do not edit this page: change the code it reads, then run the script again. -->
 
 A system runs on each tick of the simulation, on each frame that is drawn, or both. One with neither only answers events. One that is replayed runs again when a client corrects a tick. The last column but one is the first sentence of the system's own comment.
 

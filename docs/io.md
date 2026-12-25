@@ -36,7 +36,7 @@ A scene loads beside the game. Worker threads read its files, and the frame buil
 | Change how files are found, read or built into a scene | [Inside io](io/inside.md) |
 | See every key of a project's and a scene's settings | [Settings](reference/settings.md) |
 | Know what each program does when a project will not open | [App](app.md) |
-| Make a new component survive a save | [Add a component](recipes/add-a-component.md) |
+| Make a component that you add to the engine survive a save | [Add a component to the engine](recipes/add-a-component.md) |
 
 ## Where the code is
 

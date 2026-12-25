@@ -7,7 +7,7 @@ A game should not care which key the player pressed, only what the player wants 
 - **An action** is a name for what the player wants: `"Jump"`, `"Fire"`, `"Move/Right"`. Your code asks for the name, and never for a key.
 - **A binding** ties a key or mouse button to an action. An action may have several, which players may change.
 - **An axis** is an action with a value from -1 to 1. Each binding has a scale, so D can push `"Move/Right"` to 1 and A to -1.
-- **The frame's answer** is what the keyboard and the mouse do now. It is for menus, the pointer and what only the eye sees.
+- **The frame's answer** is what the keyboard and mouse do now, for menus, the pointer and what is only seen.
 - **The tick's command** (`InputCommand`) holds every action's value for one tick, and every press and release since the tick before. It is for what moves the world, and it is what a network game sends to the server.
 - **Who holds a press** is settled when it begins. A click that starts on the game's menu belongs to the menu, not to the gun behind it.
 
@@ -59,7 +59,7 @@ void Player::onFixedUpdate(float dt) {
 body->moveInput = alongView(axis("Move/Right"), axis("Move/Forward")) * speed;
 ```
 
-**To send state of your own with each command**, such as which item the cursor is over, call `input().setPayload(bytes, size)` with up to `MAX_COMMAND_PAYLOAD` bytes. Every command carries them until you change them. Something that must arrive once is a [message](net/using.md#messages) instead.
+**To send state of your own with each command**, such as how far a bow is drawn, call `input().setPayload(bytes, size)` with up to `MAX_COMMAND_PAYLOAD` bytes. Every command carries them as they are, until you change them. What must arrive once, or names an entity, is a [message](net/using.md#messages) instead.
 
 A command has room for `MAX_INPUT_ACTIONS` actions: the engine's `UI/Click`, then the game's in the order of their names. An action past that logs a warning and can be read on the frame only.
 

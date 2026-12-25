@@ -2,7 +2,9 @@
 
 Every component that a scene file keeps, with the fields you can author and what each is for. Look here for a field's name, its range or its default. The part's own page says how to use it.
 
-Made from the code by `tests/docs/reference.py`. Do not edit this page: change the code it reads, then run the script again.
+<!-- Made from the code by tests/docs/reference.py. Do not edit this page: change the code it reads, then run the script again. -->
+
+Two have no table. `ScriptComponent` holds an entity's behaviors, and the class of each lists its own fields ([Behaviors in a game](../script/using.md)). `Hierarchy` holds the entity's parent, as [its page](../ecs/hierarchy.md) says.
 
 ## Animation
 
@@ -16,7 +18,7 @@ An animation that moves, turns and scales its entity. `#include "ecs/component/a
 | `rotation` | `AnimationTrack<glm::quat>` |  |  | Keys how its Transform turns |
 | `scale` | `AnimationTrack<glm::vec3>` |  |  | Keys its Transform's size |
 | `length` | `float` | `0` | 0 to 100000 | Seconds it runs at least; 0 runs to its last key |
-| `speed` | `float` | `1` | 0 to MAX_PLAY_SPEED | Multiplies the simulation's time |
+| `speed` | `float` | `1` | 0 to 10 | Multiplies the simulation's time |
 | `looping` | `bool` | `true` |  | Wraps at its end rather than stopping |
 | `playOnStart` | `bool` | `true` |  | Starts by itself on Play, never while a scene is only open |
 
@@ -47,7 +49,7 @@ Plays clips on a rig: it holds the skeleton, the clip and the position in the cl
 | `skeleton` | `AssetRef<SkeletonAsset>` |  |  | The rig it poses; none poses nothing |
 | `clip` | `AssetRef<AnimationClipAsset>` |  |  | The clip playing on it; none holds the bind pose |
 | `speedClips` | `std::vector<SpeedClip>` |  |  | Clips played by how fast the character goes, each stance's slowest first: idle, walk, run |
-| `speed` | `float` | `1` | -MAX_PLAY_SPEED to MAX_PLAY_SPEED | Multiplies the simulation's time |
+| `speed` | `float` | `1` | -10 to 10 | Multiplies the simulation's time |
 | `playOnStart` | `bool` | `true` |  | Starts by itself on Play, never while a scene is only open |
 | `looping` | `bool` | `true` |  | Wraps at the clip's end rather than stopping |
 
@@ -95,8 +97,8 @@ Plays one sound at a time, in the world or without a place. `#include "ecs/compo
 | `bus` | `std::string` |  |  | One of the project's soundBuses, read when the sound starts. The player sets its volume under the master. Empty plays it on the project's defaultSoundBus |
 | `spatial` | `bool` | `true` |  | Placed in the world, fading with distance; off for music and UI |
 | `playOnStart` | `bool` | `true` |  | Starts by itself on Play, never while a scene is only open |
-| `minDistance` | `float` | `Audio::VoiceParams{}.minDistance` | 0 to 1000 | Full volume inside this radius: the emitter's size |
-| `maxDistance` | `float` | `Audio::VoiceParams{}.maxDistance` | 0 to 5000 | Silent at this radius |
+| `minDistance` | `float` | `1` | 0 to 1000 | Full volume inside this radius: the emitter's size |
+| `maxDistance` | `float` | `50` | 0 to 5000 | Silent at this radius |
 | `rolloff` | `Audio::Rolloff` | `Audio::Rolloff::Linear` | Linear, Inverse | Between the two: Linear straight, Inverse steep near the source |
 | `acoustics` | `bool` | `true` |  | Shaped by the colliders: muffled behind a wall, ringing in a room; off to cut through |
 | `priority` | `int` | `0` | -100 to 100 | When too many play, the lower priority gives way |
@@ -159,8 +161,8 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `turbulence` | `float` | `0` | 0 to 200 | How hard the swirls push |
 | `turbulenceScale` | `float` | `1` | 0.01 to 100 | How far the swirls span |
 | `size` | `FloatRange` | `{0.25, 0.25}` | 0 to 50 | Half a card's width at birth, picked between the two |
-| `sizeOverLife` | `Curve` | `{{{ } { }}}` | 0 to 10 | Multiplies the size it was born with |
-| `color` | `Gradient` | `{{{ { }} { { }}}}` |  | Its color over its life; alpha fades it |
+| `sizeOverLife` | `Curve` | `{{{0, 1}, {1, 0.08}}}` | 0 to 10 | Multiplies the size it was born with |
+| `color` | `Gradient` | `{{{0, {1, 0.8, 0.4, 1}}, {1, {1, 0.2, 0, 0}}}}` |  | Its color over its life; alpha fades it |
 | `intensity` | `float` | `1` | 0 to 1000 | Multiplies the color; past 1, what it gives off blooms |
 | `rotation` | `FloatRange` | `{0, 0}` | -6.2832 to 6.2832 | How far each is turned at birth, about the view |
 | `spin` | `FloatRange` | `{0, 0}` | -62.832 to 62.832 | How fast each turns |
@@ -176,8 +178,8 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `trailLength` | `float` | `0.3` | 0.01 to 10 | Seconds it trails |
 | `texture` | `AssetRef<TextureAsset>` |  |  | What each particle shows, tinted by its color; none draws a soft disc |
 | `normalMap` | `AssetRef<TextureAsset>` |  |  | An Alpha one's normal map, frame for frame: each puff lit by its own folds, not as a ball |
-| `sheetColumns` | `uint32_t` | `1` | 1 to PARTICLE_SHEET_SIDE_MAX | The texture as a sheet of frames, read left to right from the top |
-| `sheetRows` | `uint32_t` | `1` | 1 to PARTICLE_SHEET_SIDE_MAX | The texture as a sheet of frames, read left to right from the top |
+| `sheetColumns` | `uint32_t` | `1` | 1 to 16384 | The texture as a sheet of frames, read left to right from the top |
+| `sheetRows` | `uint32_t` | `1` | 1 to 16384 | The texture as a sheet of frames, read left to right from the top |
 | `sheetFps` | `float` | `0` | 0 to 120 | Frames a second, looping; 0 plays the sheet once a life |
 | `randomFrame` | `bool` | `false` |  | Each particle starts on a frame of its own |
 | `sheetBlend` | `bool` | `false` |  | Each frame fades into the next: a slow flipbook moves smoothly |
@@ -209,7 +211,7 @@ Makes the surface of an entity's Mesh water, which bodies float on. `#include "e
 | `flow` | `float` | `0` | -20 to 20 | How fast it runs along the mesh's +U: a river's strip |
 | `depth` | `float` | `10` | 0 to 1000 | How far below its surface it reaches; 0 has no bottom |
 | `foam` | `float` | `0` | 0 to 1 | How readily its squeezed crests whiten: 0 never |
-| `waterline` | `float` | `0` | 0 to Water::MOST_WATERLINE | Foam where it meets what stands in it; 0 none |
+| `waterline` | `float` | `0` | 0 to 10 | Foam where it meets what stands in it; 0 none |
 
 ## Light
 
@@ -220,10 +222,7 @@ Indirect light for the inside of a box, from a grid of probes. `#include "ecs/co
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `halfExtents` | `glm::vec3` | `glm::vec3(10, 5, 10)` | 0.1 to 1000 | Half its box, in meters |
-| `resolutionX` | `uint32_t` | `8` | 1 to IrradianceVolume::MAX_RESOLUTION | Probes along X |
-| `resolutionY` | `uint32_t` | `4` | 1 to IrradianceVolume::MAX_RESOLUTION | Probes along Y |
-| `resolutionZ` | `uint32_t` | `8` | 1 to IrradianceVolume::MAX_RESOLUTION | Probes along Z |
-| `intensity` | `float` | `1` | 0 to 8 | Scales its baked light |
+| `spacing` | `float` | `2.5` | 0.1 to 100 | How far apart its probes stand at most, in meters; less is finer light and a longer bake |
 | `blendDistance` | `float` | `1` | 0 to 50 | How far inside the box its light fades in; 0 is a hard edge |
 
 ### Light
@@ -239,7 +238,7 @@ A light in the scene, placed and turned by the entity's Transform. `#include "ec
 | `innerConeAngle` | `float` | `0.5` | 0 to 1.5708 | A spot's cone at full brightness |
 | `outerConeAngle` | `float` | `0.785` | 0 to 1.5708 | A spot's cone where its light ends |
 | `shadows` | `LightShadows` | `LightShadows::Live` | None, Live, Baked | Live, drawn each frame; Baked, for one that never moves: fixed meshes' shadows in it are baked |
-| `shadowDistance` | `float` | `DEFAULT_SHADOW_DISTANCE` | 1 to 1000 | How far from the camera a sun's shadows reach |
+| `shadowDistance` | `float` | `100` | 1 to 1000 | How far from the camera a sun's shadows reach |
 | `shadowPriority` | `int` | `0` | -100 to 100 | When the atlas is full, the highest keep their shadows, then the nearest |
 | `sourceRadius` | `float` | `glm::radians(0.5)` | 0 to 2 | Its source's size: a larger one has a wider highlight and softer baked shadows; the sun is 0.27 deg |
 | `flicker` | `float` | `0` | 0 to 1 | How deep it wavers, as a fire does: 0 steady, 1 to dark |
@@ -259,12 +258,6 @@ Reflections and indirect light for the inside of a box, such as a room. `#includ
 ### NetLocal
 
 Keeps an entity and everything below it off the network, so that each end runs its own copy. `#include "ecs/component/net/net_local.h"`.
-
-It has no fields to author.
-
-### NetSpawn
-
-Tells clients which prefab the server built at this entity after the scene loaded. It is a value that a component above holds. `#include "ecs/component/net/net_spawn.h"`.
 
 It has no fields to author.
 
@@ -320,11 +313,11 @@ One shape of a collider, in the entity's local frame. It is a value that a compo
 |---|---|---|---|---|
 | `shape` | `ColliderShape` | `ColliderShape::Box` | Box, Capsule, Mesh, Terrain | Which of its fields it reads: a box's, a capsule's or a mesh's |
 | `center` | `glm::vec3` | `{0, 0, 0}` |  | Offset from the entity's origin |
-| `halfExtents` | `glm::vec3` | `{0.5, 0.5, 0.5}` | Physics::MIN_SIZE to Physics::MAX_EXTENT | A box's half sizes |
-| `radius` | `float` | `0.5` | Physics::MIN_SIZE to Physics::MAX_EXTENT | A capsule's radius |
-| `halfHeight` | `float` | `0.5` | 0 to Physics::MAX_EXTENT | Half a capsule's segment, caps excluded: 0 is a sphere |
+| `halfExtents` | `glm::vec3` | `{0.5, 0.5, 0.5}` | 0.01 to 1000 | A box's half sizes |
+| `radius` | `float` | `0.5` | 0.01 to 1000 | A capsule's radius |
+| `halfHeight` | `float` | `0.5` | 0 to 1000 | Half a capsule's segment, caps excluded: 0 is a sphere |
 | `mesh` | `AssetRef<MeshAsset>` | `{}` |  | The mesh whose triangles it is |
-| `meshScale` | `glm::vec3` | `{1, 1, 1}` | MIN_MESH_SCALE to 1000 | Scales every vertex, as the Transform's scale does not |
+| `meshScale` | `glm::vec3` | `{1, 1, 1}` | 0.001 to 1000 | Scales every vertex, as the Transform's scale does not |
 
 ### Joint
 
@@ -339,7 +332,7 @@ Ties this entity's body to another one, at a point on each. `#include "ecs/compo
 | `distance` | `float` | `-1` | -1 to 1000 | Held apart by this; negative takes it from the first tick |
 | `stiffness` | `float` | `1` | 0 to 1 | How hard drifted anchors are pulled back, 0 to 1: at 0 drift is left |
 | `holdTorque` | `float` | `0` | 0 to 10000 | Most torque spent holding their angle; 0 leaves it free |
-| `holdHertz` | `float` | `Physics::Joint{}.holdHertz` |  | How fast that torque brings the angle back, in hertz, above zero: a stiffer hold sags less under a load |
+| `holdHertz` | `float` | `8` |  | How fast that torque brings the angle back, in hertz, above zero: a stiffer hold sags less under a load |
 | `collideConnected` | `bool` | `false` |  | Whether the two still collide: off, as jointed bodies overlap at the joint and would fight |
 
 ### Ragdoll
@@ -377,7 +370,7 @@ Makes an entity a body that the physics moves: how it moves, its material and it
 | `angularDamping` | `float` | `0.05` | 0 to 1 | Spin it bleeds a second |
 | `restitution` | `float` | `0.2` | 0 to 1 | Bounciness |
 | `friction` | `float` | `0.5` | 0 to 2 | How it grips what it slides on |
-| `surfaceVelocity` | `glm::vec3` | `{0, 0, 0}` | -Vkm::Physics::MAX_SPEED to Vkm::Physics::MAX_SPEED | How fast its surface runs along itself, in its own axes, as a belt's: it carries what lies on it |
+| `surfaceVelocity` | `glm::vec3` | `{0, 0, 0}` | -1000 to 1000 | How fast its surface runs along itself, in its own axes, as a belt's: it carries what lies on it |
 | `gravityScale` | `float` | `1` | 0 to 2 | Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out |
 | `layer` | `int` | `1` |  | The layer it is on, one bit; None collides with nothing |
 | `collidesWith` | `int` | `~0` |  | A pair collides only if each is in the other's layers |
@@ -393,14 +386,14 @@ A camera: how it projects, and whether the game may look through it. `#include "
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `projection` | `ProjectionType` | `ProjectionType::Perspective` | Perspective, Orthographic |  |
-| `fovY` | `float` | `glm::radians(70)` | Camera::MIN_FOV_Y to Camera::MAX_FOV_Y | The vertical field of view |
+| `fovY` | `float` | `glm::radians(70)` | 0.1745 to 2.967 | The vertical field of view |
 | `takesPlayerFov` | `bool` | `false` |  | Draws at the player's field of view, once they chose one, in place of fovY |
 | `orthoHeight` | `float` | `10` | 0.1 to 1000 | Half the view's height, in meters |
 | `aspect` | `float` | `0` | 0 to 10 | Width over height; 0 follows the viewport |
-| `zNear` | `float` | `0.1` | 0.001 to Camera::MAX_FAR | Nearer than this is not drawn |
-| `zFar` | `float` | `1000` | 0.01 to Camera::MAX_FAR | Farther than this is not drawn |
+| `zNear` | `float` | `0.1` | 0.001 to 100000 | Nearer than this is not drawn |
+| `zFar` | `float` | `1000` | 0.01 to 100000 | Farther than this is not drawn |
 | `active` | `bool` | `true` |  | Whether the game may draw through it |
-| `viewmodelFovY` | `float` | `0` | 0 to Camera::MAX_FOV_Y | The FOV arms and a weapon draw at; 0 is the camera's |
+| `viewmodelFovY` | `float` | `0` | 0 to 2.967 | The FOV arms and a weapon draw at; 0 is the camera's |
 
 ### FollowCamera
 
@@ -517,7 +510,7 @@ The root of one layer of UI on the screen. `#include "ecs/component/ui/ui_canvas
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `referenceHeight` | `float` | `REFERENCE_HEIGHT` | 1 to 8192 | The height it is laid out at, scaled to the view's |
+| `referenceHeight` | `float` | `1080` | 0 to 8192 | The height it is laid out at, scaled to the view's; 0 draws it at its own size |
 | `sortOrder` | `int32_t` | `0` | -1000 to 1000 | Higher draws on top across canvases |
 | `pausesGame` | `bool` | `false` |  | While it shows, the world stands still, the cursor is free and the canvases under it hide |
 | `toggleAction` | `std::string` |  |  | An action whose press shows or hides it, such as Menu, unless another menu is on top |

@@ -78,6 +78,8 @@ When the player leaves, what it drives by then is destroyed. A game that has mor
 
 **A new player looks the way you put them.** The `FollowCamera` that starts to follow their character turns to face as `instantiateShared` or `teleport` put it ([Cameras](../render/using.md#cameras)), whichever way the character has been turned since.
 
+**A player stands in the world before they see it**: behind the splash, when the game was started with the server's address, and behind the loading screen, after a change of scene. The server cannot know when their screen lifts. Where something could hurt them, let their computer send a [message](#messages) once `isCovered()` is false, and let the server spare them until it comes.
+
 ## Another entity to drive
 
 The spawn callback gives a player its first entity. `net().letDrive(player, entity)` gives it another during play, on the server and offline. That player's computer then predicts the new one as it did the first. The one before stays in the world, driven by nobody, until the game destroys it or gives it out again.

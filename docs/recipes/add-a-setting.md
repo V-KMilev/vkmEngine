@@ -1,6 +1,6 @@
 # Add a render setting
 
-A render setting is a choice about the picture that a project makes and a player may change, such as the shadows' size or how strongly the colors are graded. This recipe takes one from the project's file to the shader that uses it. Other settings of a project, such as its gravity or its name, work the same way but live in a different struct.
+A render setting is a choice about the picture that a project makes and a player may change, such as the shadows' size or how strongly the colors are graded. This recipe takes one from the project's file to the shader that uses it. Other settings, such as a project's name or a scene's gravity, work the same way but live in a different struct.
 
 The example is the strength of the color grading, `RenderSettings::gradingStrength`.
 

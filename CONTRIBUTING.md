@@ -34,14 +34,17 @@ A commit message is lowercase `type(scope): summary` under 72 characters, then a
 
 ## How the code looks
 
-Match the files around your change. No tool formats the code, so a review checks these:
+Match the files around your change. No tool formats the code, so a review checks these, and the `docs` test checks those that a machine can judge:
 
 - **Files:** `#pragma once`, ASCII, 4 spaces, opening brace on the same line, 110 columns. In a `.cpp` the own header comes first, then standard, third-party and local includes, each group apart.
 - **Names:** PascalCase types, camelCase functions and locals, UPPER_SNAKE_CASE constants, snake_case files, and American spelling (`color`).
 - **Classes and structs:** a struct is data, with bare members. A class has behavior and hides state: `m_` members, data last in a `private:` section of its own, every override marked `override`, and all five special members written out.
+- **Functions:** in `src/` and `app/`, at most sixty lines, and named with the verb that a reader would search for. The words that their names may not have, such as `hold` or `take`, are `METAPHORS` in `tests/docs/check_docs.py`.
 - **Helpers:** a function only one `.cpp` uses sits in an anonymous namespace, not `static`.
 - **Lists:** a parameter, argument or braced list sits on one line when it fits, and otherwise breaks whole, one item per line, with no comment inside an argument list.
+- **Random numbers:** each draw is a statement of its own. The compiler chooses the order in which a call's arguments run, so with two draws in one call the same seed can give two worlds.
 - **Comments:** few and short. A comment says what a reader would otherwise ask, and states what is true, never what used to be. A long explanation belongs in `docs/`.
+- **Doc comments:** on the declaration in a header, not in a `.cpp`, with a summary of one sentence. A member's note is a `///<` beside it, and a reflected field's is the tip in its `VKM_F`.
 
 [Architecture](docs/core/architecture.md#where-new-code-goes) says where new code belongs, and the [recipes](docs/recipes.md#working-on-the-engine) go through the common changes, such as adding a component, a system or a render pass.
 

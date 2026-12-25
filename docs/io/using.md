@@ -6,7 +6,7 @@ The assets in memory are in [Assets in a game](../resource/using.md). How a load
 
 ## A project
 
-A directory is a project when it holds a `project.json`. `Project` (`src/engine/io/project/project.h`) is all that this file says: the game's name and version, the engine it was made for, its first scene, its tick rate, its seats, its actions, its fonts, its splash and its `render` settings. [The project's settings](../reference/settings.md#the-projects) lists them. They say what the game looks like for everyone. What a player chooses is kept apart, in the player's own folder ([Render settings](../render/using.md#render-settings)).
+A directory is a project when it holds a `project.json`. `Project` (`src/engine/io/project/project.h`) is all that this file says, from the game's name and its first scene to its `render` settings. [The project's settings](../reference/settings.md#the-projects) lists them, and [Listing actions](../input.md#listing-actions) says how an action is written. They say what the game looks like for everyone. What a player chooses is kept apart, in the player's own folder ([Render settings](../render/using.md#render-settings)).
 
 - **The tick rate is the project's,** because both ends of a networked game must tick alike.
 - **The icon** is a PNG of at most `Project::MAX_ICON_SIDE` pixels a side, the largest that a Windows program can have.
@@ -57,13 +57,15 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 
 ## Prefabs
 
-A prefab is one entity and everything under it, saved in a file of its own under `prefabs/`. The file has the shape of a scene's, and its components name their own assets, so it can be placed in any scene.
+A prefab is one entity and everything under it, saved in a file of its own under `prefabs/`. Its components name their own assets, so it can be placed in any scene.
+
+The file is like a scene's, but it holds only the `version`, the `entities` and `nextUid`, the next `uid` to give out. The first entity is the root. Each one after it has a `uid`, its number for good, and a `parent`, where a scene has the `id` and the `Hierarchy`. A `parent` is the place of an earlier entity in the list, counted from 1. A component that names another entity does it by that place too.
 
 A scene does not store the entities of an instance. It stores a `PrefabInstance`: the file's path, where the root stands, and what is different about this one. So a change to the prefab reaches every instance the next time a scene loads, and in the editor's open scene as soon as you apply it. Each entity of an instance keeps its slot, so a reference to one still finds it. A prefab inside a prefab is refused.
 
 ### Per-instance overrides
 
-Two things can differ from instance to instance: the `Transform` of the root, and the overrides. An override is one field of one component of one entity in the prefab, found by the entity's id in the file.
+Two things can differ from instance to instance: the `Transform` of the root, and the overrides. An override is one field of one component of one entity in the prefab, found by the entity's `uid`, 0 for the root.
 
 - **An override is stored when you make it.** It is never worked out by comparing an instance with its file, because that would turn a load's failures into overrides.
 - **An override whose target is gone** is kept, reported once, and not applied.

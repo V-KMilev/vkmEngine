@@ -104,7 +104,7 @@ Of two for the same bone, the later takes it from the earlier by its `weight`, s
 
 ## Markers
 
-A marker is a named moment in a clip: a footstep, or the frame in which a swing lands. When the clip passes it, the engine sends an `AnimationEvent` with the marker's name and the entity of the `Animator`. A marker named `footstep` is heard as one, on a character with `Footsteps` ([Footsteps](../audio/using.md#footsteps)). Model files have no markers, so you write them in the settings beside the clip's file ([the files beside the art](../pipeline/importing.md#the-files-beside-the-art)):
+A marker is a named moment in a clip: a footstep, or the frame in which a swing lands. When the clip passes it, the engine sends an `AnimationEvent` (`system/animation/animation_events.h`) with the marker's name and the entity of the `Animator`. A behavior hears it with [`subscribe`](../script/using.md#your-first-behavior). A marker named `footstep` is heard as one, on a character with `Footsteps` ([Footsteps](../audio/using.md#footsteps)). Model files have no markers, so you write them in the settings beside the clip's file ([the files beside the art](../pipeline/importing.md#the-files-beside-the-art)):
 
 ```json
 { "clips": { "clip2": { "markers": [ { "name": "footstep", "time": 0.12 } ] } } }

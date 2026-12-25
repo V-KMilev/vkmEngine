@@ -38,7 +38,7 @@ You rarely start them by hand. [`vkm`](tools.md#the-command) builds the project 
 
 1. **It finds the engine's folder**, through `engine.json`.
 2. **It finds the project.** The first argument names the project's folder, or anything inside it: the program looks there and in each folder above for a `project.json`. With no argument, a packaged game opens its own project. Any other program then has none: the editor shows its start screen, and the rest stop.
-3. **It reads `project.json` and opens its log.** The log is in the project's `logs/` and has the program's name. A second program of that name on the same project writes a second file, such as `vkm_runtime-2.log`. A packaged game's log is in the player's own folder ([Who owns a path](io/using.md#who-owns-a-path)). If the program crashes, it leaves a report beside the log.
+3. **It reads `project.json` and opens its log.** The log is in the project's `logs/` and has the program's name. A second program of that name on the same project writes a second file, such as `vkm_runtime-2.log`. A packaged game's log is in the player's own folder ([Who owns a path](io/using.md#who-owns-a-path)). If the program crashes, it leaves a report beside the log ([When something goes wrong](recipes/when-something-goes-wrong.md#when-it-crashes)).
 4. **It loads the gameplay module** and gives the main loop the engine's systems.
 5. **It opens its window**, if it has one, and then the first scene of the project. After that a server begins to listen, and a runtime joins the server it was told to.
 

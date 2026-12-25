@@ -30,7 +30,7 @@ Probes and volumes take their pictures by themselves, a little in each frame, so
 | A closed room that glows | It has a reflection probe and no irradiance volume (step 6) |
 | The sky in the reflection of a room | The probe's box, which must hold the floor |
 | What moved away is still in a reflection | Its **Movable**: only a change of what is fixed takes a new picture |
-| Light on a ceiling that nothing lights | The volume's box or its `blendDistance`, which is longer than half the wall |
+| Light on a ceiling that nothing lights | The volume's box, or its **Blend Distance** (step 6) |
 | A light's color comes back after you change it | It is the sun, and the sky drives it: change the World |
 
 [Lighting a scene](../render/lighting.md) explains every field, and how the pieces work together.

@@ -2,7 +2,7 @@
 
 Every setting that a scene or a project keeps, with its default and what it is for. A scene's settings are saved in the scene file, and a project's in its project file.
 
-Made from the code by `tests/docs/reference.py`. Do not edit this page: change the code it reads, then run the script again.
+<!-- Made from the code by tests/docs/reference.py. Do not edit this page: change the code it reads, then run the script again. -->
 
 ## The scene's
 
@@ -57,9 +57,9 @@ Fog that the scene's lights shine through. `#include "ecs/settings/fog_settings.
 | `density` | `float` | `0.03` | 0 to 0.3 | How thick it is where densest |
 | `height` | `float` | `5` | -100 to 1000 | The world height where it is densest |
 | `heightFalloff` | `float` | `0.15` | 0 to 1 | How fast it thins above Height |
-| `anisotropy` | `float` | `0.7` | -FogSettings::MAX_ANISOTROPY to FogSettings::MAX_ANISOTROPY | How much it scatters forward, toward the light |
+| `anisotropy` | `float` | `0.7` | -0.95 to 0.95 | How much it scatters forward, toward the light |
 | `albedo` | `glm::vec3` | `{0.8, 0.85, 1}` |  | The tint of the light it scatters |
-| `maxDistance` | `float` | `DEFAULT_SHADOW_DISTANCE` | 10 to 2000 | How far from the eye it is drawn |
+| `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
 
 ### AcousticsSettings
 
@@ -104,7 +104,7 @@ How finely the shadows and the sky that a bake lays on fixed meshes are kept. `#
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `detail` | `float` | `8` | BakedLightSettings::LEAST_DETAIL to BakedLightSettings::MOST_DETAIL | Texels a meter of the baked shadows; twice the detail takes four times the memory |
+| `detail` | `float` | `8` | 1 to 32 | Texels a meter of the baked shadows; twice the detail takes four times the memory |
 
 ### PhysicsSettings
 
@@ -112,10 +112,12 @@ The settings of the physics world, read in each fixed step. `#include "ecs/setti
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `gravity` | `glm::vec3` | `{0, -9.81, 0}` | -Vkm::Physics::MAX_ACCELERATION to Vkm::Physics::MAX_ACCELERATION | The world's gravity: past vkmPhysics' MAX_ACCELERATION at a body's gravityScale, the body is left out |
-| `subSteps` | `int` | `Physics::MIN_SUB_STEPS` | Vkm::Physics::MIN_SUB_STEPS to PhysicsSettings::MAX_SUB_STEPS | The solve's sub-steps in each step of the physics, by default vkmPhysics' fewest, the cheapest it holds: more holds heavier loads, at more cost. A tick is one step, or several below 60 ticks a second |
+| `gravity` | `glm::vec3` | `{0, -9.81, 0}` | -20 to 20 | The world's gravity: past vkmPhysics' MAX_ACCELERATION at a body's gravityScale, the body is left out |
+| `subSteps` | `int` | `4` | 4 to 16 | The solve's sub-steps in each step of the physics, by default vkmPhysics' fewest, the cheapest it holds: more holds heavier loads, at more cost. A tick is one step, or several below 60 ticks a second |
 
 ## The project's
+
+The tables leave out a project's `actions`: [Listing actions](../input.md#listing-actions) says how to write them.
 
 ### Project
 
@@ -128,11 +130,11 @@ What a project.json says about its game. `#include "io/project/project.h"`.
 | `version` | `std::string` |  |  | The game's own version: it names the packages, and a server takes only players who have the same |
 | `engineVersion` | `std::string` |  |  | The engine release it is made for; `vkm update` moves it to this one |
 | `entryScene` | `std::string` |  |  | The scene the runtime and the server boot, relative to the project root |
-| `tickRate` | `uint32_t` | `DEFAULT_TICK_RATE` | MIN_TICK_RATE to MAX_TICK_RATE | Simulation ticks a second, at both ends |
-| `maxPlayers` | `uint32_t` | `10` | 0 to MAX_PLAYERS_PER_GAME | Seats this game has; one more is refused |
+| `tickRate` | `uint32_t` | `64` | 4 to 480 | Simulation ticks a second, at both ends |
+| `maxPlayers` | `uint32_t` | `10` | 0 to 64 | Seats this game has; one more is refused |
 | `netPort` | `uint16_t` | `27750` | 1024 to 65535 | Where the game is served unless a run passes --port |
-| `maxLag` | `float` | `1` | 0 to MAX_LAG | The longest round trip, in seconds, that is made up for: past it a client's movement is no longer corrected and a shot is judged late |
-| `voiceLimit` | `uint32_t` | `DEFAULT_VOICE_LIMIT` |  | Sounds that play at once: past it the weakest gives way, and each one more costs mixing time |
+| `maxLag` | `float` | `1` | 0 to 5 | The longest round trip, in seconds, that is made up for: past it a client's movement is no longer corrected and a shot is judged late |
+| `voiceLimit` | `uint32_t` | `128` |  | Sounds that play at once: past it the weakest gives way, and each one more costs mixing time |
 | `soundBuses` | `std::vector<std::string>` |  |  | The game's sound buses by name, such as Music. Each is a volume the player sets under the master, for the sounds that name it. The volume is kept by the name. When one goes or takes another name while a game plays, a sound already playing may follow the wrong volume until it starts again |
 | `defaultSoundBus` | `std::string` |  |  | The bus in soundBuses for a sound that names none. Empty plays such a sound under the master alone |
 | `splash` | `std::vector<SplashEntry>` |  |  | Logos shown after the engine's own, in order |
@@ -177,18 +179,18 @@ The render settings that a game or a user can change. `#include "io/project/rend
 | `tonemap` | `Tonemap` | `Tonemap::ACES` | ACES, Hable | How the frame's light is landed in the display's range |
 | `exposure` | `float` | `1` | -8 to 8 | Stops before the tonemap: +1 doubles the light, -1 halves it |
 | `autoExposure` | `bool` | `false` |  | Adapt the exposure to the frame's brightness, as an eye does |
-| `exposureMinimum` | `float` | `-4` | -RenderSettings::MOST_EXPOSURE_STOPS to 4 | The adapted stops' floor, before Exposure is added |
-| `exposureMaximum` | `float` | `8` | -4 to RenderSettings::MOST_EXPOSURE_STOPS | The adapted stops' ceiling, before Exposure is added |
+| `exposureMinimum` | `float` | `-4` | -12 to 4 | The adapted stops' floor, before Exposure is added |
+| `exposureMaximum` | `float` | `8` | -4 to 12 | The adapted stops' ceiling, before Exposure is added |
 | `gradingLut` | `std::string` |  |  | A strip the frame is graded through after the tonemap; Neutral changes nothing |
 | `gradingStrength` | `float` | `1` | 0 to 1 | How much of the graded color replaces the frame's |
-| `msaaSamples` | `uint32_t` | `4` |  | Scene-pass MSAA; the post chain runs on the resolved buffer |
-| `renderScale` | `float` | `1` | RenderSettings::MIN_RENDER_SCALE to RenderSettings::MAX_RENDER_SCALE | The scene's resolution as a share of the viewport's; the UI stays sharp |
+| `msaaSamples` | `uint32_t` | `4` | 1, 2, 4, 8 | Scene-pass MSAA; the post chain runs on the resolved buffer |
+| `renderScale` | `float` | `1` | 0.5 to 1 | The scene's resolution as a share of the viewport's; the UI stays sharp |
 | `textureAnisotropy` | `uint32_t` | `16` |  | Samples along a stretched footprint, so ground keeps its detail far off |
 | `gtao` | `bool` | `true` |  | Ground-truth ambient occlusion, applied to the indirect light |
 | `bloom` | `bool` | `true` |  | Bright light bleeds into its surroundings |
 | `ssr` | `bool` | `true` |  | Screen-space reflections: glossy surfaces reflect what the screen shows |
 | `ssrHalfResolution` | `bool` | `false` |  | A reflection ray every two by two pixels: cheaper, coarser where one lands |
 | `occlusionCulling` | `bool` | `false` |  | Cull hidden geometry on the GPU; it pays only where the GPU bounds the frame |
-| `shadowResolution` | `uint32_t` | `4096` |  | A held shadow layer's edge; the largest tile is half of it; costly to raise |
+| `shadowResolution` | `uint32_t` | `4096` | 1024, 2048, 4096 | A held shadow layer's edge; the largest tile is half of it; costly to raise |
 | `softShadows` | `bool` | `true` |  | A sun with a size filters what moves under it; off, one compare |
-| `probeResolution` | `uint32_t` | `256` |  | A reflection probe's cube face edge; memory and bake time grow with its square; changed, every probe bakes again |
+| `probeResolution` | `uint32_t` | `256` | 128, 256, 512, 1024 | A reflection probe's cube face edge; memory and bake time grow with its square; changed, every probe bakes again |

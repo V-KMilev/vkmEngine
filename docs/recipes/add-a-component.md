@@ -1,6 +1,6 @@
-# Add a component
+# Add a component to the engine
 
-A component is a plain struct that says one thing about an entity, such as its color or its weight. This recipe adds one to the engine: the struct, its place in the scene file, and its card in the editor. Follow it when several games could use the data. What only your game needs is a field of a [behavior](../script/using.md#behavior).
+A component is a plain struct that says one thing about an entity, such as its color or its weight. This recipe adds one to the engine: the struct, its place in the scene file, and its card in the editor. Follow it when several games could use the data. What only your game needs [stays in its own code](../script/using.md#where-a-value-lives).
 
 The example is `Outline`, which draws a line around a mesh.
 

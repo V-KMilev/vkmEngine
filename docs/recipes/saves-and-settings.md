@@ -1,13 +1,18 @@
 # Saves and settings
 
-How to save a player's progress, and how to let the player choose the keys, the graphics, the volume, the mouse and the field of view. The engine keeps these choices for the next time, and a settings screen needs no code for them. Each answer is the few lines that a behavior needs, and [Recipes](../recipes.md#before-you-copy) says what the names in them stand for.
+How to save a player's progress, and let the player choose the keys, the graphics, the volume, the mouse and the field of view. The engine keeps these choices for next time, and a settings screen needs no code for them. Each answer is the few lines that a behavior needs, and [Recipes](../recipes.md#before-you-copy) says what the names in them stand for.
 
 ## Save a player's progress
 
-Keep it in a struct with a reflect block, such as a `Progress` with a `best` field. `playerFile` gives the path of a file in the player's own folder. A missing or damaged file reads as the struct's defaults, and so does a field that the file lacks:
+Keep it in a struct of your own, and list its fields in a reflect block. `playerFile` gives the path of a file in the player's own folder. A field that the file lacks reads as the struct's default, and so does every field of a missing or damaged file. A damaged one is kept beside the new one, as `progress.json.damaged`:
 
 ```cpp
-const auto file   = playerFile("progress.json");
+struct Progress { int best = 0; };  // in a header, with the reflect block
+VKM_REFLECT_BEGIN(::Progress)
+    VKM_F(best)
+VKM_REFLECT_END()
+
+const auto file   = playerFile("progress.json");  // in a behavior
 Progress progress = readOwnFile<Progress>(file);
 progress.best     = std::max(progress.best, score);
 writeOwnFile(file, progress);
@@ -15,7 +20,7 @@ writeOwnFile(file, progress);
 
 ## Show a key, and let the player change it
 
-`input().keyName("Jump") + " jumps"` is a hint that stays right when the key changes. On a page of controls, add a `UIKeyBinding` with the action's name to a button. The button shows the key, and a click takes the next key that is pressed, or Escape gives up ([Key buttons](../ui/using.md#key-buttons)). From code, `input().rebindOnNextPress("Jump")` does the same.
+`input().keyName("Jump") + " jumps"` is a hint that stays right when the key changes. On a page of controls, add a `UIKeyBinding` with the action's name to a button. The button shows the key, and a click takes the next key that is pressed, or Escape gives up ([Key buttons](../ui/using.md#key-buttons)). From code, `input().rebindOnNextPress("Jump")` does it.
 
 ## Let the player choose the graphics
 
@@ -34,6 +39,4 @@ Add a `UISetting` with `Volume` to a slider from 0 to 1, and name a text at its 
 
 ## Let the player choose the mouse and the field of view
 
-Add a `UISetting` with `MouseSensitivity` or `FieldOfView` to a slider or a choice, and `InvertY` to a toggle. A `FollowCamera` turns by the mouse, and a camera with `takesPlayerFov` draws at the field of view. In code they are `mouseSensitivity`, times the game's own, `invertY` and `fieldOfView`, vertical and in radians, of the same `PlayerSettings`.
-
-A camera of your own takes the field of view with `takesPlayerFov`, and a look of your own reads `playerSettings()`.
+Add a `UISetting` with `MouseSensitivity` or `FieldOfView` to a slider or a choice, and `InvertY` to a toggle. A `FollowCamera` turns by the mouse, and a camera with `takesPlayerFov` draws at the field of view. Code of yours that turns the view multiplies its speed by `playerSettings().mouseSensitivity`, and turns up and down the other way when `invertY` is set. `fieldOfView` there is vertical, in radians, and empty until the player chooses one.

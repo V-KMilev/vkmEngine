@@ -40,6 +40,7 @@ In the editor, behaviors run only while you play. A scene that is only open runs
 | To | Read |
 |---|---|
 | Write a behavior: its fields, its calls, pause, work beside the frame, reload | [Behaviors in a game](script/using.md) |
+| Choose where to keep health, a score or a best time | [Where a value lives](script/using.md#where-a-value-lives) |
 | Do one common thing in a few lines, such as a jump, a pick-up or a pause menu | [Recipes](recipes.md) |
 | Change how behaviors run, or how the module is loaded and let go | [Inside scripting](script/inside.md) |
 | Build the module | [Building](tools/building.md#build-and-run) |

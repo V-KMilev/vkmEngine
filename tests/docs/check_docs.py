@@ -1463,30 +1463,51 @@ class EachLevelRuleFindsItsDefect(unittest.TestCase):
         files = {'docs/audio/inside.md': '# Sound\n\nHow sound works.\n'}
         self.assertEqual(len(self.found(levels.titles_shared, files=files)), 2)
 
-    def test_the_reference_reads_what_the_code_declares(self):
-        header = """
-            /// Plays one sound: a step, a door. Heard by the listener.
-            struct Sound {
-                static constexpr int MOST = 4;  ///< Not a field.
-                float volume = 0.50f;  // How loud; none of this is read.
-                std::vector<int> cuts{1, 2};
-                void play() { int made = 0; }
-            };
-            VKM_REFLECT_BEGIN(::Vkm::Engine::Sound)
-                VKM_F(volume, 0.0f, Config::MOST, "How loud, \\"full\\" at 1")
-                VKM_F(cuts)
-            VKM_REFLECT_END()
-        """
+    def reflected(self, header):
+        """The types of a tree whose one header is @p header, and whose one enum is Wave."""
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'src/engine/system/audio/sound.h'
             path.parent.mkdir(parents=True)
             path.write_text(header, encoding='utf-8')
-            [sound] = reference.reflected_types(path, Path(folder))
+            return reference.reflected_types(path, Path(folder), {'Wave': ['Saw']}, reference.declared_in(Path(folder)))
+
+    def test_the_reference_reads_what_the_code_declares(self):
+        header = """
+            namespace Vkm::Engine {
+            namespace Config { constexpr int MOST = 2; }
+            struct Voice { float nearest = 1e-2f; };
+            /// Plays one sound: a step, a door. Heard by the listener.
+            struct Sound {
+                static constexpr int MOST = 2 * Config::MOST;  ///< Not a field.
+                static constexpr int SIZES[] = {1, 2, 4};
+                float volume = 0.50f;  // How loud; none of this is read.
+                float nearest = Voice{}.nearest;
+                Wave wave = Wave::SAW;
+                std::vector<glm::vec2> fade{{0.0f, 1.0f}, {2.0f, 0.5f}};
+                int size = 1;
+                void play() { int made = 0; }
+                static bool plays(const Sound& sound) { return listed(SIZES, sound.size); }
+            };
+            } // namespace Vkm::Engine
+            VKM_REFLECT_BEGIN(::Vkm::Engine::Sound)
+                VKM_F(volume, -Sound::MOST, MOST, "How loud, \\"full\\" at 1")
+                VKM_F(nearest)
+                VKM_F(wave)
+                VKM_F(fade)
+                VKM_F(size)
+            VKM_REFLECT_END()
+        """
+        [sound] = self.reflected(header)
         self.assertEqual((sound.name, sound.header, sound.brief), ('Sound', 'system/audio/sound.h', 'Plays one sound: a step, a door.'))
         self.assertEqual(sound.fields, [
-            reference.Field('volume', 'float', '0.5', '0', 'MOST', 'How loud, "full" at 1'),
-            reference.Field('cuts', 'std::vector<int>', '{1, 2}', None, None, '')
+            reference.Field('volume', 'float', '0.5', '-4', '4', 'How loud, "full" at 1'),
+            reference.Field('nearest', 'float', '0.01', None, None, ''),
+            reference.Field('wave', 'Wave', 'Wave::SAW', None, None, ''),
+            reference.Field('fade', 'std::vector<glm::vec2>', '{{0, 1}, {2, 0.5}}', None, None, ''),
+            reference.Field('size', 'int', '1', None, None, '', '1, 2, 4')
         ])
+        with self.assertRaisesRegex(ValueError, 'no header declares LOUDEST'):
+            self.reflected(header.replace('-Sound::MOST', 'LOUDEST'))
 
     def jobs_of_a_studio(self, added):
         """The page of jobs of a tree whose one job is a studio that adds itself with @p added."""

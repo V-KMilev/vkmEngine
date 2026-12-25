@@ -83,6 +83,7 @@ The compiler enforces none of these:
 - **A handle may outlive its asset.** Opening a scene drops what the next world does not use, and opening a project drops everything. So code that keeps a handle asks `tryGet` or `isAlive`.
 - **A number, a checkbox, a color, an asset slot and a search use the editor's widgets** (`ui/widgets/fields.h`, `checkbox`, `colorField`, `pickAsset`, `searchField`) and not ImGui's. Each keeps to the field's range and looks like the rest. A number widget takes its value and a `FieldSpec`, which holds its label, range, step and format.
 - **A fixed size goes through `EditorStyle::px(units)`,** which scales design pixels by the display. Sizes and colors have names: `tests/editor/look.cpp` fails on a size or a color written as a number where it is used, in `px()`, `IM_COL32`, `ImVec4` or `faded()`.
+- **Nothing changes the vertices of ImGui's draw lists.** They hold whatever ImGui added last, so the editor draws a shape that ImGui does not have itself.
 - **A window with a title begins with `beginTitledWindow`,** a settings window with `beginSettingsWindow`, and a dialog with `beginDialog`. Its `dialogButtons` answer Escape and Enter. When two dialogs are asked for at once, the second opens as the first closes.
 
 ## Key files
