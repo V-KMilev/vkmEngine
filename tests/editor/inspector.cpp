@@ -600,6 +600,38 @@ TEST("a mesh's first coarser level starts at the mesh's own size away, and the n
     CHECK(ring[1].fromDistance == 2.0f * ring[0].fromDistance);
 }
 
+TEST("Generate Levels gives the card its levels and leaves its Bias, and a mesh that cannot be made simpler keeps those it has, with a toast") {
+    openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    Scene& scene = desk.scene();
+    const EntityId rock = scene.createEntity();
+    scene.add(rock, Mesh{});
+    scene.add(rock, LOD{}).bias = 2.0f;
+    desk.state.document.selection.select(rock);
+    const auto generateFrom = [&](const char* shape) {
+        scene.get<Mesh>(rock).mesh = desk.resources().add(engineShape(shape), shape);
+        Pointer pointer;
+        InspectorPanel panel;
+        const auto draw = [&] { panel.draw(desk.ec); };
+        ImGuiID button = 0;
+        pointer.frame([&] {
+            draw();
+            button = inspectorId({"LOD", "Generate Levels"});
+        });
+        press(pointer, button, draw);
+        return scene.get<LOD>(rock);
+    };
+
+    const LOD made = generateFrom(EngineShapes::SPHERE);
+    CHECK(made.levels.size() == 2u);
+    CHECK(made.bias == 2.0f);
+
+    const LOD kept = generateFrom(EngineShapes::TRIANGLE);
+    CHECK(kept.levels.size() == 2u);
+    CHECK(desk.said("This mesh cannot be made simpler"));
+}
+
 TEST("a positioned sound is said to be silent only with neither a listener nor a camera to hear it") {
     Bench bench;
     Desk& desk = bench.desk;

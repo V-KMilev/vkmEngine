@@ -77,7 +77,7 @@ A key that no setting has is reported, and the default is used. The editor write
 
 ## Levels of detail
 
-A far mesh does not need all its triangles. The **LOD** card in the editor makes coarser levels of an entity's mesh with **Generate Levels**, and says from which distance each is drawn. Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`, and the cook makes it from the `lods` of the model's `.import`. Plants use the levels of their meshes without any card.
+A far mesh does not need all its triangles. The **LOD** card in the editor makes coarser levels of an entity's mesh with **Generate Levels**, and says from which distance each is drawn. Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`, and the cook makes it from the `lods` of the model's `.import`. The button never takes a level out of that list, because other entities may draw it: it uses the levels listed, and adds new ones after them when you ask for more. Plants use the levels of their meshes without any card.
 
 A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One that cannot be coarser at all is as fine as the mesh it is made from, which the log says. The editor makes no levels of a skinned mesh.
 

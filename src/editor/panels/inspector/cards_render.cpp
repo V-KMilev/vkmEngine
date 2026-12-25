@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -137,8 +139,14 @@ void drawCard(Rows<LOD>& c, CardContext& card) {
     const char* levelsTip = "How many coarser levels to build below it";
     propSliderInt(&card.memory.lodLevels, {"Generate", 1, 4, 0.0f, nullptr, levelsTip});
     if (ImGui::Button("Generate Levels", ImVec2(-1.0f, 0.0f))) {
-        lod = generateLOD(card.resources(), drawn->mesh, static_cast<uint32_t>(card.memory.lodLevels));
-        c.edited();
+        const auto wanted = static_cast<uint32_t>(card.memory.lodLevels);
+        std::vector<LODLevel> made = generateLOD(card.resources(), drawn->mesh, wanted);
+        if (made.empty()) {
+            card.state().shell.toasts.push(ToastKind::Warning, "This mesh cannot be made simpler");
+        } else {
+            lod.levels = std::move(made);
+            c.edited();
+        }
     }
 }
 
