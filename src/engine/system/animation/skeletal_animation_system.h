@@ -53,7 +53,7 @@ class SkeletalAnimationSystem : public System {
 
             const Ragdoll* ragdoll   = nullptr;          ///< Moves this rig; null when a clip does.
             uint32_t       firstBody = 0;                ///< Into m_ragdollBodies.
-            glm::mat4      rigWorld  = glm::mat4(1.0f);
+            glm::mat4      toRig     = glm::mat4(1.0f);  ///< From the world into the space of the rig's entity.
 
             const AnimationClipAsset* clip     = nullptr;  ///< Null for the bind pose.
             const AnimationClipAsset* fadeClip = nullptr;  ///< The one being faded out; null when none is.

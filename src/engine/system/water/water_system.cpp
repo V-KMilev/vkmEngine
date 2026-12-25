@@ -22,6 +22,7 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/landscape/water.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
 #include "ecs/scene.h"
@@ -450,6 +451,8 @@ bool WaterSystem::floatBodies(FrameContext& ctx, float dt) {
             const Collider& shape
         ) {
             if (body.motion != Physics::Motion::Dynamic || !ctx.net.simulates(scene, id)) return;
+            // The physics lets a body under a parent scaled to zero wait, so the lift would only pile up in its speed.
+            if (HierarchyOperations::isFlattened(scene, HierarchyOperations::parentOf(scene, id))) return;
             const FloatingBox box   = boxOf(scene, id, transform, shape);
             const WaterSample water = waters.at(box.middle);
             asked = true;

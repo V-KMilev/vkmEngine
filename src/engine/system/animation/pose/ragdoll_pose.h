@@ -39,14 +39,14 @@ void gatherRagdollBodies(const Scene& scene, const Ragdoll& ragdoll, std::vector
  * @param ragdoll  Says which body each bone has.
  * @param bodies   One pose for each bone of the ragdoll, from gatherRagdollBodies().
  * @param skeleton Must pass findSkeletonFault(), which is not checked here.
- * @param rigWorld The world matrix of the rig's entity.
+ * @param toRig    The way from the world into the space of the rig's entity, from HierarchyOperations::spaceOf().
  * @param out      Has room for every bone of the skeleton.
  */
 void composeRagdollPose(
     const Ragdoll& ragdoll,
     const RagdollBodyPose* bodies,
     const SkeletonAsset& skeleton,
-    const glm::mat4& rigWorld,
+    const glm::mat4& toRig,
     const PoseWrite& out
 );
 

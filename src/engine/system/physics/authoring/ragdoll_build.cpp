@@ -408,7 +408,7 @@ void groupLimbs(Scene& scene, EntityId rigEntity, Ragdoll& ragdoll) {
     HierarchyOperations::setParent(scene, root, rigEntity);
     ragdoll.root = root;
 
-    const glm::mat4 toParent = glm::inverse(HierarchyOperations::computeWorldMatrix(scene, root));
+    const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, root).fromWorld;
     for (const RagdollBone& limb : ragdoll.bones) {
         Transform& transform = scene.get<Transform>(limb.body);
         const glm::mat4 world =

@@ -66,16 +66,15 @@ Transform dragTransform(
     EditorTool tool
 ) {
     Transform moved = start;
-    const glm::mat4 parent = HierarchyOperations::parentWorldMatrix(scene, id);
+    const EntityId under = HierarchyOperations::parentOf(scene, id);
+    const HierarchyOperations::Space parent = HierarchyOperations::spaceOf(scene, under);
     switch (tool) {
-        case EditorTool::Translate: {
-            const glm::vec3 from = glm::vec3(parent * glm::vec4(start.position, 1.0f));
-            moved.position = glm::vec3(glm::inverse(parent) * glm::vec4(from + drag.translation, 1.0f));
+        case EditorTool::Translate:
+            moved.position += glm::vec3(parent.fromWorld * glm::vec4(drag.translation, 0.0f));
             break;
-        }
         case EditorTool::Rotate: {
             // With the parent's rotation alone, because quat_cast of a scaled basis gives no rotation.
-            const glm::quat parentRot = Math::worldRotationOf(parent);
+            const glm::quat parentRot = Math::worldRotationOf(parent.toWorld);
             const glm::quat turn      = glm::inverse(parentRot) * drag.rotation * parentRot;
             moved.rotation = glm::normalize(turn * start.rotation);
             break;

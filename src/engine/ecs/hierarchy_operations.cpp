@@ -2,6 +2,10 @@
 
 #include "ecs/hierarchy_operations.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "vkm_log/assert.h"
 #include "vkm_log/logger.h"
 
@@ -96,8 +100,19 @@ void removeFromParent(Scene& scene, EntityId entity) {
     leaveIfAlone(scene, left);
 }
 
-glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity) {
-    // Root first, in the order HierarchySystem::resolve multiplies, so both give the same bits.
+namespace {
+
+// An inverse divides by the determinant, which for one scale on every axis is its cube. Below this the cube is no normal float, and one over it may be infinite.
+const float LEAST_SCALE = std::cbrt(std::numeric_limits<float>::min());
+
+float leastAxis(const glm::vec3& scale) {
+    const glm::vec3 size = glm::abs(scale);
+    return std::min({size.x, size.y, size.z});
+}
+
+// Root first, in the order HierarchySystem::resolve multiplies, so both give the same bits.
+template<typename ModelOf>
+glm::mat4 multiplyChain(const Scene& scene, EntityId entity, ModelOf modelOf) {
     Detail::SearchQueue queue;
     std::vector<EntityId>& chain = queue.entries();
     forSelfAndAncestors(scene, entity, [&](EntityId at) {
@@ -108,17 +123,55 @@ glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity) {
 
     glm::mat4 worldMatrix(1.0f);
     for (auto at = chain.rbegin(); at != chain.rend(); ++at) {
-        worldMatrix = worldMatrix * Transform::computeModelMatrix(scene.get<Transform>(*at));
+        worldMatrix = worldMatrix * modelOf(scene.get<Transform>(*at));
     }
     return worldMatrix;
 }
 
-glm::mat4 parentWorldMatrix(const Scene& scene, EntityId entity) {
-    return computeWorldMatrix(scene, parentOf(scene, entity));
+// The world matrix as if each axis scaled to zero were at 1. From the Transforms, because a matrix with two axes at zero no longer says how it was turned.
+glm::mat4 computeUnflattened(const Scene& scene, EntityId entity) {
+    float least = 1.0f;
+    return multiplyChain(scene, entity, [&](Transform at) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (least * std::abs(at.scale[axis]) < LEAST_SCALE) at.scale[axis] = 1.0f;
+        }
+        least *= leastAxis(at.scale);
+        return Transform::computeModelMatrix(at);
+    });
 }
 
-Transform localTransformUnder(const Scene& scene, EntityId parent, const glm::mat4& world) {
-    return Transform::fromModelMatrix(glm::inverse(computeWorldMatrix(scene, parent)) * world);
+} // namespace
+
+glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity) {
+    return multiplyChain(scene, entity, [](const Transform& at) { return Transform::computeModelMatrix(at); });
+}
+
+bool isFlattened(const Scene& scene, EntityId entity) {
+    // Multiplied along the chain, as an inverse sees what the scales make together.
+    float least = 1.0f;
+    forSelfAndAncestors(scene, entity, [&](EntityId at) {
+        const Transform* pose = scene.tryGet<Transform>(at);
+        if (pose) least *= leastAxis(pose->scale);
+        return pose != nullptr;
+    });
+    return least < LEAST_SCALE;
+}
+
+Space spaceOf(const Scene& scene, EntityId entity) {
+    const glm::mat4 toWorld = isFlattened(scene, entity)
+        ? computeUnflattened(scene, entity)
+        : computeWorldMatrix(scene, entity);
+    return {toWorld, glm::inverse(toWorld)};
+}
+
+Transform localTransformUnder(const Scene& scene, EntityId parent, const Transform& pose, EntityId from) {
+    if (parent == from) return pose;
+    // The scale goes past the matrix, which with two axes at zero no longer says how it was turned.
+    const glm::mat4 unscaled = Transform::computeModelMatrix({pose.position, pose.rotation});
+    const glm::mat4 world    = spaceOf(scene, from).toWorld * unscaled;
+    Transform local = Transform::fromModelMatrix(spaceOf(scene, parent).fromWorld * world);
+    local.scale *= pose.scale;
+    return local;
 }
 
 namespace {

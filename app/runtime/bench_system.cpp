@@ -30,7 +30,6 @@
 #include "base/profiler.h"
 #include "runtime/frame_stats.h"
 #include "ecs/component/scene/hidden.h"
-#include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/ui/ui_canvas.h"
@@ -72,13 +71,8 @@ void standAt(Engine::Scene& scene, Engine::EntityId eye, const BenchKey& place) 
     world.position = place.position;
     world.rotation = Engine::Math::fromYawPitch(yaw, pitch);
 
-    const Engine::Hierarchy* node = scene.tryGet<Engine::Hierarchy>(eye);
-    const glm::mat4 parent = node && scene.isAlive(node->parent())
-        ? Engine::HierarchyOperations::computeWorldMatrix(scene, node->parent())
-        : glm::mat4(1.0f);
-    const Engine::Transform local = Engine::Transform::fromModelMatrix(
-        glm::inverse(parent) * Engine::Transform::computeModelMatrix(world)
-    );
+    const Engine::EntityId parent = Engine::HierarchyOperations::parentOf(scene, eye);
+    const Engine::Transform local = Engine::HierarchyOperations::localTransformUnder(scene, parent, world);
     camera->position = local.position;
     camera->rotation = local.rotation;
 }
@@ -148,7 +142,10 @@ std::optional<BenchView> readView(const std::filesystem::path& file, const Json&
 }
 
 // A later report never has fewer jobs.
-void addWorst(std::vector<Engine::FrameWork::Report>& most, const std::vector<Engine::FrameWork::Report>& frame) {
+void addWorst(
+    std::vector<Engine::FrameWork::Report>& most,
+    const std::vector<Engine::FrameWork::Report>& frame
+) {
     most.resize(frame.size());
     for (size_t i = 0; i < frame.size(); ++i) {
         most[i].name             = frame[i].name;

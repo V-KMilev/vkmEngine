@@ -87,7 +87,7 @@ bool SkeletalAnimationSystem::reposeRagdolls(FrameContext& ctx) {
         const EntityId rig = scene.liveAt(work.entityIndex);
         work.firstBody = static_cast<uint32_t>(m_ragdollBodies.size());
         gatherRagdollBodies(scene, *work.ragdoll, m_ragdollBodies);
-        work.rigWorld = HierarchyOperations::computeWorldMatrix(scene, rig);
+        work.toRig = HierarchyOperations::spaceOf(scene, rig).fromWorld;
     }
     for (const RigWork& work : m_work) {
         if (!work.ragdoll) continue;
@@ -95,7 +95,7 @@ bool SkeletalAnimationSystem::reposeRagdolls(FrameContext& ctx) {
             *work.ragdoll,
             m_ragdollBodies.data() + work.firstBody,
             *work.skeleton,
-            work.rigWorld,
+            work.toRig,
             m_poses.writeTo(work.slice)
         );
     }
@@ -195,7 +195,7 @@ void SkeletalAnimationSystem::gatherRigs(FrameContext& ctx, float step) {
             work.firstBody = static_cast<uint32_t>(m_ragdollBodies.size());
             gatherRagdollBodies(scene, *ragdoll, m_ragdollBodies);
             // WorldTransform still has the last frame's matrix.
-            work.rigWorld = HierarchyOperations::computeWorldMatrix(scene, rigEntity);
+            work.toRig = HierarchyOperations::spaceOf(scene, rigEntity).fromWorld;
         } else {
             advanceOverlays(animator, step);
             gatherOverlays(resources, animator, work, 0.0f);
@@ -227,7 +227,7 @@ void SkeletalAnimationSystem::evaluateRigs(FrameContext& ctx, float step) {
                 *work.ragdoll,
                 m_ragdollBodies.data() + work.firstBody,
                 *work.skeleton,
-                work.rigWorld,
+                work.toRig,
                 m_poses.writeTo(work.slice)
             );
             return;

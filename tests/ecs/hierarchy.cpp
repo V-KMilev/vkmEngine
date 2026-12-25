@@ -1,6 +1,7 @@
 // Parents and children.
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -82,6 +83,7 @@ TEST("a child stands at its parent's pose times its own, down a chain, as the fr
     CHECK(apart(world(scene, leaf), expected) < 1e-4f);
     CHECK(apart(world(scene, mid), local(scene, root) * local(scene, mid)) < 1e-4f);
     CHECK(apart(Ops::computeWorldMatrix(scene, leaf), expected) < 1e-4f);
+    CHECK(Ops::spaceOf(scene, leaf).toWorld == Ops::computeWorldMatrix(scene, leaf));
     CHECK_NEAR(resolvedWorldPosition(scene, leaf, scene.get<Transform>(leaf)), glm::vec3(expected[3]), 1e-4f);
 }
 
@@ -101,6 +103,95 @@ TEST("an entity without a Transform starts its chain again, in the frame as in c
     CHECK(apart(world(scene, mid), glm::mat4(1.0f)) < 1e-6f);
     CHECK(apart(world(scene, leaf), local(scene, leaf)) < 1e-6f);
     CHECK(apart(Ops::computeWorldMatrix(scene, leaf), world(scene, leaf)) < 1e-6f);
+}
+
+TEST("a thing placed under a parent scaled to zero stands where it was asked to once the parent has its size again") {
+    const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
+    Transform asked;
+    asked.position = {3, 4, 5};
+    asked.rotation = glm::angleAxis(0.5f, glm::vec3(0, 1, 0));
+    asked.scale    = {1, 2, 3};
+    const glm::mat4 wanted = Transform::computeModelMatrix(asked);
+    for (const glm::vec3& flat : {glm::vec3(1, 0, 1), glm::vec3(-1, 0, 1), glm::vec3(0, 0, 1), glm::vec3(0)}) {
+        Scene scene;
+        const EntityId top = posed(scene, {5, 1, 0}, turn, flat);
+        const EntityId mid = posed(scene, {0, 2, 0}, glm::angleAxis(1.1f, glm::vec3(1, 0, 0)));
+        Ops::setParent(scene, mid, top);
+        std::vector<EntityId> placed;
+        for (const EntityId parent : {top, mid}) {
+            CHECK(Ops::isFlattened(scene, parent));
+            placed.push_back(scene.createEntity());
+            scene.add(placed.back(), Ops::localTransformUnder(scene, parent, asked));
+            Ops::setParent(scene, placed.back(), parent);
+        }
+
+        scene.get<Transform>(top).scale = glm::vec3(flat.x < 0.0f ? -1 : 1, 1, 1);
+        for (const EntityId id : placed) {
+            CHECK(!Ops::isFlattened(scene, id));
+            CHECK(apart(Ops::computeWorldMatrix(scene, id), wanted) < 1e-4f);
+        }
+    }
+}
+
+TEST("a thing taken to another parent keeps its place, its turn and its size, scaled to zero too, and under its own parent every bit") {
+    Scene scene;
+    const EntityId large = posed(scene, {5, 1, 0}, glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3))), glm::vec3(2));
+    const EntityId small = posed(scene, {0, 2, 0}, glm::angleAxis(1.1f, glm::vec3(1, 0, 0)), glm::vec3(0.5f));
+    Transform own;
+    own.position = {3, 4, 5};
+    own.rotation = glm::angleAxis(0.5f, glm::vec3(0, 1, 0));
+    const glm::mat4 stands = Ops::computeWorldMatrix(scene, large) * Transform::computeModelMatrix(own);
+    for (const glm::vec3& scale : {glm::vec3(1, -2, 3), glm::vec3(1, 0, 2), glm::vec3(0, 0, 1), glm::vec3(0)}) {
+        own.scale = scale;
+        Transform moved = Ops::localTransformUnder(scene, small, own, large);
+        CHECK_NEAR(moved.scale, 4.0f * scale, 1e-4f);
+        // Its matrix shows the turn once it has a size.
+        moved.scale = glm::vec3(4);
+        CHECK(apart(Ops::computeWorldMatrix(scene, small) * Transform::computeModelMatrix(moved), stands) < 1e-4f);
+
+        const Transform stayed = Ops::localTransformUnder(scene, large, own, large);
+        CHECK(Transform::computeModelMatrix(stayed) == Transform::computeModelMatrix(own));
+    }
+}
+
+TEST("what is brought into an entity's space and out again is where it was, scaled to zero or not, and null is the world") {
+    const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
+    const glm::vec4 point(3, 4, 5, 1);
+    for (const glm::vec3& scale : {glm::vec3(2, -1, 0.5f), glm::vec3(1, 0, 1), glm::vec3(0)}) {
+        Scene scene;
+        const EntityId top  = posed(scene, {5, 1, 0}, turn, scale);
+        const EntityId leaf = posed(scene, {0, 2, 0}, glm::angleAxis(1.1f, glm::vec3(1, 0, 0)));
+        Ops::setParent(scene, leaf, top);
+        const Ops::Space space = Ops::spaceOf(scene, leaf);
+        CHECK_NEAR(glm::vec3(space.toWorld * (space.fromWorld * point)), glm::vec3(point), 1e-4f);
+    }
+    const Ops::Space world = Ops::spaceOf(Scene{}, EntityId{});
+    CHECK(world.toWorld == glm::mat4(1.0f));
+    CHECK(world.fromWorld == glm::mat4(1.0f));
+}
+
+TEST("the way into an entity's space is of finite numbers at any scale, its own or multiplied down its parents") {
+    const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
+    const glm::vec4 endless(std::numeric_limits<float>::infinity());
+    const auto isFinite = [&](const glm::mat4& matrix) {
+        bool all = true;
+        for (int column = 0; column < 4; ++column) all &= glm::all(glm::lessThan(glm::abs(matrix[column]), endless));
+        return all;
+    };
+    int broken = 0;
+    for (const float above : {1.0f, 0.01f}) {
+        // Down to the least that a float holds.
+        for (float scale = 1.0f; scale > 0.0f; scale *= 0.5f) {
+            Scene scene;
+            const EntityId top  = posed(scene, {5, 1, 0}, turn, glm::vec3(above));
+            const EntityId leaf = posed(scene, {0, 2, 0}, turn, glm::vec3(scale));
+            Ops::setParent(scene, leaf, top);
+            broken += !isFinite(Ops::spaceOf(scene, leaf).fromWorld);
+            // The physics puts a body back by the matrix itself.
+            broken += !Ops::isFlattened(scene, leaf) && !isFinite(glm::inverse(Ops::computeWorldMatrix(scene, leaf)));
+        }
+    }
+    CHECK(broken == 0);
 }
 
 TEST("a moved parent moves its children in the frame it moved") {

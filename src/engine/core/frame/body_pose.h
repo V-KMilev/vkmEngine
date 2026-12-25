@@ -37,7 +37,7 @@ BodyPose worldPoseOf(Scene& scene, EntityId id, const Transform& local);
  * A pose not turned keeps its rotation to the bit. Under a non-uniformly scaled parent the turn's shear is dropped, as Transform::fromModelMatrix drops it.
  *
  * @param local       Its position and rotation are written.
- * @param parentWorld Its parent's model matrix; identity with no parent.
+ * @param parentWorld Its parent's model matrix, which must have an inverse; identity with no parent.
  * @param position    World position.
  * @param rotation    World orientation.
  */

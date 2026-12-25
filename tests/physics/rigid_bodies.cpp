@@ -473,6 +473,71 @@ TEST("a body under a parent is drawn between ticks where the tick's steps carry 
     CHECK(drawn == ticked);
 }
 
+TEST("a body under a parent scaled to zero waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
+    for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f)}) {
+        World frame;
+        Scene& scene = frame.scene;
+        const float tick = frame.clock.fixedStep();
+        const EntityId top = scene.createEntity();
+        scene.add(top, Transform{});
+        // Turned under the flat one, so that its own matrix has no column of zeros.
+        const EntityId parent = scene.createEntity();
+        Transform turned;
+        turned.position = {10.0f, 0.0f, 0.0f};
+        turned.rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f)));
+        scene.add(parent, turned);
+        HierarchyOperations::setParent(scene, parent, top);
+        const EntityId crate = addCrate(scene, {2.0f, 1.0f, 3.0f});
+        HierarchyOperations::setParent(scene, crate, parent);
+        PhysicsSystem physics;
+        frame.tick(physics);
+        const Transform left  = scene.get<Transform>(crate);
+        const glm::vec3 speed = bodyOf(scene, crate).linearVelocity;
+
+        scene.get<Transform>(top).scale = flat;
+        DrawnAhead ahead;
+        for (int t = 0; t < 30; ++t) {
+            ahead.carry(scene, frame.net, 0.5f * tick, tick);
+            CHECK(positionOf(scene, crate) == left.position);
+            ahead.putBack(scene);
+            frame.tick(physics);
+        }
+        CHECK(positionOf(scene, crate) == left.position);
+        CHECK(scene.get<Transform>(crate).rotation == left.rotation);
+        CHECK(bodyOf(scene, crate).linearVelocity == speed);
+
+        scene.get<Transform>(top).scale = glm::vec3(1.0f);
+        frame.tick(physics);
+        CHECK(bodyOf(scene, crate).linearVelocity.y < speed.y);
+        CHECK(positionOf(scene, crate) != left.position);
+    }
+}
+
+TEST("a falling body below a thing that shrinks by a tenth each tick has a pose of numbers all the way, under a small parent too") {
+    for (const float above : {1.0f, 0.01f}) {
+        World frame;
+        Scene& scene = frame.scene;
+        Transform small;
+        small.scale = glm::vec3(above);
+        const EntityId top = scene.createEntity();
+        scene.add(top, small);
+        const EntityId thing = scene.createEntity();
+        scene.add(thing, Transform{});
+        HierarchyOperations::setParent(scene, thing, top);
+        const EntityId crate = addCrate(scene, {2.0f, 1.0f, 3.0f});
+        HierarchyOperations::setParent(scene, crate, thing);
+
+        PhysicsSystem physics;
+        int lost = 0;
+        for (int t = 0; t < 400; ++t) {
+            scene.get<Transform>(thing).scale *= 0.9f;
+            frame.tick(physics);
+            lost += !std::isfinite(glm::length(positionOf(scene, crate)));
+        }
+        CHECK(lost == 0);
+    }
+}
+
 TEST("a body under a moving body is drawn between ticks halfway to where the next tick puts it, its caller's move or the step's") {
     for (const Physics::Motion motion : {Physics::Motion::Kinematic, Physics::Motion::Dynamic}) {
         World frame;

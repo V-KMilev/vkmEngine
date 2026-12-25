@@ -25,11 +25,6 @@
 
 namespace Vkm::Engine::EditorActions {
 
-Transform worldPoseOf(const Scene& scene, EntityId id) {
-    if (!scene.has<Transform>(id)) return Transform{};
-    return Transform::fromModelMatrix(HierarchyOperations::computeWorldMatrix(scene, id));
-}
-
 void readyCopy(Scene& scene, EntityId root) {
     for (const EntityId id : HierarchyOperations::collectSubtree(scene, root)) {
         if (Camera* camera = scene.tryGet<Camera>(id))          camera->active = false;

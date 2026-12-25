@@ -141,16 +141,13 @@ class TransformGizmo {
         /// A drag that is under way.
         struct Drag {
             Element   element    = Element::None;
-            glm::vec3 planeNormal{0.0f};                 ///< Of the plane that the pointer's ray is intersected with.
+            glm::vec3 planeNormal{0.0f};           ///< Of the plane that the pointer's ray is intersected with.
             glm::vec3 planePoint{0.0f};
-            glm::vec3 startHit{0.0f};                    ///< Where the ray hit the plane when the drag began.
+            glm::vec3 startHit{0.0f};              ///< Where the ray hit the plane when the drag began.
             glm::mat4 startModel{1.0f};
-            glm::vec3 startPos{0.0f};
-            glm::quat startRot{1.0f, 0.0f, 0.0f, 0.0f};
-            glm::vec3 startScale{1.0f};
             glm::vec3 rotationAxis{0.0f};
-            glm::vec3 rotationStartDir{0.0f};            ///< From the origin to the point where the drag began.
-            float     scaleReach = 1.0f;                 ///< How far the pointer travels to double the scale: for an axis, from the origin to where the drag began. It is never near 0.
+            glm::vec3 rotationStartDir{0.0f};      ///< From the origin to the point where the drag began.
+            float     scaleReach = 1.0f;           ///< How far the pointer travels to double the scale: for an axis, from the origin to where the drag began. It is never near 0.
             GizmoDrag done;
         };
 

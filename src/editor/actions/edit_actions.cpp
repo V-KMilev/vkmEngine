@@ -80,10 +80,9 @@ std::unique_ptr<Command> moveTo(
     const HierarchyPlace from = placeOf(scene, child);
     Transform* local = scene.tryGet<Transform>(child);
     const Transform before = local ? *local : Transform{};
-    const glm::mat4 world = local ? HierarchyOperations::computeWorldMatrix(scene, child) : glm::mat4(1.0f);
     if (target.parent) HierarchyOperations::setParent(scene, child, target.parent, target.next);
     else               HierarchyOperations::removeFromParent(scene, child);
-    if (local) *local = HierarchyOperations::localTransformUnder(scene, target.parent, world);
+    if (local) *local = HierarchyOperations::localTransformUnder(scene, target.parent, before, from.parent);
 
     const Placement was{from, before};
     const Placement now{target, local ? *local : before};
@@ -147,16 +146,12 @@ glm::vec3 besideThem(const EditorCoreContext& ec, const std::vector<EntityId>& s
 Duplicate duplicateOne(EditorCoreContext& ec, EntityId source, const glm::vec3& away) {
     Scene& scene = ec.frame.scene;
     // When copyParent() refuses the source's parent, the copy goes to the top with the source's world pose.
-    const Hierarchy* node = scene.tryGet<Hierarchy>(source);
-    const EntityId wasUnder = node ? node->parent() : EntityId{};
+    const EntityId wasUnder = HierarchyOperations::parentOf(scene, source);
     const EntityId parent   = copyParent(scene, wasUnder);
-    const bool toRoot = parent != wasUnder;
-    const glm::mat4 above = parent ? HierarchyOperations::computeWorldMatrix(scene, parent) : glm::mat4(1.0f);
-    const glm::vec3 offset(glm::inverse(above) * glm::vec4(away, 0.0f));
+    const Transform* pose = scene.tryGet<Transform>(source);
+    Transform at = HierarchyOperations::localTransformUnder(scene, parent, pose ? *pose : Transform{}, wasUnder);
+    at.position += glm::vec3(HierarchyOperations::spaceOf(scene, parent).fromWorld * glm::vec4(away, 0.0f));
     if (const PrefabInstance* sourceInstance = scene.tryGet<PrefabInstance>(source)) {
-        const Transform* from = scene.tryGet<Transform>(source);
-        Transform at = toRoot ? worldPoseOf(scene, source) : from ? *from : Transform{};
-        at.position += offset;
         const PrefabInstance instance = *sourceInstance;
         return placeInstance(ec, instance, at, parent, "Duplicate Entity");
     }
@@ -165,13 +160,11 @@ Duplicate duplicateOne(EditorCoreContext& ec, EntityId source, const glm::vec3& 
     if (snap.entities.empty()) return {};
 
     // The poses below the root are relative to it.
-    Transform* rootPose = snap.values.tryGet<Transform>(0);
-    if (toRoot) {
+    if (Transform* rootPose = snap.values.tryGet<Transform>(0)) *rootPose = at;
+    if (parent != wasUnder) {
         snap.rootParent = {};
         snap.rootNext   = {};
-        if (rootPose) *rootPose = worldPoseOf(scene, source);
     }
-    if (rootPose) rootPose->position += offset;
 
     const EntityId copy = snap.applyCopy(scene);
     if (!copy) return {};
@@ -279,7 +272,7 @@ EntityId groupRoots(Scene& scene, EditorState& state, const std::vector<EntityId
         high = glm::max(high, at);
     }
     const glm::vec3 middle   = (low + high) * 0.5f;
-    const glm::mat4 toParent = glm::inverse(HierarchyOperations::computeWorldMatrix(scene, parent));
+    const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, parent).fromWorld;
     Transform placed;
     placed.position = glm::vec3(toParent * glm::vec4(middle, 1.0f));
 
@@ -335,11 +328,12 @@ void alignWithView(EditorCoreContext& ec) {
     const EntityId id = state.document.selection.active();
     if (!scene.isAlive(id) || !scene.has<Transform>(id) || !state.shell.viewAim.known) return;
 
-    const glm::mat4 parent = HierarchyOperations::parentWorldMatrix(scene, id);
+    const EntityId under = HierarchyOperations::parentOf(scene, id);
+    const HierarchyOperations::Space parent = HierarchyOperations::spaceOf(scene, under);
     EditScope<Transform> pose(ec, id, "Align With View");
-    pose->position = glm::vec3(glm::inverse(parent) * glm::vec4(state.shell.viewAim.ray.origin, 1.0f));
+    pose->position = glm::vec3(parent.fromWorld * glm::vec4(state.shell.viewAim.ray.origin, 1.0f));
     pose->rotation = glm::normalize(
-        glm::inverse(Math::worldRotationOf(parent)) * state.shell.viewAim.rotation
+        glm::inverse(Math::worldRotationOf(parent.toWorld)) * state.shell.viewAim.rotation
     );
 }
 
@@ -369,8 +363,9 @@ void dropToGround(EditorCoreContext& ec) {
 
         Transform& local = scene.get<Transform>(id);
         const Transform before = local;
-        const glm::mat4 parent = HierarchyOperations::parentWorldMatrix(scene, id);
-        local.position += glm::vec3(glm::inverse(parent) * glm::vec4(0.0f, -*drop, 0.0f, 0.0f));
+        const EntityId under = HierarchyOperations::parentOf(scene, id);
+        const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, under).fromWorld;
+        local.position += glm::vec3(toParent * glm::vec4(0.0f, -*drop, 0.0f, 0.0f));
         batch->add(editStep<Transform>({scene, resources, id, before, local, "Drop to Ground"}));
     }
     if (!batch->empty()) state.document.commands.push(std::move(batch));

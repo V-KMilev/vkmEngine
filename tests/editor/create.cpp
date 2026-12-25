@@ -309,6 +309,47 @@ TEST("Drop to Ground finds the surface however far below, and lifts what is sunk
     CHECK_NEAR(at(desk, sunk).y, 1.5f, 1e-4f);
 }
 
+TEST("Drop to Ground rests on a thing scaled to zero on an axis") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    const EntityId sheet = slab(desk, 2.0f);
+    desk.scene().get<Transform>(sheet).scale.y = 0.0f;
+    look(desk, {5.0f, 20.0f, 5.0f}, {5.0f, 30.0f, 5.0f}, 5.0f);
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+
+    desk.state.document.selection.select(cube);
+    dropToGround(desk.ec);
+    CHECK_NEAR(at(desk, cube).y, at(desk, sheet).y + 0.5f, 1e-4f);
+}
+
+TEST("Drop to Ground and Align With View place a child of a parent scaled to zero where it stands once the parent has its size again") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId flat = createEntity(desk.ec, EntityKind::Empty);
+    scene.get<Transform>(flat).position = {0.0f, 7.0f, 0.0f};
+    scene.get<Transform>(flat).scale    = {1.0f, 0.0f, 1.0f};
+    const EntityId child = createEntity(desk.ec, EntityKind::Cube, flat);
+    scene.get<Transform>(child).position = {30.0f, 0.0f, 0.0f};
+    desk.state.document.selection.select(child);
+    const auto standsAt = [&] { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, child)[3]); };
+
+    // Flat, the cube rests with its middle on the grid.
+    dropToGround(desk.ec);
+    scene.get<Transform>(flat).scale.y = 1.0f;
+    CHECK_NEAR(standsAt(), glm::vec3(30.0f, 0.0f, 0.0f), 1e-4f);
+
+    scene.get<Transform>(flat).scale = glm::vec3(0.0f);
+    look(desk, {5.0f, 6.0f, 8.0f}, {0.0f, 1.0f, 0.0f});
+    alignWithView(desk.ec);
+    scene.get<Transform>(flat).scale = glm::vec3(1.0f);
+    const ViewAim& aim = desk.state.shell.viewAim;
+    CHECK_NEAR(standsAt(), aim.ray.origin, 1e-4f);
+    CHECK_NEAR(Math::computeForward(scene.get<Transform>(child).rotation), aim.ray.direction, 1e-4f);
+}
+
 TEST("Drop to Ground rests on a terrain that shows, and falls past a hidden one to what is below it") {
     Bench bench;
     Desk& desk = bench.desk;

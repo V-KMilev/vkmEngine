@@ -162,57 +162,18 @@ void EntityMarkers::markProbes(const EditorContext& ec, const View& view) {
     scene.forEach<IrradianceVolume, Transform>(markVolume);
 }
 
-EntityId EntityMarkers::pointedDecal(const EditorContext& ec, const View& view) {
-    if (!ec.input.clickPicks()) return {};
-    const ImVec2 pointer = ImGui::GetMousePos();
-    const CameraData& camera = ec.frame.visibility->camera;
-    const Math::Ray ray = viewportRay(
-        camera.invView,
-        camera.invProjection,
-        pointer,
-        ec.viewportPos,
-        ec.viewportSize
-    );
-    const Scene& scene = ec.world();
-    EntityId nearest{};
-    float least = std::numeric_limits<float>::max();
-    scene.forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
-        if (isHidden(ec.frame.hidden, id) || !pickable(scene, id, ec.state.document.lockedInView)) return;
-        const glm::mat4 model   = resolvedWorldMatrix(scene, id, tf);
-        const glm::mat4 toLocal = glm::inverse(model);
-        const glm::vec3 from(toLocal * glm::vec4(ray.origin, 1.0f));
-        const glm::vec3 along(toLocal * glm::vec4(ray.direction, 0.0f));
-        float  t;
-        ImVec2 middle;
-        if (!Math::rayIntersectsAABB(from, 1.0f / along, DECAL_BOX, t)) return;
-        if (!view.project(glm::vec3(model[3]), middle)) return;
-        const float dx   = middle.x - pointer.x;
-        const float dy   = middle.y - pointer.y;
-        const float away = dx * dx + dy * dy;
-        if (away >= least) return;
-        least   = away;
-        nearest = id;
+void EntityMarkers::markDecals(const EditorContext& ec, const View& view) {
+    const DebugPalette::Color decal = DebugPalette::of(DebugCategory::Decals);
+    ec.world().forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
+        markPlaced(ec, view, id, tf, EditorIcon::Decal, decal);
     });
     return nearest;
 }
 
-void EntityMarkers::markEffects(const EditorContext& ec, const View& view) {
-    const Scene& scene = ec.world();
-    const auto mark = [&](EntityId id, const Transform& tf, EditorIcon icon, DebugPalette::Color color) {
-        const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
-        ImVec2 sp;
-        if (view.project(pos, sp)) markEntity(ec, view, {id, sp, pos}, icon, markerColor(ec, id, color));
-    };
-    const EntityId   pointed  = pointedDecal(ec, view);
-    const Selection& selected = ec.state.document.selection;
-    scene.forEach<Decal, Transform>([&](EntityId id, const Decal& decal, const Transform& tf) {
-        const bool seen = decal.material && ec.frame.resources.isAlive(decal.material) && decal.strength > 0.0f;
-        if (seen && id != pointed && !selected.contains(id)) return;
-        mark(id, tf, EditorIcon::Decal, DebugPalette::DECAL);
-    });
-    const DebugPalette::Color emitter = DebugPalette::of(DebugCategory::Effects);
-    scene.forEach<ParticleEmitter, Transform>([&](EntityId id, const ParticleEmitter&, const Transform& tf) {
-        mark(id, tf, EditorIcon::Particle, emitter);
+void EntityMarkers::markEmitters(const EditorContext& ec, const View& view) {
+    const DebugPalette::Color emitter = DebugPalette::of(DebugCategory::Emitters);
+    ec.world().forEach<ParticleEmitter, Transform>([&](EntityId id, const ParticleEmitter&, const Transform& tf) {
+        markPlaced(ec, view, id, tf, EditorIcon::Particle, emitter);
     });
 }
 

@@ -57,9 +57,10 @@ void copySelection(EditorCoreContext& ec) {
     // Written together, so that a reference from one copied entity to another is kept.
     nlohmann::json entities = Prefab::writeEntities(scene, listed, ec.frame.resources);
     for (const auto& [place, parent] : clip->roots) {
-        const EntityId root = listed[place];
-        if (!scene.has<Transform>(root)) continue;
-        entities[place]["components"][sceneKey<Transform>()] = ReflectJson::toJson(worldPoseOf(scene, root));
+        const Transform* pose = scene.tryGet<Transform>(listed[place]);
+        if (!pose) continue;
+        const Transform world = HierarchyOperations::localTransformUnder(scene, {}, *pose, parent);
+        entities[place]["components"][sceneKey<Transform>()] = ReflectJson::toJson(world);
     }
     clip->entities              = entities.dump();
     state.shell.entityClipboard = std::move(clip);
@@ -96,8 +97,7 @@ void paste(EditorCoreContext& ec) {
         const EntityId root   = made[place];
         const EntityId parent = sameWorld ? copyParent(scene, wasUnder) : EntityId{};
         if (Transform* pose = scene.tryGet<Transform>(root)) {
-            const glm::mat4 world = Transform::computeModelMatrix(*pose);
-            *pose = HierarchyOperations::localTransformUnder(scene, parent, world);
+            *pose = HierarchyOperations::localTransformUnder(scene, parent, *pose);
         }
         if (parent) HierarchyOperations::setParent(scene, root, parent);
         readyCopy(scene, root);

@@ -5,9 +5,9 @@
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtx/matrix_decompose.hpp>
 
 #include "base/math/rotation.h"
+#include "ecs/component/scene/transform.h"
 #include "overlays/viewport_projection.h"
 #include "ui/style/editor_style.h"
 
@@ -39,6 +39,13 @@ float distanceToSegment(ImVec2 p, ImVec2 a, ImVec2 b) {
     const float dx = p.x - (a.x + t * ab.x);
     const float dy = p.y - (a.y + t * ab.y);
     return std::sqrt(dx * dx + dy * dy);
+}
+
+// An axis scaled to zero has no direction left in the matrix, so the model's rotation gives it one.
+glm::vec3 modelAxis(const glm::mat4& model, int axis) {
+    const glm::vec3 column(model[axis]);
+    const float length = glm::length(column);
+    return length > 0.0f ? column / length : glm::mat3_cast(Math::worldRotationOf(model))[axis];
 }
 
 } // namespace
@@ -117,7 +124,7 @@ TransformGizmo::Handles TransformGizmo::handlesOf(
     handles.origin = glm::vec3(model[3]);
     handles.length = length;
     for (int i = 0; i < 3; ++i) {
-        handles.axes[i] = mode == GizmoMode::World ? WORLD_AXES[i] : glm::normalize(glm::vec3(model[i]));
+        handles.axes[i] = mode == GizmoMode::World ? WORLD_AXES[i] : modelAxis(model, i);
     }
     const std::optional<ImVec2> origin = project(handles.origin);
     handles.shown        = origin.has_value();
@@ -171,10 +178,6 @@ void TransformGizmo::beginDrag(const Operation& operation, const Handles& handle
     drag.startModel  = model;
     drag.planeNormal = dragPlaneNormal(drag.element, handles);
     drag.planePoint  = handles.origin;
-
-    glm::vec3 skew;
-    glm::vec4 perspective;
-    glm::decompose(model, drag.startScale, drag.startRot, drag.startPos, skew, perspective);
 
     const Math::Ray ray = screenToRay(m_frame.pointer);
     const float t = intersectRayPlane(ray, drag.planePoint, drag.planeNormal);
@@ -366,16 +369,14 @@ bool TransformGizmo::dragScale(glm::mat4& model, const Handles& handles) {
     const float factor = std::max(1.0f + travel / drag.scaleReach, LEAST_FACTOR);
 
     // From the middle the largest axis snaps, and the others keep their share of it.
-    const glm::vec3 sizes = glm::abs(drag.startScale);
+    const glm::vec3 sizes = glm::abs(Transform::fromModelMatrix(drag.startModel).scale);
     const float start     = axis >= 0 ? sizes[axis] : std::max({sizes.x, sizes.y, sizes.z});
     const float snapped   = snapScale(start, start * factor, m_snap.scale);
     const float scaled    = start > 0.0f ? snapped / start : 1.0f;
     drag.done.scale = glm::vec3(axis >= 0 ? 1.0f : scaled);
     if (axis >= 0) drag.done.scale[axis] = scaled;
 
-    model = glm::translate(glm::mat4(1.0f), drag.startPos)
-        * glm::mat4_cast(glm::normalize(drag.startRot))
-        * glm::scale(glm::mat4(1.0f), drag.startScale * drag.done.scale);
+    model = glm::scale(drag.startModel, drag.done.scale);
     return true;
 }
 

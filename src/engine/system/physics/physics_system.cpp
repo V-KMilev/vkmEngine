@@ -322,6 +322,9 @@ void PhysicsSystem::gatherBody(
 
     const bool posed = id.slot() < m_posedBone.size() && m_posedBone[id.slot()];
     const Physics::Motion motion = posed ? Physics::Motion::Kinematic : rb.motion;
+    // No pose can be put back under a parent scaled to zero, so the body waits until the parent has a size again.
+    const EntityId parent = HierarchyOperations::parentOf(scene, id);
+    if (motion == Physics::Motion::Dynamic && HierarchyOperations::isFlattened(scene, parent)) return;
     const bool simulated = net.simulates(scene, id);
     const BodyPose pose  = worldPoseOf(scene, id, *local);
 
@@ -403,9 +406,9 @@ void PhysicsSystem::gatherJoint(Scene& scene, EntityId self, Joint& joint) {
 
     handed.bodyB = bodyIndexOf(joint.connected.slot());
     if (handed.bodyB == Physics::NO_BODY) {
-        // An entity without a body holds the joint at its point in the world.
+        // An entity without a body holds the joint at its point in the world, and so does a body that waits. The point is the one it has with a size, as one collapsed onto this body would pull it on and on.
         if (!scene.has<Transform>(joint.connected)) return;
-        const glm::mat4 world = HierarchyOperations::computeWorldMatrix(scene, joint.connected);
+        const glm::mat4 world = HierarchyOperations::spaceOf(scene, joint.connected).toWorld;
         handed.fixedPosition = glm::vec3(world[3]);
         handed.fixedRotation = Math::worldRotationOf(world);
     }

@@ -89,13 +89,14 @@ DEFINITION = re.compile(r'\b([A-Za-z_]\w*)\s*\(([^;{}()]*(?:\([^;{}()]*\)[^;{}()
 
 
 BRACES = re.compile(r'[{}]')
+PARENTHESES = re.compile(r'[()]')
 
 
-def closing_brace(code, opened):
-    """The offset in @p code of the brace that closes the one at @p opened."""
+def closing_brace(code, opened, pair=BRACES):
+    """The offset in @p code of the brace that closes the one at @p opened, or of the parenthesis when @p pair is those."""
     depth = 0
-    for brace in BRACES.finditer(code, opened):
-        depth += 1 if brace.group(0) == '{' else -1
+    for brace in pair.finditer(code, opened):
+        depth += 1 if brace.group(0) in '{(' else -1
         if depth == 0:
             return brace.start()
     return len(code) - 1
@@ -173,6 +174,24 @@ def calls_drawing_twice(code, wraps, given):
             line = code.count('\n', 0, start) + 1
             found[line] = max(found.get(line, 0), inside)
     return sorted(found.items())
+
+
+# What gives an entity's world matrix, which has no inverse while a scale in its chain of parents is 0.
+WORLD_MATRIX = re.compile(r'\b(?:compute|resolved)WorldMatrix\s*\(')
+
+
+def inverted_world_matrices(code):
+    """The line of each inverse in @p code that is given an entity's world matrix, or a local made from one. The inverse of the rotation in one is no defect."""
+    found = []
+    for call in re.finditer(r'\bglm::\w*[iI]nverse\w*\s*\(', code):
+        given = code[call.end():closing_brace(code, call.end() - 1, PARENTHESES)]
+        for name in set(re.findall(r'\w+', given)):
+            # The nearest declaration above says what the name is here. A parameter's says nothing.
+            made = re.findall(rf'\b(?:glm::mat[34]|auto)&?\s+{name}\s*([=({{][^;]*|[,)])', code[:call.start()])
+            given += made[-1] if made else ''
+        if WORLD_MATRIX.search(given) and 'worldRotationOf' not in given:
+            found.append(code.count('\n', 0, call.start()) + 1)
+    return found
 
 
 def in_a_backends_place(rel):
@@ -808,6 +827,13 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         self.assertIn('frand', wraps)
         self.assertIn('boxPoint', given)
         self.maxDiff = None
+        self.assertEqual(found, [])
+
+    def test_no_world_matrix_is_inverted_but_by_space_of(self):
+        # HierarchyOperations::spaceOf() has the way back into an entity's space also while the entity, or a parent, is scaled to 0. Any other inverse is NaN then, which no ordinary run shows.
+        found = [f'{p.relative_to(ROOT)}:{line}' for p in source_files('src', 'app', 'examples', 'templates')
+                 for line in inverted_world_matrices(code_only(text(p)))
+                 if p != ROOT / 'src/engine/ecs/hierarchy_operations.cpp']
         self.assertEqual(found, [])
 
     def test_imgui_only_in_the_editor(self):
@@ -1489,6 +1515,30 @@ class TheDrawCheckFindsItsDefect(unittest.TestCase):
         ):
             with self.subTest(code):
                 self.assertEqual(self.draws(code), 0)
+
+
+class TheInverseCheckFindsItsDefect(unittest.TestCase):
+    """inverted_world_matrices, on code that breaks its rule and on code that keeps it."""
+
+    def test_an_inverted_world_matrix_is_found(self):
+        for code in (
+            'const glm::mat4 back = glm::inverse(HierarchyOperations::computeWorldMatrix(scene, id));',
+            'const glm::mat4 model = resolvedWorldMatrix(scene, id, at); g(glm::inverse(model));',
+            'const glm::mat4 up = id ? computeWorldMatrix(scene, id) : one; g(glm::inverse(glm::mat3(up)));',
+            'void f(const glm::mat4& up) {} void g() { const glm::mat4 up(computeWorldMatrix(scene, id)); h(glm::inverse(up)); }',
+        ):
+            with self.subTest(code):
+                self.assertEqual(inverted_world_matrices(code), [1])
+
+    def test_another_inverse_is_no_defect(self):
+        for code in (
+            'const glm::mat4 back = HierarchyOperations::spaceOf(scene, id).fromWorld;',
+            'const glm::mat4 seen = glm::inverse(view) * HierarchyOperations::computeWorldMatrix(scene, id);',
+            'const glm::quat back = glm::inverse(Math::worldRotationOf(computeWorldMatrix(scene, id)));',
+            'void f() { const glm::mat4 up = computeWorldMatrix(scene, id); } void g(const glm::mat4& up) { h(glm::inverse(up)); }',
+        ):
+            with self.subTest(code):
+                self.assertEqual(inverted_world_matrices(code), [])
 
 
 def report_the_code_size():

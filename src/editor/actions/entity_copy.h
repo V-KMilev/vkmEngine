@@ -22,15 +22,6 @@ struct Duplicate {
 };
 
 /**
- * @brief The world pose of @p id.
- *
- * @param scene Holds the entity.
- * @param id    The entity.
- * @return Its world pose, or the identity when it has no Transform.
- */
-Transform worldPoseOf(const Scene& scene, EntityId id);
-
-/**
  * @brief Stop what runs in a copied subtree, and take it out of the prefab instance that its original is in.
  *
  * @param scene Holds the copy, which must already be under its parent.

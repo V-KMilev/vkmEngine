@@ -16,6 +16,7 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "io/scene/scene_serializer.h"
@@ -626,4 +627,26 @@ TEST("a buoyant body floats at its waterline and drifts with the water's flow") 
     );
     CHECK(glm::length(glm::vec2(at.x, at.z) - glm::vec2(-30.0f, 0.0f)) > 5.0f);
     CHECK(scene.get<Transform>(stone).position.y < -6.0f);
+}
+
+TEST("a floating body under a parent scaled to zero keeps the speed it had, however deep in the water the parent is") {
+    Game game;
+    Scene& scene = game.scene();
+    addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
+    const float depth     = 3.0f;
+    const EntityId parent = scene.createEntity();
+    Transform sunk;
+    sunk.position.y = -depth;
+    scene.add(parent, sunk);
+    const EntityId raft = addCrate(scene, {0.0f, depth + restingAt(0.0f, 0.5f, Buoyancy{}), 0.0f});
+    scene.add(raft, Buoyancy{});
+    HierarchyOperations::setParent(scene, raft, parent);
+
+    glm::vec3 speed(0.0f);
+    game.run(60, [&](int frame) {
+        if (frame != 30) return;
+        speed = scene.get<Rigidbody>(raft).linearVelocity;
+        scene.get<Transform>(parent).scale = glm::vec3(0.0f);
+    });
+    CHECK(scene.get<Rigidbody>(raft).linearVelocity == speed);
 }

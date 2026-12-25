@@ -675,6 +675,63 @@ TEST("a group of entities under different parents undone puts each back under it
     CHECK(scene.get<Transform>(b).position.x == 2.0f);
 }
 
+TEST("what is reordered, grouped, pasted, duplicated or unparented keeps its place, its turn and its size, scaled to zero itself or by its parent") {
+    for (const bool itself : {true, false}) {
+        Bench bench;
+        Desk& desk = bench.desk;
+        openProject();
+        Scene& scene = desk.scene();
+        const auto place = [&](const Transform& pose, EntityId parent) {
+            const EntityId id = scene.createEntity();
+            scene.add(id, pose);
+            if (parent) HierarchyOperations::setParent(scene, id, parent);
+            return id;
+        };
+        Transform above;
+        above.position = {4.0f, 0.0f, 0.0f};
+        above.rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f)));
+        above.scale    = glm::vec3(itself ? 1.0f : 0.0f);
+        Transform whole;
+        whole.position = {1.0f, 2.0f, 3.0f};
+        whole.rotation = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+        whole.scale    = {1.0f, 2.0f, 1.0f};
+        Transform own = whole;
+        if (itself) own.scale = glm::vec3(0.0f);
+        const EntityId parent = place(above, {});
+        std::vector<EntityId> same = {place(own, parent), place(own, parent), place(own, parent)};
+
+        reparent(desk.ec, {same[1]}, {parent, same[0]}, "Reorder");
+        desk.state.document.selection.select(same[0]);
+        desk.state.document.selection.add(same[1]);
+        groupSelection(scene, desk.state);
+        CHECK(HierarchyOperations::parentOf(scene, desk.state.document.selection.active()) == parent);
+        desk.state.document.selection.select(same[1]);
+        copySelection(desk.ec);
+        paste(desk.ec);
+        same.push_back(desk.state.document.selection.active());
+        desk.state.document.selection.select(same[2]);
+        duplicateSelection(desk.ec);
+        const EntityId beside = desk.state.document.selection.active();
+        reparent(desk.ec, {same[2]}, {}, "Unparent");
+
+        // Seen once everything has a size.
+        scene.get<Transform>(parent).scale = glm::vec3(1.0f);
+        const glm::mat4 under  = HierarchyOperations::computeWorldMatrix(scene, parent);
+        const glm::mat4 stands = under * Transform::computeModelMatrix(whole);
+        for (const EntityId id : same) {
+            glm::vec3& scale = scene.get<Transform>(id).scale;
+            CHECK_NEAR(scale, own.scale, 1e-4f);
+            scale = whole.scale;
+            const glm::mat4 now = HierarchyOperations::computeWorldMatrix(scene, id);
+            for (int axis = 0; axis < 4; ++axis) CHECK_NEAR(glm::vec3(now[axis]), glm::vec3(stands[axis]), 1e-4f);
+        }
+        // A duplicate goes beside what it copies, along the world's X.
+        const glm::vec3 across(HierarchyOperations::computeWorldMatrix(scene, beside)[3] - stands[3]);
+        CHECK(across.x > 0.0f);
+        CHECK_NEAR(across, glm::vec3(across.x, 0.0f, 0.0f), 1e-4f);
+    }
+}
+
 TEST("a deleted entity undone after Stop is named again by what held it") {
     Bench bench;
     Desk& desk = bench.desk;

@@ -14,8 +14,8 @@ namespace Vkm::Engine {
 void teleport(Scene& scene, EntityId id, const Transform& to) {
     Transform* local = scene.tryGet<Transform>(id);
     if (!local) return;
-    const BodyPose from = worldPoseOf(scene, id, *local);
-    placeAtWorldPose(*local, from.parentWorld, to.position, to.rotation);
+    const EntityId parent = HierarchyOperations::parentOf(scene, id);
+    placeAtWorldPose(*local, HierarchyOperations::spaceOf(scene, parent).toWorld, to.position, to.rotation);
 
     for (const EntityId part : HierarchyOperations::collectSubtree(scene, id)) {
         CharacterController* walk = scene.tryGet<CharacterController>(part);

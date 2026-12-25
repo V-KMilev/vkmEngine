@@ -72,6 +72,25 @@ TEST("a teleport puts an entity at a pose in the world whatever its parent, and 
     }
 }
 
+TEST("a teleport under a parent scaled to zero counts once the parent has its size again") {
+    World frame;
+    Scene& scene = frame.scene;
+    const EntityId parent = scene.createEntity();
+    Transform none = poseAt({5.0f, 1.0f, 0.0f}, glm::half_pi<float>());
+    none.scale = glm::vec3(0.0f);
+    scene.add(parent, none);
+    const EntityId cart = addCrate(scene, {1.0f, 0.0f, 0.0f});
+    HierarchyOperations::setParent(scene, cart, parent);
+
+    const Transform to = poseAt({-7.0f, 3.0f, 2.0f}, 1.0f);
+    teleport(scene, cart, to);
+    scene.get<Transform>(parent).scale = glm::vec3(1.0f);
+
+    const glm::mat4 cartWorld = worldOf(scene, cart);
+    CHECK_NEAR(glm::vec3(cartWorld[3]), to.position, 1e-5f);
+    CHECK_NEAR(std::fabs(glm::dot(Math::worldRotationOf(cartWorld), to.rotation)), 1.0f, 1e-6f);
+}
+
 TEST("a body asleep on the ground falls from where a teleport puts it, also against a wall") {
     Game game;
     Scene& scene = game.scene();

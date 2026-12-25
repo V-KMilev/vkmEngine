@@ -43,6 +43,8 @@ void removeFromParent(Scene& scene, EntityId entity);
 /**
  * @brief Work out the world matrix of an entity from the Transforms as they are now.
  *
+ * It may have no inverse, so to bring something into the entity's space use spaceOf().
+ *
  * @param scene  The scene that holds the entity.
  * @param entity The entity. A parent without a Transform ends the chain.
  * @return The world matrix.
@@ -50,23 +52,47 @@ void removeFromParent(Scene& scene, EntityId entity);
 glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity);
 
 /**
- * @brief The world matrix of an entity's parent.
+ * @brief Whether an entity has an axis scaled to zero, its own or one above it, so that its world matrix has no inverse.
+ *
+ * Scales that are together too small for a finite inverse count as zero. A thing that shrinks by a share of its size each frame gets there.
  *
  * @param scene  The scene that holds the entity.
  * @param entity The entity.
- * @return The matrix, or the identity when it has no parent.
+ * @return False for null too.
  */
-glm::mat4 parentWorldMatrix(const Scene& scene, EntityId entity);
+bool isFlattened(const Scene& scene, EntityId entity);
 
 /**
- * @brief The Transform with which an entity below @p parent stands at @p world.
- *
- * @param scene  The scene that holds the parent.
- * @param parent Null stands for the world itself.
- * @param world  The world matrix wanted.
- * @return The Transform, relative to the parent.
+ * @brief The ways between the world and an entity's own space, each the inverse of the other.
  */
-Transform localTransformUnder(const Scene& scene, EntityId parent, const glm::mat4& world);
+struct Space {
+    glm::mat4 toWorld   = glm::mat4(1.0f);
+    glm::mat4 fromWorld = glm::mat4(1.0f);
+};
+
+/**
+ * @brief The space of an entity, to bring a point, a direction or a pose into it or out of it.
+ *
+ * An axis scaled to zero counts as scaled by 1: what is brought in stands right when that axis is at 1 again. For an entity that is not isFlattened(), Space::toWorld is computeWorldMatrix(), to the bit.
+ *
+ * @param scene  The scene that holds the entity.
+ * @param entity Null stands for the world itself.
+ * @return Both ways.
+ */
+Space spaceOf(const Scene& scene, EntityId entity);
+
+/**
+ * @brief The Transform with which an entity below @p parent stands where @p pose puts it below @p from.
+ *
+ * For an entity that goes to another parent, give its own Transform and the parent that it leaves. It keeps its turn, even when it is scaled to zero. An axis scaled to zero in either parent counts as scaled by 1, as in spaceOf().
+ *
+ * @param scene  The scene that holds the parents.
+ * @param parent Null stands for the world itself.
+ * @param pose   The pose wanted, relative to @p from.
+ * @param from   Null stands for the world itself. The same as @p parent gives @p pose back, to the bit.
+ * @return The Transform, relative to @p parent.
+ */
+Transform localTransformUnder(const Scene& scene, EntityId parent, const Transform& pose, EntityId from = {});
 
 /**
  * @brief The parent of an entity.

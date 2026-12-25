@@ -49,7 +49,7 @@ To put a body somewhere instead of moving it there, call `teleport` with a place
 
 `Collider` is one or more parts in the entity's frame. Each part is a `Box`, a `Capsule`, a `Mesh` or a `Terrain`.
 
-- **The `Transform`'s scale does not count.** When you scale an entity in the editor, the editor writes the new sizes into the parts.
+- **The `Transform`'s scale does not count.** When you scale an entity in the editor, the editor writes the new sizes into the parts. Only a parent scaled to 0 on an axis counts: a dynamic body under it waits, and neither moves nor touches anything, until that axis has a size again.
 - **A mesh part meets boxes and capsules, never another mesh.** So a mesh is for walls and floors: a dynamic body that wears one falls through a floor made of a mesh.
 - **A terrain part** collides with the ground of the entity's terrain, as it is drawn.
 - **A trigger** (`isTrigger`) never notices a static body, or it would report the floor.

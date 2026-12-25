@@ -21,9 +21,7 @@ struct EditorContext;
 float entityMarkerHitRadius();
 
 /**
- * @brief The viewport's markers: an icon on each light, camera, probe, emitter, sound and joint.
- *
- * A marker stands for what the view does not show. A decal with a material shows itself, so it is marked only while it is selected or under the pointer.
+ * @brief The viewport's markers: an icon on each light, camera, probe, decal, emitter, sound and joint, of the kinds that View > Show has on.
  */
 class EntityMarkers {
     public:
@@ -76,12 +74,8 @@ class EntityMarkers {
         /// Draw a marker on each particle emitter, and on each decal that the view does not show.
         void markEffects(const EditorContext& ec, const View& view);
 
-        /**
-         * @brief The decal under the pointer.
-         *
-         * @return Of those whose box is there, the one whose middle is nearest on the screen, so that the pointer can go to the middle of each. Null for none.
-         */
-        static EntityId pointedDecal(const EditorContext& ec, const View& view);
+        /// Draw a marker on each particle emitter.
+        void markEmitters(const EditorContext& ec, const View& view);
 
         /**
          * @brief Draw a marker on each audio source and listener.

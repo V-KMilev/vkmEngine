@@ -72,6 +72,8 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
         if (!net.simulates(scene, id)) return;
         const bool posed = id.slot() < m_posed.size() && m_posed[id.slot()];
         const EntityId parent = HierarchyOperations::parentOf(scene, id);
+        // No pose can be put back under a parent scaled to zero, so the body is drawn where its tick left it.
+        if (HierarchyOperations::isFlattened(scene, parent)) return;
         const uint32_t depth = parent ? depthOf(scene, id) : 0u;
         nested = nested || parent;
         Due due;

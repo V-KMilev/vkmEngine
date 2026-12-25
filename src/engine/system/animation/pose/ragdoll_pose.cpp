@@ -21,8 +21,7 @@ void gatherRagdollBodies(const Scene& scene, const Ragdoll& ragdoll, std::vector
     // If the character moved since its root was pinned (Ragdoll::pinnedWorld), the bodies do not move with it.
     glm::mat4 unmoved(1.0f);
     if (ragdoll.active && ragdoll.pinned && scene.has<Transform>(ragdoll.root)) {
-        const glm::mat4 rootNow = HierarchyOperations::computeWorldMatrix(scene, ragdoll.root);
-        unmoved = ragdoll.pinnedWorld * glm::inverse(rootNow);
+        unmoved = ragdoll.pinnedWorld * HierarchyOperations::spaceOf(scene, ragdoll.root).fromWorld;
     }
     for (const RagdollBone& bone : ragdoll.bones) {
         RagdollBodyPose& pose = out.emplace_back();
@@ -36,7 +35,7 @@ void composeRagdollPose(
     const Ragdoll& ragdoll,
     const RagdollBodyPose* bodies,
     const SkeletonAsset& skeleton,
-    const glm::mat4& rigWorld,
+    const glm::mat4& toRig,
     const PoseWrite& out
 ) {
     const size_t count = skeleton.bones.size();
@@ -50,8 +49,6 @@ void composeRagdollPose(
         t_driver[static_cast<size_t>(entry.bone)] = &entry;
         t_pose[static_cast<size_t>(entry.bone)]   = &bodies[b];
     }
-
-    const glm::mat4 toRig = glm::inverse(rigWorld);
 
     for (size_t i = 0; i < count; ++i) {
         const RagdollBone* entry = t_driver[i];

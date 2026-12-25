@@ -36,13 +36,11 @@ std::optional<SurfaceHit> firstSurface(
         const MeshAsset* asset = resources.tryGet(mesh.mesh);
         if (!asset || ignored(id)) return;
 
-        // The distance is the same in both spaces. The matrix is worked out here, because Drop to Ground may have just moved the entity.
-        const glm::mat4 model   = HierarchyOperations::computeWorldMatrix(scene, id);
-        const glm::mat4 toLocal = glm::inverse(model);
-        const glm::vec3 origin = glm::vec3(toLocal * glm::vec4(ray.origin, 1.0f));
-        const glm::vec3 dir    = glm::vec3(toLocal * glm::vec4(ray.direction, 0.0f));
+        // Worked out here, because Drop to Ground may have just moved the entity.
+        const glm::mat4 model = HierarchyOperations::computeWorldMatrix(scene, id);
+        const Math::AABB box = Math::transform(model, asset->bounds);
         float hit = 0.0f;
-        if (!Math::rayIntersectsAABB(origin, 1.0f / dir, asset->bounds, hit)) return;
+        if (!Math::rayIntersectsAABB(ray.origin, 1.0f / ray.direction, box, hit)) return;
         if (!rayHitsDrawnMesh(ray, model, *asset, hit)) return;
         if (hit < nearest) {
             nearest = hit;
