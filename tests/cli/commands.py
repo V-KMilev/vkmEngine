@@ -121,6 +121,25 @@ class Commands(unittest.TestCase):
                 self.assertNotIn("Traceback", ran.stdout)
         self.assertEqual((where / "file").read_text(encoding="utf-8"), "mine")
 
+    def test_a_copy_that_fails_leaves_nothing_half_made(self):
+        where = _vkm.scratch("new_fails")
+        template = where / "template"
+        shutil.copytree(engine.development().templates / "default", template)
+        # The copy makes all the rest before it says that it could not follow this one.
+        gone = template / "assets" / "gone.png"
+        with contextlib.suppress(OSError):
+            gone.symlink_to(where / "gone.png")
+        if not gone.is_symlink():
+            self.skipTest("no link was made, which Windows may refuse")
+        (where / "empty").mkdir()
+        for name in ("mygame", "empty"):
+            with self.subTest(name):
+                ran = vkm("new", where / name, "-t", template)
+                self.assertEqual(ran.returncode, 1, ran.stdout)
+                self.assertIn(f"vkm: could not make {where / name}: ", ran.stdout)
+        self.assertFalse((where / "mygame").exists())
+        self.assertEqual(list((where / "empty").iterdir()), [], "the folder that was there before")
+
     def test_a_project_is_not_copied_into_itself(self):
         game = _vkm.scratch("new_inside") / "game"
         self.assertEqual(vkm("new", game).returncode, 0)
