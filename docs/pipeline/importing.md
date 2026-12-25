@@ -6,7 +6,7 @@ Keep the art under `assets/` in version control, and the small files beside it t
 
 ## Bringing a file in
 
-Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/` and cooks it while you go on working. A model is also placed in the scene, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
 
 | Kind | Files |
 |---|---|
@@ -69,7 +69,7 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. Give eac
 | A model | `lods` | Coarser levels for a mesh part, each as a share of its triangles: `{"mesh0": [0.5, 0.125]}` |
 | A model | `clips` | For a clip part, its `rig` when the rig is in another file, and its `markers` ([animation](../animation/using.md#markers)) |
 
-A key that no setting has is reported, and the default is used. The editor writes the file when you change a setting there, and deletes it when every setting is back at its default.
+A key that no setting has is reported, and the default is used. The editor writes the file for **Generate Levels**, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
 **`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 
@@ -83,7 +83,7 @@ A level may keep more triangles than you ask for, because the cook stops before 
 
 ## Lightmap coordinates
 
-Baked light is read with a second set of texture coordinates, which the cook makes. It makes them only for the meshes that baked light falls on: those that a scene or a prefab holds with **Movable** off and an opaque material, and the plants of a terrain. Such a mesh may have any number of triangles.
+Baked light is read with a second set of texture coordinates, which the cook makes. It makes them only for the meshes that baked light falls on: those with an opaque material that a scene or a prefab holds with **Movable** off, or that a terrain has as plants. Such a mesh may have any number of triangles.
 
 They take longer than the rest of a cook, so nothing waits for them. The editor makes them while you work, and the status bar says how far it is. Until they are there, the mesh is lit live. `vkm run` and `vkm package` make what is still missing.
 
@@ -104,7 +104,7 @@ A new engine release may change the form of cooked files. That costs you one coo
 
 ## A package
 
-`vkm package` makes the folder that players get. It copies a list that the cook wrote, `cooked/package.json`, and nothing else of your project:
+`vkm package` makes the folder that players get. Of your project it takes the gameplay module and what the cook listed in `cooked/package.json`, and nothing else:
 
 - `project.json`, the scenes and the prefabs;
 - the cooked file of every asset that a scene, a prefab or `project.json` names;

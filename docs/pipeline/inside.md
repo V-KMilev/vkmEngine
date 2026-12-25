@@ -9,19 +9,18 @@ What a game maker does with art is in [Importing art](importing.md). How a cooke
 The importers and the cook live in `src/pipeline/`, outside the engine. Only the editor and `vkm_cook` link them, so a shipped game carries no importer.
 
 - `import/` turns the bytes of a source file into assets. `loadSourceModel` reads a model of any format into one set of terms, `SourceModel`, and `model_import.cpp` builds the parts from it. So what happens after the parse is written once for every format.
-- `cook/` is the one caller of the importers. It also has the bakes of a texture and a font.
-- `mesh/` holds what both use: levels of detail, decimation and the lightmap unwrap.
+- `cook/` calls the importers and writes the cooked files. It also has the bakes of a texture and a font. The editor calls an importer too, to place or move a model and to make a material from a folder.
+- `mesh/` holds what the cook and the editor share: levels of detail, decimation and the lightmap unwrap.
 
-The engine makes no meshes of its own. The shapes of a game are files of its project. A mesh that code builds names no file, so it is never cooked and never loaded back.
+The engine makes no shapes in code: those of a game are files of its project. A mesh that code builds, such as a chunk of a terrain, names no file, so it is never cooked and never loaded back.
 
 ## The cook
 
 The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art. It is given a name, its kind and its use, and it writes cooked files and rows of the table. `cookAsset` is what a load calls for a missing or stale row, where a host installed it (`setCooker`).
 
-- **A model file is cooked whole, in one parse:** every part, and each level that its `.import` asks for.
+- **A model file is cooked whole, in one parse:** every part but its images, and each level that its `.import` asks for.
 - **An image is cooked once for each use** that it is asked under. A mesh has one use beside the plain one, for [baked light](#the-unwrap).
 - **Any thread may cook.** One source file is cooked by one thread at a time, and a thread that waited for another finds the row already made. The pictures inside one model are cooked beside each other, as files of their own are. Two names of the same bytes share a cooked file, which is written once. The editor's cook has a thread of its own and is no task of the pool, because the work of a pool task cannot spread over the pool.
-
 - **An exception in a cook is a failure of that cook,** so whoever asked for it gets an answer.
 - **A cook that failed is not run again** until a file that it read changes, whoever asks ([io](../io/inside.md#loading-an-asset)). Only when the disk refused a cooked file does the next request cook again.
 
@@ -29,7 +28,7 @@ The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art
 
 **A key never names bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
 
-**A row lists the files that its cook read or looked for, and no others.** A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks no mesh again.
+**A row lists the files that its cook read or looked for, and no others.** A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks the clips and the levels again, and no full mesh.
 
 **The table's check and the cook's own skip ask the same two things:** the key, and whether the cooked file can still be read (`AssetCook::isCookedCurrent`). So they cannot disagree.
 
@@ -55,9 +54,9 @@ R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
 
 ## The unwrap
 
-The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (`LIGHTMAP_USE`), beside the plain mesh and not instead of it. An import does not wait for them, and a mesh that moves never has them.
+The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (`LIGHTMAP_USE`), beside the plain mesh and not instead of it. An import does not wait for them, and a mesh that only movable entities draw never gets them.
 
-- **The world says which meshes** (`meshesToUnwrap`): those of its fixed, opaque entities and of its terrains' plants that have no coordinates yet.
+- **The world says which meshes** (`meshesToUnwrap`): those of its fixed entities and of its terrains' plants that are opaque and have no coordinates yet.
 - **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs. A level that is asked for later is made from the unwrapped mesh too, by the cook of the model.
 - **A large mesh is cut into compact pieces** of `PIECE_TRIANGLES`, and no chart crosses from one to the next. The time that xatlas takes grows with the square of the triangles it makes charts of at once, and it can only be ended between two pieces.
 - **A load takes the unwrapped mesh where it is current,** and the plain one otherwise (`servingRow`). Nothing has to ask for it. When the plain mesh changes, its unwrapped row goes with it.
@@ -68,7 +67,7 @@ The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (
 
 ## Cooking a game
 
-`vkm_cook` opens no world to play. `cookGame` (`src/pipeline/cook/game_cook.h`) loads every scene and every prefab as a game loads it, and then what `project.json` names: the fonts, the splash's logos and the grading strip. Each asset cooks as it loads.
+`vkm_cook` opens no world to play. `cookGame` (`src/pipeline/cook/game_cook.h`) loads every scene and every prefab as a game loads it, and then what `project.json` names: the fonts, the splash's logos, the loading pictures and the grading strip. Each asset cooks as it loads.
 
 Each load notes what it left empty (`Loader::notingFailures`). The cook fails when anything was, because a package of that world would ship the gap. It fails too when a file that a world uses is saved while the world cooks, because the package would leave that asset out. It still goes on to the next world first, so one run names every failure. A cook that failed writes no list for the package and deletes nothing.
 

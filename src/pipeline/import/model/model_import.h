@@ -42,8 +42,6 @@ Rig buildRig(const SourceModel& model, const std::string& file);
 /**
  * @brief Build one mesh of a model file.
  *
- * A mesh without a skin also gets UVs for a lightmap.
- *
  * @param model The parsed file.
  * @param file  Its name, from which the names of the rig and of the material are made.
  * @param index The index of the mesh in the file.

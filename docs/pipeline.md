@@ -11,7 +11,7 @@ Art programs write files that are good to edit but slow to load. The pipeline tu
 - **A part** is one of the assets inside a model file. One file can hold meshes, materials, a skeleton, clips and images, and each has a name of its own, such as `assets/crate.glb:mesh0`.
 - **Import settings** say how a file is read when the usual way is not right for it. They are in a small file beside the art, `<file>.import`.
 - **A level of detail** is a coarser copy of a mesh for when it is far away. The cook makes the levels that you ask for.
-- **A package** is what you give to players. It carries cooked files and no source art.
+- **A package** is what you give to players. It carries cooked files, and no source art but the icon.
 
 ## From a file to the screen
 
@@ -20,7 +20,7 @@ Art programs write files that are good to edit but slow to load. The pipeline tu
 3. It writes the results into the project's `cooked/` folder and adds them to the table.
 4. A load asks for an asset by name, finds it in the table and reads the cooked file.
 
-You seldom start the cook yourself. The editor cooks a file when a scene first needs it, and again soon after the file changes on disk. `vkm run` and `vkm package` cook before they go on. A file that has not changed is never cooked twice.
+You seldom start the cook yourself. The editor cooks a new file soon after it is in `assets/`, and an image when something first uses it. When a loaded file changes on disk, the editor cooks it again. `vkm run` and `vkm package` cook before they go on. A file that has not changed is never cooked twice.
 
 The game that players run cannot cook. It has neither the art nor the code to read it.
 
@@ -28,7 +28,7 @@ The game that players run cannot cook. It has neither the art nor the code to re
 
 - **[io](io.md)** looks assets up in the table and reads the cooked files. It also defines their format, which the cook writes.
 - **[resource](resource.md)** defines what each kind of asset holds.
-- **[editor](editor.md)** runs the cook on worker threads while you work.
+- **[editor](editor.md)** runs the cook on a thread of its own while you work.
 - **[app](app.md)** has `vkm_cook`, the program that cooks a whole project.
 - **[tools](tools.md)** has `vkm run` and `vkm package`, which run that program.
 
