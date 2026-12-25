@@ -9,7 +9,7 @@ The UI is what a game draws flat on the screen: menus, buttons, a score, a healt
 - **What an element shows** is a component of its own: a `UIImage` fills it with a color or a picture, a `UIText` writes in it, and a `UIButton` makes it take clicks.
 - **An anchor** is the point of the parent that an element hangs from, such as a corner or the middle. So the element stays in its corner on any screen.
 - **Reference pixels** are the unit of every size. You design for one screen height, and the engine scales the result to the real one.
-- **A control** is a button with more to it: a slider, a switch, a choice between options, a key button or a text field. The engine builds finished ones for you with one line each.
+- **A control** is a button with more to it: a slider, a switch, a choice between options, a text field, a tab or a key button. The engine builds a finished one for you with one line, but for the last two, which are a button with one component more.
 - **A setting** ties a control to one of the choices that the engine keeps for the player, such as the volume or the field of view. So a settings screen needs no code.
 - **The pointer belongs to the topmost element under it.** A click on a menu never reaches the game behind it.
 - **The splash** shows the engine's mark when a game starts, and then the game's own logos.

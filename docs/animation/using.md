@@ -80,7 +80,7 @@ overlayPose({});          // off
 
 Both fade, and asking again in every tick does nothing more. The overlay gives only the turns of the bones that its clip turns, and all the rest stays the playing clip's.
 
-**What the overlay keeps still.** The topmost of its bones, such as the upper arms, keep their turn in the axes of the rig's entity, and those below them turn with them as the clip has it. So a rifle points the same way while a run leans and swings the spine. To let the arms lean with the body, put keys on the spine as well, or on whichever bone should lean.
+**What the overlay keeps still.** The topmost of its bones, such as the upper arms, keep their turn in the axes of the rig's entity, and those below them turn with them as the clip has it. So a rifle points the same way while a run leans and swings the spine. With keys on the spine as well, the spine is the topmost: the run no longer leans it either, and the arms stay on it as the clip has them.
 
 ### Moving a single bone
 
@@ -110,7 +110,7 @@ A marker is a named moment in a clip: a footstep, or the frame in which a swing 
 { "clips": { "clip2": { "markers": [ { "name": "footstep", "time": 0.12 } ] } } }
 ```
 
-- A marker is sent once each time playback passes it, forward or backward.
+- A marker is sent once each time playback passes it, forward or backward. One at the very start of a clip is sent as a loop comes round to it, not as the clip begins.
 - Only the clip that is playing sends markers, not the one that fades out. So a fade never doubles a footstep.
 - A paused game sends none. Setting `Animator::time` jumps there without sending any.
 

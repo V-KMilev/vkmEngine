@@ -14,6 +14,8 @@ A `UICanvas` is the root of one layer of UI. Of several canvases, the one with t
 
 **Opacity.** An element's `opacity` multiplies the alpha of everything below it, so a whole panel fades by one number. At 0 the element and what is below it are skipped, as if hidden.
 
+**Colors.** The numbers of a UI color are what the display shows, so 0.5 is a middle gray. The colors of the world, such as a material's, a light's or an outline's, are linear, and the same numbers look lighter there. To show one of them in the UI, such as a team's color beside its score, convert it with `glm::convertLinearToSRGB` (`glm/gtc/color_space.hpp`).
+
 **Hiding.** A canvas or an element under `Hidden` is not laid out at all ([hiding](../ecs/hierarchy.md#hiding)). Its `UIElement::screenRect` is then empty.
 
 The [reference](../reference/components.md#ui) gives every field.
@@ -90,7 +92,7 @@ A font is a `.ttf` or `.otf` file of the project, listed under `fonts` in `proje
 
 ### Sliders, toggles and choices
 
-A `UISlider` or a `UIToggle` sits on a `UIButton`. A `UIChoice` names two buttons, its back and next arrows. How they look is up to the project: their parts, such as a slider's fill and knob, are images and text. Each frame, the engine places the parts by the value. Make a slider's and a toggle's parts children of the button, with `blocksPointer` off.
+A `UISlider` or a `UIToggle` sits on a `UIButton`. A `UIChoice` names two buttons, its back and next arrows, which stop at the first option and at the last. How they look is up to the project: their parts, such as a slider's fill and knob, are images and text. Each frame, the engine places the parts by the value. Make a slider's and a toggle's parts children of the button, with `blocksPointer` off.
 
 When the pointer changes a value, the engine sends a `UIValueEvent`, heard through `onChange`. A value that the game writes is shown and sends none.
 
@@ -129,7 +131,7 @@ A behavior reads all of the player's settings with `playerSettings()`, and chang
 
 The graphics options are the settings a tier sets ([the player's choices](../render/using.md)): they change the frame from the next one, are kept like the tier, and an effect that the project has off stays off. Once one differs from every tier, `Quality` shows the option after the tiers if the choice has one, such as `"CUSTOM"`, and none otherwise.
 
-Give a slider the range the choice should have. A toggle is on at 1. A choice's index is the value, except for the quantities, `Volume`, `MouseSensitivity`, `FieldOfView`, `TextureFiltering`, `RenderScale` and `FrameCap`: their options are read as numbers, and the one nearest the choice is shown. An option that is no number, such as `"Custom"`, is never chosen, but `FrameCap` reads one as no cap. A number may be followed by its unit. So `{"60", "75", "90"}` offers three fields of view, `{"60", "144", "NONE"}` three frame caps, and `{"Off", "On"}` is a `VSync` choice.
+Give a slider the range the choice should have. A toggle is on at 1. A choice's index is the value, except for the quantities, `Volume`, `MouseSensitivity`, `FieldOfView`, `TextureFiltering`, `RenderScale` and `FrameCap`: their options are read as numbers, and the one nearest the choice is shown. An option that is no number, such as `"Custom"`, is never chosen, but `FrameCap` reads one as no cap. A number may be followed by its unit. `Volume` goes from 0 to 1 here too, so half is `"0.5"` and not `"50%"`. So `{"60", "75", "90"}` offers three fields of view, `{"60", "144", "NONE"}` three frame caps, and `{"Off", "On"}` is a `VSync` choice.
 
 A quantity's `readout` names a `UIText` that shows its value as a number in its unit: `Volume` and `RenderScale` as a percent, `MouseSensitivity` as a multiplier with two decimals, `FieldOfView` in whole degrees, `TextureFiltering` as a multiplier, and `FrameCap` in frames a second, or a dash for no cap. Make it the slider's child, at its right, so the player can read the value and set it again later. The engine writes it only when the number changes. The other choices show themselves, so they need none.
 
@@ -204,4 +206,4 @@ The splash at startup is the game's too: list your logos under `splash` in `proj
 
 ## Not built
 
-A stack that grows to fit its children or spreads them, 9-slice sprites, parts of a larger picture, a scrollbar, controls beyond the slider, the toggle, the choice, the tab, the key button and the text field, selecting, copying and pasting text in a field, a field of several lines, moving the focus with the keyboard, animation of the UI, UI in the world (place a label each frame with `ScreenView::toCanvas`), a visual mode for editing in 2D, a loading screen laid out as a canvas, and tips on the loading screen.
+A stack that grows to fit its children or spreads them, 9-slice sprites, parts of a larger picture, a scrollbar, controls beyond the slider, the toggle, the choice, the tab, the key button and the text field, selecting, copying and pasting text in a field, a field of several lines, moving the focus with the keyboard, animation of the UI, UI in the world (place a label each frame with `ScreenView::toCanvas`), a flat view to lay a canvas out in (the elements are dragged in [the scene's view](../editor/using.md#the-view)), a loading screen laid out as a canvas, and tips on the loading screen.

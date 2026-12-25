@@ -16,7 +16,7 @@ A fade blends the position, the rotation and the scale of each bone under its pa
 
 Overlays are blended with each other first, and the result is blended over the pose. So while one takes over from another, the clip under them never shows through.
 
-**When a rig is posed.** A tick poses each rig, in parallel once there are enough rigs to make it worth it. A frame that is drawn between two ticks poses a playing rig again for its moment, as it does with a moving body ([physics](../physics/inside.md#drawn-between-ticks)). While a ragdoll is active, the rig's pose is made from the ragdoll's bodies, and its clip stands still. Every rig is also posed again in each paused frame, so that an `Animator` whose time is moved by hand shows that pose, and in the first frame after the world is replaced, because a new world uses the same entity slots.
+**When a rig is posed.** A tick poses each rig, in parallel once there are enough rigs to make it worth it. A frame that is drawn between two ticks poses a playing rig again for its moment, as it does with a moving body ([physics](../physics/inside.md#drawn-between-ticks)). While a ragdoll is active, the rig's pose is made from the ragdoll's bodies, and its clip stands still. Every rig is also posed again in each frame while time stands still (`Clock::isStopped`), in the editor while the game does not play and in a game behind a menu that pauses it. So an `Animator` whose time is moved by hand shows that pose, and one that a behavior adjusts as it starts under the main menu shows that too. And every rig is posed in the first frame after the world is replaced, because a new world uses the same entity slots.
 
 **The space a pose is in.** Skinned vertices are placed in the rig's model space, and the world matrix of the rig's entity then places the character. So an import puts the `Animator` on the entity that the bones belong to, and each skinned mesh under it without an offset. The system logs a skinned mesh whose skeleton is not its rig's, and one that stands away from the rig's origin.
 
@@ -25,7 +25,7 @@ Overlays are blended with each other first, and the result is blended over the p
 Which bones move a vertex, and how much, is a second vertex stream in the skinned layout of `GLMeshPool`. It is not part of `Vertex`, or every mesh would pay for it, most of all in the shadow pass.
 
 - **The palettes** of a frame go to the graphics card as one array (`RenderView::SceneLists::skinMatrices`). Each object says where its rig's part of it begins.
-- **The batches** are sorted by whether a draw is skinned before anything else, so a pass changes to the skinned program once.
+- **The batches** are sorted by whether a draw is skinned before anything else, so a pass changes to the skinned program once. Only see-through things are drawn from the farthest to the nearest instead.
 - **A skinned program** is the static one built with `SKINNED`. All of them take the position from `instanceWorldPosition` (`shaders/opengl/include/instancing.glsl`), so the depth prepass, the forward pass and the shadows agree.
 - **Captures**, such as a reflection probe's, draw skinned meshes in their bind pose.
 

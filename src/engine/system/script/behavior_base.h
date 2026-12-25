@@ -593,7 +593,7 @@ class BehaviorBase {
         /**
          * @brief Whether @p action was pressed just now.
          *
-         * In onFixedUpdate, the input is the command that drives this entity. Elsewhere it is this frame's.
+         * In onFixedUpdate, and in what after() calls, the input is the command that drives this entity. Elsewhere it is this frame's.
          *
          * @param action An action from project.json. Any other name is never pressed.
          * @return True in the frame or tick in which it was pressed.

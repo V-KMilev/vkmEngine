@@ -292,7 +292,7 @@ class InputMap {
         const glm::vec2& pointer() const { return m_pointer; }
 
         /**
-         * @brief How far the pointer moved since the last frame, in window pixels.
+         * @brief How far the pointer moved since the last frame, in window pixels, or in the mouse's own steps while the cursor is Disabled.
          *
          * @return Zero on the first frame, with no window, and while the host's UI holds the pointer.
          */
@@ -315,7 +315,7 @@ class InputMap {
         /**
          * @brief The characters typed this frame, in order, as UTF-32, with layout, Shift and dead keys applied.
          *
-         * Empty while the host's UI holds the keyboard. The keys still reach gameplay bound to them, so a text field belongs where the game does not listen.
+         * Empty while the host's UI holds the keyboard. The keys still reach the actions bound to them, except while a UITextField has the focus (setTextFocused).
          *
          * @return Valid until the next update().
          */

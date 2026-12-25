@@ -21,7 +21,7 @@ template <typename ResourceType> struct Handle;
 /**
  * @brief Draws the game's UI (RenderView::ui) over the composited scene, alpha-blended, each command scissored to its rect.
  *
- * GLLoadingPass draws the cover's status line through draw().
+ * GLLoadingPass draws the loading screen's steps and words (RenderView::cover) through draw().
  */
 class GLUIPass : public GLPass {
     public:

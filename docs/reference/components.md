@@ -412,7 +412,7 @@ Makes a camera the player's view: it follows an entity from behind, moving close
 | `distance` | `float` | `4.5` | 0 to 100 | How far behind it sits with nothing in the way |
 | `height` | `float` | `1` | -10 to 10 | How high over the target's origin it orbits |
 | `lookAction` | `std::string` |  |  | An action held to orbit it with the pointer, such as Look |
-| `sensitivity` | `float` | `0.0035` | 0 to 0.1 | Radians it turns a pixel the pointer moves |
+| `sensitivity` | `float` | `0.0035` | 0 to 0.1 | Radians it turns for each step the pointer moves |
 | `minPitch` | `float` | `glm::radians(-70)` | -1.5533 to 1.5533 | The lowest it looks |
 | `maxPitch` | `float` | `glm::radians(60)` | -1.5533 to 1.5533 | The highest it looks |
 | `glide` | `float` | `0` | 0 to 10 | Seconds it takes to move from where it stands to behind its target as it starts following; 0 cuts |

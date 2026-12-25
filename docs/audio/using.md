@@ -16,18 +16,25 @@ if (door && !door->playing) openTheDoor();                // it ended
 - Setting `playing` on a source that plays already does nothing. A source that is given another clip while it plays starts that clip.
 - Every stop fades out for a moment, so it never clicks. For a longer fade, let a behavior lower the `volume`.
 - With `playOnStart` on, the source starts by itself once the world plays, also behind a pausing menu. So a scene that is open in the editor is quiet until Play, and a menu's music starts with its scene.
-- A hidden source is silent. Once it is shown, a sound that was `playing` starts from its beginning, and so does one with `playOnStart` ([hiding](../ecs/hierarchy.md#hiding)).
+- A hidden source is silent. Once it is shown, a sound that was `playing` starts from its beginning. One with `playOnStart` starts when it is first shown ([hiding](../ecs/hierarchy.md#hiding)).
 
 ## A sound with no entity
 
 ```cpp
-playSoundAt(shot, position, 0.55f);                           // in a behavior
+playSoundAt(shot, position, 0.55f);
 playFlatSound(click);
-events().emit(PlaySoundEvent::at(handle, position, 0.55f));   // anywhere else
-events().emit(PlaySoundEvent::flat(handle));
 ```
 
 Use this for a sound that nothing goes on making, or one that comes again before the last has ended, such as shots. A flat one has no place and sounds the same wherever the ear is, for a menu's click or a countdown. Nothing can stop or move the sound later. When a client runs a tick again for the network, its sounds are not heard a second time.
+
+These calls take a volume, and how much it and the pitch vary at random. For more, such as a bus, a priority or how far it carries, send the request yourself (`system/audio/audio_events.h`):
+
+```cpp
+PlaySoundEvent horn = PlaySoundEvent::at(shipHorn, position);
+horn.params.maxDistance = 400.0f;
+horn.bus = "Ambience";
+events().emit(horn);
+```
 
 ## Footsteps
 
@@ -64,7 +71,7 @@ A source that starts out of range still starts, because it may move closer. A on
 How loud the whole game plays is the player's own choice (`PlayerSettings::volume`), 0 for silent and 1 for full. A slider with a [`UISetting`](../ui/using.md#settings) sets it.
 
 - **The slider's middle sounds about half as loud,** in every game, because the engine turns the value into a gain by one curve, the square.
-- **Each bus has a volume of its own under it.** The project names its buses in `soundBuses`, such as Music and Effects. The `bus` of an `AudioSource` or a `PlaySoundEvent` names the one a sound plays on, read when it starts. A sound naming none plays on the project's `defaultSoundBus`, or under the master volume alone when there is none. A name the project does not list plays under the master volume alone, with a warning. A slider whose `UISetting` names the bus sets its volume. Every sound on the bus follows the change at once, one that plays already too.
+- **Each bus has a volume of its own under it.** The project names its buses, such as Music and Effects, on the Sound page of Project Settings (`soundBuses`). The `bus` of an `AudioSource` or a `PlaySoundEvent` names the one a sound plays on, read when it starts. A sound naming none plays on the project's `defaultSoundBus`, or under the master volume alone when there is none. A name the project does not list plays under the master volume alone, with a warning. A slider whose `UISetting` names the bus sets its volume. Every sound on the bus follows the change at once, one that plays already too.
 - **The scene has a level of its own,** `AudioListener::volume`, and the two are multiplied. A negative level, or one that is not a number, is heard as silence.
 - **A shipped game remembers the choice** ([the player's settings](../ui/using.md#settings)).
 
@@ -89,3 +96,5 @@ A clip is a wav, mp3 or flac file. The game keeps the whole of it in memory as 1
 As many sounds can play at once as the project's `voiceLimit` says, `Audio::DEFAULT_VOICE_LIMIT` unless it says another. Past that, a new sound takes the place of one with a lower `priority`, or of a quieter one with the same. A sound on a bus the player turned down counts as quieter. So give music a higher priority than the rest, and it is never cut. A sound that loops and loses its place, or finds none, waits in silence and plays on from where it was once it is among the loudest again, so the `playing` of its source stays true. A sound without `loop` that loses its place ends, and one that finds none does not play: the `playing` of its source turns false, as if its sound had ended.
 
 Without a sound device, the engine runs in silence, logs that once, and opens a device when there is one. Meanwhile a sound without `loop` ends at once, so code that waits for its end goes on.
+
+On Windows a running game stays on the device that it opened, also when the player picks another one or plugs in a headset. It takes the new one when the old one stops, or when the game starts next.

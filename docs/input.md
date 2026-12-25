@@ -11,7 +11,7 @@ A game should not care which key the player pressed, only what the player wants 
 - **The tick's command** (`InputCommand`) holds every action's value for one tick, and every press and release since the tick before. It is for what moves the world, and it is what a network game sends to the server.
 - **Who holds a press** is settled when it begins. A click that starts on the game's menu belongs to the menu, not to the gun behind it.
 
-A behavior asks with `pressed`, `held`, `released` and `axis`. In `onFixedUpdate` these four read the tick's command, and anywhere else they read the frame.
+A behavior asks with `pressed`, `held`, `released` and `axis`. In `onFixedUpdate`, and in what a behavior's `after` calls, these four read the tick's command, and anywhere else they read the frame.
 
 ## Listing actions
 
@@ -37,7 +37,7 @@ A [key button](ui/using.md#key-buttons) needs no code ([recipe](recipes/saves-an
 
 In `onUpdate` and `onRealtimeUpdate` the calls answer for this frame. The devices are read once a frame, before any system runs, and a tap shorter than a frame still counts. `input()` also gives the pointer in window pixels, how far it moved, and the wheel.
 
-- **To look around with the mouse**, give the camera a [`FollowCamera`](render/using.md#cameras) and disable the cursor: `input().setCursorMode(Platform::CursorMode::Disabled)`. It turns as the player chose, and stands still under a menu. A look of your own reads `pointerDelta()`, and `mouseSensitivity` and `invertY` of `playerSettings()`.
+- **To look around with the mouse**, give the camera a [`FollowCamera`](render/using.md#cameras) and disable the cursor: `input().setCursorMode(Vkm::Platform::CursorMode::Disabled)`. The mouse's own movement then counts, without the desktop's speed and acceleration. The camera turns as the player chose, and stands still under a menu. A look of your own reads `pointerDelta()`, and `mouseSensitivity` and `invertY` of `playerSettings()`.
 - **A device that something else is using reads as untouched.** In the editor, a panel may have the keyboard or the mouse. In every program, a click that begins over the game's own UI reaches only the action `UI/Click`.
 - **Typed text** goes to the [text fields](ui/using.md#text-fields), and while one has the focus no key reaches an action.
 
@@ -84,6 +84,6 @@ The engine has one action of its own, `UI/Click`, with which the UI presses its 
 
 ## Where the code is
 
-- `src/engine/input/` holds the values: `input_binding.h` has the bindings and their names, in vkmPlatform's order (`tests/io/project.cpp`), and `input_command.h` a tick's command.
+- `src/engine/input/` holds the values: `input_binding.h` has the bindings and their names, which are vkmPlatform's (`tests/io/project.cpp`), and `input_command.h` a tick's command.
 - `src/engine/core/input_map.h` is the map from keys to actions, with every question you can ask it. It reads vkmPlatform's `InputState` once a frame (`InputMap::update`) and makes each tick's command (`InputMap::beginTick`). A test fills `InputState` itself (`InputState::setKey`).
 - `modules/vkmPlatform/vkm_platform/input/key.h` lists every key and button by name.

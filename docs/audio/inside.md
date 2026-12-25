@@ -2,13 +2,13 @@
 
 This page is for anyone who changes how the engine's sounds reach the mixer. It says what happens in a frame, how the walls and the room are measured, and how to run the engine without a sound device. Read [Audio in a game](using.md) first.
 
-Keep this split: **the engine owns everything that has a name, and the library owns everything that has a thread.** Only vkmAudio includes miniaudio. Which thread may call the device, and the way a voice takes through the mixer, are told in `modules/vkmAudio/docs/how-it-works.md`.
+Keep this split: **the engine owns everything that has a name, and the library owns everything that has a thread.** Only vkmAudio includes miniaudio. Only the main thread may call the device. The way a voice takes through the mixer is told in `modules/vkmAudio/docs/how-it-works.md`.
 
 ## The frame
 
 `AudioSystem` runs in the Transform stage. The hierarchy has worked out where everything is by then, so a source under a parent is heard from where this frame put it. The simulation is done too, so a sound that was asked for in this frame starts in this frame. Each frame it does this:
 
-1. Set the master gain, which is the listener's `volume` times the square of the player's (`gainOf`), and place the ear.
+1. Set the master gain, which is the listener's `volume` times the square of the player's (`gainOf`), and each bus's, the square of the player's volume for it. Place the ear.
 2. Measure the room again, when it is time to.
 3. Go through each `AudioSource` that plays or waits to play on start, and start or update its voice. A voice whose source was passed by, a spent one-shot or a hidden source, stops. A one-shot stays on its entity once spent, and costs a frame no more than being passed by.
 4. Start the one-shots that were asked for.
@@ -21,7 +21,7 @@ Keep this split: **the engine owns everything that has a name, and the library o
 
 ## Acoustics
 
-- **Walls.** Rays from the listener to a voice (`Audio::Acoustics::castOcclusionRays`) say how much of it is blocked, which sets its gain and its low-pass filter. Both move slowly, so one hears a door open. A body counts if a query sees it (`QueryFilter::sees`), and the body that a sound is inside does not block it.
+- **Walls.** Rays from the listener to a voice (`Audio::Acoustics::castOcclusionRays`) say how much of it is blocked, which sets its gain and its low-pass filter. Both move slowly, so one hears a door open. A body counts if a query sees it (`QueryFilter::sees`), and the body of the entity that makes the sound, or the nearest above it, does not block it.
 - **The room.** Rays leave the listener in all directions and bounce. The last of them are kept, and a few are replaced each time, so the room changes as the listener walks (`Audio::Acoustics::Ear::reverb`).
 - **How often.** The ear replaces its room rays at one pace at any frame rate, a few in nearly every frame, and gives each voice's walls their turn twice in the time its occlusion takes to follow a change, the turns spread over the frames. Rays are cast only while a sound that uses the acoustics plays, those of the room only where the scene's `reverb` is above 0, and none in a host that has no mixer. A frame that casts any gathers the colliders around the ear and the sounds once (`AudioSystem::world()`), and a frame that casts none gathers nothing.
 

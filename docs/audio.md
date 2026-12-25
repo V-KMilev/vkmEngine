@@ -12,7 +12,7 @@ Audio plays a game's sounds. A sound comes from a place in the world and is hear
 - **Spatial or flat.** A spatial sound fades with distance and comes from one side. A flat sound is the same everywhere, for music and menus.
 - **A voice** is one sound that is being played. There is a limit to how many play at once, and a sound with a higher priority keeps its voice.
 - **Acoustics** shape a sound by the world around it. Walls muffle it, and a hall makes it ring. The engine works this out from the colliders, so you author nothing.
-- **The player's volume** is one slider for the whole game.
+- **The player's volume** is one slider for the whole game. A bus is a group of sounds with a slider of its own under it, such as the music.
 
 ## How a sound is heard
 
