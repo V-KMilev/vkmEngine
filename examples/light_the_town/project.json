@@ -44,7 +44,7 @@
     }
   ],
   "defaultSoundBus": "Effects",
-  "engineVersion": "1.1.0",
+  "engineVersion": "2.0.0",
   "entryScene": "scenes/square.json",
   "icon": "icon.png",
   "loading": {
