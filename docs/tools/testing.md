@@ -10,6 +10,7 @@ The tests are built with the engine, so a build is all you need. CTest runs them
 ctest --test-dir build                  # everything this machine can run
 ctest --test-dir build -L '^physics$'   # one part
 ctest --test-dir build -LE '^gpu$'      # all but the GPU's
+ctest --test-dir build -LE '^play$'     # all but the whole games
 ./build/bin/vkm_engine_tests "physics: a chain hangs at its length"
 ```
 
@@ -34,6 +35,10 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 - **A gameplay module:** `tests/fixture/` holds the ones that the script tests load.
 - **A test that this machine cannot run** calls `skip()`.
 - **A wait for what takes its own time**, such as a read on a worker or another program, is `WAIT_FOR(condition)`. It has no limit and says what it waits for, so ctest's `--timeout` ends a test that waits for what never comes. Work done between two looks goes in a named lambda, whose name is what it says.
+
+### Whole games
+
+`tests/play/` plays the examples by their keys and their menus, from the first screen to the last, and holds them to the rules that their READMEs promise. A game's rule and its test change together. Light the Town is walked along ways that are written down (`tests/play/lamplighter.cpp`), as its lamps stand still. In Paintball a server and its players run in step in one process, each player hunts the others, and a referee looks at every one of them after every frame (`tests/play/referee.h`). Its rules are the same on every system, so its rounds are played on Linux only.
 
 ### Tests of the picture
 

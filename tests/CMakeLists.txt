@@ -88,6 +88,10 @@ vkm_precompile_headers(vkm_engine_tests)
 
 # The end-to-end tests run the hosts (e2e/) and play whole games of the examples (play/), so they have a binary of their own and no unit test waits for those to build. The examples' bench plans are read as the runtime reads them.
 file(GLOB _e2e_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/play/*.cpp)
+if(WIN32)
+    # Its rules are the same on every system.
+    list(FILTER _e2e_sources EXCLUDE REGEX "/play/paintball\\.cpp$")
+endif()
 add_executable(vkm_e2e_tests
     ${_e2e_sources}
 )
