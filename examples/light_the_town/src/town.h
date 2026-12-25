@@ -25,6 +25,11 @@ VKM_ENUM_NAMES(::Town::Medal, "None", "Bronze", "Silver", "Gold")
 
 namespace Town {
 
+/// Sent once at each lamp that the level's best has a time for, as the round counts it.
+struct Split {
+    float seconds = 0.0f;  ///< This level's time at the lamp less its best's at as many lamps: below 0 ahead of it
+};
+
 /// Sent once when the last lamp of a level is lit, after the round has kept its bests.
 struct LevelLit {
     float seconds = 0.0f;  ///< The level's own time

@@ -18,6 +18,7 @@ class Hud : public Engine::Behavior<Hud> {
     public:
         void onStart() override;
         void onUpdate(float dt) override;
+        void onRealtimeUpdate(float dt) override;
 
     public:
         float             bannerSeconds = 4.0f;

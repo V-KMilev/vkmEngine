@@ -12196,7 +12196,7 @@
         },
         "UIHint": {
           "line": 100,
-          "text": "The share of the screen's pixels the yard is drawn at. Lower runs faster; the words stay sharp."
+          "text": "The share of the screen's width and height the yard is drawn at. Lower runs faster; the words stay sharp."
         },
         "UIImage": {
           "color": [
@@ -13141,7 +13141,7 @@
         },
         "UIHint": {
           "line": 100,
-          "text": "Shadow edges that blur the further they fall from what casts them, as in real light."
+          "text": "Smooths the shadow edges of what moves under the sun."
         },
         "UIImage": {
           "color": [

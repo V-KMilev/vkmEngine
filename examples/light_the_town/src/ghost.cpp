@@ -1,7 +1,5 @@
 #include "ghost.h"
 
-#include <algorithm>
-
 #include "base/math/rotation.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/scene/transform.h"
@@ -22,6 +20,7 @@ constexpr const char* GHOSTS = "ghost.json";  ///< The player's file of Ghosts.
 
 void Ghost::onStart() {
     scene().forEach<CharacterController>([this](EntityId id, CharacterController&) { m_player = id; });
+    m_run.rate = rate;
     const Ghosts kept = readOwnFile<Ghosts>(playerFile(GHOSTS));
     if (const Round* round = findInScene<Round>(); round && kept.levels.count(round->title)) {
         m_best = kept.levels.at(round->title);
@@ -45,31 +44,35 @@ void Ghost::onUpdate(float) {
 
     // Keeps this run's pose, `rate` times a second.
     const CharacterController* controller = tryGet<CharacterController>(m_player);
-    while (m_recording && controller && m_run.size() / POSE < static_cast<size_t>(seconds * rate) + 1) {
-        const glm::vec3 at = worldPosition(m_player);
-        float yaw   = 0.0f;
+    while (m_recording && controller && m_run.poses.size() < static_cast<size_t>(seconds * m_run.rate) + 1) {
+        Pose  pose{worldPosition(m_player), 0.0f, controller->measuredSpeed};
         float pitch = 0.0f;
-        Math::toYawPitch(Math::computeForward(worldRotation(m_player)), yaw, pitch);
-        m_run.insert(m_run.end(), {at.x, at.y, at.z, yaw, controller->measuredSpeed});
+        Math::toYawPitch(Math::computeForward(worldRotation(m_player)), pose.yaw, pitch);
+        m_run.poses.push_back(pose);
     }
 
-    // Stands in the best run's pose at this moment of it.
-    const size_t count = m_best.size() / POSE;
-    if (choice("Ghosts") <= 0.0f || count == 0) {
+    // Stands in the best run's pose at this moment of it, or in its last once it is over.
+    const std::vector<Pose>& poses = m_best.poses;
+    if (choice("Ghosts") <= 0.0f || poses.empty()) {
         setHidden(entity(), true);
         return;
     }
-    const float at = std::min(seconds * rate, static_cast<float>(count - 1));
-    const auto i = static_cast<size_t>(at);
-    const float* from = &m_best[i * POSE];
-    const float* to   = &m_best[std::min(i + 1, count - 1) * POSE];
-    const float part = at - static_cast<float>(i);
+    const float  at   = glm::clamp(seconds * m_best.rate, 0.0f, static_cast<float>(poses.size() - 1));
+    const size_t i    = static_cast<size_t>(at);
+    const bool   over = i + 1 == poses.size();
+    const Pose&  from = poses[i];
+    const Pose&  to   = over ? from : poses[i + 1];
+    const float  part = at - static_cast<float>(i);
 
     Transform& body = get<Transform>();
-    body.position   = glm::mix(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]), part);
-    body.rotation   = glm::slerp(Math::fromYawPitch(from[3], 0.0f), Math::fromYawPitch(to[3], 0.0f), part);
-    playBySpeed(i + 1 < count ? glm::mix(from[4], to[4], part) : 0.0f);
-    setHidden(entity(), glm::distance(body.position, worldPosition(m_player)) < clear);
+    body.position   = glm::mix(from.at, to.at, part);
+    body.rotation   = glm::slerp(Math::fromYawPitch(from.yaw, 0.0f), Math::fromYawPitch(to.yaw, 0.0f), part);
+    playBySpeed(over ? 0.0f : glm::mix(from.speed, to.speed, part));
+
+    const glm::vec3 player = worldPosition(m_player);
+    const glm::vec3 eye    = worldPosition(camera());
+    const bool between     = glm::distance(eye, body.position) < glm::distance(eye, player);
+    setHidden(entity(), between || glm::distance(player, body.position) < clear);
 }
 
 } // namespace Town

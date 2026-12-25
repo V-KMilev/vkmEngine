@@ -1,7 +1,6 @@
 #pragma once
 
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,7 +32,7 @@ struct Progress {
 /**
  * @brief A level's round: its lamps and lanterns, the run's clock, splits and medals, and the bests kept in the player's progress file.
  *
- * A run is the whole town, level after level, or one level alone. It starts in the game's first level, or from play(), and is carried from level to level. Every lamp lit, the level keeps its bests and sends LevelLit, and the round opens the gate under it, playing its animations and sounds; in a run of the town the gate's trigger loads the level after this one in the menus' `levels`. The run ends in its last level.
+ * A run is the whole town, level after level, or one level alone. It starts in the town's first level, or from play(), and is carried from level to level. Every lamp lit, the level keeps its bests and sends LevelLit, and the round opens the gate under it, playing its animations and sounds; in a run of the town the gate's trigger loads the level after this one in the menus' `levels`. The run ends in its last level.
  */
 class Round : public Engine::Behavior<Round> {
     public:
@@ -56,12 +55,8 @@ class Round : public Engine::Behavior<Round> {
         /// Seconds the run has taken so far, from its first level.
         float seconds() const { return m_seconds; }
 
-        /**
-         * @brief This level's time at its last lamp lit, less its best's at as many lamps: below 0 ahead of it.
-         *
-         * @return None before a lamp, or with no best.
-         */
-        std::optional<float> split() const;
+        /// Seconds this level has taken so far.
+        float levelSeconds() const { return m_seconds - m_start; }
 
         /**
          * @brief A best as it stood when this level began, so a new one can say by how much it beats it.
@@ -95,7 +90,7 @@ class Round : public Engine::Behavior<Round> {
         /// Play this level again, with the run as it was carried in.
         void restart();
 
-        /// Play the run again from its start: this level alone, or the town from the game's first level.
+        /// Play the run again from its start: this level alone, or the town from its first level.
         void again();
 
     public:
@@ -114,6 +109,7 @@ class Round : public Engine::Behavior<Round> {
         bool                m_done        = false;  ///< Every lamp lit
         float               m_seconds     = 0.0f;
         float               m_start       = 0.0f;   ///< The run's time as this level began
+        std::string         m_first;                ///< The scene of the town's first level
         std::string         m_next;                 ///< The next level's scene in a run of the town; none after the last
         std::vector<Result> m_levels;               ///< The run's levels done
         std::vector<float>  m_splits;               ///< This level's time at each lamp lit

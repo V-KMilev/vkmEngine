@@ -2046,7 +2046,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Point at a setting to read what it does."
         },
         "UIImage": {
@@ -5147,7 +5147,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How you look around the town, and the ghost of your best run."
         },
         "UIImage": {
@@ -5230,7 +5230,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one."
         },
         "UIImage": {
@@ -5313,7 +5313,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UIImage": {
@@ -5396,7 +5396,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How the town is drawn. Higher looks better, lower runs faster."
         },
         "UIImage": {
@@ -5479,7 +5479,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How loud the game plays."
         },
         "UIImage": {
@@ -9567,7 +9567,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How you look around the town, and the ghost of your best run."
         },
         "UITab": {
@@ -9577,7 +9577,7 @@
             0.55,
             0.22
           ],
-          "page": 70
+          "page": 71
         },
         "UIText": {
           "align": "Center",
@@ -9697,7 +9697,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one."
         },
         "UITab": {
@@ -9707,7 +9707,7 @@
             0.55,
             0.22
           ],
-          "page": 71
+          "page": 72
         },
         "UIText": {
           "align": "Center",
@@ -9827,7 +9827,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UITab": {
@@ -9837,7 +9837,7 @@
             0.55,
             0.22
           ],
-          "page": 72
+          "page": 73
         },
         "UIText": {
           "align": "Center",
@@ -9957,7 +9957,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How the town is drawn. Higher looks better, lower runs faster."
         },
         "UITab": {
@@ -9967,7 +9967,7 @@
             0.55,
             0.22
           ],
-          "page": 73
+          "page": 74
         },
         "UIText": {
           "align": "Center",
@@ -10087,7 +10087,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How loud the game plays."
         },
         "UITab": {
@@ -10097,7 +10097,7 @@
             0.55,
             0.22
           ],
-          "page": 74
+          "page": 75
         },
         "UIText": {
           "align": "Center",
@@ -10324,7 +10324,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How wide the view is, top to bottom. Wider shows more of the town around you, narrower draws it closer."
         },
         "UIImage": {
@@ -10557,7 +10557,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How fast the view turns as the mouse moves. 1.00\u00d7 is the speed the game was made at."
         },
         "UIImage": {
@@ -10639,7 +10639,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "On, moving the mouse up turns the view down, as a flight stick does."
         },
         "UIImage": {
@@ -10872,7 +10872,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Your best run of the level, run again beside you to race."
         },
         "UIImage": {
@@ -11771,7 +11771,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Fill the whole screen, or play in a window beside your other ones."
         },
         "UIImage": {
@@ -11853,8 +11853,8 @@
           ]
         },
         "UIHint": {
-          "line": 182,
-          "text": "The share of the screen's pixels the town is drawn at. Lower runs faster; the words stay sharp."
+          "line": 183,
+          "text": "The share of the screen's width and height the town is drawn at. Lower runs faster; the words stay sharp."
         },
         "UIImage": {
           "color": [
@@ -11935,7 +11935,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Wait for the screen between frames, so no frame tears. Off shows each one sooner."
         },
         "UIImage": {
@@ -12017,7 +12017,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "The most frames drawn each second. A cap saves power and keeps the machine quiet."
         },
         "UIImage": {
@@ -12250,8 +12250,8 @@
           ]
         },
         "UIHint": {
-          "line": 182,
-          "text": "The frames a second, small and faint in the screen's top right corner."
+          "line": 183,
+          "text": "The frame rate and its lows, and each frame's work, small and faint in the top right corner."
         },
         "UIImage": {
           "color": [
@@ -12483,7 +12483,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Sets every option below at once. Change one of them and it reads CUSTOM."
         },
         "UIImage": {
@@ -12716,7 +12716,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How sharp the shadows are. Higher takes more memory and time."
         },
         "UIImage": {
@@ -12798,8 +12798,8 @@
           ]
         },
         "UIHint": {
-          "line": 182,
-          "text": "Shadow edges that blur the further they fall from what casts them, as in real light."
+          "line": 183,
+          "text": "Smooths the shadow edges of what moves under the sun."
         },
         "UIImage": {
           "color": [
@@ -12880,7 +12880,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Smooths the stair steps along edges. More samples are smoother and cost more."
         },
         "UIImage": {
@@ -12962,7 +12962,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Keeps cobbles and walls sharp where they are seen at a slant, far off."
         },
         "UIImage": {
@@ -13044,7 +13044,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "Darkens corners and creases, where little light reaches."
         },
         "UIImage": {
@@ -13126,7 +13126,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "The water and the shiny surfaces mirror what is in view."
         },
         "UIImage": {
@@ -13208,7 +13208,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "The lamps and the flames glow softly into what is around them."
         },
         "UIImage": {
@@ -13441,7 +13441,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How loud the whole game plays."
         },
         "UIImage": {
@@ -13523,7 +13523,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How loud the menus' music plays."
         },
         "UIImage": {
@@ -13605,7 +13605,7 @@
           ]
         },
         "UIHint": {
-          "line": 182,
+          "line": 183,
           "text": "How loud the steps, the flames, the wind and the bells play."
         },
         "UIImage": {
@@ -15200,9 +15200,9 @@
           ]
         },
         "UIChoice": {
-          "back": 255,
+          "back": 256,
           "index": 0,
-          "next": 256,
+          "next": 257,
           "options": [
             "50\u00b0",
             "55\u00b0",
@@ -15212,7 +15212,7 @@
             "75\u00b0",
             "80\u00b0"
           ],
-          "text": 202
+          "text": 203
         },
         "UIElement": {
           "anchor": [
@@ -15437,11 +15437,11 @@
         "UISetting": {
           "choice": "MouseSensitivity",
           "name": "",
-          "readout": 259
+          "readout": 260
         },
         "UISlider": {
-          "fill": 257,
-          "knob": 258,
+          "fill": 258,
+          "knob": 259,
           "maxValue": 1.75,
           "minValue": 0.25,
           "step": 0.0,
@@ -15548,14 +15548,14 @@
           ]
         },
         "UIChoice": {
-          "back": 260,
+          "back": 261,
           "index": 0,
-          "next": 261,
+          "next": 262,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 206
+          "text": 207
         },
         "UIElement": {
           "anchor": [
@@ -15709,14 +15709,14 @@
           ]
         },
         "UIChoice": {
-          "back": 262,
+          "back": 263,
           "index": 0,
-          "next": 263,
+          "next": 264,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 208
+          "text": 209
         },
         "UIElement": {
           "anchor": [
@@ -17235,14 +17235,14 @@
           ]
         },
         "UIChoice": {
-          "back": 264,
+          "back": 265,
           "index": 0,
-          "next": 265,
+          "next": 266,
           "options": [
             "WINDOW",
             "FULLSCREEN"
           ],
-          "text": 224
+          "text": 225
         },
         "UIElement": {
           "anchor": [
@@ -17396,9 +17396,9 @@
           ]
         },
         "UIChoice": {
-          "back": 266,
+          "back": 267,
           "index": 0,
-          "next": 267,
+          "next": 268,
           "options": [
             "50%",
             "67%",
@@ -17406,7 +17406,7 @@
             "85%",
             "100%"
           ],
-          "text": 226
+          "text": 227
         },
         "UIElement": {
           "anchor": [
@@ -17560,14 +17560,14 @@
           ]
         },
         "UIChoice": {
-          "back": 268,
+          "back": 269,
           "index": 0,
-          "next": 269,
+          "next": 270,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 228
+          "text": 229
         },
         "UIElement": {
           "anchor": [
@@ -17721,9 +17721,9 @@
           ]
         },
         "UIChoice": {
-          "back": 270,
+          "back": 271,
           "index": 0,
-          "next": 271,
+          "next": 272,
           "options": [
             "30",
             "60",
@@ -17732,7 +17732,7 @@
             "240",
             "NONE"
           ],
-          "text": 230
+          "text": 231
         },
         "UIElement": {
           "anchor": [
@@ -17886,14 +17886,14 @@
           ]
         },
         "UIChoice": {
-          "back": 272,
+          "back": 273,
           "index": 0,
-          "next": 273,
+          "next": 274,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 232
+          "text": 233
         },
         "UIElement": {
           "anchor": [
@@ -18047,9 +18047,9 @@
           ]
         },
         "UIChoice": {
-          "back": 274,
+          "back": 275,
           "index": 0,
-          "next": 275,
+          "next": 276,
           "options": [
             "PERFORMANCE",
             "LOW",
@@ -18058,7 +18058,7 @@
             "MAX",
             "CUSTOM"
           ],
-          "text": 234
+          "text": 235
         },
         "UIElement": {
           "anchor": [
@@ -18212,15 +18212,15 @@
           ]
         },
         "UIChoice": {
-          "back": 276,
+          "back": 277,
           "index": 0,
-          "next": 277,
+          "next": 278,
           "options": [
             "LOW",
             "MEDIUM",
             "HIGH"
           ],
-          "text": 236
+          "text": 237
         },
         "UIElement": {
           "anchor": [
@@ -18374,14 +18374,14 @@
           ]
         },
         "UIChoice": {
-          "back": 278,
+          "back": 279,
           "index": 0,
-          "next": 279,
+          "next": 280,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 238
+          "text": 239
         },
         "UIElement": {
           "anchor": [
@@ -18535,16 +18535,16 @@
           ]
         },
         "UIChoice": {
-          "back": 280,
+          "back": 281,
           "index": 0,
-          "next": 281,
+          "next": 282,
           "options": [
             "OFF",
             "2\u00d7",
             "4\u00d7",
             "8\u00d7"
           ],
-          "text": 240
+          "text": 241
         },
         "UIElement": {
           "anchor": [
@@ -18698,16 +18698,16 @@
           ]
         },
         "UIChoice": {
-          "back": 282,
+          "back": 283,
           "index": 0,
-          "next": 283,
+          "next": 284,
           "options": [
             "2\u00d7",
             "4\u00d7",
             "8\u00d7",
             "16\u00d7"
           ],
-          "text": 242
+          "text": 243
         },
         "UIElement": {
           "anchor": [
@@ -18861,14 +18861,14 @@
           ]
         },
         "UIChoice": {
-          "back": 284,
+          "back": 285,
           "index": 0,
-          "next": 285,
+          "next": 286,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 244
+          "text": 245
         },
         "UIElement": {
           "anchor": [
@@ -19022,14 +19022,14 @@
           ]
         },
         "UIChoice": {
-          "back": 286,
+          "back": 287,
           "index": 0,
-          "next": 287,
+          "next": 288,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 246
+          "text": 247
         },
         "UIElement": {
           "anchor": [
@@ -19183,14 +19183,14 @@
           ]
         },
         "UIChoice": {
-          "back": 288,
+          "back": 289,
           "index": 0,
-          "next": 289,
+          "next": 290,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 248
+          "text": 249
         },
         "UIElement": {
           "anchor": [
@@ -19415,11 +19415,11 @@
         "UISetting": {
           "choice": "Volume",
           "name": "",
-          "readout": 292
+          "readout": 293
         },
         "UISlider": {
-          "fill": 290,
-          "knob": 291,
+          "fill": 291,
+          "knob": 292,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
@@ -19597,11 +19597,11 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Music",
-          "readout": 295
+          "readout": 296
         },
         "UISlider": {
-          "fill": 293,
-          "knob": 294,
+          "fill": 294,
+          "knob": 295,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
@@ -19779,11 +19779,11 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Effects",
-          "readout": 298
+          "readout": 299
         },
         "UISlider": {
-          "fill": 296,
-          "knob": 297,
+          "fill": 297,
+          "knob": 298,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,

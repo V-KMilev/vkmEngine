@@ -1,7 +1,5 @@
 #include "menus.h"
 
-#include <algorithm>
-#include <iterator>
 #include <vector>
 
 #include "ecs/component/scene/hidden.h"
@@ -22,9 +20,12 @@ constexpr std::string_view SETTINGS = "Settings";
 constexpr std::string_view PAUSE    = "Pause Menu";
 constexpr std::string_view END      = "End Screen";
 
-constexpr std::string_view LEVEL_ROWS[] = {"Level 1", "Level 2"};  ///< The rows of the bests, LEVELS and the end screen, a level each, in the town's order
-
 constexpr const char* UNSET = "\u2013";  ///< A best not yet set
+
+// A level's row in the bests, on LEVELS and on the end screen: Level 1 for the town's first.
+std::string levelRow(size_t at) {
+    return "Level " + std::to_string(at + 1);
+}
 
 } // namespace
 
@@ -39,8 +40,8 @@ void Menus::onStart() {
     onClick(findPart(home, "Play"), [this] { play(0, false); });
     onClick(findPart(home, "Levels"), [this] { openOver(LEVELS); });
     onClick(findPart(home, "Settings"), [this] { openOver(SETTINGS); });
-    for (size_t at = 0; at < std::size(LEVEL_ROWS); ++at) {
-        onClick(findPart(levelMenu, LEVEL_ROWS[at]), [this, at] { play(at, true); });
+    for (size_t at = 0; at < levels.size(); ++at) {
+        onClick(findPart(levelMenu, levelRow(at)), [this, at] { play(at, true); });
     }
     onClick(findPart(levelMenu, "Town"), [this] { play(0, false); });
     onClick(findPart(pause, "Resume"), [this, pause] { closeMenu(pause); });
@@ -89,8 +90,8 @@ void Menus::fill(std::string_view menu) {
     if (!round) return;
     const EntityId canvas = findPart(menu);
     if (menu == MAIN || menu == LEVELS) {
-        for (size_t at = 0; at < std::min(levels.size(), std::size(LEVEL_ROWS)); ++at) {
-            const EntityId row = findPart(canvas, LEVEL_ROWS[at]);
+        for (size_t at = 0; at < levels.size(); ++at) {
+            const EntityId row = findPart(canvas, levelRow(at));
             setText(findPart(row, "Label"), levels[at].title);
             showResult(row, round->best(levels[at].title));
         }
@@ -105,7 +106,7 @@ void Menus::fill(std::string_view menu) {
             setText(findPart(findPart(canvas, row), "Value"), words);
         };
         setText(findPart(canvas, "Head"), round->title);
-        value("Time", clockText(round->seconds()));
+        value("Time", clockText(round->levelSeconds()));
         value("Lamps", outOf(round->lit(), round->lamps()));
         value("Lanterns", outOf(round->lanternsLit(), round->lanterns()));
         value("Best", best.seconds > 0.0f ? clockText(best.seconds) : UNSET);
@@ -123,8 +124,8 @@ void Menus::fill(std::string_view menu) {
         setHidden(findPart(canvas, "New Best"), !beaten);
         setHidden(findPart(canvas, "Best"), beaten);
         const std::vector<Result>& played = round->levels();
-        for (size_t at = 0; at < std::size(LEVEL_ROWS); ++at) {
-            const EntityId row = findPart(canvas, LEVEL_ROWS[at]);
+        for (size_t at = 0; at < levels.size(); ++at) {
+            const EntityId row = findPart(canvas, levelRow(at));
             setHidden(row, at >= played.size());
             if (at >= played.size()) continue;
             setText(findPart(row, "Name"), played[at].title);

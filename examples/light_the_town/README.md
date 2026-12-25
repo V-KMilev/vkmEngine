@@ -36,7 +36,7 @@ This page walks through all of `src/`, in the order you would write it. [Scripti
 VKM_GAME_MODULE()
 ```
 
-`system/script/behavior_api.h` brings what every behavior uses, and a file includes the header of each component it names besides. `src/town.h` holds what the files share: the two events, the medals, and the words that the HUD and the menus both write.
+`system/script/behavior_api.h` brings what every behavior uses, and a file includes the header of each component it names besides. `src/town.h` holds what the files share: the events, the medals, and the words that the HUD and the menus both write.
 
 More in [the gameplay module](../../docs/script/using.md#the-gameplay-module) and [a project](../../docs/io/using.md#a-project).
 
@@ -119,7 +119,7 @@ VKM_BEHAVIOR(::Town::Lamp)
 VKM_REFLECT_END()
 ```
 
-`LampLit` (`src/town.h`) is a plain struct, as any struct is an event. `emit` runs its listeners at once, so the round and the HUD hear of the lamp in the same tick.
+`LampLit` (`src/town.h`) is a plain struct, as any struct is an event. `emit` runs its listeners at once, so the round counts the lamp in the same tick.
 
 More in [hiding](../../docs/ecs/hierarchy.md#hiding), [fields](../../docs/script/using.md#fields) and [events](../../docs/core/events.md#using-it).
 
@@ -150,7 +150,7 @@ if (Lamp* lamp = pressed("Use") && flame && flame->left() > 0.0f ? lampInReach()
 
 `lampInReach` is the nearest unlit lamp within `reach` of the feet, found by `forEachBehavior<Lamp>`, and only while on the ground, so a raised lamp is lit from the landing it stands on. The HUD asks it too, for its prompt.
 
-The body turns toward where it goes and plays its clips by the speed the controller measured it moving at, `measuredSpeed`. The `Animator` on its rig lists idle, walk, jog and sprint by speed (`speedClips`), so `playBySpeed` picks the clip, fades to it and paces it, and the feet keep to the ground. A step up a curb or down one is walked. Jumping, or falling faster than a step down gives (`airborne`), it loops the air clip until it lands:
+The body turns toward where it goes and plays its clips by the speed the controller measured it moving at, `measuredSpeed`. The `Animator` on its rig lists idle, walk, jog and sprint by speed (`speedClips`), so `playBySpeed` picks the clip, fades to it and paces it, and the feet keep to the ground. A step up a curb or down one is walked. Jumping, or falling farther than a step it could climb (`airborne`), it loops the air clip until it lands:
 
 <!-- snippet: src/walker.cpp -->
 ```cpp
@@ -307,7 +307,9 @@ void Round::onTriggerEnter(EntityId other) {
 }
 ```
 
-`loadScene` waits for the frame to end, and the new world loads under the loading screen. The menus start a run the same way: `play` carries a level alone or the town, `restart` the run as it came into the level, and `again` a new one. The gate leads to the level after this one in the town's order: `levels`, which `Menus` keeps in `prefabs/screens.json`, each level's title and scene. The harbor is the last, so its last lamp ends the run. A round whose title the list lacks says so in the log.
+`loadScene` waits for the frame to end, and the new world loads under the loading screen. The menus start a run the same way: `play` carries a level alone or the town, `restart` the run as it came into the level, and `again` a new one. The gate leads to the level after this one in the town's order, and a new run of the town starts at its first: the order is `levels`, which `Menus` keeps in `prefabs/screens.json`, each level's title and scene. The harbor is the last, so its last lamp ends the run. A round whose title the list lacks says so in the log.
+
+A level of your own needs its title and scene in `levels`, and a row in the main menu, on LEVELS and on the end screen: copy `Level 2` in each and call the copy `Level 3`. The log names a row that is not there. Every level but the last needs a way on, a trigger on its `Round`'s entity as the square's gate has. The harbor has none, so give it one when your level comes after it. When you take a level out of the list, delete its three rows too, because nothing hides them.
 
 The loading screen is the game's own. `loading` in `project.json` shows the finished square while a run starts, and the finished harbor while the gate leads there:
 
@@ -348,30 +350,34 @@ if (ended() && !m_alone) keep(progress.town, total());
 writeOwnFile(playerFile(PROGRESS), progress);
 ```
 
-A level's best keeps its time at each lamp. So the split under the clock is `split()`: this level's time at its last lamp less the best's at as many lamps.
+A level's best keeps its time at each lamp. So at each lamp the round sends a `Split`: this level's time at it less the best's at as many lamps. The HUD shows it under the clock.
 
 More in [a game's own files](../../docs/io/using.md#a-games-own-files).
 
 ## The ghost
 
-`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a pose `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit sooner than its best, it writes the run's poses in `ghost.json`, another file of the player's; its time is the progress file's. Then it runs the best back, pose by pose:
+`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a `Pose` `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit sooner than its best, it writes the run in `ghost.json`, another file of the player's; its time is the progress file's. The run keeps its own rate beside its poses, so a ghost keeps its pace when `rate` is tuned. Then it runs the best back, pose by pose:
 
 <!-- snippet: src/ghost.cpp -->
 ```cpp
 Transform& body = get<Transform>();
-body.position   = glm::mix(glm::vec3(from[0], from[1], from[2]), glm::vec3(to[0], to[1], to[2]), part);
-body.rotation   = glm::slerp(Math::fromYawPitch(from[3], 0.0f), Math::fromYawPitch(to[3], 0.0f), part);
-playBySpeed(i + 1 < count ? glm::mix(from[4], to[4], part) : 0.0f);
-setHidden(entity(), glm::distance(body.position, worldPosition(m_player)) < clear);
+body.position   = glm::mix(from.at, to.at, part);
+body.rotation   = glm::slerp(Math::fromYawPitch(from.yaw, 0.0f), Math::fromYawPitch(to.yaw, 0.0f), part);
+playBySpeed(over ? 0.0f : glm::mix(from.speed, to.speed, part));
+
+const glm::vec3 player = worldPosition(m_player);
+const glm::vec3 eye    = worldPosition(camera());
+const bool between     = glm::distance(eye, body.position) < glm::distance(eye, player);
+setHidden(entity(), between || glm::distance(player, body.position) < clear);
 ```
 
-`playBySpeed` with the speed it kept runs it on the player's own clips. It hides near the player, before a best is set, and while GHOST is off in SETTINGS: `choice("Ghosts")`, which the engine keeps for the player.
+`playBySpeed` with the speed it kept runs it on the player's own clips. It hides near the player and where it would stand between them and the camera, before a best is set, and while GHOST is off in SETTINGS: `choice("Ghosts")`, which the engine keeps for the player.
 
 More in [choosing a clip by speed](../../docs/animation/using.md#choosing-a-clip-by-speed) and [a game's own files](../../docs/io/using.md#a-games-own-files).
 
 ## The HUD
 
-The HUD is a canvas in `prefabs/screens.json`: the lamps and lanterns lit at the top left, the clock at the top right with the split under it after each lamp, or else the best to beat, the flame's meter and its seconds at the bottom left, the prompt, the wind's warning and the banner. `Hud` (`src/hud.h`) rides the canvas and writes them every frame from the round, which owns the numbers, so the two never disagree:
+The HUD is a canvas in `prefabs/screens.json`: the lamps and lanterns lit at the top left, the clock at the top right with the split under it after each lamp, or else the best to beat, the flame's meter and its seconds at the bottom left, the prompt, the wind's warning and the banner. `Hud` (`src/hud.h`) rides the canvas and writes them every frame from the round, which owns the numbers, so the two never disagree. It writes in `onRealtimeUpdate`, which runs behind a menu too, so the first frame after PLAY has them already:
 
 <!-- snippet: src/hud.cpp -->
 ```cpp
@@ -379,11 +385,11 @@ setText(findPart("Lamps"), "LAMPS " + outOf(round->lit(), round->lamps()));
 setText(findPart("Lanterns"), "LANTERNS " + outOf(round->lanternsLit(), round->lanterns()));
 show("Lanterns", round->lanterns() > 0);
 setText(findPart("Clock"), clockText(round->seconds()));
-show("Split", (m_splitLeft -= dt) > 0.0f);
-show("Banner", (m_bannerLeft -= dt) > 0.0f);
+show("Split", m_splitLeft > 0.0f);
+show("Banner", m_bannerLeft > 0.0f);
 ```
 
-`findInScene<Round>()` finds the level's one round, and `findPart` a part of the canvas by its name. `setText` writes a part's words, and `show` hides or shows it. The medals' texts draw in capitals (`UIText::capitals`), so a medal is written by its name. The split and the banner answer events: `LampLit` shows the split, in `ahead`'s color or `warning`'s, and `LevelLit` the banner, with the level's time and medal. The prompt names the key the player bound to `Use`, and says NO FLAME once the flame is out. There are no panels: the words are shadowed, and those at the top lie over a faint shade (`Top Shade`), so they read over a lit wall.
+`findInScene<Round>()` finds the level's one round, and `findPart` a part of the canvas by its name. `setText` writes a part's words, and `show` hides or shows it. The medals' texts draw in capitals (`UIText::capitals`), so a medal is written by its name. The split and the banner answer events: `Split` shows the split, in `ahead`'s color or `warning`'s, and `LevelLit` the banner, with the level's time and medal. The prompt names the key the player bound to `Use`, and says NO FLAME once the flame is out. There are no panels: the words are shadowed, and those at the top lie over a faint shade (`Top Shade`), so they read over a lit wall.
 
 A mark stands over each lamp still to light, where the lamp is on the screen. `screen()` is the view the frame draws, and `toCanvas` turns a point of the world into a place on the canvas, or none when it is behind the camera:
 
@@ -453,7 +459,7 @@ More in [menus that pause the game](../../docs/ui/using.md#menus-that-pause-the-
 
 ## The frame time
 
-`bench.json` lists where `vkm bench` times the game: each level's start, the square from above, as it begins and again with every lamp and lantern lit (`lit`, which each `Lamp` hears as `BenchViewEvent`), the street, the gate, the cove, the pier, the lighthouse and the harbor, the pole's flame up close at the start, and the harbor through a gust with the ghost running. Each tier has a budget there, for the average frame and for the slowest 1%. Time it with a best kept, so that the ghost runs too.
+`bench.json` lists where `vkm bench` times the game: each level's start, the square from above, as it begins and again with every lamp and lantern lit (`lit`, which each `Lamp` hears as `BenchViewEvent`), the street, the gate, the cove, the pier, the lighthouse and the harbor, the pole's flame up close at the start, and the harbor through a gust with the ghost running. The highest and the lowest quality each have a budget there, for the average frame and for the slowest 1%. Time it with a best kept, so that the ghost runs too.
 
 More in [measuring a change](../../docs/tools/testing.md#measuring-a-change).
 

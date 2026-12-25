@@ -38,13 +38,10 @@ void Hud::onStart() {
         const EntityId light = findPartWith<Light>(lamp);
         m_marks.push_back(Mark{lamp, light ? light : lamp, instantiate(mark, Transform{}, marks)});
     });
-    subscribe([this](const LampLit&) {
-        const Round* round = findInScene<Round>();
-        const std::optional<float> split = round ? round->split() : std::nullopt;
-        if (!split) return;
-        setText(findPart("Split"), gapText(*split));
+    subscribe([this](const Split& split) {
+        setText(findPart("Split"), gapText(split.seconds));
         UIText* text = tryGet<UIText>(findPart("Split"));
-        if (text) text->color = *split < 0.0f ? ahead : warning;
+        if (text) text->color = split.seconds < 0.0f ? ahead : warning;
         m_splitLeft = splitSeconds;
     });
     subscribe([this](const LevelLit& lit) {
@@ -56,14 +53,20 @@ void Hud::onStart() {
 }
 
 void Hud::onUpdate(float dt) {
+    m_splitLeft  -= dt;
+    m_bannerLeft -= dt;
+}
+
+void Hud::onRealtimeUpdate(float) {
+    // Written behind a menu too, so the frame that closes it shows the level's own numbers.
     const Round* round = findInScene<Round>();
     if (!round) return;
     setText(findPart("Lamps"), "LAMPS " + outOf(round->lit(), round->lamps()));
     setText(findPart("Lanterns"), "LANTERNS " + outOf(round->lanternsLit(), round->lanterns()));
     show("Lanterns", round->lanterns() > 0);
     setText(findPart("Clock"), clockText(round->seconds()));
-    show("Split", (m_splitLeft -= dt) > 0.0f);
-    show("Banner", (m_bannerLeft -= dt) > 0.0f);
+    show("Split", m_splitLeft > 0.0f);
+    show("Banner", m_bannerLeft > 0.0f);
     // The time to beat, under the clock while no split shows.
     const Result best = round->best();
     setText(findPart("Best"), "BEST " + clockText(best.seconds));

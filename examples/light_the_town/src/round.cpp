@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 #include "ecs/component/animation/animation.h"
@@ -48,9 +49,10 @@ void Round::onStart() {
         m_seconds = m_start = run->seconds;
         m_levels  = run->levels;
     }
-    // The level after this one in the town's order, which the menus keep.
+    // The town's first level and the one after this, in the order that the menus keep.
     const Menus* menus = findInScene<Menus>();
     const std::vector<Level> order = menus ? menus->levels : std::vector<Level>{};
+    if (!order.empty()) m_first = order.front().scene;
     const auto here = std::find_if(order.begin(), order.end(), [this](const Level& level) {
         return level.title == title;
     });
@@ -67,6 +69,8 @@ void Round::onStart() {
         if (lamp->kind == LampKind::Lantern) ++m_lanternsLit;
         if (lamp->kind != LampKind::Lamp) return;
         m_splits.push_back(m_seconds - m_start);
+        const std::vector<float> bests = best(title).splits;
+        if (m_splits.size() <= bests.size()) events().emit(Split{m_splits.back() - bests[m_splits.size() - 1]});
         if (++m_lit != m_lamps) return;
 
         // The last lamp: the level keeps its bests, and the town's at its end, opens the gate, and says so.
@@ -95,12 +99,6 @@ void Round::onTriggerEnter(EntityId other) {
     if (!m_done || ended() || !has<CharacterController>(other)) return;
     carried<NextRun>() = Run{false, m_seconds, m_levels};
     loadScene(m_next);
-}
-
-std::optional<float> Round::split() const {
-    const std::vector<float> bests = best(title).splits;
-    if (m_splits.empty() || bests.size() < m_splits.size()) return std::nullopt;
-    return m_splits.back() - bests[m_splits.size() - 1];
 }
 
 Result Round::best(std::string_view level) const {
@@ -140,7 +138,7 @@ void Round::restart() {
 void Round::again() {
     carried<NextRun>() = Run{m_alone, 0.0f, {}};
     if (m_alone) restartScene();
-    else loadScene(project().entryScene);
+    else loadScene(m_first);
 }
 
 } // namespace Town

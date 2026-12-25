@@ -15,6 +15,16 @@
 
 #include "cook/import_settings.h"
 #include "debug/error/engine_error_log.h"
+#include "ecs/component/scene/name.h"
+#include "ecs/component/ui/ui_button.h"
+#include "ecs/component/ui/ui_choice.h"
+#include "ecs/component/ui/ui_element.h"
+#include "ecs/component/ui/ui_hint.h"
+#include "ecs/component/ui/ui_setting.h"
+#include "ecs/component/ui/ui_slider.h"
+#include "ecs/component/ui/ui_tab.h"
+#include "ecs/component/ui/ui_text.h"
+#include "ecs/component/ui/ui_toggle.h"
 #include "ecs/scene.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/material_file.h"
@@ -99,11 +109,48 @@ std::set<fs::path> trackedFiles() {
     return files;
 }
 
+std::vector<std::string> unusableControlParts(const Scene& scene) {
+    std::vector<std::string> parts;
+    const auto expect = [&](bool usable, EntityId control, const char* part) {
+        if (!usable) parts.push_back(described(scene, control) + ": " + part);
+    };
+    const auto noneOrText    = [&](EntityId part) { return !part || scene.has<UIText>(part); };
+    const auto noneOrElement = [&](EntityId part) { return !part || scene.has<UIElement>(part); };
+    scene.forEach<UIHint>([&](EntityId id, const UIHint& hint) {
+        expect(scene.has<UIText>(hint.line), id, "line");
+    });
+    scene.forEach<UITab>([&](EntityId id, const UITab& tab) {
+        expect(scene.has<UIElement>(tab.page), id, "page");
+    });
+    scene.forEach<UIChoice>([&](EntityId id, const UIChoice& choice) {
+        expect(scene.has<UIButton>(choice.back), id, "back");
+        expect(scene.has<UIButton>(choice.next), id, "next");
+        expect(noneOrText(choice.text), id, "text");
+    });
+    scene.forEach<UISlider>([&](EntityId id, const UISlider& slider) {
+        expect(noneOrElement(slider.fill), id, "fill");
+        expect(noneOrElement(slider.knob), id, "knob");
+    });
+    scene.forEach<UIToggle>([&](EntityId id, const UIToggle& toggle) {
+        expect(noneOrElement(toggle.knob), id, "knob");
+    });
+    scene.forEach<UISetting>([&](EntityId id, const UISetting& setting) {
+        expect(noneOrText(setting.readout), id, "readout");
+    });
+    return parts;
+}
+
 } // namespace
 
-TEST("every scene and prefab of the engine's projects, loaded and saved again, says what its file says") {
+TEST("every scene and prefab of the engine's projects, loaded and saved again, says what its file says, and its UI controls name parts that they can use") {
     int scenes = 0, prefabs = 0;
     std::vector<std::string> differing;
+    std::vector<std::string> unusable;
+    const auto lookAtControls = [&](const Scene& scene, const fs::path& file) {
+        for (const std::string& part : unusableControlParts(scene)) {
+            unusable.push_back(file.lexically_relative(engineDir()).generic_string() + ": " + part);
+        }
+    };
     for (const fs::path& root : projectRoots()) {
         openTreeProject(root);
         for (const fs::path& file : jsonUnder(root / Roots::Folder::scenes)) {
@@ -116,6 +163,7 @@ TEST("every scene and prefab of the engine's projects, loaded and saved again, s
             if (!echoes || parseJson(readText(echoed)) != parseJson(readText(file))) {
                 differing.push_back(file.lexically_relative(engineDir()).generic_string());
             }
+            lookAtControls(scene, file);
         }
         for (const fs::path& file : jsonUnder(root / Roots::Folder::prefabs)) {
             ++prefabs;
@@ -133,12 +181,15 @@ TEST("every scene and prefab of the engine's projects, loaded and saved again, s
             if (!echoes || written != said) differing.push_back(
                 file.lexically_relative(engineDir()).generic_string()
             );
+            lookAtControls(scene, file);
         }
     }
     std::printf("%d scenes, %d prefabs\n", scenes, prefabs);
     for (const std::string& one : differing) std::printf("  differs: %s\n", one.c_str());
+    for (const std::string& one : unusable) std::printf("  cannot be used: %s\n", one.c_str());
     CHECK(scenes > 0);
     CHECK(differing.empty());
+    CHECK(unusable.empty());
     CHECK(countInLog("schema drift") == 0);
 }
 

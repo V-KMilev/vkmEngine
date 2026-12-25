@@ -45,7 +45,7 @@ Neither field does anything while the editor holds the world, by its Pause or be
 
 **Write a menu's words while it shows.** The engine shows some menus without a call of the game's: a main menu at the world's start or on a Back, a pause menu on its `toggleAction`. Write such a menu in `onRealtimeUpdate` while it is not hidden: that runs after the Menu action and before the canvas is laid out, so the menu never shows a frame of old words. Write one that only the game opens where it calls `openMenu`.
 
-**A menu that pauses hides the canvases under it.** They draw nothing and take no pointer, unless they pause as well. So you never hide the game's readouts by hand. A canvas with a higher `sortOrder` still draws.
+**A menu that pauses hides the canvases under it.** They draw nothing and take no pointer, unless they pause as well. So you never hide the game's readouts by hand. A canvas with a higher `sortOrder` still draws. Write the readouts under a main menu in `onRealtimeUpdate` too: `onUpdate` does not run behind the menu, so the first frame of play would show the words they were saved with.
 
 Light the Town's main menu, pause menu and end screen are in `examples/light_the_town/src/menus.cpp`.
 
