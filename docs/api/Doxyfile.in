@@ -20,6 +20,14 @@ RECURSIVE              = YES
 EXCLUDE_PATTERNS       = */modules/*/detail/*
 EXCLUDE_SYMBOLS        = *::Detail
 
+# A class's page names its header as a project includes it, from these folders.
+STRIP_FROM_INC_PATH    = "@CMAKE_SOURCE_DIR@/src/engine" \
+                         "@CMAKE_SOURCE_DIR@/modules/vkmLog" \
+                         "@CMAKE_SOURCE_DIR@/modules/vkmPlatform" \
+                         "@CMAKE_SOURCE_DIR@/modules/vkmAudio" \
+                         "@CMAKE_SOURCE_DIR@/modules/vkmNetwork" \
+                         "@CMAKE_SOURCE_DIR@/modules/vkmPhysics"
+
 # Headers only. A .cpp holds implementation comments written for whoever changes the file, not for whoever calls it, and pulling them in doubles the page count without adding a sentence a caller needs.
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = NO
@@ -40,14 +48,17 @@ BUILTIN_STL_SUPPORT    = YES
 SORT_MEMBER_DOCS       = NO
 SORT_BRIEF_DOCS        = NO
 
-# The engine's own macros, expanded to nothing, so the reflection block after a component and an enum's name table are not parsed as stray declarations.
+# The engine's own macros, expanded to nothing, so the reflection block after a component and an enum's name table are not parsed as stray declarations, nor what marks a function for the compiler as part of it.
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
 PREDEFINED             = VKM_REFLECT_BEGIN(x)= \
                          VKM_REFLECT_END()= \
                          VKM_F(...)= \
-                         VKM_ENUM_NAMES(...)=
+                         VKM_ENUM_NAMES(...)= \
+                         VKM_LOG_PRINTF(...)= \
+                         VKM_MODULE_ENTRY= \
+                         VKM_MODULE_LOCAL=
 
 GENERATE_HTML          = YES
 HTML_OUTPUT            = html

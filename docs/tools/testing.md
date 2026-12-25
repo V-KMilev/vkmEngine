@@ -10,7 +10,7 @@ The tests are built with the engine, so a build is all you need. CTest runs them
 ctest --test-dir build                  # everything this machine can run
 ctest --test-dir build -L '^physics$'   # one part
 ctest --test-dir build -LE '^gpu$'      # all but the GPU's
-./build/bin/vkm_engine_tests "physics: a stack of boxes stands"
+./build/bin/vkm_engine_tests "physics: a chain hangs at its length"
 ```
 
 Each test is a ctest of its own, named `<area>: <promise>`. The area is the source folder that the test is about, and it is the test's label too. CTest asks each binary for its tests, so there is no list to keep.
@@ -76,11 +76,11 @@ One thing it cannot check is whether a header compiles alone, as a `.cpp` may br
 - **`scene`** is the scene a view is timed in, from the project's root. A view that names none uses the entry scene. The bench opens it the way a game loads one.
 - **`sunElevation`** turns the sun, in degrees. Without it the scene's sun stays.
 
-The game runs as it is played. The bench sets only the camera, and closes a menu that pauses the game (`UICanvas::pausesGame`), so a view times a world that moves.
+The game runs as it is played, but in a maximized window (`width` and `height` in the report), with no vsync and no frame cap. The bench sets only the camera, and closes a menu that pauses the game (`UICanvas::pausesGame`), so a view times a world that moves.
 
 A game that a view should find in a state of its own, such as every lamp lit, listens for `BenchViewEvent` (`core/frame/bench_events.h`). It comes with the view's name as each run begins, in that view's world. A later view in the same world finds that state too.
 
-Each run first loads its world again at the run's tier, behind the loading screen, as a game loads one. So what the tier needs is made before a frame counts. What the game asks of the renderer later is not waited for, so a game that changes an asset in every frame can be timed too. When this wait is longer than the run itself, the log says once how far the world has come.
+Each run begins behind the loading screen, which stays until the world is ready at the run's tier. So what the tier needs is made before a frame counts. The world is loaded again only for a view in another scene, so a run starts from what the run before it left in the same one. What the game asks of the renderer later is not waited for, so a game that changes an asset in every frame can be timed too. When this wait is longer than the run itself, the log says once how far the world has come.
 
 Then the run warms up. After that every frame counts, also one that carries an upload or a bake. Only the frames that a loading screen covers are left out.
 

@@ -24,7 +24,7 @@ These are used everywhere, so a mistake in one of them shows up far away:
 Do not trade one of these away for something else. If a change seems to need that, the design has a problem, so take it to the owner:
 
 - **Engine code never names a graphics API.** It reaches the graphics card through `RenderBackend`, `EditorRenderHooks` and `WindowSurface`. Only a backend's own places (`src/backend/<api>/`, `shaders/<api>/`, `tests/**/<api>/`) and `app/backend_choice.h` name one. The docs suite checks this.
-- **Engine code names no API of the operating system or the window.** The Windows headers and GLFW belong to vkmPlatform, and Winsock to vkmNetwork. The engine asks through them. The docs suite checks this.
+- **Engine code names no API of the operating system or the window.** It gets the Windows headers and GLFW through vkmPlatform, and Winsock through vkmNetwork. The docs suite checks this.
 - **`Scene` is never edited to support a component.** `scene.add<T>` is all there is.
 - **Components, behaviors, materials and terrains hold an `AssetRef<T>`**, never a pointer to an asset or a copy of one. A file stores names.
 - **Systems never call each other,** but for `EditorSystem`. They pass things on through `FrameContext`.

@@ -11,7 +11,7 @@ This part is what stands around the engine: the command that builds and runs a g
 - **An SDK is the engine ready to use:** its programs, its headers, the templates, the examples and this manual. You make games with it and need no source of the engine.
 - **The shipping engine** is the one a player's game runs on. It is built for speed and leaves out the checks and drawings that help you while you work.
 - **A test says what works.** Each one is named for a promise, such as a stack of boxes that stands. The tests run the engine the way a game or a user does.
-- **A change to speed is measured.** `vkm bench` plays the packed game from places you chose and fails when a frame takes longer than you allowed.
+- **A change to speed is measured.** `vkm bench` plays the packed game from places you chose and fails when its frames take longer than you allowed.
 
 ## The command
 

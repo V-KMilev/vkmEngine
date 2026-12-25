@@ -45,7 +45,7 @@ Every C++ name of a library is in a namespace of its own, such as `Vkm::Physics`
 
 The last six are for the [pipeline](pipeline.md) alone, and the editor alone draws with ImGui. A game that players get holds none of the seven.
 
-Three more sit inside a library of ours, and no other code sees them: GLFW in vkmPlatform, miniaudio in vkmAudio and glad in vkmOpenGL. One piece of code from others is outside `modules/`: the upscaling shader in `shaders/opengl/post/upscale`, a GLSL port of Lottes's spatial upscale (2021), with its MIT license beside it.
+Three more sit inside a library of ours: GLFW in vkmPlatform, miniaudio in vkmAudio and glad in vkmOpenGL. Of them the engine itself calls only GLFW, in the OpenGL backend and the editor ([platform headers](tools/building.md#platform-headers)). One piece of code from others is outside `modules/`: the upscaling shader in `shaders/opengl/post/upscale`, a GLSL port of Lottes's spatial upscale (2021), with its MIT license beside it.
 
 ## How a library gets here
 

@@ -1,4 +1,4 @@
-# The render system and the seam to a backend, apart because the cook and a gameplay module do not link it (docs/core/architecture.md, "The layer order").
+# The render system and the seam to a backend, apart because a gameplay module does not link it (docs/core/architecture.md, "The layer order").
 file(GLOB_RECURSE _sources CONFIGURE_DEPENDS *.cpp)
 
 add_library(vkm_render SHARED ${_sources})
