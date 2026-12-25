@@ -45,7 +45,7 @@ The first run takes a while, because it downloads the compiler. Then a window op
 
 When something does not build or start, run `vkm doctor`. It says what to fix.
 
-A project remembers the engine it was made for, as `engineVersion` in its `project.json`. With an engine of another minor release, such as 1.3 instead of 1.2, the build stops and names both. `vkm update`, or **Update and Open** in the editor, then moves the project to your engine.
+A project remembers the engine it was made for, as `engineVersion` in its `project.json`. With an engine of another minor release, such as 1.3 instead of 1.2, the build stops and names both. `vkm update`, or **Update and Open** in the editor, then moves the project to your engine. It warns of each setting in `project.json` that it cannot read, and leaves it in the file for you to mend. Your code and your scenes may need changes too: the [changelog](../CHANGELOG.md) lists them for each release, under **Breaking**.
 
 ## Change it in the editor
 

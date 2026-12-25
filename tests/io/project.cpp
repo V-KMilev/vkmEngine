@@ -221,6 +221,27 @@ TEST("a project opens with the keys it does not describe, naming each once, keep
     CHECK(readText(root / Project::FILE) == "{ broken");
 }
 
+TEST("a project moved to this engine keeps all else in its file as written, what does not read too") {
+    const std::filesystem::path root = openProject();
+    json written = parseJson(R"({
+        "name": "Old Game", "engineVersion": "0.0.1", "authorNote": "kept by hand", "tickRate": 60, "maxPlayers": 100,
+        "fonts": [{"name": "title", "file": "assets/fonts/title.ttf"}],
+        "actions": {"Jump": ["Space"], "Fire": 5},
+        "render": {"bloom": "often", "gradingStrenght": 0.5}})");
+    writeText(root / Project::FILE, written.dump(4));
+    REQUIRE(updateProject(root));
+    written["engineVersion"] = VKM_ENGINE_VERSION;
+    CHECK(fileOf(root) == written);
+
+    REQUIRE(updateProject(root, "New Game"));
+    written["name"] = "New Game";
+    CHECK(fileOf(root) == written);
+
+    writeText(root / Project::FILE, "{ broken");
+    CHECK(!updateProject(root));
+    CHECK(readText(root / Project::FILE) == "{ broken");
+}
+
 TEST("a project saved writes only the fields away from their defaults, its render block's too") {
     const std::filesystem::path root = openProject();
     writeText(root / Project::FILE, R"({"name": "Lean", "tickRate": 30, "render": {"bloom": false}})");

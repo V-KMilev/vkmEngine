@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -27,6 +28,19 @@ GENERATED_FILE = TOOL_DIR / "generated.txt"
 # The manual on the web, whose first page has no address of its own. Every other page is at its path under docs/.
 MANUAL = "https://vkmengine.com/docs/"
 FIRST_PAGE = "getting-started"
+
+# In the engine's folder, a tree's and an SDK's (cmake/install.cmake). Each release lists there, under Breaking, what a project made for an older one must change.
+CHANGELOG = "CHANGELOG.md"
+
+# As vkmLog spells its levels (LEVEL_NAMES, modules/vkmLog/vkm_log/logger.h), which tests/cli checks. vkm shows every line of the LOUD ones.
+LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "FATAL")
+LOUD = LEVELS[LEVELS.index("WARNING"):]
+
+# The category of the cook's own steps, VKM_LOG_CATEGORY in app/cook/main.cpp, which tests/cli checks.
+COOK_CATEGORY = "COOK"
+
+# As vkmLog writes a line: "[time] [TAG] [CATEGORY] [LEVEL] message". The category may be missing.
+LOG_LINE = re.compile(r"^\[[^\]]*\] \[[^\]]*\] (?:\[([^\]]+)\] )??\[(" + "|".join(LEVELS) + r")\] (.*)$")
 
 
 class Folders:
@@ -97,6 +111,17 @@ def ask_cook(where: Path, *flags: str) -> tuple[int, str, list[str]]:
     return done.returncode, done.stdout, done.stderr.splitlines()
 
 
+def cook_says(line: str, steps: bool = False) -> str | None:
+    """Return what vkm shows of a line of the cook's log, or None. It shows every warning and error, and with `steps` the cook's own steps."""
+    m = LOG_LINE.match(line.rstrip("\n"))
+    if not m:
+        return None
+    category, level, message = m.groups()
+    if level in LOUD:
+        return f"  {level.lower()}: {message}"
+    return f"  {message}" if steps and category == COOK_CATEGORY else None
+
+
 def look(where: str | Path | None) -> Project | str:
     """Return the project at `where`, or in the nearest folder above it, or the words for why there is none. Stop at one that the engine cannot use. None starts from the current folder."""
     start = Path(where or ".").resolve()
@@ -109,8 +134,11 @@ def look(where: str | Path | None) -> Project | str:
         note("\n".join(err))
 
     source = f"{development().host('cook').name} {DESCRIBE}"
-    if rc == 1 and isinstance(answer, dict) and isinstance(answer.get("error"), str):
-        return answer["error"]
+    if rc == 1 and isinstance(answer, dict):
+        if isinstance(answer.get("none"), str):
+            return answer["none"]
+        if isinstance(answer.get("error"), str):
+            die(answer["error"])
     if rc or not isinstance(answer, dict):
         note(out, end="")
         die(f"{source} gave no answer vkm reads (code {rc}); what it printed is above")
@@ -126,10 +154,12 @@ def describe(where: str | Path | None) -> Project:
 
 
 def make_this_engines(root: Path, *naming: str) -> int:
-    """Make the project at `root` this engine's, and return the cook's exit code. `naming` may be NAME and a new name for the project."""
+    """Make the project at `root` this engine's, and return the cook's exit code. The cook warns of each setting that it cannot read, and those lines are shown. `naming` may be NAME and a new name for the project."""
     rc, out, err = ask_cook(root, UPDATE, *naming)
     words = out.splitlines() + err
-    if words and (rc or shell.VERBOSE):
+    if not (rc or shell.VERBOSE):
+        words = [said for said in map(cook_says, words) if said]
+    if words:
         note("\n".join(words))
     return rc
 
@@ -212,18 +242,19 @@ def delete_part(project: Project, target: Path) -> bool:
 
 
 def cmd_update(args) -> int:
-    """Make a project name this engine as the one it is made for, and delete the module built for the old one."""
+    """Make a project name this engine as the one it is made for, delete the module built for the old one, and say where the changes that the project needs are listed."""
     project = describe(args.project)
-    version = development().version
-    if project.made_for == version:
-        say(f"{project.name} is made for this engine, {version}, already")
+    engine = development()
+    if project.made_for == engine.version:
+        say(f"{project.name} is made for this engine, {engine.version}, already")
         return 0
 
     if rc := make_this_engines(project.root):
         die(f"could not move {project.name} to this engine (code {rc}); what the engine said is above")
-    say(f"{project.name} is made for {version} now, not {project.made_for or 'an engine it never named'}")
+    say(f"{project.name} is made for {engine.version} now, not {project.made_for or 'an engine it never named'}")
     # A host refuses a module built against another engine.
     delete_part(project, project.folders.bin)
+    note(f"What its code and its files must change, release by release, is under Breaking in {engine.engine / CHANGELOG}")
     return 0
 
 

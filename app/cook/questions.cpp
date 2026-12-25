@@ -34,23 +34,23 @@ constexpr std::string_view NAME_FLAG     = "--name";
 std::optional<Engine::Project> projectAt(const char* path) {
     std::error_code ec;
     const fs::path asked = fs::absolute(path, ec);
-    const auto refuse = [](const std::string& why) {
-        std::printf("%s\n", nlohmann::json{{"error", Engine::Utf8::mended(why)}}.dump().c_str());
+    const auto refuse = [](const char* kind, const std::string& why) {
+        std::printf("%s\n", nlohmann::json{{kind, Engine::Utf8::mended(why)}}.dump().c_str());
         return std::nullopt;
     };
     if (!fs::exists(asked, ec)) return refuse("none", "'" + asked.string() + "' does not exist");
     const fs::path root = Engine::findProjectRoot(asked);
     if (root.empty()) {
         const std::string file = Engine::Project::FILE;
-        return refuse("no " + file + " in '" + asked.string() + "' or any directory above it");
+        return refuse("none", "no " + file + " in '" + asked.string() + "' or any directory above it");
     }
     // The answers are JSON, which must be UTF-8.
     if (!Engine::Utf8::isValid(root.string())) {
-        return refuse("the project's folder '" + root.string() + "' is not named in UTF-8; rename it");
+        return refuse("error", "the project's folder '" + root.string() + "' is not named in UTF-8; rename it");
     }
     Roots::setProjectRoot(root);
     std::optional<Engine::Project> project = Engine::loadProject(root);
-    if (!project) return refuse((root / Engine::Project::FILE).string() + " does not read; mend it by hand");
+    if (!project) return refuse("error", (root / Engine::Project::FILE).string() + " does not read; mend it by hand");
     return project;
 }
 
@@ -91,13 +91,10 @@ int describe(const char* path) {
     return EXIT_SUCCESS;
 }
 
-int update(const char* path, const char* name) {
-    std::optional<Engine::Project> project = projectAt(path);
-    if (!project) return EXIT_FAILURE;
-    project->engineVersion = VKM_ENGINE_VERSION;
-    if (name) project->name = name;
-    if (!Engine::saveProject(Roots::projectRoot(), *project)) return EXIT_FAILURE;
-    LOG_INFO("'%s' is made for engine %s", project->name.c_str(), VKM_ENGINE_VERSION);
+int update(const char* path, const std::string& name) {
+    const std::optional<Engine::Project> project = projectAt(path);
+    if (!project || !Engine::updateProject(Roots::projectRoot(), name)) return EXIT_FAILURE;
+    LOG_INFO("'%s' is made for engine %s", (name.empty() ? project->name : name).c_str(), VKM_ENGINE_VERSION);
     return EXIT_SUCCESS;
 }
 
@@ -105,7 +102,7 @@ int update(const char* path, const char* name) {
 
 std::function<int()> questionIn(int argc, char** argv) {
     if (argc == 3 && argv[2] == DESCRIBE_FLAG)                       return [=] { return describe(argv[1]); };
-    if (argc == 3 && argv[2] == UPDATE_FLAG)                         return [=] { return update(argv[1], nullptr); };
+    if (argc == 3 && argv[2] == UPDATE_FLAG)                         return [=] { return update(argv[1], {}); };
     if (argc == 5 && argv[2] == UPDATE_FLAG && argv[3] == NAME_FLAG) return [=] { return update(argv[1], argv[4]); };
     return {};
 }

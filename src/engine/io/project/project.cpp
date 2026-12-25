@@ -129,6 +129,16 @@ bool saveProject(const fs::path& projectRoot, const Project& project) {
     return writeJsonFile(file, doc, "project");
 }
 
+bool updateProject(const fs::path& projectRoot, const std::string& name) {
+    const fs::path file = projectRoot / Project::FILE;
+    nlohmann::json doc;
+    if (!readForWrite(file, doc, "project")) return false;
+
+    doc["engineVersion"] = VKM_ENGINE_VERSION;
+    if (!name.empty()) doc["name"] = name;
+    return writeJsonFile(file, doc, "project");
+}
+
 bool isProjectRoot(const fs::path& directory) {
     std::error_code ec;
     return fs::exists(directory / Project::FILE, ec);

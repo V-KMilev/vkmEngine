@@ -1,7 +1,10 @@
-"""How `vkm run --players` starts a server and its players."""
+"""How vkm starts a server and its players, and how it stops what it started."""
 
 import contextlib
 import io
+import os
+import signal
+import subprocess
 import sys
 import types
 import unittest
@@ -9,7 +12,7 @@ from unittest import mock
 
 import _vkm
 
-from vkmcli import play  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import play, shell  # noqa: E402 - _vkm put tools/ on the path
 
 # Both programs. The server leaves a player that does not wait for it two seconds to come too early, and a player ends with 0 when the server had said that it serves.
 HOST = """
@@ -30,6 +33,21 @@ if not came.exists():
 print("Serving 'game' at 60 Hz for up to 4 player(s)", flush=True)
 time.sleep(60)
 """
+
+# A server whose service manager stops vkm alone. It takes a moment to tell its players.
+STOPPED = """
+import os, pathlib, signal, sys, time
+def leave(*_):
+    time.sleep(0.5)
+    pathlib.Path(__file__).with_name("goodbye").touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, leave)
+os.kill(os.getppid(), signal.SIGTERM)
+time.sleep(60)
+"""
+
+# A program that hears no request to stop.
+DEAF = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('started', flush=True); time.sleep(60)"
 
 
 class Playing(unittest.TestCase):
@@ -57,6 +75,27 @@ class Playing(unittest.TestCase):
         self.assertIsInstance(ended, SystemExit)
         self.assertIn("booting\nvkm: the server exited before any player started (code 7)", said)
         self.assertFalse((root / "came").exists())
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no SIGTERM between processes")
+class Stopping(unittest.TestCase):
+    def test_a_server_has_the_time_to_say_goodbye_when_vkm_is_told_to_stop(self):
+        root = _vkm.scratch("stopped")
+        host = root / "host.py"
+        host.write_text(STOPPED, encoding="utf-8")
+        # As vkm's main() hears it.
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)))
+        with self.assertRaises(SystemExit):
+            shell.run([sys.executable, host])
+        self.assertTrue((root / "goodbye").exists())
+
+    def test_a_program_that_does_not_stop_when_asked_is_ended(self):
+        deaf = subprocess.Popen([sys.executable, "-c", DEAF], stdout=subprocess.PIPE, encoding="utf-8")
+        self.addCleanup(deaf.stdout.close)
+        self.assertEqual(deaf.stdout.readline(), "started\n")
+        with mock.patch.object(shell, "STOP_TIMEOUT", 0.1):
+            shell.stop(deaf)
+        self.assertEqual(deaf.returncode, -signal.SIGKILL)
 
 
 if __name__ == "__main__":

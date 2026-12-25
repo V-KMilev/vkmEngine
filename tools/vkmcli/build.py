@@ -10,8 +10,8 @@ from pathlib import Path
 
 from . import shell
 from .engine import ENGINE_FILE, Engine, development, shipping, shipping_tree
-from .project import Project, describe
-from .shell import capture, die, note, program, run, say
+from .project import Project, cook_says, describe
+from .shell import capture, die, note, program, run, say, stop
 from .toolchain import build_tools, missing_c_headers, module_compiler, pinned_compiler, tools_on_path
 
 
@@ -171,26 +171,6 @@ def build_shipping_engine(dev: Engine, jobs: int | None) -> Engine:
     return shipping(dev) or die(f"the shipping engine built, but wrote no {ENGINE_FILE} where vkm reads it, in {shipping_tree(dev)}")
 
 
-# As vkmLog spells its levels (LEVEL_NAMES, modules/vkmLog/vkm_log/logger.h), which tests/cli checks. `vkm cook` shows every line of the LOUD ones.
-LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "FATAL")
-LOUD = LEVELS[LEVELS.index("WARNING"):]
-
-# The category of the cook's own steps, VKM_LOG_CATEGORY in app/cook/main.cpp, which tests/cli checks.
-COOK_CATEGORY = "COOK"
-
-# As vkmLog writes a line: "[time] [TAG] [CATEGORY] [LEVEL] message". The category may be missing.
-LOG_LINE = re.compile(r"^\[[^\]]*\] \[[^\]]*\] (?:\[([^\]]+)\] )??\[(" + "|".join(LEVELS) + r")\] (.*)$")
-
-
-def cook_says(line: str) -> str | None:
-    """Return what `vkm cook` shows of a line the cook printed, or None. It shows the cook's own steps, and every warning and error."""
-    m = LOG_LINE.match(line.rstrip("\n"))
-    if not m or (m.group(1) != COOK_CATEGORY and m.group(2) not in LOUD):
-        return None
-    level = f"{m.group(2).lower()}: " if m.group(2) in LOUD else ""
-    return f"  {level}{m.group(3)}"
-
-
 def cook(project: Project) -> int:
     """Cook a project and show the cook's own steps and its warnings, and the rest of its log when it fails."""
     exe = development().host("cook")
@@ -207,12 +187,15 @@ def cook(project: Project) -> int:
         encoding="utf-8",
         errors="replace"
     )
-    for line in proc.stdout:
-        held.append(line)
-        shown = cook_says(line)
-        if shown is not None:
-            note(shown)
-    rc = proc.wait()
+    try:
+        for line in proc.stdout:
+            held.append(line)
+            shown = cook_says(line, steps=True)
+            if shown is not None:
+                note(shown)
+        rc = proc.wait()
+    finally:
+        stop(proc)
     if rc:
         note("".join(held), end="")
         say(f"cooking {project.name} failed (code {rc}); its whole log is above")

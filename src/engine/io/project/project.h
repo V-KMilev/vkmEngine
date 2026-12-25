@@ -142,6 +142,17 @@ std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
  */
 [[nodiscard]] bool saveProject(const std::filesystem::path& projectRoot, const Project& project);
 
+/**
+ * @brief Write this engine's version into the project.json in @p projectRoot.
+ *
+ * The rest of the file stays as written, so a setting that does not read is still there to mend.
+ *
+ * @param projectRoot The directory of project.json.
+ * @param name        A new name for the project. Empty keeps the one it has.
+ * @return True when the file was written. A project.json that does not parse is not replaced.
+ */
+[[nodiscard]] bool updateProject(const std::filesystem::path& projectRoot, const std::string& name = {});
+
 /// Whether @p directory contains a project.json.
 bool isProjectRoot(const std::filesystem::path& directory);
 

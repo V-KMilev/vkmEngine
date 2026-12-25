@@ -71,6 +71,17 @@ class Commands(unittest.TestCase):
                 self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertFalse((game / "copy").exists())
 
+    def test_a_project_file_that_does_not_read_stops_every_command_and_is_the_one_thing_to_mend(self):
+        game = _vkm.scratch("unread") / "game"
+        self.assertEqual(vkm("new", game).returncode, 0)
+        file = game / "project.json"
+        file.write_text(file.read_text(encoding="utf-8").replace("{", "{,", 1), encoding="utf-8")
+        for command in ("cook", "doctor"):
+            ran = vkm(command, game)
+            self.assertEqual(ran.returncode, 1, ran.stdout)
+            self.assertIn(f"vkm: {file} does not read; mend it by hand", ran.stdout, command)
+            self.assertNotIn(project.NO_PROJECT, ran.stdout, command)
+
     def test_new_copies_a_template_named_or_by_path_under_the_folder_name_and_refuses_a_folder_in_use(self):
         where = _vkm.scratch("new")
         dev = engine.development()
@@ -229,6 +240,9 @@ class Commands(unittest.TestCase):
         ran = vkm("update", before.folders.scenes)
         self.assertEqual(ran.returncode, 0, ran.stdout)
         self.assertIn(f"is made for {version} now, not {old}", ran.stdout)
+        changes = re.search(r"under Breaking in (.+)$", ran.stdout, re.MULTILINE)
+        self.assertIsNotNone(changes, ran.stdout)
+        self.assertTrue(Path(changes[1]).is_file(), changes[1])
         now = described(moved)
         self.assertEqual((now.made_for, now.name), (version, "moved"))
         self.assertFalse(now.folders.bin.exists())
@@ -242,6 +256,18 @@ class Commands(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stdout)
         self.assertIn(f"is made for this engine, {version}, already", again.stdout)
         self.assertTrue(now.module.is_file())
+
+    def test_update_warns_of_each_setting_it_cannot_read_and_keeps_it_and_new_has_none_to_warn_of(self):
+        moved = _vkm.scratch("update_warns") / "moved"
+        made = vkm("new", moved, answer=True)
+        self.assertEqual((made.returncode, made.stderr), (0, ""))
+        # The engine reads a font as its file's path alone.
+        fonts = [{"name": "title", "file": "assets/fonts/title.ttf"}]
+        rewrite(moved, engineVersion="0.0.1", fonts=fonts)
+        ran = vkm("update", moved)
+        self.assertEqual(ran.returncode, 0, ran.stdout)
+        self.assertRegex(ran.stdout, r"(?m)^  warning: .*'fonts\.0'")
+        self.assertEqual(json.loads((moved / "project.json").read_text(encoding="utf-8"))["fonts"], fonts)
 
     def test_a_build_tree_made_for_another_folder_engine_or_compiler_is_named_so_build_starts_it_over(self):
         where = _vkm.scratch("tree")
@@ -526,12 +552,15 @@ class Commands(unittest.TestCase):
         self.assertNotIn("Comments\0".encode("utf-16-le"), block)
 
     def test_the_cook_shows_its_steps_and_every_warning_with_or_without_a_category(self):
-        self.assertEqual(build.cook_says("[2026-11-29 01:00:00.000] [VKM-COOK] [COOK] [INFO] 3 meshes\n"), "  3 meshes")
-        self.assertEqual(build.cook_says("[t] [VKM-COOK] [IMPORT] [WARNING] a.fbx: no normals"), "  warning: a.fbx: no normals")
-        self.assertEqual(build.cook_says("[t] [VKM-COOK] [ERROR] said with no category"), "  error: said with no category")
-        self.assertIsNone(build.cook_says("[t] [VKM-COOK] [IMPORT] [INFO] read a.fbx"))
-        self.assertIsNone(build.cook_says("[t] [VKM-COOK] [INFO] [WARNING] a message that opens in brackets"))
-        self.assertIsNone(build.cook_says("what a program printed itself"))
+        def shown(line):
+            return project.cook_says(line, steps=True)
+
+        self.assertEqual(shown("[2026-11-29 01:00:00.000] [VKM-COOK] [COOK] [INFO] 3 meshes\n"), "  3 meshes")
+        self.assertEqual(shown("[t] [VKM-COOK] [IMPORT] [WARNING] a.fbx: no normals"), "  warning: a.fbx: no normals")
+        self.assertEqual(shown("[t] [VKM-COOK] [ERROR] said with no category"), "  error: said with no category")
+        self.assertIsNone(shown("[t] [VKM-COOK] [IMPORT] [INFO] read a.fbx"))
+        self.assertIsNone(shown("[t] [VKM-COOK] [INFO] [WARNING] a message that opens in brackets"))
+        self.assertIsNone(shown("what a program printed itself"))
 
     def test_clean_deletes_what_the_tools_wrote_and_all_of_it_with_all(self):
         tidy = _vkm.scratch("clean") / "tidy"

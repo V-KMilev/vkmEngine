@@ -40,11 +40,11 @@ class Facts(unittest.TestCase):
         logger = (_vkm.ENGINE / "modules" / "vkmLog" / "vkm_log" / "logger.h").read_text(encoding="utf-8")
         names = re.search(r"LEVEL_NAMES\[\]\s*=\s*\{([^}]*)\}", logger)
         self.assertIsNotNone(names, "vkmLog's LEVEL_NAMES")
-        self.assertEqual(build.LEVELS, tuple(re.findall(r'"(\w+)"', names.group(1))))
+        self.assertEqual(project.LEVELS, tuple(re.findall(r'"(\w+)"', names.group(1))))
         cook = (_vkm.ENGINE / "app" / "cook" / "main.cpp").read_text(encoding="utf-8")
         category = re.search(r'#define VKM_LOG_CATEGORY "(\w+)"', cook)
         self.assertIsNotNone(category, "the cook's VKM_LOG_CATEGORY")
-        self.assertEqual(build.COOK_CATEGORY, category.group(1))
+        self.assertEqual(project.COOK_CATEGORY, category.group(1))
 
     def test_vkm_waits_for_the_line_that_the_server_says_once_it_serves(self):
         server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")

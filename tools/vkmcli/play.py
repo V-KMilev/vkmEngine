@@ -10,7 +10,7 @@ from . import shell
 from .build import build_module, up_to_date
 from .engine import development
 from .project import Project, describe
-from .shell import die, note, run, say, show
+from .shell import die, note, run, say, show, stop
 
 # What a server says once it takes players (app/server/main.cpp).
 SERVING = "Serving '"
@@ -98,11 +98,4 @@ def play_together(project: Project, players: int, port: int | None) -> int:
         return 0
     finally:
         # The clients first, so the server does not wait for them to time out.
-        for child in reversed(children):
-            if child.poll() is None:
-                child.terminate()
-        for child in children:
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
+        stop(*reversed(children))

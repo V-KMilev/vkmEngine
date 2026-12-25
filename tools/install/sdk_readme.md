@@ -26,6 +26,7 @@ vkm, vkm.cmd     the command
 bin/             the editor, runtime, cooker and server
 examples/        projects to learn from; `vkm new -t <name>` copies one
 templates/       what a new project starts from
+CHANGELOG.md     what is new, and what to change in a project made for an older release
 shipping/        the engine a packaged game runs on
 include/ lib/    what your game's code compiles against
 python/          the Python vkm runs on

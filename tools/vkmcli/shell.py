@@ -45,11 +45,31 @@ def show(cmd):
     note("+ " + " ".join(map(typed, cmd)))
 
 
+# How long, in seconds, a program that was asked to stop may take before it is ended.
+STOP_TIMEOUT = 5
+
+
+def stop(*children: subprocess.Popen):
+    """Ask the programs that still run to stop, in the order given, and end one that takes longer than STOP_TIMEOUT. Windows has no SIGTERM, so there each is ended at once."""
+    for child in children:
+        child.terminate()
+    for child in children:
+        try:
+            child.wait(timeout=STOP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
 def run(cmd, **kw) -> int:
-    """Run a command with its output on stderr. Say so when it fails."""
+    """Run a command with its output on stderr, and stop it when vkm is stopped meanwhile. Say so when it fails."""
     if VERBOSE:
         show(cmd)
-    rc = subprocess.call([str(c) for c in cmd], stdout=sys.stderr, **kw)
+    child = subprocess.Popen([str(c) for c in cmd], stdout=sys.stderr, **kw)
+    try:
+        rc = child.wait()
+    finally:
+        stop(child)
     if rc and not VERBOSE:
         say(f"{Path(str(cmd[0])).name} exited with code {rc}:")
         show(cmd)
