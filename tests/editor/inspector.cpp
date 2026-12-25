@@ -49,6 +49,7 @@
 #include "resource/asset/material_asset.h"
 #include "resource/asset_ref.h"
 #include "actions/edit_actions.h"
+#include "actions/prefab_actions.h"
 #include "panels/inspector/inspector_panel.h"
 #include "ecs/component/script/script_component.h"
 #include "system/script/behavior.h"

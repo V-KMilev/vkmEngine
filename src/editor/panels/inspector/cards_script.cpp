@@ -288,7 +288,7 @@ struct CardChoice {
 
 CardChoice drawBehaviors(CardContext& card, ScriptComponent& script, bool& edited) {
     // A ScriptComponent is saved as one value, so a prefab instance cannot override a single field of it.
-    const bool instance = static_cast<bool>(Prefab::instanceRootOf(card.scene(), card.id));
+    bool noteDue = static_cast<bool>(Prefab::instanceRootOf(card.scene(), card.id));
     // Carried out after all cards are drawn, because it changes the list that this loop goes through.
     CardChoice choice;
     for (size_t i = 0; i < script.behaviors.size(); ++i) {
@@ -302,7 +302,7 @@ CardChoice drawBehaviors(CardContext& card, ScriptComponent& script, bool& edite
             ImGui::EndPopup();
         }
         if (open) {
-            if (instance) {
+            if (std::exchange(noteDue, false)) {
                 cardNote(
                     Note::Info,
                     "An instance's script values are its prefab's: Apply to Prefab keeps them."
