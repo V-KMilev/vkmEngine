@@ -37,34 +37,6 @@
     },
     {
       "components": {
-        "Hidden": {},
-        "Name": {
-          "value": "Play"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "parent": 1,
-      "uid": 1
-    },
-    {
-      "components": {
         "Name": {
           "value": "Main Menu"
         },
@@ -208,7 +180,7 @@
           "toggleAction": ""
         }
       },
-      "parent": 2,
+      "parent": 1,
       "uid": 7
     },
     {
@@ -243,7 +215,7 @@
           "toggleAction": "Menu"
         }
       },
-      "parent": 2,
+      "parent": 1,
       "uid": 8
     },
     {
@@ -321,7 +293,7 @@
           "texture": ""
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 9
     },
     {
@@ -394,7 +366,7 @@
           "wrap": false
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 10
     },
     {
@@ -472,7 +444,7 @@
           "texture": ""
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 289
     },
     {
@@ -545,7 +517,7 @@
           "wrap": false
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 17
     },
     {
@@ -598,7 +570,7 @@
           ]
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 18
     },
     {
@@ -639,7 +611,7 @@
           ]
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 19
     },
     {
@@ -692,7 +664,7 @@
           ]
         }
       },
-      "parent": 3,
+      "parent": 2,
       "uid": 20
     },
     {
@@ -770,7 +742,7 @@
           "texture": ""
         }
       },
-      "parent": 4,
+      "parent": 3,
       "uid": 21
     },
     {
@@ -843,7 +815,7 @@
           "wrap": false
         }
       },
-      "parent": 4,
+      "parent": 3,
       "uid": 22
     },
     {
@@ -895,7 +867,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Point at a setting to read what it does."
         },
         "UIImage": {
@@ -925,7 +897,7 @@
           "texture": ""
         }
       },
-      "parent": 4,
+      "parent": 3,
       "uid": 174
     },
     {
@@ -1042,7 +1014,7 @@
           "wrap": false
         }
       },
-      "parent": 4,
+      "parent": 3,
       "uid": 36
     },
     {
@@ -1120,7 +1092,7 @@
           "texture": ""
         }
       },
-      "parent": 5,
+      "parent": 4,
       "uid": 74
     },
     {
@@ -1193,7 +1165,7 @@
           "wrap": false
         }
       },
-      "parent": 5,
+      "parent": 4,
       "uid": 75
     },
     {
@@ -1310,7 +1282,7 @@
           "wrap": false
         }
       },
-      "parent": 5,
+      "parent": 4,
       "uid": 76
     },
     {
@@ -1362,7 +1334,7 @@
           ]
         }
       },
-      "parent": 6,
+      "parent": 5,
       "uid": 77
     },
     {
@@ -1415,7 +1387,7 @@
           ]
         }
       },
-      "parent": 6,
+      "parent": 5,
       "uid": 78
     },
     {
@@ -1457,7 +1429,7 @@
           ]
         }
       },
-      "parent": 6,
+      "parent": 5,
       "uid": 79
     },
     {
@@ -1543,7 +1515,7 @@
           "wrap": false
         }
       },
-      "parent": 6,
+      "parent": 5,
       "uid": 171
     },
     {
@@ -1621,7 +1593,7 @@
           "texture": ""
         }
       },
-      "parent": 7,
+      "parent": 6,
       "uid": 80
     },
     {
@@ -1694,7 +1666,7 @@
           "wrap": false
         }
       },
-      "parent": 7,
+      "parent": 6,
       "uid": 81
     },
     {
@@ -1772,7 +1744,7 @@
           "texture": ""
         }
       },
-      "parent": 7,
+      "parent": 6,
       "uid": 290
     },
     {
@@ -1850,7 +1822,7 @@
           "texture": ""
         }
       },
-      "parent": 7,
+      "parent": 6,
       "uid": 291
     },
     {
@@ -1946,7 +1918,7 @@
           ]
         }
       },
-      "parent": 10,
+      "parent": 9,
       "uid": 292
     },
     {
@@ -2042,7 +2014,7 @@
           ]
         }
       },
-      "parent": 10,
+      "parent": 9,
       "uid": 293
     },
     {
@@ -2138,7 +2110,7 @@
           ]
         }
       },
-      "parent": 10,
+      "parent": 9,
       "uid": 294
     },
     {
@@ -2234,7 +2206,7 @@
           ]
         }
       },
-      "parent": 10,
+      "parent": 9,
       "uid": 295
     },
     {
@@ -2330,7 +2302,7 @@
           ]
         }
       },
-      "parent": 10,
+      "parent": 9,
       "uid": 296
     },
     {
@@ -2408,7 +2380,7 @@
           "texture": ""
         }
       },
-      "parent": 12,
+      "parent": 11,
       "uid": 87
     },
     {
@@ -2481,7 +2453,7 @@
           "wrap": false
         }
       },
-      "parent": 12,
+      "parent": 11,
       "uid": 88
     },
     {
@@ -2554,7 +2526,7 @@
           "wrap": false
         }
       },
-      "parent": 14,
+      "parent": 13,
       "uid": 297
     },
     {
@@ -2627,7 +2599,7 @@
           "wrap": false
         }
       },
-      "parent": 14,
+      "parent": 13,
       "uid": 298
     },
     {
@@ -2679,7 +2651,7 @@
           ]
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 299
     },
     {
@@ -2757,7 +2729,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 300
     },
     {
@@ -2809,7 +2781,7 @@
           ]
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 301
     },
     {
@@ -2861,7 +2833,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How you see the yard and aim in it."
         },
         "UIImage": {
@@ -2891,7 +2863,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 302
     },
     {
@@ -2944,7 +2916,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one. PRONE toggles: press it or JUMP to stand; CROUCH rises to a crouch."
         },
         "UIImage": {
@@ -2974,7 +2946,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 303
     },
     {
@@ -3027,7 +2999,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UIImage": {
@@ -3057,7 +3029,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 304
     },
     {
@@ -3110,7 +3082,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How the yard is drawn. Higher looks better, lower runs faster."
         },
         "UIImage": {
@@ -3140,7 +3112,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 305
     },
     {
@@ -3193,7 +3165,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How loud the game plays."
         },
         "UIImage": {
@@ -3223,7 +3195,7 @@
           "texture": ""
         }
       },
-      "parent": 17,
+      "parent": 16,
       "uid": 306
     },
     {
@@ -3301,7 +3273,7 @@
           "texture": ""
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 235
     },
     {
@@ -3379,7 +3351,7 @@
           "texture": ""
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 236
     },
     {
@@ -3457,7 +3429,7 @@
           "texture": "assets/effects/splat.png"
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 533
     },
     {
@@ -3510,7 +3482,7 @@
           ]
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 102
     },
     {
@@ -3583,7 +3555,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 103
     },
     {
@@ -3656,7 +3628,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 104
     },
     {
@@ -3729,7 +3701,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 534
     },
     {
@@ -3802,7 +3774,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 106
     },
     {
@@ -3854,7 +3826,7 @@
           ]
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 107
     },
     {
@@ -3906,7 +3878,7 @@
           ]
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 108
     },
     {
@@ -3979,7 +3951,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 109
     },
     {
@@ -4052,7 +4024,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 237
     },
     {
@@ -4125,7 +4097,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 110
     },
     {
@@ -4198,7 +4170,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 111
     },
     {
@@ -4276,7 +4248,7 @@
           "texture": ""
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 238
     },
     {
@@ -4328,7 +4300,7 @@
           ]
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 535
     },
     {
@@ -4401,7 +4373,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 112
     },
     {
@@ -4474,7 +4446,7 @@
           "wrap": false
         }
       },
-      "parent": 22,
+      "parent": 21,
       "uid": 113
     },
     {
@@ -4552,7 +4524,7 @@
           "texture": ""
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 114
     },
     {
@@ -4625,7 +4597,7 @@
           "wrap": false
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 115
     },
     {
@@ -4698,7 +4670,7 @@
           "wrap": false
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 116
     },
     {
@@ -4771,7 +4743,7 @@
           "wrap": false
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 117
     },
     {
@@ -4823,7 +4795,7 @@
           ]
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 118
     },
     {
@@ -4902,7 +4874,7 @@
           "texture": ""
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 119
     },
     {
@@ -4981,7 +4953,7 @@
           "texture": ""
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 120
     },
     {
@@ -5060,7 +5032,7 @@
           "texture": ""
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 121
     },
     {
@@ -5139,7 +5111,7 @@
           "texture": ""
         }
       },
-      "parent": 23,
+      "parent": 22,
       "uid": 122
     },
     {
@@ -5235,7 +5207,7 @@
           ]
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 307
     },
     {
@@ -5308,7 +5280,7 @@
           "wrap": false
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 308
     },
     {
@@ -5386,7 +5358,7 @@
           "texture": ""
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 309
     },
     {
@@ -5442,7 +5414,7 @@
           "spacing": 12.0
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 310
     },
     {
@@ -5538,11 +5510,12 @@
           ]
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 311
     },
     {
       "components": {
+        "Hidden": {},
         "Name": {
           "value": "Restart"
         },
@@ -5622,7 +5595,7 @@
           ],
           "position": [
             0.0,
-            362.0
+            486.0
           ],
           "relativeSize": [
             0.0,
@@ -5634,12 +5607,11 @@
           ]
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 312
     },
     {
       "components": {
-        "Hidden": {},
         "Name": {
           "value": "Leave"
         },
@@ -5731,7 +5703,7 @@
           ]
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 313
     },
     {
@@ -5827,7 +5799,7 @@
           ]
         }
       },
-      "parent": 28,
+      "parent": 27,
       "uid": 314
     },
     {
@@ -5879,7 +5851,7 @@
           ]
         }
       },
-      "parent": 29,
+      "parent": 28,
       "uid": 315
     },
     {
@@ -5932,7 +5904,7 @@
           ]
         }
       },
-      "parent": 29,
+      "parent": 28,
       "uid": 316
     },
     {
@@ -6005,7 +5977,7 @@
           "wrap": false
         }
       },
-      "parent": 30,
+      "parent": 29,
       "uid": 317
     },
     {
@@ -6078,7 +6050,7 @@
           "wrap": false
         }
       },
-      "parent": 30,
+      "parent": 29,
       "uid": 318
     },
     {
@@ -6151,7 +6123,7 @@
           "wrap": false
         }
       },
-      "parent": 31,
+      "parent": 30,
       "uid": 319
     },
     {
@@ -6224,7 +6196,7 @@
           "wrap": false
         }
       },
-      "parent": 31,
+      "parent": 30,
       "uid": 320
     },
     {
@@ -6297,7 +6269,7 @@
           "wrap": false
         }
       },
-      "parent": 32,
+      "parent": 31,
       "uid": 321
     },
     {
@@ -6370,7 +6342,7 @@
           "wrap": false
         }
       },
-      "parent": 32,
+      "parent": 31,
       "uid": 322
     },
     {
@@ -6443,7 +6415,7 @@
           "wrap": false
         }
       },
-      "parent": 33,
+      "parent": 32,
       "uid": 323
     },
     {
@@ -6516,7 +6488,7 @@
           "wrap": false
         }
       },
-      "parent": 33,
+      "parent": 32,
       "uid": 324
     },
     {
@@ -6589,7 +6561,7 @@
           "wrap": false
         }
       },
-      "parent": 34,
+      "parent": 33,
       "uid": 325
     },
     {
@@ -6662,7 +6634,7 @@
           "wrap": false
         }
       },
-      "parent": 34,
+      "parent": 33,
       "uid": 326
     },
     {
@@ -6779,11 +6751,11 @@
           "wrap": false
         },
         "UITextField": {
-          "caret": 236,
+          "caret": 235,
           "maxLength": 0
         }
       },
-      "parent": 35,
+      "parent": 34,
       "uid": 127
     },
     {
@@ -6879,7 +6851,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How you see the yard and aim in it."
         },
         "UITab": {
@@ -6889,7 +6861,7 @@
             0.55,
             0.28
           ],
-          "page": 42
+          "page": 41
         },
         "UIText": {
           "align": "Center",
@@ -6913,7 +6885,7 @@
           "wrap": false
         }
       },
-      "parent": 39,
+      "parent": 38,
       "uid": 327
     },
     {
@@ -7009,7 +6981,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The key for each action. Click one, then press the new key; Escape keeps the old one. PRONE toggles: press it or JUMP to stand; CROUCH rises to a crouch."
         },
         "UITab": {
@@ -7019,7 +6991,7 @@
             0.55,
             0.28
           ],
-          "page": 43
+          "page": 42
         },
         "UIText": {
           "align": "Center",
@@ -7043,7 +7015,7 @@
           "wrap": false
         }
       },
-      "parent": 39,
+      "parent": 38,
       "uid": 328
     },
     {
@@ -7139,7 +7111,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How the game fills your screen, and how often it draws."
         },
         "UITab": {
@@ -7149,7 +7121,7 @@
             0.55,
             0.28
           ],
-          "page": 44
+          "page": 43
         },
         "UIText": {
           "align": "Center",
@@ -7173,7 +7145,7 @@
           "wrap": false
         }
       },
-      "parent": 39,
+      "parent": 38,
       "uid": 329
     },
     {
@@ -7269,7 +7241,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How the yard is drawn. Higher looks better, lower runs faster."
         },
         "UITab": {
@@ -7279,7 +7251,7 @@
             0.55,
             0.28
           ],
-          "page": 45
+          "page": 44
         },
         "UIText": {
           "align": "Center",
@@ -7303,7 +7275,7 @@
           "wrap": false
         }
       },
-      "parent": 39,
+      "parent": 38,
       "uid": 330
     },
     {
@@ -7399,7 +7371,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How loud the game plays."
         },
         "UITab": {
@@ -7409,7 +7381,7 @@
             0.55,
             0.28
           ],
-          "page": 46
+          "page": 45
         },
         "UIText": {
           "align": "Center",
@@ -7433,7 +7405,7 @@
           "wrap": false
         }
       },
-      "parent": 39,
+      "parent": 38,
       "uid": 331
     },
     {
@@ -7511,7 +7483,7 @@
           "texture": ""
         }
       },
-      "parent": 41,
+      "parent": 40,
       "uid": 332
     },
     {
@@ -7584,7 +7556,7 @@
           "wrap": true
         }
       },
-      "parent": 41,
+      "parent": 40,
       "uid": 333
     },
     {
@@ -7657,7 +7629,7 @@
           "wrap": false
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 334
     },
     {
@@ -7735,7 +7707,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 335
     },
     {
@@ -7787,7 +7759,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How much of the yard you see, top to bottom. Wider shows more round you, narrower draws it closer."
         },
         "UIImage": {
@@ -7817,7 +7789,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 336
     },
     {
@@ -7869,7 +7841,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The mark on your aim, in your paint."
         },
         "UIImage": {
@@ -7899,7 +7871,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 337
     },
     {
@@ -7972,7 +7944,7 @@
           "wrap": false
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 338
     },
     {
@@ -8050,7 +8022,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 339
     },
     {
@@ -8102,7 +8074,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How fast the view turns as the mouse moves."
         },
         "UIImage": {
@@ -8132,7 +8104,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 340
     },
     {
@@ -8184,7 +8156,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "On, moving the mouse up turns the view down, as a flight stick does."
         },
         "UIImage": {
@@ -8214,7 +8186,7 @@
           "texture": ""
         }
       },
-      "parent": 42,
+      "parent": 41,
       "uid": 341
     },
     {
@@ -8287,7 +8259,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 342
     },
     {
@@ -8365,7 +8337,7 @@
           "texture": ""
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 343
     },
     {
@@ -8438,7 +8410,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 344
     },
     {
@@ -8560,7 +8532,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 345
     },
     {
@@ -8633,7 +8605,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 346
     },
     {
@@ -8755,7 +8727,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 347
     },
     {
@@ -8828,7 +8800,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 348
     },
     {
@@ -8950,7 +8922,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 349
     },
     {
@@ -9023,7 +8995,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 350
     },
     {
@@ -9145,7 +9117,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 351
     },
     {
@@ -9218,7 +9190,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 352
     },
     {
@@ -9340,7 +9312,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 353
     },
     {
@@ -9413,7 +9385,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 354
     },
     {
@@ -9535,7 +9507,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 355
     },
     {
@@ -9608,7 +9580,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 529
     },
     {
@@ -9730,7 +9702,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 530
     },
     {
@@ -9803,7 +9775,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 531
     },
     {
@@ -9925,7 +9897,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 532
     },
     {
@@ -9998,7 +9970,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 358
     },
     {
@@ -10076,7 +10048,7 @@
           "texture": ""
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 359
     },
     {
@@ -10149,7 +10121,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 360
     },
     {
@@ -10271,7 +10243,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 361
     },
     {
@@ -10344,7 +10316,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 362
     },
     {
@@ -10422,7 +10394,7 @@
           "texture": ""
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 363
     },
     {
@@ -10495,7 +10467,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 364
     },
     {
@@ -10617,7 +10589,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 365
     },
     {
@@ -10690,7 +10662,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 366
     },
     {
@@ -10812,7 +10784,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 367
     },
     {
@@ -10885,7 +10857,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 368
     },
     {
@@ -11007,7 +10979,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 369
     },
     {
@@ -11080,7 +11052,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 370
     },
     {
@@ -11158,7 +11130,7 @@
           "texture": ""
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 371
     },
     {
@@ -11231,7 +11203,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 372
     },
     {
@@ -11353,7 +11325,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 373
     },
     {
@@ -11426,7 +11398,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 374
     },
     {
@@ -11548,7 +11520,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 375
     },
     {
@@ -11621,7 +11593,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 376
     },
     {
@@ -11743,7 +11715,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 377
     },
     {
@@ -11816,7 +11788,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 378
     },
     {
@@ -11938,7 +11910,7 @@
           "wrap": false
         }
       },
-      "parent": 43,
+      "parent": 42,
       "uid": 379
     },
     {
@@ -12011,7 +11983,7 @@
           "wrap": false
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 380
     },
     {
@@ -12089,7 +12061,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 381
     },
     {
@@ -12141,7 +12113,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Fill the whole screen, or play in a window beside your other ones."
         },
         "UIImage": {
@@ -12171,7 +12143,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 382
     },
     {
@@ -12223,7 +12195,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The share of the screen's pixels the yard is drawn at. Lower runs faster; the words stay sharp."
         },
         "UIImage": {
@@ -12253,7 +12225,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 383
     },
     {
@@ -12305,7 +12277,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Wait for the screen between frames, so no frame tears. Off shows each one sooner."
         },
         "UIImage": {
@@ -12335,7 +12307,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 384
     },
     {
@@ -12387,7 +12359,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The most frames drawn each second. A cap saves power and keeps the machine quiet."
         },
         "UIImage": {
@@ -12417,7 +12389,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 385
     },
     {
@@ -12490,7 +12462,7 @@
           "wrap": false
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 386
     },
     {
@@ -12568,7 +12540,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 387
     },
     {
@@ -12620,7 +12592,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "The frame rate and its lows, each frame's work, the latency, and online the ping and the loss, in the top right corner."
         },
         "UIImage": {
@@ -12650,7 +12622,7 @@
           "texture": ""
         }
       },
-      "parent": 44,
+      "parent": 43,
       "uid": 388
     },
     {
@@ -12723,7 +12695,7 @@
           "wrap": false
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 389
     },
     {
@@ -12801,7 +12773,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 390
     },
     {
@@ -12853,7 +12825,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Sets every option below at once. Change one of them and it reads CUSTOM."
         },
         "UIImage": {
@@ -12883,7 +12855,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 391
     },
     {
@@ -12956,7 +12928,7 @@
           "wrap": false
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 392
     },
     {
@@ -13034,7 +13006,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 393
     },
     {
@@ -13086,7 +13058,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How sharp the shadows are. Higher takes more memory and time."
         },
         "UIImage": {
@@ -13116,7 +13088,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 394
     },
     {
@@ -13168,7 +13140,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Shadow edges that blur the further they fall from what casts them, as in real light."
         },
         "UIImage": {
@@ -13198,7 +13170,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 395
     },
     {
@@ -13250,7 +13222,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Smooths the stair steps along edges. More samples are smoother and cost more."
         },
         "UIImage": {
@@ -13280,7 +13252,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 396
     },
     {
@@ -13332,7 +13304,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Keeps the ground and the walls sharp where they are seen at a slant, far off."
         },
         "UIImage": {
@@ -13362,7 +13334,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 397
     },
     {
@@ -13414,7 +13386,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Darkens corners and creases, where little light reaches."
         },
         "UIImage": {
@@ -13444,7 +13416,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 398
     },
     {
@@ -13496,7 +13468,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Shiny surfaces mirror what is in view."
         },
         "UIImage": {
@@ -13526,7 +13498,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 399
     },
     {
@@ -13578,7 +13550,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "Bright light glows softly into what is around it."
         },
         "UIImage": {
@@ -13608,7 +13580,7 @@
           "texture": ""
         }
       },
-      "parent": 45,
+      "parent": 44,
       "uid": 400
     },
     {
@@ -13681,7 +13653,7 @@
           "wrap": false
         }
       },
-      "parent": 46,
+      "parent": 45,
       "uid": 401
     },
     {
@@ -13759,7 +13731,7 @@
           "texture": ""
         }
       },
-      "parent": 46,
+      "parent": 45,
       "uid": 402
     },
     {
@@ -13811,7 +13783,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How loud the whole game plays."
         },
         "UIImage": {
@@ -13841,7 +13813,7 @@
           "texture": ""
         }
       },
-      "parent": 46,
+      "parent": 45,
       "uid": 403
     },
     {
@@ -13893,7 +13865,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How loud the menus' music plays."
         },
         "UIImage": {
@@ -13923,7 +13895,7 @@
           "texture": ""
         }
       },
-      "parent": 46,
+      "parent": 45,
       "uid": 517
     },
     {
@@ -13975,7 +13947,7 @@
           ]
         },
         "UIHint": {
-          "line": 101,
+          "line": 100,
           "text": "How loud the markers, the paint, the targets and the field play."
         },
         "UIImage": {
@@ -14005,7 +13977,7 @@
           "texture": ""
         }
       },
-      "parent": 46,
+      "parent": 45,
       "uid": 518
     },
     {
@@ -14078,7 +14050,7 @@
           "wrap": false
         }
       },
-      "parent": 50,
+      "parent": 49,
       "uid": 129
     },
     {
@@ -14151,7 +14123,7 @@
           "wrap": false
         }
       },
-      "parent": 50,
+      "parent": 49,
       "uid": 130
     },
     {
@@ -14224,7 +14196,7 @@
           "wrap": false
         }
       },
-      "parent": 50,
+      "parent": 49,
       "uid": 131
     },
     {
@@ -14277,7 +14249,7 @@
           ]
         }
       },
-      "parent": 55,
+      "parent": 54,
       "uid": 132
     },
     {
@@ -14330,7 +14302,7 @@
           ]
         }
       },
-      "parent": 55,
+      "parent": 54,
       "uid": 133
     },
     {
@@ -14383,7 +14355,7 @@
           ]
         }
       },
-      "parent": 55,
+      "parent": 54,
       "uid": 134
     },
     {
@@ -14461,7 +14433,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 264
     },
     {
@@ -14539,7 +14511,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 265
     },
     {
@@ -14617,7 +14589,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 266
     },
     {
@@ -14695,7 +14667,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 267
     },
     {
@@ -14774,7 +14746,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 404
     },
     {
@@ -14853,7 +14825,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 405
     },
     {
@@ -14932,7 +14904,7 @@
           "texture": ""
         }
       },
-      "parent": 56,
+      "parent": 55,
       "uid": 406
     },
     {
@@ -15010,7 +14982,7 @@
           "texture": ""
         }
       },
-      "parent": 61,
+      "parent": 60,
       "uid": 268
     },
     {
@@ -15083,7 +15055,7 @@
           "wrap": false
         }
       },
-      "parent": 62,
+      "parent": 61,
       "uid": 540
     },
     {
@@ -15156,7 +15128,7 @@
           "wrap": false
         }
       },
-      "parent": 62,
+      "parent": 61,
       "uid": 539
     },
     {
@@ -15234,7 +15206,7 @@
           "texture": ""
         }
       },
-      "parent": 62,
+      "parent": 61,
       "uid": 541
     },
     {
@@ -15307,7 +15279,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 542
     },
     {
@@ -15380,7 +15352,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 136
     },
     {
@@ -15453,7 +15425,7 @@
           "wrap": false
         }
       },
-      "parent": 69,
+      "parent": 68,
       "uid": 137
     },
     {
@@ -15526,7 +15498,7 @@
           "wrap": false
         }
       },
-      "parent": 70,
+      "parent": 69,
       "uid": 138
     },
     {
@@ -15599,7 +15571,7 @@
           "wrap": false
         }
       },
-      "parent": 70,
+      "parent": 69,
       "uid": 543
     },
     {
@@ -15672,7 +15644,7 @@
           "wrap": false
         }
       },
-      "parent": 70,
+      "parent": 69,
       "uid": 140
     },
     {
@@ -15745,7 +15717,7 @@
           "wrap": false
         }
       },
-      "parent": 70,
+      "parent": 69,
       "uid": 141
     },
     {
@@ -15818,7 +15790,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 142
     },
     {
@@ -15891,7 +15863,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 544
     },
     {
@@ -15964,7 +15936,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 144
     },
     {
@@ -16037,7 +16009,7 @@
           "wrap": false
         }
       },
-      "parent": 71,
+      "parent": 70,
       "uid": 145
     },
     {
@@ -16110,7 +16082,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 146
     },
     {
@@ -16183,7 +16155,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 545
     },
     {
@@ -16256,7 +16228,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 148
     },
     {
@@ -16329,7 +16301,7 @@
           "wrap": false
         }
       },
-      "parent": 72,
+      "parent": 71,
       "uid": 149
     },
     {
@@ -16402,7 +16374,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 150
     },
     {
@@ -16475,7 +16447,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 546
     },
     {
@@ -16548,7 +16520,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 152
     },
     {
@@ -16621,7 +16593,7 @@
           "wrap": false
         }
       },
-      "parent": 73,
+      "parent": 72,
       "uid": 153
     },
     {
@@ -16694,7 +16666,7 @@
           "wrap": false
         }
       },
-      "parent": 74,
+      "parent": 73,
       "uid": 407
     },
     {
@@ -16767,7 +16739,7 @@
           "wrap": false
         }
       },
-      "parent": 74,
+      "parent": 73,
       "uid": 408
     },
     {
@@ -16884,7 +16856,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 409
     },
     {
@@ -17001,7 +16973,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 410
     },
     {
@@ -17118,7 +17090,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 411
     },
     {
@@ -17235,7 +17207,7 @@
           "wrap": false
         }
       },
-      "parent": 77,
+      "parent": 76,
       "uid": 412
     },
     {
@@ -17308,7 +17280,7 @@
           "wrap": false
         }
       },
-      "parent": 78,
+      "parent": 77,
       "uid": 413
     },
     {
@@ -17381,7 +17353,7 @@
           "wrap": false
         }
       },
-      "parent": 78,
+      "parent": 77,
       "uid": 414
     },
     {
@@ -17454,7 +17426,7 @@
           "wrap": false
         }
       },
-      "parent": 79,
+      "parent": 78,
       "uid": 415
     },
     {
@@ -17527,7 +17499,7 @@
           "wrap": false
         }
       },
-      "parent": 79,
+      "parent": 78,
       "uid": 416
     },
     {
@@ -17600,7 +17572,7 @@
           "wrap": false
         }
       },
-      "parent": 80,
+      "parent": 79,
       "uid": 417
     },
     {
@@ -17673,7 +17645,7 @@
           "wrap": false
         }
       },
-      "parent": 80,
+      "parent": 79,
       "uid": 418
     },
     {
@@ -17746,7 +17718,7 @@
           "wrap": false
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 419
     },
     {
@@ -17819,7 +17791,7 @@
           "wrap": false
         }
       },
-      "parent": 81,
+      "parent": 80,
       "uid": 420
     },
     {
@@ -17892,7 +17864,7 @@
           "wrap": false
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 421
     },
     {
@@ -17970,7 +17942,7 @@
           "texture": ""
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 422
     },
     {
@@ -18022,7 +17994,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 423
     },
     {
@@ -18074,7 +18046,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 424
     },
     {
@@ -18126,7 +18098,7 @@
           ]
         }
       },
-      "parent": 82,
+      "parent": 81,
       "uid": 425
     },
     {
@@ -18199,7 +18171,7 @@
           "wrap": false
         }
       },
-      "parent": 83,
+      "parent": 82,
       "uid": 426
     },
     {
@@ -18277,7 +18249,7 @@
           "texture": ""
         }
       },
-      "parent": 83,
+      "parent": 82,
       "uid": 427
     },
     {
@@ -18329,7 +18301,7 @@
           ]
         }
       },
-      "parent": 83,
+      "parent": 82,
       "uid": 547
     },
     {
@@ -18381,7 +18353,7 @@
           ]
         }
       },
-      "parent": 83,
+      "parent": 82,
       "uid": 548
     },
     {
@@ -18433,7 +18405,7 @@
           ]
         }
       },
-      "parent": 83,
+      "parent": 82,
       "uid": 430
     },
     {
@@ -18511,7 +18483,7 @@
           "texture": ""
         }
       },
-      "parent": 94,
+      "parent": 93,
       "uid": 154
     },
     {
@@ -18584,7 +18556,7 @@
           "wrap": false
         }
       },
-      "parent": 104,
+      "parent": 103,
       "uid": 431
     },
     {
@@ -18611,9 +18583,9 @@
           ]
         },
         "UIChoice": {
-          "back": 296,
+          "back": 295,
           "index": 0,
-          "next": 297,
+          "next": 296,
           "options": [
             "60\u00b0",
             "65\u00b0",
@@ -18623,7 +18595,7 @@
             "85\u00b0",
             "90\u00b0"
           ],
-          "text": 238
+          "text": 237
         },
         "UIElement": {
           "anchor": [
@@ -18677,7 +18649,7 @@
           "wrap": false
         }
       },
-      "parent": 104,
+      "parent": 103,
       "uid": 432
     },
     {
@@ -18750,7 +18722,7 @@
           "wrap": false
         }
       },
-      "parent": 105,
+      "parent": 104,
       "uid": 433
     },
     {
@@ -18777,16 +18749,16 @@
           ]
         },
         "UIChoice": {
-          "back": 298,
+          "back": 297,
           "index": 0,
-          "next": 299,
+          "next": 298,
           "options": [
             "TICKS",
             "TICKS AND DOT",
             "DOT",
             "RING"
           ],
-          "text": 240
+          "text": 239
         },
         "UIElement": {
           "anchor": [
@@ -18840,7 +18812,7 @@
           "wrap": false
         }
       },
-      "parent": 105,
+      "parent": 104,
       "uid": 434
     },
     {
@@ -18913,7 +18885,7 @@
           "wrap": false
         }
       },
-      "parent": 108,
+      "parent": 107,
       "uid": 435
     },
     {
@@ -19011,18 +18983,18 @@
         "UISetting": {
           "choice": "MouseSensitivity",
           "name": "",
-          "readout": 302
+          "readout": 301
         },
         "UISlider": {
-          "fill": 300,
-          "knob": 301,
+          "fill": 299,
+          "knob": 300,
           "maxValue": 2.0,
           "minValue": 0.2,
           "step": 0.05,
           "value": 0.2
         }
       },
-      "parent": 108,
+      "parent": 107,
       "uid": 436
     },
     {
@@ -19095,7 +19067,7 @@
           "wrap": false
         }
       },
-      "parent": 109,
+      "parent": 108,
       "uid": 437
     },
     {
@@ -19122,14 +19094,14 @@
           ]
         },
         "UIChoice": {
-          "back": 303,
+          "back": 302,
           "index": 0,
-          "next": 304,
+          "next": 303,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 244
+          "text": 243
         },
         "UIElement": {
           "anchor": [
@@ -19183,7 +19155,7 @@
           "wrap": false
         }
       },
-      "parent": 109,
+      "parent": 108,
       "uid": 438
     },
     {
@@ -19256,7 +19228,7 @@
           "wrap": false
         }
       },
-      "parent": 152,
+      "parent": 151,
       "uid": 439
     },
     {
@@ -19283,14 +19255,14 @@
           ]
         },
         "UIChoice": {
-          "back": 305,
+          "back": 304,
           "index": 0,
-          "next": 306,
+          "next": 305,
           "options": [
             "WINDOW",
             "FULLSCREEN"
           ],
-          "text": 246
+          "text": 245
         },
         "UIElement": {
           "anchor": [
@@ -19344,7 +19316,7 @@
           "wrap": false
         }
       },
-      "parent": 152,
+      "parent": 151,
       "uid": 440
     },
     {
@@ -19417,7 +19389,7 @@
           "wrap": false
         }
       },
-      "parent": 153,
+      "parent": 152,
       "uid": 441
     },
     {
@@ -19444,9 +19416,9 @@
           ]
         },
         "UIChoice": {
-          "back": 307,
+          "back": 306,
           "index": 0,
-          "next": 308,
+          "next": 307,
           "options": [
             "50%",
             "67%",
@@ -19454,7 +19426,7 @@
             "85%",
             "100%"
           ],
-          "text": 248
+          "text": 247
         },
         "UIElement": {
           "anchor": [
@@ -19508,7 +19480,7 @@
           "wrap": false
         }
       },
-      "parent": 153,
+      "parent": 152,
       "uid": 442
     },
     {
@@ -19581,7 +19553,7 @@
           "wrap": false
         }
       },
-      "parent": 154,
+      "parent": 153,
       "uid": 443
     },
     {
@@ -19608,14 +19580,14 @@
           ]
         },
         "UIChoice": {
-          "back": 309,
+          "back": 308,
           "index": 0,
-          "next": 310,
+          "next": 309,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 250
+          "text": 249
         },
         "UIElement": {
           "anchor": [
@@ -19669,7 +19641,7 @@
           "wrap": false
         }
       },
-      "parent": 154,
+      "parent": 153,
       "uid": 444
     },
     {
@@ -19742,7 +19714,7 @@
           "wrap": false
         }
       },
-      "parent": 155,
+      "parent": 154,
       "uid": 445
     },
     {
@@ -19769,9 +19741,9 @@
           ]
         },
         "UIChoice": {
-          "back": 311,
+          "back": 310,
           "index": 0,
-          "next": 312,
+          "next": 311,
           "options": [
             "30",
             "60",
@@ -19780,7 +19752,7 @@
             "240",
             "NONE"
           ],
-          "text": 252
+          "text": 251
         },
         "UIElement": {
           "anchor": [
@@ -19834,7 +19806,7 @@
           "wrap": false
         }
       },
-      "parent": 155,
+      "parent": 154,
       "uid": 446
     },
     {
@@ -19907,7 +19879,7 @@
           "wrap": false
         }
       },
-      "parent": 158,
+      "parent": 157,
       "uid": 447
     },
     {
@@ -19934,14 +19906,14 @@
           ]
         },
         "UIChoice": {
-          "back": 313,
+          "back": 312,
           "index": 0,
-          "next": 314,
+          "next": 313,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 254
+          "text": 253
         },
         "UIElement": {
           "anchor": [
@@ -19995,7 +19967,7 @@
           "wrap": false
         }
       },
-      "parent": 158,
+      "parent": 157,
       "uid": 448
     },
     {
@@ -20068,7 +20040,7 @@
           "wrap": false
         }
       },
-      "parent": 161,
+      "parent": 160,
       "uid": 449
     },
     {
@@ -20095,9 +20067,9 @@
           ]
         },
         "UIChoice": {
-          "back": 315,
+          "back": 314,
           "index": 0,
-          "next": 316,
+          "next": 315,
           "options": [
             "PERFORMANCE",
             "LOW",
@@ -20106,7 +20078,7 @@
             "MAX",
             "CUSTOM"
           ],
-          "text": 256
+          "text": 255
         },
         "UIElement": {
           "anchor": [
@@ -20160,7 +20132,7 @@
           "wrap": false
         }
       },
-      "parent": 161,
+      "parent": 160,
       "uid": 450
     },
     {
@@ -20233,7 +20205,7 @@
           "wrap": false
         }
       },
-      "parent": 164,
+      "parent": 163,
       "uid": 451
     },
     {
@@ -20260,15 +20232,15 @@
           ]
         },
         "UIChoice": {
-          "back": 317,
+          "back": 316,
           "index": 0,
-          "next": 318,
+          "next": 317,
           "options": [
             "LOW",
             "MEDIUM",
             "HIGH"
           ],
-          "text": 258
+          "text": 257
         },
         "UIElement": {
           "anchor": [
@@ -20322,7 +20294,7 @@
           "wrap": false
         }
       },
-      "parent": 164,
+      "parent": 163,
       "uid": 452
     },
     {
@@ -20395,7 +20367,7 @@
           "wrap": false
         }
       },
-      "parent": 165,
+      "parent": 164,
       "uid": 453
     },
     {
@@ -20422,14 +20394,14 @@
           ]
         },
         "UIChoice": {
-          "back": 319,
+          "back": 318,
           "index": 0,
-          "next": 320,
+          "next": 319,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 260
+          "text": 259
         },
         "UIElement": {
           "anchor": [
@@ -20483,7 +20455,7 @@
           "wrap": false
         }
       },
-      "parent": 165,
+      "parent": 164,
       "uid": 454
     },
     {
@@ -20556,7 +20528,7 @@
           "wrap": false
         }
       },
-      "parent": 166,
+      "parent": 165,
       "uid": 455
     },
     {
@@ -20583,16 +20555,16 @@
           ]
         },
         "UIChoice": {
-          "back": 321,
+          "back": 320,
           "index": 0,
-          "next": 322,
+          "next": 321,
           "options": [
             "OFF",
             "2\u00d7",
             "4\u00d7",
             "8\u00d7"
           ],
-          "text": 262
+          "text": 261
         },
         "UIElement": {
           "anchor": [
@@ -20646,7 +20618,7 @@
           "wrap": false
         }
       },
-      "parent": 166,
+      "parent": 165,
       "uid": 456
     },
     {
@@ -20719,7 +20691,7 @@
           "wrap": false
         }
       },
-      "parent": 167,
+      "parent": 166,
       "uid": 457
     },
     {
@@ -20746,16 +20718,16 @@
           ]
         },
         "UIChoice": {
-          "back": 323,
+          "back": 322,
           "index": 0,
-          "next": 324,
+          "next": 323,
           "options": [
             "2\u00d7",
             "4\u00d7",
             "8\u00d7",
             "16\u00d7"
           ],
-          "text": 264
+          "text": 263
         },
         "UIElement": {
           "anchor": [
@@ -20809,7 +20781,7 @@
           "wrap": false
         }
       },
-      "parent": 167,
+      "parent": 166,
       "uid": 458
     },
     {
@@ -20882,7 +20854,7 @@
           "wrap": false
         }
       },
-      "parent": 168,
+      "parent": 167,
       "uid": 459
     },
     {
@@ -20909,14 +20881,14 @@
           ]
         },
         "UIChoice": {
-          "back": 325,
+          "back": 324,
           "index": 0,
-          "next": 326,
+          "next": 325,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 266
+          "text": 265
         },
         "UIElement": {
           "anchor": [
@@ -20970,7 +20942,7 @@
           "wrap": false
         }
       },
-      "parent": 168,
+      "parent": 167,
       "uid": 460
     },
     {
@@ -21043,7 +21015,7 @@
           "wrap": false
         }
       },
-      "parent": 169,
+      "parent": 168,
       "uid": 461
     },
     {
@@ -21070,14 +21042,14 @@
           ]
         },
         "UIChoice": {
-          "back": 327,
+          "back": 326,
           "index": 0,
-          "next": 328,
+          "next": 327,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 268
+          "text": 267
         },
         "UIElement": {
           "anchor": [
@@ -21131,7 +21103,7 @@
           "wrap": false
         }
       },
-      "parent": 169,
+      "parent": 168,
       "uid": 462
     },
     {
@@ -21204,7 +21176,7 @@
           "wrap": false
         }
       },
-      "parent": 170,
+      "parent": 169,
       "uid": 463
     },
     {
@@ -21231,14 +21203,14 @@
           ]
         },
         "UIChoice": {
-          "back": 329,
+          "back": 328,
           "index": 0,
-          "next": 330,
+          "next": 329,
           "options": [
             "OFF",
             "ON"
           ],
-          "text": 270
+          "text": 269
         },
         "UIElement": {
           "anchor": [
@@ -21292,7 +21264,7 @@
           "wrap": false
         }
       },
-      "parent": 170,
+      "parent": 169,
       "uid": 464
     },
     {
@@ -21365,7 +21337,7 @@
           "wrap": false
         }
       },
-      "parent": 173,
+      "parent": 172,
       "uid": 465
     },
     {
@@ -21463,18 +21435,18 @@
         "UISetting": {
           "choice": "Volume",
           "name": "",
-          "readout": 333
+          "readout": 332
         },
         "UISlider": {
-          "fill": 331,
-          "knob": 332,
+          "fill": 330,
+          "knob": 331,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 173,
+      "parent": 172,
       "uid": 466
     },
     {
@@ -21547,7 +21519,7 @@
           "wrap": false
         }
       },
-      "parent": 174,
+      "parent": 173,
       "uid": 519
     },
     {
@@ -21645,18 +21617,18 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Music",
-          "readout": 336
+          "readout": 335
         },
         "UISlider": {
-          "fill": 334,
-          "knob": 335,
+          "fill": 333,
+          "knob": 334,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 174,
+      "parent": 173,
       "uid": 520
     },
     {
@@ -21729,7 +21701,7 @@
           "wrap": false
         }
       },
-      "parent": 175,
+      "parent": 174,
       "uid": 521
     },
     {
@@ -21827,18 +21799,18 @@
         "UISetting": {
           "choice": "Volume",
           "name": "Effects",
-          "readout": 339
+          "readout": 338
         },
         "UISlider": {
-          "fill": 337,
-          "knob": 338,
+          "fill": 336,
+          "knob": 337,
           "maxValue": 1.0,
           "minValue": 0.0,
           "step": 0.0,
           "value": 0.0
         }
       },
-      "parent": 175,
+      "parent": 174,
       "uid": 522
     },
     {
@@ -21911,7 +21883,7 @@
           "wrap": false
         }
       },
-      "parent": 179,
+      "parent": 178,
       "uid": 159
     },
     {
@@ -21984,7 +21956,7 @@
           "wrap": false
         }
       },
-      "parent": 179,
+      "parent": 178,
       "uid": 160
     },
     {
@@ -22057,7 +22029,7 @@
           "wrap": false
         }
       },
-      "parent": 180,
+      "parent": 179,
       "uid": 162
     },
     {
@@ -22130,7 +22102,7 @@
           "wrap": false
         }
       },
-      "parent": 180,
+      "parent": 179,
       "uid": 163
     },
     {
@@ -22203,7 +22175,7 @@
           "wrap": false
         }
       },
-      "parent": 181,
+      "parent": 180,
       "uid": 165
     },
     {
@@ -22276,7 +22248,7 @@
           "wrap": false
         }
       },
-      "parent": 181,
+      "parent": 180,
       "uid": 166
     },
     {
@@ -22354,7 +22326,7 @@
           "texture": ""
         }
       },
-      "parent": 192,
+      "parent": 191,
       "uid": 549
     },
     {
@@ -22427,7 +22399,7 @@
           "wrap": false
         }
       },
-      "parent": 228,
+      "parent": 227,
       "uid": 467
     },
     {
@@ -22500,7 +22472,7 @@
           "wrap": false
         }
       },
-      "parent": 228,
+      "parent": 227,
       "uid": 468
     },
     {
@@ -22573,7 +22545,7 @@
           "wrap": false
         }
       },
-      "parent": 229,
+      "parent": 228,
       "uid": 469
     },
     {
@@ -22646,7 +22618,7 @@
           "wrap": false
         }
       },
-      "parent": 229,
+      "parent": 228,
       "uid": 470
     },
     {
@@ -22719,7 +22691,7 @@
           "wrap": false
         }
       },
-      "parent": 230,
+      "parent": 229,
       "uid": 471
     },
     {
@@ -22792,7 +22764,7 @@
           "wrap": false
         }
       },
-      "parent": 230,
+      "parent": 229,
       "uid": 472
     },
     {
@@ -22865,7 +22837,7 @@
           "wrap": false
         }
       },
-      "parent": 233,
+      "parent": 232,
       "uid": 550
     },
     {
@@ -22938,7 +22910,7 @@
           "wrap": false
         }
       },
-      "parent": 233,
+      "parent": 232,
       "uid": 551
     },
     {
@@ -23011,7 +22983,7 @@
           "wrap": false
         }
       },
-      "parent": 234,
+      "parent": 233,
       "uid": 552
     },
     {
@@ -23084,7 +23056,7 @@
           "wrap": false
         }
       },
-      "parent": 234,
+      "parent": 233,
       "uid": 553
     },
     {
@@ -23157,7 +23129,7 @@
           "wrap": false
         }
       },
-      "parent": 235,
+      "parent": 234,
       "uid": 477
     },
     {
@@ -23230,7 +23202,7 @@
           "wrap": false
         }
       },
-      "parent": 235,
+      "parent": 234,
       "uid": 478
     },
     {
@@ -23347,7 +23319,7 @@
           "wrap": false
         }
       },
-      "parent": 238,
+      "parent": 237,
       "uid": 479
     },
     {
@@ -23464,7 +23436,7 @@
           "wrap": false
         }
       },
-      "parent": 238,
+      "parent": 237,
       "uid": 480
     },
     {
@@ -23581,7 +23553,7 @@
           "wrap": false
         }
       },
-      "parent": 240,
+      "parent": 239,
       "uid": 481
     },
     {
@@ -23698,7 +23670,7 @@
           "wrap": false
         }
       },
-      "parent": 240,
+      "parent": 239,
       "uid": 482
     },
     {
@@ -23776,7 +23748,7 @@
           "texture": ""
         }
       },
-      "parent": 242,
+      "parent": 241,
       "uid": 483
     },
     {
@@ -23854,7 +23826,7 @@
           "texture": ""
         }
       },
-      "parent": 242,
+      "parent": 241,
       "uid": 484
     },
     {
@@ -23927,7 +23899,7 @@
           "wrap": false
         }
       },
-      "parent": 242,
+      "parent": 241,
       "uid": 485
     },
     {
@@ -24044,7 +24016,7 @@
           "wrap": false
         }
       },
-      "parent": 244,
+      "parent": 243,
       "uid": 486
     },
     {
@@ -24161,7 +24133,7 @@
           "wrap": false
         }
       },
-      "parent": 244,
+      "parent": 243,
       "uid": 487
     },
     {
@@ -24278,7 +24250,7 @@
           "wrap": false
         }
       },
-      "parent": 246,
+      "parent": 245,
       "uid": 488
     },
     {
@@ -24395,7 +24367,7 @@
           "wrap": false
         }
       },
-      "parent": 246,
+      "parent": 245,
       "uid": 489
     },
     {
@@ -24512,7 +24484,7 @@
           "wrap": false
         }
       },
-      "parent": 248,
+      "parent": 247,
       "uid": 490
     },
     {
@@ -24629,7 +24601,7 @@
           "wrap": false
         }
       },
-      "parent": 248,
+      "parent": 247,
       "uid": 491
     },
     {
@@ -24746,7 +24718,7 @@
           "wrap": false
         }
       },
-      "parent": 250,
+      "parent": 249,
       "uid": 492
     },
     {
@@ -24863,7 +24835,7 @@
           "wrap": false
         }
       },
-      "parent": 250,
+      "parent": 249,
       "uid": 493
     },
     {
@@ -24980,7 +24952,7 @@
           "wrap": false
         }
       },
-      "parent": 252,
+      "parent": 251,
       "uid": 494
     },
     {
@@ -25097,7 +25069,7 @@
           "wrap": false
         }
       },
-      "parent": 252,
+      "parent": 251,
       "uid": 495
     },
     {
@@ -25214,7 +25186,7 @@
           "wrap": false
         }
       },
-      "parent": 254,
+      "parent": 253,
       "uid": 496
     },
     {
@@ -25331,7 +25303,7 @@
           "wrap": false
         }
       },
-      "parent": 254,
+      "parent": 253,
       "uid": 497
     },
     {
@@ -25448,7 +25420,7 @@
           "wrap": false
         }
       },
-      "parent": 256,
+      "parent": 255,
       "uid": 498
     },
     {
@@ -25565,7 +25537,7 @@
           "wrap": false
         }
       },
-      "parent": 256,
+      "parent": 255,
       "uid": 499
     },
     {
@@ -25682,7 +25654,7 @@
           "wrap": false
         }
       },
-      "parent": 258,
+      "parent": 257,
       "uid": 500
     },
     {
@@ -25799,7 +25771,7 @@
           "wrap": false
         }
       },
-      "parent": 258,
+      "parent": 257,
       "uid": 501
     },
     {
@@ -25916,7 +25888,7 @@
           "wrap": false
         }
       },
-      "parent": 260,
+      "parent": 259,
       "uid": 502
     },
     {
@@ -26033,7 +26005,7 @@
           "wrap": false
         }
       },
-      "parent": 260,
+      "parent": 259,
       "uid": 503
     },
     {
@@ -26150,7 +26122,7 @@
           "wrap": false
         }
       },
-      "parent": 262,
+      "parent": 261,
       "uid": 504
     },
     {
@@ -26267,7 +26239,7 @@
           "wrap": false
         }
       },
-      "parent": 262,
+      "parent": 261,
       "uid": 505
     },
     {
@@ -26384,7 +26356,7 @@
           "wrap": false
         }
       },
-      "parent": 264,
+      "parent": 263,
       "uid": 506
     },
     {
@@ -26501,7 +26473,7 @@
           "wrap": false
         }
       },
-      "parent": 264,
+      "parent": 263,
       "uid": 507
     },
     {
@@ -26618,7 +26590,7 @@
           "wrap": false
         }
       },
-      "parent": 266,
+      "parent": 265,
       "uid": 508
     },
     {
@@ -26735,7 +26707,7 @@
           "wrap": false
         }
       },
-      "parent": 266,
+      "parent": 265,
       "uid": 509
     },
     {
@@ -26852,7 +26824,7 @@
           "wrap": false
         }
       },
-      "parent": 268,
+      "parent": 267,
       "uid": 510
     },
     {
@@ -26969,7 +26941,7 @@
           "wrap": false
         }
       },
-      "parent": 268,
+      "parent": 267,
       "uid": 511
     },
     {
@@ -27086,7 +27058,7 @@
           "wrap": false
         }
       },
-      "parent": 270,
+      "parent": 269,
       "uid": 512
     },
     {
@@ -27203,7 +27175,7 @@
           "wrap": false
         }
       },
-      "parent": 270,
+      "parent": 269,
       "uid": 513
     },
     {
@@ -27281,7 +27253,7 @@
           "texture": ""
         }
       },
-      "parent": 272,
+      "parent": 271,
       "uid": 514
     },
     {
@@ -27359,7 +27331,7 @@
           "texture": ""
         }
       },
-      "parent": 272,
+      "parent": 271,
       "uid": 515
     },
     {
@@ -27432,7 +27404,7 @@
           "wrap": false
         }
       },
-      "parent": 272,
+      "parent": 271,
       "uid": 516
     },
     {
@@ -27510,7 +27482,7 @@
           "texture": ""
         }
       },
-      "parent": 274,
+      "parent": 273,
       "uid": 523
     },
     {
@@ -27588,7 +27560,7 @@
           "texture": ""
         }
       },
-      "parent": 274,
+      "parent": 273,
       "uid": 524
     },
     {
@@ -27661,7 +27633,7 @@
           "wrap": false
         }
       },
-      "parent": 274,
+      "parent": 273,
       "uid": 525
     },
     {
@@ -27739,7 +27711,7 @@
           "texture": ""
         }
       },
-      "parent": 276,
+      "parent": 275,
       "uid": 526
     },
     {
@@ -27817,7 +27789,7 @@
           "texture": ""
         }
       },
-      "parent": 276,
+      "parent": 275,
       "uid": 527
     },
     {
@@ -27890,7 +27862,7 @@
           "wrap": false
         }
       },
-      "parent": 276,
+      "parent": 275,
       "uid": 528
     },
     {
@@ -27963,7 +27935,7 @@
           "wrap": false
         }
       },
-      "parent": 277,
+      "parent": 276,
       "uid": 554
     },
     {
@@ -28036,7 +28008,7 @@
           "wrap": false
         }
       },
-      "parent": 279,
+      "parent": 278,
       "uid": 555
     },
     {
@@ -28109,7 +28081,7 @@
           "wrap": false
         }
       },
-      "parent": 281,
+      "parent": 280,
       "uid": 556
     }
   ],

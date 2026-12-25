@@ -9,7 +9,6 @@ namespace Paintball {
 
 void PodBox::onStart() {
     m_pods = findPart("Pods");
-    if (isAuthority()) getOrAdd<Pickup>();
     // The Zone is a body of its own, so the box hears it through the event: while a player stands in it too, as the box fills again.
     subscribe([this, zone = findPart("Zone")](const TriggerEvent& touch) {
         // Asked at each touch: hosting or joining from the menu keeps this world.
@@ -28,6 +27,8 @@ void PodBox::onStart() {
 }
 
 void PodBox::onUpdate(float) {
+    // Not in onStart, which runs offline behind the main menu: to an end that joins from there, the server's count would be news.
+    if (isAuthority()) getOrAdd<Pickup>();
     const Pickup* pickup = tryGet<Pickup>();
     if (!pickup) return;
     if (m_taken.rise(pickup->taken) > 0) playSound(taken);

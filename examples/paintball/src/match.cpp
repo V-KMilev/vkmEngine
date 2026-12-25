@@ -102,9 +102,11 @@ void Match::advance(Round& round, double now) {
         if (!won) return;
         round.winner = get<Player>(won).paint;
         ++get<Player>(won).roundWins;
-        for (auto& [id, record] : carried<Roster>()) record.roundWins += record.entity == won ? 1 : 0;
     } else {
-        // A restart spawns each player again, with what the Roster holds of them.
+        // A restart spawns each player anew, as the Roster has them.
+        scene().forEach<Player>([&](EntityId id, Player& player) {
+            carried<Roster>()[net().playerOf(id)] = {player.paint, player.roundWins};
+        });
         restartScene();
     }
 }

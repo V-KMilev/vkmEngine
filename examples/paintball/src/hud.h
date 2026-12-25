@@ -65,6 +65,7 @@ class Hud : public Engine::Behavior<Hud> {
         struct FeedLine {
             PaintColor shooter = PaintColor::Red;
             PaintColor victim  = PaintColor::Red;
+            PaintColor own     = PaintColor::Red;  ///< This end's then, which the line calls YOU: a player can change paint while it shows.
             double     until   = 0.0;
         };
 

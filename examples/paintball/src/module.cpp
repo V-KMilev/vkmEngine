@@ -36,15 +36,14 @@ void vkmSetupNetwork(GamePlayers& players) {
             const std::optional<Transform> at = Paintball::farthestSpawn(scene);
             const EntityId player = at ? players.instantiateShared(scene, resources, PLAYER, *at) : EntityId{};
             if (!player) return player;
-            // The paint they had last round unless another player shoots it, else the first nobody shoots.
-            Paintball::Kept& kept = players.carried<Paintball::Roster>()[id];
-            for (const Paintball::PaintColor paint : Paintball::PAINTS) {
-                if (Paintball::isWorn(scene, kept.paint)) kept.paint = paint;
-            }
-            kept.entity = player;
+            const Paintball::Kept kept = players.carried<Paintball::Roster>()[id];
             Paintball::Player joined;
             joined.paint     = kept.paint;
             joined.roundWins = kept.roundWins;
+            // The paint they had last round unless another player shoots it, else the first nobody shoots.
+            for (const Paintball::PaintColor paint : Paintball::PAINTS) {
+                if (Paintball::isWorn(scene, joined.paint)) joined.paint = paint;
+            }
             scene.add(player, joined);
             scene.add(player, Paintball::Shots{});
             return player;

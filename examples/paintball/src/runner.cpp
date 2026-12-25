@@ -51,7 +51,6 @@ void Runner::onStart() {
         Player* player   = tryGet<Player>();
         if (!asked || said.entity != entity() || !player || isWorn(scene(), asked->paint)) return;
         player->paint = asked->paint;
-        carried<Roster>()[said.player].paint = asked->paint;
     });
 }
 

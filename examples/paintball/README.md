@@ -111,22 +111,21 @@ On a join the spawn takes the spawn point farthest from every player already in 
     const std::optional<Transform> at = Paintball::farthestSpawn(scene);
     const EntityId player = at ? players.instantiateShared(scene, resources, PLAYER, *at) : EntityId{};
     if (!player) return player;
-    // The paint they had last round unless another player shoots it, else the first nobody shoots.
-    Paintball::Kept& kept = players.carried<Paintball::Roster>()[id];
-    for (const Paintball::PaintColor paint : Paintball::PAINTS) {
-        if (Paintball::isWorn(scene, kept.paint)) kept.paint = paint;
-    }
-    kept.entity = player;
+    const Paintball::Kept kept = players.carried<Paintball::Roster>()[id];
     Paintball::Player joined;
     joined.paint     = kept.paint;
     joined.roundWins = kept.roundWins;
+    // The paint they had last round unless another player shoots it, else the first nobody shoots.
+    for (const Paintball::PaintColor paint : Paintball::PAINTS) {
+        if (Paintball::isWorn(scene, joined.paint)) joined.paint = paint;
+    }
     scene.add(player, joined);
     scene.add(player, Paintball::Shots{});
     return player;
 },
 ```
 
-Offline the same spawn seats the one player at this end, so the practice range is this code too. A round's restart spawns every player anew, so the server keeps what outlives it in its `Roster`, which the session carries from world to world (`carried<T>()`, in a behavior too): each player's paint and rounds won, by their number. There are as many paints as seats. When a player leaves, the second callback forgets them and destroys their entity.
+Offline the same spawn seats the one player at this end, so the practice range is this code too. A round's restart spawns every player anew, so right before it the server writes what outlives it into its `Roster`, which the session carries from world to world (`carried<T>()`, in a behavior too): each player's paint and rounds won, by their number (`playerOf`). There are as many paints as seats. When a player leaves, the second callback forgets them and destroys their entity.
 
 More in [what a player is](../../docs/net/using.md#what-a-player-is) and [spawning](../../docs/net/using.md#spawning).
 
@@ -239,7 +238,6 @@ const auto asked = said.as<AskPaint>();
 Player* player   = tryGet<Player>();
 if (!asked || said.entity != entity() || !player || isWorn(scene(), asked->paint)) return;
 player->paint = asked->paint;
-carried<Roster>()[said.player].paint = asked->paint;
 ```
 
 More in [messages](../../docs/net/using.md#messages).
@@ -423,7 +421,7 @@ pickup.ready = now + refill;
 ++pickup.taken;
 ```
 
-Every end shows the pods on its lid while it is ready, by `worldTime()`, and plays the take as `taken` rises.
+Every end shows the pods on its lid while it is ready, by `worldTime()`, and plays the take as `taken` rises. The authority gives the box its `Pickup` once the yard plays, not in `onStart`, which also runs offline, behind the main menu. An end that joins from there would then take the server's count for a rise, and play a take from before it came.
 
 More in [events](../../docs/physics/using.md#events).
 
@@ -463,7 +461,7 @@ More in [the component model](../../docs/ui/using.md#the-component-model) and [t
 
 ## The menus
 
-`Menus` (`src/menus.h`) answers the main menu, the pause menu, settings and the screen that says why a game was lost or refused. Every screen but the HUD is a canvas that pauses the yard offline and frees the cursor (`pausesGame`). Settings opens over the menu it came from, and goes back to it on BACK or Escape (`openMenu`, `backAction`).
+`Menus` (`src/menus.h`) answers the main menu, the pause menu, settings and the screen that says why a game was lost or refused. Every screen but the HUD is a canvas that pauses the yard offline, frees the cursor and hides the HUD while it shows (`pausesGame`). Settings opens over the menu it came from, and goes back to it on BACK or Escape (`openMenu`, `backAction`).
 
 HOST starts the game's own server beside the game and joins it. JOIN shows a text field, and Enter submits it; the address is a name or numbers, with the project's port where it names none, and the lookup never holds the frame:
 
@@ -475,7 +473,7 @@ onSubmit(findPart(home, "Address"), [this, home](const std::string& address) {
 });
 ```
 
-Online the yard is the server's, so the main menu hides itself as the game joins, and the pause menu's LEAVE loads the yard offline again; offline, RESTART stands in its place and starts the run over. Menus shows the one that fits, and the card in the pause menu's corner shows the run so far, or the round. A session that ends shows why: the server gone, the yard full, another version, or the engine's words for any other refusal (`whyGone`), which the text draws in capitals (`UIText::capitals`), as the HUD draws the paints' names and the keys. PRACTICE says STILL JOINING while a game is being joined, which would take its targets into the yard.
+Online the yard is the server's, so the main menu hides itself as the game joins. The pause menu's LEAVE loads the yard again, offline and under the main menu. Offline, RESTART stands in QUIT's place and starts the run over. Menus shows the one that fits, and the card in the pause menu's corner shows the run so far, or the round. The title is PAUSED, or online MENU, as the yard plays on under it. A run that ends opens the pause menu, with the targets it knocked down as the title. A session that ends shows why: the server gone, the yard full, another version, or the engine's words for any other refusal (`whyGone`), which the text draws in capitals (`UIText::capitals`), as the HUD draws the paints' names and the keys. PRACTICE calls off a game that is still being joined (`close`), which would take its targets into the yard.
 
 The settings screen needs no code. Each tab is a `UITab`: a click shows its page and hides the others, and the file saves every page but GAME's hidden. Each row is a slider or a choice with a `UISetting` that names the player's choice it shows and sets, such as `MouseSensitivity`, kept like the volume; a choice of a quantity reads it from its option's words, so `67%` is a render scale of 0.67 and NONE no frame cap. Each row carries a `UIHint`, whose words the line beside the page shows while the pointer is on the row. A slider's `readout` is the text at its right that shows its value: a volume in percent, the mouse as a multiplier. CROSSHAIR is the game's own choice, which `project.json` lists under `choices`: its `UISetting` names it with `Game`, the engine keeps the player's pick, and `Hud` reads it with `choice("Crosshair")` to show the ticks, a dot, both or a ring. Each key of CONTROLS is a `UIKeyBinding`, which rebinds its action on the next press. The UI sends a `UIClickEvent` for any button, so one listener plays the click for all of them, flat. MUSIC and EFFECTS each name a bus that `project.json` lists in `soundBuses`. A sound that names none, such as every shot and splat, plays on its `defaultSoundBus`, Effects. The main menu and the scoreboard each hold a `Music` source, which plays under the music's volume (`bus`); the engine silences a source while it is hidden, so each is heard only while it shows.
 

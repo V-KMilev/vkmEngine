@@ -79,7 +79,8 @@ void Hud::onUpdate(float dt) {
     const bool scores = round && mine && marker && !net().isOffline() && (won || held("Scores"));
     setHidden(findPart("Scores"), !scores);
     setHidden(findPart("Game"), scores);
-    setHidden(findPart("Music"), !won);
+    // A lost game leaves its round as it was, won or not.
+    setHidden(findPart("Music"), !won || !mine);
     if (!mine || !ammo || !marker) return;
 
     const Palette& palette = marker->palette;
@@ -206,16 +207,16 @@ void Hud::showFeed(PaintColor own, const Palette& palette) {
     scene().forEach<Player>([&](EntityId id, Player& player) {
         if (m_outs[id.slot()].rise(player.outs) == 0) return;
         std::copy_backward(m_feed.begin(), std::prev(m_feed.end()), m_feed.end());
-        m_feed.front() = {player.paintedBy, player.paint, now + feedSeconds};
+        m_feed.front() = {player.paintedBy, player.paint, own, now + feedSeconds};
     });
     // Newer lines end later, so the lines shown are always the first.
     for (size_t n = 0; n < m_feed.size(); ++n) {
-        const EntityId line = findPart(FEED_LINES[n]);
-        const auto [shooter, victim, until] = m_feed[n];
-        setHidden(line, until <= now);
+        const EntityId line  = findPart(FEED_LINES[n]);
+        const FeedLine& said = m_feed[n];
+        setHidden(line, said.until <= now);
         const EntityId last = findPart(line, "Victim");
-        write(scene(), findPart(line, "Shooter"), nameOf(shooter, own), shownColor(palette, shooter));
-        write(scene(), last, nameOf(victim, own), shownColor(palette, victim));
+        write(scene(), findPart(line, "Shooter"), nameOf(said.shooter, said.own), shownColor(palette, said.shooter));
+        write(scene(), last, nameOf(said.victim, said.own), shownColor(palette, said.victim));
         // PAINTED, and the shooter's name on it, ends where the victim's name starts, so each line ends at the edge.
         const UIText* words = tryGet<UIText>(last);
         UIElement* before   = tryGet<UIElement>(findPart(line, "Painted"));

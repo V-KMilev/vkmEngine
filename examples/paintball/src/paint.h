@@ -163,11 +163,10 @@ inline std::optional<Engine::Transform> farthestSpawn(Engine::Scene& scene, Engi
     return best;
 }
 
-/// What the server keeps of a player while they stay, as a round's restart spawns every player anew.
+/// What a player keeps through a round's restart, which spawns every player anew.
 struct Kept {
-    PaintColor       paint     = PaintColor::Red;
-    uint32_t         roundWins = 0;
-    Engine::EntityId entity;  ///< Theirs in this round's world.
+    PaintColor paint     = PaintColor::Red;
+    uint32_t   roundWins = 0;
 };
 
 /**
@@ -179,7 +178,7 @@ struct AskPaint {
     PaintColor paint = PaintColor::Red;
 };
 
-/// The server's record of every player, by their number, carried through each round's restart (BehaviorBase::carried).
+/// The server's record of every player, by their number, written as a round ends and carried through the restart (BehaviorBase::carried).
 using Roster = std::map<Engine::PlayerId, Kept>;
 
 /// Whether a player in the yard shoots @p paint.
