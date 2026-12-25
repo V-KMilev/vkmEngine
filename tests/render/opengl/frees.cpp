@@ -214,6 +214,25 @@ TEST("ambient occlusion, reflections and bloom hold their targets only while the
     }
 }
 
+TEST("a frame drawn smaller than the window holds the upscale's target, and one drawn at its size none") {
+    Screen screen;
+    addEye(screen.scene(), {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+
+    RenderSettings whole = screen.graphics().settings();
+    whole.renderScale = 1.0f;
+    RenderSettings smaller = whole;
+    smaller.renderScale = 0.5f;
+    screen.graphics().set(smaller);
+    // The scene's own targets stand at any scale, so only the upscale's comes and goes.
+    std::array<uint32_t, 3> held{};
+    screen.play(3, [&](int frame) {
+        held[static_cast<size_t>(frame - 1)] = texturesOf("target_color");
+        screen.graphics().set(frame == 1 ? whole : smaller);
+    });
+    CHECK(held[1] + 1 == held[0]);
+    CHECK(held[2] == held[0]);
+}
+
 TEST("a sky's bake holds a second set of cubes only while it is under way or another follows it, lets go of the set it replaced and a scene that asks for no sky of both, and holds none once those are freed") {
     const Probes probes;
     const GLUnitCube cube;

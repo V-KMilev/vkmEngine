@@ -228,12 +228,12 @@ void GLBackend::render(const RenderView& view, const ResourceManager& resources)
     m_raises = raises(view);
     if (m_kind == FrameKind::World) {
         drawWorld(worldOf(view), view.objects->visible, GLFrameContext::Draw::Eye, last == FrameKind::World);
-        // A frame that hid the shown world again would lose what the player sees.
-        m_worldDrawn = true;
     } else if (m_raises) {
         // It goes up undrawn. No shadow is planned, so the sun's layers keep what they show.
         raiseWorld(view);
     }
+    // A frame that hid the shown world again would lose what the player sees.
+    if (m_kind != FrameKind::Hidden) m_worldDrawn = true;
 
     m_lent = &view;
     if (view.work) view.work->run(m_lane);
@@ -242,8 +242,8 @@ void GLBackend::render(const RenderView& view, const ResourceManager& resources)
     advance(view);
     runBakes(view);
     advance(view);
-    // A world frame drew its chrome with its passes; a hidden one draws it over its work.
-    if (m_kind == FrameKind::Hidden) drawChrome(view);
+    // A world frame drew its chrome with its passes; any other draws it over its work.
+    if (m_kind != FrameKind::World) drawChrome(view);
     endFrame(view);
     settle(view);
 }
@@ -501,7 +501,10 @@ bool GLBackend::standInsDue(const RenderView& view) const {
 }
 
 GLBackend::FrameKind GLBackend::kindOf(const RenderView& view) const {
-    return view.loadingCovers() || standInsDue(view) ? FrameKind::Hidden : FrameKind::World;
+    // A ready world is drawn from the splash's last fade on, so what its first frames make does not show.
+    const bool underSplash = view.splashShows() && !view.splash->ending;
+    if (view.loadingCovers() || underSplash || standInsDue(view)) return FrameKind::Hidden;
+    return view.hasCamera ? FrameKind::World : FrameKind::Blank;
 }
 
 GLBackend::WorldSource GLBackend::worldOf(const RenderView& view) {
@@ -550,8 +553,8 @@ void GLBackend::drawWorld(
     ctx.sunDir     = view.environment->sunDirection();
     ctx.listed     = &listed;
     ctx.exposure   = m_exposurePass.stops(*view.settings, view.frameSeconds);
-    // The cull runs from a camera alone, reading every object's world box. Not on a warming slice, whose objects the cull did not all write.
-    if (boxedOf(view) && draw != GLFrameContext::Draw::Warming) {
+    // The cull reads every object's world box. Not on a warming slice, whose objects the cull did not all write.
+    if (view.settings->occlusionCulling && draw != GLFrameContext::Draw::Warming) {
         PROFILE_SCOPE("Render/OcclusionPrepare");
         if (m_occlusion.prepare(m_opaqueBatcher, *view.objects)) {
             ctx.occlusion = &m_occlusion;
@@ -561,8 +564,8 @@ void GLBackend::drawWorld(
     ctx.scene   = &m_sceneHDR;
     ctx.scratch = &m_scratch;
 
-    // No camera gathers no probes, but their bakes stay. The stand-ins have none.
-    ctx.probeCount = view.hasCamera && draw != GLFrameContext::Draw::StandIns ? m_probes.bind(view) : 0;
+    // The stand-ins have none.
+    ctx.probeCount = draw != GLFrameContext::Draw::StandIns ? m_probes.bind(view) : 0;
 
     runPasses(ctx, draw == GLFrameContext::Draw::Eye ? PASS_COUNT : PASS_COUNT - CHROME_PASSES);
     plotFrame(view, ctx);
@@ -636,17 +639,11 @@ void GLBackend::plotFrame(const RenderView& view, const GLFrameContext& ctx) con
     PROFILE_PLOT("Render/Exposure", static_cast<double>(ctx.exposure));
 }
 
-bool GLBackend::boxedOf(const RenderView& view) {
-    return view.settings->occlusionCulling && view.hasCamera;
-}
-
 void GLBackend::uploadObjects(const WorldSource& source, bool paced) {
     const RenderView& view = source.view;
     // Every object's transform, once: index lists name objects in it.
     PROFILE_SCOPE("Render/Objects");
-    const RenderObjects& objects = *view.objects;
-    const bool posed = view.lists.skinMatrices != nullptr;
-    source.objects.upload(objects, posed, boxedOf(view), m_stream, paced);
+    source.objects.upload(*view.objects, view.settings->occlusionCulling, m_stream, paced);
 }
 
 std::optional<FrameJob::Piece> GLBackend::programsNext() {
@@ -697,6 +694,10 @@ void GLBackend::drawChrome(const RenderView& view) {
     m_window.clearColor(0, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
 
     GLFrameContext ctx = frameContext(worldOf(view), m_sceneHDR);
+    if (m_kind == FrameKind::Blank) {
+        passState();
+        m_uiPass.execute(ctx);
+    }
     passState();
     m_splashPass.execute(ctx);
     passState();
@@ -738,10 +739,10 @@ void GLBackend::passState() {
 }
 
 void GLBackend::runBakes(const RenderView& view) {
-    // Covered, the bakes wait for their stage; in play, for the world's own sky, which would remake them. A frame with no camera has nothing to bake from.
+    // Covered, the bakes wait for their stage; in play, for the world's own sky, which would remake them.
     const bool covered = view.loadingCovers();
     const bool ready   = covered ? raises(view) && view.arrival->stage() == ArrivalStages::Stage::Captures : !m_sky.awaited();
-    m_bakes = ready && view.hasCamera && (covered || m_kind == FrameKind::World);
+    m_bakes = ready && (covered || m_kind == FrameKind::World);
     if (!m_bakes) return;
 
     const GLBakeFrame frame{view, m_mirror, m_objects, m_stream, m_fixedWorld, m_spent, covered};

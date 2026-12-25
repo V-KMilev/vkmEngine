@@ -44,7 +44,7 @@ float GLExposurePass::stops(const RenderSettings& settings, float seconds) {
 
 void GLExposurePass::execute(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
-    if (!view.settings->autoExposure || !view.hasCamera || ctx.draw == GLFrameContext::Draw::Warming) return;
+    if (!view.settings->autoExposure || ctx.draw == GLFrameContext::Draw::Warming) return;
     measure(*ctx.scene, view.sceneWidth(), view.sceneHeight(), view.frameSeconds);
 }
 

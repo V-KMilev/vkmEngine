@@ -59,7 +59,7 @@ class GLWarming {
         };
 
     private:
-        /// List, in scene order, an object of @p objects for each thing owed.
+        /// List an object of @p objects for each thing owed: in scene order, then what only the eye sees.
         void list(const RenderObjects& objects);
 
     private:

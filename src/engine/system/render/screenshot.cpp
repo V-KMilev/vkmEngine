@@ -51,7 +51,13 @@ bool writeScreenshotFile(
 
 void ScreenshotWriter::write(std::string path, FramePixels frame) {
     {
-        const std::lock_guard<std::mutex> lock(m_queue->mutex);
+        std::unique_lock<std::mutex> lock(m_queue->mutex);
+        const auto fits = [&] { return m_queue->bytes <= MOST_WAITING; };
+        if (!fits() && !std::exchange(m_toldFull, true)) {
+            LOG_WARNING("Screenshots are taken faster than they are written, so the frames wait for the writer");
+        }
+        m_queue->taken.wait(lock, fits);
+        m_queue->bytes += frame.rgb.size();
         m_queue->shots.push_back({std::move(path), std::move(frame)});
         if (m_queue->draining) return;
         m_queue->draining = true;
@@ -83,7 +89,9 @@ void ScreenshotWriter::drain(Queue& queue) {
             }
             shot = std::move(queue.shots.front());
             queue.shots.pop_front();
+            queue.bytes -= shot.frame.rgb.size();
         }
+        queue.taken.notify_one();
         PROFILE_SCOPE("Screenshot/Write");
         const FramePixels& frame = shot.frame;
         if (writeScreenshotFile(shot.path, frame.width, frame.height, frame.rgb)) {

@@ -20,6 +20,8 @@
 #include "core/player_settings.h"
 #include "core/render_mode.h"
 #include "ecs/component/landscape/terrain.h"
+#include "ecs/component/render/camera.h"
+#include "ecs/component/ui/ui_element.h"
 #include "ecs/ui_build.h"
 #include "gl_backend.h"
 #include "gl_shader_constants.h"
@@ -496,6 +498,34 @@ TEST("half the render scale draws close to the full frame, and the UI at full si
     CHECK(differing(frames[0], frames[1], SAME_LEVELS, hud) < 0.002f);
     CHECK(differing(frames[0], frames[1], SAME_LEVELS, world) > 0.01f);
     CHECK(meanApart(frames[0], frames[1], world) < 4.0f);
+}
+
+TEST("with no active camera the game's UI is drawn over black, with no sky behind it, and the world again once there is one") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId eye = yard(scene, screen.resources()).eye;
+    const UIElement foot = UIElement::at({0.0f, 1.0f}, {0.0f, 0.0f}, {4000.0f, 270.0f});
+    UI::panel(scene, UI::canvas(scene, "test:hud"), foot, glm::vec4(1.0f));
+    const auto look = [&scene, eye](bool active) {
+        return [&scene, eye, active] { scene.get<Camera>(eye).active = active; };
+    };
+
+    const std::vector<Picture> frames = screen.shots({look(false), look(true)});
+
+    REQUIRE(frames.size() == 3u);
+    // The canvas is laid out at 1080 rows, so the panel is the frame's last quarter.
+    const Rect hud{0, HEIGHT * 3 / 4, WIDTH, HEIGHT};
+    const Rect world{0, 0, WIDTH, HEIGHT * 3 / 4};
+    std::printf(
+        "  the world's part %.2f levels, %.2f without a camera, the UI's %.2f\n",
+        luminance(frames[0].mean(world)),
+        luminance(frames[1].mean(world)),
+        luminance(frames[1].mean(hud))
+    );
+    REQUIRE(luminance(frames[0].mean(world)) > 1.0f);
+    CHECK(luminance(frames[1].mean(world)) == 0.0f);
+    CHECK(differing(frames[0], frames[1], SAME_LEVELS, hud) < SAME_SHARE);
+    CHECK(differing(frames[0], frames[2]) < SAME_SHARE);
 }
 
 TEST("reflections traced at half resolution draw close to full") {

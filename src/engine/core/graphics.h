@@ -106,6 +106,8 @@ class Graphics {
          *
          * The game's view at viewport size, without a host's panels. No frame waits on the file: it is written a frame or more later, in the order asked, and at the latest as the host closes. A second request before that frame replaces the first; a host drawing nothing writes nothing.
          *
+         * A film that asks in every frame, faster than the files are written, slows the frames to their pace once ScreenshotWriter::MOST_WAITING is waiting.
+         *
          * @param path The directory must exist. A `.png` gets a PNG and a `.rgb` the bare rows (writeScreenshotFile); any other is refused.
          */
         void saveScreenshot(std::string path) { m_screenshotRequest = std::move(path); }

@@ -110,6 +110,7 @@ void SplashSystem::update(FrameContext& ctx) {
     m_frame.reveal  = entry.reveal;
     m_frame.opacity = glm::smoothstep(0.0f, 1.0f, std::min(rising, falling));
     m_frame.time    = m_elapsed;
+    m_frame.ending  = falling < 1.0f && m_current + 1 == m_entries.size();
     ctx.sceneChange.setSplashShows(true);
 }
 

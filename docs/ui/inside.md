@@ -27,7 +27,7 @@ The loading screen is there so that a player can tell a game that loads from one
 - In a host that draws no loading screen, the world counts as covered from the moment it is asked for.
 - The input, `isCovered()`, the bench and the editor all ask `SceneChange`.
 - A world built in code is covered like one that was loaded (`SceneChange::coverUntilReady`).
-- The splash at the start (`SplashSystem`) covers the world too. It is a system and not a scene, so it goes on while the world is replaced or paused.
+- The splash at the start (`SplashSystem`) covers the world too. It is a system and not a scene, so it goes on while the world is replaced or paused. A world that is ready under it is drawn from its last entry's fade out on (`SplashFrame::ending`), and no sooner, so what the world's first frames make does not show.
 
 **What it waits for.** A load replaces the world only after the screen has covered a few frames (`SceneChange::COVERED_FRAMES`). The player therefore sees the screen before a long frame.
 

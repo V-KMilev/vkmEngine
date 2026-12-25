@@ -17,6 +17,7 @@ struct SplashFrame {
     bool       reveal  = false;  ///< An ident's: lit by a comet's light that strikes it, not faded in.
     float      opacity = 0.0f;   ///< 0..1.
     float      time    = 0.0f;   ///< Seconds since this entry began, its fade in included.
+    bool       ending  = false;  ///< The last entry is fading out.
 
     bool isShowing() const { return !logo.name.empty(); }
 };

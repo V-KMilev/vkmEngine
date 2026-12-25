@@ -1,5 +1,7 @@
 #pragma once
 
+#include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -32,6 +34,8 @@ bool writeScreenshotFile(
 /// Writes screenshots on the thread pool, one at a time in the order given, so no frame waits on an encode and frames streamed into one pipe keep their order.
 class ScreenshotWriter {
     public:
+        static constexpr size_t MOST_WAITING = size_t(256) << 20;  ///< How many bytes of pixels may wait to be written before write() waits.
+
         ScreenshotWriter() = default;
         ~ScreenshotWriter() = default;
 
@@ -44,6 +48,8 @@ class ScreenshotWriter {
     public:
         /**
          * @brief Writes @p frame to @p path (writeScreenshotFile) on a worker, after every frame given before it, and logs the result.
+         *
+         * It waits while more than MOST_WAITING wait already, and the log says so once. So a film that is taken faster than it is written loses no frame and does not fill the memory.
          *
          * @param path  From the game's request.
          * @param frame The pixels as read back, taken.
@@ -65,17 +71,20 @@ class ScreenshotWriter {
 
         /// The writes not yet made, shared with the task making them.
         struct Queue {
-            std::mutex       writing;           ///< Held by the one thread making them, so they keep their order.
-            std::mutex       mutex;             ///< Guards what follows.
-            std::deque<Shot> shots;
-            bool             draining = false;  ///< Whether a task is queued or running to make them.
+            std::mutex              writing;           ///< Held by the one thread making them, so they keep their order.
+            std::mutex              mutex;             ///< Guards what follows.
+            std::condition_variable taken;             ///< Told each time a shot leaves `shots`.
+            std::deque<Shot>        shots;
+            size_t                  bytes    = 0;      ///< How many the pixels of `shots` are.
+            bool                    draining = false;  ///< Whether a task is queued or running to make them.
         };
 
         /// Makes @p queue's writes in order until none is left.
         static void drain(Queue& queue);
 
     private:
-        std::shared_ptr<Queue> m_queue = std::make_shared<Queue>();
+        std::shared_ptr<Queue> m_queue    = std::make_shared<Queue>();
+        bool                   m_toldFull = false;  ///< Whether the log has said that write() waits.
 };
 
 } // namespace Vkm::Engine

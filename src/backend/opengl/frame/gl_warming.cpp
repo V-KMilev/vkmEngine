@@ -21,16 +21,23 @@ bool remove(std::vector<bool>& ids, uint32_t id) {
     return true;
 }
 
+// The scene's list leaves out what only the eye sees, such as a player's arms.
+template<typename Visit>
+void forEachDrawn(const RenderObjects& objects, const Visit& visit) {
+    for (const uint32_t object : objects.scene)   visit(object);
+    for (const uint32_t object : objects.visible) visit(object);
+}
+
 } // namespace
 
 void GLWarming::begin(const RenderObjects& objects) {
     m_count = objects.draws.size();
-    for (const uint32_t object : objects.scene) {
+    forEachDrawn(objects, [&](uint32_t object) {
         const uint32_t material = objects.draws[object].material.id();
         const uint32_t mesh     = objects.draws[object].mesh.id();
         if (!contains(m_drawn.materials, material)) add(m_owed.materials, material);
         if (!contains(m_drawn.meshes, mesh)) add(m_owed.meshes, mesh);
-    }
+    });
     m_serial = objects.serial;
     list(objects);
 }
@@ -48,12 +55,12 @@ void GLWarming::list(const RenderObjects& objects) {
     m_listed.clear();
     m_next = 0;
     m_rest = m_owed;
-    for (const uint32_t object : objects.scene) {
+    forEachDrawn(objects, [&](uint32_t object) {
         const ObjectDraw& draw = objects.draws[object];
         const bool newLook     = remove(m_rest.materials, draw.material.id());
         const bool newMesh     = remove(m_rest.meshes, draw.mesh.id());
         if (newLook || newMesh) m_listed.push_back(object);
-    }
+    });
 }
 
 const std::vector<uint32_t>& GLWarming::slice(const RenderObjects& objects, size_t count) {

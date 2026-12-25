@@ -1,4 +1,4 @@
-// The worker that writes screenshots, and the wait at the end for those it still holds (ScreenshotWriter).
+// The worker that writes screenshots, and who waits for it (ScreenshotWriter).
 
 #include <atomic>
 #include <chrono>
@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <thread>
 
@@ -56,5 +57,42 @@ TEST_WITH_INFO_LOG("a writer asked to finish says it waits, and returns once eve
     // With none left to write there is nothing to wait for, or to say.
     writer.finish();
     CHECK(countInLog("Waiting until the last screenshots are written") == 1);
+#endif
+}
+
+TEST_WITH_INFO_LOG("a frame given while more than MOST_WAITING of pixels wait to be written waits too, saying so once, and none is lost") {
+#if defined(_WIN32)
+    skip("a writer held at a named pipe is POSIX's");
+#else
+    const std::filesystem::path pipe    = scratch() / "first.rgb";
+    const std::filesystem::path nowhere = scratch() / "rest.rgb";
+    REQUIRE(mkfifo(pipe.c_str(), 0600) == 0);
+    std::filesystem::create_symlink("/dev/null", nowhere);
+    FramePixels frame;
+    frame.width  = 4096;
+    frame.height = 4096;
+    frame.rgb.assign(size_t{3} * frame.width * frame.height, 200);
+
+    ScreenshotWriter writer;
+    writer.write(pipe.string(), frame);
+    // Open once the worker has taken the first, which it stays at until the pipe is read.
+    std::ifstream reader(pipe, std::ios::binary);
+    const size_t behind = ScreenshotWriter::MOST_WAITING / frame.rgb.size() + 1;
+    for (size_t i = 0; i < behind; ++i) writer.write(nowhere.string(), frame);
+    std::atomic<bool> given{false};
+    std::thread giving([&] {
+        for (int i = 0; i < 2; ++i) writer.write(nowhere.string(), frame);
+        given = true;
+    });
+    WAIT_FOR(countInLog("faster than they are written") == 1);
+    // Time for a writer that takes every frame at once; one that waits cannot, however long this is.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(!given);
+
+    reader.ignore(std::numeric_limits<std::streamsize>::max());
+    giving.join();
+    writer.finish();
+    CHECK(countInLog("Screenshot written to") == static_cast<int>(behind) + 3);
+    CHECK(countInLog("faster than they are written") == 1);
 #endif
 }

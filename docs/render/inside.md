@@ -26,11 +26,12 @@ RenderSystem::update(FrameContext)
         |-- the assets' lane (FrameWork::run): the uploads ahead of need, before the draws that read them
         |-- GLSky::follow     a bake of the sky's light begun where one is owed
         |-- GLBackend::advance   a world behind the loading screen brought on to its next stage, here and after each lane below
-        |-- the frame's kind (kindOf): Hidden or World
+        |-- the frame's kind (kindOf): Hidden, World, or Blank where no camera is active
         |-- World: the objects sent up, then GLBackend::drawWorld: shadow plan, opaque batch, the passes in order, the chrome last
         |-- the backend's lane: the sky's bake, the stand-ins, then what a covered world goes up by and its warming
         |-- the bakes (GLBackend::runBakes): once the world is warmed or in play, what the volume, the lightmaps and the probes begin, then their lane
-        |-- Hidden: the chrome, the splash and the loading screen, over what the lanes drew
+        |-- Hidden (behind the loading screen, under the splash until its last fade, or while the stand-ins are owed): the chrome over what the lanes drew
+        |-- Blank: the game's UI over black, and the chrome over it
 ```
 
 `GLBackend::render` (`src/backend/opengl/gl_backend.cpp`) is the authority for this order. Until the programs built at startup have compiled, a frame draws the chrome alone, the splash and the loading screen, over black (`GLBackend::drawChrome`).

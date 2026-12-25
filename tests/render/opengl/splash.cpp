@@ -1,16 +1,22 @@
 // What a game shows first: the engine's ident and notice, then the project's logos, each timed from when it is first drawn.
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "vkm_opengl/core/gl.h"
 
 #include "asset/gl_asset_mirror.h"
 #include "asset/gl_texture_pages.h"
 #include "cook/cook.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame_context.h"
 #include "gl_backend.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/engine_assets.h"
@@ -19,6 +25,7 @@
 
 #include "harness/check.h"
 #include "harness/cooking.h"
+#include "render/opengl/draw_hook.h"
 #include "render/opengl/gpu.h"
 #include "render/opengl/scenery.h"
 
@@ -56,6 +63,41 @@ void projectLogo(const std::filesystem::path& root, const std::string& name) {
     std::filesystem::copy_file(AssetFolder::engine().resolve(logo), root / name);
     std::filesystem::copy_file(AssetFolder::engine().resolve(logo + ".import"), root / (name + ".import"));
     REQUIRE(Cook::cookAsset(AssetFolder::project(), AssetType::Texture, name, TextureUse{}));
+}
+
+// The splash, held at its start until the test lets it go on, as it waits for its images.
+class HeldSplash : public SplashSystem {
+    public:
+        HeldSplash()  = default;
+        ~HeldSplash() override = default;
+
+        HeldSplash(const HeldSplash& other) = delete;
+        HeldSplash& operator=(const HeldSplash& other) = delete;
+
+        HeldSplash(HeldSplash && other) = delete;
+        HeldSplash& operator=(HeldSplash && other) = delete;
+
+    public:
+        void update(FrameContext& ctx) override {
+            const bool pending = ctx.readiness.splashPending;
+            ctx.readiness.splashPending = pending || m_held;
+            SplashSystem::update(ctx);
+            ctx.readiness.splashPending = pending;
+        }
+
+        void goOn() { m_held = false; }
+
+    private:
+        bool m_held = true;
+};
+
+std::set<GLuint> g_counted;    // The programs whose draws are counted.
+int              g_draws = 0;  // Their draws since a test last took them.
+
+void countDraw() {
+    GLint current = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    g_draws += static_cast<int>(g_counted.count(static_cast<GLuint>(current)));
 }
 
 } // namespace
@@ -109,6 +151,45 @@ TEST("the ident covers the world while it shows, and the world shows after it") 
     CHECK(luminance(during.mean(MIDDLE)) > 5.0f);
     CHECK(luminance(during.mean(sky)) < 2.0f);
     CHECK(after.mean(sky).z > 60.0f);
+}
+
+TEST("a world that is ready under the splash is drawn there from its last entry's fade out on, and no sooner") {
+    projectLogo(openCookingProject(), "logo.png");
+    Screen screen;
+    yard(screen.scene(), screen.resources());
+    Project game;
+    game.tickRate = 60;  // the screen's
+    game.splash   = {{"logo.png", 1.0f}};
+    screen.game().engine().open(game);
+    HeldSplash& splash = screen.game().engine().addSystem<HeldSplash>(SystemStage::Simulation);
+
+    constexpr int COMPILED = 100000;  // Frames the programs are given; the test's time limit ends one that runs on.
+    const DrawHook hook{countDraw};
+    bool ready = false;  // Whether the world is, while the splash is held, however long this machine compiles.
+    std::vector<int> draws;  // The world's, in each frame of the splash from then on.
+    const int gone = screen.game().runUntil(COMPILED, [&](int) {
+        if (!screen.game().engine().sceneChange().covered()) return true;
+        if (ready) {
+            draws.push_back(std::exchange(g_draws, 0));
+        } else if (screen.readiness().ready()) {
+            ready     = true;
+            g_counted = programsIn("scene/skybox");
+            g_draws   = 0;
+            splash.goOn();
+        }
+        return false;
+    }, QUARTER);
+
+    const auto drawn  = [](int count) { return count > 0; };
+    const auto first  = std::find_if(draws.begin(), draws.end(), drawn);
+    const float under = 0.25f * static_cast<float>(draws.size());
+    const float last  = 0.25f * static_cast<float>(draws.end() - first);
+    std::printf("  drawn in the last %.2f s of the %.2f s under the splash\n", last, under);
+    REQUIRE(gone > 0);
+    REQUIRE(under > IDENT_SECONDS);
+    CHECK(last > 0.0f);
+    CHECK(last <= SplashSystem::FADE_SECONDS);
+    CHECK(std::all_of(first, draws.end(), drawn));
 }
 
 TEST("a splash's images are read off the frame: its first frame is black and owes them, then its logo shows") {
@@ -191,6 +272,8 @@ TEST("a project's splash whose cooked file does not read is said once, owes noth
 TEST("a project's splash its table does not serve is said and left out, rather than shown as a black pause") {
     openCookingProject();
     Screen screen;
+    // Up, so that the sky fills its frame.
+    addEye(screen.scene(), {0.0f, 1.6f, 5.0f}, {0.0f, 6.0f, 0.0f});
     Project game;
     game.tickRate = 60;  // the screen's
     game.splash   = {{"uncooked.png", 2.0f}};

@@ -283,7 +283,8 @@ class GLBackend : public RenderBackend {
         enum class FrameKind : uint8_t {
             Empty,      ///< Nothing: no pixels, or a replaced world with no frame yet.
             Compiling,  ///< The chrome alone, until the world's programs are ready (programsReady()).
-            Hidden,     ///< The chrome over black, while the loading screen covers the world or the stand-ins are owed.
+            Hidden,     ///< The chrome over black: the loading screen or the splash covers the world, or the stand-ins are owed.
+            Blank,      ///< The game's UI and the chrome over black: with no active camera there is no world to draw.
             World,      ///< The world, as the eye sees it.
         };
 
@@ -350,7 +351,7 @@ class GLBackend : public RenderBackend {
          * @brief What the frame of @p view draws once the programs are ready.
          *
          * @param view The frame's view, its assets synced and its sky followed.
-         * @return Hidden behind the loading screen or while the stand-ins are owed (standInsDue()), else World.
+         * @return Hidden behind the loading screen, under the splash until its last fade (SplashFrame::ending), or while the stand-ins are owed (standInsDue()); else World through a camera, and Blank without one.
          */
         FrameKind kindOf(const RenderView& view) const;
 
@@ -380,6 +381,8 @@ class GLBackend : public RenderBackend {
 
         /**
          * @brief Draws the chrome alone over black: the splash, or the loading screen's backdrop with its steps and words.
+         *
+         * In a Blank frame the game's UI is under them.
          *
          * @param view The frame's view.
          */
@@ -424,9 +427,6 @@ class GLBackend : public RenderBackend {
 
         /// Plot the frame's counts for the profiler.
         void plotFrame(const RenderView& view, const GLFrameContext& ctx) const;
-
-        /// Whether the GPU occlusion cull may read every world box of @p view: the settings ask and a camera culled.
-        static bool boxedOf(const RenderView& view);
 
         /**
          * @brief Sends up the transform, flags, first bone and box of every object the source's copies lack.
@@ -680,7 +680,7 @@ class GLBackend : public RenderBackend {
         GLWarming  m_warming;                             ///< What its warming frames drew of a world arriving behind the loading screen.
         GLStandIns m_standIns{m_assetPrograms, m_spent};  ///< The backend's own world, drawn once a run and again when the settings change how its programs draw (GLStandIns::due()), held only while it is drawn.
 
-        bool            m_worldDrawn  = false;  ///< Whether a frame has shown the world this run. The stand-ins are owed in play only before.
+        bool            m_worldDrawn  = false;  ///< Whether a frame has shown the world this run, or its UI alone (FrameKind::Blank). The stand-ins are owed in play only before.
         RenderReadiness m_standInsOwed;         ///< The stand-ins' progress for readiness(); empty where they are not owed (settle()).
         bool            m_readsWorld  = true;   ///< What the last frame said of the next (RenderReadiness::readsWorld).
         uint64_t        m_saidOf      = 0;      ///< RenderView::worldEpoch of the world it said that of.

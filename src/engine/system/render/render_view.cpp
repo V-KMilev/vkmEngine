@@ -472,7 +472,6 @@ void RenderView::build(const Scene& scene, const FrameProducts& products, DecalT
     objects = &visibility.objects;
 
     if (!visibility.hasCamera) {
-        // The camera keeps its last value: passes read it, and a zeroed one is singular.
         hasCamera = false;
         lists.clear();
         return;

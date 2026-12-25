@@ -672,12 +672,16 @@ TEST("things put into a world behind the loading screen after the world was draw
     CHECK(last == then);
 }
 
-void putObject(RenderObjects& objects, uint32_t material, uint32_t mesh) {
+uint32_t addDraw(RenderObjects& objects, uint32_t material, uint32_t mesh) {
     ObjectDraw draw;
     draw.material.key = {material, 1};
     draw.mesh.key     = {mesh, 1};
-    objects.scene.push_back(static_cast<uint32_t>(objects.draws.size()));
     objects.draws.push_back(draw);
+    return static_cast<uint32_t>(objects.draws.size() - 1);
+}
+
+void putObject(RenderObjects& objects, uint32_t material, uint32_t mesh) {
+    objects.scene.push_back(addDraw(objects, material, mesh));
 }
 
 TEST("a world's warming lists an object for each material and mesh it has, a slice draws as many of them as it is given, and what the world adds after is not owed") {
@@ -717,6 +721,18 @@ TEST("a world's warming lists an object for each material and mesh it has, a sli
     CHECK(warming.left() == 0u);
     warming.begin(moved);
     CHECK(warming.left() == 3u);
+}
+
+TEST("a world's warming lists what only the eye sees too, such as the arms of a first-person game, and nothing in view twice") {
+    RenderObjects objects;
+    putObject(objects, 1, 1);
+    const uint32_t arms = addDraw(objects, 2, 2);
+    objects.visible = {0, arms};
+    objects.serial  = 1;
+    GLWarming warming;
+    warming.begin(objects);
+    REQUIRE(warming.left() == 2u);
+    CHECK(warming.slice(objects, 2) == std::vector<uint32_t>{0, arms});
 }
 
 TEST("a world's warming lists again when the world loses its last object, which no list of the frame names, so no slice reads past the objects") {

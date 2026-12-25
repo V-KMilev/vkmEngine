@@ -28,7 +28,7 @@ GLDebugDrawPass::~GLDebugDrawPass() = default;
 void GLDebugDrawPass::execute(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
     const std::vector<DebugLine>* lines = view.debug.lines;
-    if (!lines || lines->empty() || !view.hasCamera) return;
+    if (!lines || lines->empty()) return;
 
     const uint32_t bytes = static_cast<uint32_t>(lines->size() * sizeof(DebugLine));
     const Vkm::OpenGL::BufferSpan uploaded = ctx.stream.write(lines->data(), bytes);

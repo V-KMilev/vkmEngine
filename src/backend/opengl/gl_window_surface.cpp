@@ -19,6 +19,9 @@ std::string GLWindowSurface::hint() const {
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, Vkm::OpenGL::OPENGL_MAJOR);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, Vkm::OpenGL::OPENGL_MINOR);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    // The scene's depth lies in a target of its own (GLTarget), and what draws into the window tests none.
+    glfwWindowHint(GLFW_DEPTH_BITS, 0);
+    glfwWindowHint(GLFW_STENCIL_BITS, 0);
     return "OpenGL " + std::to_string(Vkm::OpenGL::OPENGL_MAJOR) + "."
         + std::to_string(Vkm::OpenGL::OPENGL_MINOR) + " core";
 }

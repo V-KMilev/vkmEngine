@@ -37,8 +37,8 @@ GLDecalPass::~GLDecalPass() = default;
 
 void GLDecalPass::execute(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
-    // Held while the scene has decals, in sight or not. A frame with no camera lists none, which says nothing of the scene.
-    if (view.hasCamera && view.lists.decals.empty()) {
+    // Held while the scene has decals, in sight or not.
+    if (view.lists.decals.empty()) {
         m_layers.release(ctx.spent);
         m_bins.release(ctx.stream);
     }

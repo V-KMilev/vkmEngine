@@ -166,7 +166,7 @@ void GLWater::drawMaps(
         // What the fields show would be stale when water draws them again.
         m_rippled = false;
     }
-    if (!m_shown || !view.hasCamera || shore.waterline <= 0.0f) {
+    if (!m_shown || shore.waterline <= 0.0f) {
         m_shoreArea = glm::vec4(0.0f);
         return;
     }

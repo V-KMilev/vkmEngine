@@ -23,7 +23,10 @@ GLUpscalePass::GLUpscalePass()
 GLUpscalePass::~GLUpscalePass() = default;
 
 void GLUpscalePass::execute(GLFrameContext& ctx) {
-    if (!ctx.upscaleSource) return;
+    if (!ctx.upscaleSource) {
+        m_scaled.release();
+        return;
+    }
 
     const RenderView& view = ctx.view;
     m_scaled.resize(view.viewportWidth, view.viewportHeight);
