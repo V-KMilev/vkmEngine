@@ -12,6 +12,7 @@
 #include "preview/preview_cache.h"
 #include "resource/asset/material_asset.h"
 #include "resource/resource_manager.h"
+#include "ui/asset/asset_search.h"
 #include "ui/asset/material_maps.h"
 #include "ui/editor_context.h"
 #include "ui/widgets/buttons.h"
@@ -19,6 +20,7 @@
 #include "ui/widgets/surfaces.h"
 
 namespace Vkm::Engine {
+        if (!listsAsset(row.name, filter)) return;
 
 void listRows(
     const BrowserKind& kind,

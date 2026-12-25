@@ -426,7 +426,8 @@ void endRail() {
     ImGui::SameLine(0.0f, gap);
 }
 
-bool railRow(EditorIcon icon, const char* label, bool selected, const char* count) {
+bool railRow(EditorIcon icon, const char* label, bool selected, const char* count, float height) {
+    if (height <= 0.0f) height = EditorStyle::px(EditorStyle::LIST_ROW);
     const ImVec2 at    = ImGui::GetCursorScreenPos();
     const float  reach = ImGui::GetContentRegionAvail().x;
     const float  side  = ImGui::GetFontSize();
@@ -435,10 +436,10 @@ bool railRow(EditorIcon icon, const char* label, bool selected, const char* coun
 
     float textX = left;
     if (icon != EditorIcon::None) textX += side + EditorStyle::px(EditorStyle::TIGHT);
-    const bool clicked = rowPill(label, textX + words, selected, EditorStyle::px(EditorStyle::LIST_ROW));
+    const bool clicked = rowPill(label, textX + words, selected, height);
 
     ImDrawList* dl    = ImGui::GetWindowDrawList();
-    const float midY  = at.y + EditorStyle::px(EditorStyle::LIST_ROW) * 0.5f;
+    const float midY  = at.y + height * 0.5f;
     const ImU32 ink   = ImGui::GetColorU32(selected ? EditorStyle::TEXT : EditorStyle::TEXT_NAME);
     const ImU32 glyph = ImGui::GetColorU32(selected ? EditorStyle::TEXT : EditorStyle::TEXT_LABEL);
     drawEditorIcon(dl, icon, ImVec2(at.x + left + side * 0.5f, midY), side * 0.42f, glyph);

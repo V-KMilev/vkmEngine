@@ -43,6 +43,8 @@ bool beginSlotTiles(const char* id, const char* preview, EditorIcon glyph, Mixed
 /**
  * @brief Draw the open list of an asset slot: a search field and the tiles that match it.
  *
+ * The levels of a mesh are left out (listsAsset), but for those of the mesh whose level the slot holds.
+ *
  * @param type      The slot's asset type.
  * @param previews  The cache of the tiles' pictures.
  * @param resources Holds the loaded assets.

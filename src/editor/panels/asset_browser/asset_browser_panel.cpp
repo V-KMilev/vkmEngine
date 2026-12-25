@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -140,6 +141,11 @@ void AssetBrowserPanel::drawRail(EditorContext& ec) {
             m_prefabCount += matchesFilter(prefab.path.c_str(), m_filter);
         }
         m_railKey = key;
+    // The prefabs are the last kind. In a low window the rows close up, so that it stays in view.
+    const auto  kinds = static_cast<float>(std::size(BROWSER_KINDS) + 1);
+    const float share = std::floor(ImGui::GetContentRegionAvail().y / kinds);
+    const float high  = std::clamp(share, ImGui::GetTextLineHeight(), EditorStyle::px(EditorStyle::LIST_ROW));
+        if (railRow(assetIcon(kind.type), kind.label, m_kind == kind.type, count, high)) m_kind = kind.type;
     }
     char count[16];
     for (const BrowserKind& kind : BROWSER_KINDS) {
@@ -148,7 +154,7 @@ void AssetBrowserPanel::drawRail(EditorContext& ec) {
     }
     // Picking the prefabs lists them again, because a file may have come or gone outside the editor.
     snprintf(count, sizeof(count), "%zu", m_prefabCount);
-    if (railRow(EditorIcon::Prefab, PrefabsRow::LABEL, !m_kind, count)) {
+    if (railRow(EditorIcon::Prefab, PrefabsRow::LABEL, !m_kind, count, high)) {
         m_kind.reset();
         if (m_prefabsAt) (*m_prefabsAt)[1] = ~0ull;
     }
@@ -338,6 +344,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         EditorActions::placePrefab(ec, prefab.path, at);
     }
     clippedLine(prefab.caption.c_str(), face, false);
+    ImGui::SetItemTooltip("%s", prefab.path.c_str());
     ImGui::EndGroup();
     ImGui::PopID();
     return builds;

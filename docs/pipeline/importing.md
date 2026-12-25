@@ -81,6 +81,8 @@ A far mesh does not need all its triangles. The **LOD** card in the editor makes
 
 A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One that cannot be coarser at all is as fine as the mesh it is made from, which the log says. The editor makes no levels of a skinned mesh.
 
+The lists of meshes in the editor leave the levels out. A search for `:lod` finds them, and a slot that holds a level, such as a row of the **LOD** card, lists all the levels of that mesh.
+
 ## Lightmap coordinates
 
 Baked light is read with a second set of texture coordinates, which the cook makes. It makes them only for the meshes that baked light falls on: those with an opaque material that a scene or a prefab holds with **Movable** off, or that a terrain has as plants. Such a mesh may have any number of triangles.

@@ -33,7 +33,7 @@ struct ListedAt {
  * @param kind      The kind to list.
  * @param resources Holds the loaded assets.
  * @param library   The names of the project's assets of this kind. One that is loaded too is listed once.
- * @param filter    An empty one matches every row.
+ * @param filter    What was typed in the search. An empty one matches every asset but the levels of a mesh (listsAsset).
  * @param out       Receives the rows. What was in it is removed.
  */
 void listRows(
@@ -48,7 +48,7 @@ void listRows(
 struct GridView {
     const std::vector<std::string>& library;     ///< The names of the project's assets of the kind.
     uint64_t                        libraryAt;   ///< The revision that the names were read at.
-    const char*                     filter;      ///< An empty one matches every row.
+    const char*                     filter;      ///< What was typed in the search.
     bool                            unusedOnly;  ///< Whether to show only the assets that nothing uses.
     float                           face;        ///< The side of a tile's picture, in screen pixels.
 };
