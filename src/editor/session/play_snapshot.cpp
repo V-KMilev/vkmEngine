@@ -15,11 +15,11 @@ void PlaySnapshot::capture(const Scene& scene, const ResourceManager& resources)
     m_terrains.reserve(resources.countOfType<TerrainAsset>());
     resources.forEachOfType<MaterialAsset>([&](MaterialHandle handle, const MaterialAsset& material) {
         if (material.isHidden()) return;
-        m_materials.push_back({handle, material.version(), material.cooked(), material});
+        m_materials.push_back({handle, material.version(), material.cooked(), material.isAsRead(), material});
     });
     resources.forEachOfType<TerrainAsset>([&](TerrainHandle handle, const TerrainAsset& terrain) {
         if (terrain.isHidden()) return;
-        m_terrains.push_back({handle, terrain.version(), terrain.cooked(), terrain});
+        m_terrains.push_back({handle, terrain.version(), terrain.cooked(), terrain.isAsRead(), terrain});
     });
     m_assets   = resources.worldAssets();
     m_epoch    = scene.epoch();
@@ -39,6 +39,7 @@ void PlaySnapshot::restoreInto(Scene& scene, ResourceManager& resources) {
         if (!now || now->version() == kept.version) return;
         resources.swapValue(kept.handle, kept.value);
         resources.edit(kept.handle).setCooked(kept.cooked);
+        if (kept.asRead) resources.markRead(kept.handle);
     };
     for (Kept<MaterialAsset>& material : m_materials) putBack(material);
     for (Kept<TerrainAsset>& terrain : m_terrains) putBack(terrain);

@@ -17,30 +17,27 @@ class ResourceManager;
 /**
  * @brief An edit of a material's parameters.
  *
- * The asset keeps its name and its uid.
+ * It holds the parameters from before the edit, and takes those from after it when it is undone. The asset keeps its name and its uid.
  */
 class MaterialEditCommand : public Command {
     public:
         /**
-         * @brief Record an edit of a material that was already made.
+         * @brief Record an edit of a material that is made already, or right after.
          *
          * @param resources Holds the asset.
          * @param handle    The material.
          * @param before    Its parameters before.
-         * @param after     Its parameters after.
          * @param label     The step keeps the pointer.
          */
         MaterialEditCommand(
             ResourceManager& resources,
             MaterialHandle handle,
             MaterialAsset before,
-            MaterialAsset after,
             const char* label
         )
             : m_resources(&resources)
             , m_handle(handle)
             , m_before(std::move(before))
-            , m_after(std::move(after))
             , m_label(label)
         {}
         ~MaterialEditCommand() override = default;
@@ -56,6 +53,9 @@ class MaterialEditCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
+        bool changesAsset(AssetType type, StorageIndex key) const override {
+            return type == AssetType::Material && key == m_handle.key;
+        }
         bool tryMerge(Command& incoming) override;
 
     private:
@@ -71,7 +71,7 @@ class MaterialEditCommand : public Command {
         ResourceManager* m_resources;
         MaterialHandle   m_handle;
         MaterialAsset    m_before;
-        MaterialAsset    m_after;
+        MaterialAsset    m_after;  ///< Taken when the step is undone.
         const char*      m_label;
 };
 
@@ -83,7 +83,7 @@ class MaterialEditCommand : public Command {
 class TerrainEditCommand : public Command {
     public:
         /**
-         * @brief Record an edit of a terrain that was already made.
+         * @brief Record an edit of a terrain that is made already, or right after.
          *
          * @param resources Holds the asset.
          * @param handle    The terrain.
@@ -114,6 +114,9 @@ class TerrainEditCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override;
+        bool changesAsset(AssetType type, StorageIndex key) const override {
+            return type == AssetType::Terrain && key == m_handle.key;
+        }
         bool tryMerge(Command& incoming) override;
 
         /**
@@ -217,6 +220,9 @@ class TerrainStrokeCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override;
+        bool changesAsset(AssetType type, StorageIndex key) const override {
+            return type == AssetType::Terrain && key == m_handle.key;
+        }
 
     private:
         /**

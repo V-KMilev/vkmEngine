@@ -6,8 +6,8 @@
 
 namespace Vkm::Engine {
 
-struct EditorCoreContext;
 struct FrameContext;
+struct Project;
 
 /**
  * @brief An edit of the open project, or of the look of a game in play (Graphics::settings).
@@ -56,12 +56,29 @@ class SettingsEditCommand : public Command {
  * Does nothing when the two are the same.
  *
  * @tparam T Project, or RenderSettings for the look of a game in play.
- * @param ec     The frame. Its project may hold the edit already.
+ * @param frame  Its project may hold the edit already.
+ * @param state  Its history gets the step.
  * @param before The settings before.
  * @param after  The settings after.
  * @param label  The text of the history entry. The command keeps the pointer.
  */
 template <typename T>
-void editSettings(EditorCoreContext& ec, const T& before, const T& after, const char* label);
+void editSettings(
+    FrameContext& frame,
+    EditorState& state,
+    const T& before,
+    const T& after,
+    const char* label
+);
+
+/**
+ * @brief Carry an edit over to other settings.
+ *
+ * @param settings The settings that get it.
+ * @param before   The settings that were edited, before the edit.
+ * @param after    The same after it.
+ * @return @p settings, with the fields that the edit changed as @p after has them.
+ */
+Project withEdit(Project settings, const Project& before, const Project& after);
 
 } // namespace Vkm::Engine

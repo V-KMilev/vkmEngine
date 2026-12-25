@@ -473,14 +473,9 @@ void MaterialEditor::serviceTexturePicker(EditorContext& ec) {
         mat.*m_pendingSlot = bound;
         followUses(mat, resources);
         resources.commit(material());
-        auto bind = std::make_unique<MaterialEditCommand>(
-            resources,
-            material(),
-            before,
-            resources.get(material()),
-            "Bind Texture"
+        ec.state.document.commands.push(
+            std::make_unique<MaterialEditCommand>(resources, material(), before, "Bind Texture")
         );
-        ec.state.document.commands.push(std::move(bind));
     }
     m_pendingSlot = nullptr;
 }
@@ -508,7 +503,7 @@ void MaterialEditor::draw(EditorContext& ec) {
             followUses(mat, resources);
             resources.commit(material());
             ec.state.document.commands.push(
-                std::make_unique<MaterialEditCommand>(resources, material(), before, mat, "Edit Material")
+                std::make_unique<MaterialEditCommand>(resources, material(), before, "Edit Material")
             );
         }
         ImGui::PopStyleVar();

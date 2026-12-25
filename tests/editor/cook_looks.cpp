@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -30,6 +31,8 @@
 #include "session/world_changes.h"
 #include "system/async_loader/async_loader_system.h"
 #include "system/script/module/script_module.h"
+#include "undo/asset_commands.h"
+#include "undo/command_stack.h"
 
 #include "editor/desk.h"
 #include "harness/art.h"
@@ -303,6 +306,211 @@ TEST("a look reads no material back that the editor saved, under an edit made si
     saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125})"); });
     at.look();
     CHECK(resources.get(wall).roughness == 0.125f);
+}
+
+TEST("files changed outside are read again over unsaved edits as one step: a warning names them, Undo brings the edits back, and a save writes those") {
+    Looks at;
+    Desk& desk = at.desk;
+    ResourceManager& resources = desk.resources();
+    CommandStack& history = desk.state.document.commands;
+    const std::string wallName = "assets/wall.material";
+    const fs::path wallFile = at.root / wallName;
+    writeText(wallFile, R"({"roughness": 0.25})");
+    const MaterialHandle wall = loadAsset<MaterialAsset>(wallName, resources);
+    REQUIRE(wall);
+    const TerrainHandle ground = EditorActions::createNewTerrain(resources);
+    const fs::path groundFile  = at.root / resources.get(ground).name();
+    const auto raise = [&](float height) {
+        const auto level = [&](TerrainAsset& terrain) { terrain.heights.assign(terrain.vertexCount(), height); };
+        TerrainEditCommand::apply(resources, history, ground, level, "Edit Terrain");
+        history.endGesture();
+    };
+    const auto stands = [&](float roughness, float height) {
+        const std::vector<float>& heights = resources.get(ground).heights;
+        const auto level = std::count(heights.begin(), heights.end(), height);
+        return resources.get(wall).roughness == roughness && level == static_cast<int64_t>(heights.size());
+    };
+    raise(1.0f);
+    REQUIRE(writeAssets(resources).missed().empty());
+    const std::string theirGround = readText(groundFile);
+    raise(2.0f);
+    REQUIRE(writeAssets(resources).missed().empty());
+    history.markSaved();
+
+    raise(3.0f);
+    const MaterialAsset before(resources.get(wall));
+    resources.edit(wall).roughness = 0.5f;
+    resources.commit(wall);
+    history.push(std::make_unique<MaterialEditCommand>(resources, wall, before, "Edit Material"));
+    history.endGesture();
+    const size_t depth = history.undoDepth();
+    saveAgain(wallFile, [&] { writeText(wallFile, R"({"roughness": 0.125})"); });
+    saveAgain(groundFile, [&] { writeText(groundFile, theirGround); });
+    at.look();
+    CHECK(stands(0.125f, 1.0f));
+    CHECK(history.undoDepth() == depth + 1);
+    CHECK(desk.said(" and 1 other file(s) changed outside the editor: read again, and one Undo brings back what you had"));
+    CHECK(countInLog(wallName + " changed outside the editor: read again") == 1);
+    CHECK(!desk.said("Reloaded"));
+
+    history.undo(desk.scene(), desk.state);
+    at.look();
+    at.look();
+    CHECK(stands(0.5f, 3.0f));
+    // The files are not as the last save left them, so nothing undone gives a saved scene.
+    history.undo(desk.scene(), desk.state);
+    history.undo(desk.scene(), desk.state);
+    CHECK(stands(0.25f, 2.0f));
+    CHECK(history.isDirty());
+
+    history.redo(desk.scene(), desk.state);
+    history.redo(desk.scene(), desk.state);
+    REQUIRE(writeAssets(resources).missed().empty());
+    CHECK(parseJson(readText(wallFile)).at("roughness") == 0.5);
+    CHECK(!holds(groundFile, theirGround));
+    history.redo(desk.scene(), desk.state);
+    CHECK(stands(0.125f, 1.0f));
+}
+
+TEST("a file changed outside is read as a step where the history has one of its asset, saved or undone, so none puts old values into it, and a saved scene stays saved") {
+    Looks at;
+    Desk& desk = at.desk;
+    ResourceManager& resources = desk.resources();
+    CommandStack& history = desk.state.document.commands;
+    const fs::path file = at.root / "assets/wall.material";
+    writeText(file, R"({"roughness": 0.25, "metallic": 0.25})");
+    const MaterialHandle wall = loadAsset<MaterialAsset>("assets/wall.material", resources);
+    REQUIRE(wall);
+    const auto roughen = [&](float roughness) {
+        const MaterialAsset before(resources.get(wall));
+        resources.edit(wall).roughness = roughness;
+        resources.commit(wall);
+        history.push(std::make_unique<MaterialEditCommand>(resources, wall, before, "Edit Material"));
+        history.endGesture();
+    };
+    const auto stands = [&](float roughness, float metallic) {
+        return resources.get(wall).roughness == roughness && resources.get(wall).metallic == metallic;
+    };
+    roughen(0.5f);
+    REQUIRE(writeAssets(resources).missed().empty());
+    history.markSaved();
+
+    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.5, "metallic": 0.75})"); });
+    at.look();
+    CHECK(stands(0.5f, 0.75f));
+    CHECK(!history.isDirty());
+    CHECK(desk.said("wall.material changed outside the editor: read again"));
+    history.undo(desk.scene(), desk.state);
+    CHECK(stands(0.5f, 0.25f));
+    CHECK(history.isDirty());
+    history.undo(desk.scene(), desk.state);
+    CHECK(stands(0.25f, 0.25f));
+    history.redo(desk.scene(), desk.state);
+    history.redo(desk.scene(), desk.state);
+    CHECK(stands(0.5f, 0.75f));
+    CHECK(!history.isDirty());
+
+    roughen(0.875f);
+    history.undo(desk.scene(), desk.state);
+    REQUIRE(history.canRedo());
+    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125, "metallic": 0.5})"); });
+    at.look();
+    CHECK(stands(0.125f, 0.5f));
+    CHECK(!history.canRedo());
+    CHECK(!history.isDirty());
+}
+
+TEST("a brush stroke that was saved is undone on the ground it left, not in a file that changed outside since") {
+    Looks at;
+    Desk& desk = at.desk;
+    ResourceManager& resources = desk.resources();
+    CommandStack& history = desk.state.document.commands;
+    const TerrainHandle ground = EditorActions::createNewTerrain(resources);
+    const fs::path file = at.root / resources.get(ground).name();
+    const auto level = [&](const GridRegion& region, float height) {
+        TerrainAsset& terrain = resources.edit(ground);
+        for (int j = region.j0; j <= region.j1; ++j) {
+            for (int i = region.i0; i <= region.i1; ++i) terrain.heights[j * terrain.resolution + i] = height;
+        }
+        resources.commit(ground);
+    };
+    const auto standing = [&](float height) {
+        const std::vector<float>& heights = resources.get(ground).heights;
+        return static_cast<int>(std::count(heights.begin(), heights.end(), height));
+    };
+    const int side = static_cast<int>(resources.get(ground).resolution);
+    level({0, 0, side - 1, side - 1}, 5.0f);
+    REQUIRE(writeAssets(resources).missed().empty());
+    const std::string theirs = readText(file);
+
+    level({0, 0, side - 1, side - 1}, 1.0f);
+    const GridRegion touched{4, 4, 7, 7};
+    std::vector<TerrainStrokeCommand::Stroke> strokes(1);
+    strokes[0].region = touched;
+    strokes[0].before = TerrainStrokeCommand::Patch::cut(resources.get(ground), touched);
+    level(touched, 2.0f);
+    strokes[0].after = TerrainStrokeCommand::Patch::cut(resources.get(ground), touched);
+    history.push(std::make_unique<TerrainStrokeCommand>(resources, ground, std::move(strokes), "Raise"));
+    REQUIRE(writeAssets(resources).missed().empty());
+    history.markSaved();
+
+    saveAgain(file, [&] { writeText(file, theirs); });
+    at.look();
+    REQUIRE(standing(5.0f) == side * side);
+    history.undo(desk.scene(), desk.state);
+    CHECK(standing(2.0f) == 16);
+    CHECK(standing(1.0f) == side * side - 16);
+    history.undo(desk.scene(), desk.state);
+    CHECK(standing(1.0f) == side * side);
+    history.redo(desk.scene(), desk.state);
+    history.redo(desk.scene(), desk.state);
+    CHECK(standing(5.0f) == side * side);
+}
+
+TEST("a file changed outside is read again without a step where the history has none of its asset, and only once a gesture is over") {
+    Looks at;
+    Desk& desk = at.desk;
+    ResourceManager& resources = desk.resources();
+    CommandStack& history = desk.state.document.commands;
+    const fs::path file = at.root / "assets/wall.material";
+    writeText(file, R"({"roughness": 0.25})");
+    const MaterialHandle wall  = loadAsset<MaterialAsset>("assets/wall.material", resources);
+    const MaterialHandle other = resources.add(MaterialAsset{}, "assets/other.material");
+    REQUIRE(wall);
+    history.push(std::make_unique<MaterialEditCommand>(resources, other, MaterialAsset{}, "Edit Material"));
+
+    history.beginGesture();
+    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125})"); });
+    at.look();
+    CHECK(resources.get(wall).roughness == 0.25f);
+    history.endGesture();
+    desk.runCook();
+    CHECK(resources.get(wall).roughness == 0.125f);
+    CHECK(desk.said("Reloaded 1 asset(s) changed on disk"));
+    CHECK(history.undoDepth() == 1);
+}
+
+TEST("a material that only the game changed is unedited after Stop, so a file changed outside takes nothing of the person's") {
+    Looks at;
+    Desk& desk = at.desk;
+    ResourceManager& resources = desk.resources();
+    const fs::path file = at.root / "assets/wall.material";
+    writeText(file, R"({"roughness": 0.25})");
+    const MaterialHandle wall = loadAsset<MaterialAsset>("assets/wall.material", resources);
+    REQUIRE(wall);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
+    desk.startPlay();
+    resources.edit(wall).roughness = 0.5f;
+    resources.commit(wall);
+    desk.stop();
+    REQUIRE(resources.get(wall).roughness == 0.25f);
+    CHECK(resources.get(wall).isAsRead());
+
+    saveAgain(file, [&] { writeText(file, R"({"roughness": 0.125})"); });
+    at.look();
+    CHECK(resources.get(wall).roughness == 0.125f);
+    CHECK(desk.said("Reloaded 1 asset(s) changed on disk"));
+    CHECK(desk.state.document.commands.undoDepth() == 1);
 }
 
 TEST("a material another program changed while a game ran, and a world it loaded read, is read again after Stop, and no save writes over it") {

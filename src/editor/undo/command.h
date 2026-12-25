@@ -4,7 +4,9 @@
 #include <functional>
 #include <vector>
 
+#include "base/container/storage_index.h"
 #include "ecs/entity.h"
+#include "resource/asset_type.h"
 
 namespace Vkm::Engine {
 
@@ -74,6 +76,15 @@ class Command {
          * @return False for one that project.json holds, which leaves the scene as saved as it was.
          */
         virtual bool changesScene() const { return true; }
+
+        /**
+         * @brief Whether undoing or redoing this step would change what an asset holds.
+         *
+         * @param type The asset's kind.
+         * @param key  The asset handle's key.
+         * @return True when it would.
+         */
+        virtual bool changesAsset(AssetType type, StorageIndex key) const { return false; }
 
         /**
          * @brief Take @p incoming into this step, if both change the same thing.

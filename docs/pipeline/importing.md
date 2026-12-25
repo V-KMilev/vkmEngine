@@ -94,7 +94,7 @@ A mesh that only code makes fixed, and that no scene or prefab holds so, has no 
 [Pipeline](../pipeline.md#from-a-file-to-the-screen) says what the cook does and when it runs. These things follow from it:
 
 - **The editor watches the files.** Once a second, while no game plays, it looks for files that changed on disk, cooks them and reads them again in place. So a texture that you export again shows almost at once. On Windows, a program that saves by renaming over the file is refused while the editor cooks it, so save again once it is done.
-- **A save never writes over a file that changed on disk.** When you changed a material or a terrain in the editor too, the save names its file, the scene stays unsaved, and the file is read again. A file that does not read, such as one with the marks of a merge in it, is left alone. Mend it, and the editor reads it. Or delete it, and the next save writes yours.
+- **A save never writes over a material or a terrain that changed on disk.** When you changed it in the editor too, the save names its file, the scene stays unsaved, and the file is read again. **Undo** then brings your edits back, and the next save writes them. A file that does not read, such as one with the marks of a merge in it, is left alone. Mend it, and the editor reads it. Or delete it, and the next save writes yours.
 - **The game and the server cook nothing.** They report an asset that is not cooked and leave it out. `vkm run` cooks before it plays.
 - **The names of files and folders must be UTF-8.** Any other is left out and reported, so rename it. An old archive can leave such names on Linux.
 

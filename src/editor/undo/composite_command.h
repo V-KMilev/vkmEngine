@@ -46,6 +46,12 @@ class CompositeCommand : public Command {
             for (const auto& c : m_commands) held += c->bytes();
             return held;
         }
+        bool changesAsset(AssetType type, StorageIndex key) const override {
+            for (const auto& c : m_commands) {
+                if (c->changesAsset(type, key)) return true;
+            }
+            return false;
+        }
         bool tryMerge(Command& incoming) override;
         bool addresses(EntityId entity) const override {
             for (const auto& c : m_commands) {

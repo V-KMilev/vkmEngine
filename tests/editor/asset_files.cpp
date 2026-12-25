@@ -22,6 +22,7 @@
 #include "io/asset/asset_loader.h"
 #include "io/asset/terrain_file.h"
 #include "io/json/json_file.h"
+#include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/material_asset.h"
@@ -258,6 +259,26 @@ TEST("a file deleted is gone from disk and from the table, and is refused while 
     CHECK(!AssetFolder::project().contains(yard.brick));
 }
 
+TEST("a file that the project's settings name is neither renamed nor deleted, though they are not saved yet") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const fs::path root = openProject();
+    const std::string logo = "assets/textures/logo.png";
+    writeText(root / logo, png(60));
+    const TextureHandle picture = loaded(desk, logo);
+    REQUIRE(picture);
+
+    Project& project = desk.ec.frame.project;
+    project.icon = logo;
+    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "mark"));
+    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
+    CHECK(desk.said("project.json names " + logo));
+    CHECK(fs::exists(root / logo));
+
+    project.icon.clear();
+    CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "mark"));
+}
+
 TEST("a picture saved again outside the editor is read again in place by a look, its handle kept") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -339,8 +360,9 @@ TEST("no look reads a file a rename wrote back over an edit not saved yet, and o
     saveAgain(root / door, "{\"roughness\": 0.75, \"textures\": {\"albedo\": \"" + yard.brick + "\"}}");
     const std::string bricks = "assets/textures/bricks.png";
     const std::string paint  = "assets/materials/paint.material";
-    REQUIRE(AssetFiles::move(yard.brick, bricks, resources, cook).refused.empty());
-    REQUIRE(AssetFiles::move(yard.wall, paint, resources, cook).refused.empty());
+    const Project& project   = desk.ec.frame.project;
+    REQUIRE(AssetFiles::move(yard.brick, bricks, project, resources, cook).refused.empty());
+    REQUIRE(AssetFiles::move(yard.wall, paint, project, resources, cook).refused.empty());
     for (int look = 0; look < 2; ++look) {
         cook.look(desk.ec);
         desk.runCook();

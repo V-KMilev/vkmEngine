@@ -1,6 +1,7 @@
 // Unsaved changes survive a crash, in a copy of the scene in the user's folder.
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -12,7 +13,9 @@
 
 #include "actions/asset_actions.h"
 #include "actions/create_entity.h"
+#include "actions/edit_actions.h"
 #include "core/clock.h"
+#include "core/input_map.h"
 #include "editor_settings.h"
 #include "core/frame/arrival/scene_change.h"
 #include "ecs/component/landscape/terrain.h"
@@ -25,6 +28,7 @@
 #include "session/scene_recovery.h"
 #include "session/world_changes.h"
 #include "system/script/module/script_module.h"
+#include "undo/settings_edit_command.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -78,6 +82,22 @@ struct Editor : Bench {
         desk.ec.frame.sceneChange.update(desk.ec.frame);
     }
 
+    // Changes the settings as a drag in Project Settings does, before the button is let go.
+    void dragSeats(uint32_t players) {
+        Project edited = desk.ec.frame.project;
+        edited.maxPlayers = players;
+        editSettings(desk.ec.frame, desk.state, desk.ec.frame.project, edited, "Edit Project Settings");
+    }
+
+    void seat(uint32_t players) {
+        dragSeats(players);
+        desk.state.document.commands.endGesture();
+    }
+
+    uint32_t seatsKept(const std::string& scene) const {
+        return SceneRecovery::readSource(copyOf(scene)).edited.maxPlayers;
+    }
+
     std::optional<std::string> offered() {
         return std::exchange(desk.state.project.recoveryOffer, std::nullopt);
     }
@@ -115,7 +135,7 @@ TEST("a scene with unsaved changes is copied to the user's folder a minute on, a
     editor.frameOf(1.0f);
     REQUIRE(std::filesystem::exists(editor.copy()));
     CHECK(editor.copy().string().rfind(EditorSettings::folder().string(), 0) == 0);
-    CHECK(SceneRecovery::isUnsaved(editor.copy(), editor.file));
+    CHECK(SceneRecovery::isUnsaved(editor.copy(), editor.file, desk.state.project.saved));
     CHECK(holds(editor.file, saved));
 
     Scene kept;
@@ -128,7 +148,7 @@ TEST("a scene with unsaved changes is copied to the user's folder a minute on, a
     desk.session.save(desk.ec.frame, desk.state);
     CHECK(!desk.state.document.commands.isDirty());
     CHECK(!std::filesystem::exists(editor.copy()));
-    CHECK(!SceneRecovery::isUnsaved(editor.copy(), editor.file));
+    CHECK(!SceneRecovery::isUnsaved(editor.copy(), editor.file, desk.state.project.saved));
 }
 
 TEST("a crash's copy is offered when its scene opens again, and Recover brings the changes back unsaved") {
@@ -522,6 +542,61 @@ TEST("the scene's own copy is offered before the untitled one's, which waits for
     CHECK(after.offered() == std::string());
 }
 
+TEST("a project that opens names the other scene that a crash left unsaved, and that scene offers its copy when it is opened") {
+    const std::filesystem::path root = openProject();
+    const std::string cellar = (root / Roots::Folder::scenes / "cellar.json").string();
+    std::filesystem::path copy;
+    {
+        Editor before(root);
+        before.desk.session.saveAs(before.desk.ec.frame, before.desk.state, cellar);
+        createEntity(before.desk.ec, EntityKind::Cube);
+        before.frameOf(60.0f);
+        copy = before.copyOf(cellar);
+    }
+    const auto namesCellar = [&](const std::string& entryScene) {
+        Bench opened;
+        Desk& desk = opened.desk;
+        desk.session.openEntryScene(desk.ec.frame, desk.state, entryScene);
+        desk.ec.frame.sceneChange.update(desk.ec.frame);
+        return desk.said("without saving scenes/cellar.json: open the scene to recover its changes");
+    };
+    CHECK(namesCellar("scenes/level.json"));
+    CHECK(namesCellar({}));
+    CHECK(!namesCellar("scenes/cellar.json"));
+
+    Editor after(root);
+    after.openNew();
+    CHECK(!after.desk.said("without saving"));
+    after.openEntry();
+    CHECK(!after.offered());
+    after.desk.open(cellar);
+    CHECK(after.offered() == cellar);
+
+    writeText(cellar, readText(copy));
+    CHECK(!namesCellar("scenes/level.json"));
+}
+
+TEST("a project that opens offers its entry scene's copy, and names each other scene that a crash left unsaved in the log too") {
+    const std::filesystem::path root = openProject();
+    for (const char* scene : {"attic.json", "cellar.json", "level.json"}) {
+        Editor before(root);
+        Desk& desk = before.desk;
+        desk.session.saveAs(desk.ec.frame, desk.state, (root / Roots::Folder::scenes / scene).string());
+        createEntity(desk.ec, EntityKind::Cube);
+        before.frameOf(60.0f);
+    }
+    Bench bench;
+    Desk& desk = bench.desk;
+    desk.session.openEntryScene(desk.ec.frame, desk.state, "scenes/level.json");
+    desk.ec.frame.sceneChange.update(desk.ec.frame);
+    CHECK(desk.state.project.recoveryOffer == (root / Roots::Folder::scenes / "level.json").string());
+    for (const char* scene : {"scenes/attic.json", "scenes/cellar.json"}) {
+        CHECK(desk.said(std::string("without saving ") + scene));
+        CHECK(countInLog(std::string("without saving ") + scene) == 1);
+    }
+    CHECK(!desk.said("without saving scenes/level.json"));
+}
+
 TEST("an offer goes with its project: opened under it, another shows none, and the copy waits for the first to open again") {
     const auto projectOf = [](const std::string& name) {
         const std::filesystem::path root = openProject(name);
@@ -636,9 +711,188 @@ TEST("an editor that ends without asking leaves a copy of the last edits, and a 
     createEntity(desk.ec, EntityKind::Cube);
     desk.session.leaveCopy(desk.ec.frame, desk.state, false);
     CHECK(std::filesystem::exists(editor.copy()));
-    desk.session.giveUpChanges(desk.state);
+    desk.session.giveUpChanges(desk.ec.frame, desk.state);
     desk.session.leaveCopy(desk.ec.frame, desk.state, false);
     CHECK(!std::filesystem::exists(editor.copy()));
+}
+
+TEST("the project's unsaved settings are copied where the scene has no change too, and Recover brings them back as one step, which leaves what project.json got since") {
+    const std::filesystem::path root = openProject();
+    {
+        Editor before(root);
+        Desk& desk = before.desk;
+        const Project& project = desk.ec.frame.project;
+        Project edited = project;
+        edited.maxPlayers      = 4;
+        edited.actions         = {{"Jump", {InputBinding::key(Vkm::Platform::Key::Space)}}};
+        edited.render.exposure = 3.0f;
+        editSettings(desk.ec.frame, desk.state, project, edited, "Edit Project Settings");
+        REQUIRE(!desk.state.document.commands.isDirty());
+        before.frameOf(60.0f);
+        REQUIRE(std::filesystem::exists(before.copy()));
+    }
+    Editor after(root);
+    Desk& desk = after.desk;
+    REQUIRE(after.offered() == after.file);
+    Project& project = desk.ec.frame.project;
+    project.maxPlayers       = 6;
+    project.tickRate         = 30;
+    project.render.bloom     = false;
+    desk.state.project.saved = project;
+
+    after.recover(after.file);
+    CHECK(project.maxPlayers == 4u);
+    CHECK(desk.ec.frame.input.bindings("Jump").size() == 1u);
+    CHECK(project.render.exposure == 3.0f);
+    CHECK(project.tickRate == 30u);
+    CHECK(!project.render.bloom);
+    // Once project.json has the edit too, the copy brings nothing.
+    CHECK(!SceneRecovery::isUnsaved(after.copy(), after.file, project));
+    REQUIRE(desk.state.document.commands.undoDepth() == 1u);
+    desk.state.document.commands.undo(desk.scene(), desk.state);
+    CHECK(project.maxPlayers == 6u);
+    CHECK(!desk.state.project.unsaved(project));
+}
+
+TEST("the copy stays while project.json is refused, and goes with the save that writes the settings, or the quit that gives them up") {
+    const std::filesystem::path root = openProject();
+    Editor editor(root);
+    Desk& desk = editor.desk;
+    editor.seat(4);
+    desk.session.save(desk.ec.frame, desk.state);
+    editor.seat(6);
+    createEntity(desk.ec, EntityKind::Cube);
+    editor.frameOf(60.0f);
+    writeText(root / Project::FILE, R"({"name": "theirs"})");
+    desk.session.save(desk.ec.frame, desk.state);
+    REQUIRE(!desk.state.document.commands.isDirty());
+    CHECK(std::filesystem::exists(editor.copy()));
+    desk.session.save(desk.ec.frame, desk.state);
+    CHECK(!std::filesystem::exists(editor.copy()));
+
+    editor.seat(8);
+    editor.frameOf(60.0f);
+    REQUIRE(std::filesystem::exists(editor.copy()));
+    ScriptModule module;
+    WorldChanges& changes = desk.state.shell.changes;
+    changes.request(WorldChange::Quit);
+    REQUIRE(changes.waitsOnPrompt(desk.state, desk.ec.frame.project));
+    changes.discard();
+    changes.resolve(desk.ec, module);
+    REQUIRE(desk.ec.frame.ending);
+    desk.session.leaveCopy(desk.ec.frame, desk.state, false);
+    CHECK(!std::filesystem::exists(editor.copy()));
+}
+
+TEST("settings changed while a game plays go into the copy once the edit is over, or at once as the editor ends, and the rest of it stays as it was") {
+    Editor editor(openProject());
+    Desk& desk = editor.desk;
+    createNewMaterial(desk.resources(), desk.state);
+    createEntity(desk.ec, EntityKind::Cube);
+    editor.seat(4);
+    desk.startPlay();
+    REQUIRE(editor.seatsKept(editor.file) == 4u);
+    const std::string kept = readText(editor.copy());
+    const auto assets = SceneRecovery::readSource(editor.copy()).assets;
+    REQUIRE(assets.size() == 1u);
+
+    createEntity(desk.ec, EntityKind::Sphere);
+    editor.dragSeats(6);
+    editor.frameOf(0.02f);
+    CHECK(editor.seatsKept(editor.file) == 4u);
+    desk.state.document.commands.endGesture();
+    editor.frameOf(0.02f);
+    CHECK(editor.seatsKept(editor.file) == 6u);
+
+    editor.dragSeats(8);
+    desk.session.leaveCopy(desk.ec.frame, desk.state, true);
+    CHECK(editor.seatsKept(editor.file) == 8u);
+    CHECK(holds(editor.copy(), kept));
+    CHECK(SceneRecovery::readSource(editor.copy()).assets == assets);
+}
+
+TEST("settings changed in a game that began with nothing unsaved get a copy with the scene from its file, never the game's world, and nothing is offered once they are undone") {
+    const std::filesystem::path root = openProject();
+    {
+        Editor before(root);
+        Desk& desk = before.desk;
+        createEntity(desk.ec, EntityKind::Cube);
+        before.frameOf(60.0f);
+        undo(desk.ec);
+        REQUIRE(std::filesystem::exists(before.copy()));
+        desk.startPlay();
+        createEntity(desk.ec, EntityKind::Sphere);
+        before.frameOf(60.0f);
+        // The changes in the old one were undone.
+        CHECK(!std::filesystem::exists(before.copy()));
+
+        before.seat(4);
+        before.frameOf(0.02f);
+        CHECK(holds(before.copy(), readText(before.file)));
+        CHECK(SceneRecovery::isUnsaved(before.copy(), before.file, desk.state.project.saved));
+        undo(desk.ec);
+        before.frameOf(0.02f);
+        CHECK(!SceneRecovery::isUnsaved(before.copy(), before.file, desk.state.project.saved));
+        before.seat(6);
+        before.frameOf(0.02f);
+    }
+    Editor after(root);
+    REQUIRE(after.offered() == after.file);
+    after.recover(after.file);
+    CHECK(after.desk.ec.frame.project.maxPlayers == 6u);
+    CHECK(after.desk.scene().entityCount() == 0u);
+}
+
+TEST("settings changed in a game on a scene never saved get a copy with the default scene, which is offered as the project opens") {
+    const std::filesystem::path root = openProject();
+    size_t entities = 0;
+    {
+        Editor before(root);
+        before.openNew();
+        entities = before.desk.scene().entityCount();
+        before.desk.startPlay();
+        createEntity(before.desk.ec, EntityKind::Cube);
+        before.seat(4);
+        before.frameOf(0.02f);
+    }
+    Editor after(root);
+    after.openEntry();
+    REQUIRE(after.offered() == std::string{});
+    after.recover({});
+    CHECK(after.desk.ec.frame.project.maxPlayers == 4u);
+    CHECK(after.desk.scene().entityCount() == entities);
+}
+
+TEST("settings still unsaved as another scene opens are in its copy at once") {
+    const std::filesystem::path root = openProject();
+    Editor editor(root);
+    Desk& desk = editor.desk;
+    editor.seat(6);
+    editor.frameOf(60.0f);
+    REQUIRE(editor.seatsKept(editor.file) == 6u);
+
+    const std::string next = (root / Roots::Folder::scenes / "next.json").string();
+    std::filesystem::copy_file(editor.file, next);
+    desk.open(next);
+    editor.frameOf(0.02f);
+    CHECK(!std::filesystem::exists(editor.copy()));
+    CHECK(editor.seatsKept(next) == 6u);
+}
+
+TEST("settings that are unsaved as Recover brings a scene back are in its copy at once") {
+    const std::filesystem::path root = openProject();
+    {
+        Editor before(root);
+        createEntity(before.desk.ec, EntityKind::Cube);
+        before.frameOf(60.0f);
+    }
+    Editor after(root);
+    REQUIRE(after.offered() == after.file);
+    after.seat(4);
+    after.recover(after.file);
+    REQUIRE(after.desk.ec.frame.project.maxPlayers == 4u);
+    after.frameOf(0.02f);
+    CHECK(SceneRecovery::readSource(after.copy()).edited.maxPlayers == 4u);
 }
 
 TEST("two crashes leave two copies of one scene: the newer is offered first, and the older once that one is answered") {

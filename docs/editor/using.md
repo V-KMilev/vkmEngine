@@ -69,17 +69,19 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 ## Unsaved changes outlive a crash
 
-While a scene has unsaved changes, the editor keeps a copy of it in your own folder. It removes the copy only when all of the changes are saved, or when you give them up. When you open the scene after a crash, the editor offers to **Recover** it, with the terrains and the materials that changed with it. A terrain or a material that you made after the last save comes back as a file of the project.
+While a scene or the project's settings have unsaved changes, the editor keeps a copy of both in your own folder. It writes the copy once a minute and as Play begins, so a crash takes at most what you did since. It removes the copy only when all of the changes are saved, or when you give them up. When you open the scene after a crash, the editor offers to **Recover** it, with the terrains, the materials and the project's settings that changed with it. The settings come back as one step of **Undo**. A terrain or a material that you made after the last save comes back as a file of the project.
 
-A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
+As the project opens, a message names each other scene that has such a copy: open the scene to recover its changes. A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
 
 **The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then names them, because your next save writes over them.
 
 **The copy stays until you answer.** If you cancel the offer, it comes again the next time, even when you have saved the scene meanwhile, because that save has nothing of the copy in it. Your new changes get a copy of their own. When some assets cannot be brought back, the editor says how many and in which folder they are, and the Console says why. The copy then stays, and is offered again.
 
+**Your settings are written as Play begins**, as a project opens and as the editor closes: the preferences and the keys, the projects and scenes you opened lately, and where you looked in each scene. So a crash of the game takes none of them.
+
 ## A file that changed outside the editor
 
-A save does not silently write over another program's change. It refuses a scene or a `project.json` that changed on disk since the editor read it, and says so. Save again to write over it, or open the scene again to take the file's. A material or a terrain that changed outside is left as the file has it, whatever you changed in the editor.
+A save does not silently write over another program's change. It refuses a scene or a `project.json` that changed on disk since the editor read it, and says so. **Apply to Prefab** does the same with a prefab. Do it again to write over the file, or open the scene or the project again to take the file's. A material or a terrain that changed outside is read again at once. When you have changed it too since you opened the scene, saved or not, a warning names the file. One **Undo** then brings back what you had, and the next save writes that over the file.
 
 ## Projects and builds
 

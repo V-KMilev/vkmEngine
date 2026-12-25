@@ -114,7 +114,7 @@ void WorldChanges::perform(EditorCoreContext& ec, ScriptModule& module, const As
         case WorldChange::Recover:     ec.session.recover(ctx, state, asked.target); break;
         case WorldChange::Quit:
             // What is still unsaved was given up at the prompt.
-            ec.session.giveUpChanges(state);
+            ec.session.giveUpChanges(ctx, state);
             ctx.ending = true;
             break;
         case WorldChange::ReloadCode:  reloadCode(ec, module, played); break;

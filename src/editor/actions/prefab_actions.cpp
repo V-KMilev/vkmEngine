@@ -125,7 +125,7 @@ bool deletePrefab(EditorCoreContext& ec, const std::string& path) {
     } else if (isPrefabUsed(ec.frame.scene, path)) {
         refused = "The open scene uses " + path;
     } else {
-        refused = AssetFiles::remove(path, ec.frame.resources).refused;
+        refused = AssetFiles::remove(path, ec.frame.project, ec.frame.resources).refused;
     }
     if (!refused.empty()) {
         state.shell.toasts.push(ToastKind::Error, refused + ": not deleted");

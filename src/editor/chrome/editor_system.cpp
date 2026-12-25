@@ -151,13 +151,8 @@ void EditorSystem::shutdown(FrameContext& ctx) {
     ctx.sceneChange.setRestartHandler(nullptr);
     ctx.sceneChange.setQuitHandler(nullptr);
     LOG_DEBUG("Shutting down, saving settings");
-    if (m_state.project.open) {
-        m_session.rememberView(m_state);
-        EditorSettings::save(m_state);
-        m_session.leaveCopy(ctx, m_state, m_play.isPlaying());
-    } else {
-        EditorSettings::saveUser(m_state.person);
-    }
+    m_session.saveEditorSettings(m_state);
+    if (m_state.project.open) m_session.leaveCopy(ctx, m_state, m_play.isPlaying());
     m_hooks.shutdownImGui();
     ImGui::DestroyContext();
 }

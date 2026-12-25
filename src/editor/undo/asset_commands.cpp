@@ -27,15 +27,14 @@ void MaterialEditCommand::redo(Scene&, EditorState& state) {
 }
 
 void MaterialEditCommand::undo(Scene&, EditorState& state) {
+    if (m_resources->isAlive(m_handle)) m_after = MaterialAsset(m_resources->get(m_handle));
     step(state, m_before);
 }
 
 bool MaterialEditCommand::tryMerge(Command& incoming) {
     auto* p = dynamic_cast<MaterialEditCommand*>(&incoming);
-    if (!p || p->m_handle != m_handle) return false;
-
-    m_after = MaterialAsset(p->m_after);
-    return true;
+    // The asset already holds the incoming edit.
+    return p && p->m_handle == m_handle;
 }
 
 void TerrainEditCommand::step(EditorState& state, const TerrainAsset& value) {

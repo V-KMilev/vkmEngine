@@ -456,7 +456,7 @@ void ProjectSettingsPanel::draw(EditorContext& ec) {
         case Page::LoadingScreen: drawLoading(ec, project); break;
         case Page::Count:         break;
     }
-    editSettings(ec, before, project, "Edit Project Settings");
+    editSettings(ec.frame, ec.state, before, project, "Edit Project Settings");
     // No shortcut works while an action waits, so stop waiting when its page is not on the screen.
     if (m_page != Page::Input) m_wait.stop();
 

@@ -38,6 +38,8 @@
 #include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
 #include "session/play_session.h"
+#include "undo/asset_commands.h"
+#include "undo/composite_command.h"
 
 namespace Vkm::Engine {
 
@@ -146,23 +148,10 @@ void EditorCook::post(std::string what, Job job) {
 
 void EditorCook::update(EditorCoreContext& ec) {
     runCompletions(ec);
-    if (ec.play.isPlaying()) return;
-
     // Stop puts back the materials' values from before Play, and would undo a reload during play.
-    if (!m_toReload.empty()) {
-        size_t read = 0;
-        const std::vector<Watched> loaded = loadedOf(ec.frame.resources);
-        for (const Watched& asset : m_toReload) {
-            // An asset that was saved or read since the look is up to date, and reading it again would lose later edits.
-            if (!isAsSeen(loaded, asset)) continue;
-            read += reloadAsset(asset.type, asset.name, asset.use, ec.frame.resources) ? 1 : 0;
-        }
-        m_toReload.clear();
-        if (read > 0) {
-            const std::string message = "Reloaded " + std::to_string(read) + " asset(s) changed on disk";
-            ec.state.shell.toasts.push(ToastKind::Done, message);
-        }
-    }
+    if (ec.play.isPlaying()) return;
+    // A gesture goes on from the values that it began with.
+    if (!m_toReload.empty() && !ec.state.document.commands.inGesture()) reloadChanged(ec);
     m_sinceLook += ec.frame.clock.deltaTime();
     if (m_look.expired() && m_sinceLook >= LOOK_INTERVAL) look(ec);
 }
@@ -290,12 +279,78 @@ void EditorCook::applyLook(EditorCoreContext& ec, Found found) {
         m_files = std::move(*found.files);
         ++m_filesRevision;
     }
-    m_toReload.insert(m_toReload.end(), found.changed.begin(), found.changed.end());
+    m_toReload = std::move(found.changed);
     if (found.failed > 0) {
         const std::string message = std::to_string(found.failed)
             + " asset(s) changed on disk do not cook: the Console says why";
         ec.state.shell.toasts.push(ToastKind::Error, message);
     }
+}
+
+namespace {
+
+constexpr const char* RELOAD = "Reload From Disk";
+
+// The step that brings back what a material or a terrain holds, once its file is read again. Null when nothing asks for one.
+template<typename Asset, typename Edit>
+std::unique_ptr<Command> editsOf(
+    const CommandStack& history,
+    ResourceManager& resources,
+    const std::string& name
+) {
+    const Handle<Asset> handle = resources.findByName<Asset>(name);
+    if (!handle) return nullptr;
+    const Asset& held = resources.get(handle);
+    // An edit can be in no step, such as one that Recover brought. It leaves the scene unsaved.
+    const bool edited = history.isDirty() && !held.isAsRead();
+    // A step from before the read would put its old values into what the file holds now.
+    if (!edited && !history.changesAsset(ASSET_TYPE<Asset>, handle.key)) return nullptr;
+    return std::make_unique<Edit>(resources, handle, Asset(held), RELOAD);
+}
+
+void sayReadOver(Toasts& toasts, const std::vector<std::string>& files) {
+    for (const std::string& file : files) {
+        LOG_WARNING("%s changed outside the editor: read again, as a step of undo", file.c_str());
+    }
+    const size_t others    = files.size() - 1;
+    const std::string rest = others > 0 ? " and " + std::to_string(others) + " other file(s)" : std::string();
+    toasts.push(ToastKind::Warning, files.front() + rest + " changed outside the editor: read again, and one Undo brings back what you had");
+}
+
+} // namespace
+
+void EditorCook::reloadChanged(EditorCoreContext& ec) {
+    ResourceManager& resources = ec.frame.resources;
+    CommandStack& history = ec.state.document.commands;
+    Toasts& toasts = ec.state.shell.toasts;
+    const std::vector<Watched> loaded = loadedOf(resources);
+    auto step = std::make_unique<CompositeCommand>(RELOAD);
+    std::vector<std::string> readOver;
+    size_t read = 0;
+    for (const Watched& asset : m_toReload) {
+        // An asset that was saved or read since the look is up to date, and reading it again would lose later edits.
+        if (!isAsSeen(loaded, asset)) continue;
+        auto edits = editsOf<MaterialAsset, MaterialEditCommand>(history, resources, asset.name);
+        if (!edits) edits = editsOf<TerrainAsset, TerrainEditCommand>(history, resources, asset.name);
+        if (!reloadAsset(asset.type, asset.name, asset.use, resources)) continue;
+        if (!edits) {
+            if (!isFileAsLoaded(AssetFolder::project(), asset)) ++read;
+            continue;
+        }
+        step->add(std::move(edits));
+        readOver.push_back(asset.name);
+    }
+    m_toReload.clear();
+    if (read > 0) {
+        toasts.push(ToastKind::Done, "Reloaded " + std::to_string(read) + " asset(s) changed on disk");
+    }
+    if (readOver.empty()) return;
+    const bool unsaved = history.isDirty();
+    history.push(std::move(step));
+    // The files hold what they gave, so a saved scene is still saved. In another, no undo leads back to what the files hold now.
+    if (unsaved) history.markChanged();
+    else history.markSaved();
+    sayReadOver(toasts, readOver);
 }
 
 void cookWritten(ResourceManager& resources, const std::string& name) {

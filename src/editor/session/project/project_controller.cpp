@@ -72,8 +72,7 @@ void closeProject(EditorCoreContext& ec) {
     ec.play.stop(ec.frame, ec.state);
     if (!ec.state.project.open) return;
     // Written while the paths still belong to the old project.
-    ec.session.rememberView(ec.state);
-    EditorSettings::save(ec.state);
+    ec.session.saveEditorSettings(ec.state);
     // Cleared while the old module is loaded, whose code the behaviors need for onDestroy.
     ec.session.clearWorld(ec.frame, ec.state);
     ec.state.shell.requests = Requests{};
@@ -139,6 +138,8 @@ bool open(EditorCoreContext& ec, ScriptModule& scriptModule, const std::string& 
     // The settings are JSON, which must be UTF-8, so another path here would stop all of them from being saved.
     if (Utf8::isValid(found->root.string())) {
         pushRecent(ec.state.person.recentProjects, found->root.string());
+        // At once, so that a crash does not take the project off the start screen.
+        EditorSettings::saveUser(ec.state.person);
     } else {
         LOG_WARNING(
             "'%s' is not named in UTF-8, so it is not kept among the recent projects",

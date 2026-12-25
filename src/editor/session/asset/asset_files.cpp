@@ -25,6 +25,7 @@
 #include "io/asset/asset_names.h"
 #include "io/asset/byte_stream.h"
 #include "io/asset/terrain_file.h"
+#include "io/json/reflect_json.h"
 #include "io/list_files.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
@@ -256,7 +257,7 @@ bool isOf(const std::string& name, const std::string& file) {
         && (name.size() == file.size() || name[file.size()] == ':');
 }
 
-Namers namersOf(const std::string& file) {
+Namers namersOf(const std::string& file, const Project& project) {
     const auto sceneFile     = [](const std::string& ext) { return ext == SCENE_EXTENSION; };
     const auto assetDocument = [](const std::string& ext) {
         return ext == MATERIAL_EXTENSION || ext == TERRAIN_EXTENSION || ext == IMPORT_EXTENSION;
@@ -265,16 +266,21 @@ Namers namersOf(const std::string& file) {
     for (const fs::path& path : filesUnder(Roots::scenes(), sceneFile)) authored.push_back(path);
     for (const fs::path& path : filesUnder(Roots::prefabs(), sceneFile)) authored.push_back(path);
     for (const fs::path& path : filesUnder(Roots::assets(), assetDocument)) authored.push_back(path);
-    const fs::path project = Roots::projectRoot() / Project::FILE;
-    std::error_code ec;
-    if (fs::exists(project, ec)) authored.push_back(project);
 
     Namers namers;
     const std::string settings = AssetName::settingsOf(file);
     for (const fs::path& path : authored) {
         const std::string name = fromRoot(path);
-        if (name != file && name != settings && names(path, file)) namers.files.push_back(name);
-    }
+        if (name == file || name == settings) return;
+        const std::optional<bool> named = names(path, file);
+        if (!named) namers.unread.push_back(name);
+        else if (*named) naming.push_back(name);
+    };
+    for (const fs::path& path : authored) look(path, namers.files);
+    const fs::path saved = Roots::projectRoot() / Project::FILE;
+    std::error_code ec;
+    if (spells(ReflectJson::toJson(project).dump(), file)) namers.files.push_back(Project::FILE);
+    else if (fs::exists(saved, ec)) look(saved, namers.files);
     for (const fs::path& path : filesUnder(Roots::sources(), [](const std::string&) { return true; })) {
         if (spells(textOf(path), file)) namers.code.push_back(fromRoot(path));
     }
@@ -302,10 +308,16 @@ void renameIn(std::string& json, const std::string& from, const std::string& to)
     replaceAll(json, partsOf(from), partsOf(to));
 }
 
-Outcome move(const std::string& from, const std::string& to, ResourceManager& resources, EditorCook& cook) {
+Outcome move(
+    const std::string& from,
+    const std::string& to,
+    const Project& project,
+    ResourceManager& resources,
+    EditorCook& cook
+) {
     Outcome outcome;
     if (from == to) return outcome;
-    const Namers namers = namersOf(from);
+    const Namers namers = namersOf(from, project);
     outcome.refused = whyNotMove(from, to, namers);
     if (outcome.refused.empty()) outcome.refused = moveOnDisk(from, to);
     if (!outcome.refused.empty()) return outcome;
@@ -332,7 +344,7 @@ Outcome move(const std::string& from, const std::string& to, ResourceManager& re
     return outcome;
 }
 
-Outcome remove(const std::string& file, ResourceManager& resources) {
+Outcome remove(const std::string& file, const Project& project, ResourceManager& resources) {
     Outcome outcome;
     const Namers namers = namersOf(file);
     if (!namers.files.empty() || !namers.code.empty()) {

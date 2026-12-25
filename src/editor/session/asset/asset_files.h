@@ -7,6 +7,7 @@ namespace Vkm::Engine {
 
 class EditorCook;
 class ResourceManager;
+struct Project;
 
 /// The files of the project's assets: what names a file, and how to move or delete one so that every name of it stays correct.
 namespace AssetFiles {
@@ -31,12 +32,13 @@ struct Outcome {
 /**
  * @brief Find every file of the project that names @p file.
  *
- * Only files on disk are read, so the caller must look through the open world.
+ * Only the files on disk and the open project are read, so the caller must look through the open world.
  *
- * @param file Relative to the project's root.
+ * @param file    Relative to the project's root.
+ * @param project The open project, whose edits the next save writes.
  * @return Their names, sorted and relative to the project's root.
  */
-Namers namersOf(const std::string& file);
+Namers namersOf(const std::string& file, const Project& project);
 
 /**
  * @brief Where a rename goes, or why it is not possible.
@@ -66,11 +68,18 @@ Target targetOf(const std::string& from, const std::string& typed);
  *
  * @param from      The file's name now.
  * @param to        Its new name.
+ * @param project   The open project.
  * @param resources Holds the file's loaded assets.
  * @param cook      Cooks a model again.
  * @return The result.
  */
-Outcome move(const std::string& from, const std::string& to, ResourceManager& resources, EditorCook& cook);
+Outcome move(
+    const std::string& from,
+    const std::string& to,
+    const Project& project,
+    ResourceManager& resources,
+    EditorCook& cook
+);
 
 /**
  * @brief Delete a file with its settings file and its loaded assets.
@@ -78,10 +87,11 @@ Outcome move(const std::string& from, const std::string& to, ResourceManager& re
  * Refused while any file of the project names it. The caller must check that nothing loaded uses it.
  *
  * @param file      The file's name.
+ * @param project   The open project.
  * @param resources Holds the file's loaded assets.
  * @return The result.
  */
-Outcome remove(const std::string& file, ResourceManager& resources);
+Outcome remove(const std::string& file, const Project& project, ResourceManager& resources);
 
 /// Whether @p name is the name of @p file or of one of its parts ("file:part").
 bool isOf(const std::string& name, const std::string& file);

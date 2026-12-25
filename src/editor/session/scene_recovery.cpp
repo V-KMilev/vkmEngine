@@ -3,6 +3,7 @@
 #include "session/scene_recovery.h"
 
 #include <algorithm>
+#include <optional>
 #include <system_error>
 
 #include <nlohmann/json.hpp>
@@ -13,9 +14,12 @@
 #include "editor_settings.h"
 #include "io/asset/asset_folder.h"
 #include "io/json/json_file.h"
+#include "io/json/reflect_json.h"
 #include "io/list_files.h"
+#include "io/project/actions_json.h"
 #include "io/project/roots.h"
 #include "session/asset/asset_writes.h"
+#include "undo/settings_edit_command.h"
 
 namespace Vkm::Engine::SceneRecovery {
 
@@ -44,6 +48,19 @@ fs::file_time_type writtenAt(const fs::path& file) {
     std::error_code ec;
     const fs::file_time_type at = fs::last_write_time(file, ec);
     return ec ? fs::file_time_type::min() : at;
+}
+
+nlohmann::json settingsToJson(const Project& project) {
+    nlohmann::json doc = ReflectJson::toJson(project);
+    doc["actions"] = actionsToJson(project.actions);
+    return doc;
+}
+
+Project settingsFromJson(const nlohmann::json& doc, const fs::path& file) {
+    Project project;
+    ReflectJson::fromJson(doc, project, file.string());
+    project.actions = actionsFromJson(doc.at("actions"));
+    return project;
 }
 
 } // namespace
@@ -77,10 +94,12 @@ fs::path terrainsOf(const fs::path& copy) {
     return fs::path(copy).concat(".terrains");
 }
 
-bool isUnsaved(const fs::path& copy, const std::string& scenePath) {
+bool isUnsaved(const fs::path& copy, const std::string& scenePath, const Project& project) {
     std::error_code ec;
     if (!fs::exists(copy, ec)) return false;
     if (scenePath.empty() || !sameBytes(copy, scenePath)) return true;
+    const Source source = readSource(copy);
+    if (withEdit(project, source.saved, source.edited) != project) return true;
     const fs::path assets = terrainsOf(copy);
     const std::optional<std::vector<fs::path>> files = listFiles(assets, Walk::Tree);
     return !files || std::any_of(files->begin(), files->end(), [&](const fs::path& file) {
@@ -91,18 +110,26 @@ bool isUnsaved(const fs::path& copy, const std::string& scenePath) {
 
 void writeSource(const fs::path& copy, const Source& source) {
     nlohmann::json doc{{"scene", source.scene}, {"hash", source.fileHash}, {"assets", source.assets}};
+    if (source.edited != source.saved) {
+        doc["settings"] = {{"saved", settingsToJson(source.saved)}, {"edited", settingsToJson(source.edited)}};
+    }
     writeJsonFile(sourceOf(copy), doc, "The source of a kept copy");
 }
 
 Source readSource(const fs::path& copy) {
+    const fs::path file = sourceOf(copy);
     nlohmann::json doc;
-    if (!readJsonFile(sourceOf(copy), doc, "The source of a kept copy")) return {};
+    if (!readJsonFile(file, doc, "The source of a kept copy")) return {};
     try {
-        return {
-            doc.at("scene").get<std::string>(),
-            doc.at("hash").get<uint64_t>(),
-            doc.at("assets").get<std::map<std::string, uint64_t>>()
-        };
+        Source source;
+        source.scene    = doc.at("scene").get<std::string>();
+        source.fileHash = doc.at("hash").get<uint64_t>();
+        source.assets   = doc.at("assets").get<std::map<std::string, uint64_t>>();
+        if (const auto settings = doc.find("settings"); settings != doc.end()) {
+            source.saved  = settingsFromJson(settings->at("saved"), file);
+            source.edited = settingsFromJson(settings->at("edited"), file);
+        }
+        return source;
     } catch (const nlohmann::json::exception& e) {
         LOG_WARNING("What %s was made from does not read: %s", copy.string().c_str(), e.what());
         return {};
@@ -121,10 +148,9 @@ std::vector<std::string> changedSince(const Source& source) {
     return changed;
 }
 
-std::optional<std::string> sceneWithoutFile(const fs::path& dir) {
-    const std::optional<std::vector<fs::path>> files = listFiles(dir, Walk::Folder);
-    if (!files) return std::nullopt;
-    for (const fs::path& file : *files) {
+std::set<std::string> scenesWithCopy(const fs::path& dir) {
+    std::set<std::string> scenes;
+    for (const fs::path& file : listFiles(dir, Walk::Folder).value_or(std::vector<fs::path>{})) {
         if (file.extension() != SOURCE_EXTENSION) continue;
         const fs::path copy    = fs::path(file).replace_extension();
         const std::string name = readSource(copy).scene;
@@ -133,9 +159,9 @@ std::optional<std::string> sceneWithoutFile(const fs::path& dir) {
         // The copy belongs to another project.
         if (!isOneOf(copy, pathFor(dir, Roots::projectRoot(), scene))) continue;
         std::error_code ec;
-        if (fs::exists(copy, ec) && !fs::exists(scene, ec) && !ec) return scene;
+        if (fs::exists(copy, ec)) scenes.insert(scene);
     }
-    return std::nullopt;
+    return scenes;
 }
 
 void discard(const fs::path& copy) {

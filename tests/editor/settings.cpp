@@ -311,6 +311,46 @@ TEST("a person's preferences, panels and tool follow them across projects, and a
     CHECK(countInLog("Editor settings is version 1") == 1);
 }
 
+TEST("a project that opens is written among the person's recent ones at once, so a crash does not take it off the start screen") {
+    const std::filesystem::path root = openProject();
+    writeText(root / Project::FILE, R"({"name": "Harbor"})");
+    Bench bench;
+    ScriptModule module;
+    REQUIRE(ProjectController::open(bench.desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
+    Person read;
+    EditorSettings::loadUser(read);
+    REQUIRE(read.recentProjects.size() == 1u);
+    CHECK(std::filesystem::equivalent(read.recentProjects[0], root));
+}
+
+TEST("Play writes the editor's settings before the game runs, so a crash of the game takes none: a key, what the project shows, and where its scene is seen from") {
+    const std::filesystem::path root = openProject();
+    const std::string level = (root / Roots::Folder::scenes / "level.json").string();
+    writeText(level, R"({"version": 1, "entities": []})");
+    Bench bench;
+    Desk& desk = bench.desk;
+    desk.state.project.open = true;
+    desk.open(level);
+    REQUIRE(desk.state.document.path == level);
+
+    EditorViewpoint looked;
+    looked.position = {1.0f, 2.0f, 3.0f};
+    bench.view.setViewpoint(looked);
+    desk.state.project.gizmos.hidden          = {DebugCategory::Colliders};
+    desk.state.person.prefs.keybinds.playStop = KeyBind{Key::F7, KEY_MOD_SHIFT};
+    desk.startPlay();
+
+    Person person;
+    EditorSettings::loadUser(person);
+    CHECK(person.prefs.keybinds.playStop == KeyBind{Key::F7, KEY_MOD_SHIFT});
+    ProjectView project;
+    REQUIRE(EditorSettings::load(project));
+    CHECK(isIn(project.gizmos.hidden, DebugCategory::Colliders));
+    CHECK(project.recentScenes == std::vector<std::string>{level});
+    CHECK(project.sceneViews["scenes/level.json"].position == looked.position);
+    desk.stop();
+}
+
 TEST("a person's file of another version is refused whole: its keys are the defaults, said once, and written back in the engine's words") {
     openProject();
     // Version 3 named its keys as ImGui does.
@@ -419,7 +459,8 @@ TEST("while Project Settings waits for a key, a left press on a control clicks i
     Pointer pointer;
     ProjectSettingsPanel panel;
     InputState& hand = bench.frame.device;
-    const std::vector<InputBinding>& bound = desk.ec.frame.project.actions[0].bindings;
+    // Asked for anew each time, because an edit can move the list.
+    const auto bound = [&]() -> const std::vector<InputBinding>& { return desk.ec.frame.project.actions[0].bindings; };
 
     // As the editor draws it, only while it is shown.
     const auto draw = [&] {
@@ -499,13 +540,13 @@ TEST("while Project Settings waits for a key, a left press on a control clicks i
     REQUIRE(panel.isListening());
     click();
     CHECK(!panel.isListening());
-    CHECK(bound.size() == 1u);
+    CHECK(bound().size() == 1u);
 
     // A key binds though the pointer stays on the "+".
     click();
     strike(Key::KeypadAdd);
-    REQUIRE(bound.size() == 2u);
-    CHECK(bound[1].is(Key::KeypadAdd));
+    REQUIRE(bound().size() == 2u);
+    CHECK(bound()[1].is(Key::KeypadAdd));
     CHECK(!panel.isListening());
 
     listen();
@@ -513,13 +554,13 @@ TEST("while Project Settings waits for a key, a left press on a control clicks i
     CHECK(!panel.isListening());
     page("Input");
     strike(Key::KeypadSubtract);
-    CHECK(bound.size() == 2u);
+    CHECK(bound().size() == 2u);
 
     listen();
     REQUIRE(walkTo(pointer, draw, rail, font, [&] { return hoveredId() == fonts; }));
     click();
     CHECK(!panel.isListening());
-    CHECK(bound.size() == 2u);
+    CHECK(bound().size() == 2u);
     CHECK(words().find("Fonts") != std::string::npos);
 
     page("Input");
@@ -528,7 +569,7 @@ TEST("while Project Settings waits for a key, a left press on a control clicks i
     click();
     CHECK(!shown);
     CHECK(!panel.isListening());
-    CHECK(bound.size() == 2u);
+    CHECK(bound().size() == 2u);
 
     shown = true;
     listen();
@@ -537,8 +578,8 @@ TEST("while Project Settings waits for a key, a left press on a control clicks i
     REQUIRE(hoveredId() == 0);
     click();
     CHECK(!panel.isListening());
-    REQUIRE(bound.size() == 3u);
-    CHECK(bound[2].is(MouseButton::Left));
+    REQUIRE(bound().size() == 3u);
+    CHECK(bound()[2].is(MouseButton::Left));
 }
 
 TEST("while Preferences waits for a key, a click on the row's own button ends the wait, as on the lit \"+\" of Project Settings") {
@@ -600,7 +641,7 @@ TEST("an edit to the project's settings is the session's at once, as an open's i
     Project edited = desk.ec.frame.project;
     edited.tickRate = 50;
     edited.actions  = {{"Jump", {InputBinding::key(Key::Space)}}};
-    editSettings(desk.ec, desk.ec.frame.project, edited, "Edit Project Settings");
+    editSettings(desk.ec.frame, desk.state, desk.ec.frame.project, edited, "Edit Project Settings");
     CHECK_NEAR(desk.ec.frame.clock.fixedStep(), 1.0f / 50.0f, 1e-6f);
     CHECK(desk.ec.frame.input.bindings("Jump").size() == 1u);
     CHECK(desk.state.project.unsaved(desk.ec.frame.project));
@@ -625,7 +666,7 @@ TEST("the project's edits in one gesture are one step, and undo gives the sessio
     const auto edit = [&](const auto& change) {
         const Project before = project;
         change();
-        editSettings(desk.ec, before, project, "Edit Project Settings");
+        editSettings(desk.ec.frame, desk.state, before, project, "Edit Project Settings");
     };
     edit([&] { project.tickRate = 40; });
     edit([&] { project.tickRate = 50; });
@@ -687,7 +728,7 @@ TEST("Render Settings' Reset is one step, which undo takes back at once: the pro
     desk.ec.frame.graphics.set(dream);
     Project edited = project;
     edited.version = "2.0";
-    editSettings(desk.ec, project, edited, "Edit Project Settings");
+    editSettings(desk.ec.frame, desk.state, project, edited, "Edit Project Settings");
     CHECK(graphics.settings().exposure == 5.0f);
     // The edit outlives the session, so Stop does not say that it was discarded.
     desk.stop();

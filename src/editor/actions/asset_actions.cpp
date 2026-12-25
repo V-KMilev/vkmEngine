@@ -135,8 +135,8 @@ void renameInOpen(Scene& scene, EditorState& state, const std::string& from, con
 
 class MoveFileCommand : public Command {
     public:
-        MoveFileCommand(ResourceManager& resources, std::string from, std::string to)
-            : m_resources(&resources)
+        MoveFileCommand(FrameContext& frame, std::string from, std::string to)
+            : m_frame(&frame)
             , m_from(std::move(from))
             , m_to(std::move(to))
         {}
@@ -154,7 +154,13 @@ class MoveFileCommand : public Command {
             Document& document = state.document;
             const bool asRead = !document.path.empty() && hashNow(document.path) == document.fileHash;
             const std::vector<EntityId> asBuilt = instancesAsBuilt(scene);
-            const AssetFiles::Outcome outcome = AssetFiles::move(from, to, *m_resources, *state.project.cook);
+            const AssetFiles::Outcome outcome = AssetFiles::move(
+                from,
+                to,
+                m_frame->project,
+                m_frame->resources,
+                *state.project.cook
+            );
             if (!outcome.refused.empty()) {
                 state.shell.toasts.push(ToastKind::Error, outcome.refused);
                 return false;
@@ -190,10 +196,10 @@ class MoveFileCommand : public Command {
         size_t bytes() const override { return sizeof(*this); }
 
     private:
-        ResourceManager* m_resources;
-        std::string      m_from;
-        std::string      m_to;
-        bool             m_refused = false;
+        FrameContext* m_frame;  ///< The session, which outlives the history.
+        std::string   m_from;
+        std::string   m_to;
+        bool          m_refused = false;
 };
 
 template<typename Asset>
@@ -378,7 +384,7 @@ bool deleteAsset(EditorCoreContext& ec, AssetType type, StorageIndex key) {
     };
     if (onDisk) {
         eachOf(resources, file, stopHeard);
-        const AssetFiles::Outcome outcome = AssetFiles::remove(file, resources);
+        const AssetFiles::Outcome outcome = AssetFiles::remove(file, ec.frame.project, resources);
         if (!outcome.refused.empty()) {
             state.shell.toasts.push(ToastKind::Error, outcome.refused + ": not deleted");
             return false;
@@ -400,7 +406,7 @@ bool moveFile(EditorCoreContext& ec, const std::string& from, const std::string&
         ec.state.shell.toasts.push(ToastKind::Error, "Stop the session to rename a file");
         return false;
     }
-    auto step = std::make_unique<MoveFileCommand>(ec.frame.resources, from, to);
+    auto step = std::make_unique<MoveFileCommand>(ec.frame, from, to);
     if (!step->moveFile(ec.frame.scene, ec.state, from, to)) return false;
     ec.state.document.commands.push(std::move(step));
     return true;

@@ -29,7 +29,7 @@ enum class OpenKind : uint8_t { Startup, Requested };
  *
  * A folder without a project, or with one made for another engine release (ProjectToUpdate), is refused before anything is closed.
  *
- * The order matters: the old project's settings are written, its world is closed, the paths change, the new settings, fonts and module are loaded, and the entry scene opens.
+ * The order matters: the old project's settings are written, its world is closed, the paths change, the new settings, fonts and module are loaded, the entry scene opens, and the person's settings are written with the project among the recent ones.
  *
  * @param ec           The frame.
  * @param scriptModule Loads the project's gameplay module.

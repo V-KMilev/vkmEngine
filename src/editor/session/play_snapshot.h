@@ -61,12 +61,13 @@ class PlaySnapshot {
         uint64_t epochAtCapture() const { return m_epoch; }
 
     private:
-        /// An asset's value at capture(), with the two numbers that a copy of the asset does not carry.
+        /// An asset's value at capture(), with what a copy of the asset does not carry.
         template <typename T>
         struct Kept {
             Handle<T> handle;
             uint64_t  version = 0;
             uint64_t  cooked  = 0;
+            bool      asRead  = false;  ///< Resource::isAsRead.
             T         value;
         };
 

@@ -140,7 +140,7 @@ class PlaySession {
 
     private:
         /**
-         * @brief Begin a session: write the crash copy, capture(), and forget the keys held while editing.
+         * @brief Begin a session: write the editor's settings and the crash copy, capture(), and forget the keys held while editing.
          *
          * The clock is not changed.
          */

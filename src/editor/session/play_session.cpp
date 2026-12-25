@@ -25,7 +25,8 @@ void PlaySession::start(FrameContext& ctx, EditorState& state) {
     // Render Settings previews a tier as the player's choice.
     ctx.player.reset();
     // A crash of the game takes the editor with it.
-    m_world.writeRecoveryCopy(ctx, state);
+    m_world.saveEditorSettings(state);
+    m_world.leaveCopy(ctx, state, false);
     capture(ctx, state);
     ctx.input.reset();
     // A server's snapshots would reach the scene being edited.

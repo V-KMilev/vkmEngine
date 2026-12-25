@@ -169,6 +169,12 @@ void CommandStack::forget(
     m_mergeOpen = false;
 }
 
+bool CommandStack::changesAsset(AssetType type, StorageIndex key) const {
+    const auto changes = [&](const Step& step) { return step.command->changesAsset(type, key); };
+    return std::any_of(m_live.undo.begin(), m_live.undo.end(), changes)
+        || std::any_of(m_live.redo.begin(), m_live.redo.end(), changes);
+}
+
 void CommandStack::forEachScript(const std::function<void(ScriptComponent&)>& fn) {
     for (History* history : {&m_live, m_parked ? &*m_parked : nullptr}) {
         if (!history) continue;

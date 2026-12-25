@@ -161,6 +161,13 @@ class EditorCook {
          */
         void applyLook(EditorCoreContext& ec, Found found);
 
+        /**
+         * @brief Read again what the last look found changed.
+         *
+         * A material or a terrain that has an unsaved edit, or a step in the history, is read as a step of undo, and a warning names the file. So every step finds the asset as it left it.
+         */
+        void reloadChanged(EditorCoreContext& ec);
+
         /// Begin to unwrap the meshes that the open world wants, or end the one under way that it does not want any more.
         void unwrapWanted(const EditorCoreContext& ec);
 
@@ -175,7 +182,7 @@ class EditorCook {
         // Only for the main thread.
         double                   m_sinceLook     = 0.0;  ///< Seconds since the last look was asked for and, once it has ended, since its end.
         std::weak_ptr<void>      m_look;                 ///< Alive while a look is queued, running, or waiting for the frame to take its result.
-        std::vector<Watched>     m_toReload;             ///< They wait while a play session runs.
+        std::vector<Watched>     m_toReload;             ///< What the last look found changed. It waits while a play session runs or a gesture is open.
         std::vector<std::string> m_files;
         uint64_t                 m_filesRevision = 0;
         std::unique_ptr<Unwraps> m_unwraps;              ///< Null before the first.

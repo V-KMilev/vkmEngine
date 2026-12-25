@@ -230,11 +230,11 @@ void RenderSettingsPanel::draw(EditorContext& ec, bool playing) {
     if (!previewing && s != shownAs) {
         const char* label = "Edit Render Settings";
         if (playing) {
-            editSettings(ec, shownAs, s, label);
+            editSettings(ec.frame, ec.state, shownAs, s, label);
         } else {
             Project edited = ec.frame.project;
             edited.render = s;
-            editSettings(ec, ec.frame.project, edited, label);
+            editSettings(ec.frame, ec.state, ec.frame.project, edited, label);
         }
     }
 

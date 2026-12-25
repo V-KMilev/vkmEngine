@@ -489,18 +489,13 @@ TEST("a drag is one step, and the next drag of the same field is another") {
     };
     const auto slide = [&](float to) {
         for (int frame = 1; frame <= 10; ++frame) {
-            MaterialAsset before(desk.resources().get(paint));
-            MaterialAsset after(before);
-            after.roughness = before.roughness + (to - before.roughness) * frame / 10.0f;
-            MaterialAsset live(after);
-            desk.resources().swapValue(paint, live);
-            desk.state.document.commands.push(std::make_unique<MaterialEditCommand>(
-                desk.resources(),
-                paint,
-                std::move(before),
-                std::move(after),
-                "Edit Material"
-            ));
+            const MaterialAsset before(desk.resources().get(paint));
+            MaterialAsset& live = desk.resources().edit(paint);
+            live.roughness = before.roughness + (to - before.roughness) * frame / 10.0f;
+            desk.resources().commit(paint);
+            desk.state.document.commands.push(
+                std::make_unique<MaterialEditCommand>(desk.resources(), paint, before, "Edit Material")
+            );
         }
         desk.state.document.commands.endGesture();
     };

@@ -7,7 +7,9 @@
 #include <optional>
 #include <vector>
 
+#include "base/container/storage_index.h"
 #include "ecs/entity.h"
+#include "resource/asset_type.h"
 #include "undo/command.h"
 
 namespace Vkm::Engine {
@@ -125,6 +127,17 @@ class CommandStack {
             const std::vector<EntityId>& entities,
             bool (Command::*asked)(EntityId) const = &Command::addresses
         );
+
+        /**
+         * @brief Whether an undo or a redo would change what an asset holds (Command::changesAsset).
+         *
+         * The steps of a parked history do not count.
+         *
+         * @param type The asset's kind.
+         * @param key  The asset handle's key.
+         * @return True when one of the steps would.
+         */
+        bool changesAsset(AssetType type, StorageIndex key) const;
 
         /**
          * @brief Call @p fn on each ScriptComponent that a step holds, in a parked history too.

@@ -7,6 +7,7 @@
 
 #include "ecs/entity.h"
 #include "selection.h"
+#include "session/scene_recovery.h"
 #include "world_stamp.h"
 
 namespace Vkm::Engine {
@@ -114,39 +115,36 @@ class SceneSession {
         void openEntryScene(FrameContext& ctx, EditorState& state, const std::string& entryScene);
 
         /**
-         * @brief Write the copy (writeRecoveryCopy) every SceneRecovery::INTERVAL of unsaved changes.
+         * @brief Write the crash copy every SceneRecovery::INTERVAL of unsaved changes.
+         *
+         * While a game plays the time stands still, and only an edit of the project's settings is copied, as soon as it is over. Stop drops every other one.
          *
          * Call it every frame.
          *
          * @param ctx     The frame.
          * @param state   Holds the document.
-         * @param playing Whether a play session runs. The time stands still then.
+         * @param playing Whether a play session runs.
          */
         void updateRecoveryCopy(const FrameContext& ctx, const EditorState& state, bool playing);
 
         /**
-         * @brief Write a copy of a scene with unsaved changes into EditorSettings::recoveryFolder, unless the last one has them all.
-         *
-         * A copy that a crash left is not written over.
-         *
-         * @param ctx   The frame. Its world is the authored one, not a play session's.
-         * @param state Holds the document.
-         */
-        void writeRecoveryCopy(const FrameContext& ctx, const EditorState& state);
-
-        /**
-         * @brief Leave a copy of what is unsaved as the editor ends without asking, for example after an interrupt.
+         * @brief Leave a copy of what is unsaved, as Play begins and as the editor ends without asking, for example after an interrupt.
          *
          * Without unsaved changes this session's copy is deleted.
          *
          * @param ctx     The frame.
          * @param state   Holds the document.
-         * @param playing Whether a play session runs. The copy from its start stays then.
+         * @param playing Whether a play session runs. The copy from its start then gets the project's settings alone.
          */
         void leaveCopy(const FrameContext& ctx, const EditorState& state, bool playing);
 
-        /// Give up the unsaved changes and their copy, as the editor quits.
-        void giveUpChanges(EditorState& state);
+        /**
+         * @brief Give up the unsaved changes and their copy, as the editor quits.
+         *
+         * @param ctx   Gives the project's settings.
+         * @param state Counts as saved from now on.
+         */
+        void giveUpChanges(const FrameContext& ctx, EditorState& state);
 
         /**
          * @brief Delete the newest copy that a crash left of a scene.
@@ -158,7 +156,7 @@ class SceneSession {
         /**
          * @brief Open the newest copy that a crash left of a scene, with its changes unsaved.
          *
-         * An asset that has no file in the project yet gets one. The copy stays when an asset could not be brought back.
+         * An asset that has no file in the project yet gets one. The settings that were edited are one undo step. The copy stays when an asset could not be brought back.
          *
          * @param ctx   The frame.
          * @param state Gets the new Document.
@@ -189,13 +187,13 @@ class SceneSession {
         void restore(FrameContext& ctx, EditorState& state, PlaySnapshot& snapshot, const EditorMarks& marks);
 
         /**
-         * @brief Store where the open scene is seen from (ProjectView::sceneViews).
+         * @brief Write the editor's settings: the person's and, while a project is open, the project's with where its scene is seen from.
          *
-         * Call it before another scene is opened and before the settings are written.
+         * Call it before anything that may end the editor or the project.
          *
-         * @param state Gives the scene's path, and stores the viewpoint.
+         * @param state What is written. It stores the viewpoint first.
          */
-        void rememberView(EditorState& state) const;
+        void saveEditorSettings(EditorState& state) const;
 
         /**
          * @brief The path of the scene that is opening, or of the open one when none is.
@@ -217,9 +215,9 @@ class SceneSession {
          * Any other copy on the disk was left by a crash.
          */
         struct Copy {
-            std::filesystem::path     file;   ///< Empty for none.
-            std::string               scene;  ///< Document::path.
-            std::optional<WorldStamp> holds;  ///< The world in it. None while a gesture was open, and when not all of it was kept.
+            std::filesystem::path     file;    ///< Empty for none.
+            std::optional<WorldStamp> holds;   ///< The world in it. None while a gesture was open, when not all of it was kept, and for one that writeSettingsCopy() made.
+            SceneRecovery::Source     source;  ///< As it is written beside the copy.
         };
 
         /// What loadPath() remembers until the new world is there.
@@ -229,6 +227,26 @@ class SceneSession {
         };
 
     private:
+        /**
+         * @brief Write a copy of what is unsaved, in the scene and in the project's settings, into EditorSettings::recoveryFolder, unless the last one has it all.
+         *
+         * A copy that a crash left is not written over.
+         *
+         * @param ctx   The frame. Its world is the authored one, not a play session's.
+         * @param state Holds the document.
+         */
+        void writeRecoveryCopy(const FrameContext& ctx, const EditorState& state);
+
+        /**
+         * @brief Write the project's settings into the copy while a game plays, unless it has them.
+         *
+         * Without a copy nothing was unsaved as Play began, so a new one takes the scene from its file. The world is the game's.
+         *
+         * @param ctx   Gives the project's settings.
+         * @param state Holds the document.
+         */
+        void writeSettingsCopy(const FrameContext& ctx, const EditorState& state);
+
         /**
          * @brief Delete this session's copy.
          *
@@ -289,6 +307,15 @@ class SceneSession {
         void onWorldReplaced(const Scene& scene, const std::string& path);
 
         /**
+         * @brief Store where the open scene is seen from (ProjectView::sceneViews).
+         *
+         * Call it before another scene is opened and before the settings are written.
+         *
+         * @param state Gives the scene's path, and stores the viewpoint.
+         */
+        void rememberView(EditorState& state) const;
+
+        /**
          * @brief Set the viewpoint stored for the open scene.
          *
          * Without one, the view starts from the scene's active camera.
@@ -302,9 +329,17 @@ class SceneSession {
         std::vector<std::filesystem::path> leftOf(const std::string& scenePath) const;
 
         /**
-         * @brief Offer the newest copy that a crash left of a scene (ProjectView::recoveryOffer).
+         * @brief Whether a crash left a copy of a scene with unsaved changes in it.
          *
-         * One that holds nothing unsaved is deleted.
+         * A copy that holds nothing unsaved is deleted.
+         *
+         * @param state     Gives the project's settings.
+         * @param scenePath The scene's file. Empty for a scene without one.
+         */
+        bool hasUnsavedCopy(const EditorState& state, const std::string& scenePath) const;
+
+        /**
+         * @brief Offer the newest copy that a crash left of a scene (ProjectView::recoveryOffer), if the scene hasUnsavedCopy().
          *
          * @param state     Gets the offer.
          * @param scenePath The scene's file. Empty for a scene without one.
@@ -318,6 +353,15 @@ class SceneSession {
          * @param state Gets the offer.
          */
         void offerSceneWithoutFile(EditorState& state) const;
+
+        /**
+         * @brief Name each scene that hasUnsavedCopy() and is not offered now, in a toast and in the log.
+         *
+         * Its copy is offered only once that scene opens. Call this as a project opens, after the offer.
+         *
+         * @param state Gets the toasts, and knows which scene is offered.
+         */
+        void warnOfOtherCopies(EditorState& state) const;
 
     private:
         CameraControllerSystem& m_cameraController;
