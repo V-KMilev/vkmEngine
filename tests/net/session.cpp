@@ -1505,7 +1505,7 @@ TEST("a client whose character the server spawns from a prefab drives it whole f
         REQUIRE(Prefab::save(author.scene, walker, "prefabs/player.json", author.resources));
     }
     Match match;
-    // Or each end would say that it has none.
+    // Or the client would say that it has none.
     addEye(match.server);
     addEye(match.client);
     NetSession& net = match.serverNet();

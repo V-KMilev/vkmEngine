@@ -130,9 +130,9 @@ void PlayerStore::reset() {
     m_unsaved       = false;
 }
 
-void showWindow(Platform::Window* window, Platform::FramePacer& pacer, const WindowChoices& shown) {
-    if (window && shown.mode) window->setMode(*shown.mode);
-    if (window && shown.vsync) window->setVSync(*shown.vsync);
+void showWindow(Platform::Window& window, Platform::FramePacer& pacer, const WindowChoices& shown) {
+    if (shown.mode) window.setMode(*shown.mode);
+    if (shown.vsync) window.setVSync(*shown.vsync);
     if (shown.frameCap) pacer.setRate(*shown.frameCap);
 }
 

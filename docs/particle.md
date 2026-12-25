@@ -18,7 +18,7 @@ Particles run once a frame, on the game's time, so they stop when the game pause
 
 Each emitter draws its random numbers from a generator of its own, seeded from its entity. So an effect plays the same whatever other emitters run beside it, and a world loaded again shows the same particles.
 
-They are only for the eye. Nothing in the game's rules should depend on a particle, because two computers in one network game do not show exactly the same ones.
+They are only for the eye. Nothing in the game's rules should depend on a particle, because two computers in one network game do not show exactly the same ones. A server makes none at all. It only removes the entity of an emitter with `destroyWhenSpent`, once the last particle would be gone.
 
 ## Making an effect
 

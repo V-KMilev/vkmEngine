@@ -81,7 +81,7 @@ struct Match {
     /// Adds to a world what each end holds the same.
     using Furnish = std::function<void(Engine::Scene&)>;
 
-    Game                          server;
+    Game                          server;                  ///< Set up as vkm_server is (Shows::Nothing).
     Game                          client;
     Game                          second;                  ///< Used by playTwo() only.
     std::vector<Engine::EntityId> crates;                  ///< The server's. The clients have them in the same slots.
@@ -118,7 +118,7 @@ struct Match {
         uint32_t tickRate = TICK_RATE,
         Furnish extra = {}
     )
-        : server(tickRate)
+        : server(tickRate, App::Shows::Nothing)
         , client(tickRate)
         , second(tickRate)
         , furnish(std::move(extra))

@@ -789,3 +789,17 @@ TEST("with no device the engine runs silent, and a one-shot still ends") {
     CHECK(!scene.get<AudioSource>(source).playing);
     CHECK(scene.get<AudioSource>(source).started);
 }
+
+TEST("a positioned sound in a scene with no ear is warned of once, and never on a server, which plays none") {
+    const auto play = [](Game& game) {
+        addSource(game.scene(), tone(game.resources(), 200.0f, 0.1f, "test:unheard"), glm::vec3(0.0f));
+        game.run(5);
+        return countInLog("no active AudioListener or camera");
+    };
+    Game server(60, Vkm::App::Shows::Nothing);
+    CHECK(play(server) == 0);
+
+    Game game;
+    REQUIRE(game.systems().audio.device().openOffline(RATE, 2));
+    CHECK(play(game) == 1);
+}

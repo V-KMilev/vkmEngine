@@ -40,7 +40,7 @@ struct Services {
     std::unique_ptr<Platform::Window> window;          ///< Null for a host that shows nothing.
     Platform::InputState              device;          ///< The devices' state this frame: the window's poll, or a test's feed.
     float                             refresh = 0.0f;  ///< The display's refresh interval, in seconds; 0 with no window, or a display that names none.
-    Platform::FramePacer              pacer;           ///< Holds the frames to the cap, with a window or without.
+    Platform::FramePacer              pacer;           ///< Holds the frames to a rate: the window's cap, or the pace that a host without a window sets.
     CursorAsks                        cursor;
     bool                              ending = false;  ///< The session ends after this frame.
     InputMap                          input;

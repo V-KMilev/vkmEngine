@@ -35,9 +35,7 @@ class RenderSystem : public System {
         void init(FrameContext& ctx) override;
 
         /**
-         * @brief Runs one frame of rendering; a no-op with no backend.
-         *
-         * Also starts reading back a frame Graphics::saveScreenshot asked for, and has each read that landed written on a worker.
+         * @brief Draws the frame, where there is a backend, and then frees the pixels that setFreesPixels asks it to.
          *
          * @param ctx The frame: its scene, Visibility product and window.
          */
@@ -57,13 +55,13 @@ class RenderSystem : public System {
         void setBackend(std::unique_ptr<RenderBackend> backend, Platform::Window* window);
 
         /**
-         * @brief Whether each texture's CPU pixels are freed once the backend has its own copy.
+         * @brief Whether a texture's CPU pixels are freed once nothing is left to read them: the backend has its own copy, or there is no backend.
          *
-         * For a host that never reads pixels after upload. Only textures as their file gave them (Resource::isAsRead) are freed; one made or changed in code keeps its pixels, as its maker may write them again.
+         * For a host that never reads pixels itself. Only textures as their file gave them (Resource::isAsRead) are freed; one made or changed in code keeps its pixels, as its maker may write them again.
          *
          * @param frees Whether to free them.
          */
-        void setFreesUploadedPixels(bool frees) { m_freesUploadedPixels = frees; }
+        void setFreesPixels(bool frees) { m_freesPixels = frees; }
 
         /**
          * @brief The active backend, or nullptr before setBackend().
@@ -73,6 +71,15 @@ class RenderSystem : public System {
         RenderBackend* backend() const { return m_backend.get(); }
 
     private:
+        /**
+         * @brief Builds the frame's RenderView and draws it.
+         *
+         * Also starts reading back a frame Graphics::saveScreenshot asked for, and has each read that landed written on a worker.
+         *
+         * @param ctx The frame, with a Visibility product.
+         */
+        void draw(FrameContext& ctx);
+
         /**
          * @brief Starts reading back the frame the backend just drew, written to @p path once it lands.
          *
@@ -88,11 +95,11 @@ class RenderSystem : public System {
         void writeFinishedScreenshots(bool wait);
 
         /**
-         * @brief Frees the CPU pixels of every texture the backend has uploaded at its version.
+         * @brief Frees the CPU pixels of each texture that is as its file gave it, once the backend has uploaded its version, or at once with no backend.
          *
          * @param resources The graph whose textures lose their CPU pixels.
          */
-        void freeUploadedPixels(ResourceManager& resources) const;
+        void freePixels(ResourceManager& resources) const;
 
         /// Put the backend's times into ctx.times: what the GPU took for a frame, and the latency.
         void putTimes(FrameContext& ctx) const;
@@ -109,7 +116,7 @@ class RenderSystem : public System {
         NamedTexture            m_skyImage;  ///< The image the scene's sky names.
         NamedTexture            m_grading;   ///< The strip the settings grade by.
 
-        bool m_freesUploadedPixels = false;
+        bool m_freesPixels = false;
 };
 
 } // namespace Vkm::Engine

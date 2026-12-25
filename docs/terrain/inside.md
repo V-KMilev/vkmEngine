@@ -6,7 +6,7 @@ What a game does with a terrain is on the part's page, [Terrain](../terrain.md).
 
 ## The ground
 
-`TerrainSystem` makes each terrain's **ground** from its asset, in the Transform stage. The ground is the meshes of its chunks, its weight map, its layered material and the plants of its tiles. All of them are private assets. The system publishes the ground as `FrameProducts::terrain`.
+`TerrainSystem` makes each terrain's **ground** from its asset, in the Transform stage. The ground is the meshes of its chunks, its weight map and its layered material, all private assets, and the plants of its tiles. The system publishes the ground as `FrameProducts::terrain`. The ground is for the picture alone, so a server runs without the system. What moves there stands on [the collider](#the-collider), as everywhere.
 
 A chunk is `TerrainChunks::CELLS` grid squares a side, in `TerrainChunks::LEVELS` levels. The k-th level takes every 2^k-th vertex, and the finest is nearest the eye (`TerrainChunks::levelAt`). Where two chunks of different levels meet, each hangs a skirt from the rim they share, so the gap shows ground and not sky.
 

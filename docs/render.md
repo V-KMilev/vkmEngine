@@ -41,7 +41,7 @@ The engine's half never names a graphics API. It is everything up to the `Render
 
 The backend is the other half. It keeps copies of the meshes, the materials and the textures on the graphics card, and sends one again only when it changed. It alone decides how to draw. Today there is one backend, for OpenGL.
 
-So a new effect is a new pass, inside the backend. Another graphics API would be another backend, and no system of the engine would change. A server has no backend, and draws nothing.
+So a new effect is a new pass, inside the backend. Another graphics API would be another backend, and no system of the engine would change. A server has no backend, and runs none of the systems that only work out what to draw.
 
 ## What it talks to
 

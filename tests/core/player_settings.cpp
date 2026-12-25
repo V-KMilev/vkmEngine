@@ -182,11 +182,6 @@ TEST("a change asks the window for what changed alone, once, and a reset drops w
     CHECK(!asked.vsync.has_value());
     CHECK(!player.consumeWindowRequest().frameCap.has_value());
 
-    // The cap is the loop's pacer's, window or none.
-    FramePacer pacer;
-    showWindow(nullptr, pacer, asked);
-    CHECK(pacer.rate() == 30);
-
     choose(player, [](PlayerSettings& chosen) { chosen.window.frameCap = 60; });
     player.reset();
     CHECK(!player.settings().window.frameCap.has_value());
@@ -216,6 +211,16 @@ TEST("a window choice that the player clears gives the window back as the host s
     });
     player.reset();
     CHECK(Reflect::same(player.window(), host));
+}
+
+TEST("a frame cap that a game sets leaves the pace of a host without a window, such as a server's tick rate") {
+    Game server(60, Vkm::App::Shows::Nothing);
+    FramePacer& pacer = server.engine().pacer();
+    pacer.setRate(1000);
+    server.run(2, [&](int frame) {
+        if (frame == 1) choose(server.engine().player(), [](PlayerSettings& chosen) { chosen.window.frameCap = 0; });
+    });
+    CHECK(pacer.rate() == 1000);
 }
 
 TEST("a choice that no frame wrote, such as one of a drag still held, is in the player's file once the host has closed") {

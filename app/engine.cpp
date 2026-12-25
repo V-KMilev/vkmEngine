@@ -130,15 +130,14 @@ bool Engine::frame() {
 }
 
 void Engine::readInputs() {
-    Platform::Window* window = m_frame.window.get();
-    if (window) {
+    if (Platform::Window* window = m_frame.window.get()) {
         window->poll(m_frame.device);
         const int rate = window->refreshRate();
         m_frame.refresh = rate > 0 ? 1.0f / static_cast<float>(rate) : 0.0f;
+        if (window->closeClicked() && !m_frame.chrome.answersClose) m_frame.ending = true;
+        // Between frames, because the desktop may switch the display mode for it.
+        showWindow(*window, m_frame.pacer, m_frame.player.consumeWindowRequest());
     }
-    if (window && window->closeClicked() && !m_frame.chrome.answersClose) m_frame.ending = true;
-    // Between frames, because the desktop may switch the display mode for it.
-    showWindow(window, m_frame.pacer, m_frame.player.consumeWindowRequest());
 
     // In wall time, because a paused game must also notice that a peer is gone.
     m_frame.net.advance(m_frame.clock.deltaTime());

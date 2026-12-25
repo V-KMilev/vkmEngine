@@ -30,7 +30,7 @@ The **graph** is all the assets the manager holds. The editor empties it when it
 - **A skeleton and a clip are checked as they come in** (`add`, `swapValue`) and are never edited in place, so the code that poses them trusts every one that the manager holds.
 - **A texture is filed by its name and its use** (`findTexture(name, use)`), as one image read in two ways is two textures.
 - **Each manager has its own queue for what the workers read** (`loads()`). So two engines in one process, such as a test's server and client, each land their own reads, and a read for a manager that is gone is dropped. `swap` hands the queue over with the assets.
-- **The runtime frees a texture's texels** once the backend has uploaded them, when they are what its file gave (`RenderSystem::setFreesUploadedPixels`). The editor keeps them. [The kinds](using.md#the-kinds) says what this means for a game.
+- **The runtime frees a texture's texels** once the backend has uploaded them, and a server frees them as they land, when they are what its file gave (`RenderSystem::setFreesPixels`). The editor keeps them. [The kinds](using.md#the-kinds) says what this means for a game.
 
 ## Key files
 

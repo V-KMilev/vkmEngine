@@ -344,7 +344,7 @@ void EditorSystem::applyPreferences(FrameContext& ctx) {
     }
     const int idleCap = prefs.fpsCap > 0 ? std::min(prefs.fpsCap, IDLE_FRAMERATE) : IDLE_FRAMERATE;
     const int cap     = focused ? prefs.fpsCap : idleCap;
-    showWindow(&window, ctx.pacer, {prefs.windowMode, prefs.vsync, cap});
+    showWindow(window, ctx.pacer, {prefs.windowMode, prefs.vsync, cap});
 }
 
 void EditorSystem::serviceFrame(EditorContext& ec) {

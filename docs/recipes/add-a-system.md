@@ -31,7 +31,7 @@ Then choose its stage. The stages run in the order of `SystemStage` (`src/engine
     engine.addSystem<Engine::FollowCameraSystem>(Engine::SystemStage::Simulation);
 ```
 
-New files need no change to CMake.
+A system whose work only a picture shows goes inside `if (shows != Shows::Nothing)`, so that a server runs without it. New files need no change to CMake.
 
 **4. Think of a network game.** A client that guessed wrong runs some ticks again. Only systems whose `isReplayed()` answers true run in them. Answer true only when running a tick twice gives what running it once gives. Sounds and events must not come twice ([Replay](../net/inside.md#replay)).
 

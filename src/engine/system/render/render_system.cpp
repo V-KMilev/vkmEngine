@@ -39,15 +39,16 @@ void RenderSystem::init(FrameContext& ctx) {
 void RenderSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("RenderSystem");
 
+    if (m_backend && ctx.visibility) draw(ctx);
+    // Read after drawing, so the next frame's systems see what this one left owed.
+    ctx.readiness = m_backend ? m_backend->readiness() : RenderReadiness{};
     // What the world still makes before it can be drawn, such as a terrain.
-    const uint32_t making = ctx.terrain ? ctx.terrain->owed : 0u;
-    if (!m_backend || !ctx.visibility) {
-        ctx.readiness        = m_backend ? m_backend->readiness() : RenderReadiness{};
-        ctx.readiness.making = making;
-        putTimes(ctx);
-        return;
-    }
+    ctx.readiness.making = ctx.terrain ? ctx.terrain->owed : 0u;
+    putTimes(ctx);
+    if (m_freesPixels) freePixels(ctx.resources);
+}
 
+void RenderSystem::draw(FrameContext& ctx) {
     const Platform::Window* window = ctx.window.get();
     const HostChrome::ViewportRect vp = ctx.chrome.viewportIn(window);
     const float scale = ctx.framebufferScale();
@@ -84,15 +85,10 @@ void RenderSystem::update(FrameContext& ctx) {
         ctx.resources
     );
     m_backend->render(m_view, ctx.resources);
-    // Read after drawing, so the next frame's systems see what this one left owed.
-    ctx.readiness        = m_backend->readiness();
-    ctx.readiness.making = making;
-    putTimes(ctx);
     if (std::string path = ctx.graphics.consumeScreenshotRequest(); !path.empty()) {
         readScreenshot(std::move(path));
     }
     writeFinishedScreenshots(false);
-    if (m_freesUploadedPixels) freeUploadedPixels(ctx.resources);
 }
 
 void RenderSystem::shutdown(FrameContext&) {
@@ -122,15 +118,15 @@ void RenderSystem::writeFinishedScreenshots(bool wait) {
     }
 }
 
-void RenderSystem::freeUploadedPixels(ResourceManager& resources) const {
+void RenderSystem::freePixels(ResourceManager& resources) const {
     // Gathered first: the walk iterates the storage the edits write to.
-    std::vector<TextureHandle> uploaded;
+    std::vector<TextureHandle> spent;
     resources.forEachOfType<TextureAsset>([&](TextureHandle handle, const TextureAsset& texture) {
         if (texture.loading || texture.pixelData.empty() || !texture.isAsRead()) return;
-        if (m_backend->isUploaded(handle, texture.version())) uploaded.push_back(handle);
+        if (!m_backend || m_backend->isUploaded(handle, texture.version())) spent.push_back(handle);
     });
     // Not a commit: the version must still match the backend's copy.
-    for (const TextureHandle& handle : uploaded) {
+    for (const TextureHandle& handle : spent) {
         std::vector<uint8_t>().swap(resources.edit(handle).pixelData);
     }
 }

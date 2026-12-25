@@ -135,7 +135,7 @@ int play(int argc, char** argv, Vkm::App::Host& host) {
         Vkm::App::windowIcon(project)
     );
     host.systems().render.setBackend(std::make_unique<Vkm::App::Backend>(), engine.window());
-    host.systems().render.setFreesUploadedPixels(true);
+    host.systems().render.setFreesPixels(true);
     const Vkm::App::BenchSystem* bench = plan
         ? &engine.addSystem<Vkm::App::BenchSystem>(BENCH_STAGE, std::move(*plan))
         : nullptr;

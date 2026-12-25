@@ -21,7 +21,13 @@ namespace Vkm::Test {
  */
 class Game {
     public:
-        explicit Game(uint32_t tickRate = 60);
+        /**
+         * @brief An engine with the systems of a host that shows @p shows.
+         *
+         * @param tickRate The world's ticks a second.
+         * @param shows    Shows::Nothing sets it up as a server is.
+         */
+        explicit Game(uint32_t tickRate = 60, App::Shows shows = App::Shows::Offscreen);
         ~Game();
 
         Game(const Game& other) = delete;

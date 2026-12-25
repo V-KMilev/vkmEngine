@@ -51,17 +51,26 @@ AppSystems setupEngineApp(Engine::Engine& engine, Shows shows) {
     // Before HierarchySystem, or an attachment would be one frame behind its bone.
     engine.addSystem<Engine::BoneSocketSystem>(Engine::SystemStage::Transform);
     engine.addSystem<Engine::HierarchySystem>(Engine::SystemStage::Transform);
-    engine.addSystem<Engine::TerrainSystem>(Engine::SystemStage::Transform);
+    if (shows != Shows::Nothing) {
+        engine.addSystem<Engine::TerrainSystem>(Engine::SystemStage::Transform);
+    }
     engine.addSystem<Engine::UISystem>(Engine::SystemStage::Transform);
     // This and the particles come after the world transforms are made.
-    auto& audioSystem = engine.addSystem<Engine::AudioSystem>(Engine::SystemStage::Transform);
-    engine.addSystem<Engine::ParticleSystem>(Engine::SystemStage::Transform);
-    engine.addSystem<Engine::VisibilitySystem>(Engine::SystemStage::Visibility);
-    // Before RenderSystem, which hands its lines to the backend.
-    engine.addSystem<Engine::DebugViewSystem>(Engine::SystemStage::Render);
+    auto& audioSystem    = engine.addSystem<Engine::AudioSystem>(Engine::SystemStage::Transform);
+    auto& particleSystem = engine.addSystem<Engine::ParticleSystem>(Engine::SystemStage::Transform);
+    if (shows != Shows::Nothing) {
+        engine.addSystem<Engine::VisibilitySystem>(Engine::SystemStage::Visibility);
+        // Before RenderSystem, which hands its lines to the backend.
+        engine.addSystem<Engine::DebugViewSystem>(Engine::SystemStage::Render);
+    }
     auto& renderSystem = engine.addSystem<Engine::RenderSystem>(Engine::SystemStage::Render);
 
-    if (shows == Shows::Nothing) audioSystem.setSilent();
+    if (shows != Shows::Frames) audioSystem.setSilent();
+    if (shows == Shows::Nothing) {
+        particleSystem.setUnseen();
+        // Nothing there reads them.
+        renderSystem.setFreesPixels(true);
+    }
 
     return AppSystems{audioSystem, behaviorSystem, renderSystem};
 }

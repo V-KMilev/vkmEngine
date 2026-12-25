@@ -130,7 +130,7 @@ TEST("a server that changes scene takes its player along, and runs no command ma
     Project project = loadProject(Roots::projectRoot()).value_or(Project{});
     registerEngineNetTypes();
 
-    Game server;
+    Game server(project.tickRate, Vkm::App::Shows::Nothing);
     Game client;
     boot(server, project);
     boot(client, project);

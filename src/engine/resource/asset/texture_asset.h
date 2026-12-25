@@ -58,7 +58,7 @@ struct TextureUse {
  */
 struct TextureAsset : public Resource {
     TextureParams        params;
-    std::vector<uint8_t> pixelData    = {};                     ///< Every level that params.mipLevels counts, level 0 first, with no gaps: texels, or 4x4 blocks in a BC format. Empty once a host has freed them after the upload (docs/resource/using.md, "The kinds").
+    std::vector<uint8_t> pixelData    = {};                     ///< Every level that params.mipLevels counts, level 0 first, with no gaps: texels, or 4x4 blocks in a BC format. Empty once a host has freed them (docs/resource/using.md, "The kinds").
     std::string          pairedNormal = "";                     ///< Part of the texture's use (TextureUse::pairedNormal).
     TextureAlpha         alpha        = TextureAlpha::Blended;  ///< Part of the texture's use (TextureUse::alpha).
     bool                 loading      = false;                  ///< True while a worker decodes the texture.

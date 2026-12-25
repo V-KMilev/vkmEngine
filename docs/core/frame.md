@@ -71,7 +71,7 @@ A client runs again the ticks that the server disagreed with, and must end where
 Every system receives a `FrameContext` (`core/frame_context.h`). It holds two kinds of things:
 
 - **References are the engine's services.** They are valid for the whole session.
-- **Pointers are what this frame's systems made**, such as the list of what the camera sees, the poses of the rigs or the UI's draw list. Each is null until the system that makes it has run in this frame.
+- **Pointers are what this frame's systems made**, such as the list of what the camera sees, the poses of the rigs or the UI's draw list. Each is null until the system that makes it has run in this frame, and stays null in a program without that system. So a server has neither `visibility` nor `terrain`.
 
 Three pointers are services after all: `debug`, `uploads` and `presents`. They are null in a program that has none, such as the server.
 

@@ -444,7 +444,7 @@ void AudioSystem::startPendingRequests(FrameContext& ctx, Listen& listen) {
 }
 
 void AudioSystem::warnIfNoListener(bool spatial) {
-    if (!spatial || m_hasListener || m_warnedNoListener) return;
+    if (!spatial || m_hasListener || m_warnedNoListener || !m_device.isOpen()) return;
 
     m_warnedNoListener = true;
     LOG_WARNING(

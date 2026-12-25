@@ -48,8 +48,8 @@ class Driver : public System {
 
 } // namespace
 
-Game::Game(uint32_t tickRate)
-    : m_systems(App::setupEngineApp(m_engine, App::Shows::Nothing))
+Game::Game(uint32_t tickRate, App::Shows shows)
+    : m_systems(App::setupEngineApp(m_engine, shows))
 {
     m_engine.clock().setTickRate(tickRate);
 }

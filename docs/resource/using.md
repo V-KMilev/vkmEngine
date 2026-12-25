@@ -42,7 +42,7 @@ The fields are in each kind's header under `resource/asset/`. Four kinds are exp
 { "wrap": "clamp", "filter": "nearest" }
 ```
 
-While a game runs, a texture that was read from its file gives up its texels once the renderer has its own copy. From then on `pixelData` is empty, while the texture still draws and its `params` stay. A texture that your code makes, or commits a change to, keeps its texels, so you can write to it again as the game plays. The editor keeps the texels of every texture.
+While a game runs, a texture that was read from its file gives up its texels once the renderer has its own copy. On a server, which draws nothing, it gives them up as soon as it is read. From then on `pixelData` is empty, while the texture still draws and its `params` stay. A texture that your code makes, or commits a change to, keeps its texels, so you can write to it again as the game plays. The editor keeps the texels of every texture.
 
 **`MaterialAsset`** holds a type, a set of values, and a texture for each map. The type is `Opaque`, `AlphaMask` (a cut-out), `Transparent` or `Unlit`.
 

@@ -263,6 +263,8 @@ class AudioSystem : public System {
         /**
          * @brief Log, once in each world, that a sound with a position has nothing to hear it.
          *
+         * Not where the device stays closed (setSilent), as on a server: no sound is heard there.
+         *
          * @param spatial Whether the voice has a position. For one without, nothing is logged.
          */
         void warnIfNoListener(bool spatial);

@@ -24,7 +24,7 @@ A connection past the last seat is refused with a reason, and a project with zer
 
 **A server holds every seat's commands of the longest frame**: `maxPlayers` times `NET_COMMAND_RATE` datagrams a second, for `Config::MAX_FRAME_ACCUMULATOR` seconds, and it reads no more than that in one frame. It asks the system for room for them. Linux gives a socket at most `net.core.rmem_max` bytes, so a server for many players needs it raised. Without that, what comes on top in one long frame is lost as if on the way, and the server's log says once, at Info, how much it asked for, what it got and `net.core.rmem_max`.
 
-**The server only serves: it does not play.** It owns no entity, and every player is a client. To host and play on one computer, `vkm run --players N` starts a server and N players, and a game's menu starts one beside the game ([hosting from the game](#hosting-from-the-game)). The server opens no window, but it runs the same systems as the runtime, so it moves the world exactly as its clients do. **The editor never hosts or joins.**
+**The server only serves: it does not play.** It owns no entity, and every player is a client. To host and play on one computer, `vkm run --players N` starts a server and N players, and a game's menu starts one beside the game ([hosting from the game](#hosting-from-the-game)). The server opens no window and runs no system that only makes the picture. It runs every one that moves the world, so it moves it exactly as its clients do. **The editor never hosts or joins.**
 
 ## Hosting from the game
 

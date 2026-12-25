@@ -33,6 +33,13 @@ class ParticleSystem : public System {
     public:
         void update(FrameContext& ctx) override;
 
+        /**
+         * @brief Makes no particle from now on, for a host that shows none.
+         *
+         * An emitter's entity still ends (ParticleEmitter::destroyWhenSpent), when the last particle would have died at the latest.
+         */
+        void setUnseen() { m_unseen = true; }
+
     private:
         static constexpr uint64_t SEED         = 0x9E3779B97F4A7C15ULL;  ///< What each pool's generator starts from, on a stream of its emitter's entity.
         static constexpr float    PREVIEW_REST = 0.6f;                   ///< How long a finished effect waits before its preview starts again, in seconds.
@@ -93,18 +100,20 @@ class ParticleSystem : public System {
         /**
          * @brief Make one particle of @p emitter in @p pool.
          *
+         * On a host that shows none (setUnseen), it only notes how long the particle could have lived.
+         *
          * @param pool    The emitter's particles.
          * @param emitter The settings that the particle is drawn from.
          * @param origin  Where it starts.
          * @param age     Seconds. Above 0 for one that was due before the end of the step.
          * @return False when the emitter is full.
          */
-        static bool spawn(
+        bool spawn(
             LiveParticles::Pool& pool,
             const ParticleEmitter& emitter,
             const Origin& origin,
             float age
-        );
+        ) const;
 
         /**
          * @brief Whether a finished emitter is to be destroyed: when its destroyWhenSpent is set.
@@ -119,6 +128,7 @@ class ParticleSystem : public System {
         uint64_t      m_epoch = 0;    ///< The Scene::epoch() that the pools belong to.
         double        m_time  = 0.0;  ///< The seconds simulated in this world. In a float, a frame's time would be lost after some days.
 
+        bool     m_unseen          = false;  ///< Set by setUnseen().
         bool     m_previewing      = false;  ///< Whether the last update played a preview.
         uint64_t m_previewRestarts = 0;      ///< The host's count of restarts at the last update.
 

@@ -60,7 +60,7 @@ bool Host::playWorld() {
 
 void Host::run() {
     VKM_ASSERT(
-        m_role.shows == Shows::Nothing || m_engine->window(),
+        m_role.shows != Shows::Frames || m_engine->window(),
         "a host that shows frames opens its window first"
     );
     m_ran = true;

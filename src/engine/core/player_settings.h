@@ -148,11 +148,13 @@ class PlayerStore {
 /**
  * @brief Give @p window and @p pacer each choice @p shown makes; one they have already changes nothing.
  *
- * @param window Null leaves the mode and vsync as they are.
+ * A host without a window, such as a server, sets its own pace, and no choice of a player changes that.
+ *
+ * @param window The window that shows the game.
  * @param pacer  The loop's pacer, which takes the cap.
  * @param shown  A choice not made leaves what is.
  */
-void showWindow(Platform::Window* window, Platform::FramePacer& pacer, const WindowChoices& shown);
+void showWindow(Platform::Window& window, Platform::FramePacer& pacer, const WindowChoices& shown);
 
 } // namespace Vkm::Engine
 

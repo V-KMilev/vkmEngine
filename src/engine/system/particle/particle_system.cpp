@@ -311,7 +311,8 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     const glm::vec3 from  = pool.placed ? pool.lastOrigin : here;
     const Origin    origin{here, rotationOf(model), moved / dt * emitter.inheritVelocity};
 
-    step(ctx, id, emitter, pool, struck, dt);
+    if (m_unseen) pool.lasts -= dt;
+    else          step(ctx, id, emitter, pool, struck, dt);
     pool.lastOrigin = here;
     pool.placed     = true;
     fireBurst(pool, emitter, origin);
@@ -398,9 +399,14 @@ bool ParticleSystem::spawn(
     const ParticleEmitter& emitter,
     const Origin& origin,
     float age
-) {
+) const {
     if (pool.particles.size() >= emitter.maxParticles) return false;
 
+    if (m_unseen) {
+        pool.lasts = std::max(pool.lasts, emitter.lifetime.max - age);
+        pool.fired = true;
+        return true;
+    }
     Math::Rng& rng    = pool.rng;
     const Birth birth = birthOf(emitter, rng);
     Particle p;
@@ -427,7 +433,8 @@ bool ParticleSystem::spawn(
 
 bool ParticleSystem::retire(const ParticleEmitter& emitter, LiveParticles::Pool& pool, float dt) const {
     // One that has never fired may still wait for gameplay to set its burst.
-    const bool spent = pool.fired && !emitter.emitting && pool.particles.empty();
+    const bool goesOn = emitter.emitting || emitter.bursting;
+    const bool spent  = pool.fired && !goesOn && pool.particles.empty() && pool.lasts <= 0.0f;
     if (!m_previewing) return emitter.destroyWhenSpent && spent;
     pool.previewRest = spent ? pool.previewRest + dt : 0.0f;
     if (pool.previewRest >= PREVIEW_REST) {

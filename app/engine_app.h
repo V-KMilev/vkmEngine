@@ -20,10 +20,11 @@ struct AppSystems {
     Engine::RenderSystem&   render;
 };
 
-/// Whether a host shows frames.
+/// What a host shows of its world.
 enum class Shows : uint8_t {
-    Nothing,  ///< It has no window, splash, loading screen or audio device.
-    Frames,   ///< It opens a window before its first frame (openWindow() in host_window.h).
+    Nothing,    ///< No picture and no sound, as a server. It has none of the systems whose work only a picture shows, makes no particle and keeps no texture's texels.
+    Offscreen,  ///< Its frames are made and stay off the screen, as in the tests. It has no window, splash, loading screen or audio device.
+    Frames,     ///< It opens a window before its first frame (openWindow() in host_window.h).
 };
 
 /**
@@ -32,7 +33,7 @@ enum class Shows : uint8_t {
  * The host adds its own after them.
  *
  * @param engine The engine that gets the systems.
- * @param shows  Whether the host shows frames.
+ * @param shows  What the host shows, by which it gets its systems.
  * @return The systems that a host may still set up.
  */
 AppSystems setupEngineApp(Engine::Engine& engine, Shows shows);

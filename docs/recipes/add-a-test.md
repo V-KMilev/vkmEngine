@@ -19,7 +19,7 @@ It goes to `tests/<area>/<topic>.cpp`. The area is the folder of the code that i
 | To test | Use | From |
 |---|---|---|
 | One system | `World`: a scene, a clock, an input, and no engine | `tests/harness/world.h` |
-| A whole game | `Game`: an engine without a window, whose clock the test drives | `tests/harness/game.h` |
+| A whole game, or a server alone | `Game`: an engine without a window, whose clock the test drives. `Shows::Nothing` makes it a server | `tests/harness/game.h` |
 | A file that is read or written | the scratch folder that each test gets | `tests/harness/scratch.h` |
 | A server with its clients | both ends in one process | `tests/harness/lockstep.h` |
 | What the editor does | its commands, without a window | `tests/editor/desk.h` |

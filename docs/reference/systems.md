@@ -38,7 +38,7 @@ A system runs on each tick of the simulation, on each frame that is drawn, or bo
 |---|---|---|---|---|---|
 | `BoneSocketSystem` | tick and frame |  | all | Places every entity with a BoneSocket on its bone, from the latest poses. | `src/engine/system/animation/bone_socket_system.h` |
 | `HierarchySystem` | frame |  | all | Works out the world matrix of every entity in a hierarchy (WorldTransform), and which entities are hidden (HiddenSet). | `src/engine/system/hierarchy/hierarchy_system.h` |
-| `TerrainSystem` | frame |  | all | Makes each Terrain's chunk meshes, weight map, layered material and plants from its asset, and publishes them as FrameProducts::terrain. | `src/engine/system/terrain/terrain_system.h` |
+| `TerrainSystem` | frame |  | those that draw | Makes each Terrain's chunk meshes, weight map, layered material and plants from its asset, and publishes them as FrameProducts::terrain. | `src/engine/system/terrain/terrain_system.h` |
 | `UISystem` | frame |  | all | Lays out the UI, builds the frame's list of 2D shapes to draw, and handles the pointer, the text fields and the settings. | `src/engine/system/ui/ui_system.h` |
 | `AudioSystem` | frame |  | all | Plays the AudioSource components as the AudioListener hears them. | `src/engine/system/audio/audio_system.h` |
 | `ParticleSystem` | frame |  | all | Simulates the particles of every ParticleEmitter, on the CPU and in world space. | `src/engine/system/particle/particle_system.h` |
@@ -47,13 +47,13 @@ A system runs on each tick of the simulation, on each frame that is drawn, or bo
 
 | System | Runs each | Replayed | Programs | What it does | Header |
 |---|---|---|---|---|---|
-| `VisibilitySystem` | frame |  | all | Lists every drawable object of the frame and which of them the camera sees, on FrameProducts::visibility. | `src/engine/system/visibility/visibility_system.h` |
+| `VisibilitySystem` | frame |  | those that draw | Lists every drawable object of the frame and which of them the camera sees, on FrameProducts::visibility. | `src/engine/system/visibility/visibility_system.h` |
 
 ## Render
 
 | System | Runs each | Replayed | Programs | What it does | Header |
 |---|---|---|---|---|---|
-| `DebugViewSystem` | frame |  | all | Draws shapes for the scene's components with DebugDraw, for each category that is shown. | `src/engine/system/debug_view/debug_view_system.h` |
+| `DebugViewSystem` | frame |  | those that draw | Draws shapes for the scene's components with DebugDraw, for each category that is shown. | `src/engine/system/debug_view/debug_view_system.h` |
 | `RenderSystem` | frame |  | all | Builds the RenderView each frame from Visibility's product and hands it to the backend it owns. | `src/engine/system/render/render_system.h` |
 
 ## Editor

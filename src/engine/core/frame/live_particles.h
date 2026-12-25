@@ -48,6 +48,7 @@ struct LiveParticles {
         uint8_t   teleports        = 0;      ///< Its body's Rigidbody::teleports then.
         bool      fired            = false;  ///< Whether it has fired: spawned, or been handed a burst.
         uint64_t  seen             = 0;      ///< The last simulation step that found its emitter.
+        float     lasts            = 0.0f;   ///< Where no particle is made (ParticleSystem::setUnseen): the seconds until the last one that was due would have died, at the latest.
 
         bool      previewFired = false;  ///< While a host previews it (HostChrome::EffectPreview): its burst played, and how long it has lain finished before it starts over.
         float     previewRest  = 0.0f;

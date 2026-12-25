@@ -24,7 +24,7 @@ A world comes up in a fixed order of stages (`ArrivalStages`, `core/frame/arriva
 
 A stage keeps what it took as a mark: a number by which its source can say how much of the work asked for up to then is left. The mark is the newest load's number, how many assets were ever queued (`GLAssetMirror::queued`) or textures ever let go of (`GLSpentTextures::added`), or the number of the sky's bake or of the stand-ins' round. No source is asked whether it owes nothing now, as a running world may never come to that.
 
-`SceneChange` makes the stages of each world that comes, and reads the stages before Uploads after each frame. The backend is lent them (`RenderView::arrival`), and reads the others in the frames it draws (`GLBackend::advance`). A minimized window draws no frames, so it keeps the screen until it is back. Where no loading screen or no renderer draws, as on a server, a world is ready after its terrains.
+`SceneChange` makes the stages of each world that comes, and reads the stages before Uploads after each frame. The backend is lent them (`RenderView::arrival`), and reads the others in the frames it draws (`GLBackend::advance`). A minimized window draws no frames, so it keeps the screen until it is back. Where no loading screen or no renderer draws, a world is ready after its terrains, and on a server, which makes nothing of them to draw, after its loads.
 
 The stages belong to one world (`Scene::epoch`). Where another world takes its place before it is up, they begin again. A load that fails leaves them as they were, so the world that stands goes on from the stage it had reached.
 

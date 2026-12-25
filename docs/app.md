@@ -6,7 +6,7 @@ The engine comes as four programs. One makes a game, one plays it, one hosts it 
 
 - **A program opens a project.** The same program plays every game, and the project is what makes it yours.
 - **Which program you start says what happens.** Its arguments only say how.
-- **The main loop** (`Engine`) is the same in the three programs that run a world. Each gives it the engine's systems. The editor adds its own windows.
+- **The main loop** (`Engine`) is the same in the three programs that run a world. Each gives it the engine's systems, the server without those that only make the picture. The editor adds its own windows.
 - **The gameplay module** is the library that your game's code is built into. A program loads it when it opens the project, so none has your code inside.
 - **A file beside the program** says where the engine's own folder is. It is called `engine.json`, and the build or the package writes it. A program that finds none stops and says so.
 - **An argument that a program does not know stops it**, and it says how it is used. So a mistyped `--connect` never becomes a game for one player.
