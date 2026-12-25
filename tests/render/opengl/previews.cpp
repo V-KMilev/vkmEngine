@@ -13,6 +13,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/shader/shader_builds.h"
 
 #include "core/frame_work.h"
 #include "ecs/settings/environment.h"
@@ -517,4 +518,34 @@ TEST("a picture read back to be kept holds every byte its texture holds") {
         }
     }
     CHECK(differing == 0u);
+}
+
+TEST("the first pictures of a session wait for no shader to be built") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle     ball = r.add(engineShape(EngineShapes::SPHERE), "test:first ball");
+    const MaterialHandle gold = material(r, "test:first gold", {1.0f, 0.77f, 0.34f}, 0.3f, 1.0f);
+    TextureAsset image;
+    image.params.width          = 1;
+    image.params.height         = 1;
+    image.params.internalFormat = TextureInternalFormat::SRGBA8;
+    image.pixelData             = {200, 120, 60, 255};
+    const TextureHandle texture = r.add(std::move(image), "test:first texel");
+
+    uint32_t before = 0;
+    uint32_t after  = 0;
+    bool drawn = false;
+    screen.shots({[&] {
+        before = Vkm::OpenGL::countShaders().live;
+
+        const Picture model = preview(screen, tileOf(r, 1, ball, gold));
+        const TexturePictureRequest tile = textureTile(2, SIDE, texture, r.get(texture));
+
+        drawn = model.width == SIDE && screen.backend().editorHooks()->renderTexturePicture(tile, r) != 0;
+        after = Vkm::OpenGL::countShaders().live;
+    }});
+    REQUIRE(drawn);
+    CHECK(before > 0u);
+    CHECK(after == before);
 }

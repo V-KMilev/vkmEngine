@@ -306,13 +306,15 @@ TEST("every program a pass draws content with or a bake runs is drawn before a w
     }, 0);
     REQUIRE(ended > 0);
 
-    // The overlays are drawn where they first show. The programs of shaders/opengl/editor/ live only in an editor.
+    // The overlays are drawn where they first show. No game makes the programs of an editor's pictures: those of shaders/opengl/editor/ and a composite of their own.
     std::set<GLuint> elsewhere = chrome;
     elsewhere.merge(programsIn("overlay/"));
+    elsewhere.merge(programsIn("editor/"));
     std::set<std::string> missed;
     for (const GLuint program : livePrograms()) {
         if (drawn.count(program) == 0 && elsewhere.count(program) == 0) missed.insert(labelOf(program));
     }
+    missed.erase("composite+COVERAGE");
     for (const std::string& label : missed) std::printf("  not drawn before a world showed: %s\n", label.c_str());
     std::printf("  %zu programs drawn in the %d frames before, %zu by the chrome over no world\n", drawn.size(), ready, chrome.size());
     CHECK(missed.empty());
