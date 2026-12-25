@@ -4,8 +4,13 @@
 #include <string>
 #include <vector>
 
+#include "base/math/rotation.h"
 #include "debug/error/engine_error_log.h"
+#include "ecs/component/render/camera.h"
+#include "ecs/component/render/follow_camera.h"
 #include "ecs/component/scene/name.h"
+#include "ecs/component/scene/transform.h"
+#include "io/scene/prefab.h"
 #include "net/net_events.h"
 #include "net/replication/silence.h"
 #include "net/wire/codecs.h"
@@ -13,7 +18,9 @@
 
 #include "harness/check.h"
 #include "harness/match.h"
+#include "harness/projects.h"
 #include "harness/scratch.h"
+#include "harness/world.h"
 
 namespace OfflinePlay {
 
@@ -115,6 +122,35 @@ TEST("offline, the player is seated again in a world that replaced its own, and 
     // The first character went with its world. The second left when the session opened, and was seated again.
     CHECK(seated == 3);
     CHECK(left == std::vector<EntityId>{walker});
+}
+
+TEST("offline, the player that the game's spawn builds looks the way it was put to face") {
+    openProject();
+    {
+        World author;
+        const EntityId walker = addWalker(author.scene, glm::vec3(0.0f));
+        REQUIRE(Prefab::save(author.scene, walker, "prefabs/player.json", author.resources));
+    }
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene);
+    const EntityId eye = scene.createEntity();
+    scene.add(eye, Transform{});
+    scene.add(eye, Camera{});
+    scene.add(eye, FollowCamera{});
+    NetSession& net = game.engine().net();
+    Transform at;
+    at.position = {0.0f, 0.9f, 0.0f};
+    at.rotation = Math::fromYawPitch(2.0f, 0.0f);
+    net.onSpawn(
+        [&](Scene& world, ResourceManager& resources, PlayerId) {
+            return net.instantiateShared(world, resources, "prefabs/player.json", at);
+        },
+        {}
+    );
+    game.run(3, [&](int) { scene.get<FollowCamera>(eye).target = net.localEntity(); });
+
+    CHECK_NEAR(Math::computeForward(scene.get<Transform>(eye).rotation), Math::computeForward(at.rotation), 1e-5f);
 }
 
 TEST_WITH_INFO_LOG("offline, a player let drive another drives it from the next tick on, and drives nothing while its character is gone") {

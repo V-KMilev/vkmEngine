@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include "base/math/rotation.h"
@@ -384,24 +385,52 @@ TEST("a follow camera keeps its look over a teleport whose facing the game clear
     CHECK_NEAR(scene.get<Transform>(eye).position, there + glm::vec3(0.0f, HEIGHT, DISTANCE), 1e-4f);
 }
 
-TEST("a follow camera keeps its look when the body it starts to follow, or is given instead, was teleported before") {
+TEST("a follow camera looks the way its target's body was put to face as it starts to follow it, and as its author left it when that body was never put") {
     World world;
     Scene& scene = world.scene;
+    const float east     = -glm::half_pi<float>();
+    const float authored = 0.5f;
+    const Rider put      = addRider(scene);
+    const Rider standing = addRider(scene, {10.0f, 0.0f, 0.0f});
+    teleport(scene, put.body, facing(glm::vec3(0.0f), east));
+    // Since then its game has turned the body to its player's old look.
+    scene.get<Transform>(put.body).rotation = Math::fromYawPitch(authored, 0.0f);
+    const EntityId started = addFollower(scene, put.eye);
+    const EntityId left    = addFollower(scene, standing.eye);
+    for (const EntityId id : {started, left}) scene.get<Transform>(id).rotation = Math::fromYawPitch(authored, 0.0f);
+    FollowCameraSystem system;
+    world.clock.setPaused(true);
+    runFrame(world, system);
+
+    CHECK_NEAR(Math::computeForward(scene.get<Transform>(started).rotation), glm::vec3(1.0f, 0.0f, 0.0f), 1e-5f);
+    CHECK_NEAR(scene.get<Transform>(started).position, glm::vec3(-DISTANCE, HEIGHT, 0.0f), 1e-4f);
+    CHECK_NEAR(yawPitchOf(scene.get<Transform>(left).rotation), glm::vec2(authored, 0.0f), 1e-6f);
+}
+
+TEST("a follow camera keeps its look when it is given another body in place of its own, and when it comes back to a body that nothing has put since") {
+    World world;
+    Scene& scene = world.scene;
+    const glm::vec3 there(10.0f, 0.0f, 0.0f);
     const Rider first  = addRider(scene);
-    const Rider second = addRider(scene, {10.0f, 0.0f, 0.0f});
+    const Rider second = addRider(scene, there);
     const EntityId eye = addFollower(scene, first.eye);
     FollowCameraSystem system;
     world.clock.setPaused(true);
-
-    teleport(scene, first.body, facing(glm::vec3(0.0f), 1.0f));
     runFrame(world, system);
-    const glm::vec2 started = yawPitchOf(scene.get<Transform>(eye).rotation);
-    for (int i = 0; i < 2; ++i) teleport(scene, second.body, facing({10.0f, 0.0f, 0.0f}, 1.0f));
-    scene.get<FollowCamera>(eye).target = second.eye;
-    runFrame(world, system);
+    const auto lookOn = [&](EntityId target) {
+        scene.get<FollowCamera>(eye).target = target;
+        runFrame(world, system);
+        return yawPitchOf(scene.get<Transform>(eye).rotation);
+    };
 
-    CHECK_NEAR(started, glm::vec2(0.0f), 1e-6f);
-    CHECK_NEAR(yawPitchOf(scene.get<Transform>(eye).rotation), glm::vec2(0.0f), 1e-6f);
+    teleport(scene, second.body, facing(there, 1.0f));
+    CHECK_NEAR(lookOn(second.eye), glm::vec2(0.0f), 1e-6f);
+    CHECK_NEAR(lookOn(EntityId{}), glm::vec2(0.0f), 1e-6f);
+    CHECK_NEAR(lookOn(second.eye), glm::vec2(0.0f), 1e-6f);
+    // Put while the camera follows nothing, it turns the camera that comes back to it.
+    lookOn(EntityId{});
+    teleport(scene, second.body, facing(there, 2.0f));
+    CHECK_NEAR(lookOn(second.eye), glm::vec2(2.0f, 0.0f), 1e-5f);
 }
 
 TEST("a follow camera glides over what a character's feet meet: a low edge, a curb up and down, and a landing") {

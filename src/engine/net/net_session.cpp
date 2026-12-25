@@ -20,6 +20,7 @@
 #include "base/event/event_bus.h"
 #include "base/profiler.h"
 #include "ecs/component/net/net_spawn.h"
+#include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
@@ -725,6 +726,8 @@ EntityId NetSession::instantiateShared(
         LOG_ERROR("Could not build '%s'", prefab.c_str());
         return EntityId{};
     }
+    // Kept for its player's camera, as the game may turn the body to that player's old look before the camera follows it.
+    if (Rigidbody* body = scene.tryGet<Rigidbody>(root)) body->teleportFacing = at.rotation;
     if (!m_impl->server()) return root;
 
     // With the slots named, every client builds each entity in the same slot, where that is free.

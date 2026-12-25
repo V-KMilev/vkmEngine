@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -66,6 +68,8 @@ class UIDrawWriter {
 
         /**
          * @brief Write @p text into the rect of @p place, as one quad for each glyph, its shadow first.
+         *
+         * A font that is not loaded is named in the log, once, and its text is not drawn.
          *
          * @param out       The list to write to.
          * @param place     Its scale applies to the size of the text.
@@ -153,8 +157,9 @@ class UIDrawWriter {
         ) const;
 
     private:
-        std::vector<std::string_view> m_lines;   ///< Of the current text, pointing into its string.
-        std::vector<PlacedGlyph>      m_placed;  ///< Of the current line.
+        std::vector<std::string_view> m_lines;         ///< Of the current text, pointing into its string.
+        std::vector<PlacedGlyph>      m_placed;        ///< Of the current line.
+        std::set<std::string>         m_missingFonts;  ///< The names warned of as not loaded.
 };
 
 } // namespace Vkm::Engine

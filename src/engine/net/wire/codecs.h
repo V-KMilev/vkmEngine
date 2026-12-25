@@ -44,7 +44,7 @@ void netEncode(const Transform& value, Network::BitWriter& out);
 void netDecode(Transform& value, Network::BitReader& in);
 
 /**
- * @brief How a Rigidbody is written and read: only its velocities, whether it sleeps, how many times it jumped (Rigidbody::markTeleport), and the way teleport() faced it last.
+ * @brief How a Rigidbody is written and read: only its velocities, whether it sleeps, how many times it jumped (Rigidbody::markTeleport), and the way it was last put to face (Rigidbody::teleportFacing).
  *
  * Every other property comes from the scene file at each end.
  */

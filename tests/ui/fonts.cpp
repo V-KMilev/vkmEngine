@@ -4,6 +4,7 @@
 #include <string>
 
 #include "cook/font/font_bake.h"
+#include "ecs/component/ui/ui_text.h"
 #include "resource/asset/font_asset.h"
 #include "resource/resource_manager.h"
 #include "system/ui/ui_fonts.h"
@@ -11,6 +12,7 @@
 #include "harness/check.h"
 #include "harness/cooking.h"
 #include "harness/scratch.h"
+#include "harness/screen.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -57,4 +59,18 @@ TEST("a project font that does not load is reported, and its text draws nothing"
     CHECK(countInLog("[Project] assets/fonts/missing.ttf: the font did not load") == 1);
     CHECK(countInLog("is not a font file") == 1);
     CHECK(countInLog("[Engine]") == 0);
+}
+
+TEST("a text whose font is not loaded draws nothing, and the log names the font once") {
+    Screen screen;
+    const EntityId canvas = UI::canvas(screen.scene(), "HUD");
+    for (int line = 0; line < 2; ++line) {
+        const EntityId label = screen.box(canvas, topLeft({0.0f, 0.0f}, {400.0f, 100.0f}));
+        UIText text;
+        text.text = "AV";
+        text.font = "assets/fonts/unlisted.ttf";
+        screen.scene().add(label, text);
+    }
+    for (int frame = 0; frame < 2; ++frame) CHECK(glyphsIn(screen.show()) == 0);
+    CHECK(countInLog("The font 'assets/fonts/unlisted.ttf' is not loaded") == 1);
 }

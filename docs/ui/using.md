@@ -22,7 +22,7 @@ The [reference](../reference/components.md#ui) gives every field.
 
 **Where an element hangs.** `anchor` picks a point of the parent and `pivot` a point of the element, both from 0 to 1 from the top left. The pivot is placed on the anchor, and `position` moves it from there.
 
-**Units.** `position` and `size` are in the canvas's reference pixels. They are scaled by the height of the view over the canvas's `referenceHeight`, so an element keeps its corner and its proportions on any screen.
+**Units.** `position` and `size` are in the canvas's reference pixels. They are scaled by the height of the view over the canvas's `referenceHeight`, so an element keeps its corner and its proportions on any screen. At a `referenceHeight` of 0 the canvas is not scaled: one of its pixels is one of the screen's.
 
 **Size from the parent.** `relativeSize` adds a share of the parent's size to `size`. So `(1, 1)` with a `size` of zero covers the whole parent, and with a negative `size` it leaves a margin. A size below zero counts as zero.
 

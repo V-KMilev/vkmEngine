@@ -28,7 +28,7 @@ void vkmSetupNetwork(GamePlayers& players) {
 ```
 
 6. **Share what cannot be worked out.** Places and speeds are sent already. Replicate the rest as causes, such as health, and not as effects, such as a health bar. Change such a value only where `isAuthority()` is true.
-7. **Give each player their camera.** Put a `FollowCamera` on the scene's camera. The player's behavior then points it at itself, once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
+7. **Give each player their camera.** Put a `FollowCamera` on the scene's camera. The player's behavior then points it at itself, in `onUpdate` once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
 8. **Play effects from a count** that the server raises, so that each comes exactly once for everyone ([Events and the network](events-and-network.md#play-an-effect-for-every-player)).
 9. **Try it with two players** on this computer. One command starts the server and both games:
 

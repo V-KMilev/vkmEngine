@@ -108,16 +108,18 @@ float standOff(Scene& scene, FollowCamera& follow, const Boom& boom, const glm::
     return clear;
 }
 
-// The body that carries its target, when that was teleported since the last frame; null otherwise. A count that falls is a prediction the server took back.
-const Rigidbody* teleportedCarrier(const Scene& scene, FollowCamera& follow) {
+// The body that carries its target, when the camera is to look the way that was put: as it starts to follow it, and after a teleport of it. Null otherwise.
+const Rigidbody* newlyPutCarrier(const Scene& scene, FollowCamera& follow) {
     const EntityId carrier = HierarchyOperations::findInSelfOrAncestors<Rigidbody>(scene, follow.target);
     const Rigidbody* body = scene.tryGet<Rigidbody>(carrier);
     const uint8_t count = body ? body->teleports : uint8_t{0};
-    const bool rose   = static_cast<int8_t>(count - follow.teleports) > 0;
-    const bool jumped = follow.following && carrier == follow.carrier && rose;
+    // A count that falls is a prediction the server took back.
+    const bool rose = static_cast<int8_t>(count - follow.teleports) > 0;
+    // A body given in place of another keeps the look, as from a vehicle back to its driver, who was put somewhere long ago.
+    const bool isNew = carrier == follow.carrier ? rose : !follow.following;
     follow.carrier   = carrier;
     follow.teleports = count;
-    return jumped ? body : nullptr;
+    return isNew ? body : nullptr;
 }
 
 // Nothing eases from where the target was.
@@ -150,8 +152,8 @@ void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transfor
         follow.following = false;
         return;
     }
-    const Rigidbody* teleported = teleportedCarrier(scene, follow);
-    if (teleported) cut(follow, pose.rotation, *teleported);
+    const Rigidbody* put = newlyPutCarrier(scene, follow);
+    if (put) cut(follow, pose.rotation, *put);
 
     const float dt = ctx.clock.deltaTime();
     glm::vec3 origin(HierarchyOperations::computeWorldMatrix(scene, follow.target)[3]);
@@ -166,7 +168,7 @@ void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transfor
     };
 
     // Only a camera that stood on its boom in the last frame has a way of its own to hold.
-    const bool settled = follow.following && !teleported && follow.glideLeft <= 0.0f;
+    const bool settled = follow.following && !put && follow.glideLeft <= 0.0f;
     if (!follow.following) {
         follow.following = true;
         follow.glideLeft = follow.glide;

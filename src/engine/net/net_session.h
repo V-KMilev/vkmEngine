@@ -367,6 +367,8 @@ class NetSession {
          *
          * To undo it, destroy the root. A client is refused.
          *
+         * A FollowCamera that starts to follow the root's body looks the way @p at faces, at every end (Rigidbody::teleportFacing).
+         *
          * @param scene     The world to build into.
          * @param resources Loads the assets the prefab names.
          * @param prefab    Relative to the project. On a server it must name nothing outside the project (isSayable).

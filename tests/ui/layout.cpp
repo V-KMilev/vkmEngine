@@ -52,10 +52,9 @@ TEST("anchor, pivot, position, size and a share of the parent place an element, 
     half.size         = {0.0f, 40.0f};
     const EntityId band = screen.image(panel, half);
 
-    // Its reference height is the screen's, so a reference pixel is a screen pixel.
+    // Not scaled, so a reference pixel is a screen pixel.
     const EntityId nativeCanvas = UI::canvas(screen.scene(), "Native");
-    const float    screenHeight = static_cast<float>(screen.frame.chrome.viewport.height);
-    screen.scene().get<UICanvas>(nativeCanvas).referenceHeight = screenHeight;
+    screen.scene().get<UICanvas>(nativeCanvas).referenceHeight = 0.0f;
     const EntityId native = screen.image(nativeCanvas, topLeft({100.0f, 50.0f}, {800.0f, 400.0f}));
 
     const UIDrawData& draw = screen.show();

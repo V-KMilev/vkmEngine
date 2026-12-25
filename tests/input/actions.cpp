@@ -229,3 +229,19 @@ TEST("while a text field has the keys, a key pressed reaches no action, yet its 
     input.frame();
     CHECK(input.map.axis("Move/Right") == 1.0f);
 }
+
+TEST("after a reset, no menu of the session before takes the wheel or a click from the game") {
+    Keyboard input;
+    input.device.moveTo(50.0, 50.0);
+    input.frame();
+    input.map.setPointerBlockers({{0.0f, 0.0f, 100.0f, 100.0f}});
+    CHECK(input.map.pointerOverUI());
+
+    input.map.reset();
+    CHECK(!input.map.pointerOverUI());
+    input.device.addScroll(1.0);
+    input.device.setButton(MouseButton::Left, true);
+    input.frame();
+    CHECK(input.map.wheel() == 1.0f);
+    CHECK(input.map.held("Fire"));
+}

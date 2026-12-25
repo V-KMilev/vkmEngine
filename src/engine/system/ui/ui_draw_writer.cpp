@@ -1,7 +1,11 @@
+#define VKM_LOG_CATEGORY "UI"
+
 #include "system/ui/ui_draw_writer.h"
 
 #include <cmath>
 #include <limits>
+
+#include "vkm_log/logger.h"
 
 #include "resource/resource_manager.h"
 #include "resource/asset/font_asset.h"
@@ -81,7 +85,16 @@ glm::vec2 UIDrawWriter::addText(
     if (text.text.empty()) return nothingDrawn();
 
     const FontHandle fontHandle = uiFont(resources, text.font);
-    if (!fontHandle) return nothingDrawn();
+    if (!fontHandle) {
+        // An empty name is the engine's font, which loadFonts reports.
+        if (!text.font.empty() && m_missingFonts.insert(text.font).second) {
+            LOG_WARNING(
+                "The font '%s' is not loaded, so its text draws nothing; project.json's fonts list the game's",
+                text.font.c_str()
+            );
+        }
+        return nothingDrawn();
+    }
     const FontAsset& font = resources.get(fontHandle);
     if (font.pixelHeight <= 0.0f) return nothingDrawn();
 

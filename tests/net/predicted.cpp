@@ -17,6 +17,7 @@
 #include "ecs/component/render/follow_camera.h"
 #include "ecs/component/scene/transform.h"
 #include "io/project/project.h"
+#include "io/scene/prefab.h"
 #include "net/latency/sample_track.h"
 #include "net/net_session.h"
 #include "net/wire/quantize.h"
@@ -28,6 +29,8 @@
 #include "harness/check.h"
 #include "harness/lockstep.h"
 #include "harness/match.h"
+#include "harness/projects.h"
+#include "harness/world.h"
 
 namespace PredictedPlay {
 
@@ -170,6 +173,15 @@ float yawOf(const glm::quat& rotation) {
     float pitch = 0.0f;
     Math::toYawPitch(Math::computeForward(rotation), yaw, pitch);
     return yaw;
+}
+
+// A player's view, which follows nothing yet.
+uint32_t addFollowingEye(Scene& scene) {
+    const EntityId eye = scene.createEntity();
+    scene.add(eye, Transform{});
+    scene.add(eye, Camera{});
+    scene.add(eye, FollowCamera{});
+    return eye.slot();
 }
 
 template <typename Component>
@@ -325,11 +337,7 @@ TEST("a player the server teleports looks the way it was put to face from then o
         scene.forEach<CharacterController>([&](EntityId id, CharacterController&) {
             addBehavior<Looker>(scene, id);
         });
-        const EntityId eye = scene.createEntity();
-        scene.add(eye, Transform{});
-        scene.add(eye, Camera{});
-        scene.add(eye, FollowCamera{});
-        eyeSlot = eye.slot();
+        eyeSlot = addFollowingEye(scene);
     });
     Relay relay(match.port, {}, LAG_TURNS);
     const float yaw = 2.0f;
@@ -359,6 +367,53 @@ TEST("a player the server teleports looks the way it was put to face from then o
     CHECK_NEAR(yawOf(match.server.scene().get<Transform>(match.walkers[0]).rotation), yaw, 1e-3f);
     // The view goes with it, and does not glide there.
     CHECK_NEAR(glided, 0.0f, 1e-3f);
+}
+
+TEST("a player the server spawns looks the way it was put to face from its first picture on, though the server has turned its body to its old look by then") {
+    openProject();
+    {
+        World author;
+        const EntityId walker = addWalker(author.scene, glm::vec3(0.0f));
+        addBehavior<Looker>(author.scene, walker);
+        REQUIRE(Prefab::save(author.scene, walker, "prefabs/player.json", author.resources));
+    }
+    uint32_t eyeSlot = 0;
+    Match match([&eyeSlot](Scene& scene) { eyeSlot = addFollowingEye(scene); });
+    NetSession& net = match.serverNet();
+    const float yaw = 2.0f;
+    EntityId spawned;
+    net.onSpawn(
+        [&](Scene& scene, ResourceManager& resources, PlayerId) {
+            Transform at;
+            at.position = {0.0f, 0.9f, 4.0f};
+            at.rotation = Math::fromYawPitch(yaw, 0.0f);
+            spawned     = net.instantiateShared(scene, resources, "prefabs/player.json", at);
+            return spawned;
+        },
+        [](Scene&, ResourceManager&, PlayerId, EntityId) {}
+    );
+    Relay relay(match.port, {}, LAG_TURNS);
+    std::vector<float> seen;
+    float turnedTo = yaw;
+    float faced    = 0.0f;
+    match.play(3 * SECOND, [&](int) {
+        Scene& client = match.client.scene();
+        const EntityId mine = match.clientNet().localEntity();
+        if (!client.has<Rigidbody>(mine)) return;
+        const EntityId eye = client.liveAt(eyeSlot);
+        faced = yawOf(match.server.scene().get<Transform>(spawned).rotation);
+        // The game points its camera at the body once it has one.
+        EntityId& target = client.get<FollowCamera>(eye).target;
+        if (target) seen.push_back(yawOf(client.get<Transform>(eye).rotation));
+        else        turnedTo = faced;
+        target = mine;
+    }, &relay);
+
+    CHECK_NEAR(turnedTo, 0.0f, 1e-3f);
+    REQUIRE(!seen.empty());
+    for (const float each : seen) CHECK_NEAR(each, yaw, 1e-3f);
+    // The server turns the body to the new look as it comes.
+    CHECK_NEAR(faced, yaw, 1e-3f);
 }
 
 TEST("a glide of a player's view that is under way ends as the server teleports the player") {

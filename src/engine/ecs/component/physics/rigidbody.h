@@ -53,7 +53,7 @@ struct Rigidbody {
     uint8_t   teleports    = 0;                         ///< How many times markTeleport() was called, counting round. It travels, so every end draws the jump as a cut. Not saved.
     bool      couldMove    = false;                     ///< Whether a tick has run the body while it was not Static, so it may no longer stand where its file has it. Not saved.
 
-    std::optional<glm::quat> teleportFacing;  ///< The world rotation that teleport() gave it last, which a FollowCamera on it turns to. None after markTeleport(), and cleared by a game to leave the player's look as it is. It travels. Not saved.
+    std::optional<glm::quat> teleportFacing;  ///< The world rotation it was last put with, by teleport() or NetSession::instantiateShared, which a FollowCamera turns to at a teleport and as it starts to follow the body. None after markTeleport(), and cleared by a game to leave the player's look as it is. It travels. Not saved.
 
     EntityId  supportBody{};                       ///< In the last tick, the body whose contact normal points up the most, triggers aside. Null when nothing touched it.
     glm::vec3 supportNormal = {0.0f, 1.0f, 0.0f};  ///< The normal of that contact, pointing into this body. World up when nothing touched it.

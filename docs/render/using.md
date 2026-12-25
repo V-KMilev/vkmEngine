@@ -76,15 +76,16 @@ A behavior's `camera()` and `screen()` use the same camera, and so does the ear 
 
 - **It stands** `distance` behind a point that is `height` above the target. With both at 0 and the character's eyes as the target, it is a first-person view.
 - **It turns** with the pointer, while the action named by `lookAction` is held, or while the cursor is disabled. `minPitch` and `maxPitch` limit how far up and down it looks.
-- **Its rotation is the direction of view.** So it starts as you placed it, and a game turns it by writing the rotation.
+- **Its rotation is the direction of view.** A game turns it by writing the rotation.
+- **It starts out looking the way the body was put.** When `teleport` or [`instantiateShared`](../net/using.md#spawning) put the body that carries the target, the camera turns to face as the body did then. So a new player looks the way their start faces. Any other camera starts as you placed it. One that you give another body while it follows one, as on the way into a vehicle, keeps its look.
 - **A wall pulls it in.** When the camera's own way meets something static or kinematic, the camera moves in front of it at once, so no frame looks through a wall. Something that only stands between the point and the camera, such as a lamp post going by, pulls it in only after `FollowCameraSystem::HOLD_TIME`, so a passing post does not yank the view. It moves back out from rest and settles without a jolt. A dynamic body, such as a crate or a player, never pulls it in.
-- **A teleport cuts it.** When the body that carries the target is put somewhere else by `teleport`, the camera is behind it in that frame and looks the way the body was put to face ([Rigidbody](../physics/using.md#rigidbody)).
+- **A teleport cuts it.** When the body that carries the target is put somewhere else by `teleport`, the camera is behind it in that frame and looks the way the body was put to face ([Teleporting](../physics/using.md#teleporting)).
 - **It can glide in.** With `glide` above zero, a camera that starts following, at Play or when it gets a target, moves from where it stands to its place over that many seconds, so a game can blend from a menu's view. Meanwhile it looks the way its rotation says. A glide whose next step would pass into something static or kinematic cuts to its place instead, as does one that starts inside something, so no frame looks through a wall. At 0 it cuts.
 - **It does not lag.** It reads the target where this frame draws it, and the pointer as it moved in this frame.
 - **It glides over what the feet meet.** Carried by a [character](../physics/using.md#the-character-controller), it eases over an edge, a step and a landing, which move the body at once.
 - **It turns as the player chose.** It turns at the player's mouse sensitivity, upside down if the player inverts the look ([Settings](../ui/using.md#settings)), and slower as the camera's `zoom` narrows the view.
 
-In a network game, each player's computer points the camera at its own character. Once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
+In a network game, each player's computer points the camera at its own character, in `onUpdate` once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
 
 ## What a mesh promises
 

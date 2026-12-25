@@ -71,6 +71,8 @@ When the player leaves, what it drives by then is destroyed. A game that has mor
 
 **Offline, the same callback seats the player at this computer**, as `FIRST_PLAYER`, the number that a server's first player has too. It is called once for each world, before anything in the world starts. A world for which it returns a null id, such as a menu, seats no one. When a session opens in that world, the player leaves it as any player does, and is seated again once the game plays offline. So one game's code serves both: offline is a server with its one player at the keyboard. What only a game played alone needs, a behavior makes in `onStart` after it has asked `net().isOffline()`.
 
+**A new player looks the way you put them.** The `FollowCamera` that starts to follow their character turns to face as `instantiateShared` or `teleport` put it ([Cameras](../render/using.md#cameras)), whichever way the character has been turned since.
+
 ## Another entity to drive
 
 The spawn callback gives a player its first entity. `net().letDrive(player, entity)` gives it another during play, on the server and offline. That player's computer then predicts the new one as it did the first. The one before stays in the world, driven by nobody, until the game destroys it or gives it out again.

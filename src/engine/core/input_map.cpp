@@ -247,13 +247,11 @@ void InputMap::update(const Platform::InputState& input, bool hostsPointer, bool
 
 void InputMap::readDevices(const Platform::InputState& input, bool pointerOurs, bool keyboardOurs) {
     m_pointer = {static_cast<float>(input.x()), static_cast<float>(input.y())};
-    // Over the UI as last laid out, but where the pointer is now.
-    if (m_blockersKnown) m_pointerOverUI = pointerInBlockers();
     m_pointerDelta = pointerOurs
         ? glm::vec2(static_cast<float>(input.deltaX()), static_cast<float>(input.deltaY()))
         : glm::vec2(0.0f);
     m_uiWheel = pointerOurs ? static_cast<float>(input.scroll()) : 0.0f;
-    m_wheel   = m_pointerOverUI ? 0.0f : m_uiWheel;
+    m_wheel   = pointerOverUI() ? 0.0f : m_uiWheel;
 
     m_text.clear();
     m_typed.reset();
@@ -284,7 +282,7 @@ void InputMap::sampleActions(const Platform::InputState& input, bool pointerOurs
     const auto claimant = [&](const InputBinding& binding, bool ours) {
         if (!ours) return PressOwner::Host;
         const bool typed   = m_textFocused && std::holds_alternative<Platform::Key>(binding.control);
-        const bool clicked = m_pointerOverUI && clicksUI(binding.control);
+        const bool clicked = pointerOverUI() && clicksUI(binding.control);
         return typed || clicked ? PressOwner::UI : PressOwner::Gameplay;
     };
 
@@ -338,8 +336,7 @@ void InputMap::discardPendingEdges() {
 
 void InputMap::reset() {
     m_blockers.clear();
-    m_blockersKnown = false;
-    m_textFocused   = false;
+    m_textFocused = false;
     m_rebinding.reset();
     discardPendingEdges();
 
@@ -450,7 +447,7 @@ bool InputMap::pointerIn(const glm::vec4& area) const {
         && m_pointer.x < area.x + area.z && m_pointer.y < area.y + area.w;
 }
 
-bool InputMap::pointerInBlockers() const {
+bool InputMap::pointerOverUI() const {
     const auto under = [&](const glm::vec4& area) { return pointerIn(area); };
     return std::any_of(m_blockers.begin(), m_blockers.end(), under);
 }

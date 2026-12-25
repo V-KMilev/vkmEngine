@@ -133,15 +133,11 @@ class InputMap {
         /**
          * @brief Give where the game's UI blocks the pointer, as last laid out, in window pixels.
          *
-         * The pointer is over the UI (pointerOverUI) while inside one, tested now and at each update() where the pointer is then.
+         * The pointer is over the UI (pointerOverUI()) while it is inside one.
          *
          * @param areas Each blocking element's visible rect: x, y, width, height.
          */
-        void setPointerBlockers(const std::vector<glm::vec4>& areas) {
-            m_blockers.assign(areas.begin(), areas.end());
-            m_blockersKnown = true;
-            m_pointerOverUI = pointerInBlockers();
-        }
+        void setPointerBlockers(const std::vector<glm::vec4>& areas) { m_blockers = areas; }
 
         /**
          * @brief Say whether a text field of the game's UI has the focus.
@@ -285,12 +281,8 @@ class InputMap {
          */
         float axis(const InputCommand& command, std::string_view action) const;
 
-        /**
-         * @brief Whether the pointer was inside an area setPointerBlockers gave.
-         *
-         * @return As of the last update() or blockers given.
-         */
-        bool pointerOverUI() const { return m_pointerOverUI; }
+        /// Whether the pointer, where update() last saw it, is inside an area that setPointerBlockers() gave last.
+        bool pointerOverUI() const;
 
         /**
          * @brief Where the pointer is this frame, in window pixels; Window::framebufferScale gives framebuffer pixels.
@@ -473,9 +465,6 @@ class InputMap {
         /// Whether the pointer, where update() last saw it, is inside @p area.
         bool pointerIn(const glm::vec4& area) const;
 
-        /// Whether the pointer, where update() last saw it, is inside one of m_blockers.
-        bool pointerInBlockers() const;
-
         /// Whether @p control is a mouse button that clicks the game's UI.
         bool clicksUI(const InputControl& control) const;
 
@@ -509,10 +498,8 @@ class InputMap {
         uint32_t m_nextSlot        = 0;
         uint64_t m_fingerprint     = FNV1A_OFFSET_BASIS;
 
-        bool                   m_pointerOverUI = false;
-        std::vector<glm::vec4> m_blockers;
-        bool                   m_blockersKnown = false;  ///< Whether a UI has given them.
-        bool                   m_textFocused   = false;  ///< A text field of the game's UI has the keys.
+        std::vector<glm::vec4> m_blockers;             ///< As setPointerBlockers() gave them.
+        bool                   m_textFocused = false;  ///< A text field of the game's UI has the keys.
 
         std::vector<Press> m_presses;  ///< Every key and button down, with whose press it is, until released.
 };

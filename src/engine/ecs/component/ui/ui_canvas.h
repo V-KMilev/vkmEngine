@@ -78,7 +78,7 @@ void closeMenu(Scene& scene, EntityId menu);
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::UICanvas)
-    VKM_F(referenceHeight, 1.0f, 8192.0f, "The height it is laid out at, scaled to the view's")
+    VKM_F(referenceHeight, 0.0f, 8192.0f, "The height it is laid out at, scaled to the view's; 0 draws it at its own size")
     VKM_F(sortOrder, -1000.0f, 1000.0f, "Higher draws on top across canvases")
     VKM_F(pausesGame, "While it shows, the world stands still, the cursor is free and the canvases under it hide")
     VKM_F(toggleAction, "An action whose press shows or hides it, such as Menu, unless another menu is on top")
