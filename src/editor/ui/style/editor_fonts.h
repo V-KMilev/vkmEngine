@@ -9,7 +9,7 @@ namespace Vkm::Engine {
 std::filesystem::path editorFontFile(std::string_view name);
 
 /**
- * @brief Load the editor's two fonts into the current ImGui context's atlas: the text face, then the heading face.
+ * @brief Load the editor's fonts into the current ImGui context's atlas: the text face, the heading face, then the code face, whose letters are all equally wide.
  *
  * ImGui draws text in the first font.
  *

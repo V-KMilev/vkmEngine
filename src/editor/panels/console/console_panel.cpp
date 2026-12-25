@@ -130,6 +130,8 @@ void ConsolePanel::drawBuild(BuildController& build) {
     }
     const std::vector<std::string>& lines = build.lines();
     const std::string& partial = build.partial();
+    // A compiler points at a word by an arrow in the line under it, which stands there only when every letter is equally wide.
+    EditorStyle::pushCodeFont();
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(lines.size()) + (partial.empty() ? 0 : 1));
     while (clipper.Step()) {
@@ -144,6 +146,7 @@ void ConsolePanel::drawBuild(BuildController& build) {
             if (marked) ImGui::PopStyleColor();
         }
     }
+    ImGui::PopFont();
     // A new run always starts at the end.
     const bool newRun = build.runs() != m_buildRuns;
     if (newRun || ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) ImGui::SetScrollHereY(1.0f);

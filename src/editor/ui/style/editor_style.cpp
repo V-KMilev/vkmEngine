@@ -7,11 +7,16 @@ namespace Vkm::Engine {
 
 namespace {
 ImFont* g_headingFont = nullptr;
+ImFont* g_codeFont    = nullptr;
 } // namespace
 
 ImFont* EditorStyle::headingFont() { return g_headingFont; }
 
 void EditorStyle::setHeadingFont(ImFont* font) { g_headingFont = font; }
+
+ImFont* EditorStyle::codeFont() { return g_codeFont; }
+
+void EditorStyle::setCodeFont(ImFont* font) { g_codeFont = font; }
 
 void EditorStyle::pushSurface(Surface surface) {
     const ImVec4& shade = surface == Surface::Frame ? GAP : PANEL;
