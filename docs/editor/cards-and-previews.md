@@ -42,7 +42,7 @@ A picture is made once, when its tile first shows. It stays on the GPU under a s
 
 ## Markers and picking
 
-A marker stands for what the view does not show. A light, a camera, a probe and an emitter have no mesh, so they get one, drawn through ImGui (`EntityMarkers::markEntity`). A decal shows its paint, so it has a marker only while the pointer is over the paint, while it is selected, or while it paints nothing. A click on a marker's disc picks it, unless a triangle under the pointer is nearer. Any other click picks by triangle (`mesh_pick.h`).
+A marker is what a click picks where there is no mesh. A light, a camera, a probe, a decal, an emitter, a sound and a joint get one, drawn through ImGui (`EntityMarkers::markEntity`). A click goes to an element of the game's UI first. Else a click on a marker's disc picks it, unless a triangle under the pointer is nearer. Any other click picks by triangle (`mesh_pick.h`), and a mesh with bones by its box, because its triangles are stored in the bind pose.
 
 The shapes in the world, such as colliders, the boxes of decals, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)), and `DebugViewSystem` draws them from the scene. A collider made of a mesh is drawn by the edges where its surface ends or turns sharply (`MeshEdges`), because all its triangles would be too many to read. A line that the editor gives `DebugDraw` shows one frame late.
 

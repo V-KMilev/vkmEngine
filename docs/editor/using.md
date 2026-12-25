@@ -12,7 +12,7 @@ The editor looks through an eye of its own, which is not an entity. So flying ar
 - **The axes in the corner** turn the view: a click on an end looks along that axis, at the selected entity or, with nothing selected, at what is in the middle of the view. The view is orthographic until you turn it.
 - **View > Show**, which the eye on the bar over the view opens too, says what the view draws beside the game: the markers of lights, sounds and decals, the colliders, the bounds and the rest. Everything is on until you turn it off, one kind at a time or together with **All**, and the editor remembers it for each project. A detail, such as how far a lamp reaches, shows only for what is selected.
 - **Set as Main Camera**, on the Camera card, says which camera the game starts on.
-- **The eye and the lock** on a row of the Hierarchy hide an entity while you edit, or keep clicks off it. The eye hides everything under the entity too, its lights and sounds with its meshes. Both last until you open another scene or close the editor. They are never saved. To hide an entity in the game, add a `Hidden` to it ([hiding](../ecs/hierarchy.md#hiding)).
+- **The eye and the lock** on a row of the Hierarchy hide an entity in the editor, or keep clicks off it. The eye hides everything under the entity too, its lights and sounds with its meshes, and in Play as well while the editor shows. Both last until you open another scene or close the editor. They are never saved. To hide an entity in the game, add a `Hidden` to it ([hiding](../ecs/hierarchy.md#hiding)).
 - **These reach the whole selection, as one undo step:** **Duplicate**, **Delete**, **Group**, **Unparent** and **Drop to Ground**, a drag of the gizmo (the handles on the selection) or of a UI element's rectangle, a value edited in the Inspector, a component or a behavior added there, a component removed, and a drag in the Hierarchy. A row that is not selected is dragged alone. A list, a field that names an entity, the name, a `Ragdoll` and a behavior's values change on the active one alone.
 - **Selected UI elements are dragged by the body of any of them,** with every tool but Select, and an edge or a corner of the active one resizes them all. A press that drags nothing is a click, so it selects the element under the pointer alone.
 - **An edit in the Inspector gives the others only the number you changed.** A new X for five buttons leaves each its own Y. The two ends of a range go together, and so do the red, green and blue of a color you pick. Type the number that the active one already has, and the others line up with it. A new rotation turns each by as much instead.
@@ -28,20 +28,21 @@ Play runs the game on the scene as it stands. Stop puts the scene back as Play f
 
 - **Save is refused,** because it would write a scene that the game has changed. What was unsaved as Play began is kept [against a crash](#unsaved-changes-outlive-a-crash).
 - **Undo reaches only what you did in the session.**
-- **Stop restores the scene, its materials and its terrains, and no other asset.** A mesh, a texture, a clip or a sound that you edit while playing keeps the edit.
-- **Stop restores the render settings and the sound volumes** that the game changed, such as in its settings screen.
-- **A component copied while playing can be pasted after Stop.** So tune a value while the game runs, copy the component from its card, stop, and use **Paste Values**.
+- **Stop restores the scene, its materials and its terrains, and no other asset.** A mesh, a texture, a clip or a sound that the game's code changes stays changed.
+- **Stop restores the render settings and the sound volumes** that the game changed, such as in its settings screen, or you in **Window > Render Settings**.
+- **What you copy while playing can be pasted after Stop,** a component or whole entities. So tune a value while the game runs, copy the component from its card, stop, and use **Paste Values**. Copied entities can also be pasted into another scene, where they keep their place, but refer to nothing that was not copied with them.
 
 **The view is the game's while it plays.** With the pointer over it, the keys go to the game. Only Toggle Editor (F5), Play and Stop, Pause, and Eject still belong to the editor. **Eject** (F8) gives you the editor's view back: the game goes on, but hears no key. Until then no tool, marker, shape or grid of the editor is drawn over the game, so you see what will ship. What you turn on under **View > Show** in the meantime, such as Colliders, is drawn over it, and that choice is remembered apart from the one for the editor's view. **Pause** frees the cursor that the game holds, and Resume gives it back. The speed in the play bar multiplies the game's own.
 
 ## Prefabs
 
-A prefab is an entity, with all under it, kept in a file to be used many times. A scene stores an instance of one as a reference, a place and its overrides, which are what you changed in this instance ([Prefabs](../io/using.md#prefabs)). So what you do inside an instance either means what it looks like, or is refused:
+A prefab is an entity, with all under it, kept in a file to be used many times. A scene stores an instance of one as a reference, a place and its overrides, which are what you changed in this instance ([Prefabs](../io/using.md#prefabs)). So what you do inside an instance means what it looks like, or is refused, but for the values of a behavior:
 
 - **Duplicate and Paste** make another instance of the prefab, with the same overrides.
 - **Moving an entity into or out of an instance is refused,** and so is creating one inside it. The root can go anywhere.
 - **Add Component inside an instance warns you.** The new component belongs to the prefab only once you use **Apply to Prefab**. An Apply from another instance of the prefab takes it away.
-- **A field that picks an entity is disabled inside an instance,** because an override names entities by their numbers in the prefab.
+- **A field that picks an entity is disabled inside an instance,** because an override cannot name an entity.
+- **A behavior's values are the prefab's.** One that you change inside an instance plays, but the scene does not save it, as its card says. **Apply to Prefab** keeps it, for every instance.
 
 **Save as Prefab** writes the selection into a new file of the project's `prefabs/` and makes it an instance. Of an instance it makes a second prefab, and the first stays as it is. A prefab cannot refer to an entity outside it, so this save and an Apply clear such a reference, in the instance too, and say so. Undo does not bring it back, but once you **Unpack** the instance you can set it again. An instance that you place from the Assets window has the turn and the scale that the prefab's root was saved with.
 
@@ -51,7 +52,7 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 ## Assets
 
-**The Assets window lists the project's assets.** It shows what is loaded, and, dimmed, what is cooked (ready to load) and not loaded. Using one loads it, and a scene saves what it uses by name. A double-click on a mesh, a texture, a material or a clip opens it in the [asset window](cards-and-previews.md#asset-editors), and one on a terrain opens the Terrain window.
+**The Assets window lists the project's assets.** It shows what is loaded, and, dimmed, what is not. Using one loads it, and a scene saves what it uses by name. A double-click on a mesh, a texture, a material or a clip opens it in the [asset window](cards-and-previews.md#asset-editors), and one on a terrain opens the Terrain window.
 
 - **"In use"** counts what saving the scene would name, and what other assets hold, such as the maps of a material or the layers of a terrain. A file read for two uses, such as a color and a normal map, is one tile, in use while either is. **Select Users** selects the entities that use an asset.
 - **Deleting an asset asks first, because there is no undo,** and it clears the undo history.
@@ -66,8 +67,8 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 ## Settings
 
-- **What belongs to the scene** is the **World** row at the top of the Hierarchy: the sky, the fog, the acoustics, the waves and the physics. It is saved and undone with the scene.
-- **How the project draws** is **Window > Render Settings**, and the rest of `project.json` is **File > Settings...**. Both change the open project at once, and each edit is a step of undo. **File > Save** writes them with the scene. An edit made in **File > Settings...** while playing stays after Stop, and undo does not reach it then.
+- **What belongs to the scene** is the **World** row at the top of the Hierarchy: the sky, the fog, the acoustics, the waves, the baked light and the physics. It is saved and undone with the scene.
+- **How the project draws** is **Window > Render Settings**, and the rest of `project.json` is **File > Settings...**. Both change the open project at once, and each edit is a step of undo. **File > Save** writes them with the scene. An edit made in **File > Settings...** while playing stays after Stop, and undo does not reach it then. **Preview Tier**, at the top of Render Settings, shows the scene as a player who chose that quality tier sees it, until you play or close the window.
 - **How you like the editor** is **Edit > Preferences**: how the camera feels, the snap steps, the keys. They follow you across projects. Undo does not reach them, so **Reset to Defaults** there asks first. The shading, the grid and the place you looked from are kept for each project, in your own folder and never in the project's.
 
 ## Unsaved changes outlive a crash
@@ -76,7 +77,7 @@ While a scene or the project's settings have unsaved changes, the editor keeps a
 
 As the project opens, a message names each other scene that has such a copy: open the scene to recover its changes. A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
 
-**The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then names them, because your next save writes over them.
+**The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then says how many, and the Console names them, because your next save writes over them.
 
 **The copy stays until you answer.** If you cancel the offer, it comes again the next time, even when you have saved the scene meanwhile, because that save has nothing of the copy in it. Your new changes get a copy of their own. When some assets cannot be brought back, the editor says how many and in which folder they are, and the Console says why. The copy then stays, and is offered again.
 

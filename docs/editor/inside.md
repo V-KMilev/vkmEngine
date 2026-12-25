@@ -25,7 +25,7 @@ There are two libraries with one include root, `src/editor/`. The core, `vkm_edi
 | `panels/`, UI | a panel each. The Inspector's cards have a file for each heading of Add Component. |
 | `chrome/`, UI | `EditorSystem`, the start screen, the menu bar and the play bar, the status bar, the toasts, the layout, the dialogs |
 
-`tests/editor/` tests the core without a window: the commands, the sessions, `InputOwnership`, `ViewPlacement`, `PlaySnapshot`, `SceneRecovery`, and those rules of the UI that need no ImGui. Put a new rule of that kind beside them, and not inside a panel.
+`tests/editor/` tests both, without a window or a graphics card. `Desk` holds what `EditorSystem` gives its panels, and `Pointer` runs ImGui, so a test draws a panel or a dialog and clicks in it as a person does (`tests/editor/desk.h`). A rule that needs no ImGui belongs in the core and not inside a panel, because a test can then call it.
 
 ## The editor's state
 
@@ -42,13 +42,13 @@ Project Settings and Render Settings edit the project that the engine runs on (`
 
 ## The frame
 
-**Before the ImGui frame opens,** `EditorSystem::beginFrame` looks after the work that goes on behind: the reload of the gameplay module, the cook, the build and the copy against a crash. Then it does the first of the world changes that wait. Whatever replaces the world happens here and never while a window is being drawn, because that would free textures that the frame has drawn with.
+**Before the ImGui frame opens,** `EditorSystem::beginFrame` looks after the work that goes on behind: the reload of the gameplay module, the cook, the build and the copy against a crash. Then it does the first of the world changes that wait. A scene that loads is swapped in after the frame's stages (`SceneChange::update`). So the world is never replaced while a window is being drawn, which would free textures that the frame has drawn with.
 
 **Who has the pointer and the keyboard** is then decided once for the frame, from what the last frame drew (`resolveInputOwnership`). The shortcuts, the gizmo, the picker and the engine all use that one answer. The first of these that applies has it: a grabbed cursor, a gizmo drag, the panels, the overlays, a handle of the gizmo, the game's blocking UI, the scene. No key answers while someone types into a field, while a popup is open, or while a gesture is held (`InputOwnership::midGesture`).
 
-**No ImGui frame begins under the splash,** or under a loading screen while shader programs compile: ImGui's first frame builds a program, which would wait behind them.
+**No ImGui frame begins under the splash,** or under a loading screen that fills the window. It fills the window while the editor is hidden, and while shader programs compile, because ImGui's first frame builds a program, which would wait behind them.
 
-**At the end of the frame,** when no button is held, the undo gesture is closed (`CommandStack::endGesture`).
+**At the end of the frame,** when no mouse button is held and no widget is in use, the undo gesture is closed (`CommandStack::endGesture`).
 
 **Every action is a row of one table** (`actions/editor_commands.h`). The row holds its key, when it can run (`canRun`) and what it does (`runCommand`). A key, a menu item (`commandItem`) and a button all run the row, so they follow one rule. The build fails when a command has no row, or when a key runs none.
 
@@ -63,7 +63,7 @@ A program with an editor around the game tells the engine a few things. The edit
 - the effects that it previews;
 - that it answers the window's close button itself.
 
-A runtime writes none of these, and the defaults are right for a shipped game.
+The runtime writes none of these but the debug view that its `--view` names, and the defaults are right for a shipped game.
 
 The editor's eye is the other thing it gives the engine. `CameraControllerSystem` publishes it as `ctx.hostView`, with the keys that fly it in an `InputMap` of its own.
 
@@ -71,7 +71,7 @@ The editor's eye is the other thing it gives the engine. `CameraControllerSystem
 
 The colors, the fonts and the shared sizes are constants of `ui/style/editor_style.h`, and every control is one function of `ui/`. A size that one panel alone needs is a named constant in that panel's file, so a change of the look is made in one place. A color that the loading screen shows too is the engine's (`LoadingPalette`), so the editor and the screen match.
 
-There are three kinds of surface (`EditorStyle::Surface`): the frame, a panel, and what is raised over a panel. A docked panel is drawn as an island (`islandDockSpace`, `chrome/dock_islands.h`), from the rectangles that ImGui gives its dock nodes. ImGui does not publish those, so check the islands after an update of ImGui.
+There are two kinds of surface (`EditorStyle::Surface`): the frame behind the panels, and a panel. A docked panel is drawn as an island (`islandDockSpace`, `chrome/dock_islands.h`), from the rectangles that ImGui gives its dock nodes. ImGui does not publish those, so check the islands after an update of ImGui.
 
 ## Rules that fail quietly
 
@@ -83,7 +83,7 @@ The compiler enforces none of these:
 - **A handle may outlive its asset.** Opening a scene drops what the next world does not use, and opening a project drops everything. So code that keeps a handle asks `tryGet` or `isAlive`.
 - **A number, a checkbox, a color, an asset slot and a search use the editor's widgets** (`ui/widgets/fields.h`, `checkbox`, `colorField`, `pickAsset`, `searchField`) and not ImGui's. Each keeps to the field's range and looks like the rest. A number widget takes its value and a `FieldSpec`, which holds its label, range, step and format.
 - **A fixed size goes through `EditorStyle::px(units)`,** which scales design pixels by the display. Sizes and colors have names: `tests/editor/look.cpp` fails on a size or a color written as a number where it is used, in `px()`, `IM_COL32`, `ImVec4` or `faded()`.
-- **A window with a title begins with `beginTitledWindow`,** a settings window with `beginSettingsWindow`, and a dialog with `beginDialog`, which handle Escape and Enter. When two dialogs are asked for at once, the second opens as the first closes.
+- **A window with a title begins with `beginTitledWindow`,** a settings window with `beginSettingsWindow`, and a dialog with `beginDialog`. Its `dialogButtons` answer Escape and Enter. When two dialogs are asked for at once, the second opens as the first closes.
 
 ## Key files
 
