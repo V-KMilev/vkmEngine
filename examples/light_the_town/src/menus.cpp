@@ -4,7 +4,6 @@
 #include <iterator>
 #include <vector>
 
-#include "ecs/component/render/camera.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/ui/ui_text.h"
 
@@ -166,11 +165,7 @@ bool Menus::shown(std::string_view menu) {
 }
 
 void EndView::show() {
-    Camera* shown = tryGet<Camera>(camera());
-    Camera* view  = tryGet<Camera>();
-    if (!shown || !view) return;
-    shown->active = false;
-    view->active  = true;
+    setCamera(entity());
 }
 
 } // namespace Town

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <functional>
@@ -668,6 +669,13 @@ class BehaviorBase {
         EntityId camera() const;
 
         /**
+         * @brief See the frame through another camera from now on: turn it on (Camera::active), and every other one off.
+         *
+         * @param lens Must have a Camera, or this throws as get() does.
+         */
+        void setCamera(EntityId lens);
+
+        /**
          * @brief The view through the active camera, between the screen and the world.
          *
          * It covers the part of the window that shows the scene.
@@ -731,7 +739,15 @@ class BehaviorBase {
          *
          * @return Always true offline and on a server. On a client, true for what it predicts (NetSession::simulates).
          */
-        bool isSimulated() const { return frame().net.simulates(frame().scene, m_entity); }
+        bool isSimulated() const { return isSimulated(m_entity); }
+
+        /**
+         * @brief Whether this machine computes what happens to another entity.
+         *
+         * @param other The entity.
+         * @return As for isSimulated(). A client computes nothing for a null one.
+         */
+        bool isSimulated(EntityId other) const { return frame().net.simulates(frame().scene, other); }
 
         /**
          * @brief Whether this entity belongs to the player at this machine.
@@ -740,7 +756,15 @@ class BehaviorBase {
          *
          * @return Never true on a server. Offline, true for every entity unless the game's spawn code gave the player one (NetSession::isMine).
          */
-        bool isMine() const { return frame().net.isMine(m_entity); }
+        bool isMine() const { return isMine(m_entity); }
+
+        /**
+         * @brief Whether another entity belongs to the player at this machine.
+         *
+         * @param other The entity.
+         * @return As for isMine().
+         */
+        bool isMine(EntityId other) const { return frame().net.isMine(other); }
 
         /**
          * @brief Whether the current tick is repeated, after a wrong prediction.
@@ -766,6 +790,15 @@ class BehaviorBase {
         double worldTime() const;
 
         /**
+         * @brief worldTime() as a number of ticks, to draw at random alike at every end.
+         *
+         * In a fixed tick it is the same at every end. command().tick and clock().tick() are not: each end counts its own.
+         *
+         * @return The nearest whole tick.
+         */
+        uint64_t worldTick() const;
+
+        /**
          * @brief Whether a splash or a loading screen covers the world (SceneChange::covered).
          *
          * The new world already runs while it is covered.
@@ -788,7 +821,17 @@ class BehaviorBase {
          *
          * @return The command. Nothing is pressed for an entity that this end has no player for.
          */
-        const InputCommand& command() const { return frame().net.commandFor(m_entity); }
+        const InputCommand& command() const { return command(m_entity); }
+
+        /**
+         * @brief The input that drives another entity in the current tick.
+         *
+         * The calls of input() read an action out of it, as in `input().pressed(command(player), "Fire")`.
+         *
+         * @param other The entity.
+         * @return As for command().
+         */
+        const InputCommand& command(EntityId other) const { return frame().net.commandFor(other); }
 
         /**
          * @brief Create an entity called @p name, only on this machine: a server tells no client of it (NetLocal).

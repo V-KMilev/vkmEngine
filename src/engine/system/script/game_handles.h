@@ -63,12 +63,6 @@ class GameClock {
         /// @copydoc Clock::secondsPastTick
         float secondsPastTick() const { return m_clock.secondsPastTick(); }
 
-        /// @copydoc Clock::frameRate
-        float frameRate() const { return m_clock.frameRate(); }
-
-        /// @copydoc Clock::frameTime
-        float frameTime() const { return m_clock.frameTime(); }
-
         float timeScale() const { return m_clock.timeScale(); }
 
         /// @copydoc Clock::tick
@@ -165,9 +159,6 @@ class GameInput {
         /// @copydoc InputMap::typed
         bool typed(Platform::Key key) const { return m_input.typed(key); }
 
-        /// @copydoc InputMap::command
-        const InputCommand& command() const { return m_input.command(); }
-
         /**
          * @brief Set the cursor's mode for the time in which the game has the view.
          *
@@ -221,7 +212,7 @@ class GameNet {
          */
         template<typename T>
         bool send(const T& message) {
-            if (isReplaying()) return false;  // The tick sent it when it ran live.
+            if (m_net.isReplaying()) return false;  // The tick sent it when it ran live.
             auto bySlot = [this](EntityId named) { return m_net.slotOf(m_scene, named); };
             const std::vector<uint8_t> bytes = Detail::encodeMessage(message, EntityNamer(bySlot));
             return m_net.sendMessage(bytes.data(), bytes.size());
@@ -269,20 +260,11 @@ class GameNet {
         /// @copydoc NetSession::playerCount
         size_t playerCount() const { return m_net.playerCount(); }
 
-        /// Whether this end decides what happens to an entity (NetSession::simulates).
-        bool simulates(EntityId entity) const { return m_net.simulates(m_scene, entity); }
-
-        /// @copydoc NetSession::isMine
-        bool isMine(EntityId entity) const { return m_net.isMine(entity); }
+        /// @copydoc NetSession::playerOf
+        PlayerId playerOf(EntityId entity) const { return m_net.playerOf(entity); }
 
         /// @copydoc NetSession::letDrive
         bool letDrive(PlayerId player, EntityId entity) { return m_net.letDrive(player, entity); }
-
-        /// @copydoc NetSession::commandFor
-        const InputCommand& commandFor(EntityId entity) const { return m_net.commandFor(entity); }
-
-        /// @copydoc NetSession::isReplaying
-        bool isReplaying() const { return m_net.isReplaying(); }
 
         /// @copydoc NetSession::renderDelay
         float renderDelay() const { return m_net.renderDelay(); }

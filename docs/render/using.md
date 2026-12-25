@@ -64,7 +64,7 @@ A game changes the grade from code, with the `gradingLut` of the settings that i
 
 ## Cameras
 
-**Which camera.** A frame is drawn through the scene's active camera. While the one that the engine chose is active, it stays, even when another becomes active. So to change cameras, turn off the old one's `active`. Then the active camera with the lowest slot is taken, which is most often the one that was made first.
+**Which camera.** A frame is drawn through the scene's active camera. A behavior looks through another with `setCamera(other)`, which turns that one's `active` on and every other camera's off. Where several are active, the one that the engine chose stays while it is active. After it the one with the lowest slot is taken, which is most often the one that was made first.
 
 A behavior's `camera()` and `screen()` use the same camera, and so does the ear when no listener is in the scene. When no camera is active, only the game's UI is drawn, and the log says so once.
 

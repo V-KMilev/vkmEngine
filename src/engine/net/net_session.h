@@ -321,10 +321,18 @@ class NetSession {
         bool isMine(EntityId entity) const;
 
         /**
-         * @brief Whether a seated player drives an entity, so that a spawn gives each player another one.
+         * @brief The number of the player who drives an entity.
+         *
+         * @param entity The entity asked about.
+         * @return NO_PLAYER when nobody drives it, and on a client for every entity but its own player's.
+         */
+        PlayerId playerOf(EntityId entity) const;
+
+        /**
+         * @brief Whether a player drives an entity, so that a spawn gives each player another one.
          *
          * @param entity The character that a spawn is about to give out.
-         * @return False in every role but a server's.
+         * @return Whether playerOf() names one.
          */
         bool isDriven(EntityId entity) const;
 
@@ -335,7 +343,7 @@ class NetSession {
          *
          * The one it drove before stays in the world, driven by nobody, until the game destroys it or gives it out again. Input made for one never reaches the other.
          *
-         * @param player As SpawnPlayer and a PlayerMessageEvent name it.
+         * @param player As SpawnPlayer, a PlayerMessageEvent and playerOf() name it.
          * @param entity A player who drove it until now drives nothing. Null lets @p player drive nothing.
          * @return False when @p player is not seated.
          */

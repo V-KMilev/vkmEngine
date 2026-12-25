@@ -41,6 +41,12 @@ struct Gate {
     bool open = false;
 };
 
+// The world's clock, as a behavior reads it.
+struct Moment {
+    double   time = -1.0;
+    uint64_t tick = 0;
+};
+
 constexpr double OPENS_AT = 3.0;  ///< The world's time at which every Gate opens, in seconds.
 
 // One round a press of Jump.
@@ -72,17 +78,17 @@ class Giver : public Behavior<Giver> {
         static inline bool granted = true;  ///< Whether the server does it too.
 };
 
-// The world's time at a press of Jump, at the server and at the pressing player's own end.
+// The world's clock at a press of Jump, at the server and at the pressing player's own end.
 class Stamp : public Behavior<Stamp> {
     public:
         void onFixedUpdate(float) override {
             if (!isSimulated() || !pressed("Jump")) return;
-            if (!isMine())           ran       = worldTime();
-            else if (!isReplaying()) predicted = worldTime();
+            if (!isMine())           ran       = {worldTime(), worldTick()};
+            else if (!isReplaying()) predicted = {worldTime(), worldTick()};
         }
 
-        static inline double ran       = -1.0;
-        static inline double predicted = -1.0;
+        static inline Moment ran;
+        static inline Moment predicted;
 };
 
 // The play time, as a behavior reads it.
@@ -253,7 +259,7 @@ TEST("a predicted component that a player's own end adds or removes is so from t
     }
 }
 
-TEST("worldTime in a client's predicted tick is the time at which the server runs that tick's command, through a lag too") {
+TEST("worldTime and worldTick in a client's predicted tick are those of the tick in which the server runs its command, through a lag too") {
     Match match;
     for (Game* game : {&match.server, &match.client}) addBehavior<Stamp>(game->scene(), match.walkers[0]);
     Relay relay(match.port, {}, LAG_TURNS);
@@ -262,8 +268,9 @@ TEST("worldTime in a client's predicted tick is the time at which the server run
         if (frame == 2 * SECOND + 1) match.hold(Key::Space, false);
     }, &relay);
 
-    REQUIRE(Stamp::ran > 0.0);
-    CHECK(Stamp::predicted == Stamp::ran);
+    REQUIRE(Stamp::ran.time > 0.0);
+    CHECK(Stamp::predicted.time == Stamp::ran.time);
+    CHECK(Stamp::predicted.tick == Stamp::ran.tick);
 }
 
 TEST("a client's play time goes on evenly as it joins a server that has run longer or shorter than it, and as it leaves") {

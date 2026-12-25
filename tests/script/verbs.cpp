@@ -1,6 +1,8 @@
 // What a behavior can ask of the world.
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -97,6 +99,22 @@ class BeaconSeeker : public Behavior<BeaconSeeker> {
         bool             absentFound = true;
         EntityId         gate;
         std::vector<int> order;
+};
+
+// Changes to its camera on its second tick, and notes the one in use after each.
+class Director : public Behavior<Director> {
+    public:
+        void onFixedUpdate(float) override {
+            if (++ticks == 2) setCamera(lens);
+            used.push_back(camera());
+        }
+
+    public:
+        EntityId              lens;
+        std::vector<EntityId> used;
+
+    private:
+        int ticks = 0;
 };
 
 class SelfDestroyer : public Behavior<SelfDestroyer> {
@@ -257,15 +275,37 @@ class OfflineAsker : public Behavior<OfflineAsker> {
             replaying  = replaying || isReplaying();
             jumped     = jumped || pressed("Jump");
             worldClock = worldTime();
+            worldCount = worldTick();
         }
 
     public:
-        bool   simulated  = true;
-        bool   mine       = true;
-        bool   authority  = true;
-        bool   replaying  = false;
-        bool   jumped     = false;
-        double worldClock = 0.0;
+        bool     simulated  = true;
+        bool     mine       = true;
+        bool     authority  = true;
+        bool     replaying  = false;
+        bool     jumped     = false;
+        double   worldClock = 0.0;
+        uint64_t worldCount = 0;
+};
+
+// Asks of each player's character what a behavior asks of its own entity.
+class Onlooker : public Behavior<Onlooker> {
+    public:
+        struct Heard {
+            bool  simulated = false;
+            bool  mine      = false;
+            float move      = 0.0f;
+        };
+
+        void onFixedUpdate(float) override {
+            for (size_t i = 0; i < of.size(); ++i) {
+                heard[i] = {isSimulated(of[i]), isMine(of[i]), input().axis(command(of[i]), "Move/Right")};
+            }
+        }
+
+    public:
+        std::array<EntityId, 2> of;
+        std::array<Heard, 2>    heard;
 };
 
 class ViewSteerer : public Behavior<ViewSteerer> {
@@ -508,6 +548,9 @@ VKM_REFLECT_END()
 VKM_BEHAVIOR(::ScriptVerbs::BeaconSeeker)
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::ScriptVerbs::Director)
+VKM_REFLECT_END()
+
 VKM_BEHAVIOR(::ScriptVerbs::SelfDestroyer)
 VKM_REFLECT_END()
 
@@ -547,6 +590,9 @@ VKM_BEHAVIOR(::ScriptVerbs::PingListener)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::OfflineAsker)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptVerbs::Onlooker)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::ViewSteerer)
@@ -1068,6 +1114,71 @@ TEST("offline, every question a networked behavior asks answers yes, and the tic
     CHECK(asking.jumped);
     // The authority's world clock is its own, which has run ten ticks.
     CHECK_NEAR(asking.worldClock, 10.0 / 60.0, 1e-6);
+    CHECK(asking.worldCount == 10u);
+}
+
+TEST("a behavior asks of another entity what it asks of its own: who simulates it, whose it is and what drives it, as each end of a match has it") {
+    std::vector<Onlooker*> ends;  // The server's, the first player's and the second's.
+    Match match([&](Scene& scene) { ends.push_back(&addBehavior<Onlooker>(scene, scene.createEntity())); });
+    for (Onlooker* one : ends) one->of = {match.walkers[0], match.walkers[1]};
+    match.playTwo(120, [&](int frame) {
+        if (frame == 60) {
+            match.hold(Key::D);
+            match.hold(Key::A, true, &match.second);
+        }
+        if (frame < 120) return;
+        const auto hears = [&](size_t end, size_t player, bool simulated, bool mine, float move) {
+            const Onlooker::Heard& heard = ends[end]->heard[player];
+            CHECK(heard.simulated == simulated);
+            CHECK(heard.mine == mine);
+            CHECK(heard.move == move);
+        };
+        // The server runs both and is neither player.
+        hears(0, 0, true, false, 1.0f);
+        hears(0, 1, true, false, -1.0f);
+        // A player's end has its own alone, and nobody else's keys.
+        hears(1, 0, true, true, 1.0f);
+        hears(1, 1, false, false, 0.0f);
+        hears(2, 0, false, false, 0.0f);
+        hears(2, 1, true, true, -1.0f);
+    }, 1);
+}
+
+TEST("setCamera changes to the camera that it is given, however many are active") {
+    Game game;
+    Scene& scene = game.scene();
+    const auto eye = [&](const char* name) {
+        const EntityId made = named(scene, name);
+        scene.add(made, Camera{});
+        return made;
+    };
+    const EntityId first  = eye("First");
+    const EntityId second = eye("Second");
+    const EntityId third  = eye("Third");
+    Director& directing   = addBehavior<Director>(scene, scene.createEntity());
+    directing.lens = third;
+
+    game.run(3);
+
+    CHECK(directing.used == std::vector<EntityId>{first, third, third});
+    CHECK(!scene.get<Camera>(first).active);
+    CHECK(!scene.get<Camera>(second).active);
+}
+
+TEST("setCamera on an entity without a Camera changes no camera, and is reported") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId eye = named(scene, "Eye");
+    scene.add(eye, Camera{});
+    addBehavior<Director>(scene, scene.createEntity()).lens = named(scene, "Crate");
+
+    game.run(3);
+
+    CHECK(scene.get<Camera>(eye).active);
+    const std::vector<EngineErrorLog::Entry>& errors = game.engine().errors().entries();
+    REQUIRE(errors.size() == 1u);
+    CHECK(errors[0].source == "Director / onFixedUpdate");
+    CHECK(errors[0].message.find("has no Camera") != std::string::npos);
 }
 
 TEST("alongView turns an axis pair into a level move along where the camera looks, never longer than one") {

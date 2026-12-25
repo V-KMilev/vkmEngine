@@ -90,6 +90,9 @@ class NetServer {
          */
         const InputCommand* commandFor(EntityId entity) const;
 
+        /// The number of the player who drives @p entity, or NO_PLAYER when nobody does.
+        PlayerId playerOf(EntityId entity) const;
+
         /**
          * @brief See NetSession::letDrive.
          *

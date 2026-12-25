@@ -67,12 +67,12 @@ The spawn callback gives a player its first entity. `net().letDrive(player, enti
 
 `player` is the number that the spawn callback was given. The game keeps it on what the player drives, here as a field of its own component `Life`, which need not replicate.
 
-**A respawn as a new character.** To put the same one back, `teleport` is enough ([a jump is a cut](#predicted-state)). In a behavior of the character:
+**A respawn as a new character.** To put the same one back, `teleport` is enough ([a jump is a cut](#predicted-state)). In a behavior of the character, where `Life` is a component of the game's own:
 
 ```cpp
 void onFixedUpdate(float) override {
     if (!isAuthority() || get<Life>().health > 0) return;
-    const PlayerId player = get<Life>().player;
+    const PlayerId player = net().playerOf(entity());
     const EntityId next   = instantiateShared(soldier, startPlace(scene(), player));
     if (!next) return;
     get<Life>(next).player = player;
@@ -81,18 +81,19 @@ void onFixedUpdate(float) override {
 }
 ```
 
-**A kart that is entered and left.** In a behavior of the kart, where `m_driver` is the character that got in:
+**A kart that is entered and left.** `Kart` is a component of the game's own that holds the `driver`, the character that got in. It need not replicate. In a behavior of the kart, which adds it in `onStart`:
 
 ```cpp
 void enter(EntityId character) {
-    m_driver = character;
-    net().letDrive(get<Life>(character).player, entity());
+    get<Kart>().driver = character;
+    net().letDrive(net().playerOf(character), entity());
 }
 
 void onFixedUpdate(float) override {
-    if (isAuthority() && m_driver && pressed("Use")) {
-        net().letDrive(get<Life>(m_driver).player, m_driver);
-        m_driver = {};
+    Kart& kart = get<Kart>();
+    if (isAuthority() && kart.driver && pressed("Use")) {
+        net().letDrive(net().playerOf(entity()), kart.driver);
+        kart.driver = {};
     }
     if (isSimulated()) steer(axis("Move/Right"));
 }
@@ -103,7 +104,7 @@ void onFixedUpdate(float) override {
 - **`isMine()` changes during play.** A behavior that points the camera at its entity does it whenever `isMine()` turns true, not once at its start.
 - **An entity has one driver.** A player who drove it until then drives nothing. `letDrive(player, {})` lets a player drive nothing. A player for whom the spawn callback returns what another drives gets no seat, and an error says so.
 - **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab instance or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
-- **When a player leaves, what the player drives by then is destroyed**, here the kart. So a game with karts gives `onSpawn` its second function, finds the character by the player's number there, and destroys that.
+- **When a player leaves, what the player drives by then is destroyed**, here the kart. So a game with karts gives `onSpawn` its second function. It is given what the player drives and decides instead: where that is a kart, it destroys the `driver`, and the kart stays.
 
 ## The five questions
 
@@ -116,6 +117,8 @@ A behavior asks them by a plain call, so a behavior for many players reads like 
 | `command()` | instead of reading the device inside a fixed update | the local command, where `isMine()` is true |
 | `isReplaying()` | before anything that should happen once, such as an effect, as a corrected client runs a tick again; `spawn` and `instantiate` do not ask for you, `instantiateOn` and `net().send` do | always false |
 | `isAuthority()` | before deciding what is shared - a score, a door - or `instantiateShared` | always true |
+
+The first three take another entity too. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`, and `input().pressed(command(player), "Fire")`. Its shot is judged for the player too: `net().rewind(player)`. A tick that is run again leaves the parts out, so let the player's own behavior change what is [predicted](#predicted-state).
 
 A server simulates every player and owns none. Offline every character is simulated, but only the seated one takes the keys. So in a scene with four characters one plays and the other three stand still, as a server leaves those that nobody took.
 
@@ -185,7 +188,7 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **Give it to the entity at every end**, as a prefab does, so that the first snapshot finds it there. Adding or removing it later is predicted as a change of it is.
 - **It travels field by field**: a predicted type has no codec of its own.
 - **To act by the clock, read `worldTime()`.** In a predicted tick it is the time at which the server runs that tick's command, so a round's edge falls on the same tick at both ends. Keep such a time in a `double`: once the server has run for days, a `float` no longer tells one tick from the next.
-- **To draw at random, as a shot's spread, seed a `Math::Rng` by the world's tick**, `std::llround(worldTime() / clock().fixedStep())`, which is the same number at both ends. `command().tick` is not: each end counts its own. Give it the player's own number as its stream, or two who fire in one tick draw alike.
+- **To draw at random, as a shot's spread, seed a `Math::Rng` by `worldTick()`**, which in a fixed tick is the same number at both ends. `command().tick` is not: each end counts its own. Give the `Rng` the player's number as its stream (`net().playerOf(entity())`), or two who fire in one tick draw alike.
 
 **A jump is a cut.** To put a body elsewhere, as at a respawn, call `teleport` where `isAuthority()` is true. Every end then draws it there at once, the player who drives it too, and that player's look turns the way the body was put to face. A `Transform` written without it slides across, as a correction does.
 

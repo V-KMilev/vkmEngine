@@ -60,6 +60,8 @@ TEST("offline, the game's spawn seats one player as the world first moves, and o
         if (frame < 30) return;
         CHECK(net.localEntity() == mine);
         CHECK(net.localPlayer() == OFFLINE_PLAYER);
+        CHECK(net.playerOf(mine) == FIRST_PLAYER);
+        CHECK(net.playerOf(other) == NO_PLAYER);
         CHECK(net.playerCount() == 1u);
         CHECK(net.isMine(mine));
         CHECK(!net.isMine(other));

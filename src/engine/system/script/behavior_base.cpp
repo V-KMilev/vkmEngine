@@ -169,6 +169,10 @@ double BehaviorBase::worldTime() const {
     return Vkm::Engine::worldTime(frame().net, frame().clock);
 }
 
+uint64_t BehaviorBase::worldTick() const {
+    return static_cast<uint64_t>(std::llround(worldTime() / frame().clock.fixedStep()));
+}
+
 bool BehaviorBase::isCovered() const {
     return frame().sceneChange.covered();
 }
@@ -344,6 +348,12 @@ void BehaviorBase::quit() {
 
 EntityId BehaviorBase::camera() const {
     return frame().camera.of(frame().scene);
+}
+
+void BehaviorBase::setCamera(EntityId lens) {
+    Camera& chosen = get<Camera>(lens);
+    frame().scene.forEach<Camera>([](EntityId, Camera& each) { each.active = false; });
+    chosen.active = true;
 }
 
 ScreenView BehaviorBase::screen() const {

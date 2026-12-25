@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "net/player_id.h"
 #include "net/wire/schema.h"
 
 #include "harness/check.h"
@@ -44,6 +45,12 @@ struct Points {
 };
 } // namespace Counts
 
+namespace Shorts {
+struct Points {
+    uint16_t points = 0;
+};
+} // namespace Shorts
+
 namespace Before {
 struct Paint {
     Hue hue = Hue::Red;
@@ -67,6 +74,11 @@ struct Points {
     std::vector<int32_t> points;
 };
 } // namespace IntList
+
+struct Goal {
+    Vkm::Engine::PlayerId by   = Vkm::Engine::NO_PLAYER;
+    int16_t               lead = 0;
+};
 
 struct Mark {
     glm::vec3             at = {0.0f, 0.0f, 0.0f};
@@ -100,6 +112,10 @@ VKM_REFLECT_BEGIN(::WireSchema::Counts::Points)
     VKM_F(points)
 VKM_REFLECT_END()
 
+VKM_REFLECT_BEGIN(::WireSchema::Shorts::Points)
+    VKM_F(points)
+VKM_REFLECT_END()
+
 VKM_ENUM_NAMES(::WireSchema::Hue, "Red", "Green")
 VKM_ENUM_NAMES(::WireSchema::HueSwapped, "Green", "Red")
 
@@ -117,6 +133,11 @@ VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::WireSchema::IntList::Points)
     VKM_F(points)
+VKM_REFLECT_END()
+
+VKM_REFLECT_BEGIN(::WireSchema::Goal)
+    VKM_F(by)
+    VKM_F(lead)
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::WireSchema::Mark)
@@ -141,6 +162,23 @@ uint32_t fingerprintOf() {
     return NetSchema::fingerprint();
 }
 
+// What the other end reads of a component that names no entity.
+template <typename T>
+T readElsewhere(const T& sent) {
+    std::vector<uint8_t> bytes;
+    Vkm::Network::BitWriter writer(bytes, MAX_COMPONENT_BYTES);
+    auto noSlot = [](EntityId) { return 0u; };
+    Detail::encodeComponent(sent, writer, EntityNamer(noSlot));
+    REQUIRE(!writer.overflowed());
+
+    T read;
+    Vkm::Network::BitReader reader(bytes.data(), bytes.size());
+    auto noEntity = [](uint32_t) { return EntityId{}; };
+    Detail::decodeComponent(read, reader, EntityResolver(noEntity));
+    CHECK(!reader.failed());
+    return read;
+}
+
 } // namespace
 
 TEST("a field that changes its kind or an enum that changes its order is another build to the fingerprint") {
@@ -149,6 +187,7 @@ TEST("a field that changes its kind or an enum that changes its order is another
     CHECK(fingerprintOf<Floats::Points>() != fingerprintOf<Doubles::Points>());
     CHECK(fingerprintOf<Doubles::Points>() != fingerprintOf<Pairs::Points>());
     CHECK(fingerprintOf<Ints::Points>() != fingerprintOf<Counts::Points>());
+    CHECK(fingerprintOf<Counts::Points>() != fingerprintOf<Shorts::Points>());
     CHECK(fingerprintOf<Before::Paint>() != fingerprintOf<After::Paint>());
     CHECK(fingerprintOf<FloatList::Points>() != fingerprintOf<Floats::Points>());
     CHECK(fingerprintOf<FloatList::Points>() != fingerprintOf<IntList::Points>());
@@ -163,20 +202,14 @@ TEST("a replicated type is named on the wire by its reflect block") {
 }
 
 TEST("a double field keeps its value to the last bit, as a time of a server that has run for a year needs") {
-    Doubles::Points sent;
-    sent.points = 365.0 * 24.0 * 3600.0 + 1.0 / 60.0;
-    std::vector<uint8_t> bytes;
-    Vkm::Network::BitWriter writer(bytes, MAX_COMPONENT_BYTES);
-    auto noSlot = [](EntityId) { return 0u; };
-    Detail::encodeComponent(sent, writer, EntityNamer(noSlot));
-    REQUIRE(!writer.overflowed());
+    const Doubles::Points sent{365.0 * 24.0 * 3600.0 + 1.0 / 60.0};
+    CHECK(readElsewhere(sent).points == sent.points);
+}
 
-    Doubles::Points read;
-    Vkm::Network::BitReader reader(bytes.data(), bytes.size());
-    auto noEntity = [](uint32_t) { return EntityId{}; };
-    Detail::decodeComponent(read, reader, EntityResolver(noEntity));
-    CHECK(!reader.failed());
-    CHECK(read.points == sent.points);
+TEST("an integer of 16 bits keeps its value and its sign, as the number of the player who scored") {
+    const Goal read = readElsewhere(Goal{65535, -300});
+    CHECK(read.by == 65535);
+    CHECK(read.lead == -300);
 }
 
 TEST("a list field travels element by element, each entity in it named as the two ends call it, and replaces the list held whole") {

@@ -101,6 +101,11 @@ const InputCommand* NetServer::commandFor(EntityId entity) const {
     return seat ? &seat->current : nullptr;
 }
 
+PlayerId NetServer::playerOf(EntityId entity) const {
+    const Seat* seat = driverOf(entity);
+    return seat ? seat->id : NO_PLAYER;
+}
+
 NetServer::Seat* NetServer::driverOf(EntityId entity) const {
     if (!entity) return nullptr;
     for (const auto& seat : m_seats) {

@@ -184,8 +184,8 @@ TEST("a player let drive a kart and then its character again drives each from th
             if (frame == enters) {
                 walked = positionOf(server, walker).x;
                 REQUIRE(net.letDrive(1, kart));
-                CHECK(net.isDriven(kart));
-                CHECK(!net.isDriven(walker));
+                CHECK(net.playerOf(kart) == 1);
+                CHECK(net.playerOf(walker) == NO_PLAYER);
             }
             // Presses that are on their way as the server switches, and that the client makes before it hears.
             const int press = frame - enters;
@@ -206,6 +206,8 @@ TEST("a player let drive a kart and then its character again drives each from th
             if (frame < 6 * SECOND) return;
             enteredAt = Kart::isAt;
             CHECK(match.clientNet().localEntity() == copyAt(match.client, walker));
+            CHECK(match.clientNet().playerOf(copyAt(match.client, walker)) == 1);
+            CHECK(match.clientNet().playerOf(copyAt(match.client, kart)) == NO_PLAYER);
             CHECK(positionOf(server, walker).x > left + 1.0f);
             CHECK_NEAR(positionOf(client, copyAt(match.client, kart)), positionOf(server, kart), ROUNDED);
             CHECK_NEAR(positionOf(server, kart).x, parked, ROUNDED);

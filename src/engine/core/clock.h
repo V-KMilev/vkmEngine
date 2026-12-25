@@ -175,13 +175,6 @@ class Clock {
          */
         float frameRate() const { return m_smoothedDelta > 0.0f ? 1.0f / m_smoothedDelta : 0.0f; }
 
-        /**
-         * @brief The smoothed frame time.
-         *
-         * @return Milliseconds per frame; zero before the first frame.
-         */
-        float frameTime() const { return m_smoothedDelta * 1000.0f; }
-
         /// Whether the host has paused the game's time (setPaused).
         bool isPaused() const { return m_paused; }
 

@@ -411,9 +411,12 @@ bool NetSession::isMine(EntityId entity) const {
     return entity && entity == localEntity();
 }
 
-bool NetSession::isDriven(EntityId entity) const {
-    return m_impl->server() && m_impl->server()->commandFor(entity);
+PlayerId NetSession::playerOf(EntityId entity) const {
+    if (m_impl->server()) return m_impl->server()->playerOf(entity);
+    return entity && entity == localEntity() ? localPlayer() : NO_PLAYER;
 }
+
+bool NetSession::isDriven(EntityId entity) const { return playerOf(entity) != NO_PLAYER; }
 
 bool NetSession::letDrive(PlayerId player, EntityId entity) {
     if (m_impl->server()) return m_impl->server()->letDrive(player, entity);

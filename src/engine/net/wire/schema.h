@@ -55,7 +55,7 @@ template<> inline constexpr int FLOATS<glm::quat> = 4;
 /**
  * @brief Write one field of a type that is sent field by field.
  *
- * @tparam V A float, a double, a 32-bit integer, a bool, an enum with VKM_ENUM_NAMES, a glm vector or quaternion, a string, an EntityId, a reflected struct, or a std::vector of one of these except bool.
+ * @tparam V A float, a double, an integer of 16 or 32 bits, a bool, an enum with VKM_ENUM_NAMES, a glm vector or quaternion, a string, an EntityId, a reflected struct, or a std::vector of one of these except bool.
  * @param name Gives the slot that the writing end has an EntityId at.
  */
 template<typename V>
@@ -66,6 +66,8 @@ void encodeField(const V& value, Network::BitWriter& out, const EntityNamer& nam
         out.writeF32(value);
     } else if constexpr (std::is_same_v<V, double>) {
         out.writeF64(value);
+    } else if constexpr (std::is_integral_v<V> && sizeof(V) == 2) {
+        out.writeU16(static_cast<uint16_t>(value));
     } else if constexpr (std::is_integral_v<V> && sizeof(V) == 4) {
         out.writeU32(static_cast<uint32_t>(value));
     } else if constexpr (std::is_enum_v<V>) {
@@ -117,6 +119,8 @@ bool decodeField(V& value, Network::BitReader& in, const EntityResolver& resolve
     } else if constexpr (std::is_same_v<V, double>) {
         value = in.readF64();
         valid = std::isfinite(value);
+    } else if constexpr (std::is_integral_v<V> && sizeof(V) == 2) {
+        value = static_cast<V>(in.readU16());
     } else if constexpr (std::is_integral_v<V> && sizeof(V) == 4) {
         value = static_cast<V>(in.readU32());
     } else if constexpr (std::is_enum_v<V>) {
