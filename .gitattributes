@@ -17,12 +17,21 @@
 
 *.bin filter=lfs diff=lfs merge=lfs -text
 *.BIN filter=lfs diff=lfs merge=lfs -text
-# Images GitHub has to render in Markdown cannot be LFS pointers: the raw URL
-# the renderer follows returns the pointer text, so the image arrives broken.
-# Nothing is lost by exempting them - these are brand and documentation files of
-# a few KB, and LFS was never buying anything for them.
+
+*.glb filter=lfs diff=lfs merge=lfs -text
+*.GLB filter=lfs diff=lfs merge=lfs -text
+
+*.wav filter=lfs diff=lfs merge=lfs -text
+*.WAV filter=lfs diff=lfs merge=lfs -text
+
+*.flac filter=lfs diff=lfs merge=lfs -text
+*.FLAC filter=lfs diff=lfs merge=lfs -text
+
+*.mp3 filter=lfs diff=lfs merge=lfs -text
+*.MP3 filter=lfs diff=lfs merge=lfs -text
+# GitHub shows the README's pictures from their raw address, which gives the text of the pointer for a file in LFS. So these stay plain files.
 assets/logo/** -filter -diff -merge -text
-assets/docs/** -filter -diff -merge -text
+docs/pictures/** -filter -diff -merge -text
 
 # A batch file is read by cmd.exe, which wants CRLF line ends.
 *.cmd text eol=crlf

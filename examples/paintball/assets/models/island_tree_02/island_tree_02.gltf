@@ -1,0 +1,302 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "paintball tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1,
+    2
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "island_tree_02_LOD0_0_0",
+   "mesh": 0
+  },
+  {
+   "name": "island_tree_02_LOD0_1_1",
+   "mesh": 1
+  },
+  {
+   "name": "island_tree_02_LOD0_2_2",
+   "mesh": 2
+  }
+ ],
+ "meshes": [
+  {
+   "name": "island_tree_02_LOD0_0_0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "island_tree_02_LOD0_1_1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "island_tree_02_LOD0_2_2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "island_tree_02",
+   "doubleSided": true
+  },
+  {
+   "name": "island_tree_02_leaves",
+   "doubleSided": true
+  },
+  {
+   "name": "island_tree_02_branches",
+   "doubleSided": true
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2212,
+   "type": "VEC3",
+   "min": [
+    -1.1161692142486572,
+    -0.01397637277841568,
+    -0.4513115882873535
+   ],
+   "max": [
+    1.2400846481323242,
+    2.5985612869262695,
+    2.2622199058532715
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2212,
+   "type": "VEC3",
+   "min": [
+    -0.9997206330299377,
+    -0.9948755502700806,
+    -0.9988648891448975
+   ],
+   "max": [
+    0.9988278746604919,
+    0.9986657500267029,
+    0.9996240735054016
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2212,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9822,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 3200,
+   "type": "VEC3",
+   "min": [
+    -1.9088836908340454,
+    1.122775673866272,
+    -1.187048077583313
+   ],
+   "max": [
+    2.0939273834228516,
+    3.56461763381958,
+    3.015118360519409
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 3200,
+   "type": "VEC3",
+   "min": [
+    -0.9999504089355469,
+    -0.9964687824249268,
+    -0.999833881855011
+   ],
+   "max": [
+    0.9995394945144653,
+    0.99996018409729,
+    0.9989635944366455
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 3200,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 4800,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 5036,
+   "type": "VEC3",
+   "min": [
+    -2.052337884902954,
+    1.3202844858169556,
+    -0.8796303272247314
+   ],
+   "max": [
+    2.0611910820007324,
+    3.339240789413452,
+    2.8109703063964844
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 5036,
+   "type": "VEC3",
+   "min": [
+    -0.9993658065795898,
+    -0.9975598454475403,
+    -0.9993484616279602
+   ],
+   "max": [
+    0.999184250831604,
+    0.9996293783187866,
+    0.9995191693305969
+   ]
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 5036,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 11790,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 26544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26544,
+   "byteLength": 26544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 53088,
+   "byteLength": 17696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 70784,
+   "byteLength": 39288,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110072,
+   "byteLength": 38400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 148472,
+   "byteLength": 38400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 186872,
+   "byteLength": 25600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 212472,
+   "byteLength": 19200,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 231672,
+   "byteLength": 60432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 292104,
+   "byteLength": 60432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 352536,
+   "byteLength": 40288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 392824,
+   "byteLength": 47160,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "island_tree_02.bin",
+   "byteLength": 439984
+  }
+ ]
+}

@@ -1,158 +1,172 @@
 #define VKM_LOG_CATEGORY "MAIN"
 
 #include <cstdlib>
-#include <filesystem>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
+#include "vkm_platform/process/discrete_gpu.h"
 
-#include "core/engine.h"
-#include "io/project.h"
-#include "io/project_paths.h"
+#include "base/reflect/enum_names.h"
+#include "core/host_chrome.h"
+#include "core/input_map.h"
+#include "core/player_settings.h"
+#include "core/render_mode.h"
+#include "io/project/project.h"
+#include "io/project/roots.h"
 #include "net/net_session.h"
-#include "platform/discrete_gpu.h"
-#include "project_boot.h"
-#include "system/script/script_module.h"
-#include "gl_backend.h"
+#include "system/render/render_system.h"
+#include "system/script/module/script_module.h"
+#include "system/ui/ui_fonts.h"
 
-#include "app/engine_app.h"
+#include "backend_choice.h"
+#include "engine.h"
+#include "engine_app.h"
+#include "host.h"
+#include "host_boot.h"
+#include "host_window.h"
+#include "runtime/bench_system.h"
 
 namespace {
 
-/**
- * @brief What the command line asked for: a game to join, or none.
- *
- * Text, not an address: the fallback port is the project's, not yet read here.
- */
-struct NetArgs {
-    std::string server;
+struct Args {
+    std::string             server;            ///< The address of a game to join, as it was typed. Empty for none.
+    std::string             bench;             ///< The file of a bench plan to run, or empty.
+    bool                    windowed = false;  ///< The game stays in a window, whatever the player chose.
+    Vkm::Engine::RenderMode view{};            ///< A debug view to show in place of the picture. Lit is the picture itself.
 };
 
-/**
- * @brief Read --connect out of the command line.
- *
- * `--connect host[:port]` joins a game; hosting is vkm_server. An
- * unrecognised argument is refused, not skipped.
- *
- * @param argc Argument count as main received it.
- * @param argv Arguments as main received them; flags start at firstFlagIndex.
- * @param args Filled when every argument was understood.
- * @return False when one was not, having said which.
- */
-bool readNetArgs(int argc, char** argv, NetArgs& args) {
-    for (int i = Vkm::Engine::firstFlagIndex(argc, argv); i < argc; ++i) {
+constexpr Vkm::Engine::SystemStage BENCH_STAGE = Vkm::Engine::SystemStage::Simulation;  ///< The bench comes last in this stage, so that its camera wins over the game's.
+
+std::string viewNames() {
+    using Names = Vkm::Engine::Reflect::EnumNames<Vkm::Engine::RenderMode>;
+    std::string names;
+    for (size_t i = 0; i < Names::count; ++i) names += (i ? ", " : "") + std::string(Names::values[i]);
+    return names;
+}
+
+std::optional<Args> readArgs(int argc, char** argv) {
+    Args args;
+    for (int i = Vkm::App::firstFlagIndex(argc, argv); i < argc; ++i) {
         const std::string arg = argv[i];
 
         if (arg == "--connect") {
             if (i + 1 >= argc) {
                 LOG_ERROR("--connect needs an address to join, like --connect 10.0.0.4");
-                return false;
+                return std::nullopt;
             }
             args.server = argv[++i];
             if (args.server.empty()) {
                 LOG_ERROR("--connect needs an address to join, like --connect 10.0.0.4");
-                return false;
+                return std::nullopt;
             }
+        } else if (arg == "--windowed") {
+            args.windowed = true;
+        } else if (arg == "--view") {
+            if (i + 1 >= argc || !Vkm::Engine::Reflect::enumFromNameChecked(argv[i + 1], args.view)) {
+                LOG_ERROR("--view needs a debug view to show, one of: %s", viewNames().c_str());
+                return std::nullopt;
+            }
+            ++i;
+        } else if (arg == "--bench") {
+            if (i + 1 >= argc) {
+                LOG_ERROR("--bench needs a plan to run, like --bench bench.json");
+                return std::nullopt;
+            }
+            args.bench = argv[++i];
         } else {
-            LOG_ERROR("Unrecognised argument '%s'", arg.c_str());
-            LOG_ERROR("Usage: vkm_runtime [project] [--connect host[:port]]");
-            LOG_ERROR("To host a game, run vkm_server instead");
-            return false;
+            const std::string program = Vkm::App::programName(argc, argv);
+            LOG_ERROR("Unrecognized argument '%s'", arg.c_str());
+            LOG_ERROR("Usage: %s [project] [--connect host[:port]] [--bench plan.json]", program.c_str());
+            LOG_ERROR("       [--windowed] [--view <debug view>]");
+            LOG_ERROR("To host a game, run its server instead");
+            return std::nullopt;
         }
     }
-    return true;
+    return args;
+}
+
+// How the window shows the game until its player chooses.
+Vkm::Engine::WindowChoices hostWindow(const Args& args) {
+    using Vkm::Platform::WindowMode;
+    const bool windowed = args.windowed || !args.bench.empty();
+    return {windowed ? WindowMode::Windowed : WindowMode::Fullscreen, true, 0};
+}
+
+// The network is set up also when the command line joins no game, because the game can join or host one from its own menu (NetSession::connect, NetSession::host).
+bool joinGame(Vkm::App::Host& host, const Args& args) {
+    Vkm::Engine::NetSession& net = host.engine().net();
+    const bool networked = host.module().setupNetwork(net, host.engine().carried());
+    if (args.server.empty()) return true;
+    if (!networked) {
+        LOG_ERROR("This project has no vkmSetupNetwork entry, so it cannot join a game");
+        return false;
+    }
+    return net.connect(args.server);
+}
+
+int play(int argc, char** argv, Vkm::App::Host& host) {
+    const std::optional<Args> args = readArgs(argc, argv);
+    if (!args) return EXIT_FAILURE;
+    const bool benched = !args->bench.empty();
+    std::optional<Vkm::App::BenchPlan> plan;
+    if (benched) plan = Vkm::App::loadBenchPlan(args->bench);
+    if (benched && !plan) return EXIT_FAILURE;
+    if (!host.start()) return EXIT_FAILURE;
+
+    const Vkm::Engine::Project& project = host.project();
+    Vkm::Engine::Engine& engine = host.engine();
+    engine.player().setHostWindow(hostWindow(*args));
+    // A bench times the game as it ships, whoever runs it.
+    if (!benched) {
+        engine.player().persistIn(Vkm::Engine::Roots::playerFile(project.name, "settings.json"));
+        engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(project.name, "controls.json"));
+    }
+    Vkm::Engine::WindowChoices window = engine.player().window();
+    if (args->windowed) window.mode = Vkm::Platform::WindowMode::Windowed;
+    // The right mode from the start, so that the desktop does not switch while the game shows.
+    Vkm::App::openWindow(
+        engine,
+        project.name,
+        *window.mode,
+        Vkm::App::Backend::windowSurface(),
+        Vkm::App::windowIcon(project)
+    );
+    host.systems().render.setBackend(std::make_unique<Vkm::App::Backend>(), engine.window());
+    host.systems().render.setFreesPixels(true);
+    const Vkm::App::BenchSystem* bench = plan
+        ? &engine.addSystem<Vkm::App::BenchSystem>(BENCH_STAGE, std::move(*plan))
+        : nullptr;
+    if (args->view != Vkm::Engine::RenderMode::Lit) {
+        Vkm::Engine::HostChrome::Display shown;
+        shown.mode = args->view;
+        engine.chrome().display = shown;
+    }
+    if (!benched) Vkm::Engine::showWindow(*engine.window(), engine.pacer(), window);
+    Vkm::Engine::loadFonts(engine.resources(), project.fonts);
+
+    if (!host.playWorld()) return EXIT_FAILURE;
+    if (!joinGame(host, *args)) return EXIT_FAILURE;
+
+    host.run();
+    return bench && !bench->passed() ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
 } // namespace
 
-VKM_PREFER_DISCRETE_GPU()
+VKM_PLATFORM_PREFER_DISCRETE_GPU()
 
 int main(int argc, char** argv) {
-    try {
-        // First: everything below logs to its file and resolves paths against its
-        // project - argv[1], or the one beside this executable.
-        if (!Vkm::Engine::bootHost(argc, argv, "log.log", "VKM-ENGINE")) return EXIT_FAILURE;
+    Vkm::App::HostRole game;
+    game.shownAs = Vkm::App::programName(argc, argv);
+    game.plays   = true;
+    game.shows   = Vkm::App::Shows::Frames;
 
-        // Before anything expensive or failable: a mistyped argument fails fast.
-        NetArgs net;
-        if (!readNetArgs(argc, argv, net)) return EXIT_FAILURE;
-
-        const std::filesystem::path root = Vkm::Engine::ProjectPaths::projectRoot();
-
-        // Declared before the Engine so it outlives it: behaviors are destroyed during
-        // Engine teardown and need their code mapped.
-        Vkm::Engine::ScriptModule scriptModule;
-        if (!Vkm::Engine::bootGameplayModule(scriptModule, "playing")) return EXIT_FAILURE;
-
-        // Absent or unreadable leaves the defaults (no entry scene), which still plays
-        // the world its module builds.
-        Vkm::Engine::Project project;
-        Vkm::Engine::loadProject(root, project);
-
-        Vkm::Engine::Engine engine;
-
-        Vkm::App::AppConfig config;
-        config.windowTitle = project.name.c_str();
-        config.logFps      = true;
-        auto sys = Vkm::App::setupEngineApp(engine, config, Vkm::Engine::GLBackend::windowSurface());
-
-        sys.render.setBackend(std::make_unique<Vkm::Engine::GLBackend>(), engine.getWindow());
-        sys.render.releaseUploadedPixels(true);
-
-        // Applied before the world is built.
-        engine.setProjectRenderSettings(project.render);
-        const float fontPixels = Vkm::Engine::uiFontPixels(engine.getWindow().displayHeight());
-        Vkm::Engine::bakeProjectFonts(engine.getResources(), project.fonts, fontPixels);
-
-        for (const Vkm::Engine::SplashEntry& entry : project.splash) {
-            const std::string image = Vkm::Engine::ProjectPaths::resolveProjectPath(entry.image).string();
-            sys.splash.add(image, entry.seconds);
-        }
-
-        const Vkm::Engine::SceneBootResult boot = Vkm::Engine::bootProjectWorld(
-            project,
-            scriptModule,
-            engine.getScene(),
-            engine.getResources(),
-            engine.getClock(),
-            engine.getNet()
-        );
-        if (boot.source != Vkm::Engine::SceneBoot::Project) {
-            LOG_ERROR("Project '%s' has no world of its own to play", project.name.c_str());
-            return EXIT_FAILURE;
-        }
-        // What a game's restartScene() starts over while it has loaded no scene of its own.
-        sys.behaviors.setPlayedScene(boot.path);
-
-        // After the scene, which a spawner may reference, and the module, which holds the entry.
-        // Set up whether or not the command line joins a game, so the game can join one from
-        // its own menu (NetSession::connect) with the schema its server expects.
-        const bool networked = scriptModule.setupNetwork(engine.getNet());
-        if (!net.server.empty()) {
-            // Resolved here, not with the arguments, so a missing port falls back to the project's.
-            const Vkm::Engine::NetAddress server =
-                Vkm::Engine::NetAddress::parse(net.server, project.netPort);
-            if (server.port == 0) {
-                LOG_ERROR("'%s' is not an address this machine can reach", net.server.c_str());
-                return EXIT_FAILURE;
-            }
-            if (!networked) {
-                LOG_ERROR("This project has no vkmSetupNetwork entry, so it cannot join a game");
-                return EXIT_FAILURE;
-            }
-            if (!engine.getNet().connect(server, project.tickRate)) return EXIT_FAILURE;
-        }
-
-        engine.run();
-
-    } catch (const std::exception& e) {
-        LOG_FATAL("Exception: %s", e.what());
-        return EXIT_FAILURE;
-    } catch (...) {
-        LOG_FATAL("Unknown exception");
-        return EXIT_FAILURE;
-    }
-
-    LOG_INFO("Shutdown successfully!");
-    return 0;
+    const int status = Vkm::App::runHost(argc, argv, game, [&](Vkm::App::Host& host) {
+        return play(argc, argv, host);
+    });
+    if (status == EXIT_SUCCESS) LOG_INFO("Shutdown successfully!");
+    return status;
 }

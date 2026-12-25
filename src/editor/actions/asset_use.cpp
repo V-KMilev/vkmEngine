@@ -1,0 +1,187 @@
+#include "actions/asset_use.h"
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+
+#include "ecs/component/animation/animator.h"
+#include "ecs/scene.h"
+#include "ecs/settings/environment.h"
+#include "io/asset/material_file.h"
+#include "io/asset/texture_uses.h"
+#include "resource/asset/animation_clip_asset.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset/texture_asset.h"
+#include "resource/resource_manager.h"
+
+namespace Vkm::Engine::AssetUse {
+
+namespace {
+
+using EntityRefs = SceneAssets::EntityAssetRefs;
+
+void materialsNamed(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+    const auto mark = [&](MaterialHandle material) { used.mark(material.id()); };
+    SceneAssets::forEachMaterialOf(refs, resources, mark);
+}
+
+void materialsInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+    materialsNamed(refs, resources, used);
+    const auto mark = [&](MaterialHandle material) { used.mark(material.id()); };
+    // Also a terrain that no entity uses names its materials.
+    resources.forEachOfType<TerrainAsset>([&](TerrainHandle, const TerrainAsset& terrain) {
+        terrain.forEachReference(mark, [](MeshHandle) {});
+    });
+}
+
+void meshesInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+    markNamed(AssetType::Mesh, refs, resources, used);
+    const auto mark = [&](MeshHandle mesh) { used.mark(mesh.id()); };
+    resources.forEachOfType<TerrainAsset>([&](TerrainHandle, const TerrainAsset& terrain) {
+        terrain.forEachReference([](MaterialHandle) {}, mark);
+    });
+}
+
+// A file read for two uses is two textures of one name, in use while either is.
+void markOtherReads(const ResourceManager& resources, UsedSlots& used) {
+    std::unordered_set<std::string_view> files;
+    resources.forEachOfType<TextureAsset>([&](TextureHandle h, const TextureAsset& texture) {
+        if (used.has(h.id())) files.insert(texture.name());
+    });
+    resources.forEachOfType<TextureAsset>([&](TextureHandle h, const TextureAsset& texture) {
+        if (files.count(texture.name())) used.mark(h.id());
+    });
+}
+
+void texturesInUse(
+    const EntityRefs& refs,
+    const Scene& scene,
+    const ResourceManager& resources,
+    UsedSlots& used
+) {
+    markNamed(AssetType::Texture, refs, resources, used);
+    // Also a material that no entity uses names its textures.
+    resources.forEachOfType<MaterialAsset>([&](MaterialHandle, const MaterialAsset& m) {
+        for (const TexField& f : MATERIAL_TEXTURE_FIELDS) {
+            if (m.*f.member) used.mark((m.*f.member).id());
+        }
+    });
+    const SkySettings& sky = scene.environment().sky;
+    if (const TextureHandle image = resources.findTexture(sky.hdrPath, textureUseOf(sky, "hdrPath"))) {
+        used.mark(image.id());
+    }
+    markOtherReads(resources, used);
+}
+
+void skeletonsInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+    markNamed(AssetType::Skeleton, refs, resources, used);
+    // A mesh and a clip name their skeleton with a string.
+    const auto claimByName = [&](const std::string& name) {
+        if (const SkeletonHandle rig = resources.findByName<SkeletonAsset>(name)) {
+            used.mark(rig.id());
+        }
+    };
+    resources.forEachOfType<MeshAsset>([&](MeshHandle, const MeshAsset& m) {
+        if (!m.skin.empty()) claimByName(m.skeleton);
+    });
+    resources.forEachOfType<AnimationClipAsset>([&](AnimationClipHandle, const AnimationClipAsset& c) {
+        claimByName(c.skeleton);
+    });
+}
+
+void clipsInUse(
+    const EntityRefs& refs,
+    const Scene& scene,
+    const ResourceManager& resources,
+    UsedSlots& used
+) {
+    markNamed(AssetType::AnimationClip, refs, resources, used);
+    // The clip that a crossfade is leaving is not saved, but it is still sampled.
+    scene.forEach<Animator>([&](EntityId, const Animator& a) {
+        if (a.fadeFrom) used.mark(a.fadeFrom.id());
+    });
+}
+
+} // namespace
+
+void markNamed(AssetType type, const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
+    if (type == AssetType::Material) {
+        materialsNamed(refs, resources, used);
+        return;
+    }
+    for (const auto& [kind, key] : refs.handles) {
+        if (kind == type) used.mark(key.index);
+    }
+    withAssetKind(type, [&](auto asked) {
+        using Asset = typename decltype(asked)::Type;
+        for (const auto& [kind, name] : refs.names) {
+            if (kind != type) continue;
+            if (const Handle<Asset> h = resources.findByName<Asset>(name)) used.mark(h.id());
+        }
+    });
+}
+
+void markUsed(
+    AssetType type,
+    const EntityRefs& refs,
+    const Scene& scene,
+    const ResourceManager& resources,
+    UsedSlots& used
+) {
+    switch (type) {
+        case AssetType::Material:      materialsInUse(refs, resources, used); break;
+        case AssetType::Texture:       texturesInUse(refs, scene, resources, used); break;
+        case AssetType::Mesh:          meshesInUse(refs, resources, used); break;
+        case AssetType::Skeleton:      skeletonsInUse(refs, resources, used); break;
+        case AssetType::AnimationClip: clipsInUse(refs, scene, resources, used); break;
+        case AssetType::AudioClip:
+        case AssetType::Terrain:
+        case AssetType::Font:
+        case AssetType::Count:         markNamed(type, refs, resources, used); break;
+    }
+}
+
+bool isUsed(AssetType type, StorageIndex key, const Scene& scene, const ResourceManager& resources) {
+    EntityRefs refs;
+    scene.forEachEntity([&](EntityId id) { SceneAssets::collectAssetRefs(scene, id, resources, refs); });
+    std::vector<uint8_t> marks;
+    UsedSlots used{marks};
+    markUsed(type, refs, scene, resources, used);
+    return used.has(key.index);
+}
+
+std::vector<EntityId> usersOf(
+    AssetType type,
+    StorageIndex key,
+    const Scene& scene,
+    const ResourceManager& resources
+) {
+    std::vector<uint8_t> file;
+    UsedSlots asked{file};
+    asked.mark(key.index);
+    if (type == AssetType::Texture) markOtherReads(resources, asked);
+
+    std::vector<uint8_t>  marks;
+    std::vector<uint32_t> slots;
+    std::vector<EntityId> users;
+    scene.forEachEntity([&](EntityId id) {
+        EntityRefs refs;
+        SceneAssets::collectAssetRefs(scene, id, resources, refs);
+        std::fill(marks.begin(), marks.end(), uint8_t{0});
+        slots.clear();
+        UsedSlots named{marks, &slots};
+        markNamed(type, refs, resources, named);
+        const auto isAsked = [&](uint32_t slot) { return asked.has(slot); };
+        if (std::any_of(slots.begin(), slots.end(), isAsked)) users.push_back(id);
+    });
+    return users;
+}
+
+} // namespace Vkm::Engine::AssetUse

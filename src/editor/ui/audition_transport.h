@@ -1,47 +1,56 @@
 #pragma once
 
-#include "system/audio/audio_device.h"
+#include "vkm_audio/device.h"
+
+#include "audition.h"
+#include "resource/asset/audio_clip_asset.h"
 
 namespace Vkm::Engine {
 
-struct AudioClipAsset;
+/**
+ * @brief What a transport plays, and for which owner.
+ *
+ * A null clip leaves nothing to start.
+ */
+struct AuditionSource {
+    AuditionOwner         owner;
+    const AudioClipAsset* clip = nullptr;
+};
 
 /**
- * @brief Draw one clip audition's transport: Play / Pause / Resume, then Stop.
+ * @brief Draw the buttons that audition one clip: Play, Pause or Resume, then Stop.
  *
- * The glyph is what pressing does next. Stop is lit off the device, since a one-shot
- * ends untold. Flat, not spatial: there may be no listener. Never touches the scene,
- * where setting `playing` would be an undoable edit.
- *
- * @param idStr Unique id fragment for both buttons.
- * @param device Plays the audition; a closed one disables the transport and says why.
- * @param voice Replaced by Play (releasing any previous audition, even another row's),
- *        cleared by Stop.
- * @param mine Whether @p voice belongs to this card or row; false offers Play alone.
- * @param clip Clip Play auditions; null leaves Play with nothing to start.
- * @param size Button side length in pixels.
- * @return True on the frame Play started a new audition, so the caller can record its owner.
+ * @param idStr    A prefix for the ids of both buttons, unique in the window.
+ * @param device   Plays the audition. While that cannot be heard (Audio::Device::isPlaying), Play is disabled.
+ * @param audition The editor's one audition. Play replaces it, whoever started it.
+ * @param source   This transport's clip and owner. While @p audition belongs to another owner, only Play is offered.
+ * @param size     The side of each button, in screen pixels.
  */
-bool auditionTransport(
+void auditionTransport(
     const char* idStr,
-    AudioDevice& device,
-    VoiceId& voice,
-    bool mine,
-    const AudioClipAsset* clip,
+    Audio::Device& device,
+    Audition& audition,
+    const AuditionSource& source,
     float size
 );
 
 /**
- * @brief Draw an audition's position slider, measured against its clip.
+ * @brief Draw a slider over the audition's position.
  *
- * The cursor is read off the device, which the mixer advances; see AudioDevice::voiceCursor.
+ * Dragging it seeks.
  *
- * @param idStr Unique id fragment; the slider's label is hidden.
- * @param device Device holding the cursor.
- * @param voice The audition to scrub; 0 (not this card's or row's) disables the slider.
- * @param duration Clip length in seconds; zero or less draws nothing.
- * @param width Slider width in pixels; -1 fills the remaining row.
+ * @param idStr    The slider's id, unique in the window.
+ * @param device   The device that plays the audition.
+ * @param audition While it belongs to another owner than @p source, the slider is disabled.
+ * @param source   The clip and its owner. With no clip, or one of no length, nothing is drawn.
+ * @param width    In screen pixels, or -1 to fill the rest of the row.
  */
-void auditionScrubber(const char* idStr, AudioDevice& device, VoiceId voice, float duration, float width);
+void auditionScrubber(
+    const char* idStr,
+    Audio::Device& device,
+    const Audition& audition,
+    const AuditionSource& source,
+    float width
+);
 
 } // namespace Vkm::Engine

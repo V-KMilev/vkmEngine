@@ -1,0 +1,462 @@
+#define VKM_LOG_CATEGORY "IO"
+
+// Saves and loads the Script component in scene files. Only the script system can read behaviors.
+
+#include "io/scene/component_serializer.h"
+#include "io/scene/asset_refs.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/gtc/type_ptr.hpp>
+
+#include "vkm_log/logger.h"
+
+#include "base/reflect/field_info.h"
+#include "io/asset/asset_loader.h"
+#include "io/json/json_file.h"
+#include "io/json/reflect_json.h"
+#include "resource/resource_manager.h"
+#include "resource/asset/animation_clip_asset.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset/texture_asset.h"
+#include "system/script/behavior_base.h"
+#include "system/script/behavior_field_visitor.h"
+#include "system/script/behavior_registry.h"
+#include "system/script/behaviors.h"
+
+namespace Vkm::Engine::ComponentSerializer {
+
+namespace {
+
+using ReflectJson::leafFromJson;
+using ReflectJson::leafToJson;
+
+// What a writer does with an empty list.
+enum class EmptyLists {
+    Written,  ///< As it is. The behavior is not changed (see the const_cast in save()).
+    Grown,    ///< With one element, so that every key a file can hold is written (ReflectJson::growLists).
+};
+
+class BehaviorJsonWriter : public BehaviorFieldVisitor {
+    public:
+        BehaviorJsonWriter(nlohmann::json& out, const ResourceManager& resources, EmptyLists empty)
+            : m_resources(resources)
+            , m_empty(empty)
+        {
+            m_scopes.push_back(&out);
+        }
+        ~BehaviorJsonWriter() override = default;
+
+        BehaviorJsonWriter(const BehaviorJsonWriter& other) = delete;
+        BehaviorJsonWriter& operator=(const BehaviorJsonWriter& other) = delete;
+
+        BehaviorJsonWriter(BehaviorJsonWriter && other) = delete;
+        BehaviorJsonWriter& operator=(BehaviorJsonWriter && other) = delete;
+
+    public:
+        void field(const FieldInfo& info, float& v)       override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, int& v)         override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, bool& v)        override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, glm::vec2& v)   override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, glm::vec3& v)   override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, glm::vec4& v)   override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, glm::quat& v)   override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, std::string& v) override { slot(info) = leafToJson(v); }
+
+        void enumField(
+            const FieldInfo& info,
+            int& index,
+            const char* const* names,
+            std::size_t count
+        ) override {
+            // The name, so that a scene stays valid when the enum's values change their order. A value with none is null, so a list keeps its length.
+            nlohmann::json& name = slot(info);
+            if (index >= 0 && static_cast<std::size_t>(index) < count) name = names[index];
+        }
+
+        // The kind of asset is not written, because the field's type gives it.
+        void assetField(const FieldInfo& info, AssetField asset) override {
+            slot(info) = asset.key
+                ? m_resources.nameOf(asset.type, asset.key)
+                : asset.missingName.str();
+        }
+
+        void prefabField(const FieldInfo& info, std::string& path) override { field(info, path); }
+
+        bool beginStruct(const FieldInfo& info) override {
+            m_scopes.push_back(&(slot(info) = nlohmann::json::object()));
+            return true;
+        }
+        void endStruct() override { m_scopes.pop_back(); }
+
+        bool beginList(const FieldInfo& info, ListField list) override {
+            if (m_empty == EmptyLists::Grown && list.size() == 0) list.resize(1);
+            m_scopes.push_back(&(slot(info) = nlohmann::json::array()));
+            return true;
+        }
+        void endList() override { m_scopes.pop_back(); }
+
+    private:
+        // Under the field's name in the object being written, or the next element of the list being written. A scope in an object stays valid as keys are added, because a JSON object is a std::map. One in a list is popped before the list grows.
+        nlohmann::json& slot(const FieldInfo& info) {
+            nlohmann::json& scope = *m_scopes.back();
+            return scope.is_array() ? scope.emplace_back() : scope[info.name];
+        }
+
+    private:
+        const ResourceManager&       m_resources;
+        EmptyLists                   m_empty;
+        std::vector<nlohmann::json*> m_scopes;
+};
+
+class BehaviorJsonReader : public BehaviorFieldVisitor {
+    public:
+        BehaviorJsonReader(const nlohmann::json& in, const Loader& loader) : m_loader(loader) {
+            m_scopes.push_back({&in});
+        }
+        ~BehaviorJsonReader() override = default;
+
+        BehaviorJsonReader(const BehaviorJsonReader& other) = delete;
+        BehaviorJsonReader& operator=(const BehaviorJsonReader& other) = delete;
+
+        BehaviorJsonReader(BehaviorJsonReader && other) = delete;
+        BehaviorJsonReader& operator=(BehaviorJsonReader && other) = delete;
+
+    public:
+        void field(const FieldInfo& info, float& v)       override { read(info.name, v); }
+        void field(const FieldInfo& info, int& v)         override { read(info.name, v); }
+        void field(const FieldInfo& info, bool& v)        override { read(info.name, v); }
+        void field(const FieldInfo& info, glm::vec2& v)   override { read(info.name, v); }
+        void field(const FieldInfo& info, glm::vec3& v)   override { read(info.name, v); }
+        void field(const FieldInfo& info, glm::vec4& v)   override { read(info.name, v); }
+        void field(const FieldInfo& info, glm::quat& v)   override { read(info.name, v); }
+        void field(const FieldInfo& info, std::string& v) override { read(info.name, v); }
+
+        // When the load fails, the name is kept in the field.
+        void assetField(const FieldInfo& info, AssetField asset) override {
+            const nlohmann::json* node = present(info.name);
+            if (!node) return;
+            if (!node->is_string()) {
+                warnUnreadable(info.name, *node, "not an asset's name");
+                return;
+            }
+            const std::string& name = node->get_ref<const std::string&>();
+            asset.key         = name.empty() ? StorageIndex{} : loadAsset(asset.type, name, m_loader);
+            asset.missingName = asset.key ? std::string() : name;
+        }
+
+        void prefabField(const FieldInfo& info, std::string& path) override { field(info, path); }
+
+        void enumField(
+            const FieldInfo& info,
+            int& index,
+            const char* const* names,
+            std::size_t count
+        ) override {
+            const nlohmann::json* node = present(info.name);
+            if (!node) return;
+            if (!node->is_string()) {
+                warnUnreadable(info.name, *node, "not a value's name");
+                return;
+            }
+            const std::string picked = node->get<std::string>();
+            for (std::size_t i = 0; i < count; ++i) {
+                if (picked == names[i]) {
+                    index = static_cast<int>(i);
+                    return;
+                }
+            }
+            // The value was removed or renamed.
+            warnUnreadable(info.name, *node, "no value this build has");
+        }
+
+        bool beginStruct(const FieldInfo& info) override {
+            const nlohmann::json* node = present(info.name);
+            if (!node) return false;
+            if (!node->is_object()) {
+                warnUnreadable(info.name, *node, "not an object");
+                return false;
+            }
+            m_scopes.push_back({node});
+            return true;
+        }
+        void endStruct() override { m_scopes.pop_back(); }
+
+        // A list read replaces all that it held, as a component's does.
+        bool beginList(const FieldInfo& info, ListField list) override {
+            const nlohmann::json* node = present(info.name);
+            if (!node) return false;
+            if (!node->is_array()) {
+                warnUnreadable(info.name, *node, "not a list");
+                return false;
+            }
+            list.resize(0);
+            list.resize(node->size());
+            m_scopes.push_back({node});
+            return true;
+        }
+        void endList() override { m_scopes.pop_back(); }
+
+    private:
+        // An object or a list being read, with the index of the list's next element.
+        struct Scope {
+            const nlohmann::json* node;
+            std::size_t           next = 0;
+        };
+
+        // What the object being read holds under the name, or the next element of the list being read, or null. The field then keeps its value.
+        const nlohmann::json* present(const char* name) {
+            Scope& scope = m_scopes.back();
+            if (scope.node->is_array()) {
+                return scope.next < scope.node->size() ? &(*scope.node)[scope.next++] : nullptr;
+            }
+            const auto it = scope.node->find(name);
+            return it == scope.node->end() ? nullptr : &*it;
+        }
+
+        // A value of the wrong type leaves the field as it is. A throw here would fail the whole load.
+        template<typename T>
+        void read(const char* name, T& v) {
+            const nlohmann::json* node = present(name);
+            if (!node) return;
+            try {
+                leafFromJson(*node, v);
+            } catch (const nlohmann::json::exception& e) {
+                warnUnreadable(name, *node, e.what());
+            }
+        }
+
+        static void warnUnreadable(const char* name, const nlohmann::json& got, const char* why) {
+            LOG_WARNING(
+                "Behavior field '%s' holds '%s' (%s); keeping its current value",
+                name,
+                got.dump().c_str(),
+                why
+            );
+        }
+
+    private:
+        Loader             m_loader;
+        std::vector<Scope> m_scopes;
+};
+
+} // namespace
+
+nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources) {
+    nlohmann::json behaviors = nlohmann::json::array();
+
+    // A behavior that was kept as text is written back as it was read, after as many real ones as were before it in the file. Behaviors run in this order.
+    std::vector<const UnknownBehavior*> held;
+    held.reserve(sc.unknown.size());
+    for (const UnknownBehavior& kept : sc.unknown) held.push_back(&kept);
+    const auto runsEarlier = [](const UnknownBehavior* a, const UnknownBehavior* b) {
+        return a->constructedBefore < b->constructedBefore;
+    };
+    std::stable_sort(held.begin(), held.end(), runsEarlier);
+    size_t next = 0;
+    const auto emitHeld = [&](const UnknownBehavior& kept) {
+        nlohmann::json props = nlohmann::json::object();
+        try {
+            props = parseJson(kept.properties);
+        } catch (const nlohmann::json::parse_error& e) {
+            LOG_ERROR(
+                "Behavior '%s', kept as text, holds no JSON, so it is written without properties: %s",
+                kept.type.c_str(),
+                e.what()
+            );
+        }
+        behaviors.push_back({{"type", kept.type}, {"properties", std::move(props)}});
+    };
+
+    for (size_t at = 0; at < sc.behaviors.size(); ++at) {
+        while (next < held.size() && held[next]->constructedBefore <= at) emitHeld(*held[next++]);
+        const std::unique_ptr<BehaviorBase>& behavior = sc.behaviors[at];
+        if (!behavior) continue;
+        nlohmann::json props = nlohmann::json::object();
+        BehaviorJsonWriter writer(props, resources, EmptyLists::Written);
+        // The writer only reads, so the cast is safe.
+        const_cast<BehaviorBase&>(*behavior).visitFields(writer);
+        behaviors.push_back({{"type", behavior->typeName()}, {"properties", std::move(props)}});
+    }
+    while (next < held.size()) emitHeld(*held[next++]);
+    return {{"behaviors", std::move(behaviors)}};
+}
+
+void load(const nlohmann::json& j, ScriptComponent& sc, const Loader& loader) {
+    sc.behaviors.clear();
+    sc.unknown.clear();
+    if (!j.contains("behaviors") || !j["behaviors"].is_array()) return;
+    for (const auto& entry : j["behaviors"]) {
+        const std::string type = entry.value("type", std::string{});
+        if (type.empty()) continue;
+
+        const bool hasProperties    = entry.contains("properties") && entry["properties"].is_object();
+        const nlohmann::json* props = hasProperties ? &entry["properties"] : nullptr;
+
+        auto behavior = BehaviorRegistry::create(type);
+        if (!behavior) {
+            // Its module is not loaded (UnknownBehavior).
+            std::string properties = props ? props->dump() : std::string{"{}"};
+            sc.unknown.push_back({type, std::move(properties), sc.behaviors.size()});
+            continue;
+        }
+        if (props) {
+            BehaviorJsonReader reader(*props, loader);
+            behavior->visitFields(reader);
+        }
+        sc.behaviors.push_back(std::move(behavior));
+    }
+}
+
+void unreadBehaviors(
+    const nlohmann::json& script,
+    std::set<std::string>& missing,
+    std::set<std::string>& fields
+) {
+    const auto behaviors = script.find("behaviors");
+    if (behaviors == script.end() || !behaviors->is_array()) return;
+    // A new behavior names no asset, so an empty manager will do.
+    const ResourceManager noAssets;
+    for (const nlohmann::json& entry : *behaviors) {
+        const auto type       = entry.find("type");
+        const auto properties = entry.find("properties");
+        if (type == entry.end() || !type->is_string()) continue;
+
+        const std::string name = type->get<std::string>();
+        if (!BehaviorRegistry::contains(name)) {
+            // It is kept as text, with every key.
+            if (!BehaviorRegistry::names().empty()) missing.insert(name);
+            continue;
+        }
+        if (properties == entry.end()) continue;
+        nlohmann::json written = nlohmann::json::object();
+        BehaviorJsonWriter writer(written, noAssets, EmptyLists::Grown);
+        BehaviorRegistry::create(name)->visitFields(writer);
+        ReflectJson::unreadKeys(*properties, written, "Script." + name, fields);
+    }
+}
+
+} // namespace Vkm::Engine::ComponentSerializer
+
+namespace Vkm::Engine::SceneAssets {
+
+namespace {
+
+class BehaviorRefs : public BehaviorFieldVisitor {
+    public:
+        using OnAsset  = std::function<void(AssetField)>;
+        using OnPrefab = std::function<void(std::string&)>;
+
+        // Either can be null.
+        BehaviorRefs(OnAsset onAsset, OnPrefab onPrefab)
+            : m_onAsset(std::move(onAsset))
+            , m_onPrefab(std::move(onPrefab))
+        {}
+        ~BehaviorRefs() override = default;
+
+        BehaviorRefs(const BehaviorRefs& other) = delete;
+        BehaviorRefs& operator=(const BehaviorRefs& other) = delete;
+
+        BehaviorRefs(BehaviorRefs && other) = delete;
+        BehaviorRefs& operator=(BehaviorRefs && other) = delete;
+
+    public:
+        void field(const FieldInfo& info, float& value)       override {}
+        void field(const FieldInfo& info, int& value)         override {}
+        void field(const FieldInfo& info, bool& value)        override {}
+        void field(const FieldInfo& info, glm::vec2& value)   override {}
+        void field(const FieldInfo& info, glm::vec3& value)   override {}
+        void field(const FieldInfo& info, glm::vec4& value)   override {}
+        void field(const FieldInfo& info, glm::quat& value)   override {}
+        void field(const FieldInfo& info, std::string& value) override {}
+
+        void enumField(
+            const FieldInfo& info,
+            int& index,
+            const char* const* names,
+            std::size_t count
+        ) override {}
+
+        void assetField(const FieldInfo& info, AssetField asset) override {
+            if (m_onAsset) m_onAsset(asset);
+        }
+
+        void prefabField(const FieldInfo& info, std::string& path) override {
+            if (m_onPrefab) m_onPrefab(path);
+        }
+
+        bool beginStruct(const FieldInfo& info) override { return true; }
+        void endStruct() override {}
+
+        bool beginList(const FieldInfo& info, ListField list) override { return true; }
+        void endList() override {}
+
+    private:
+        OnAsset  m_onAsset;
+        OnPrefab m_onPrefab;
+};
+
+void collectAssetNames(
+    const nlohmann::json& node,
+    const ResourceManager& resources,
+    std::vector<std::pair<AssetType, std::string>>& names
+) {
+    if (node.is_object() || node.is_array()) {
+        for (const nlohmann::json& item : node) collectAssetNames(item, resources, names);
+        return;
+    }
+    if (!node.is_string()) return;
+    const std::string& name = node.get_ref<const std::string&>();
+#define VKM_NAMED_ASSET(tag, Asset, label, cooked) \
+    if (resources.findByName<Asset>(name)) names.emplace_back(AssetType::tag, name);
+    VKM_ASSET_KINDS(VKM_NAMED_ASSET)
+#undef VKM_NAMED_ASSET
+}
+
+} // namespace
+
+void collectBehaviorAssetRefs(
+    const ScriptComponent& script,
+    const ResourceManager& resources,
+    std::vector<std::pair<AssetType, std::string>>& names
+) {
+    const auto addName = [&](AssetField asset) {
+        std::string name = asset.key ? resources.nameOf(asset.type, asset.key) : asset.missingName.str();
+        if (!name.empty()) names.emplace_back(asset.type, std::move(name));
+    };
+    // The assets of a prefab are named in the prefab's own file.
+    BehaviorRefs behaviorRefs(addName, nullptr);
+    for (const auto& behavior : script.behaviors) {
+        if (!behavior) continue;
+        // This visitor only reads.
+        behavior->visitFields(behaviorRefs);
+    }
+    // A behavior that is kept as text names assets too.
+    for (const UnknownBehavior& held : script.unknown) {
+        try {
+            collectAssetNames(parseJson(held.properties), resources, names);
+        } catch (const nlohmann::json::parse_error& e) {
+            LOG_ERROR("Behavior '%s', kept as text, holds no JSON: %s", held.type.c_str(), e.what());
+        }
+    }
+}
+
+void forEachPrefabRef(const ScriptComponent& script, const std::function<void(std::string&)>& visit) {
+    BehaviorRefs behaviorRefs(nullptr, visit);
+    for (const auto& behavior : script.behaviors) {
+        if (behavior) behavior->visitFields(behaviorRefs);
+    }
+}
+
+} // namespace Vkm::Engine::SceneAssets

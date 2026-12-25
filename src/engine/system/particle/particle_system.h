@@ -1,44 +1,25 @@
 #pragma once
 
-#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
-#include "core/math/random.h"
 #include "core/system.h"
-#include "ecs/component/render/particle_emitter.h"
-#include "system/particle/live_particles.h"
-#include "system/physics/query/query.h"
+#include "ecs/component/effect/particle_emitter.h"
+#include "core/frame/live_particles.h"
+#include "system/physics/query.h"
 
 namespace Vkm::Engine {
 
 class Scene;
+struct Transform;
 
 /**
- * @brief The emitter whose particles fire @p child's ParticleTrigger: its parent, when both carry a
- *        ParticleEmitter.
+ * @brief Simulates the particles of every ParticleEmitter, on the CPU and in world space.
  *
- * @param scene Scene holding @p child and its parent.
- * @param child An entity with a ParticleTrigger.
- * @return The parent, or a null id when nothing fires it.
- */
-EntityId triggeringEmitter(const Scene& scene, EntityId child);
-
-/**
- * @brief Steps every ParticleEmitter's CPU particle simulation.
- *
- * Runs after HierarchySystem in the Transform stage: particles are world-space
- * and never re-based, so an unresolved emitter transform bakes its error into
- * every particle it emits. A colliding emitter's particles ask the physics world's
- * bodies where they are this frame.
- *
- * Publishes FrameContext::particles every frame, paused ones too.
+ * While the world stands still, a host can ask for a preview (HostChrome::effectPreview). It runs on the frame's time and changes nothing in the scene.
  */
 class ParticleSystem : public System {
-    public:
-        static constexpr float SWIRL_REACH = 1.5f;  ///< The most any axis of swirlAt reaches.
-
     public:
         ParticleSystem() = default;
         ~ParticleSystem() override = default;
@@ -53,122 +34,110 @@ class ParticleSystem : public System {
         void update(FrameContext& ctx) override;
 
         /**
-         * @brief The swirl the turbulence pushes along, at @p position and @p time.
+         * @brief Makes no particle from now on, for a host that shows none.
          *
-         * Divergence-free: as a flow it neither gathers nor spreads.
-         *
-         * @param position Where, in units of ParticleEmitter::turbulenceScale.
-         * @param time     Seconds of simulation, which drift it.
-         * @return The swirl's direction and strength there.
+         * An emitter's entity still ends (ParticleEmitter::destroyWhenSpent), when the last particle would have died at the latest.
          */
-        static glm::vec3 swirlAt(const glm::vec3& position, float time);
+        void setUnseen() { m_unseen = true; }
 
     private:
-        static constexpr uint64_t SEED = 0x9E3779B97F4A7C15ULL;  ///< What m_rng starts each world from.
+        static constexpr uint64_t SEED         = 0x9E3779B97F4A7C15ULL;  ///< What each pool's generator starts from, on a stream of its emitter's entity.
+        static constexpr float    PREVIEW_REST = 0.6f;                   ///< How long a finished effect waits before its preview starts again, in seconds.
 
-        /// Where a sub-emitter's particles are to be born, collected through the walk.
-        struct TriggeredSpawn {
-            EntityId  emitter;
-            glm::vec3 position;
-            glm::vec3 velocity;  ///< The parent particle's, scaled by the child's inheritVelocity.
-            uint32_t  count;
-        };
-
-        /// A sub-emitter under its parent.
-        struct ChildLink {
-            uint32_t        parentSlot;
-            EntityId        child;
-            ParticleTrigger trigger;
-            float           inheritVelocity;  ///< The child's ParticleEmitter::inheritVelocity.
-        };
-
-        /// Where a spawn comes from: a point in the world, the emitter's frame, and what it adds.
+        /// Where new particles start.
         struct Origin {
             glm::vec3 position;
-            glm::mat3 frame;     ///< The emitter's world rotation: its shape's axes.
-            glm::vec3 velocity;  ///< Added to what the shape sends.
+            glm::mat3 frame;     ///< The emitter's world rotation.
+            glm::vec3 velocity;  ///< Added to the velocity that the shape gives.
+        };
+
+        /// An emitter that runs in this update.
+        struct Running {
+            EntityId             id;
+            ParticleEmitter*     emitter   = nullptr;
+            const Transform*     transform = nullptr;
+            LiveParticles::Pool* pool      = nullptr;
+            bool                 spent     = false;  ///< Whether it is finished and to be destroyed.
         };
 
     private:
-        /**
-         * @brief Bear one particle of @p emitter into @p pool.
-         *
-         * @param pool    Its pool; nothing is born past the emitter's cap.
-         * @param emitter What it is drawn from.
-         * @param origin  Where, which way the shape faces, and the velocity it inherits.
-         * @param age     Seconds it is born already old, for one born partway through a step.
-         * @return Whether it was born.
-         */
-        bool spawn(
-            LiveParticles::Pool& pool,
-            const ParticleEmitter& emitter,
-            const Origin& origin,
-            float age
-        );
+        /// Remove every particle, and with it each emitter's generator.
+        void restart();
 
         /**
-         * @brief Queue each sub-emitter of @p emitter that answers @p event, for a particle there.
+         * @brief Simulate the particles of @p run for @p dt seconds, make the new ones that are due, and mark the emitter if it is finished.
          *
-         * @param emitter  The parent.
-         * @param event    What befell the particle.
-         * @param particle The parent particle.
+         * A hidden emitter loses its particles and makes none. Its pool stays, because that knows whether the emitter has fired.
+         *
+         * It writes only @p run, its emitter, its pool and @p struck.
          */
-        void trigger(EntityId emitter, ParticleEvent event, const Particle& particle);
+        void runEmitter(FrameContext& ctx, Running& run, QueryParts& struck, float dt) const;
 
         /**
-         * @brief The sub-emitters of the emitter in @p slot, a run of m_links.
+         * @brief Simulate the particles in @p pool for @p dt seconds: forces, collisions, age and trails.
          *
-         * @param slot The parent's entity slot.
-         * @return The run's first link and one past its last.
-         */
-        std::pair<const ChildLink*, const ChildLink*> childrenOf(uint32_t slot) const;
-
-        /**
-         * @brief Whether no sub-emitter under the emitter in @p slot, however deep, has a particle.
-         *
-         * @param slot The parent's entity slot.
-         * @return True when destroying it would cut no sub-emitter's particle short.
-         */
-        bool quiet(uint32_t slot) const;
-
-        /**
-         * @brief Step @p pool's particles @p dt seconds: forces, collisions, ageing and trails.
-         *
-         * @param ctx     The frame, whose scene a colliding emitter asks.
-         * @param id      The emitter.
-         * @param emitter Its settings.
-         * @param pool    Its particles.
-         * @param dt      Seconds.
+         * @param ctx     Gives the scene whose bodies the particles can hit.
+         * @param id      The emitter's entity, which its own particles never hit.
+         * @param emitter The settings.
+         * @param pool    The particles. One that died is removed.
+         * @param struck  Scratch: the colliders that the particles can hit.
+         * @param dt      Seconds to simulate.
          */
         void step(
             FrameContext& ctx,
             EntityId id,
             const ParticleEmitter& emitter,
             LiveParticles::Pool& pool,
+            QueryParts& struck,
             float dt
-        );
+        ) const;
+
+        /**
+         * @brief Fire the burst of @p emitter at @p origin if it is due, as burstOnStart and `bursting` say.
+         *
+         * In a preview it is due each time the effect starts over, whatever they say.
+         *
+         * @return False when the emitter was full before the burst was whole. The rest of it is dropped.
+         */
+        bool fireBurst(LiveParticles::Pool& pool, ParticleEmitter& emitter, const Origin& origin) const;
+
+        /**
+         * @brief Make one particle of @p emitter in @p pool.
+         *
+         * On a host that shows none (setUnseen), it only notes how long the particle could have lived.
+         *
+         * @param pool    The emitter's particles.
+         * @param emitter The settings that the particle is drawn from.
+         * @param origin  Where it starts.
+         * @param age     Seconds. Above 0 for one that was due before the end of the step.
+         * @return False when the emitter is full: it holds ParticleEmitter::MAX_PARTICLES.
+         */
+        bool spawn(
+            LiveParticles::Pool& pool,
+            const ParticleEmitter& emitter,
+            const Origin& origin,
+            float age
+        ) const;
+
+        /**
+         * @brief Whether a finished emitter is to be destroyed: when its destroyWhenSpent is set.
+         *
+         * In a preview it starts again instead, after PREVIEW_REST.
+         */
+        bool retire(const ParticleEmitter& emitter, LiveParticles::Pool& pool, float dt) const;
 
     private:
-        /**
-         * @brief The generator every spawn draws from, reseeded with each world.
-         *
-         * Not Math::Random::rng(), which is per-thread and clock-seeded: a world
-         * loaded again draws the same sequence (spawn timing still follows
-         * the frame delta).
-         */
-        Math::Rng m_rng{SEED};
-
         LiveParticles m_live;
-        uint64_t      m_step  = 0;     ///< Stamped into a pool's `seen`.
-        uint64_t      m_epoch = 0;     ///< The Scene::epoch() the pools belong to.
-        float         m_time  = 0.0f;  ///< Seconds simulated in this world, which drift the swirl.
+        uint64_t      m_step  = 0;    ///< The number of the current step, stored in a pool's `seen`.
+        uint64_t      m_epoch = 0;    ///< The Scene::epoch() that the pools belong to.
+        double        m_time  = 0.0;  ///< The seconds simulated in this world. In a float, a frame's time would be lost after some days.
 
-        std::vector<EntityId> m_spent;  ///< Emitters done with, to destroy after the walk.
+        bool     m_unseen          = false;  ///< Set by setUnseen().
+        bool     m_previewing      = false;  ///< Whether the last update played a preview.
+        uint64_t m_previewRestarts = 0;      ///< The host's count of restarts at the last update.
 
-        /// Each sub-emitter with an emitter parent, by that parent's slot, gathered each step.
-        std::vector<ChildLink> m_links;
-        std::vector<TriggeredSpawn> m_triggered;  ///< Spawns the walk queued, born after it.
-        QueryParts m_struck;  ///< What a colliding emitter's particles may strike this step.
+        std::vector<Running>    m_running;
+        std::vector<QueryParts> m_struck;  ///< For each of m_running, by its place: the colliders that its particles can hit. The list never shrinks, so their buffers are kept.
 };
 
 } // namespace Vkm::Engine

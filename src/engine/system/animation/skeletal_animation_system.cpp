@@ -8,41 +8,46 @@
 
 #include <glm/gtc/epsilon.hpp>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
 #include "core/clock.h"
-#include "core/event/event_bus.h"
-#include "debug/profiler.h"
+#include "base/event/event_bus.h"
+#include "base/profiler.h"
 #include "ecs/scene.h"
 #include "ecs/component/animation/animator.h"
-#include "ecs/component/core/transform.h"
+#include "ecs/component/scene/transform.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/hierarchy_operations.h"
-#include "platform/threading/thread_pool.h"
+#include "vkm_platform/threading/thread_pool.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/skeleton_asset.h"
 #include "resource/resource_manager.h"
 #include "system/animation/animation_events.h"
-#include "system/animation/pose_evaluator.h"
+#include "system/animation/pose/clip_pose.h"
+#include "system/animation/playback.h"
 #include "ecs/component/physics/ragdoll.h"
-#include "system/animation/ragdoll_pose.h"
+#include "system/animation/pose/ragdoll_pose.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-// Below this many bones the pool's dispatch costs more than the sweep. Bones, not rigs: one rig is ~100.
-constexpr size_t MIN_PARALLEL_BONES = 2048;
+constexpr float IDENTITY_SHARE = 1e-4f;  ///< How far a skinned mesh's own Transform may be from identity before it is logged, as a share; its position's against the mesh's size.
 
-// How far a skinned mesh's own transform may sit from identity before it is reported: above authoring
-// noise, below a real offset.
-constexpr float IDENTITY_EPSILON = 1e-4f;
+bool isIdentity(const Transform& transform, const Math::AABB& bounds) {
+    const float reach = IDENTITY_SHARE * glm::length(bounds.max - bounds.min);
+    return glm::length(transform.position) <= reach
+        && glm::all(glm::epsilonEqual(transform.scale, glm::vec3(1.0f), IDENTITY_SHARE))
+        && std::abs(std::abs(transform.rotation.w) - 1.0f) <= IDENTITY_SHARE;
+}
 
-bool isIdentity(const Transform& transform) {
-    return glm::all(glm::epsilonEqual(transform.position, glm::vec3(0.0f), IDENTITY_EPSILON))
-        && glm::all(glm::epsilonEqual(transform.scale,    glm::vec3(1.0f), IDENTITY_EPSILON))
-        && std::abs(std::abs(transform.rotation.w) - 1.0f) <= IDENTITY_EPSILON;
+const Ragdoll* drivingRagdoll(const Scene& scene, EntityId rig) {
+    const EntityId owner = HierarchyOperations::findInSelfOrAncestors<Ragdoll>(scene, rig);
+    if (!owner) return nullptr;
+    const Ragdoll& ragdoll = scene.get<Ragdoll>(owner);
+    if (!ragdoll.active || ragdoll.bones.empty()) return nullptr;
+    return ragdollRig(scene, owner) == rig ? &ragdoll : nullptr;
 }
 
 } // namespace
@@ -50,34 +55,70 @@ bool isIdentity(const Transform& transform) {
 void SkeletalAnimationSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("SkeletalAnimationSystem");
 
-    // Published every frame, so a frame with no tick draws the last pose; null reads as "no rig here".
     ctx.poses = &m_poses;
 
-    // A replaced world reuses the old one's slots, so the old map would pose new entities from wrong slices.
-    if (!ctx.clock.isPaused() && ctx.scene.epoch() == m_epoch) return;
+    // While time stands still, no tick shows what the editor or a behavior changed, so every rig is posed again. So it is in a new world, which uses the same entity slots.
+    if (!ctx.clock.isStopped() && ctx.scene.epoch() == m_epoch && reposeRagdolls(ctx)) {
+        poseBetweenTicks(ctx, ctx.window ? ctx.clock.secondsPastTick() : 0.0f);
+        return;
+    }
     const bool announceMarkers = false;
     run(ctx, 0.0f, announceMarkers);
+}
+
+bool SkeletalAnimationSystem::reposeRagdolls(FrameContext& ctx) {
+    const Scene& scene = ctx.scene;
+    bool any = false;
+    for (RigWork& work : m_work) {
+        const EntityId rig = scene.liveAt(work.entityIndex);
+        const Animator* animator = scene.tryGet<Animator>(rig);
+        if (!animator || !ctx.resources.isAlive(animator->skeleton)) return false;
+        const SkeletonAsset& skeleton = ctx.resources.get(animator->skeleton);
+        const Ragdoll* ragdoll = drivingRagdoll(scene, rig);
+        if (&skeleton != work.skeleton || (ragdoll != nullptr) != (work.ragdoll != nullptr)) return false;
+        work.ragdoll = ragdoll;
+        any          = any || ragdoll;
+    }
+    if (!any) return true;
+
+    m_ragdollBodies.clear();
+    for (RigWork& work : m_work) {
+        if (!work.ragdoll) continue;
+        const EntityId rig = scene.liveAt(work.entityIndex);
+        work.firstBody = static_cast<uint32_t>(m_ragdollBodies.size());
+        gatherRagdollBodies(scene, *work.ragdoll, m_ragdollBodies);
+        work.toRig = HierarchyOperations::spaceOf(scene, rig).fromWorld;
+    }
+    for (const RigWork& work : m_work) {
+        if (!work.ragdoll) continue;
+        composeRagdollPose(
+            *work.ragdoll,
+            m_ragdollBodies.data() + work.firstBody,
+            *work.skeleton,
+            work.toRig,
+            m_poses.writeTo(work.slice)
+        );
+    }
+    return true;
 }
 
 void SkeletalAnimationSystem::fixedUpdate(FrameContext& ctx) {
     PROFILE_SCOPE("SkeletalAnimationSystem::fixed");
     const bool announceMarkers = true;
-    run(ctx, ctx.clock.getFixedStep(), announceMarkers);
+    run(ctx, ctx.clock.fixedStep(), announceMarkers);
 }
 
 void SkeletalAnimationSystem::run(FrameContext& ctx, float step, bool announceMarkers) {
     m_poses.clear();
     m_work.clear();
+    m_overlays.clear();
     m_ragdollBodies.clear();
-    m_epoch = ctx.scene.epoch();
+    m_epoch   = ctx.scene.epoch();
     ctx.poses = &m_poses;
 
     poseRigs(ctx, step);
     if (announceMarkers) publishMarkers(ctx);
 
-    // Here rather than in poseRigs, so every exit it takes closes the pass.
-    m_badSkeleton.endPass();
-    m_badClip.endPass();
     m_clipMismatch.endPass();
     m_rigMismatch.endPass();
     m_meshOffset.endPass();
@@ -85,21 +126,58 @@ void SkeletalAnimationSystem::run(FrameContext& ctx, float step, bool announceMa
 
 void SkeletalAnimationSystem::poseRigs(FrameContext& ctx, float step) {
     Scene& scene = ctx.scene;
+    gatherRigs(ctx, step);
+    if (m_work.empty()) return;
 
+    for (const RigWork& work : m_work) {
+        const EntityId rig = scene.liveAt(work.entityIndex);
+        m_poses.mapEntity(rig, work.slice);
+        // The rig's own entity can have a skinned mesh.
+        checkSkinnedMesh(scene, ctx.resources, rig, *work.skeleton, true);
+        stampDescendants(scene, ctx.resources, rig, work);
+    }
+    evaluateRigs(ctx, step);
+}
+
+void SkeletalAnimationSystem::gatherOverlays(
+    const ResourceManager& resources,
+    const Animator& animator,
+    RigWork& work,
+    float seconds
+) {
+    work.firstOverlay = static_cast<uint32_t>(m_overlays.size());
+    for (const PoseOverlay& one : animator.overlays) {
+        const AnimationClipAsset* clip = resolveClip(resources, one.clip, *work.skeleton);
+        if (clip) m_overlays.push_back({clip, overlayWeight(one, seconds)});
+    }
+    work.overlayCount = static_cast<uint32_t>(m_overlays.size()) - work.firstOverlay;
+}
+
+PoseSample SkeletalAnimationSystem::sampleOf(
+    const RigWork& work,
+    const Animator& animator,
+    float seconds
+) const {
+    PoseSample sample = samplePose(animator, work.clip, work.fadeClip, seconds);
+    sample.overlays     = m_overlays.data() + work.firstOverlay;
+    sample.overlayCount = work.overlayCount;
+    return sample;
+}
+
+void SkeletalAnimationSystem::gatherRigs(FrameContext& ctx, float step) {
+    Scene& scene    = ctx.scene;
     auto* animators = scene.storage<Animator>();
-    if (!animators || animators->size() == 0) return;
+    if (!animators) return;
 
     const ResourceManager& resources = ctx.resources;
     const auto animatorCount = static_cast<uint32_t>(animators->size());
 
-    // Serial, because each slice's range is a running total.
-    size_t totalBones = 0;
     for (uint32_t i = 0; i < animatorCount; ++i) {
-        const Animator& animator = animators->dataAt(i);
+        Animator& animator = animators->dataAt(i);
         if (!animator.skeleton || !resources.isAlive(animator.skeleton)) continue;
 
         const SkeletonAsset& skeleton = resources.get(animator.skeleton);
-        if (skeleton.bones.empty() || !isPoseable(skeleton)) continue;
+        if (skeleton.bones.empty()) continue;
 
         RigWork work;
         work.animatorIndex = i;
@@ -110,122 +188,104 @@ void SkeletalAnimationSystem::poseRigs(FrameContext& ctx, float step) {
         work.fadeClip = resolveClip(resources, animator.fadeFrom, skeleton);
         work.slice    = m_poses.addSlice(static_cast<uint32_t>(skeleton.bones.size()));
 
-        // Read here, because the parallel pass never touches the scene; nothing is added or removed between.
-        const EntityId rigEntity = scene.entityAt(work.entityIndex);
-
-        // Upward: importModelIntoScene can put the Animator a node or two below the Ragdoll's entity.
-        const EntityId ragdollEntity =
-            HierarchyOperations::findInSelfOrAncestors<Ragdoll>(scene, rigEntity);
-        if (ragdollEntity) {
-            const Ragdoll& ragdoll = scene.get<Ragdoll>(ragdollEntity);
-            if (ragdoll.active && !ragdoll.bones.empty()) {
-                work.ragdoll   = &ragdoll;
-                work.firstBody = static_cast<uint32_t>(m_ragdollBodies.size());
-                gatherRagdollBodies(scene, ragdoll, m_ragdollBodies);
-            }
-        }
-        // Walked like the bodies, not read off WorldTransform, which is a frame behind: mixing them drifts.
-        if (work.ragdoll) {
-            work.rigWorld = HierarchyOperations::computeWorldMatrix(scene, rigEntity);
+        // Read here, because the parallel part must not use the scene.
+        const EntityId rigEntity = scene.liveAt(work.entityIndex);
+        if (const Ragdoll* ragdoll = drivingRagdoll(scene, rigEntity)) {
+            work.ragdoll   = ragdoll;
+            work.firstBody = static_cast<uint32_t>(m_ragdollBodies.size());
+            gatherRagdollBodies(scene, *ragdoll, m_ragdollBodies);
+            // WorldTransform still has the last frame's matrix.
+            work.toRig = HierarchyOperations::spaceOf(scene, rigEntity).fromWorld;
+        } else {
+            advanceOverlays(animator, step);
+            gatherOverlays(resources, animator, work, 0.0f);
         }
 
-        totalBones += skeleton.bones.size();
         m_work.push_back(std::move(work));
     }
-    if (m_work.empty()) return;
 
-    // By slot, not storage order (add/remove history): the markers feed the simulation, so their order
-    // must be a function of the world.
+    // The order of the markers affects the simulation, and the storage's order depends on its history.
     std::sort(
         m_work.begin(),
         m_work.end(),
         [](const RigWork& a, const RigWork& b) { return a.entityIndex < b.entityIndex; }
     );
+}
 
-    // A character is several mesh entities under one Animator (see importModelIntoScene).
-    for (const RigWork& work : m_work) {
-        const EntityId rig = scene.entityAt(work.entityIndex);
-        m_poses.mapEntity(rig, work.slice);
-        // The rig itself can carry a skinned mesh (a one-mesh file).
-        checkSkinnedMesh(scene, resources, rig, *work.skeleton, true);
-        stampDescendants(scene, resources, rig, work, 0);
+void SkeletalAnimationSystem::evaluateRigs(FrameContext& ctx, float step) {
+    auto* animators = ctx.scene.storage<Animator>();
+
+    // Each iteration writes one Animator and one slice, which no other uses.
+    PROFILE_SCOPE("SkeletalAnimation/Evaluate");
+    Platform::parallelFor(m_work.size(), [&](size_t i) {
+        RigWork& work = m_work[i];
+        Animator& animator = animators->dataAt(work.animatorIndex);
+
+        // A ragdoll's clip stands still.
+        if (work.ragdoll) {
+            composeRagdollPose(
+                *work.ragdoll,
+                m_ragdollBodies.data() + work.firstBody,
+                *work.skeleton,
+                work.toRig,
+                m_poses.writeTo(work.slice)
+            );
+            return;
+        }
+        work.step = advancePlayback(
+            animator,
+            work.clip     ? work.clip->duration     : 0.0f,
+            work.fadeClip ? work.fadeClip->duration : 0.0f,
+            step
+        );
+        // A fade that comes in the middle of this one starts from what this tick shows.
+        BonePose* shown = nullptr;
+        if (animator.fadeRemaining > 0.0f) {
+            animator.shownPose.resize(work.skeleton->bones.size());
+            shown = animator.shownPose.data();
+        }
+        composePose(*work.skeleton, sampleOf(work, animator, 0.0f), m_poses.writeTo(work.slice), shown);
+    });
+}
+
+void SkeletalAnimationSystem::poseBetweenTicks(FrameContext& ctx, float seconds) {
+    if (seconds <= 0.0f) return;
+
+    // A behavior may have changed the clips after the tick.
+    Scene& scene = ctx.scene;
+    m_betweenTicks.clear();
+    m_overlays.clear();
+    for (RigWork& work : m_work) {
+        if (work.ragdoll) continue;
+        const Animator& animator = scene.get<Animator>(scene.liveAt(work.entityIndex));
+        const bool added = !animator.overlays.empty() || !animator.adjust.empty();
+        if (!animator.playing && animator.fadeRemaining <= 0.0f && !added) continue;
+        work.clip     = resolveClip(ctx.resources, animator.clip, *work.skeleton);
+        work.fadeClip = resolveClip(ctx.resources, animator.fadeFrom, *work.skeleton);
+        gatherOverlays(ctx.resources, animator, work, seconds);
+        m_betweenTicks.push_back(&work);
     }
+    if (m_betweenTicks.empty()) return;
 
-    const float simDelta = step;
-    const size_t grain = (totalBones < MIN_PARALLEL_BONES)
-        ? m_work.size()
-        : std::max<size_t>(1, m_work.size() / (ThreadPool::get().threadCount() + 1));
-
-    {
-        // Each iteration writes one Animator and one disjoint slice; no slice is allocated past here.
-        PROFILE_SCOPE("SkeletalAnimation/Evaluate");
-        parallelFor(m_work.size(), grain, [&](size_t i) {
-            RigWork& work      = m_work[i];
-            Animator& animator = animators->dataAt(work.animatorIndex);
-
-            // A ragdoll takes the clock too: the head does not move and markers (from work.step) do not fire.
-            if (!work.ragdoll) {
-                work.step = advancePlayback(
-                    animator,
-                    work.clip     ? work.clip->duration     : 0.0f,
-                    work.fadeClip ? work.fadeClip->duration : 0.0f,
-                    simDelta
-                );
-            }
-
-            PoseSample sample;
-            sample.clip     = work.clip;
-            sample.time     = animator.time;
-            sample.from     = work.fadeClip;
-            sample.fromTime = animator.fadeTime;
-            // advancePlayback clears a spent fade, so zero means nothing left to blend.
-            sample.weight   = (animator.fadeDuration > 0.0f)
-                ? 1.0f - animator.fadeRemaining / animator.fadeDuration
-                : 1.0f;
-            sample.adjust      = animator.adjust.data();
-            sample.adjustCount = static_cast<uint32_t>(animator.adjust.size());
-
-            // Ragdoll bodies are not blended with a clip: that drags limbs between two unrelated poses.
-            if (work.ragdoll) {
-                composeRagdollPose(
-                    *work.ragdoll,
-                    m_ragdollBodies.data() + work.firstBody,
-                    *work.skeleton,
-                    work.rigWorld,
-                    m_poses.writeTo(work.slice)
-                );
-            } else {
-                composePose(*work.skeleton, sample, m_poses.writeTo(work.slice));
-            }
-        });
-    }
+    PROFILE_SCOPE("SkeletalAnimation/BetweenTicks");
+    Platform::parallelFor(m_betweenTicks.size(), [&](size_t i) {
+        const RigWork& work = *m_betweenTicks[i];
+        const Animator& animator = scene.get<Animator>(scene.liveAt(work.entityIndex));
+        composePose(*work.skeleton, sampleOf(work, animator, seconds), m_poses.writeTo(work.slice));
+    });
 }
 
 void SkeletalAnimationSystem::publishMarkers(FrameContext& ctx) {
     for (const RigWork& work : m_work) {
         if (!work.clip || work.clip->markers.empty()) continue;
 
-        const EntityId rig = ctx.scene.entityAt(work.entityIndex);
+        const EntityId rig = ctx.scene.liveAt(work.entityIndex);
         for (const ClipMarker& marker : work.clip->markers) {
             if (!crossesMarker(work.step, marker.time, work.clip->duration)) continue;
-            // Enqueued, so no listener runs mid-walk over storage it may edit (see EventBus::enqueue).
+            // Queued, because a listener may change the storages that this loop reads.
             ctx.events.enqueue(AnimationEvent{rig, marker.name});
         }
     }
-}
-
-bool SkeletalAnimationSystem::isPoseable(const SkeletonAsset& skeleton) {
-    const std::string fault = findSkeletonFault(skeleton);
-    if (fault.empty()) return true;
-
-    if (m_badSkeleton.report()) {
-        LOG_WARNING(
-            "Skeleton '%s' cannot be posed - %s; its rig is left unposed",
-            skeleton.name().c_str(),
-            fault.c_str()
-        );
-    }
-    return false;
 }
 
 const AnimationClipAsset* SkeletalAnimationSystem::resolveClip(
@@ -235,9 +295,8 @@ const AnimationClipAsset* SkeletalAnimationSystem::resolveClip(
 ) {
     if (!handle || !resources.isAlive(handle)) return nullptr;
 
-    // A clip's per-bone table is bound at cook time to one rig's name and length.
     const AnimationClipAsset& clip = resources.get(handle);
-    if (clip.skeleton != skeleton.name() || clip.bones.size() != skeleton.bones.size()) {
+    if (!clipFitsRig(clip, skeleton)) {
         if (m_clipMismatch.report()) {
             LOG_WARNING(
                 "Clip '%s' (rig '%s', %zu bones) does not fit rig '%s' (%zu bones) - "
@@ -251,39 +310,25 @@ const AnimationClipAsset* SkeletalAnimationSystem::resolveClip(
         }
         return nullptr;
     }
-
-    const std::string fault = findClipFault(clip);
-    if (fault.empty()) return &clip;
-
-    if (m_badClip.report()) {
-        LOG_WARNING(
-            "Clip '%s' cannot be played - %s; holding the bind pose",
-            clip.name().c_str(),
-            fault.c_str()
-        );
-    }
-    return nullptr;
+    return &clip;
 }
 
 void SkeletalAnimationSystem::stampDescendants(
     Scene& scene,
     const ResourceManager& resources,
     EntityId entity,
-    const RigWork& work,
-    uint32_t depth
+    const RigWork& work
 ) {
-    if (depth >= HierarchyOperations::MAX_DEPTH) {
-        HierarchyOperations::warnWalkBound("skeleton stamp", HierarchyOperations::MAX_DEPTH);
-        return;
+    m_stamping.assign(1, entity);
+    for (size_t i = 0; i < m_stamping.size(); ++i) {
+        HierarchyOperations::forEachChild(scene, m_stamping[i], [&](EntityId child) {
+            // A rig below this one has its own slice.
+            if (scene.has<Animator>(child)) return;
+            m_poses.mapEntity(child, work.slice);
+            checkSkinnedMesh(scene, resources, child, *work.skeleton, false);
+            m_stamping.push_back(child);
+        });
     }
-
-    HierarchyOperations::forEachChild(scene, entity, [&](EntityId child) {
-        // A nested rig owns its subtree and its own slice.
-        if (scene.has<Animator>(child)) return;
-        m_poses.mapEntity(child, work.slice);
-        checkSkinnedMesh(scene, resources, child, *work.skeleton, false);
-        stampDescendants(scene, resources, child, work, depth + 1);
-    });
 }
 
 void SkeletalAnimationSystem::checkSkinnedMesh(
@@ -309,9 +354,9 @@ void SkeletalAnimationSystem::checkSkinnedMesh(
         );
     }
 
-    // Rig-space palette vertices land right only at identity, as importModelIntoScene places them.
+    // The bones' matrices already put the vertices in the rig's space.
     const Transform* local = onRig ? nullptr : scene.tryGet<Transform>(entity);
-    if (local && !isIdentity(*local) && m_meshOffset.report()) {
+    if (local && !isIdentity(*local, asset.bounds) && m_meshOffset.report()) {
         LOG_WARNING(
             "Skinned mesh '%s' does not sit at its rig's origin - "
             "skinned vertices are already in rig space, so its own "

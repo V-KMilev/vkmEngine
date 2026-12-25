@@ -1,0 +1,802 @@
+{
+  "entities": [
+    {
+      "components": {
+        "CharacterController": {
+          "acceleration": 50.0,
+          "airControl": 0.3,
+          "canBeShoved": false,
+          "canCrouch": true,
+          "canGoProne": true,
+          "canSlide": true,
+          "climbSpeed": 3.0,
+          "coastDrag": 0.0,
+          "crouchHeight": 1.0,
+          "jumpSpeed": 6.0,
+          "maxSlopeAngle": 50.0,
+          "proneHeight": 0.6,
+          "slideSpeed": 7.0,
+          "stepClimbTime": 0.12,
+          "stepHeight": 0.4
+        },
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.9,
+                0.0
+              ],
+              "halfExtents": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "halfHeight": 0.6,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.3,
+              "shape": "Capsule"
+            }
+          ]
+        },
+        "Footsteps": {
+          "crouchedVolume": 0.5,
+          "spread": 0.15,
+          "volume": 1.0
+        },
+        "Name": {
+          "value": "Player"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.173,
+          "gravityScale": 1.7,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 70.0,
+          "motion": "Dynamic",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "click": "assets/audio/click.flac",
+                "crawlSpeed": 0.6,
+                "crouchSpeed": 1.5,
+                "crouchedEye": 0.95,
+                "fall": "assets/character/fall.glb:clip0",
+                "handUp": "assets/character/hand_up.glb:clip0",
+                "hold": "assets/character/hold.glb:clip0",
+                "proneEye": 0.48,
+                "proneTime": 0.6,
+                "putOut": "assets/character/put_out.glb:clip0",
+                "runSpeed": 5.5,
+                "skid": "assets/audio/slide.flac",
+                "slide": "assets/character/slide.glb:clip0",
+                "slideEye": 0.7,
+                "slideRest": 1.0,
+                "view": "prefabs/view_model.json",
+                "walkSpeed": 2.2
+              },
+              "type": "Runner"
+            },
+            {
+              "properties": {
+                "ball": "prefabs/ball.json",
+                "dry": "assets/audio/dry_fire.flac",
+                "hit": "assets/audio/hit_mark.flac",
+                "movingSpread": 0.15,
+                "palette": {
+                  "balls": {
+                    "blue": "assets/materials/marker_ball_blue.material",
+                    "green": "assets/materials/marker_ball_green.material",
+                    "red": "assets/materials/marker_ball_red.material",
+                    "yellow": "assets/materials/marker_ball_yellow.material"
+                  },
+                  "blue": [
+                    0.04,
+                    0.2,
+                    0.85
+                  ],
+                  "green": [
+                    0.1,
+                    0.62,
+                    0.07
+                  ],
+                  "jerseys": {
+                    "blue": "assets/materials/jersey_blue.material",
+                    "green": "assets/materials/jersey_green.material",
+                    "red": "assets/materials/jersey_red.material",
+                    "yellow": "assets/materials/jersey_yellow.material"
+                  },
+                  "red": [
+                    0.8,
+                    0.05,
+                    0.04
+                  ],
+                  "yellow": [
+                    0.95,
+                    0.68,
+                    0.03
+                  ]
+                },
+                "rate": 8.0,
+                "reload": "assets/audio/reload.flac",
+                "reloadTime": 1.6,
+                "shot": "assets/audio/shot.flac",
+                "speed": 85.0,
+                "spread": 0.8
+              },
+              "type": "Marker"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Eye"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.62,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/character/idle.glb:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/character/mannequin.glb:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/character/idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/walk.glb:clip0",
+              "fromSpeed": 0.5,
+              "naturalSpeed": 1.63,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/jog.glb:clip0",
+              "fromSpeed": 4.0,
+              "naturalSpeed": 5.36,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/character/crouch_idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Crouched"
+            },
+            {
+              "clip": "assets/character/crouch_walk.glb:clip0",
+              "fromSpeed": 0.5,
+              "naturalSpeed": 0.75,
+              "stance": "Crouched"
+            },
+            {
+              "clip": "assets/character/prone_idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Prone"
+            },
+            {
+              "clip": "assets/character/crawl.glb:clip0",
+              "fromSpeed": 0.2,
+              "naturalSpeed": 0.537,
+              "stance": "Prone"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Body"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            1.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/jersey_red.material",
+          "mesh": "assets/character/mannequin.glb:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Jersey"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 1.25
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/trousers.material",
+          "mesh": "assets/character/mannequin.glb:mesh3",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Trousers"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 1.25
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/boots.material",
+          "mesh": "assets/character/mannequin.glb:mesh4",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Boots"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 1.25
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/gloves.material",
+          "mesh": "assets/character/mannequin.glb:mesh5",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Gloves"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 1.25
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/hood.material",
+          "mesh": "assets/character/mannequin.glb:mesh6",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hood"
+        },
+        "Outline": {
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "enabled": true,
+          "throughWalls": false,
+          "width": 1.25
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 7
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "Head",
+          "offset": {
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/mask.material",
+          "mesh": "assets/models/mask/mask.gltf:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Mask"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 8
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "Head",
+          "offset": {
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/mask_lens.material",
+          "mesh": "assets/models/mask/mask.gltf:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Lens"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 9
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "hand_r",
+          "offset": {
+            "position": [
+              -0.031,
+              0.085,
+              0.004
+            ],
+            "rotation": [
+              0.587785,
+              0.809017,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh0",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Marker"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 10
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/marker_smoked.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Smoked"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 11,
+      "uid": 11
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker_ball_red.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh3",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Balls"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 11,
+      "uid": 12
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh1",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Lid"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.246484,
+            -0.059
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 11,
+      "uid": 13
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Muzzle"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.098,
+            -0.4956
+          ],
+          "rotation": [
+            0.707107,
+            -0.707107,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 11,
+      "uid": 14
+    }
+  ],
+  "nextUid": 15,
+  "version": 6
+}

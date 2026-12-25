@@ -1,0 +1,165 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "paintball tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "pole_large",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "pole_large",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "modular_electricity_poles",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0,
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 416,
+   "type": "VEC3",
+   "min": [
+    -0.06913819909095764,
+    0.0,
+    -0.06913819909095764
+   ],
+   "max": [
+    0.06913819909095764,
+    7.0,
+    0.06913819909095764
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 416,
+   "type": "VEC3",
+   "min": [
+    -0.9876939654350281,
+    -1.0,
+    -0.9876939654350281
+   ],
+   "max": [
+    0.9876939654350281,
+    1.0,
+    0.9876939654350281
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 416,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 1200,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 4992,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 4992,
+   "byteLength": 4992,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9984,
+   "byteLength": 3328,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 13312,
+   "byteLength": 4800,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "poles.bin",
+   "byteLength": 18112
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/modular_electricity_poles_nor_gl_1k.jpg"
+  },
+  {
+   "uri": "textures/modular_electricity_poles_diff_1k.jpg"
+  },
+  {
+   "uri": "textures/modular_electricity_poles_arm_1k.jpg"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

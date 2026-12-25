@@ -1,18 +1,20 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "core/system.h"
-#include "debug/fault_latch.h"
-#include "ecs/component/animation/animator.h"
+#include "debug/error/fault_latch.h"
 #include "ecs/entity.h"
-#include "system/animation/pose_buffer.h"
-#include "system/animation/ragdoll_pose.h"
-#include "system/animation/pose_evaluator.h"
+#include "core/frame/pose_buffer.h"
+#include "system/animation/pose/clip_pose.h"
+#include "system/animation/pose/ragdoll_pose.h"
+#include "system/animation/playback.h"
 
 namespace Vkm::Engine {
 
+struct Animator;
 struct Ragdoll;
 
 class ResourceManager;
@@ -21,15 +23,7 @@ struct AnimationClipAsset;
 struct SkeletonAsset;
 
 /**
- * @brief Poses every rig in the scene and publishes the result on FrameContext::poses.
- *
- * Runs in SystemStage::Simulation, since it advances clip time, ahead of whatever reads
- * FrameContext::poses, and writes no Transform. Only the evaluation is parallel; marker announcement is
- * serial, because the EventBus is main-thread only.
- *
- * Time advances on the tick. The pose is also composed every paused frame, so a scrubbed Animator shows
- * its pose, and on the first frame after the world is replaced, because the buffer maps entity slots
- * the new world reuses. Composition is idempotent.
+ * @brief Moves every Animator's clips on, poses its rig and publishes the poses as FrameProducts::poses.
  */
 class SkeletalAnimationSystem : public System {
     public:
@@ -48,73 +42,99 @@ class SkeletalAnimationSystem : public System {
 
     private:
         /**
-         * @brief One rig to pose this frame, with its assets already resolved.
-         *
-         * Resolved serially, so the parallel phase never touches the ResourceManager and a rig whose
-         * skeleton went away is dropped before it is indexed.
+         * @brief One rig to pose, with its assets already looked up.
          */
         struct RigWork {
-            uint32_t animatorIndex = 0;  ///< Dense index into the Animator storage.
-            uint32_t entityIndex   = 0;  ///< Entity slot carrying the Animator.
-            uint32_t slice         = 0;  ///< Slice addSlice() handed out for it.
+            uint32_t animatorIndex = 0;  ///< Into the component's storage.
+            uint32_t entityIndex   = 0;  ///< Of the rig's entity.
+            uint32_t slice         = 0;  ///< Of the pose buffer.
 
             const SkeletonAsset* skeleton = nullptr;
 
-            /**
-             * @brief The ragdoll driving this rig, or null when a clip is.
-             */
-            const Ragdoll* ragdoll   = nullptr;
-            uint32_t       firstBody = 0;                ///< Where its bodies' poses start in m_ragdollBodies
-            glm::mat4      rigWorld  = glm::mat4(1.0f);  ///< The rig entity's world matrix
+            const Ragdoll* ragdoll   = nullptr;          ///< Moves this rig; null when a clip does.
+            uint32_t       firstBody = 0;                ///< Into m_ragdollBodies.
+            glm::mat4      toRig     = glm::mat4(1.0f);  ///< From the world into the space of the rig's entity.
 
-            const AnimationClipAsset* clip     = nullptr;  ///< Null holds the bind pose.
-            const AnimationClipAsset* fadeClip = nullptr;  ///< Clip being faded out of; null when nothing is.
+            const AnimationClipAsset* clip     = nullptr;  ///< Null for the bind pose.
+            const AnimationClipAsset* fadeClip = nullptr;  ///< The one being faded out; null when none is.
 
-            /**
-             * @brief What the playing head did this frame, for the serial pass to announce markers from.
-             */
+            uint32_t firstOverlay = 0;  ///< Into m_overlays.
+            uint32_t overlayCount = 0;
+
             PlaybackStep step;
         };
 
         /**
-         * @brief Rebuild the whole pose buffer for one advance of the head.
+         * @brief Pose every rig, after moving the clips on by @p step.
          *
-         * A repose outside a tick advances by nothing and announces nothing.
-         *
-         * @param ctx Frame context; receives the published pose buffer.
-         * @param step Seconds playback advances by.
-         * @param announceMarkers Whether crossed clip markers reach the bus.
+         * @param ctx             Receives the pose buffer.
+         * @param step            Seconds, 0 outside a tick.
+         * @param announceMarkers Whether to send an event for each marker passed.
          */
         void run(FrameContext& ctx, float step, bool announceMarkers);
 
         /**
-         * @brief Pose every rig in the scene into the already-cleared buffer.
+         * @brief Pose the rigs of the active ragdolls again from their bodies.
          *
-         * @param ctx Scene to walk and assets to resolve against.
-         * @param step Seconds playback advances by: the fixed step on a tick, zero outside one.
+         * @param ctx Gives the scene with the bodies and the rigs.
+         * @return False when a rig gained or lost a ragdoll since the tick, or changed its skeleton.
+         */
+        bool reposeRagdolls(FrameContext& ctx);
+
+        /**
+         * @brief Pose the rigs that a clip or a behavior moves as they are @p seconds after the last tick, for drawing only.
+         *
+         * @param ctx     Gives the scene and the assets.
+         * @param seconds With 0 the tick's poses stay.
+         */
+        void poseBetweenTicks(FrameContext& ctx, float seconds);
+
+        /**
+         * @brief Pose every rig into the buffer, which is empty.
+         *
+         * @param ctx  Gives the scene and the assets.
+         * @param step Seconds to move the clips on by, 0 outside a tick.
          */
         void poseRigs(FrameContext& ctx, float step);
 
         /**
-         * @brief Whether @p skeleton holds what the composers index unchecked, naming each gap once.
+         * @brief Fill m_work with every rig whose skeleton has bones, in the order of their entity slots.
          *
-         * A cooked skeleton was judged on the way in; this catches one built in code.
-         *
-         * @param skeleton Rig about to be allocated a slice.
-         * @return True when the rig can be posed.
+         * @param ctx  Gives the scene and the assets.
+         * @param step Seconds to move the overlays' fades on by, 0 outside a tick.
          */
-        bool isPoseable(const SkeletonAsset& skeleton);
+        void gatherRigs(FrameContext& ctx, float step);
 
         /**
-         * @brief Resolve @p handle to a clip this rig can actually play.
+         * @brief Look up the clips of an Animator's overlays, for @p work.
          *
-         * Null for an empty or dead handle, one findClipFault refuses, or one that does not fit this rig
-         * by name or bone count - named once per gap rather than posing the wrong joints.
+         * @param resources Holds the clips.
+         * @param animator  Has the overlays.
+         * @param work      Gets its range of m_overlays.
+         * @param seconds   Seconds after the last tick at which they are shown.
+         */
+        void gatherOverlays(
+            const ResourceManager& resources,
+            const Animator& animator,
+            RigWork& work,
+            float seconds
+        );
+
+        /// What @p work's rig shows @p seconds after its last tick.
+        PoseSample sampleOf(const RigWork& work, const Animator& animator, float seconds) const;
+
+        /// Move each rig of m_work on by @p step seconds and pose it, the rigs in parallel.
+        void evaluateRigs(FrameContext& ctx, float step);
+
+        /**
+         * @brief The clip that @p handle names, if it fits the rig.
          *
-         * @param resources Assets the handle resolves against.
-         * @param handle Clip handle off the Animator.
-         * @param skeleton Rig it has to belong to.
-         * @return The clip, or nullptr to hold the bind pose.
+         * One that does not is logged.
+         *
+         * @param resources Holds the clip.
+         * @param handle    May be null.
+         * @param skeleton  The skeleton of the rig.
+         * @return Null when there is none, or when it does not fit.
          */
         const AnimationClipAsset* resolveClip(
             const ResourceManager& resources,
@@ -123,44 +143,35 @@ class SkeletalAnimationSystem : public System {
         );
 
         /**
-         * @brief Record @p work's slice as the pose of every descendant of @p entity, stopping where a
-         *        nested Animator takes over.
+         * @brief Give every descendant of @p entity the pose of @p work, down to any with an Animator of its own.
          *
-         * Recursive, so bounded by HierarchyOperations::MAX_DEPTH.
-         *
-         * @param scene Scene holding the hierarchy.
-         * @param resources Assets the mesh handles resolve against.
-         * @param entity Entity whose children are stamped.
-         * @param work The rig doing the posing.
-         * @param depth Steps already taken below the rig; 0 at the rig itself.
+         * @param scene     Holds the hierarchy.
+         * @param resources Holds the meshes.
+         * @param entity    Does not get the pose itself.
+         * @param work      The rig whose pose it is.
          */
         void stampDescendants(
             Scene& scene,
             const ResourceManager& resources,
             EntityId entity,
-            const RigWork& work,
-            uint32_t depth
+            const RigWork& work
         );
 
         /**
-         * @brief Enqueue an AnimationEvent for every marker a rig crossed this tick.
+         * @brief Queue an AnimationEvent for every marker passed in this tick.
          *
-         * @param ctx Supplies the scene and the event bus.
+         * @param ctx Gives the scene and the event bus.
          */
         void publishMarkers(FrameContext& ctx);
 
         /**
-         * @brief Name the two ways a skinned mesh can be wrong about its rig.
+         * @brief Log a skinned mesh made for another rig, or one that is not at its rig's origin.
          *
-         * Both are silent and unrecoverable, so reported, not repaired: a mesh skinned to another rig
-         * poses the wrong joints, and a mesh off its rig's origin is transformed twice (palette, then its
-         * own transform).
-         *
-         * @param scene Scene holding the components.
-         * @param resources Assets the mesh handle resolves against.
-         * @param entity Entity being stamped.
-         * @param skeleton Rig posing it.
-         * @param onRig True when @p entity is the Animator itself, which the offset test skips.
+         * @param scene     Holds the components.
+         * @param resources Holds the mesh.
+         * @param entity    Has the mesh.
+         * @param skeleton  The skeleton of the rig that poses it.
+         * @param onRig     Whether @p entity has the Animator itself, so that its Transform is the rig's.
          */
         void checkSkinnedMesh(
             const Scene& scene,
@@ -171,19 +182,19 @@ class SkeletalAnimationSystem : public System {
         );
 
     private:
-        PoseBuffer m_poses;
-        std::vector<RigWork> m_work;  ///< Rebuilt each frame; keeps its capacity.
+        PoseBuffer                  m_poses;
+        std::vector<RigWork>        m_work;
+        std::vector<const RigWork*> m_betweenTicks;
+        std::vector<OverlayClip>    m_overlays;      ///< Those of one rig after another.
 
-        /// Every ragdoll-driven rig's bodies, back to back; keeps its capacity.
-        std::vector<RagdollBodyPose> m_ragdollBodies;
+        std::vector<RagdollBodyPose> m_ragdollBodies;  ///< Those of one rig after another.
+        std::vector<EntityId>        m_stamping;       ///< What stampDescendants() still has to visit.
 
-        uint64_t m_epoch = 0;  ///< Scene::epoch() the pose buffer was last composed in.
+        uint64_t m_epoch = 0;  ///< The Scene::epoch() of the poses.
 
-        FaultLatch m_badSkeleton;   ///< A skeleton findSkeletonFault refuses.
-        FaultLatch m_badClip;       ///< A clip findClipFault refuses.
-        FaultLatch m_clipMismatch;  ///< A clip cooked against another rig.
-        FaultLatch m_rigMismatch;   ///< A mesh skinned to another rig.
-        FaultLatch m_meshOffset;    ///< A skinned mesh sitting off its rig's origin.
+        FaultLatch m_clipMismatch;
+        FaultLatch m_rigMismatch;
+        FaultLatch m_meshOffset;
 };
 
 } // namespace Vkm::Engine

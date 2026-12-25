@@ -1,13 +1,20 @@
 #pragma once
 
+#include "preferences_page.h"
+#include "ui/bind_wait.h"
+
 namespace Vkm::Engine {
 
-struct FrameContext;
 struct EditorState;
 struct EditorContext;
+struct EditorKeybinds;
+struct KeyBind;
+struct Preferences;
 
 /**
- * @brief The Preferences window (Edit > Preferences): per-user settings, not scene data.
+ * @brief The Preferences window.
+ *
+ * It holds the settings that belong to the user and not to a scene or project.
  */
 class PreferencesPanel {
     public:
@@ -22,33 +29,54 @@ class PreferencesPanel {
 
     public:
         /**
-         * @brief Draw the window while EditorState::showPreferences is set; the title-bar X clears it.
+         * @brief Draw the window while Panels::showPreferences is set.
          *
-         * @param ec Context whose Preferences are edited.
+         * Its close button clears that flag.
+         *
+         * @param ec Its Preferences are edited.
          */
         void draw(EditorContext& ec);
 
+        /// Show @p page from the next draw on.
+        void show(PreferencesPage page) { m_page = page; }
+
         /**
-         * @brief Whether a keybind row is waiting for the key to bind.
+         * @brief Whether a row of the key bindings waits for a key.
          *
-         * While armed no shortcut may act: a Delete being bound must not delete the selection.
+         * No shortcut may act while it does.
          *
-         * @return True from the click on a row until a key or a click ends it.
+         * @return True from a click on the row's button until a key is pressed, a click cancels, or the page is left.
          */
-        bool isCapturingKey() const { return m_rebindTarget != nullptr; }
+        bool isCapturingKey() const { return m_wait.waiting(); }
 
     private:
-        void drawCameraSection(EditorContext& ec);
-        void drawGizmoSection(EditorState& state);
-        void drawDisplaySection(EditorContext& ec);
-        void drawKeybindsSection(EditorState& state);
+        void drawCameraPage(EditorState& state);
+        void drawGizmoPage(EditorState& state);
+        void drawDisplayPage(EditorState& state);
+
+        /// Draw the key bindings by group.
+        void drawKeybinds(EditorState& state);
+
+        /**
+         * @brief Draw the row of one key binding, with a mark when another action has the same key.
+         *
+         * A click on its button makes the row wait for a key.
+         *
+         * @param keybinds All key bindings, to find others with the same key.
+         * @param label    A label from KEYBINDS. Its address identifies the row that waits for a key.
+         * @param bind     A key pressed while the row waits is written to it.
+         */
+        void drawKeybindRow(const EditorKeybinds& keybinds, const char* label, KeyBind& bind);
+
+        /// Draw the dialog that asks whether to reset the page shown, because undo does not reach the preferences.
+        void drawReset(Preferences& prefs);
 
     private:
-        /// FPS cap edited before "Apply"; seeded from the preference when the window appears.
-        int m_fpsLimitEdit = 0;
+        PreferencesPage m_page = PreferencesPage::Camera;
 
-        /// The capturing row, by its KEYBINDS label's address (stable across frames).
-        const char* m_rebindTarget = nullptr;
+        bool m_confirmReset = false;  ///< Whether drawReset's dialog is open.
+
+        BindWait<const char*> m_wait;  ///< The label of the row that waits for a key.
 };
 
 } // namespace Vkm::Engine

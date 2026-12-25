@@ -1,7 +1,4 @@
-# Every version tag: build.yml on the tag, then the four SDKs - GCC and Clang, Linux and
-# Windows - the examples as games for each platform, the installers, and a SHA256SUMS the
-# installers check every download against, on that tag's GitHub release. Run workflow
-# rebuilds a tag that already exists.
+# Runs on every version tag. It runs build.yml on the tag, and then puts these on the tag's GitHub release: the four SDKs (GCC and Clang, Linux and Windows), the examples as games for each platform, the installers, and a SHA256SUMS that the installers check every download against. "Run workflow" rebuilds a tag that already exists.
 name: Release
 run-name: Release ${{ github.event.inputs.tag || github.ref_name }}
 
@@ -27,6 +24,7 @@ jobs:
     name: Publish
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
@@ -50,14 +48,14 @@ jobs:
       - name: The installers
         run: cp tools/install/install.sh tools/install/install.ps1 release/
 
-      # What the installers check a download against before they unpack it.
+      # The installers check a download against this file before they unpack it.
       - name: Checksums
         run: |
           cd release
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
-      # The release says what the changelog says about this version.
+      # The release's notes are what the changelog says about this version.
       - name: Notes from the changelog
         run: |
           version="${TAG#v}"
@@ -68,12 +66,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
-            # A release its tag's deletion left a draft is published again; by version, so
-            # re-running an older one never makes it the latest.
-            gh api -X PATCH "$(gh release view "$TAG" --json apiUrl -q .apiUrl)" \
-              -f draft=false -f make_latest=legacy > /dev/null
-          else
-            gh release create "$TAG" release/* --title "vkmEngine ${TAG#v}" --notes-file notes.md
-          fi
+          publish() {
+            if gh release view "$TAG" > /dev/null 2>&1; then
+              gh release upload "$TAG" release/* --clobber || return 1
+              # When a release's tag was deleted, GitHub keeps the release as a draft, so publish it again. It still has the old tag's notes, so send the new ones too. With `legacy`, GitHub picks the latest release by version, so running an older one again never makes it the latest.
+              gh api -X PATCH "$(gh release view "$TAG" --json apiUrl -q .apiUrl)" \
+                -F draft=false -f make_latest=legacy -F body=@notes.md > /dev/null
+            else
+              gh release create "$TAG" release/* --title "vkmEngine ${TAG#v}" --notes-file notes.md
+            fi
+          }
+          # When an upload is dropped on its way, try again. The next try goes on with the release that the last one made.
+          for attempt in 1 2 3; do
+            publish && exit 0
+            echo "publishing $TAG failed, try $attempt of 3" >&2
+            sleep 30
+          done
+          exit 1

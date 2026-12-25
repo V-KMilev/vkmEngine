@@ -1,0 +1,65 @@
+{
+  "actions": {
+    "Jump": [
+      "Space"
+    ],
+    "Menu": [
+      "Escape"
+    ],
+    "Move/Forward": [
+      "W",
+      "Up",
+      {
+        "bind": "S",
+        "scale": -1.0
+      },
+      {
+        "bind": "Down",
+        "scale": -1.0
+      }
+    ],
+    "Move/Right": [
+      "D",
+      "Right",
+      {
+        "bind": "A",
+        "scale": -1.0
+      },
+      {
+        "bind": "Left",
+        "scale": -1.0
+      }
+    ],
+    "Run": [
+      "Left Shift"
+    ],
+    "Use": [
+      "E"
+    ]
+  },
+  "choices": [
+    {
+      "name": "Ghosts",
+      "value": 1.0
+    }
+  ],
+  "defaultSoundBus": "Effects",
+  "engineVersion": "2.0.0",
+  "entryScene": "scenes/square.json",
+  "icon": "icon.png",
+  "loading": {
+    "picture": "loading/square.jpg",
+    "scenes": [
+      {
+        "picture": "loading/harbor.jpg",
+        "scene": "scenes/harbor.json"
+      }
+    ]
+  },
+  "name": "Light the Town",
+  "soundBuses": [
+    "Effects",
+    "Music"
+  ],
+  "version": "1.0.0"
+}

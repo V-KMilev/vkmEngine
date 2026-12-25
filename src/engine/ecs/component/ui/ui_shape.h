@@ -2,33 +2,27 @@
 
 #include <glm/glm.hpp>
 
-#include "core/reflect.h"
+#include "base/reflect/reflect.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief How a filled quad is drawn beyond its flat tint: corners, an edge, a fade.
- *
- * Defaults draw the flat rectangle. A radius past half the shorter side is clamped
- * there. The gradient runs from the quad's own colour (a button's state colour) down.
+ * @brief How a filled rectangle looks besides its color: its corners, its border and a gradient.
  */
 struct UIShape {
-    float     cornerRadius = 0.0f;                       ///< Reference pixels.
-    /// Edge stroke inside the rect, reference pixels; 0 = none.
+    float     cornerRadius = 0.0f;
     float     borderWidth  = 0.0f;
-    glm::vec4 borderColor  = {1.0f, 1.0f, 1.0f, 1.0f};   ///< The stroke's straight RGBA.
-    /// Fade the fill toward @ref bottomColor at the bottom edge.
+    glm::vec4 borderColor  = {1.0f, 1.0f, 1.0f, 1.0f};
     bool      gradient     = false;
-    /// The fill at the bottom edge when @ref gradient is set.
     glm::vec4 bottomColor  = {1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::UIShape)
-    VKM_F(cornerRadius)
-    VKM_F(borderWidth)
+    VKM_F(cornerRadius, 0.0f, 4096.0f, "Corner rounding in reference pixels")
+    VKM_F(borderWidth, 0.0f, 512.0f, "An edge drawn inside the rect; 0 is none")
     VKM_F(borderColor)
-    VKM_F(gradient)
-    VKM_F(bottomColor)
+    VKM_F(gradient, "Fades the fill to Bottom Color at the bottom edge")
+    VKM_F(bottomColor, "The fill at the bottom edge, while Gradient is on")
 VKM_REFLECT_END()

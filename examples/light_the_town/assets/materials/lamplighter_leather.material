@@ -1,0 +1,58 @@
+{
+  "albedo": [
+    0.16,
+    0.1,
+    0.06,
+    1.0
+  ],
+  "alphaCutoff": 0.5,
+  "ao": 1.0,
+  "attenuationColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "attenuationDistance": 1.0,
+  "boxMapping": 0.0,
+  "clearcoat": 0.1,
+  "clearcoatRoughness": 0.5,
+  "doubleSided": false,
+  "emission": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "emissiveStrength": 1.0,
+  "ior": 1.5,
+  "metallic": 0.0,
+  "normalScale": 1.0,
+  "roughness": 0.85,
+  "sheenColor": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "sheenRoughness": 0.3,
+  "subsurface": 0.0,
+  "subsurfaceColor": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "textures": {
+    "albedo": "assets/textures/brown_leather_diff.jpg",
+    "aoMetallicRoughness": "assets/textures/brown_leather_arm.jpg",
+    "normal": "assets/textures/brown_leather_nor_gl.jpg"
+  },
+  "thicknessFactor": 0.0,
+  "transmission": 0.0,
+  "type": "Opaque",
+  "uvOffset": [
+    0.0,
+    0.0
+  ],
+  "uvScale": [
+    2.4999999627470975,
+    2.4999999627470975
+  ]
+}

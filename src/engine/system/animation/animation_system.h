@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "core/system.h"
 
 namespace Vkm::Engine {
@@ -8,10 +11,7 @@ struct Animation;
 struct Transform;
 
 /**
- * @brief Advances every Animation component and writes its result into the entity's local Transform.
- *
- * Runs on the fixed step, so a paused frame does not re-sample and clobber an authored Transform.
- * Runs in SystemStage::Simulation, ahead of HierarchySystem, which resolves what it writes that frame.
+ * @brief Plays every Animation on what this end simulates (NetSession::simulates): it writes the pose into the entity's local Transform.
  */
 class AnimationSystem : public System {
     public:
@@ -28,15 +28,16 @@ class AnimationSystem : public System {
         void fixedUpdate(FrameContext& ctx) override;
 
         /**
-         * @brief Pose @p transform as @p animation stands at its playhead.
+         * @brief Write into @p transform the pose that @p animation has at @p time.
          *
-         * An empty track leaves its channel as authored. Callable while the world is not stepping, to
-         * show a scrubbed playhead.
-         *
-         * @param animation The clip and its playhead.
-         * @param transform Pose written.
+         * @param animation A track without keyframes leaves its part of @p transform as it is.
+         * @param time      Seconds from the start.
+         * @param transform The Transform to write.
          */
-        static void applyAnimation(const Animation& animation, Transform& transform);
+        static void poseAt(const Animation& animation, float time, Transform& transform);
+
+    private:
+        std::vector<uint8_t> m_jumped;  ///< For each Animation, in the storage's order: whether this tick put its entity elsewhere without moving it there.
 };
 
 } // namespace Vkm::Engine

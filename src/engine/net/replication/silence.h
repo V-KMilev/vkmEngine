@@ -1,66 +1,61 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ecs/entity.h"
-#include "system/physics/ragdoll_system.h"
 
 namespace Vkm::Engine {
 
 class Scene;
-
-/**
- * @brief Is @p entity a body that stays where the scene file put it?
- *
- * Such a body never moves, so both ends hold the scene file's exact value;
- * describing it would replace that with a quantised copy, whose angle error
- * grows with size - ten centimetres across a sixty-metre floor.
- *
- * @param scene  World holding the entity.
- * @param entity Entity to test.
- * @return True when it carries a Rigidbody whose motion is RigidbodyMotion::Static.
- */
-bool isStaticBody(const Scene& scene, EntityId entity);
+struct NetType;
 
 /**
  * @brief Why an entity is not described on the wire, or None when it is.
- *
- * NetLocal, Prefab::isInsideInstance, isPosedByAnimation and isStaticBody, asked in one
- * place so the snapshot and what an author is told cannot disagree.
  */
 enum class NetSilence : uint8_t {
     None,                  ///< It is on the wire.
 
-    /**
-     * @brief Its root speaks for it.
-     *
-     * Both ends build the subtree from the same prefab, so only the root is
-     * described. A ragdoll therefore belongs on a character
-     * the scene placed: inside a spawned instance its bones would fall on the
-     * server alone.
-     */
+    /// Both ends build the subtree from the same prefab file, so only the root is described, and each end moves the rest for itself.
     InsidePrefabInstance,
-    PosedByAnimation,      ///< Both ends work it out; see isPosedByAnimation.
-    StaticBody,            ///< It cannot move, and the scene file is exact.
-    Local,                 ///< It or an ancestor is NetLocal: each end runs its own.
-    Count
+    PosedByAnimation,      ///< Both ends work that out alike (isPosedByAnimation).
+    StaticBody,            ///< It never could move (Rigidbody::couldMove), so both ends have it exactly as the scene file says. A quantized copy would be off.
+    FixedMesh,             ///< It has a Mesh with Mesh::movable off and no Rigidbody, so it never moves.
+    Local,                 ///< Each end runs it for itself (runsAtEachEnd).
 };
 
 /**
- * @brief Which of the rules keeps @p entity off the wire, if any.
+ * @brief Whether each end runs an entity for itself, because it or one above it has a NetLocal or a Camera.
  *
- * @param scene  World holding the entity.
- * @param entity Entity to classify.
+ * @param scene  The world that holds the entity.
+ * @param entity The entity asked about.
+ * @return True when no end tells another about it.
+ */
+bool runsAtEachEnd(const Scene& scene, EntityId entity);
+
+/**
+ * @brief Whether each end moves an entity for itself, because the server never says where it is.
+ *
+ * It is netSilence() without PosedByAnimation: a bone that the animation places follows the pose at every end, and nothing else moves it.
+ *
+ * @param scene  The world that holds the entity.
+ * @param entity The entity asked about.
+ * @return True when no snapshot would ever move it.
+ */
+bool movesAtEachEnd(const Scene& scene, EntityId entity);
+
+/**
+ * @brief Find out why an entity is kept off the wire, if it is.
+ *
+ * @param scene  The world that holds the entity.
+ * @param entity The entity asked about.
  * @return Why it is off the wire, or None.
  */
 NetSilence netSilence(const Scene& scene, EntityId entity);
 
 /**
- * @brief netSilence for every entity of a world, classified in one pass.
- *
- * Built once per send round: the answer depends on the world, not the peer,
- * and is costly per entity.
+ * @brief What netSilence() says of every entity in a world, worked out once for each round of snapshots.
  */
 class NetSilenceMap {
     public:
@@ -75,31 +70,79 @@ class NetSilenceMap {
 
     public:
         /**
-         * @brief Classify every entity in @p scene, replacing what was there.
+         * @brief Work out the answer for every entity, in place of the last ones.
          *
          * @param scene The world as this round describes it.
          */
         void build(const Scene& scene);
 
         /**
-         * @brief What netSilence says of @p entity, as of the last build.
+         * @brief What netSilence() said of an entity at the last build().
          *
-         * @param entity An entity alive in the world the map was built from.
+         * @param entity Alive in the world the map was built from, or null, which has None.
          * @return Why it is off the wire, or None.
          */
         NetSilence of(EntityId entity) const;
 
     private:
-        std::vector<bool>       m_posed;   ///< Scratch for the build; see markPosedByAnimation.
-        std::vector<NetSilence> m_bySlot;  ///< None for any slot past the end.
+        std::vector<bool>       m_posed;   ///< The slots whose entities the animation poses. Used by build() alone.
+        std::vector<NetSilence> m_bySlot;  ///< A slot past the end has None.
+};
+
+/// What an author is told about one reason an entity is off the wire.
+struct NetSilenceText {
+    const char* label       = nullptr;  ///< A few words, to follow "Off the wire: ".
+    const char* explanation = nullptr;  ///< Why that keeps the entity off the wire, in full.
 };
 
 /**
- * @brief What to tell an author about @p reason.
+ * @brief What to tell an author about a reason.
  *
  * @param reason Why the entity is not described.
- * @return The explanation, or nullptr when the entity replicates.
+ * @return The label and explanation; both null when the entity replicates.
  */
-const char* toString(NetSilence reason);
+NetSilenceText explain(NetSilence reason);
+
+/**
+ * @brief Reports each replicated component of the game that sits on an entity kept off the wire, once.
+ *
+ * The server would write to it, and no client would ever be told.
+ */
+class NetSilenceWatch {
+    public:
+        NetSilenceWatch() = default;
+        ~NetSilenceWatch() = default;
+
+        NetSilenceWatch(const NetSilenceWatch& other) = delete;
+        NetSilenceWatch& operator=(const NetSilenceWatch& other) = delete;
+
+        NetSilenceWatch(NetSilenceWatch && other) = delete;
+        NetSilenceWatch& operator=(NetSilenceWatch && other) = delete;
+
+    public:
+        /**
+         * @brief Check the game's replicated components that were not checked before, and report those on an entity kept off the wire (reportError).
+         *
+         * @param scene The world as the frame left it. In another world than at the last call, everything is checked again.
+         */
+        void report(const Scene& scene);
+
+    private:
+        /// The entities with one replicated type that were checked.
+        struct Judged {
+            std::string           type;            ///< Another type can be at this index once a reload has rebuilt the schema.
+            bool                  engine = false;  ///< One of the engine's own types, which are never checked.
+            std::vector<EntityId> bySlot;          ///< Another entity in the same slot is checked again.
+        };
+
+    private:
+        /// Check the entities with @p type that are not in @p judged yet, and report those kept off the wire.
+        void judge(const Scene& scene, const NetType& type, Judged& judged);
+
+    private:
+        std::vector<Judged>   m_judged;     ///< One for each type, by its index on the wire.
+        std::vector<EntityId> m_holders;    ///< The entities with the type being checked, kept for its capacity.
+        uint64_t              m_world = 0;  ///< The Scene::epoch of the world that m_judged is about.
+};
 
 } // namespace Vkm::Engine

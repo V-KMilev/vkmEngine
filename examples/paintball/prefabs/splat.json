@@ -1,0 +1,216 @@
+{
+  "entities": [
+    {
+      "components": {
+        "AudioSource": {
+          "acoustics": true,
+          "bus": "",
+          "clip": "assets/audio/splat.flac",
+          "loop": false,
+          "maxDistance": 40.0,
+          "minDistance": 2.0,
+          "pitch": 1.0,
+          "playOnStart": true,
+          "priority": 0,
+          "rolloff": "Inverse",
+          "spatial": true,
+          "volume": 1.0
+        },
+        "Name": {
+          "value": "Splat"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Decal": {
+          "angleFade": 0.5,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "landsOn": "Scenery",
+          "material": "assets/materials/paint.material",
+          "strength": 1.0
+        },
+        "Name": {
+          "value": "Paint"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.42,
+            0.42,
+            0.7
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Burst"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            -9.81,
+            0.0
+          ],
+          "angle": 0.959931,
+          "blend": "Alpha",
+          "bounce": 0.1,
+          "burst": 24,
+          "burstOnStart": true,
+          "collide": true,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": true,
+          "distortion": 0.0,
+          "drag": 0.4,
+          "emission": 0.0,
+          "emitting": false,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 1.0,
+          "lifetime": {
+            "max": 0.6,
+            "min": 0.3
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 8.0,
+          "normalMap": "",
+          "radius": 0.02,
+          "randomFrame": false,
+          "rate": 30.0,
+          "ratePerMeter": 0.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 6.28,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Hemisphere",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.06,
+            "min": 0.03
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.6
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 4.0,
+            "min": 1.5
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.3,
+          "turbulence": 0.0,
+          "turbulenceScale": 1.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.707107,
+            0.707107,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    }
+  ],
+  "nextUid": 3,
+  "version": 6
+}

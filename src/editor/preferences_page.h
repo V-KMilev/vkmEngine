@@ -1,0 +1,14 @@
+#pragma once
+
+namespace Vkm::Engine {
+
+/// A page of the Preferences window.
+enum class PreferencesPage {
+    Camera,
+    Gizmo,
+    Display,
+    KeysAndMouse,
+    Count
+};
+
+} // namespace Vkm::Engine

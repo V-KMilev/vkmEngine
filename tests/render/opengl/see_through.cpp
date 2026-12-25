@@ -1,0 +1,181 @@
+// What is seen through: the order that see-through surfaces blend in, the light that glass lets through, and how far it bends what is behind it.
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include "ecs/component/render/mesh.h"
+#include "ecs/component/scene/hidden.h"
+#include "ecs/component/scene/transform.h"
+#include "ecs/scene.h"
+#include "ecs/settings/environment.h"
+#include "io/asset/engine_assets.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/texture_params.h"
+#include "resource/resource_manager.h"
+
+#include "harness/check.h"
+#include "harness/projects.h"
+#include "render/opengl/gpu.h"
+#include "render/opengl/scenery.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+
+namespace {
+
+const glm::vec3 MIDDLE(0.0f, 1.0f, 0.0f);                              ///< Where what blends stands.
+const Rect      SEEN = Rect::around({WIDTH / 2.0f, HEIGHT / 2.0f}, 3);  ///< The middle of a picture, where every eye here looks.
+
+// A pane that stands @p along meters down z from its mesh's origin, as a part of a model does whose parts share one.
+MeshHandle paneFromOrigin(ResourceManager& resources, const std::string& name, float along) {
+    MeshAsset made = engineShape(EngineShapes::CUBE);
+    for (Vertex& vertex : made.vertices) {
+        vertex.position = vertex.position * glm::vec3(2.0f, 2.0f, 0.02f) + glm::vec3(0.0f, 0.0f, along);
+    }
+    made.computeAndSetBounds();
+    return resources.add(std::move(made), name);
+}
+
+} // namespace
+
+TEST("of two panes that share an origin, their meshes standing apart, the nearer lies on top from either side") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
+    place(scene, paneFromOrigin(r, "test:toward", 1.0f), glowing(r, "test:red", {0.3f, 0.0f, 0.0f}), MIDDLE);
+    place(scene, paneFromOrigin(r, "test:away", -1.0f), glowing(r, "test:green", {0.0f, 0.3f, 0.0f}), MIDDLE);
+    const EntityId eye = addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 4.0f), MIDDLE);
+
+    const std::vector<Picture> frames = screen.shots({[&] {
+        Transform& pose = scene.get<Transform>(eye);
+        pose.position = MIDDLE - glm::vec3(0.0f, 0.0f, 4.0f);
+        pose.rotation = glm::quatLookAt(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    }});
+    REQUIRE(frames.size() == 2u);
+    const glm::vec3 redNearer   = frames[0].mean(SEEN);
+    const glm::vec3 greenNearer = frames[1].mean(SEEN);
+    std::printf("  the red one nearer: red %.0f, green %.0f; the green one: red %.0f, green %.0f\n", redNearer.x, redNearer.y, greenNearer.x, greenNearer.y);
+    // The one on top gives twice the light of the one it half covers.
+    CHECK(redNearer.x > 1.2f * redNearer.y);
+    CHECK(greenNearer.y > 1.2f * greenNearer.x);
+}
+
+TEST("two see-through surfaces at one distance keep their order, however many others are drawn with them") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
+    const MaterialHandle red = glowing(r, "test:red", {0.3f, 0.0f, 0.0f});
+    place(scene, shapes.cube, red, MIDDLE);
+    place(scene, shapes.cube, glowing(r, "test:green", {0.0f, 0.3f, 0.0f}), MIDDLE);
+    addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 5.0f), MIDDLE);
+
+    const std::vector<Picture> frames = screen.shots({[&] {
+        // Low in front of the two. Past sixteen elements std::sort no longer leaves equal ones as they came.
+        for (int i = 0; i < 20; ++i) {
+            const glm::vec3 at(-3.0f + 0.25f * static_cast<float>(i), 0.2f, 2.0f - 0.5f * static_cast<float>(i % 4));
+            place(scene, shapes.cube, red, at, glm::vec3(0.1f));
+        }
+    }});
+    REQUIRE(frames.size() == 2u);
+    const glm::vec3 alone   = frames[0].mean(SEEN);
+    const glm::vec3 crowded = frames[1].mean(SEEN);
+    std::printf("  alone: red %.0f, green %.0f; among others: red %.0f, green %.0f\n", alone.x, alone.y, crowded.x, crowded.y);
+    REQUIRE(alone.y > 1.2f * alone.x);
+    CHECK_NEAR(crowded, alone, static_cast<float>(SAME_LEVELS));
+}
+
+TEST("clear glass casts no shadow, and casts one where its transmission or the mask of it stops the light") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f), 1.0f));
+    MaterialAsset clear;
+    clear.type         = MaterialType::Transparent;
+    clear.transmission = 1.0f;
+    const MaterialHandle glass = r.add(std::move(clear), "test:glass");
+    const TextureHandle stopped = texture(r, "test:stopped", 4, TextureUsage::Data, [](uint32_t, uint32_t) { return glm::vec4(0.0f); });
+    // From +X, 45 degrees up: the pane shades the floor as far toward -X of it as it stands high.
+    scene.environment().sky.sunElevation = 45.0f;
+    scene.environment().sky.sunAzimuth   = 90.0f;
+    addSun(scene);
+    const EntityId pane = place(scene, shapes.cube, glass, {3.0f, 3.0f, 0.0f}, {2.0f, 0.05f, 2.0f});
+    addEye(scene, {0.0f, 3.0f, 5.0f}, glm::vec3(0.0f));
+
+    const auto lets = [&](float transmission, const TextureHandle& mask) {
+        MaterialAsset& look = r.edit(glass);
+        look.transmission        = transmission;
+        look.transmissionTexture = mask;
+        r.commit(glass);
+    };
+    const std::vector<Picture> frames = screen.shots({
+        [&] { scene.get<Mesh>(pane).castShadows = false; },
+        [&] {
+            scene.get<Mesh>(pane).castShadows = true;
+            lets(0.0f, {});
+        },
+        [&] { lets(1.0f, stopped); },
+    });
+    REQUIRE(frames.size() == 4u);
+    const auto light = [&](size_t frame) { return luminance(frames[frame].mean(SEEN)); };
+    std::printf("  the floor under clear glass %.0f, under none %.0f, under solid glass %.0f, under a mask that stops it %.0f\n", light(0), light(1), light(2), light(3));
+    CHECK(std::abs(light(0) - light(1)) < 1.0f);
+    CHECK(light(2) < 0.7f * light(1));
+    CHECK(light(3) < 0.7f * light(1));
+}
+
+TEST("a slanted pane of glass shows what is behind it where it is while it is thin, and aside where it is thick") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which the wall shows
+    MaterialAsset lit;
+    lit.emission = glm::vec3(0.3f);
+    // From the middle of the picture to its right.
+    place(scene, shapes.cube, r.add(std::move(lit), "test:wall"), MIDDLE + glm::vec3(4.0f, 0.0f, 0.0f), {8.0f, 8.0f, 0.1f});
+    MaterialAsset clear;
+    clear.type         = MaterialType::Transparent;
+    clear.transmission = 1.0f;
+    const MaterialHandle glass = r.add(std::move(clear), "test:glass");
+    const glm::quat slant = glm::angleAxis(glm::radians(60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const EntityId pane = place(scene, shapes.cube, glass, MIDDLE + glm::vec3(0.0f, 0.0f, 3.0f), {1.0f, 1.0f, 0.01f}, slant);
+    addEye(scene, MIDDLE + glm::vec3(0.0f, 0.0f, 4.0f), MIDDLE);
+
+    const std::vector<Picture> frames = screen.shots({
+        [&] {
+            r.edit(glass).thicknessFactor = 0.3f;
+            r.commit(glass);
+        },
+        [&] { scene.add(pane, Hidden{}); },
+    });
+    REQUIRE(frames.size() == 3u);
+    // Beside the wall's edge, nearer to it than a thick pane bends.
+    const auto beside = [&](size_t frame, float pixels) {
+        return luminance(frames[frame].mean(Rect::around({WIDTH / 2.0f + pixels, HEIGHT / 2.0f}, 2)));
+    };
+    const float wall = beside(2, 6.0f);
+    std::printf(
+        "  left and right of the edge: %.0f and %.0f through a thin pane, %.0f and %.0f through a thick one, %.0f and %.0f through none\n",
+        beside(0, -6.0f),
+        beside(0, 6.0f),
+        beside(1, -6.0f),
+        beside(1, 6.0f),
+        beside(2, -6.0f),
+        wall
+    );
+    REQUIRE(beside(2, -6.0f) < 0.5f * wall);
+    CHECK(beside(0, 6.0f) > 0.8f * wall);
+    CHECK(beside(0, -6.0f) < 0.5f * wall);
+    CHECK(beside(1, 6.0f) < 0.5f * wall);
+}

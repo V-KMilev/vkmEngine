@@ -1,54 +1,47 @@
-# vkmEngine documentation
+# vkmEngine
 
-Two audiences: people making a game with the engine, and people working on the
-engine itself.
+This is vkmEngine, a game engine. It gives a game its window, picture, sound, physics and network play, so the game's own code holds only what is special about that game. A game is a project: a folder with its scenes, its art and its C++ code. The editor makes the project, and the engine's programs play it.
 
-## Making a game with the engine
+```
+ YOUR PROJECT              LOADED                       EVERY FRAME
+                                                        +------------------------------------------------+
+ scenes, prefabs --------> io --------> the world ----> |  input       what the player presses           |
+ art ------> pipeline ---> resource --> its assets ---> |  script, animation, physics, water             |
+ C++ code ---------------> script ----> behaviors ----> |              the world moves on, in equal steps|
+                                                        |  ecs, terrain, ui, audio, particle             |
+ other players <---------> net <----------------------> |              made ready for the eye and the ear|
+                                                        |  render      the picture                       |
+                                                        +------------------------------------------------+
+```
 
-Start at **[getting-started.md](getting-started.md)** - install, first project,
-writing a behavior, and shipping. Then whichever of these you need:
+A frame runs from top to bottom. The world moves on in **ticks**, steps of equal length, so a slow computer and a server get the same result as a fast one. One frame may run no tick or several. The rest of the frame runs once and shows where the world stands. [The full order](reference/systems.md) lists every system.
 
-| I want to | Read |
+| Part | What it does |
 |---|---|
-| put things in a world and move them | [ecs.md](reference/ecs.md) |
-| write gameplay code | [scripting.md](reference/scripting.md) |
-| read a key, a button, or the mouse | [input.md](reference/input.md) |
-| build a HUD or a menu | [ui.md](reference/ui.md) |
-| make things fall, collide, or walk | [physics.md](reference/physics.md) |
-| shape the ground, paint it, grow grass on it | [terrain.md](reference/terrain.md) |
-| play a sound | [audio.md](reference/audio.md) |
-| play an animation | [animation.md](reference/animation.md) |
-| let two people play together | [networking.md](reference/networking.md) |
-| react to something that happened | [events.md](reference/events.md) |
-| make or find an asset in code | [resources.md](reference/resources.md) |
-| load a model or a texture | [resources.md](reference/resources.md#importing-a-model) |
-| author a scene by hand | [editor.md](reference/editor.md) |
+| [ecs](ecs.md) | Holds the world: a scene of entities, and the components that say what each one is |
+| [script](script.md) | Runs your gameplay code, in classes called behaviors, and loads it again while the editor is open |
+| [input](input.md) | Turns keys and buttons into named actions, such as Jump |
+| [physics](physics.md) | Moves bodies, finds what touches, and walks characters |
+| [animation](animation.md) | Moves things along keyframes, and plays clips on characters |
+| [audio](audio.md) | Plays sounds in the world, with walls and rooms changing them |
+| [ui](ui.md) | Draws the game's menus and readouts, and the loading screen |
+| [particle](particle.md) | Fire, smoke, sparks and trails |
+| [terrain](terrain.md) | Ground you sculpt and paint, and the plants on it |
+| [water](water.md) | Seas, rivers and pools, and what floats on them |
+| [render](render.md) | Draws the world: cameras, light, shadows, sky and effects |
+| [net](net.md) | Lets people play together through a server |
+| [resource](resource.md) | Keeps the loaded meshes, textures, sounds and other assets |
+| [io](io.md) | Reads and writes projects, scenes and prefabs, and finds assets by name |
+| [pipeline](pipeline.md) | Turns art files into the form a game loads |
+| [core](core.md) | Runs the frame, and holds the rules that all of the engine keeps |
+| [app](app.md) | The four programs: the editor, the runtime that plays a game, the server, and the cook that prepares its art |
+| [editor](editor.md) | The editor itself |
+| [tools](tools.md) | The `vkm` command, the build and the tests |
+| [modules](modules.md) | The engine's own libraries, and the ones from others |
 
-Each page opens with what you write and closes with a **How it works inside**
-section (then its key files) for whoever maintains the engine; you can stop there.
+Each part is a folder of the source, and its page says which. Read the page of the part you need, then follow its links as deep as your task goes.
 
-## Working on the engine itself
-
-`guides/` is the law and `reference/` is the map. The first time:
-
-1. [reference/architecture.md](reference/architecture.md) - the map: what the
-   engine is, the frame and its stages, where the code lives.
-2. The guides, in the order [guides/README.md](guides/README.md) gives. Read
-   engine.md's settled table before proposing anything structural.
-3. The subsystem page for whatever you are touching, under `reference/`.
-
-Then [building.md](reference/building.md) for targets and flags, and
-[threading.md](reference/threading.md),
-[rendering.md](reference/rendering.md),
-[lighting.md](reference/lighting.md),
-[visibility.md](reference/visibility.md) and
-[hierarchy.md](reference/hierarchy.md) for the parts a game never calls
-directly.
-
-## The rule these pages are kept by
-
-**The code is the source of truth.** If a page disagrees with the source, the
-page is the defect - fix it or say so. `tests/docs/docs_tests.cpp` fails on a
-dead link or anchor, a name that does not exist, a copied list that stopped
-matching the code, and a page no index links to. What a page should hold is
-[code-style.md](guides/code-style.md#64-the-manual).
+- **To make a game**, start with [getting started](getting-started.md). [Features](features.md) lists what the engine can do.
+- **To work on the engine**, start with [contributing](../CONTRIBUTING.md), then [core](core.md).
+- **To do one task**, look in the [recipes](recipes.md). Some are for a game, and some for the engine.
+- **To look something up**, there are lists of the [components](reference/components.md), the [settings](reference/settings.md), the [systems](reference/systems.md) and the [jobs](reference/jobs.md), and an [API reference](https://vkmengine.com/docs/reference/) of the classes that a game's code can use.

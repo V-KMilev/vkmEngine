@@ -1,0 +1,679 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                2.51615,
+                0.0
+              ],
+              "halfExtents": [
+                0.12,
+                2.51615,
+                0.12
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Lamp"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "fade": 1.5,
+                "kind": "Lamp"
+              },
+              "type": "Lamp"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Post"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.3,
+            1.3,
+            1.3
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Hidden": {},
+        "Name": {
+          "value": "Lit"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 8
+    },
+    {
+      "components": {
+        "LOD": {
+          "bias": 1.0,
+          "levels": [
+            {
+              "fromDistance": 1.2076958,
+              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod1"
+            },
+            {
+              "fromDistance": 7.6751227,
+              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod2"
+            },
+            {
+              "fromDistance": 42.332462,
+              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod3"
+            }
+          ]
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/street_lamp_01_1k_mat0.material",
+          "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Iron"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/street_lamp_01_1k_mat1.material",
+          "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh1",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Glass"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/street_lamp_01_1k_mat2.material",
+          "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Bulb"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/lamp_glow.material",
+          "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh2",
+          "movable": true,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Glow"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.3,
+            1.3,
+            1.3
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 9
+    },
+    {
+      "components": {
+        "Light": {
+          "color": [
+            1.0,
+            0.76,
+            0.48
+          ],
+          "flicker": 0.06,
+          "inCaptures": true,
+          "innerConeAngle": 0.5,
+          "intensity": 70.0,
+          "outerConeAngle": 0.785,
+          "radius": 20.0,
+          "shadowDistance": 100.0,
+          "shadowPriority": 0,
+          "shadows": "None",
+          "sourceRadius": 0.05,
+          "type": "Point"
+        },
+        "Name": {
+          "value": "Light"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            4.2445,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Sparks"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            -6.0,
+            0.0
+          ],
+          "angle": 1.3,
+          "blend": "Additive",
+          "bounce": 0.35,
+          "burst": 40,
+          "burstOnStart": true,
+          "collide": true,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  0.85,
+                  0.5,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  0.5,
+                  0.15,
+                  1.0
+                ],
+                "time": 0.6
+              },
+              {
+                "color": [
+                  1.0,
+                  0.3,
+                  0.05,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.03,
+          "drag": 0.4,
+          "emission": 0.0,
+          "emitting": false,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 6.0,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 0.9,
+            "min": 0.4
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.1,
+          "lightRadius": 8.0,
+          "normalMap": "",
+          "radius": 0.05,
+          "randomFrame": false,
+          "rate": 0.0,
+          "ratePerMeter": 0.0,
+          "render": "Stretched",
+          "rotation": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Sphere",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.022,
+            "min": 0.012
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.3
+              }
+            ]
+          },
+          "softness": 0.3,
+          "speed": {
+            "max": 3.5,
+            "min": 1.2
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.04,
+          "texture": "",
+          "trailLength": 0.3,
+          "turbulence": 0.0,
+          "turbulenceScale": 1.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            4.2445,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 3
+    },
+    {
+      "components": {
+        "AudioSource": {
+          "acoustics": true,
+          "bus": "",
+          "clip": "assets/audio/ignite.flac",
+          "loop": false,
+          "maxDistance": 40.0,
+          "minDistance": 3.0,
+          "pitch": 1.0,
+          "playOnStart": true,
+          "priority": 0,
+          "rolloff": "Inverse",
+          "spatial": true,
+          "volume": 1.0
+        },
+        "Name": {
+          "value": "Strike"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            4.2445,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Flame"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            3.0,
+            0.0
+          ],
+          "angle": 0.15,
+          "blend": "Additive",
+          "bounce": 0.0,
+          "burst": 0,
+          "burstOnStart": true,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  0.8,
+                  0.45,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  0.62,
+                  0.25,
+                  1.0
+                ],
+                "time": 0.25
+              },
+              {
+                "color": [
+                  1.0,
+                  0.35,
+                  0.08,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 1.5,
+          "emission": 0.0,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.008,
+            0.008,
+            0.008
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 0.28,
+            "min": 0.18
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "normalMap": "",
+          "radius": 0.02,
+          "randomFrame": false,
+          "rate": 100.0,
+          "ratePerMeter": 0.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Box",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.035,
+            "min": 0.02
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 0.6
+              },
+              {
+                "time": 0.3,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.7
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 0.12,
+            "min": 0.05
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 0.3,
+          "turbulenceScale": 4.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            4.2445,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 3,
+      "uid": 10
+    }
+  ],
+  "nextUid": 11,
+  "version": 6
+}

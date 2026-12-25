@@ -1,65 +1,63 @@
+#define VKM_LOG_CATEGORY "EDITOR"
+
 #include "session/play_snapshot.h"
 
-#include <nlohmann/json.hpp>
-
-#include "ecs/scene.h"
-#include "io/asset/asset_serializer.h"
-#include "io/scene/scene_serializer.h"
-#include "resource/resource_manager.h"
+#include "vkm_log/assert.h"
+#include "vkm_log/logger.h"
 
 namespace Vkm::Engine {
 
-bool PlaySnapshot::capture(const Scene& scene, ResourceManager& resources, bool dirty) {
-    m_scene = SceneSerializer::saveToString(scene, resources);
-    if (m_scene.empty()) {
-        m_assets.clear();
-        return false;
-    }
-    m_assets        = AssetSerializer::saveAllAssets(resources).dump();
-    m_instanceSlots = Prefab::instanceSlotsOf(scene);
-    m_dirty         = dirty;
-    return true;
+void PlaySnapshot::capture(const Scene& scene, const ResourceManager& resources) {
+    m_world.copyFrom(scene);
+    m_materials.clear();
+    m_terrains.clear();
+    m_materials.reserve(resources.countOfType<MaterialAsset>());
+    m_terrains.reserve(resources.countOfType<TerrainAsset>());
+    resources.forEachOfType<MaterialAsset>([&](MaterialHandle handle, const MaterialAsset& material) {
+        if (material.isHidden()) return;
+        m_materials.push_back({handle, material.version(), material.cooked(), material.isAsRead(), material});
+    });
+    resources.forEachOfType<TerrainAsset>([&](TerrainHandle handle, const TerrainAsset& terrain) {
+        if (terrain.isHidden()) return;
+        m_terrains.push_back({handle, terrain.version(), terrain.cooked(), terrain.isAsRead(), terrain});
+    });
+    m_assets   = resources.worldAssets();
+    m_epoch    = scene.epoch();
+    m_hasWorld = true;
 }
 
-bool PlaySnapshot::restoreInto(Scene& scene, ResourceManager& resources) const {
-    if (m_scene.empty()) return false;
+void PlaySnapshot::restoreInto(Scene& scene, ResourceManager& resources) {
+    VKM_ASSERT(m_hasWorld, "PlaySnapshot::restoreInto with no world held");
+    if (!m_hasWorld) return;
 
-    // Before the load, which resolves assets by name.
-    if (nlohmann::json assets = nlohmann::json::parse(m_assets, nullptr, false);
-        !assets.is_discarded()) {
-        AssetSerializer::loadAssets(assets, resources, AssetSerializer::LoadMode::Reload);
-        // Reload leaves assets the document does not name alone, so drop them. Safe
-        // for undo: no step taken before an asset existed holds it, and steps
-        // taken during the session are dropped by this Stop.
-        AssetSerializer::dropAssetsNotIn(assets, resources);
-    }
-    return SceneSerializer::loadFromString(m_scene, scene, resources, &m_instanceSlots);
+    scene.swap(m_world);
+    // Cleared now, while the code of its behaviors is still loaded.
+    m_world.clear();
+
+    const auto putBack = [&resources](auto& kept) {
+        const auto* now = resources.tryGet(kept.handle);
+        if (!now || now->version() == kept.version) return;
+        resources.swapValue(kept.handle, kept.value);
+        resources.edit(kept.handle).setCooked(kept.cooked);
+        if (kept.asRead) resources.markRead(kept.handle);
+    };
+    for (Kept<MaterialAsset>& material : m_materials) putBack(material);
+    for (Kept<TerrainAsset>& terrain : m_terrains) putBack(terrain);
+
+    resources.dropWorldAssets([&](AssetType type, StorageIndex key) { return !m_assets.has(type, key); });
+    size_t lost = 0;
+    m_assets.forEach([&](AssetType type, StorageIndex key) {
+        if (resources.nameOf(type, key).empty()) ++lost;
+    });
+    if (lost > 0) LOG_WARNING("%zu asset(s) removed in play do not come back with the scene", lost);
 }
 
 void PlaySnapshot::release() {
-    m_scene.clear();
+    m_world.clear();
+    m_materials.clear();
+    m_terrains.clear();
     m_assets.clear();
-    m_instanceSlots.clear();
-    m_dirty      = false;
-    m_ejected    = false;
-    m_gameCursor = CursorMode::Normal;
-}
-
-void PlaySnapshot::setEjected(bool ejected, WindowManager& window) {
-    if (!held() || ejected == m_ejected) return;
-    m_ejected = ejected;
-    if (ejected) {
-        m_gameCursor = window.cursorMode();
-        window.setCursorMode(CursorMode::Normal);
-    } else {
-        window.setCursorMode(m_gameCursor);
-    }
-}
-
-void PlaySnapshot::holdCursorFree(WindowManager& window) {
-    if (!m_ejected || window.cursorMode() == CursorMode::Normal) return;
-    m_gameCursor = window.cursorMode();
-    window.setCursorMode(CursorMode::Normal);
+    m_hasWorld = false;
 }
 
 } // namespace Vkm::Engine

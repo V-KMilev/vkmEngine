@@ -1,0 +1,287 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "paintball tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0,
+    1
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "picnic_table_0",
+   "mesh": 0
+  },
+  {
+   "name": "picnic_table_1",
+   "mesh": 1
+  }
+ ],
+ "meshes": [
+  {
+   "name": "picnic_table_0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "picnic_table_1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "wooden_picnic_table_bottom",
+   "normalTexture": {
+    "index": 0
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    }
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "wooden_picnic_table_table",
+   "normalTexture": {
+    "index": 3
+   },
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 4
+    },
+    "metallicRoughnessTexture": {
+     "index": 5
+    }
+   }
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2149,
+   "type": "VEC3",
+   "min": [
+    -1.1212488412857056,
+    -0.0002588331699371338,
+    -1.501520037651062
+   ],
+   "max": [
+    1.1197271347045898,
+    0.7037535905838013,
+    1.520809531211853
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2149,
+   "type": "VEC3",
+   "min": [
+    -0.9999999403953552,
+    -0.9999998211860657,
+    -1.0
+   ],
+   "max": [
+    0.9999999403953552,
+    0.9999998211860657,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2149,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7878,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 4659,
+   "type": "VEC3",
+   "min": [
+    -0.6282728910446167,
+    0.6976591348648071,
+    -1.4654229879379272
+   ],
+   "max": [
+    0.6173738241195679,
+    0.745728075504303,
+    1.4567499160766602
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 4659,
+   "type": "VEC3",
+   "min": [
+    -0.9999702572822571,
+    -0.999999463558197,
+    -0.9999929666519165
+   ],
+   "max": [
+    0.9999876022338867,
+    0.9999999403953552,
+    0.9999909400939941
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 4659,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 22752,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 25788,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25788,
+   "byteLength": 25788,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 51576,
+   "byteLength": 17192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 68768,
+   "byteLength": 31512,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 100280,
+   "byteLength": 55908,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 156188,
+   "byteLength": 55908,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 212096,
+   "byteLength": 37272,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 249368,
+   "byteLength": 91008,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "picnic_table.bin",
+   "byteLength": 340376
+  }
+ ],
+ "images": [
+  {
+   "uri": "textures/wooden_picnic_table_bottom_nor_gl_1k.jpg"
+  },
+  {
+   "uri": "textures/wooden_picnic_table_bottom_diff_1k.jpg"
+  },
+  {
+   "uri": "textures/wooden_picnic_table_bottom_arm_1k.jpg"
+  },
+  {
+   "uri": "textures/wooden_picnic_table_top_nor_gl_1k.jpg"
+  },
+  {
+   "uri": "textures/wooden_picnic_table_top_diff_1k.jpg"
+  },
+  {
+   "uri": "textures/wooden_picnic_table_top_arm_1k.jpg"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  },
+  {
+   "source": 3,
+   "sampler": 0
+  },
+  {
+   "source": 4,
+   "sampler": 0
+  },
+  {
+   "source": 5,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

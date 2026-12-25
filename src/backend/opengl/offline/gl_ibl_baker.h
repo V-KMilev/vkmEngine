@@ -1,42 +1,28 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
-#include "gl_shader.h"
-#include "gl_screen_triangle.h"
-#include "offline/gl_cube_convolver.h"
-#include "storage/gl_atmosphere.h"
-#include "storage/gl_ibl.h"
-#include "system/sky/atmosphere.h"
+#include "vkm_opengl/shader/shader.h"
 
-namespace Vkm::GL {
-    class Context;
-}
+#include "offline/capture/gl_cube_convolver.h"
+#include "storage/light/gl_atmosphere.h"
+#include "storage/light/gl_ibl.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief Baker for the IBL product set (split-sum), and for the atmosphere's two air tables.
+ * @brief Bakes the split-sum IBL set.
  *
- * Borrows the backend's convolver for the convolution loops and the unit cube. Lives as long as
- * the backend: the procedural sky re-bakes whenever the sun moves, and a transient baker would
- * recompile its programs each time. Every bake fills GLIBL's back set and swaps it in once
- * complete. bake() and bakeProcedural() do it at once: the source into the env cube, then
- * irradiance and GGX-prefiltered specular. beginProcedural() and advance() do it a step at a time
- * (Unreal's time-sliced sky capture) - the env cube, then GLCubeConvolver::slices's steps - so a
- * sun moving across the sky costs no frame the whole bake.
- * integrateBrdf() fills the BRDF LUT once at start.
+ * A bake fills GLIBL's back set a step at a time, the env cube first and then GLCubeConvolver::slices's steps, and swaps it in after the last, so no frame shows half a bake.
  */
 class GLIBLBaker {
     public:
-        /// A sky shown this many degrees behind the one asked for takes a step more a frame.
-        static constexpr float CATCH_UP_DEGREES = 1.5f;
-        /// The most steps a frame takes (why this many: engine.md, the sky's lighting row).
-        static constexpr int   MAX_CATCH_UP_STEPS = 6;
+        static constexpr uint8_t PAINT_METER = GLCubeConvolver::METERS;  ///< The meter of a bake's first step, its env cube painted from the sky, in the cube's texels.
 
         /**
-         * @brief Compile the bake programs, borrowing @p convolver for the convolution loops.
+         * @brief Compiles the bake programs, borrowing @p convolver for the convolution.
          *
          * @param convolver The backend's; outlives every baker that borrows it.
          */
@@ -51,153 +37,80 @@ class GLIBLBaker {
 
     public:
         /**
-         * @brief The steps, and so the frames, of a bake spread over frames.
-         *
-         * @return The env cube, then the convolution's steps (GLCubeConvolver::slices).
-         */
-        static constexpr int slicedSteps() {
-            return 1 + GLCubeConvolver::sliceCount(GLIBL::PREFILTER_SIZE, GLIBL::PREFILTER_MIPS);
-        }
-
-        /**
-         * @brief The steps a frame takes on a bake toward @p asked while @p shown is shown.
-         *
-         * One while the shown sky's sun and moon are within CATCH_UP_DEGREES of the asked one's;
-         * one more for each CATCH_UP_DEGREES further they have run ahead, up to
-         * MAX_CATCH_UP_STEPS in all, so a time-lapse's light keeps pace.
-         *
-         * @param asked The sky the scene asks for.
-         * @param shown The sky the shown cubes were baked from.
-         * @return At least one.
-         */
-        static int stepsFor(const SkyParams& asked, const SkyParams& shown);
-
-        /**
-         * @brief Bake @p ibl from the HDR at @p path, at once.
-         *
-         * A file that fails to load leaves the GLIBL not ready, whatever it held. Ends any bake
-         * spread over frames.
-         *
-         * @param gl   Live GL context the bake draws through.
-         * @param ibl  The product set baked into.
-         * @param path The equirectangular HDR to bake from.
-         */
-        void bake(Vkm::GL::Context& gl, GLIBL& ibl, const std::string& path);
-
-        /**
-         * @brief Bake the atmosphere's transmittance table, then its multiple-scattering table from it.
-         *
-         * @param gl         Live GL context the tables draw through.
-         * @param atmosphere Holds the tables.
-         * @param air        The air they integrate.
-         */
-        void bakeAir(Vkm::GL::Context& gl, GLAtmosphere& atmosphere, const Atmosphere::Coefficients& air);
-
-        /**
-         * @brief Bake @p ibl from the procedural Rayleigh, Mie and ozone atmosphere, at once.
-         *
-         * Paints the env cube from the atmosphere's air tables, which bakeAir has made for
-         * @p sky's air, in the equirect step's place; the convolution is the same. Ends any bake
-         * spread over frames.
-         *
-         * @param gl         Live GL context the bake draws through.
-         * @param ibl        The product set baked into.
-         * @param atmosphere Holds the air tables the sky is painted from.
-         * @param sky        The atmosphere, and the sun and moon it is lit by.
-         */
-        void bakeProcedural(
-            Vkm::GL::Context& gl,
-            GLIBL& ibl,
-            const GLAtmosphere& atmosphere,
-            const SkyParams& sky
-        );
-
-        /**
-         * @brief Start baking @p sky a step a frame; advance() takes each step.
+         * @brief Starts baking the procedural sky @p sky, ending any bake under way.
          *
          * @param sky The atmosphere, and the sun and moon it is lit by.
          */
-        void beginProcedural(const SkyParams& sky);
+        void begin(const SkyParams& sky);
 
         /**
-         * @brief Take the next step of the bake beginProcedural started, swapping it in after the last.
+         * @brief Starts baking an HDR sky from @p image, ending any bake under way.
          *
-         * @param gl         Live GL context the step draws through.
+         * The image is a GPU copy that a later frame may make again or free, so its owner ends the bake (end()) when the copy is gone before the first step paints from it (GLSky::follow).
+         *
+         * @param image The sky's image's page and layer, an equirect of light.
+         * @param name  What the sky names it, for the log.
+         */
+        void begin(const GLTexturePlace& image, std::string name);
+
+        /// Ends the bake under way, if any; the cubes shown stay.
+        void end() { m_next = idle(); }
+
+        /**
+         * @brief Takes the next step of the bake under way, swapping it in after the last.
+         *
          * @param ibl        The product set baked into.
-         * @param atmosphere Holds the air tables the sky is painted from, made for the bake's air.
+         * @param atmosphere Holds the air tables a procedural sky is painted from, made for the bake's air.
          * @return Whether that was the last step, and @p ibl now shows the bake.
          */
-        bool advance(Vkm::GL::Context& gl, GLIBL& ibl, const GLAtmosphere& atmosphere);
+        bool advance(GLIBL& ibl, const GLAtmosphere& atmosphere);
 
         /**
-         * @brief Whether a bake spread over frames has steps left.
+         * @brief Runs every program of a bake once, into cubes of one texel of its own, touching neither a bake under way nor the light shown.
+         *
+         * @param sky        A procedural sky.
+         * @param atmosphere Holds the air tables of that sky.
          */
+        void warm(const SkyParams& sky, const GLAtmosphere& atmosphere);
+
+        /// The next step as a piece of the sky's job (GLSky): its meter and its units, taken whole.
+        FrameJob::Piece nextPiece() const;
+
+        /// Whether a bake has steps left.
         bool baking() const { return m_next < idle(); }
 
-        /**
-         * @brief The sky the bake spread over frames is making, or last made.
-         */
+        /// Whether the bake under way, or the last, is of an HDR image rather than the procedural sky.
+        bool fromImage() const { return m_fromImage; }
+
+        /// The procedural sky the bake under way makes, or the last made.
         const SkyParams& target() const { return m_target; }
 
-        /**
-         * @brief Integrate the split-sum BRDF/DFG LUT into @p ibl.
-         *
-         * Once, at backend start: the LUT depends on no environment and is read even with no sky.
-         *
-         * @param gl  Live GL context the integration draws through.
-         * @param ibl The product set whose LUT is filled.
-         */
-        void integrateBrdf(Vkm::GL::Context& gl, GLIBL& ibl);
+        /// Steps the bake under way has taken.
+        uint32_t stepsDone() const { return static_cast<uint32_t>(m_next); }
+
+        /// Steps a bake takes in all.
+        uint32_t steps() const { return static_cast<uint32_t>(idle()); }
 
     private:
         /// m_next past the last step: the env cube's, then m_steps.
         int idle() const { return 1 + static_cast<int>(m_steps.size()); }
 
-        /**
-         * @brief Bind the sky program with @p sky's uniforms and the air tables it reads.
-         *
-         * @param atmosphere Holds the air tables.
-         * @param sky        The sky painted.
-         */
-        void bindSky(const GLAtmosphere& atmosphere, const SkyParams& sky);
-
-        /**
-         * @brief Draw env-cube @p face with the bound, parameterised @p source program.
-         *
-         * @param gl     Live GL context the face draws through.
-         * @param ibl    The product set whose back env cube is filled.
-         * @param source The bound program that paints the environment.
-         * @param face   Cube face index (0..5).
-         */
-        void captureFace(Vkm::GL::Context& gl, GLIBL& ibl, Vkm::GL::Shader& source, int face);
-
-        /**
-         * @brief Run the whole bake from a bound, parameterised environment @p source program.
-         *
-         * Allocates the back set, captures and convolves the cube, and swaps it in. Bakes
-         * differ only in the program that paints the environment.
-         *
-         * @param gl     Live GL context the bake draws through.
-         * @param ibl    The product set baked into.
-         * @param source The bound program that paints the environment.
-         */
-        void bakeFrom(Vkm::GL::Context& gl, GLIBL& ibl, Vkm::GL::Shader& source);
+        /// Paints @p sky into every face of @p target's source cube, from its air tables in @p atmosphere.
+        void paintSky(const SkyParams& sky, const GLAtmosphere& atmosphere, GLCubeConvolver::Target& target);
 
     private:
-        Vkm::GL::Shader m_equirect;
-        Vkm::GL::Shader m_sky;
-        Vkm::GL::Shader m_transmittance;
-        Vkm::GL::Shader m_multiScattering;
-        Vkm::GL::Shader m_brdf;
+        Vkm::OpenGL::Shader m_sky;
 
-        GLCubeConvolver& m_convolver;  ///< Irradiance + prefilter convolution, and the unit cube.
-        ScreenTriangle   m_lutTri;     ///< For the LUTs.
+        GLCubeConvolver& m_convolver;  ///< The image's painting, irradiance + prefilter convolution, and the unit cube.
 
-        /// The convolution's share of a bake spread over frames, after the env cube's step.
-        std::vector<GLCubeConvolver::Step> m_steps;
+        std::vector<GLCubeConvolver::Step> m_steps;  ///< The convolution's share of a bake, after the env cube's step.
 
-        int       m_next = 0;  ///< The next step, 0 the env cube's; idle() when none is under way.
-        SkyParams m_target;    ///< What the bake spread over frames makes.
+        int       m_next      = 0;      ///< The next step, 0 the env cube's; idle() when none is under way.
+        bool      m_fromImage = false;  ///< Whether the bake paints its env cube from m_image.
+        SkyParams m_target;             ///< The procedural sky the bake makes.
+
+        GLTexturePlace m_image;      ///< The HDR image the bake makes, until its first step paints it.
+        std::string    m_imageName;  ///< What the sky names it.
 };
 
 } // namespace Vkm::Engine

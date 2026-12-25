@@ -1,289 +1,394 @@
-#define VKM_LOG_CATEGORY "NET"
-
 #include "net/replication/snapshot.h"
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 
-#include "logger.h"
+#include "vkm_log/assert.h"
 
-#include "debug/profiler.h"
+#include "base/container/slot_allocator.h"
+#include "base/profiler.h"
+#include "ecs/component/net/net_spawn.h"
+#include "ecs/component/physics/rigidbody.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "net/replication/names.h"
 #include "net/replication/silence.h"
 #include "net/wire/codecs.h"
+#include "net/wire/quantize.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-/**
- * @brief How far behind the newest snapshot an acknowledgement can still arrive.
- *
- * Past this the snapshot is given up on and what it said is resent.
- */
-constexpr uint16_t ACK_WINDOW = 64;
+constexpr uint32_t MAX_LOST_PER_SNAPSHOT = 64;  ///< The most entities that one snapshot reports as gone. The rest go in the next one.
+constexpr uint32_t LOST_COUNT_BITS       = bitsFor(MAX_LOST_PER_SNAPSHOT);
+constexpr uint32_t EMPTY_BITS            = LOST_COUNT_BITS + 1;         ///< Of a snapshot that says nothing: the count of the ends, and the bit after the last entry.
 
-/**
- * @brief Slots reported gone in one snapshot.
- *
- * The rest go in the next snapshot; they are gathered until confirmed.
- */
-constexpr uint32_t MAX_LOST_PER_SNAPSHOT = 64;
+constexpr uint32_t SMALL_GAP_BITS = 7;
+constexpr uint32_t LARGE_GAP      = 1u << SMALL_GAP_BITS;               ///< From here on a gap is written as a full slot index.
+constexpr uint32_t LARGE_GAP_BITS = SlotAllocator::CLAIMED_INDEX_BITS;  ///< They hold every slot a client makes.
 
-/**
- * @brief A gap this small is written in seven bits; larger ones pay a full slot index.
- */
-constexpr uint32_t SMALL_GAP = 128;
-constexpr uint32_t LARGE_GAP_BITS = 24;
-
-void writeGap(BitWriter& out, uint32_t gap) {
-    const bool small = gap < SMALL_GAP;
-    out.boolean(small);
-    out.bits(gap, small ? 7 : LARGE_GAP_BITS);
+uint32_t gapFieldBits(bool small) {
+    return small ? SMALL_GAP_BITS : LARGE_GAP_BITS;
 }
 
-uint32_t readGap(BitReader& in) {
-    const bool small = in.boolean();
-    return in.bits(small ? 7 : LARGE_GAP_BITS);
+void writeGap(Network::BitWriter& out, uint32_t gap) {
+    const bool small = gap < LARGE_GAP;
+    out.writeBool(small);
+    out.writeBits(gap, gapFieldBits(small));
 }
 
-/// Bits a gap will cost, so the budget is decided on the real figure.
+uint32_t readGap(Network::BitReader& in) {
+    const bool small = in.readBool();
+    return in.readBits(gapFieldBits(small));
+}
+
 uint32_t gapBits(uint32_t gap) {
-    return 1 + (gap < SMALL_GAP ? 7 : LARGE_GAP_BITS);
+    return 1 + gapFieldBits(gap < LARGE_GAP);
 }
 
-/**
- * @brief One entity that differs from what the receiver confirmed, ready to write.
- */
+void writeLost(Network::BitWriter& out, const NetBaseline::Lost& gone) {
+    const bool taken = gone.since != NET_NEVER;
+    out.writeBits(gone.slot, LARGE_GAP_BITS);
+    out.writeBool(taken);
+    if (taken) out.writeU32(gone.since);
+}
+
+// Gives the slot, and in @p since what NetBaseline::Lost has.
+uint32_t readLost(Network::BitReader& in, uint32_t& since) {
+    const uint32_t slot = in.readBits(LARGE_GAP_BITS);
+    since = in.readBool() ? in.readU32() : NET_NEVER;
+    return slot;
+}
+
+uint32_t lostBits(const NetBaseline::Lost& gone) {
+    return LARGE_GAP_BITS + 1 + (gone.since != NET_NEVER ? 32u : 0u);
+}
+
 struct Candidate {
-    /// One encoded component, parallel to a set bit of the mask below.
     struct Encoded {
         std::vector<uint8_t> bytes;
-        uint32_t             bits = 0;   ///< Not bytes * 8; the tail is padding.
+        uint32_t             bits = 0;  ///< The last byte can be partly empty.
         uint32_t             type = 0;
     };
 
-    EntityId             entity;       ///< Which occupant of the slot this is.
-    uint32_t             slot  = 0;
-    uint32_t             mask  = 0;
-    uint32_t             removed = 0;  ///< The types the receiver holds and the entity no longer does.
+    EntityId             entity;           ///< The entity itself, as its slot can be used again.
+    uint32_t             slot        = 0;
+    uint32_t             mask        = 0;
+    uint32_t             removed     = 0;  ///< One bit for each type that the client may have and the entity does not.
     std::vector<Encoded> components;
-    uint32_t             bits  = 0;
-    uint32_t             age   = 0;    ///< Snapshots since last confirmed.
-    bool                 owner = false;
+    uint32_t             bits        = 0;  ///< Of its entry, without the bit that says one follows and the gap to its slot.
+    uint32_t             spawnBits   = 0;  ///< The part of bits that is its NetSpawn, which goes only until it is confirmed.
+    uint64_t             describedIn = 0;  ///< The newest snapshot that described it, or 0 (NetBaseline::describedIn).
+    bool                 owner       = false;
 };
 
-static_assert(
-    NET_SPAWN_MAX_BYTES <= MAX_COMPONENT_BYTES,
-    "a spawn naming the longest path has to fit the room one component may take"
-);
-
-/**
- * @brief Encode everything about one entity that differs from what was confirmed.
- *
- * Encoded per connection though the bytes are the same for every peer; see
- * engine.md, "Encoding a snapshot once per peer".
- *
- * @param scene     The authoritative world.
- * @param schema    What replicates.
- * @param sequence  The snapshot being written, to age what was confirmed against.
- * @param entity    The entity to encode.
- * @param owner     Whether it is the receiver's own, which is resent unchanged.
- * @param silenced  Whether its state stays off the wire; only its NetSpawn is
- *                  then considered.
- * @param spawnType NetSpawn's index in @p schema, or -1 when it has none.
- * @param baseline  What this receiver has confirmed.
- * @param scratch   Reused encode buffer, so an unchanged component costs no
- *                  allocation.
- * @param out       Filled with what differs.
- * @return False when nothing differs, so the entity is not described at all.
- */
-bool buildCandidate(
-    const Scene& scene,
-    const NetSchema& schema,
-    uint16_t sequence,
-    EntityId entity,
-    bool owner,
-    bool silenced,
-    int spawnType,
-    NetBaseline& baseline,
-    std::vector<uint8_t>& scratch,
-    Candidate& out
-) {
-    const uint32_t typeCount = static_cast<uint32_t>(schema.size());
-
-    out.entity = entity;
-    out.slot   = entity.slot();
-    out.owner  = owner;
-
-    uint32_t oldest = 0;
-    for (uint32_t type = 0; type < typeCount; ++type) {
-        const NetType& row     = schema.types()[type];
-        const bool     isSpawn = static_cast<int>(type) == spawnType;
-        if (silenced && !isSpawn) continue;
-
-        // Asked first, so a type the entity lacks costs no encode. One the receiver was told of
-        // and the entity has lost is said to be gone, so the receiver takes it away too.
-        if (!row.has(scene, entity)) {
-            if (baseline.find(entity, type)) out.removed |= 1u << type;
-            continue;
-        }
-
-        BitWriter writer(scratch, MAX_COMPONENT_BYTES);
-        row.encode(scene, entity, writer);
-        writer.finish();
-        if (writer.overflowed()) {
-            LOG_ERROR(
-                "component '%s' encoded past its %u-byte limit; not replicated this snapshot",
-                row.name.c_str(),
-                MAX_COMPONENT_BYTES
-            );
-            continue;
-        }
-
-        const NetBaseline::Confirmed* confirmed = baseline.find(entity, type);
-
-        // Unchanged says nothing, except to the receiver about its own entity,
-        // which it overwrote with its prediction and reconciles against. Its
-        // NetSpawn was never predicted, so it is said once like anyone's.
-        const bool resent = owner && !isSpawn;
-        if (!resent && confirmed && confirmed->bytes == scratch) continue;
-
-        const uint32_t age = confirmed ? static_cast<uint16_t>(sequence - confirmed->sequence) : UINT16_MAX;
-        oldest = std::max(oldest, age);
-
-        out.mask |= 1u << type;
-        out.bits += static_cast<uint32_t>(writer.bitCount());
-        out.components.push_back({scratch, static_cast<uint32_t>(writer.bitCount()), type});
-    }
-
-    if (out.mask == 0 && out.removed == 0) return false;
-    out.age   = oldest;
-    // The mask, the bit that says whether removals follow, and their mask.
-    out.bits += typeCount + 1 + (out.removed != 0 ? typeCount : 0);
-    return true;
+// What the entry of @p one adds to a snapshot between those of the slots @p before and @p next, each zero for none.
+uint32_t addedBits(const Candidate& one, uint32_t before, uint32_t next) {
+    const uint32_t bits = 1 + gapBits(one.slot - before) + one.bits;
+    return next == 0 ? bits : bits + gapBits(next - one.slot) - gapBits(next - before);
 }
 
-/**
- * @brief What one call of writeSnapshot works in, kept between calls.
- *
- * Cleared, not rebuilt, so the lists keep their capacity across peers and
- * rounds; what outlives the call is copied into the pending record.
- */
+// Cleared and not freed, so the lists keep their capacity from one snapshot to the next.
 struct SnapshotScratch {
-    std::vector<EntityId>   lost;
-    std::vector<uint32_t>   unreported;
-    std::vector<Candidate>  candidates;
-    std::vector<Candidate*> chosen;
-    std::vector<uint8_t>    encoded;
+    std::vector<NetBaseline::Lost> lost;
+    std::vector<uint32_t>          early;       // The slots whose new entity is not described yet.
+    std::vector<Candidate>         candidates;
+    std::vector<Candidate*>        chosen;
+    std::vector<uint8_t>           encoded;
 };
 
 thread_local SnapshotScratch t_scratch;
 
-/**
- * @brief Take candidates in priority order for as long as the budget allows.
- *
- * The write decides who really fits, since an id's gap is unknown until the
- * order is; here each costs its smallest, so the packet is not left part
- * empty. The owner is taken whatever is left.
- *
- * @param candidates Every entity that differs, in priority order.
- * @param budgetBits The ceiling for the body.
- * @param usedBits   What the header has already spent.
- * @param chosen     Receives the candidates taken, still in priority order.
- * @param stats      Counts each one deferred.
- */
-void chooseWithinBudget(
-    std::vector<Candidate>& candidates,
-    uint32_t budgetBits,
-    uint32_t usedBits,
-    std::vector<Candidate*>& chosen,
-    NetSnapshotStats& stats
-) {
-    for (Candidate& candidate : candidates) {
-        const uint32_t cost = candidate.bits + gapBits(1) + 1;
-        if (usedBits + cost > budgetBits && !candidate.owner) {
-            ++stats.entitiesDeferred;
+class SnapshotWriter {
+    public:
+        SnapshotWriter(
+            const Scene& scene,
+            const NetSilenceMap& silence,
+            NetBaseline& baseline,
+            EntityId owner
+        )
+            : m_scene(scene)
+            , m_silence(silence)
+            , m_baseline(baseline)
+            , m_types(NetSchema::types())
+            , m_spawnType(NetSchema::indexOf(Reflect::Traits<NetSpawn>::NAME))
+            , m_ownerSlot(owner ? owner.slot() : UINT32_MAX)
+            , m_scratch(t_scratch)
+        {
+            m_scratch.early.clear();
+            m_scratch.candidates.clear();
+            m_scratch.chosen.clear();
+        }
+
+        ~SnapshotWriter() = default;
+
+        SnapshotWriter(const SnapshotWriter& other) = delete;
+        SnapshotWriter& operator=(const SnapshotWriter& other) = delete;
+
+        SnapshotWriter(SnapshotWriter && other) = delete;
+        SnapshotWriter& operator=(SnapshotWriter && other) = delete;
+
+    public:
+        void gatherLost(uint32_t tick);
+
+        void gatherCandidates();
+
+        void choose(uint32_t budgetBits);
+
+        NetSnapshotStats write(uint16_t sequence, Network::BitWriter& out);
+
+    private:
+        std::optional<Candidate> candidateOf(EntityId entity, bool silenced);
+
+        uint32_t headerBits() const;
+
+        void writeChosen(Network::BitWriter& out, NetBaseline::Pending& pending);
+
+    private:
+        const Scene&                m_scene;
+        const NetSilenceMap&        m_silence;
+        NetBaseline&                m_baseline;
+        const std::vector<NetType>& m_types;
+        const int                   m_spawnType;  ///< NetSpawn's index in m_types, or -1 when it has none.
+        const uint32_t              m_ownerSlot;  ///< Of the client's own entity, which is sent even when it has not changed. It matches no slot when the client has no entity.
+        SnapshotScratch&            m_scratch;
+        NetSnapshotStats            m_stats;
+};
+
+void SnapshotWriter::gatherLost(uint32_t tick) {
+    std::vector<NetBaseline::Lost>& lost = m_scratch.lost;
+    m_baseline.gatherLost(m_scene, tick, MAX_LOST_PER_SNAPSHOT, lost);
+
+    // A new entity in the slot of a loss is not described yet where the loss does not fit, as the client would read it onto the old one, nor where the tick repeats, as each snapshot that says the loss ends the new one too.
+    std::vector<uint32_t>& early = m_scratch.early;
+    for (const NetBaseline::Lost& gone : lost) {
+        if (gone.since > tick) early.push_back(gone.slot);
+    }
+    if (lost.size() > MAX_LOST_PER_SNAPSHOT) lost.resize(MAX_LOST_PER_SNAPSHOT);
+    m_stats.entitiesLost = static_cast<uint32_t>(lost.size());
+}
+
+void SnapshotWriter::gatherCandidates() {
+    const std::vector<uint32_t>& early = m_scratch.early;
+    std::vector<Candidate>& candidates = m_scratch.candidates;
+    m_scene.forEachEntity([&](EntityId entity) {
+        ++m_stats.entitiesConsidered;
+
+        // Off the wire, but the client must still know which prefab it is.
+        const bool silenced = m_silence.of(entity) != NetSilence::None;
+        if (silenced && (m_spawnType < 0 || !m_types[m_spawnType].has(m_scene, entity))) return;
+
+        if (std::binary_search(early.begin(), early.end(), entity.slot())) {
+            ++m_stats.entitiesDeferred;
+            return;
+        }
+        // A client makes no entity past this slot, and would refuse a whole snapshot that names one.
+        if (entity.slot() > SlotAllocator::MAX_CLAIMED_INDEX) {
+            ++m_stats.entitiesUnmade;
+            return;
+        }
+        if (std::optional<Candidate> candidate = candidateOf(entity, silenced)) {
+            candidates.push_back(std::move(*candidate));
+        }
+    });
+
+    // The client's own entity, then what was sent longest ago. By what was confirmed longest ago, the same ones would go for a whole round trip while the others wait.
+    std::stable_sort(
+        candidates.begin(),
+        candidates.end(),
+        [](const Candidate& a, const Candidate& b) {
+            if (a.owner != b.owner)             return a.owner;
+            if (a.describedIn != b.describedIn) return a.describedIn < b.describedIn;
+            return a.slot < b.slot;
+        }
+    );
+}
+
+std::optional<Candidate> SnapshotWriter::candidateOf(EntityId entity, bool silenced) {
+    const uint32_t typeCount = static_cast<uint32_t>(m_types.size());
+    std::vector<uint8_t>& encoded = m_scratch.encoded;
+
+    Candidate out;
+    out.entity = entity;
+    out.slot   = entity.slot();
+    out.owner  = out.slot == m_ownerSlot;
+
+    const bool spawned = m_spawnType >= 0 && m_types[m_spawnType].has(m_scene, entity);
+    for (uint32_t type = 0; type < typeCount; ++type) {
+        const NetType& row     = m_types[type];
+        const bool     isSpawn = static_cast<int>(type) == m_spawnType;
+        if (silenced && !isSpawn) continue;
+
+        // One that the entity has lost is removed at the client too, and so is one that the client's prediction added.
+        if (!row.has(m_scene, entity)) {
+            const bool predictable = out.owner && row.predicted;
+            if (predictable || m_baseline.mayHave(entity, type, spawned)) out.removed |= 1u << type;
             continue;
         }
-        usedBits += cost;
-        chosen.push_back(&candidate);
+
+        uint64_t foundFrom = 0;  // From which snapshot on the client finds every entity that the component names.
+        auto bySlot = [&](EntityId named) {
+            // Zero for one that is gone, as in NetType::encode().
+            if (!m_scene.isAlive(named)) return 0u;
+            foundFrom = std::max(foundFrom, m_baseline.foundFrom(named));
+            return named.slot();
+        };
+        Network::BitWriter writer(encoded, MAX_COMPONENT_BYTES);
+        row.encodeWith(m_scene, entity, writer, EntityNamer(bySlot));
+        if (writer.overflowed()) {
+            m_stats.oversized |= 1u << type;
+            continue;
+        }
+
+        // One that the client read before it had an entity that the component names holds none in its place.
+        const NetBaseline::Told* told = m_baseline.find(entity, type);
+        const bool isRead  = told && told->settled() && told->confirmed >= foundFrom;
+        const bool isKnown = isRead && told->as == NetBaseline::Told::As::There && told->bytes == encoded;
+
+        // What the client has for certain is left out. The client's own entity is sent again, because the client has overwritten it with its prediction, except for its NetSpawn.
+        const bool resent = out.owner && !isSpawn;
+        if (!resent && isKnown) continue;
+
+        const uint32_t bits = static_cast<uint32_t>(writer.bitCount());
+        out.mask |= 1u << type;
+        out.bits += bits;
+        if (isSpawn) out.spawnBits = bits;
+        out.components.push_back({encoded, bits, type});
+    }
+
+    if (out.mask == 0 && out.removed == 0) return std::nullopt;
+    // The mask, the bit that says whether removals follow, and their mask.
+    out.bits += typeCount + 1 + (out.removed != 0 ? typeCount : 0);
+    out.describedIn = m_baseline.describedIn(entity);
+    return out;
+}
+
+uint32_t SnapshotWriter::headerBits() const {
+    uint32_t bits = EMPTY_BITS;
+    for (const NetBaseline::Lost& gone : m_scratch.lost) bits += lostBits(gone);
+    return bits;
+}
+
+// The gap to an entry counts from the one before it, so each candidate is counted at its place among those chosen already. Then all that is chosen fits, and none is left out as it is written.
+void SnapshotWriter::choose(uint32_t budgetBits) {
+    std::vector<Candidate*>& chosen = m_scratch.chosen;
+    uint32_t used    = headerBits();
+    uint32_t withOwn = EMPTY_BITS;  // Of a snapshot of the client's own entity alone, already spawned.
+    for (Candidate& candidate : m_scratch.candidates) {
+        const auto after = std::lower_bound(
+            chosen.begin(),
+            chosen.end(),
+            candidate.slot,
+            [](const Candidate* one, uint32_t slot) { return one->slot < slot; }
+        );
+        const uint32_t before = after == chosen.begin() ? 0 : (*(after - 1))->slot;
+        const uint32_t next   = after == chosen.end() ? 0 : (*after)->slot;
+        const uint32_t added  = addedBits(candidate, before, next);
+        if (used + added > budgetBits) {
+            ++m_stats.entitiesDeferred;
+            if (withOwn + addedBits(candidate, 0, 0) > budgetBits) m_stats.tooLarge = candidate.entity;
+            continue;
+        }
+        used += added;
+        if (candidate.owner) withOwn += added - candidate.spawnBits;
+        chosen.insert(after, &candidate);
     }
 }
 
-/**
- * @brief Write the chosen entries, in the slot order they were sorted into.
- *
- * @param chosen      The entries, by slot; each one's bytes move into @p pending.
- * @param typeCount   Width of each entry's component mask.
- * @param budgetBits  The ceiling for the body.
- * @param writtenBits What the header and the owner's reserved room have spent;
- *                    the owner is charged at the widest gap, as the one entry
- *                    that may exceed the budget.
- * @param writer      The packet.
- * @param pending     Gains one change per component written.
- * @param stats       Counts what was written and what was deferred.
- */
-void writeChosen(
-    const std::vector<Candidate*>& chosen,
-    uint32_t typeCount,
-    uint32_t budgetBits,
-    uint32_t writtenBits,
-    BitWriter& writer,
-    NetBaseline::Pending& pending,
-    NetSnapshotStats& stats
-) {
-    uint32_t previous = 0;
-    for (Candidate* candidate : chosen) {
-        // Skipped, not stopped, so a smaller entry behind still goes and the
-        // owner is written wherever slot order puts it.
-        const uint32_t gap  = candidate->slot - previous;
-        const uint32_t cost = 1 + gapBits(gap) + candidate->bits;
-        if (!candidate->owner) {
-            if (writtenBits + cost > budgetBits) {
-                ++stats.entitiesDeferred;
-                continue;
-            }
-            writtenBits += cost;
-        }
+NetSnapshotStats SnapshotWriter::write(uint16_t sequence, Network::BitWriter& out) {
+    const std::vector<NetBaseline::Lost>& lost = m_scratch.lost;
+    const size_t startBits = out.bitCount();
 
-        writer.boolean(true);
-        writeGap(writer, gap);
+    out.writeBits(static_cast<uint32_t>(lost.size()), LOST_COUNT_BITS);
+    for (const NetBaseline::Lost& gone : lost) writeLost(out, gone);
+
+    NetBaseline::Pending pending;
+    pending.sequence = sequence;
+    for (const NetBaseline::Lost& gone : lost) pending.ended.push_back(gone.slot);
+
+    writeChosen(out, pending);
+    out.writeBool(false);
+
+    if (out.overflowed()) return m_stats;
+
+    m_baseline.recordPending(std::move(pending));
+    m_stats.bytesWritten = static_cast<uint32_t>((out.bitCount() - startBits + 7u) / 8u);
+    return m_stats;
+}
+
+void SnapshotWriter::writeChosen(Network::BitWriter& out, NetBaseline::Pending& pending) {
+    const uint32_t typeCount = static_cast<uint32_t>(m_types.size());
+    uint32_t previous = 0;
+    for (Candidate* candidate : m_scratch.chosen) {
+        out.writeBool(true);
+        writeGap(out, candidate->slot - previous);
         previous = candidate->slot;
 
-        writer.bits(candidate->mask, typeCount);
-        writer.boolean(candidate->removed != 0);
-        if (candidate->removed != 0) writer.bits(candidate->removed, typeCount);
+        out.writeBits(candidate->mask, typeCount);
+        out.writeBool(candidate->removed != 0);
+        if (candidate->removed != 0) out.writeBits(candidate->removed, typeCount);
         for (uint32_t type = 0; type < typeCount; ++type) {
             if (candidate->removed & (1u << type)) {
-                pending.changes.push_back({candidate->entity, candidate->slot, type, {}, true});
+                pending.changes.push_back({candidate->entity, type, {}, true});
             }
         }
-        // Moved: the candidates die with this snapshot.
         for (Candidate::Encoded& component : candidate->components) {
-            writer.append(component.bytes.data(), component.bits);
-            pending.changes.push_back(
-                {candidate->entity, candidate->slot, component.type, std::move(component.bytes)}
-            );
+            out.append(component.bytes.data(), component.bits);
+            pending.changes.push_back({candidate->entity, component.type, std::move(component.bytes)});
         }
-        ++stats.entitiesWritten;
-        stats.componentsWritten += static_cast<uint32_t>(candidate->components.size());
+        ++m_stats.entitiesWritten;
+        m_stats.componentsWritten += static_cast<uint32_t>(candidate->components.size());
     }
 }
 
 } // namespace
 
-const NetBaseline::Confirmed* NetBaseline::find(EntityId entity, uint32_t type) const {
+const NetBaseline::Told* NetBaseline::find(EntityId entity, uint32_t type) const {
     const auto found = m_entities.find(entity.slot());
     if (found == m_entities.end() || found->second.entity != entity) return nullptr;
     if (type >= found->second.components.size()) return nullptr;
-    const Confirmed& confirmed = found->second.components[type];
-    return confirmed.held ? &confirmed : nullptr;
+    const Told& told = found->second.components[type];
+    return told.as != Told::As::Nothing ? &told : nullptr;
 }
 
-void NetBaseline::hold(Pending && pending) {
+bool NetBaseline::mayHave(EntityId entity, uint32_t type, bool spawned) const {
+    if (const Told* told = find(entity, type)) return told->as == Told::As::There || !told->settled();
+    if (spawned) return true;
+    const auto found = m_entities.find(entity.slot());
+    return found != m_entities.end() && found->second.entity == entity && found->second.loaded;
+}
+
+uint64_t NetBaseline::describedIn(EntityId entity) const {
+    const auto found = m_entities.find(entity.slot());
+    return found != m_entities.end() && found->second.entity == entity ? found->second.describedIn : 0;
+}
+
+uint64_t NetBaseline::foundFrom(EntityId named) const {
+    const auto found = m_entities.find(named.slot());
+    if (found == m_entities.end() || found->second.entity != named || found->second.loaded) return 0;
+    // One that took the slot of another is described in the snapshot that says the other's end.
+    const EntityRecord& record = found->second;
+    return record.describedIn != 0 || record.ending ? record.foundFrom : 0;
+}
+
+void NetBaseline::recordPending(Pending && pending) {
+    pending.order = ++m_recorded;
+    for (Pending::Change& change : pending.changes) {
+        // gatherLost() has seen this world, so a record of the slot is of this entity.
+        EntityRecord& record = m_entities.try_emplace(change.entity.slot(), EntityRecord{change.entity}).first->second;
+        if (record.components.size() <= change.type) record.components.resize(change.type + 1);
+        record.describedIn = pending.order;
+
+        Told& told = record.components[change.type];
+        const Told::As as = change.removed ? Told::As::Gone : Told::As::There;
+        if (told.as != as || told.bytes != change.bytes) told.since = pending.order;
+        told.as    = as;
+        told.bytes = std::move(change.bytes);
+    }
+
     m_pending.push_back(std::move(pending));
+    while (m_pending.front().order + m_reach <= m_recorded) m_pending.erase(m_pending.begin());
 }
 
 void NetBaseline::confirm(uint16_t sequence) {
@@ -294,213 +399,147 @@ void NetBaseline::confirm(uint16_t sequence) {
     );
     if (found == m_pending.end()) return;
 
-    for (Pending::Change& change : found->changes) {
-        EntityRecord& record = m_entities[change.slot];
-
-        // The occupant changed since: nothing confirmed is true of the new one.
-        if (record.entity != change.entity) record = EntityRecord{change.entity, {}};
-        if (record.components.size() <= change.type) record.components.resize(change.type + 1);
-
-        Confirmed& confirmed = record.components[change.type];
-
-        // A bounded distance, not plain newer-than: a component idle past half
-        // the sequence space would invert it and be resent forever. A removal is
-        // a change like any: a late older one must not bring the component back.
-        const uint16_t heldIsNewerBy = static_cast<uint16_t>(confirmed.sequence - found->sequence);
-        if (confirmed.folded && heldIsNewerBy != 0 && heldIsNewerBy <= ACK_WINDOW) continue;
-
-        confirmed.bytes    = std::move(change.bytes);
-        confirmed.sequence = found->sequence;
-        confirmed.held     = !change.removed;
-        confirmed.folded   = true;
+    // An older snapshot can be acknowledged after a newer one.
+    for (const Pending::Change& change : found->changes) {
+        const auto record = m_entities.find(change.entity.slot());
+        if (record == m_entities.end() || record->second.entity != change.entity) continue;
+        uint64_t& confirmed = record->second.components[change.type].confirmed;
+        uint64_t& foundFrom = record->second.foundFrom;
+        confirmed = std::max(confirmed, found->order);
+        foundFrom = std::min(foundFrom, found->order);
     }
-    // Only the reported occupant: whatever took the slot since may be confirmed.
-    for (EntityId gone : found->forgotten) {
-        const auto record = m_entities.find(gone.slot());
-        if (record != m_entities.end() && record->second.entity == gone) m_entities.erase(record);
+    for (const uint32_t slot : found->ended) {
+        const auto record = m_entities.find(slot);
+        if (record == m_entities.end() || found->order < record->second.endedIn) continue;
+        record->second.ending = false;
+        if (!record->second.entity) m_entities.erase(record);
     }
 
     m_pending.erase(found);
 }
 
-void NetBaseline::expire(uint16_t sequence) {
-    const auto expired = std::remove_if(
-        m_pending.begin(),
-        m_pending.end(),
-        [sequence](const Pending& p) { return static_cast<uint16_t>(sequence - p.sequence) > ACK_WINDOW; }
-    );
-    m_pending.erase(expired, m_pending.end());
-}
-
-void NetBaseline::gatherLost(const Scene& scene, std::vector<EntityId>& out) const {
+void NetBaseline::gatherLost(const Scene& scene, uint32_t tick, size_t most, std::vector<Lost>& out) {
     out.clear();
-    for (const auto& [slot, record] : m_entities) {
-        if (!scene.isAlive(record.entity)) out.push_back(record.entity);
+    for (auto& [slot, record] : m_entities) {
+        const EntityId now = scene.liveAt(slot);
+        if (record.entity != now) {
+            if (record.entity) {
+                record.ending  = true;
+                record.endedIn = UINT64_MAX;
+                record.components.clear();
+            }
+            record.entity      = now;
+            record.loaded      = false;
+            record.describedIn = 0;
+            record.foundFrom   = UINT64_MAX;
+            record.since       = NET_NEVER;
+        }
+        if (record.ending) out.push_back({slot});
     }
-    // Sorted, for the gap encoding and for the same bytes from the same world.
-    std::sort(out.begin(), out.end(), [](EntityId a, EntityId b) { return a.slot() < b.slot(); });
+
+    // A server whose time stands makes several snapshots of one tick, and a client knows them by their tick alone.
+    const uint32_t from = tick == std::exchange(m_tick, tick) ? tick + 1 : tick;
+
+    // The same world gives the same bytes, and the writer searches them by slot.
+    std::sort(out.begin(), out.end(), [](const Lost& a, const Lost& b) { return a.slot < b.slot; });
+    for (size_t i = 0; i < out.size(); ++i) {
+        EntityRecord& record = m_entities.at(out[i].slot);
+        if (i >= most) {
+            // This snapshot has no room to say it, so the count of those that did starts over.
+            record.since = NET_NEVER;
+            continue;
+        }
+        record.endedIn = std::min(record.endedIn, m_recorded + 1);
+        if (record.entity && record.since == NET_NEVER) record.since = from;
+        out[i].since = record.since;
+    }
 }
 
 NetSnapshotStats writeSnapshot(
     const Scene& scene,
-    const NetSchema& schema,
     const NetSilenceMap& silence,
+    uint32_t tick,
     uint16_t sequence,
     const NetBudget& budget,
     NetBaseline& baseline,
-    BitWriter& out
+    Network::BitWriter& out
 ) {
     PROFILE_SCOPE("writeSnapshot");
-    NetSnapshotStats stats;
-    const uint32_t typeCount = static_cast<uint32_t>(schema.size());
-    const size_t   startBits = out.bitCount();
-
-    baseline.expire(sequence);
-
-    SnapshotScratch&         scratch    = t_scratch;
-    std::vector<EntityId>&   lost       = scratch.lost;
-    std::vector<uint32_t>&   unreported = scratch.unreported;
-    std::vector<Candidate>&  candidates = scratch.candidates;
-    std::vector<Candidate*>& chosen     = scratch.chosen;
-    unreported.clear();
-    candidates.clear();
-    chosen.clear();
-
-    baseline.gatherLost(scene, lost);
-
-    // Past the cap, a slot's new occupant is not described until the old is
-    // reported gone, or it would decode onto the old one.
-    for (size_t i = MAX_LOST_PER_SNAPSHOT; i < lost.size(); ++i) unreported.push_back(lost[i].slot());
-    if (lost.size() > MAX_LOST_PER_SNAPSHOT) lost.resize(MAX_LOST_PER_SNAPSHOT);
-    stats.entitiesLost = static_cast<uint32_t>(lost.size());
-
-    const uint32_t ownerSlot = budget.owner ? budget.owner.slot() : UINT32_MAX;
-    const int      spawnType = schema.indexOf(NET_SPAWN_TYPE);
-
-    scene.forEachEntity([&](EntityId entity) {
-        ++stats.entitiesConsidered;
-
-        // Silence keeps state off the wire, never what an entity is: its
-        // NetSpawn is still said.
-        const bool silenced = silence.of(entity) != NetSilence::None;
-        if (silenced && (spawnType < 0 || !schema.types()[spawnType].has(scene, entity))) return;
-
-        if (std::binary_search(unreported.begin(), unreported.end(), entity.slot())) {
-            ++stats.entitiesDeferred;
-            return;
-        }
-
-        Candidate candidate;
-        if (buildCandidate(
-            scene,
-            schema,
-            sequence,
-            entity,
-            entity.slot() == ownerSlot,
-            silenced,
-            spawnType,
-            baseline,
-            scratch.encoded,
-            candidate
-        )) {
-            candidates.push_back(std::move(candidate));
-        }
-    });
-
-    // The owner first, then by how long each has waited, so deferral rises.
-    std::stable_sort(
-        candidates.begin(),
-        candidates.end(),
-        [](const Candidate& a, const Candidate& b) {
-            if (a.owner != b.owner) return a.owner;
-            if (a.age != b.age)     return a.age > b.age;
-            return a.slot < b.slot;
-        }
-    );
-
-    const uint32_t budgetBits = budget.bytes * 8;
-    // The count field, the lost slots, and the bit that ends the entry list.
-    const uint32_t headerBits = 8 + static_cast<uint32_t>(lost.size()) * LARGE_GAP_BITS + 1;
-
-    chooseWithinBudget(candidates, budgetBits, headerBits, chosen, stats);
-
-    // Written in slot order so the id is a small gap from the one before.
-    std::sort(
-        chosen.begin(),
-        chosen.end(),
-        [](const Candidate* a, const Candidate* b) { return a->slot < b->slot; }
-    );
-
-    out.bits(static_cast<uint32_t>(lost.size()), 8);
-    for (EntityId gone : lost) out.bits(gone.slot(), LARGE_GAP_BITS);
-
-    uint32_t written = headerBits;
-    for (const Candidate* candidate : chosen) {
-        if (candidate->owner) {
-            written += 1 + gapBits(SMALL_GAP) + candidate->bits;
-            break;
-        }
-    }
-
-    NetBaseline::Pending pending;
-    pending.sequence  = sequence;
-    pending.forgotten.assign(lost.begin(), lost.end());
-
-    writeChosen(chosen, typeCount, budgetBits, written, out, pending, stats);
-    out.boolean(false);
-
-    if (out.overflowed()) return stats;
-
-    baseline.hold(std::move(pending));
-    stats.bytesWritten = static_cast<uint32_t>((out.bitCount() - startBits + 7u) / 8u);
-    return stats;
+    SnapshotWriter writer(scene, silence, baseline, budget.owner);
+    writer.gatherLost(tick);
+    writer.gatherCandidates();
+    writer.choose(budget.bytes * 8);
+    return writer.write(sequence, out);
 }
 
-bool readSnapshot(
-    Scene& scene,
-    const NetSchema& schema,
-    BitReader& reader,
-    NetNames& names,
-    std::vector<EntityId>* touched,
-    std::vector<EntityId>* lost
-) {
-    PROFILE_SCOPE("readSnapshot");
-    const uint32_t typeCount = static_cast<uint32_t>(schema.size());
+bool outlineSnapshot(Network::BitReader& in, uint32_t heard, NetSnapshotOutline& outline) {
+    PROFILE_SCOPE("outlineSnapshot");
+    outline.lost.clear();
+    outline.described.clear();
+    outline.spawned.clear();
 
-    const uint32_t lostCount = reader.bits(8);
+    const uint32_t lostCount = in.readBits(LOST_COUNT_BITS);
     for (uint32_t i = 0; i < lostCount; ++i) {
-        const uint32_t slot = reader.bits(LARGE_GAP_BITS);
-        if (reader.failed()) return false;
-        if (const EntityId named = names.find(scene, slot); named && lost) lost->push_back(named);
-        names.forget(scene, slot);
+        uint32_t since = NET_NEVER;
+        const uint32_t slot = readLost(in, since);
+        if (since > heard) outline.lost.push_back(slot);
     }
 
-    uint32_t previous = 0;
-    while (reader.boolean()) {
-        if (reader.failed()) return false;
+    const std::vector<NetType>& types = NetSchema::types();
+    const int transform = NetSchema::indexOf(Reflect::Traits<Transform>::NAME);
+    const int body      = NetSchema::indexOf(Reflect::Traits<Rigidbody>::NAME);
+    const int spawn     = NetSchema::indexOf(Reflect::Traits<NetSpawn>::NAME);
 
-        const uint32_t slot = previous + readGap(reader);
-        previous = slot;
-
-        const uint32_t mask    = reader.bits(typeCount);
-        const uint32_t removed = reader.boolean() ? reader.bits(typeCount) : 0;
-        if (reader.failed()) return false;
-
-        // Made, not refused: the server may have made it since.
-        const EntityId entity = names.claim(scene, slot);
-        if (!entity) return false;
-
-        for (uint32_t type = 0; type < typeCount; ++type) {
-            if (removed & (1u << type)) schema.types()[type].remove(scene, entity);
+    uint32_t slot = 0;
+    while (in.readBool()) {
+        slot += readGap(in);
+        NetSnapshotOutline::Described& entity = outline.described.emplace_back();
+        entity.slot    = slot;
+        entity.said    = in.readBits(static_cast<uint32_t>(types.size()));
+        entity.removed = in.readBool() ? in.readBits(static_cast<uint32_t>(types.size())) : 0;
+        entity.from    = in.bitCount();
+        if (in.failed() || slot == 0 || slot > SlotAllocator::MAX_CLAIMED_INDEX) return false;
+        for (int type = 0; type < static_cast<int>(types.size()); ++type) {
+            if (!(entity.said & (1u << type))) continue;
+            if (type == transform) {
+                netDecode(entity.at.emplace(), in);
+            } else if (type == body) {
+                Rigidbody said;
+                netDecode(said, in);
+                entity.teleports = said.teleports;
+            } else if (type == spawn) {
+                NetSpawn said;
+                netDecode(said, in);
+                // The decoder clears the path of a spawn it refuses.
+                if (!said.prefab.empty()) outline.spawned.push_back(std::move(said.prefab));
+            } else {
+                types[static_cast<size_t>(type)].skip(in);
+            }
+            if (in.failed()) return false;
         }
-
-        for (uint32_t type = 0; type < typeCount; ++type) {
-            if (!(mask & (1u << type))) continue;
-            if (!schema.types()[type].decode(scene, entity, reader)) return false;
-        }
-        if (touched) touched->push_back(entity);
     }
-    return !reader.failed();
+    return !in.failed();
+}
+
+void readDescribed(
+    Scene& scene,
+    EntityId entity,
+    uint32_t types,
+    const std::vector<uint8_t>& packet,
+    const NetSnapshotOutline::Described& described,
+    const EntityResolver& resolve
+) {
+    const std::vector<NetType>& schema = NetSchema::types();
+    for (uint32_t type = 0; type < schema.size(); ++type) {
+        if (described.removed & types & (1u << type)) schema[type].remove(scene, entity);
+    }
+    Network::BitReader in(packet.data(), packet.size(), described.from);
+    for (uint32_t type = 0; type < schema.size(); ++type) {
+        if (!(described.said & (1u << type))) continue;
+        if (types & (1u << type)) schema[type].decode(scene, entity, in, resolve);
+        else                      schema[type].skip(in);
+    }
+    VKM_ASSERT(!in.failed(), "outlineSnapshot() accepted this body");
 }
 
 } // namespace Vkm::Engine

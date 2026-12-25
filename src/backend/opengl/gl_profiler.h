@@ -1,11 +1,9 @@
 #pragma once
 
 /**
- * @brief OpenGL GPU profiler facade over Tracy.
+ * @brief GPU profiler macros over Tracy, with the CPU macros of profiler.h.
  *
- * TracyOpenGL.hpp inlines GL timer queries into the caller's TU without a loader, so this pulls
- * GLEW first: a non-OpenGL target fails fast rather than breaking silently on include order.
- * Also pulls in the CPU macros from profiler.h.
+ * TracyOpenGL.hpp inlines GL timer queries without a loader, so this includes vkm_opengl/core/gl.h first: a target without OpenGL fails to compile, not silently.
  *
  *   PROFILE_GPU_CONTEXT();   // once, on the GL thread, after the GL context exists
  *   PROFILE_GPU_COLLECT();   // once per frame, after GPU work has been submitted
@@ -13,11 +11,11 @@
  *   PROFILE_GPU_SCOPE_NAMED(passName.c_str());  // dynamic name
  */
 
-#include "debug/profiler.h"
+#include "base/profiler.h"
 
 #if VKM_PROFILER
 
-#include <GL/glew.h>
+#include "vkm_opengl/core/gl.h"
 #include <tracy/TracyOpenGL.hpp>
 
 #define PROFILE_GPU_CONTEXT()               TracyGpuContext

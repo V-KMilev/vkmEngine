@@ -1,0 +1,17 @@
+{
+  "clips": {
+    "clip0": {
+      "markers": [
+        {
+          "name": "footstep",
+          "time": 0.328
+        },
+        {
+          "name": "footstep",
+          "time": 0.643
+        }
+      ],
+      "rig": "assets/character/mannequin.glb:skeleton"
+    }
+  }
+}

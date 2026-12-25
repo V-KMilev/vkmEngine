@@ -1,0 +1,25 @@
+{
+  "warmupSeconds": 10,
+  "seconds": 20,
+  "tiers": [
+    {
+      "tier": "Max",
+      "averageMs": 16.67,
+      "low1Ms": 16.67
+    },
+    {
+      "tier": "Performance",
+      "averageMs": 16.67,
+      "low1Ms": 16.67
+    }
+  ],
+  "views": [
+    {
+      "name": "arena"
+    },
+    {
+      "name": "doubled",
+      "scene": "scenes/doubled.json"
+    }
+  ]
+}

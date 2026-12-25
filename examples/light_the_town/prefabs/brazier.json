@@ -1,0 +1,744 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                1.1,
+                0.0
+              ],
+              "halfExtents": [
+                0.5,
+                0.5,
+                0.5
+              ],
+              "halfHeight": 0.36,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.74,
+              "shape": "Capsule"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Brazier"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "fade": 1.5,
+                "kind": "Brazier"
+              },
+              "type": "Lamp"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Pit"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.042,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/charred_wood.material",
+          "mesh": "assets/meshes/logs.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Logs"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Lit"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 3
+    },
+    {
+      "components": {
+        "LOD": {
+          "bias": 1.0,
+          "levels": [
+            {
+              "fromDistance": 9.657,
+              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod1"
+            },
+            {
+              "fromDistance": 24.142,
+              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod2"
+            }
+          ]
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/stone_fire_pit_1k_mat0.material",
+          "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "stone_fire_pit"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    },
+    {
+      "components": {
+        "Light": {
+          "color": [
+            1.0,
+            0.55,
+            0.25
+          ],
+          "flicker": 0.25,
+          "inCaptures": true,
+          "innerConeAngle": 0.5,
+          "intensity": 8.0,
+          "outerConeAngle": 0.785,
+          "radius": 10.0,
+          "shadowDistance": 100.0,
+          "shadowPriority": 0,
+          "shadows": "None",
+          "sourceRadius": 0.25,
+          "type": "Point"
+        },
+        "Name": {
+          "value": "Light"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.1,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 4,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Flames"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            2.0,
+            0.0
+          ],
+          "angle": 0.15,
+          "blend": "Additive",
+          "bounce": 0.0,
+          "burst": 0,
+          "burstOnStart": true,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  0.85,
+                  0.5,
+                  0.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  0.62,
+                  0.22,
+                  1.0
+                ],
+                "time": 0.15
+              },
+              {
+                "color": [
+                  1.0,
+                  0.32,
+                  0.06,
+                  0.6
+                ],
+                "time": 0.6
+              },
+              {
+                "color": [
+                  0.6,
+                  0.1,
+                  0.02,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.5,
+          "emission": 0.0,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 2.5,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 0.9,
+            "min": 0.5
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "normalMap": "",
+          "radius": 0.14,
+          "randomFrame": false,
+          "rate": 100.0,
+          "ratePerMeter": 0.0,
+          "render": "Stretched",
+          "rotation": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Cone",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.13,
+            "min": 0.07
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.3
+              }
+            ]
+          },
+          "softness": 0.6,
+          "speed": {
+            "max": 1.2,
+            "min": 0.7
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.12,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 0.8,
+          "turbulenceScale": 1.5
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 4,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Embers"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            0.4,
+            0.0
+          ],
+          "angle": 0.4,
+          "blend": "Additive",
+          "bounce": 0.0,
+          "burst": 0,
+          "burstOnStart": true,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  0.75,
+                  0.35,
+                  1.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  0.35,
+                  0.05,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.6,
+          "emission": 0.0,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 8.0,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 2.0,
+            "min": 1.2
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "normalMap": "",
+          "radius": 0.14,
+          "randomFrame": false,
+          "rate": 8.0,
+          "ratePerMeter": 0.0,
+          "render": "Stretched",
+          "rotation": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Cone",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.012,
+            "min": 0.006
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 0.5
+              }
+            ]
+          },
+          "softness": 0.3,
+          "speed": {
+            "max": 1.2,
+            "min": 0.6
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.04,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 1.0,
+          "turbulenceScale": 0.8
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 4,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Smoke"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.08,
+            0.1,
+            0.03
+          ],
+          "angle": 0.25,
+          "blend": "Alpha",
+          "bounce": 0.0,
+          "burst": 0,
+          "burstOnStart": true,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  0.14,
+                  0.13,
+                  0.12,
+                  0.0
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  0.16,
+                  0.15,
+                  0.14,
+                  0.15
+                ],
+                "time": 0.15
+              },
+              {
+                "color": [
+                  0.22,
+                  0.22,
+                  0.23,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 0.3,
+          "emission": 0.0,
+          "emitting": true,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 0.0,
+          "lifetime": {
+            "max": 8.0,
+            "min": 5.0
+          },
+          "lightColor": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 1.0,
+          "normalMap": "",
+          "radius": 0.15,
+          "randomFrame": false,
+          "rate": 5.0,
+          "ratePerMeter": 0.0,
+          "render": "Billboard",
+          "rotation": {
+            "max": 3.14,
+            "min": 0.0
+          },
+          "seenBy": "All",
+          "shape": "Cone",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.4,
+            "min": 0.25
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 0.6
+              },
+              {
+                "time": 1.0,
+                "value": 3.0
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 0.8,
+            "min": 0.5
+          },
+          "spin": {
+            "max": 0.3,
+            "min": -0.3
+          },
+          "stretch": 0.0,
+          "texture": "",
+          "trailLength": 0.0,
+          "turbulence": 0.25,
+          "turbulenceScale": 0.5
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.4,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 4,
+      "uid": 8
+    },
+    {
+      "components": {
+        "AudioSource": {
+          "acoustics": true,
+          "bus": "",
+          "clip": "assets/audio/fire.flac",
+          "loop": true,
+          "maxDistance": 25.0,
+          "minDistance": 1.5,
+          "pitch": 1.0,
+          "playOnStart": true,
+          "priority": 0,
+          "rolloff": "Inverse",
+          "spatial": true,
+          "volume": 1.0
+        },
+        "Name": {
+          "value": "Crackle"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.12,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 4,
+      "uid": 9
+    }
+  ],
+  "nextUid": 10,
+  "version": 6
+}

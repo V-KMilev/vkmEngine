@@ -1,23 +1,19 @@
 #pragma once
 
-#include <cstdint>
+#include <algorithm>
 
 namespace Vkm::Engine {
 
-/**
- * @brief Frames a moved or resized capture holds still before it bakes again.
- *
- * A bake is costly and a box being dragged changes every frame: until it settles, the last bake
- * stands.
- */
-inline constexpr uint32_t CAPTURE_SETTLE_FRAMES = 8;
+inline constexpr float CAPTURE_REST = 1.0f;  ///< Seconds between a change and the capture after it, and between two refreshes of one capture, so what is dragged keeps its last light.
 
 /**
- * @brief What a capture is asked for, and for how many frames running it has been the same.
+ * @brief What a capture would be made from, and whether it has stayed the same for CAPTURE_REST.
  *
- * @tparam Ask Where and how the capture would be made, comparable for equality.
+ * A capture never made, or one a world owes behind the loading screen (ArrivalStages::Stage::Captures), does not wait for it.
+ *
+ * @tparam Source Where and how the capture would be made, comparable for equality.
  */
-template <typename Ask>
+template <typename Source>
 class CaptureSettle {
     public:
         CaptureSettle()  = default;
@@ -31,28 +27,29 @@ class CaptureSettle {
 
     public:
         /**
-         * @brief Note this frame's ask, counting the frames it has held.
+         * @brief Notes what this frame would make the capture from; once a frame.
          *
-         * @param now What this frame asks for.
+         * @param now     This frame's source.
+         * @param seconds Since the last frame (RenderView::frameSeconds).
          */
-        void see(const Ask& now) {
+        void see(const Source& now, float seconds) {
             if (now == m_last) {
-                if (m_still < CAPTURE_SETTLE_FRAMES) ++m_still;
-                return;
+                m_still = std::min(m_still + seconds, CAPTURE_REST);
+            } else {
+                m_last  = now;
+                m_still = 0.0f;
             }
-            m_last  = now;
-            m_still = 0;
         }
 
-        /// Whether the ask has held CAPTURE_SETTLE_FRAMES frames.
-        bool settled() const { return m_still >= CAPTURE_SETTLE_FRAMES; }
+        /// Whether it has stayed the same for CAPTURE_REST.
+        bool settled() const { return m_still >= CAPTURE_REST; }
 
-        /// The last ask seen.
-        const Ask& last() const { return m_last; }
+        /// The last source seen.
+        const Source& last() const { return m_last; }
 
     private:
-        Ask      m_last{};
-        uint32_t m_still = 0;  ///< Frames m_last has held, up to CAPTURE_SETTLE_FRAMES.
+        Source m_last{};
+        float  m_still = 0.0f;  ///< Seconds m_last has stayed the same, up to CAPTURE_REST.
 };
 
 } // namespace Vkm::Engine

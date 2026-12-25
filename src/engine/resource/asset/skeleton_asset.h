@@ -7,82 +7,59 @@
 
 #include <glm/glm.hpp>
 
-#include "ecs/component/core/transform.h"
+#include "resource/asset/bone_pose.h"
 #include "resource/resource.h"
-#include "resource/resource_handle.h"
+#include "resource/handle.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief One joint of a rig: its authoring name and the index of its parent.
+ * @brief One joint of a rig.
  *
- * The name is the joint's only durable identity (see SkeletonAsset::indexOf).
+ * Files and code refer to it by its name (SkeletonAsset::indexOf), as its index can change when the rig is imported again.
  */
 struct Bone {
     std::string name;
-    int32_t     parent = -1;  ///< -1 for a root. INVARIANT: parent < this bone's own index.
+    int32_t     parent = -1;  ///< The parent's index, always below this bone's own; -1 for a root.
 };
 
 /**
- * @brief A rig: a flat, parent-before-child bone array plus its bind pose.
+ * @brief A rig: an array of bones with each parent before its children, and the bind pose.
  *
- * Bones are indices, not entities. `parent < index` is validated by
- * findSkeletonFault, so a pose composes in one forward loop and a cycle is
- * unrepresentable. The three vectors are parallel.
+ * The three arrays have the same length.
  */
 struct SkeletonAsset : public Resource {
+    static constexpr uint32_t MAX_BONES = 1u << 16;  ///< What a vertex can name in the 16 bits of SkinVertex::bones.
+
     std::vector<Bone>      bones;
-    std::vector<glm::mat4> inverseBind;  ///< Rig model space -> this bone's space, at bind.
+    std::vector<glm::mat4> inverseBind;  ///< From the rig's model space to the bone's own space, in the bind pose.
+
+    std::vector<BonePose>  bindPose;  ///< Each bone's pose relative to its parent, used where a clip has no keys for the bone. It cannot be worked out exactly from `inverseBind` once a bone has a scale.
 
     /**
-     * @brief Each bone's local TRS at bind, used wherever a clip has no channel
-     *        for it.
+     * @brief The index of a bone.
      *
-     * Stored: deriving it from `inverseBind` is lossy once a bone carries scale.
-     */
-    std::vector<Transform> bindPose;
-
-    /**
-     * @brief The index of the bone called @p name, or -1 when the rig has none.
+     * It searches every bone, so look a bone up once and keep the index.
      *
-     * Linear; resolve once and keep the index rather than calling it per frame.
-     *
-     * @param name Bone name to look for.
-     * @return Index into `bones`, or -1.
+     * @param name The bone's name.
+     * @return The index in `bones`, or -1 when the rig has no such bone.
      */
     int32_t indexOf(std::string_view name) const;
-
-    /**
-     * @brief The index of the bone called @p name, in whatever namespace the rig's exporter gave it.
-     *
-     * For code that names a joint the same on every rig: "Hips" finds "mixamorig:Hips". A bone named
-     * exactly @p name wins; otherwise the first whose unqualifiedBoneName is @p name. Linear, as
-     * indexOf is.
-     *
-     * @param name Bone name to look for, with or without a namespace.
-     * @return Index into `bones`, or -1.
-     */
-    int32_t indexOfUnqualified(std::string_view name) const;
 };
 
 /**
- * @brief A bone's name without its rig's namespace: "mixamorig:Hips" is "Hips".
+ * @brief A bone's name without the namespace, which is everything up to the last colon: "rig:Hips" becomes "Hips".
  *
- * The namespace is everything up to the last colon; a name ending in a colon is kept whole.
- *
- * @param name Bone name as the rig spells it.
- * @return The part after the namespace, a view into @p name.
+ * @param name The bone's name as the rig has it. One that ends in a colon is returned whole.
+ * @return The part after the namespace, as a view into @p name.
  */
 std::string_view unqualifiedBoneName(std::string_view name);
 
 /**
- * @brief Why @p skeleton cannot be posed, or an empty string when it can.
+ * @brief Find why a rig cannot be posed: its three arrays differ in length, a parent does not come before its children, or it has more than MAX_BONES bones.
  *
- * What composing a pose relies on unchecked: parallel arrays, and every bone's
- * parent a bone before it.
- *
- * @param skeleton Rig to judge.
- * @return The first fault found, worded to follow "cannot be posed - ".
+ * @param skeleton The rig to check.
+ * @return The first fault found, worded to follow "cannot be posed - ", or an empty string when there is none.
  */
 std::string findSkeletonFault(const SkeletonAsset& skeleton);
 

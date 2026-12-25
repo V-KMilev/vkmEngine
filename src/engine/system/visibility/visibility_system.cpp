@@ -3,664 +3,1001 @@
 #include "system/visibility/visibility_system.h"
 
 #include <algorithm>
-#include <atomic>
+#include <cstring>
+#include <iterator>
+#include <string>
+#include <type_traits>
+#include <utility>
 
 #include <glm/gtc/constants.hpp>
 
-#include "logger.h"
+#include "vkm_log/logger.h"
 
 #include "core/clock.h"
-#include "debug/profiler.h"
-#include "platform/threading/thread_pool.h"
-#include "platform/window/window_manager.h"
+#include "base/fnv1a.h"
+#include "base/profiler.h"
+#include "vkm_platform/threading/thread_pool.h"
 
+#include "io/asset/asset_loader.h"
 #include "resource/resource_manager.h"
 #include "ecs/scene.h"
-#include "ecs/component/core/transform.h"
-#include "ecs/component/core/world_transform.h"
+#include "ecs/component/scene/name.h"
+#include "ecs/component/scene/transform.h"
+#include "ecs/component/scene/world_transform.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
+#include "ecs/component/landscape/water.h"
 
+#include "core/frame_work.h"
+#include "core/player_settings.h"
 #include "core/host_chrome.h"
-#include "core/math/bounds.h"
-#include "system/animation/pose_buffer.h"
-#include "system/ocean/ocean_data.h"
-#include "system/render/render_settings.h"
-#include "system/terrain/terrain_frame.h"
+#include "core/frame/hidden_set.h"
+#include "base/math/aabb.h"
+#include "core/frame/water/water_data.h"
+#include "core/frame/pose_buffer.h"
+#include "io/project/render_settings.h"
+#include "core/frame/terrain_frame.h"
 #include "system/visibility/culling.h"
-#include "system/visibility/host_view.h"
+#include "core/frame/host_view.h"
+#include "core/frame/arrival/render_readiness.h"
+#include "core/frame/arrival/scene_change.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-/**
- * @brief The box this frame's pose actually occupies, in the mesh's own space.
- *
- * The bind-pose box under-sizes a posed character, and an under-sized box culls
- * visible geometry. The posed bone-origin box is padded by `skinRadius` times
- * the largest bone scale; measured in mesh space, applied in rig space: exact
- * for a rigid bind transform, else conservative, as `maxBoneScale` is floored at 1.
- *
- * @param mesh Mesh being bounded.
- * @param slice The mesh's rig slice this frame, or null when nothing poses it.
- * @param outMin Filled with the low corner of the local-space box.
- * @param outMax Filled with the high corner.
- */
-void poseLocalBounds(const MeshAsset& mesh, const PoseSlice* slice, glm::vec3& outMin, glm::vec3& outMax) {
-    outMin = mesh.boundsMin;
-    outMax = mesh.boundsMax;
-    if (!slice || slice->count == 0) return;
+constexpr float PLANT_REACH_STEP       = 2.0f;  ///< How far a plant group's distance changes before its levels are picked again, in meters.
+constexpr float PLANT_HANDOVER_SECONDS = 0.5f;  ///< How long a plant group's new levels take to fade in over the old, in seconds.
 
-    const glm::vec3 pad(mesh.skinRadius * slice->maxBoneScale);
-    outMin = slice->originMin - pad;
-    outMax = slice->originMax + pad;
+template <typename Part>
+uint64_t objectKey(EntityId entity, const Part& part) {
+    const uint64_t named = fnv1a64Bytes(&entity, sizeof(entity));
+    return fnv1a64Bytes(&part, sizeof(part), named);
 }
 
-// What the cull records about each object, for the serial gather.
-constexpr uint8_t STATE_DRAWN   = 1u << 0;  ///< Goes into the scene-wide list.
-constexpr uint8_t STATE_VISIBLE = 1u << 1;  ///< The camera sees it.
-constexpr uint8_t STATE_CASTS   = 1u << 2;  ///< Goes into the scene list's caster prefix.
-constexpr uint8_t STATE_CHANGED = 1u << 3;  ///< Its columns or its lists differ from the last frame's.
+// The bind-pose box under-sizes a posed character. Exact for a rigid bind transform, else conservative, as maxBoneScale is at least 1.
+Math::AABB poseLocalBounds(const MeshAsset& mesh, const PoseSlice* slice) {
+    if (!slice || slice->count == 0) return mesh.bounds;
+    const glm::vec3 pad(mesh.skinRadius * slice->maxBoneScale);
+    return {slice->origins.min - pad, slice->origins.max + pad};
+}
 
-// The bits that put an object in the scene-wide list and its caster prefix.
-constexpr uint8_t STATE_LISTED = STATE_DRAWN | STATE_CASTS;
+float farthestOf(const Math::AABB& box, const glm::vec3& eye) {
+    return glm::length(glm::max(glm::abs(eye - box.min), glm::abs(eye - box.max)));
+}
 
-/**
- * @brief Pick the geometry for this entity at this distance.
- *
- * Distance is to the bounds centre, not the origin, so an object whose pivot
- * sits far from its body does not pop.
- *
- * @tparam LODStorage The LOD component's storage.
- * @param mesh       Its handle is the full-detail level, and the fallback.
- * @param lodStorage Null when the scene has no LOD components.
- * @param entityIdx  The entity's slot, which keys its LOD.
- * @param worldMin   World bounds' low corner.
- * @param worldMax   World bounds' high corner.
- * @param context    Supplies the camera position and LOD distance scale.
- * @return The chosen mesh; never empty when the Mesh component had one.
- */
-template <typename LODStorage>
-MeshHandle selectLOD(
+VisibilityContext cullContext(const CameraData& eye, float viewportHeight) {
+    const float projScaleY  = eye.projection[1][1];
+    const float denom       = projScaleY * viewportHeight;
+    const float minPixelsSq = Culling::MIN_PIXELS * Culling::MIN_PIXELS;
+    // A narrower view magnifies, so a level holds further out. Orthographic keeps the reference.
+    const bool perspective = eye.projection[3][3] == 0.0f;
+    const bool magnifies   = perspective && projScaleY > 0.0f;
+
+    VisibilityContext context;
+    context.frustum               = Math::extractFrustum(eye.viewProjection);
+    context.cameraPosition        = eye.position;
+    context.view                  = eye.view;
+    context.screenSizeThresholdSq = denom > 0.0f ? minPixelsSq / (denom * denom) : 0.0f;
+    context.lodDistanceScale      = magnifies ? LOD::REFERENCE_P11 / projScaleY : 1.0f;
+    context.perspective           = perspective;
+    return context;
+}
+
+float biasOf(const LOD& lod) {
+    return glm::max(lod.bias, glm::epsilon<float>());
+}
+
+struct LevelPick {
+    MeshHandle mesh;  ///< ObjectDraw::mesh.
+    ObjectFade fade;  ///< Across a hand-over, the next level and how far it has faded in.
+};
+
+// Distance is to the bounds center, not the origin, so an object whose pivot sits far from its body does not pop.
+LevelPick selectLOD(
     const Mesh& mesh,
-    const LODStorage* lodStorage,
-    uint32_t entityIdx,
-    const glm::vec3& worldMin,
-    const glm::vec3& worldMax,
+    const LOD* lod,
+    const Math::AABB& world,
     const VisibilityContext& context
 ) {
-    if (!lodStorage || !lodStorage->contains(entityIdx)) return mesh.mesh;
+    if (!lod) return {mesh.mesh, {}};
 
-    const LOD& lod = lodStorage->get(entityIdx);
-    if (lod.levels.empty()) return mesh.mesh;
-
-    const glm::vec3 centre = (worldMin + worldMax) * 0.5f;
-    const glm::vec3 delta  = centre - context.cameraPosition;
+    const glm::vec3 center = (world.min + world.max) * 0.5f;
+    const glm::vec3 delta  = center - context.cameraPosition;
     const float distance   = glm::length(delta);
-    const float bias       = glm::max(lod.bias, glm::epsilon<float>());
-    const float scaled     = distance * context.lodDistanceScale / bias;
+    const float scaled     = distance * context.lodDistanceScale / biasOf(*lod);
 
-    for (const LODLevel& level : lod.levels) {
-        if (scaled <= level.maxDistance) return level.mesh ? level.mesh : mesh.mesh;
+    // Level 0 is the Mesh, level i the LOD's i-th.
+    const auto meshOf = [&](size_t level) {
+        const MeshHandle own = level > 0 ? MeshHandle(lod->levels[level - 1].mesh) : MeshHandle{};
+        return own ? own : MeshHandle(mesh.mesh);
+    };
+    for (size_t level = 1; level <= lod->levels.size(); ++level) {
+        const float from = lod->levels[level - 1].fromDistance;
+        if (scaled <= from) return {meshOf(level - 1), {}};
+        const float band = from * Culling::FADE_BAND;
+        if (scaled < from + band) {
+            const MeshHandle next = meshOf(level);
+            if (next == meshOf(level - 1)) return {next, {}};
+            const float share = (scaled - from) / band;
+            return {meshOf(level - 1), {next, share, share}};
+        }
     }
 
-    // Past the last threshold the coarsest level keeps drawing; culling is Culling::isNearEnough's call.
-    const MeshHandle& last = lod.levels.back().mesh;
-    return last ? last : mesh.mesh;
+    // Past the last level's start it keeps drawing, to the camera's far plane.
+    return {meshOf(lod->levels.size()), {}};
 }
 
-// What the cull keeps about a fixed mesh between frames (VisibilitySystem::m_fixed).
-constexpr uint8_t FIXED_KEPT       = 1u << 0;  ///< Its columns are kept; zero is "work it out".
-constexpr uint8_t FIXED_DRAWN      = 1u << 1;  ///< As STATE_DRAWN.
-constexpr uint8_t FIXED_CASTS      = 1u << 2;  ///< As STATE_CASTS.
-constexpr uint8_t FIXED_NOT_EYE    = 1u << 3;  ///< Seen by all but the eye: never visible.
-constexpr uint8_t FIXED_LOD_SELECT = 1u << 4;  ///< An LOD component picks its mesh each frame.
-constexpr uint8_t FIXED_WORLD      = 1u << 5;  ///< Its matrix is its WorldTransform's.
-
-/**
- * @brief What working out one object reads, beyond its index.
- */
-struct ObjectInputs {
-    const Scene&                     scene;
-    const ResourceManager&           resources;
-    const SparseSet<Mesh>&           meshes;
-    const SparseSet<Transform>&      transforms;
-    const SparseSet<WorldTransform>* worldTransforms;  ///< Null when no entity ever had one.
-    const SparseSet<LOD>*            lods;             ///< Null when no entity ever had one.
-    const PoseBuffer*                poses;            ///< Null when nothing is posed.
-    const VisibilityContext&         context;
-    bool                             sea;              ///< The scene has an ocean.
-    glm::vec2                        swell;            ///< How far it moves water, across and up.
-    bool                             throughAnEye;     ///< The frame is seen through a scene camera.
-};
-
-/**
- * @brief One object's columns of RenderObjects, and what the cull records about it.
- */
-struct ObjectColumns {
-    glm::mat4  model{1.0f};
-    Math::AABB bounds;
-    ObjectDraw draw;
-    uint32_t   skinFirst = 0;
-    EntityId   entity{};
-    uint8_t    state      = 0;      ///< STATE_DRAWN and STATE_CASTS.
-    bool       notTheEye  = false;  ///< Seen by all but the eye, and the frame is the eye's.
-    uint8_t    fixedState = 0;      ///< What m_fixed keeps for it; zero unless it is fixed.
-};
-
-/**
- * @brief Work out object @p index's columns from its components and assets.
- *
- * @param in    What it is worked out from.
- * @param index Its place in the Mesh storage.
- * @param out   Filled when it draws.
- * @return Whether it draws at all: shown, with a mesh and material, a Transform and a valid box.
- */
-bool computeObject(const ObjectInputs& in, uint32_t index, ObjectColumns& out) {
-    const uint32_t entityIdx = in.meshes.keyAt(index);
-    const Mesh&    mesh      = in.meshes.dataAt(index);
-
-    if (!mesh.visible) return false;
-    // Nothing to shade it with draws and casts nothing, decided once for every list.
-    if (!mesh.mesh || !mesh.material) return false;
-    if (!in.transforms.contains(entityIdx)) return false;
-
-    const auto& meshAsset = in.resources.get(mesh.mesh);
-    if (!meshAsset.bounds().valid()) return false;
-
-    const bool hasWorld = in.worldTransforms && in.worldTransforms->contains(entityIdx);
-    out.model = hasWorld
-        ? in.worldTransforms->get(entityIdx).model
-        : Transform::computeModelMatrix(in.transforms.get(entityIdx));
-
-    // The pose sizes a skinned mesh's box; an unskinned one keeps its bind bounds.
-    const bool skinned = !meshAsset.skin.empty();
-    const EntityId   entity = in.scene.entityAt(entityIdx);
-    const PoseSlice* slice  = (in.poses && skinned) ? in.poses->sliceOf(entity) : nullptr;
-    glm::vec3 localMin, localMax;
-    poseLocalBounds(meshAsset, slice, localMin, localMax);
-
-    out.bounds = Math::transform(out.model, {localMin, localMax});
-    const MaterialAsset* surface = in.sea ? in.resources.tryGet(mesh.material) : nullptr;
-    const bool           waves   = in.sea && surface && surface->waves;
-    if (waves) {
-        out.bounds.min -= glm::vec3(in.swell.x, in.swell.y, in.swell.x);
-        out.bounds.max += glm::vec3(in.swell.x, in.swell.y, in.swell.x);
-    }
-
-    const bool viewmodel = in.throughAnEye && mesh.seenBy == SeenBy::Viewmodel;
-    // Kept between frames: what does not move, is not skinned, rides no sea and is no held weapon.
-    const bool fixed = !mesh.movable && !skinned && !waves && !viewmodel;
-    out.draw = ObjectDraw{
-        selectLOD(mesh, in.lods, entityIdx, out.bounds.min, out.bounds.max, in.context),
-        mesh.material,
-        slice ? slice->count : 0u,
-        waves,
-        viewmodel,
-        fixed
-    };
-    out.skinFirst = slice ? slice->first : 0u;
-    out.entity    = entity;
-
-    const bool eyeOnly = viewmodel || (in.throughAnEye && mesh.seenBy == SeenBy::EyeOnly);
-    out.notTheEye = in.throughAnEye && mesh.seenBy == SeenBy::AllButEye;
-    out.state     = eyeOnly ? 0 : STATE_DRAWN;
-    if (mesh.castShadows && !waves && !eyeOnly) out.state |= STATE_CASTS;
-
-    out.fixedState = 0;
-    if (fixed) {
-        out.fixedState = FIXED_KEPT;
-        if (out.state & STATE_DRAWN) out.fixedState |= FIXED_DRAWN;
-        if (out.state & STATE_CASTS) out.fixedState |= FIXED_CASTS;
-        if (out.notTheEye)           out.fixedState |= FIXED_NOT_EYE;
-        if (in.lods && in.lods->contains(entityIdx) && !in.lods->get(entityIdx).levels.empty()) {
-            out.fixedState |= FIXED_LOD_SELECT;
-        }
-        if (hasWorld) out.fixedState |= FIXED_WORLD;
-    }
+template <typename At>
+bool setLevels(std::vector<ObjectLevel>& levels, size_t count, const At& at) {
+    bool same = levels.size() == count;
+    for (size_t l = 0; same && l < count; ++l) same = levels[l] == at(l);
+    if (same) return false;
+    levels.resize(count);
+    for (size_t l = 0; l < count; ++l) levels[l] = at(l);
     return true;
 }
 
-/**
- * @brief Whether a kept fixed mesh's entity still has the components it was worked out from.
- *
- * @param in    What it is worked out from.
- * @param index Its place in the Mesh storage.
- * @param fixed What m_fixed keeps for it.
- * @return False when it gained or lost a Transform, a WorldTransform or a picking LOD.
- */
-bool keepsItsComponents(const ObjectInputs& in, uint32_t index, uint8_t fixed) {
-    const uint32_t entityIdx = in.meshes.keyAt(index);
-    const bool world = in.worldTransforms && in.worldTransforms->contains(entityIdx);
-    const bool picks = in.lods && in.lods->contains(entityIdx) && !in.lods->get(entityIdx).levels.empty();
-    return in.transforms.contains(entityIdx) && world == ((fixed & FIXED_WORLD) != 0)
-        && picks == ((fixed & FIXED_LOD_SELECT) != 0);
+// In selectLOD's order; none without @p lod.
+bool setLevels(std::vector<ObjectLevel>& levels, const Mesh& mesh, const LOD* lod) {
+    return setLevels(levels, lod ? lod->levels.size() : 0, [&](size_t l) {
+        const MeshHandle own(lod->levels[l].mesh);
+        return ObjectLevel{own ? own : MeshHandle(mesh.mesh), lod->levels[l].fromDistance * biasOf(*lod)};
+    });
+}
+
+// Past its finest, as TerrainChunks::levelAt picks them.
+bool setLevels(std::vector<ObjectLevel>& levels, const TerrainChunk& chunk) {
+    return setLevels(levels, TerrainChunks::LEVELS - 1, [&](size_t l) {
+        const auto level = static_cast<uint32_t>(l + 1);
+        return ObjectLevel{chunk.levels[level], TerrainChunks::levelFrom(level, chunk.width)};
+    });
+}
+
+// Past its mesh, as TerrainPlantDraw::meshAt picks them.
+bool setLevels(std::vector<ObjectLevel>& levels, const TerrainPlantDraw& plant) {
+    size_t count = 0;
+    while (count < PLANT_LEVELS && plant.levels[count]) ++count;
+    return setLevels(levels, count, [&](size_t l) { return ObjectLevel{plant.levels[l], plant.levelFrom[l]}; });
+}
+
+// @p over is what seenSize or seenNearness gives.
+ObjectFade eyeFade(const ObjectFade& level, float over) {
+    if (over < 1.0f) return {};
+    if (over >= Culling::WHOLE) return level;
+    const float shown = (over - 1.0f) / Culling::FADE_BAND;
+    return {level.next, 1.0f - (1.0f - level.amount) * shown, level.taken * shown};
+}
+
+float seenSize(const Math::Frustum& frustum, const Math::AABB& bounds, const VisibilityContext& context) {
+    if (!Math::frustumIntersectsAABB(frustum, bounds)) return 0.0f;
+    return Culling::sizeOverCull(bounds, context);
+}
+
+// Falls with the distance as sizeOverCull does, so a plant fades out as a mesh does.
+float seenNearness(const Math::AABB& bounds, float maxDistance, const VisibilityContext& context) {
+    if (!Math::frustumIntersectsAABB(context.frustum, bounds)) return 0.0f;
+    return maxDistance / glm::distance(bounds.center(), context.cameraPosition);
+}
+
+// A world of terrain alone has no Mesh storage.
+const SparseSet<Mesh>& meshesOf(const Scene& scene) {
+    static const SparseSet<Mesh> s_noMeshes;
+    const SparseSet<Mesh>* meshes = scene.storage<Mesh>();
+    return meshes ? *meshes : s_noMeshes;
+}
+
+void listWaters(std::vector<Water>& out, const SparseSet<Water>* waters) {
+    out.clear();
+    if (!waters) return;
+    out.reserve(waters->size());
+    for (uint32_t w = 0; w < waters->size(); ++w) out.push_back(waters->dataAt(w));
 }
 
 } // namespace
 
+struct VisibilitySystem::Cull {
+    const FrameContext&              frame;
+    const SparseSet<Mesh>&           meshes;
+    const SparseSet<Transform>&      transforms;
+    const SparseSet<WorldTransform>* worldTransforms = nullptr;  ///< Null when no entity ever had one.
+    const SparseSet<LOD>*            lods            = nullptr;  ///< Null when no entity ever had one.
+    const SparseSet<Water>*          waters          = nullptr;  ///< Null when no entity ever had one.
+
+    VisibilityContext context{};
+    Math::Frustum     viewmodelFrustum{};  ///< The viewmodel's own projection, as a held weapon sits nearer than the world's near plane.
+    glm::vec2         swell{0.0f};         ///< How far waves move water, across and up. A water surface's box grows by its share of it.
+
+    ObjectSources     sources{};
+    ObjectMemberships memberships{};
+
+    bool     comparable = false;  ///< Last frame's columns compare index by index: the scene and asset epochs hold.
+    bool     cacheValid = false;  ///< Fixed meshes' caches hold: every source as it was, and no host authoring, as an author moves fixed meshes.
+    bool     recheck    = false;  ///< A storage a cached mesh reads changed, so each checks its entity again.
+    bool     fixedGone  = false;  ///< A fixed object of last frame's is gone, past the end of this frame's objects.
+    uint32_t lastCount  = 0;      ///< The meshes that last frame's columns cover. 0 when they do not compare, or the meshes begin at another index.
+    uint32_t checkPhase = 0;      ///< Which residue mod FIXED_CHECK_STRIDE is checked.
+    uint32_t meshFirst  = 0;      ///< The index the meshes begin at: past the plants' slots and the chunks, and, while the columns compare, past the most they took, so a terrain shrinking moves no mesh.
+
+    const TerrainFrame* terrains() const { return frame.terrain; }
+
+    uint32_t meshCount() const { return static_cast<uint32_t>(meshes.size()); }
+    uint32_t chunkCount() const { return terrains() ? static_cast<uint32_t>(terrains()->chunks.size()) : 0u; }
+    uint32_t plantCount() const { return terrains() ? static_cast<uint32_t>(terrains()->plants.size()) : 0u; }
+    uint32_t total() const { return meshFirst + meshCount(); }
+
+    size_t reserveCount() const { return total() + (terrains() ? terrains()->plants.capacity() - plantCount() : 0u); }
+
+    // The plants' slots first, which a mesh coming or going does not move, then the chunks, then the meshes.
+    uint32_t chunkFirst() const { return plantCount(); }
+    uint32_t terrainEnd() const { return plantCount() + chunkCount(); }
+
+    bool hides(uint32_t slot) const {
+        return frame.hidden && !frame.hidden->empty() && frame.hidden->contains(frame.scene.liveAt(slot));
+    }
+
+    const LOD* pickingLOD(uint32_t slot) const {
+        const LOD* lod = lods && lods->contains(slot) ? &lods->get(slot) : nullptr;
+        return lod && !lod->levels.empty() ? lod : nullptr;
+    }
+};
+
+struct VisibilitySystem::ObjectColumns {
+    glm::mat4  model{1.0f};
+    Math::AABB bounds;
+    ObjectDraw draw;
+    ObjectFade fade;                        ///< Across a hand-over, how the eye draws it.
+    uint32_t   skinFirst  = 0;
+    EntityId   entity{};
+    MeshHandle base;                        ///< The mesh it was given, whatever level it draws (RenderObjects::bases).
+    uint64_t   key        = 0;              ///< Names it whatever its index (objectKey).
+    Listing    listing    = Listing::None;
+    MeshFacts  facts;
+    bool       posedWater = false;          ///< Water drawn as its material (Warning::WaterAsMaterial).
+};
+
+VisibilitySystem::VisibilitySystem()
+    : m_columns(*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages)
+{
+    m_lane.add(m_columns, 0, "VisibilitySystem/Columns");
+}
+
+void VisibilitySystem::update(FrameContext& ctx) {
+    PROFILE_SCOPE("VisibilitySystem");
+    // Emptied first, so a frame that ends early publishes no lists and says allChanged.
+    RenderObjects& objects = m_result.objects;
+    objects.visible.clear();
+    objects.scene.clear();
+    objects.viewmodels.clear();
+    objects.viewmodelCasters.clear();
+    objects.changed.clear();
+    objects.remade.clear();
+    objects.fixedCasterCount = 0;
+    objects.casterCount      = 0;
+    objects.allChanged       = true;
+    m_result.hasCamera       = false;
+    m_result.cameraEntity    = {};
+
+    // A frame that reads no world keeps the columns the last read frame wrote, for the next to compare with.
+    const uint64_t last = std::exchange(m_world, ctx.scene.epoch());
+    if (!isRead(ctx, last)) {
+        reserveColumns(ctx);
+        ctx.visibility = &m_result;
+        return;
+    }
+
+    // Cameras in auto-aspect mode (aspect <= 0) track the viewport.
+    const HostChrome::ViewportRect viewport = ctx.chrome.viewportIn(ctx.window.get());
+    const float width  = static_cast<float>(viewport.width);
+    const float height = static_cast<float>(viewport.height);
+    if (!resolveCamera(ctx, height > 0.0f ? width / height : 16.0f / 9.0f)) {
+        // Logged once per gap, not before the world first runs, as a behavior's onStart may make the camera, and not while it is on its way in.
+        const bool notRunYet = (ctx.clock.tick() == 0 && ctx.clock.isSimulationStill())
+            || ctx.sceneChange.covered();
+        if (!ctx.hostView && !m_noCameraLogged && !notRunYet) {
+            LOG_WARNING("No active camera found for visibility");
+            m_noCameraLogged = true;
+        }
+        publishNone(ctx);
+        return;
+    }
+    m_noCameraLogged = false;
+    if (!ctx.scene.storage<Transform>()) {
+        publishNone(ctx);
+        return;
+    }
+
+    const Cull cull = readFrame(ctx, height);
+    sizeRecords(cull);
+    {
+        PROFILE_SCOPE("Visibility/Cull");
+        Platform::parallelFor(cull.meshCount(), [&](size_t i) { cullMesh(cull, static_cast<uint32_t>(i)); });
+    }
+    listWaters(objects.waters, cull.waters);
+    listChunks(cull);
+    listPlants(cull);
+    const bool warned = gatherLists(cull.total());
+    closeFrame(cull, warned);
+    ctx.visibility = &m_result;
+}
+
+bool VisibilitySystem::isRead(const FrameContext& ctx, uint64_t last) {
+    if (!ctx.sceneChange.covered()) return true;
+    return ctx.readiness.readsWorld && ctx.scene.epoch() == last && !ctx.sceneChange.replacing();
+}
+
 void VisibilitySystem::publishCamera(
     const Camera& camera,
-    const glm::vec3& position,
-    const glm::quat& rotation,
+    const CameraView& seen,
     float viewportAspect,
+    std::optional<float> playerFov,
     EntityId entity
 ) {
-    Transform pose;
-    pose.position = position;
-    pose.rotation = rotation;
-
-    const glm::mat4 projection = Camera::computeProjection(camera, viewportAspect);
-    CameraData&     data       = m_result.camera;
-    data = CameraData::from(Transform::computeView(pose), projection, position);
-    data.viewmodelViewProjection = Camera::computeViewmodelProjection(camera, viewportAspect) * data.view;
-    data.focusDistance = camera.focusDistance;
-    data.dofAmount     = camera.dofAmount;
-    data.dofMaxBlur    = camera.dofMaxBlur;
+    CameraData& data = m_result.camera;
+    data                         = CameraData::from(seen.view, seen.projection, seen.position);
+    data.viewmodelViewProjection = Camera::computeViewmodelProjection(camera, viewportAspect, playerFov) * data.view;
 
     m_result.cameraEntity = entity;
     m_result.hasCamera    = true;
 }
 
 bool VisibilitySystem::resolveCamera(const FrameContext& ctx, float viewportAspect) {
-    const Scene& scene = ctx.scene;
+    const Scene& scene   = ctx.scene;
     const HostView* host = ctx.hostView;
+    // The host's own view is not the player's.
     if (host && !host->through) {
-        publishCamera(host->camera, host->position, host->rotation, viewportAspect, {});
+        const CameraView seen = viewThrough(host->camera, host->position, host->rotation, viewportAspect, std::nullopt);
+        publishCamera(host->camera, seen, viewportAspect, std::nullopt, {});
         return true;
     }
 
-    // No fallback without an active camera: the frame draws nothing rather than
-    // inheriting a host's last view.
-    EntityId entity;
-    if (host) {
-        entity = host->through;
-    } else {
-        // A replaced world reuses slots, so the held camera could name a stranger.
-        if (scene.epoch() != m_cameraEpoch) {
-            m_cameraEpoch        = scene.epoch();
-            m_cachedCameraEntity = {};
-        }
-        m_cachedCameraEntity = findActiveCamera(scene, m_cachedCameraEntity);
-        entity = m_cachedCameraEntity;
-    }
-    const Camera*    camera    = scene.tryGet<Camera>(entity);
-    const Transform* transform = scene.tryGet<Transform>(entity);
-    if (!camera || !transform) return false;
-
-    // A camera parented to a rig renders from its world pose, not its local offset.
-    publishCamera(
-        *camera,
-        resolvedWorldPosition(scene, entity, *transform),
-        resolvedWorldRotation(scene, entity, *transform),
-        viewportAspect,
-        entity
-    );
+    // No fallback without an active camera: the frame draws nothing rather than inheriting a host's last view.
+    const EntityId entity = host ? host->through : ctx.camera.of(scene);
+    const std::optional<float> playerFov = ctx.player.settings().fieldOfView;
+    const std::optional<CameraView> seen = viewThrough(scene, entity, viewportAspect, playerFov);
+    if (!seen) return false;
+    publishCamera(scene.get<Camera>(entity), *seen, viewportAspect, playerFov, entity);
     return true;
 }
 
-void VisibilitySystem::update(FrameContext& ctx) {
-    PROFILE_SCOPE("VisibilitySystem");
+void VisibilitySystem::publishNone(FrameContext& ctx) {
+    // The columns stay: only the lists name them.
+    m_sources.reset();
+    ctx.visibility = &m_result;
+}
 
-    // Cleared here, not at the gather, so early returns publish an empty result, not last frame's.
-    RenderObjects& objects = m_result.objects;
-    objects.visible.clear();
-    objects.scene.clear();
-    objects.casterCount = 0;
-    // An early return below leaves the columns as they were but untracked: whole, both now and
-    // on the next frame that writes them.
-    objects.changed.clear();
-    objects.allChanged = true;
-    m_result.hasCamera    = false;
-    m_result.cameraEntity = {};
-
-    // Cameras in auto-aspect mode (aspect <= 0) track the viewport.
-    const HostChrome::ViewportRect viewport = ctx.chrome.viewport(ctx.window);
-    const float vpW = static_cast<float>(viewport.width);
-    const float vpH = static_cast<float>(viewport.height);
-    const float viewportAspect = vpH > 0.0f ? vpW / vpH : 16.0f / 9.0f;
-
-    if (!resolveCamera(ctx, viewportAspect)) {
-        // A supported state (see RenderView::build); logged on the edge only, and not before the
-        // world has run at all: a behavior's onStart, which may make the camera, has not either.
-        const bool notRunYet = ctx.clock.getTick() == 0 && ctx.clock.isSimulationStill();
-        if (!ctx.hostView && !m_noCameraLogged && !notRunYet) {
-            LOG_WARNING("No active camera found for visibility");
-            m_noCameraLogged = true;
-        }
-        m_sourcesValid = false;
-        ctx.visibility = &m_result;
-        return;
-    }
-    m_noCameraLogged = false;
+VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float viewportHeight) {
+    Scene& scene = ctx.scene;
+    Cull cull{ctx, meshesOf(scene), *scene.storage<Transform>()};
+    cull.worldTransforms = scene.storage<WorldTransform>();
+    cull.lods            = scene.storage<LOD>();
+    cull.waters          = scene.storage<Water>();
 
     const CameraData& eye = m_result.camera;
+    cull.context          = cullContext(eye, viewportHeight);
+    cull.viewmodelFrustum = Math::extractFrustum(eye.viewmodelViewProjection);
+    cull.swell            = scene.state<WaterData>().waves().surface.maxDisplacement();
 
-    const float projScaleY = eye.projection[1][1];
-    const float denom = projScaleY * vpH;
-    const float screenThresholdSq = (denom > 0.0f)
-        ? (ctx.render.cullMinPixels * ctx.render.cullMinPixels) / (denom * denom)
-        : 0.0f;
-
-    // A narrower view magnifies, so a level holds further out; orthographic keeps the reference.
-    const bool  perspective      = eye.projection[3][3] == 0.0f;
-    const bool  magnifies        = perspective && projScaleY > 0.0f;
-    const float lodDistanceScale = magnifies ? LOD::REFERENCE_P11 / projScaleY : 1.0f;
-
-    VisibilityContext context{
-        .frustum               = Math::extractFrustum(eye.viewProjection),
-        .cameraPosition        = eye.position,
-        .view                  = eye.view,
-        .minPixels             = ctx.render.cullMinPixels,
-        .maxDistance           = ctx.render.cullMaxDistance,
-        .maxDistanceSquared    = ctx.render.cullMaxDistance * ctx.render.cullMaxDistance,
-        .screenSizeThresholdSq = screenThresholdSq,
-        .lodDistanceScale      = lodDistanceScale,
-        .perspective           = perspective,
+    // No material is read: a material edited changes nothing here.
+    const ResourceManager& resources = ctx.resources;
+    cull.sources = {
+        scene.epoch(),
+        resources.epoch(),
+        resources.revisionWithoutAdds<MeshAsset>(),
+        static_cast<bool>(m_result.cameraEntity)
+    };
+    cull.memberships = {
+        cull.transforms.structure(),
+        cull.worldTransforms ? cull.worldTransforms->structure() : 0,
+        cull.lods ? cull.lods->structure() : 0,
+        cull.waters ? cull.waters->structure() : 0
     };
 
-    // The sparse sets directly: the cull iterates them by index, in parallel. A world of terrain
-    // alone has no meshes, which is none to cull.
-    static const SparseSet<Mesh> NO_MESHES;
-    const auto* meshStorage           = ctx.scene.storage<Mesh>() ? ctx.scene.storage<Mesh>() : &NO_MESHES;
-    const auto* transformStorage      = ctx.scene.storage<Transform>();
-    const auto* worldTransformStorage = ctx.scene.storage<WorldTransform>();
+    const bool   authoring  = ctx.chrome.authoring;
+    const auto   lastMeshes = static_cast<uint32_t>(std::min<size_t>(m_stamps.size(), cull.meshCount()));
 
-    if (!transformStorage) {
-        m_sourcesValid = false;
-        ctx.visibility = &m_result;
+    cull.comparable = m_sources && cull.sources.sceneEpoch == m_sources->sceneEpoch
+        && cull.sources.assetEpoch == m_sources->assetEpoch;
+    cull.cacheValid = cull.comparable && cull.sources == *m_sources && !authoring;
+    cull.recheck    = cull.memberships != m_memberships;
+    // A terrain shrinking leaves the indices it took empty rather than move every mesh into them.
+    cull.meshFirst  = cull.comparable ? std::max(m_meshFirst, cull.terrainEnd()) : cull.terrainEnd();
+    cull.lastCount  = cull.comparable && cull.meshFirst == m_meshFirst ? lastMeshes : 0;
+    cull.checkPhase = m_checkPhase;
+
+    cull.fixedGone = false;
+    for (uint32_t i = cull.total(); cull.comparable && i < m_lastTotal; ++i) {
+        cull.fixedGone = cull.fixedGone || (
+            m_objects[i].listing != Listing::None && m_result.objects.draws[i].fixed
+        );
+    }
+    return cull;
+}
+
+template <typename Fn>
+void VisibilitySystem::forEachColumn(Fn&& fn) {
+    RenderObjects& objects = m_result.objects;
+    fn(m_objects);
+    fn(objects.models);
+    fn(objects.bounds);
+    fn(objects.draws);
+    fn(objects.skinFirst);
+    fn(objects.keys);
+    fn(objects.bases);
+    fn(objects.levels);
+    fn(objects.fades);
+    fn(m_result.entities);
+}
+
+void VisibilitySystem::reserveColumns(FrameContext& ctx) {
+    const SparseSet<Transform>* transforms = ctx.scene.storage<Transform>();
+    if (!transforms) return;
+    // As readFrame does where the columns do not compare.
+    Cull cull{ctx, meshesOf(ctx.scene), *transforms};
+    cull.meshFirst = cull.terrainEnd();
+    m_ahead        = cull.reserveCount();
+    ctx.work.run(m_lane);
+    m_ahead = 0;
+}
+
+std::optional<FrameJob::Piece> VisibilitySystem::nextColumnPage() {
+    bool wanted = false;
+    forEachColumn([&](auto& column) { wanted = wanted || column.capacity() < m_ahead; });
+    if (!wanted) return std::nullopt;
+    return FrameJob::Piece{};
+}
+
+uint64_t VisibilitySystem::makeColumnPages(uint64_t most) {
+    uint64_t made = 0;
+    forEachColumn([&](auto& column) {
+        for (; made < most && column.capacity() < m_ahead; ++made) column.reserve(column.capacity() + 1);
+    });
+    return made;
+}
+
+void VisibilitySystem::sizeRecords(const Cull& cull) {
+    // A steady scene allocates nothing. Growing writes nothing (PagedArray::extend), as an index is written before a list names it.
+    const uint32_t total = cull.total();
+    const size_t   ahead = cull.reserveCount();
+    forEachColumn([&](auto& column) {
+        column.reserve(ahead);
+        column.extend(total);
+        // Trimmed only under half use, so one mesh going and coming back frees nothing.
+        if (column.capacity() > 2 * ahead) column.trim(ahead);
+    });
+    m_stamps.resize(cull.meshCount());
+    m_cached.resize(cull.meshCount());
+}
+
+void VisibilitySystem::cullMesh(const Cull& cull, uint32_t i) {
+    const uint32_t o     = cull.meshFirst + i;
+    const uint64_t stamp = cull.meshes.stampAt(i);
+    const bool sameMesh  = i < cull.lastCount && m_stamps[i] == stamp;
+    // Another mesh asset is another object and is worked out whole; a level of detail is not. A mesh hidden since is worked out too, which leaves it out.
+    const bool cached = sameMesh && cull.cacheValid && m_cached[i] && !cull.hides(cull.meshes.keyAt(i))
+        && (!cull.recheck || stillHasComponents(cull, i, *m_cached[i]))
+        && cull.meshes.dataAt(i).mesh == m_result.objects.bases[o];
+    if (!cached) {
+        // Cached or listing nothing last frame, it changes the fixed world now only by a promise it broke. A mover made fixed broke none.
+        const bool promised = sameMesh && cull.cacheValid && (m_cached[i] || m_objects[o].listing == Listing::None);
+        m_stamps[i] = stamp;
+        cullWorkedOut(cull, i);
+        ObjectState& state = m_objects[o];
+        if (promised && state.change == Change::Fixed) state.warning = Warning::ShownFixed;
         return;
     }
 
-    const uint32_t meshCount = static_cast<uint32_t>(meshStorage->size());
-
-    const auto& resources = ctx.resources;
-    const auto* lodStorage = ctx.scene.storage<LOD>();
-    const PoseBuffer* poses = ctx.poses;
-
-    // A `waves` surface the scene's ocean moves is carried past its mesh's box by as far as the
-    // sea moves water, and casts no shadow: a held shadow tile would picture one moment of it.
-    // With no ocean it draws, and casts, as any surface.
-    const bool      sea   = ctx.ocean && ctx.ocean->present;
-    const glm::vec2 swell = sea ? ctx.ocean->surface.farthestReach() : glm::vec2(0.0f);
-
-    // Mesh::seenBy names a scene camera's view; a host's free view sees everything.
-    const bool throughAnEye = static_cast<bool>(m_result.cameraEntity);
-    // A weapon held nearer than the world's near plane is still in its own projection's view.
-    const Math::Frustum viewmodelFrustum = Math::extractFrustum(eye.viewmodelViewProjection);
-
-    // What every object's columns are made from beyond its components. A material is read only
-    // for whether it rides a sea, so pulsing one changes nothing here while there is none.
-    const ObjectSources sources{
-        ctx.scene.epoch(),
-        resources.epoch(),
-        resources.revisionOf<MeshAsset>(),
-        sea ? resources.revisionOf<MaterialAsset>() : 0,
-        sea,
-        throughAnEye
-    };
-    const ObjectMemberships memberships{
-        transformStorage->structure(),
-        worldTransformStorage ? worldTransformStorage->structure() : 0,
-        lodStorage ? lodStorage->structure() : 0
-    };
-    // Last frame's columns compare index by index while the world and the asset graph hold; an
-    // index whose stamp moved holds another Mesh, added or moved there by a removal.
-    const bool comparable = m_sourcesValid && sources.sceneEpoch == m_sources.sceneEpoch
-        && sources.assetEpoch == m_sources.assetEpoch;
-    // A world the host may edit keeps nothing: the author moves fixed meshes too.
-    const bool authoring = ctx.chrome.authoring();
-    const bool keep      = comparable && sources == m_sources && !authoring;
-    const bool recheck   = memberships != m_memberships;
-    // The indices last frame's columns cover, as far as they compare.
-    const uint32_t covered   = static_cast<uint32_t>(std::min<size_t>(m_stamps.size(), meshCount));
-    const uint32_t lastCount = comparable ? covered : 0u;
-
-    // A fixed mesh listed at an index past the end is gone, which no index below says.
-    bool fixedGone = false;
-    for (size_t i = meshCount; comparable && i < m_stamps.size(); ++i) {
-        fixedGone = fixedGone || ((m_state[i] & STATE_LISTED) && objects.draws[i].fixed);
+    RenderObjects&   objects = m_result.objects;
+    const MeshFacts& facts   = *m_cached[i];
+    ObjectState      state{m_objects[o].listing};
+    const bool checked = i % FIXED_CHECK_STRIDE == cull.checkPhase;
+    if (checked && !cacheIsCurrent(cull, i)) {
+        state.warning = Warning::MovedFixed;
     }
 
-    // The terrains' chunks follow the meshes, then their plants (TerrainSystem's product).
-    const TerrainFrame* terrains   = ctx.terrain;
-    const auto          chunkCount = terrains ? static_cast<uint32_t>(terrains->chunks.size()) : 0u;
-    const auto          plantCount = terrains ? static_cast<uint32_t>(terrains->plants.size()) : 0u;
-    const uint32_t      total      = meshCount + chunkCount + plantCount;
-
-    // Persistent: a steady scene allocates nothing. Each index's columns have one writer. What is
-    // kept of a Mesh between frames covers the meshes alone.
-    m_state.resize(total);
-    m_fixed.resize(meshCount);
-    m_stamps.resize(meshCount);
-    objects.models.resize(total);
-    objects.bounds.resize(total);
-    objects.draws.resize(total);
-    objects.skinFirst.resize(total);
-    m_result.entities.resize(total);
-
-    const ObjectInputs inputs{
-        ctx.scene,
-        resources,
-        *meshStorage,
-        *transformStorage,
-        worldTransformStorage,
-        lodStorage,
-        poses,
-        context,
-        sea,
-        swell,
-        throughAnEye
-    };
-    const uint32_t checkPhase = m_checkPhase;
-    m_checkPhase = (m_checkPhase + 1) % FIXED_CHECK_STRIDE;
-    std::atomic<bool> fixedMoved{false};
-    std::atomic<bool> fixedChanged{fixedGone};
-
-    {
-        PROFILE_SCOPE("Visibility/Cull");
-        parallelFor(meshCount, [&](size_t i) {
-            const auto     idx   = static_cast<uint32_t>(i);
-            const uint64_t stamp = meshStorage->stampAt(idx);
-            // What this index held last frame, which may have been another Mesh.
-            const bool    held   = i < lastCount && m_stamps[i] == stamp;
-            const uint8_t listed = i < lastCount ? (m_state[i] & STATE_LISTED) : 0;
-
-            uint8_t fixed = keep && held ? m_fixed[i] : 0;
-            if ((fixed & FIXED_KEPT) && recheck && !keepsItsComponents(inputs, idx, fixed)) fixed = 0;
-
-            if (fixed & FIXED_KEPT) {
-                if (idx % FIXED_CHECK_STRIDE == checkPhase) {
-                    ObjectColumns now;
-                    const bool lodPicks = (fixed & FIXED_LOD_SELECT) != 0;
-                    if (!computeObject(inputs, idx, now) || now.fixedState != fixed
-                        || now.model != objects.models[i] || now.draw.material != objects.draws[i].material
-                        || (!lodPicks && now.draw.mesh != objects.draws[i].mesh)
-                        || now.bounds.min != objects.bounds[i].min
-                        || now.bounds.max != objects.bounds[i].max) {
-                        fixedMoved.store(true, std::memory_order_relaxed);
-                    }
-                }
-                uint8_t state = 0;
-                if (fixed & FIXED_DRAWN) state |= STATE_DRAWN;
-                if (fixed & FIXED_CASTS) state |= STATE_CASTS;
-                const Math::AABB& world = objects.bounds[i];
-                if (fixed & FIXED_LOD_SELECT) {
-                    const MeshHandle level = selectLOD(
-                        meshStorage->dataAt(idx),
-                        lodStorage,
-                        meshStorage->keyAt(idx),
-                        world.min,
-                        world.max,
-                        context
-                    );
-                    if (level != objects.draws[i].mesh) {
-                        objects.draws[i].mesh = level;
-                        state |= STATE_CHANGED;
-                        fixedChanged.store(true, std::memory_order_relaxed);
-                    }
-                }
-                if (!(fixed & FIXED_NOT_EYE) && Math::frustumIntersectsAABB(context.frustum, world)
-                    && Culling::isNearEnough(world, context) && Culling::isLargeEnough(world, context)) {
-                    state |= STATE_VISIBLE;
-                }
-                m_state[i] = state;
-                return;
-            }
-
-            m_stamps[i] = stamp;
-            ObjectColumns now;
-            if (!computeObject(inputs, idx, now)) {
-                // Hidden now: a change while the index was listed, though its columns stay as they were.
-                m_state[i] = listed ? STATE_CHANGED : 0;
-                m_fixed[i] = 0;
-                if (listed && objects.draws[i].fixed) fixedChanged.store(true, std::memory_order_relaxed);
-                return;
-            }
-
-            // Last frame's columns are only comparable while their sources hold; when they do not,
-            // RenderObjects::allChanged says so and nothing is listed. Another Mesh's never are.
-            const bool differs = !held || now.model != objects.models[i] || now.draw != objects.draws[i]
-                || now.skinFirst != objects.skinFirst[i] || now.bounds.min != objects.bounds[i].min
-                || now.bounds.max != objects.bounds[i].max;
-            const bool changed = comparable && differs;
-            const bool wasFixed = i < lastCount && objects.draws[i].fixed;
-
-            objects.models[i]    = now.model;
-            objects.bounds[i]    = now.bounds;
-            objects.draws[i]     = now.draw;
-            objects.skinFirst[i] = now.skinFirst;
-            m_result.entities[i] = now.entity;
-            m_fixed[i]           = authoring ? 0 : now.fixedState;
-
-            const Math::Frustum& frustum = now.draw.viewmodel ? viewmodelFrustum : context.frustum;
-            uint8_t state = now.state;
-            // Shown or hidden, or a caster no longer, is a change too: the lists hold it or not.
-            if (changed || (comparable && ((state & STATE_LISTED) != listed))) state |= STATE_CHANGED;
-            if ((state & STATE_CHANGED) && (wasFixed || now.draw.fixed)) {
-                fixedChanged.store(true, std::memory_order_relaxed);
-            }
-            if (!now.notTheEye && Math::frustumIntersectsAABB(frustum, now.bounds)
-                && Culling::isNearEnough(now.bounds, context)
-                && Culling::isLargeEnough(now.bounds, context)) {
-                state |= STATE_VISIBLE;
-            }
-            m_state[i] = state;
-        });
-    }
-
-    // Each chunk at the level its distance from the eye picks. Fixed, as a terrain lies still: a
-    // chunk remade, re-levelled or gone is a change of what the fixed objects draw.
-    if (comparable && total < m_lastTotal) fixedChanged.store(true, std::memory_order_relaxed);
-    for (uint32_t c = 0; c < chunkCount; ++c) {
-        const TerrainChunk& chunk = terrains->chunks[c];
-        const uint32_t      i     = meshCount + c;
-        const glm::vec3     onBox = glm::clamp(context.cameraPosition, chunk.bounds.min, chunk.bounds.max);
-        const float         reach = glm::distance(context.cameraPosition, onBox) * context.lodDistanceScale;
-
-        ObjectDraw draw;
-        draw.mesh     = chunk.levels[TerrainChunks::levelAt(reach, chunk.width)];
-        draw.material = chunk.material;
-        draw.fixed    = true;
-        uint8_t state = chunk.castShadows ? STATE_DRAWN | STATE_CASTS : STATE_DRAWN;
-        const bool differs = i >= m_lastTotal || draw != objects.draws[i] || chunk.model != objects.models[i]
-            || chunk.bounds.min != objects.bounds[i].min || chunk.bounds.max != objects.bounds[i].max;
-        if (comparable && differs) {
-            state |= STATE_CHANGED;
-            fixedChanged.store(true, std::memory_order_relaxed);
-        }
-        objects.models[i]    = chunk.model;
-        objects.bounds[i]    = chunk.bounds;
-        objects.draws[i]     = draw;
-        objects.skinFirst[i] = 0;
-        m_result.entities[i] = chunk.entity;
-        const bool inView = Math::frustumIntersectsAABB(context.frustum, chunk.bounds);
-        if (inView && Culling::isNearEnough(chunk.bounds, context)) state |= STATE_VISIBLE;
-        m_state[i] = state;
-    }
-    // Each plant listed always, so its index holds; seen within its layer's distance. Written only
-    // when TerrainSystem listed them anew or they moved index; else each chunk's group is tested
-    // first, and a plant only in a group in view.
-    const uint32_t plantFirst = meshCount + chunkCount;
-    const bool     plantsHeld = comparable && plantCount > 0 && terrains->plantsRevision == m_plantsRevision
-        && plantFirst == m_plantFirst && plantCount == m_plantCount;
-    const auto seenPlant = [&](const TerrainPlantDraw& plant) {
-        const glm::vec3 centre  = 0.5f * (plant.bounds.min + plant.bounds.max);
-        const bool      inReach = glm::distance(centre, context.cameraPosition) <= plant.maxDistance;
-        return inReach && Math::frustumIntersectsAABB(context.frustum, plant.bounds);
-    };
-    if (plantsHeld) {
-        for (const TerrainPlantGroup& group : terrains->plantGroups) {
-            const glm::vec3 onBox   = glm::clamp(context.cameraPosition, group.bounds.min, group.bounds.max);
-            const bool      inReach = glm::distance(onBox, context.cameraPosition) <= group.maxDistance;
-            const bool      inView  = inReach && Math::frustumIntersectsAABB(context.frustum, group.bounds);
-            for (uint32_t p = group.first; p < group.first + group.count; ++p) {
-                const uint32_t i     = plantFirst + p;
-                const uint8_t  state = m_state[i] & ~(STATE_VISIBLE | STATE_CHANGED);
-                m_state[i] = inView && seenPlant(terrains->plants[p]) ? state | STATE_VISIBLE : state;
-            }
-        }
-    } else {
-        for (uint32_t p = 0; p < plantCount; ++p) {
-            const TerrainPlantDraw& plant = terrains->plants[p];
-            const uint32_t          i     = plantFirst + p;
-
-            ObjectDraw draw;
-            draw.mesh     = plant.mesh;
-            draw.material = plant.material;
-            draw.fixed    = true;
-            uint8_t    state   = plant.castShadows ? STATE_DRAWN | STATE_CASTS : STATE_DRAWN;
-            const bool moved   = draw != objects.draws[i] || plant.model != objects.models[i];
-            const bool differs = i >= m_lastTotal || moved;
-            if (comparable && differs) {
-                state |= STATE_CHANGED;
-                fixedChanged.store(true, std::memory_order_relaxed);
-            }
-            objects.models[i]    = plant.model;
-            objects.bounds[i]    = plant.bounds;
-            objects.draws[i]     = draw;
-            objects.skinFirst[i] = 0;
-            m_result.entities[i] = plant.entity;
-            m_state[i]           = seenPlant(plant) ? state | STATE_VISIBLE : state;
+    const Math::AABB& world = objects.bounds[o];
+    ObjectFade fade;
+    if (facts.picksLevel) {
+        const Mesh& mesh = cull.meshes.dataAt(i);
+        const LOD* lod = cull.pickingLOD(cull.meshes.keyAt(i));
+        const LevelPick level = selectLOD(mesh, lod, world, cull.context);
+        fade = level.fade;
+        // Its levels change only as its LOD is edited, so they are looked at with the rest of what is cached.
+        const bool otherLevels = checked && setLevels(objects.levels[o], mesh, lod);
+        if (level.mesh != objects.draws[o].mesh || otherLevels) {
+            objects.draws[o].mesh = level.mesh;
+            state.change          = Change::Remade;
         }
     }
-    m_plantsRevision = terrains ? terrains->plantsRevision : 0;
-    m_plantFirst     = plantFirst;
-    m_plantCount     = plantCount;
-    m_lastTotal      = total;
+    const float seen = facts.notTheEye ? 0.0f : seenSize(cull.context.frustum, world, cull.context);
+    state.visible    = seen >= 1.0f;
+    objects.fades[o] = eyeFade(fade, seen);
+    m_objects[o]     = state;
+}
 
-    if (fixedMoved.load(std::memory_order_relaxed)) {
-        // Kept until the next frame, which works every object out again; the warning, once a world.
-        if (m_fixedMovedEpoch != sources.sceneEpoch) {
-            LOG_WARNING("A Mesh with movable off moved or changed while the world ran; kept state rebuilt");
-            m_fixedMovedEpoch = sources.sceneEpoch;
-        }
-        m_sourcesValid = false;
-    } else {
-        m_sources      = sources;
-        m_memberships  = memberships;
-        m_sourcesValid = true;
+bool VisibilitySystem::cacheIsCurrent(const Cull& cull, uint32_t i) const {
+    const uint32_t o = cull.meshFirst + i;
+    std::optional<ObjectColumns> now = workOut(cull, i);
+    const MeshFacts& facts = *m_cached[i];
+    if (!now || !now->draw.fixed || now->listing != m_objects[o].listing || !(now->facts == facts)) return false;
+    // The level drawn is picked anew each frame.
+    if (facts.picksLevel) now->draw.mesh = m_result.objects.draws[o].mesh;
+    return changeOf(cull, *now, o, false) == Change::None;
+}
+
+void VisibilitySystem::cullWorkedOut(const Cull& cull, uint32_t i) {
+    RenderObjects& objects = m_result.objects;
+    const uint32_t o = cull.meshFirst + i;
+    const std::optional<ObjectColumns> now = workOut(cull, i);
+    if (!now) {
+        clearObject(cull, o);
+        m_cached[i].reset();
+        return;
     }
 
-    // Casters first, as the prefix RenderObjects::casterCount counts.
+    // Only a fixed object has levels: a mover passes them by, and one that was fixed gives its up.
+    const LOD* lod = now->facts.picksLevel ? cull.pickingLOD(cull.meshes.keyAt(i)) : nullptr;
+    const bool fixedHere   = now->draw.fixed || objects.draws[o].fixed;
+    const bool otherLevels = fixedHere && setLevels(objects.levels[o], cull.meshes.dataAt(i), lod);
+    const Change change = changeOf(cull, *now, o, otherLevels);
+    writeColumns(o, *now);
+    m_cached[i] = now->draw.fixed && !cull.frame.chrome.authoring ? std::optional(now->facts) : std::nullopt;
+
+    const Math::Frustum& frustum = now->draw.viewmodel ? cull.viewmodelFrustum : cull.context.frustum;
+    const float seen = now->facts.notTheEye ? 0.0f : seenSize(frustum, now->bounds, cull.context);
+    ObjectState state{now->listing, change};
+    if (now->posedWater) state.warning = Warning::WaterAsMaterial;
+    // A cook charts what a scene or prefab holds fixed; a mesh made fixed by code has none in a game.
+    const ResourceManager& resources = cull.frame.resources;
+    if (now->draw.fixed && !now->facts.water && !cooks() && resources.get(now->base).lightmapUVs.empty()
+        && resources.get(now->draw.material).type == MaterialType::Opaque) {
+        state.warning = Warning::Uncharted;
+    }
+    state.visible    = seen >= 1.0f;
+    objects.fades[o] = eyeFade(now->fade, seen);
+    m_objects[o]     = state;
+}
+
+std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const Cull& cull, uint32_t i) {
+    const uint32_t slot = cull.meshes.keyAt(i);
+    const Mesh&    mesh = cull.meshes.dataAt(i);
+    if (cull.hides(slot)) return {};
+    if (!mesh.mesh || !mesh.material) return {};
+    if (!cull.transforms.contains(slot)) return {};
+
+    const MeshAsset& asset = cull.frame.resources.get(mesh.mesh);
+    if (!asset.bounds.valid()) return {};
+
+    ObjectColumns out;
+    out.facts.hasWorld = cull.worldTransforms && cull.worldTransforms->contains(slot);
+    out.model          = out.facts.hasWorld
+        ? cull.worldTransforms->get(slot).model
+        : Transform::computeModelMatrix(cull.transforms.get(slot));
+
+    const bool skinned = !asset.skin.empty();
+    const PoseBuffer* poses = cull.frame.poses;
+    const EntityId entity = cull.frame.scene.liveAt(slot);
+    const PoseSlice* slice = (poses && skinned) ? poses->sliceOf(entity) : nullptr;
+    out.bounds = Math::transform(out.model, poseLocalBounds(asset, slice));
+    // Only an unskinned mesh draws as water. Its waves carry it past its box by its share of the swell.
+    const bool  isWater = cull.waters && cull.waters->contains(slot);
+    const bool  water   = isWater && !skinned && cull.waters->indexOf(slot) < ObjectDraw::MAX_WATERS;
+    const float share   = water ? std::max(cull.waters->get(slot).waves, 0.0f) : 0.0f;
+    const bool  waves   = share > 0.0f;
+    out.posedWater  = isWater && !water;
+    out.facts.water = water;
+    if (waves) {
+        const glm::vec3 reach = share * glm::vec3(cull.swell.x, cull.swell.y, cull.swell.x);
+        out.bounds.min -= reach;
+        out.bounds.max += reach;
+    }
+
+    const bool throughAnEye = cull.sources.throughAnEye;
+    const bool viewmodel    = throughAnEye && mesh.seenBy == SeenBy::Viewmodel;
+    // A fixed object is cached between frames. Water with waves is not fixed, as a picture held of it would freeze them.
+    const bool fixed = !mesh.movable && !skinned && !waves && !viewmodel;
+    const LOD* lod = cull.pickingLOD(slot);
+    const LevelPick level = selectLOD(mesh, lod, out.bounds, cull.context);
+    const auto named = water ? static_cast<uint16_t>(cull.waters->indexOf(slot) + 1u) : uint16_t{0};
+    out.fade      = level.fade;
+    out.draw      = ObjectDraw{level.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed};
+    out.skinFirst = slice ? slice->first : 0u;
+    out.entity    = entity;
+    out.base      = mesh.mesh;
+    out.key       = objectKey(entity, out.base);
+
+    out.facts.notTheEye  = throughAnEye && mesh.seenBy == SeenBy::AllButEye;
+    out.facts.picksLevel = fixed && lod;
+
+    const bool eyeOnly  = throughAnEye && mesh.seenBy == SeenBy::EyeOnly;
+    const bool casts    = mesh.castShadows && !waves;
+    const Listing mover = out.facts.notTheEye ? Listing::EyeBody : Listing::Caster;
+    if (viewmodel)              out.listing = casts ? Listing::ViewmodelCaster : Listing::Viewmodel;
+    else if (!eyeOnly && casts) out.listing = fixed ? Listing::FixedCaster : mover;
+    else if (!eyeOnly)          out.listing = Listing::Drawn;
+    return out;
+}
+
+bool VisibilitySystem::stillHasComponents(const Cull& cull, uint32_t i, const MeshFacts& cached) {
+    const uint32_t slot  = cull.meshes.keyAt(i);
+    const bool     world = cull.worldTransforms && cull.worldTransforms->contains(slot);
+    const bool     picks = cull.pickingLOD(slot) != nullptr;
+    // Water's place in its storage may have moved with another's.
+    const bool water = (cull.waters && cull.waters->contains(slot)) || cached.water;
+    return cull.transforms.contains(slot) && world == cached.hasWorld && picks == cached.picksLevel && !water;
+}
+
+VisibilitySystem::Change VisibilitySystem::changeOf(
+    const Cull& cull,
+    const ObjectColumns& now,
+    uint32_t i,
+    bool otherLevels
+) const {
+    // Without columns to compare, RenderObjects::allChanged says that everything may differ.
+    if (!cull.comparable) return Change::None;
+    const RenderObjects& objects = m_result.objects;
+    const Listing listed = i < m_lastTotal ? m_objects[i].listing : Listing::None;
+
+    ObjectDraw drawn = objects.draws[i];
+    const bool otherLevel = drawn.mesh != now.draw.mesh;
+    drawn.mesh = now.draw.mesh;
+    const bool remade = now.listing != listed || now.draw != drawn || now.key != objects.keys[i]
+        || now.base != objects.bases[i];
+    const bool moved = now.model != objects.models[i] || now.skinFirst != objects.skinFirst[i]
+        || now.bounds.min != objects.bounds[i].min || now.bounds.max != objects.bounds[i].max;
+
+    // An index that listed nothing holds the columns of an object gone before, whose fixed flag no longer counts.
+    const bool wasFixed = listed != Listing::None && objects.draws[i].fixed;
+    if ((remade || moved) && (wasFixed || now.draw.fixed)) return Change::Fixed;
+    if (remade || otherLevel || otherLevels) return Change::Remade;
+    return moved ? Change::Moved : Change::None;
+}
+
+void VisibilitySystem::writeColumns(uint32_t i, const ObjectColumns& now) {
+    RenderObjects& objects = m_result.objects;
+    objects.models[i]    = now.model;
+    objects.bounds[i]    = now.bounds;
+    objects.draws[i]     = now.draw;
+    objects.skinFirst[i] = now.skinFirst;
+    objects.keys[i]      = now.key;
+    objects.bases[i]     = now.base;
+    m_result.entities[i] = now.entity;
+}
+
+void VisibilitySystem::listChunks(const Cull& cull) {
+    const VisibilityContext& context = cull.context;
+    for (uint32_t c = 0; c < cull.chunkCount(); ++c) {
+        const TerrainChunk& chunk = cull.terrains()->chunks[c];
+        const float distance = chunk.bounds.distanceTo(context.cameraPosition) * context.lodDistanceScale;
+
+        ObjectColumns now;
+        now.model         = chunk.model;
+        now.bounds        = chunk.bounds;
+        now.draw.mesh     = chunk.levels[TerrainChunks::levelAt(distance, chunk.width)];
+        now.draw.material = chunk.material;
+        now.draw.fixed    = true;
+        now.entity        = chunk.entity;
+        now.base          = chunk.levels[0];
+        now.key           = objectKey(chunk.entity, now.base);
+        now.listing       = chunk.castShadows ? Listing::FixedCaster : Listing::Drawn;
+
+        const uint32_t o = cull.chunkFirst() + c;
+        const bool otherLevels = setLevels(m_result.objects.levels[o], chunk);
+        const float seen = Math::frustumIntersectsAABB(context.frustum, chunk.bounds) ? Culling::WHOLE : 0.0f;
+        writeTerrainObject(cull, o, now, seen, otherLevels);
+    }
+    // The indices the terrains took before, up to the meshes, list nothing now.
+    const uint32_t gapEnd = std::min(m_terrainEnd, cull.meshFirst);
+    for (uint32_t o = cull.terrainEnd(); o < gapEnd; ++o) clearObject(cull, o);
+}
+
+void VisibilitySystem::listPlants(const Cull& cull) {
+    const TerrainFrame* terrains = cull.terrains();
+    const size_t groups = terrains ? terrains->plantGroups.size() : 0;
+    // Slots new to the plants, or all where the columns do not compare, belong to no run until one is written.
+    if (!cull.comparable) m_plantRecords.clear();
+    for (uint32_t p = cull.comparable ? m_plantCount : 0; p < cull.plantCount(); ++p) clearObject(cull, p);
+    m_plantCount = cull.plantCount();
+    if (groups == 0 && m_plantRecords.empty()) return;
+
+    // Each group touches only its own run and record, and runs do not overlap, so the groups run in parallel.
+    PROFILE_SCOPE("Visibility/Plants");
+    const size_t records = m_plantRecords.size();
+    Platform::parallelFor(records, [&](size_t g) { unlistMoved(cull, g); });
+    m_plantRecords.resize(groups);
+    Platform::parallelFor(groups, [&](size_t g) {
+        const TerrainPlantGroup& group = terrains->plantGroups[g];
+        PlantRecord& record = m_plantRecords[g];
+        if (group.count == 0) {
+            record.listed = group.revision;
+        } else if (record.listed != group.revision || record.count == 0) {
+            writePlants(cull, g);
+        } else {
+            seePlants(cull, g);
+        }
+    });
+}
+
+void VisibilitySystem::unlistMoved(const Cull& cull, size_t g) {
+    PlantRecord& record = m_plantRecords[g];
+    if (record.count == 0) return;
+    const TerrainFrame* terrains = cull.terrains();
+    const bool here = terrains && g < terrains->plantGroups.size();
+    const TerrainPlantGroup* group = here ? &terrains->plantGroups[g] : nullptr;
+    if (group && group->revision == record.listed) return;
+
+    // What its run still holds is written again over itself, and compared with what it was.
+    const bool kept = group && group->count > 0 && terrains->placements[group->placement].shown;
+    const uint32_t keepFirst = kept ? group->first : 0;
+    const uint32_t keepEnd   = kept ? group->first + group->count : 0;
+    const uint32_t end       = std::min(record.first + record.count, cull.plantCount());
+    for (uint32_t p = record.first; p < end; ++p) {
+        if (p < keepFirst || p >= keepEnd) clearObject(cull, p);
+    }
+    record.count = 0;
+}
+
+void VisibilitySystem::writePlants(const Cull& cull, size_t g) {
+    const TerrainFrame& terrains = *cull.terrains();
+    const TerrainPlantGroup& group = terrains.plantGroups[g];
+    const TerrainPlacement& placement = terrains.placements[group.placement];
+    const VisibilityContext& context = cull.context;
+    PlantRecord& record = m_plantRecords[g];
+    record.listed = group.revision;
+    record.placed = placement.revision;
+    record.first  = group.first;
+    record.count  = placement.shown ? group.count : 0;
+    if (record.count == 0) return;
+    record.bounds = Math::transform(placement.model, group.bounds);
+    record.quiet  = false;
+
+    const float distance = record.bounds.distanceTo(context.cameraPosition) * context.lodDistanceScale;
+    record.levels = {distance, distance, 1.0f};
+    // Keyed by its index in the plants, which holds while its group does.
+    for (uint32_t p = group.first; p < group.first + group.count; ++p) {
+        const TerrainPlantDraw& plant = terrains.plants[p];
+
+        ObjectColumns now;
+        now.model         = placement.model * plant.model;
+        now.bounds        = Math::transform(placement.model, plant.bounds);
+        now.draw.mesh     = plant.meshAt(distance);
+        now.draw.material = plant.material;
+        now.draw.fixed    = true;
+        now.entity        = placement.entity;
+        now.base          = plant.mesh;
+        now.key           = objectKey(placement.entity, p);
+        now.listing       = plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn;
+
+        const bool otherLevels = setLevels(m_result.objects.levels[p], plant);
+        const float seen = seenNearness(now.bounds, plant.maxDistance, context);
+        writeTerrainObject(cull, p, now, seen, otherLevels);
+    }
+}
+
+void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
+    const TerrainFrame& terrains = *cull.terrains();
+    const VisibilityContext& context = cull.context;
+    const TerrainPlantGroup& group = terrains.plantGroups[g];
+    const TerrainPlacement& placement = terrains.placements[group.placement];
+    PlantRecord& record = m_plantRecords[g];
+    // Its placement changed: the terrain moved, hid or casts otherwise.
+    const bool placed = record.placed != placement.revision;
+    if (placed) {
+        record.placed = placement.revision;
+        if (!placement.shown) {
+            for (uint32_t p = record.first; p < record.first + record.count; ++p) clearObject(cull, p);
+            record.count = 0;
+            return;
+        }
+        record.bounds = Math::transform(placement.model, group.bounds);
+    }
+    const float distance = record.bounds.distanceTo(context.cameraPosition);
+    const bool inView    = distance <= group.maxDistance
+        && Math::frustumIntersectsAABB(context.frustum, record.bounds);
+    // One distance picks every plant's level, so a walk remakes fixed objects as seldom as terrain chunks do.
+    const float scaled = distance * context.lodDistanceScale;
+    const bool redraws = advancePlantLevels(record.levels, scaled, cull.frame.clock.deltaTime());
+
+    // Out of view and unchanged: the plants stay as the last frame left them.
+    if (!inView && !redraws && !placed && record.quiet) return;
+    // Wholly in view and nearer than any plant begins to fade: all drawn whole, none tested.
+    const float farthest = farthestOf(record.bounds, context.cameraPosition);
+    const bool  allWhole = inView && farthest * Culling::WHOLE <= group.leastMaxDistance
+        && Math::frustumContainsAABB(context.frustum, record.bounds);
+    RenderObjects& objects = m_result.objects;
+    // A key is its entity and its slot, so only another entity renames the plants.
+    const bool renamed = placed && !(m_result.entities[group.first] == placement.entity);
+    bool changed = false;
+    for (uint32_t p = group.first; p < group.first + group.count; ++p) {
+        const TerrainPlantDraw& plant = terrains.plants[p];
+        if (placed) {
+            objects.models[p] = placement.model * plant.model;
+            objects.bounds[p] = Math::transform(placement.model, plant.bounds);
+        }
+        if (renamed) {
+            objects.keys[p]      = objectKey(placement.entity, p);
+            m_result.entities[p] = placement.entity;
+        }
+        ObjectState state{plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn};
+        float seen = 0.0f;
+        if (allWhole) seen = Culling::WHOLE;
+        else if (inView) seen = seenNearness(objects.bounds[p], plant.maxDistance, context);
+        state.visible = seen >= 1.0f;
+        // A plant drawn whole last frame and this one has no fade to write.
+        const bool fading = objects.fades[p].amount > 0.0f || (state.visible && seen < Culling::WHOLE);
+        if (redraws || fading) state.change = drawPlantLevel(p, plant, record.levels, seen);
+        // Placed again changes what the fixed objects draw.
+        if (placed) state.change = Change::Fixed;
+        changed      = changed || state.change != Change::None;
+        m_objects[p] = state;
+    }
+    record.quiet = !inView && !changed;
+}
+
+bool VisibilitySystem::advancePlantLevels(PlantLevels& levels, float distance, float seconds) {
+    // One hand-over at a time: a group picks again once the last has ended. A frame with no time passed, as when stepping through frames, takes the new levels whole.
+    if (levels.shown < 1.0f) {
+        const float handedOn = seconds > 0.0f ? seconds / PLANT_HANDOVER_SECONDS : 1.0f;
+        levels.shown = std::min(levels.shown + handedOn, 1.0f);
+        return true;
+    }
+    if (std::abs(distance - levels.distance) <= PLANT_REACH_STEP) return false;
+    levels = {distance, levels.distance, seconds > 0.0f ? 0.0f : 1.0f};
+    return true;
+}
+
+VisibilitySystem::Change VisibilitySystem::drawPlantLevel(
+    uint32_t i,
+    const TerrainPlantDraw& plant,
+    const PlantLevels& levels,
+    float seen
+) {
+    RenderObjects& objects = m_result.objects;
+    const MeshHandle& next = plant.meshAt(levels.distance);
+    if (levels.shown < 1.0f && plant.meshAt(levels.fromDistance) != next) {
+        objects.fades[i] = eyeFade({next, levels.shown, levels.shown}, seen);
+        return Change::None;
+    }
+    const Change change = objects.draws[i].mesh != next ? Change::Remade : Change::None;
+    objects.draws[i].mesh = next;
+    objects.fades[i]      = eyeFade({}, seen);
+    return change;
+}
+
+void VisibilitySystem::writeTerrainObject(
+    const Cull& cull,
+    uint32_t i,
+    const ObjectColumns& now,
+    float seen,
+    bool otherLevels
+) {
+    ObjectState state{now.listing, changeOf(cull, now, i, otherLevels)};
+    state.visible = seen >= 1.0f;
+    writeColumns(i, now);
+    m_result.objects.fades[i] = eyeFade(now.fade, seen);
+    m_objects[i]              = state;
+}
+
+void VisibilitySystem::clearObject(const Cull& cull, uint32_t i) {
+    // Its going is a change if it was listed last frame. Its columns stay.
+    ObjectState state;
+    const bool listed = i < m_lastTotal && m_objects[i].listing != Listing::None;
+    if (cull.comparable && listed) {
+        state.change = m_result.objects.draws[i].fixed ? Change::Fixed : Change::Remade;
+    }
+    m_objects[i] = state;
+}
+
+bool VisibilitySystem::gatherLists(uint32_t total) {
     PROFILE_SCOPE("Visibility/Gather");
-    objects.allChanged = !comparable;
-    ++objects.serial;
-    if (objects.allChanged || fixedChanged.load(std::memory_order_relaxed)) ++objects.fixedSerial;
-    for (uint32_t i = 0; i < total; ++i) {
-        const uint8_t state = m_state[i];
-        if (state & STATE_VISIBLE) objects.visible.push_back(i);
-        if ((state & (STATE_DRAWN | STATE_CASTS)) == (STATE_DRAWN | STATE_CASTS)) objects.scene.push_back(i);
-        if (state & STATE_CHANGED) objects.changed.push_back(i);
+    RenderObjects& objects = m_result.objects;
+    m_movers.clear();
+    m_shadowless.clear();
+    bool warned = false;
+    // Objects listing nothing, unseen and unchanged, as most free plant slots are, are skipped four at a time by their bytes.
+    constexpr ObjectState quiet[4]{};
+    static_assert(
+        sizeof(quiet) == 16 && std::is_trivially_copyable_v<ObjectState>,
+        "a state's bytes are its four fields'"
+    );
+    for (uint32_t at = 0; at < total;) {
+        size_t count = 0;
+        const ObjectState* run = m_objects.run(at, count);
+        count = std::min<size_t>(count, total - at);
+        for (size_t four = 0; four < count; four += 4) {
+            const size_t end = std::min(four + 4, count);
+            if (end == four + 4 && std::memcmp(run + four, quiet, sizeof(quiet)) == 0) continue;
+            for (size_t k = four; k < end; ++k) {
+                const ObjectState state = run[k];
+                if (std::memcmp(&state, quiet, sizeof(state)) == 0) continue;
+                const auto i = static_cast<uint32_t>(at + k);
+                if (state.visible) objects.visible.push_back(i);
+                if (state.listing == Listing::FixedCaster) objects.scene.push_back(i);
+                if (state.listing == Listing::Caster || state.listing == Listing::EyeBody) m_movers.push_back(i);
+                if (state.listing == Listing::Drawn) m_shadowless.push_back(i);
+                const bool held = state.listing == Listing::Viewmodel || state.listing == Listing::ViewmodelCaster;
+                if (held && state.visible) objects.viewmodels.push_back(i);
+                if (state.listing == Listing::ViewmodelCaster) objects.viewmodelCasters.push_back(i);
+                if (state.change != Change::None) objects.changed.push_back(i);
+                if (state.change > Change::Moved) objects.remade.push_back(i);
+                warned = warned || state.warning != Warning::None;
+            }
+        }
+        at += static_cast<uint32_t>(count);
     }
+    objects.fixedCasterCount = static_cast<uint32_t>(objects.scene.size());
+    objects.scene.insert(objects.scene.end(), m_movers.begin(), m_movers.end());
     objects.casterCount = static_cast<uint32_t>(objects.scene.size());
-    for (uint32_t i = 0; i < total; ++i) {
-        if ((m_state[i] & (STATE_DRAWN | STATE_CASTS)) == STATE_DRAWN) objects.scene.push_back(i);
-    }
+    objects.scene.insert(objects.scene.end(), m_shadowless.begin(), m_shadowless.end());
 
-    ctx.visibility = &m_result;
+    if (objects.viewmodels.empty()) {
+        objects.viewmodelCasters.clear();
+        return warned;
+    }
+    const auto shadesThem = [&](uint32_t i) { return m_objects[i].listing == Listing::Caster; };
+    std::copy_if(m_movers.begin(), m_movers.end(), std::back_inserter(objects.viewmodelCasters), shadesThem);
+    return warned;
+}
+
+void VisibilitySystem::closeFrame(const Cull& cull, bool warned) {
+    RenderObjects& objects = m_result.objects;
+    const auto fixedChanged = [&](uint32_t i) { return m_objects[i].change == Change::Fixed; };
+    objects.allChanged = !cull.comparable;
+    ++objects.serial;
+    if (objects.allChanged || cull.fixedGone || std::any_of(
+        objects.changed.begin(),
+        objects.changed.end(),
+        fixedChanged
+    )) {
+        ++objects.fixedSerial;
+    }
+    // A change lasts one frame, also for a slot nothing writes again.
+    for (const uint32_t i : objects.changed) m_objects[i].change = Change::None;
+
+    // The first object that calls for a warning, or none.
+    const auto first = [&](Warning warning) -> std::optional<uint32_t> {
+        for (uint32_t o = cull.meshFirst; warned && o < cull.total(); ++o) {
+            if (m_objects[o].warning == warning) return o;
+        }
+        return {};
+    };
+    if (!m_posedWaterLogged && first(Warning::WaterAsMaterial)) {
+        const uint32_t most = ObjectDraw::MAX_WATERS;
+        LOG_WARNING("Water on a skinned mesh, or past the %u-th, draws as its material", most);
+        m_posedWaterLogged = true;
+    }
+    for (uint32_t o = cull.meshFirst; warned && o < cull.total(); ++o) {
+        const MeshHandle& mesh = objects.bases[o];
+        if (m_objects[o].warning != Warning::Uncharted) continue;
+        if (std::find(m_uncharted.begin(), m_uncharted.end(), mesh) != m_uncharted.end()) continue;
+        m_uncharted.push_back(mesh);
+        const std::string name = cull.frame.resources.nameOf(AssetType::Mesh, mesh.key);
+        LOG_WARNING("'%s' is lit live: it has no lightmap coordinates, which vkm run makes for each mesh that a scene or a prefab holds fixed", name.c_str());
+    }
+    const std::optional<uint32_t> moved = first(Warning::MovedFixed);
+    const std::optional<uint32_t> broke = moved ? moved : first(Warning::ShownFixed);
+    // Logged once a world.
+    if (broke && m_fixedMovedEpoch != cull.sources.sceneEpoch) {
+        LOG_WARNING(
+            "%s has Movable off on its Mesh, but was moved, changed, hidden or shown while the world ran. "
+            "Each time, the level's baked light is made again; turn Movable on",
+            described(cull.frame.scene, m_result.entities[*broke]).c_str()
+        );
+        m_fixedMovedEpoch = cull.sources.sceneEpoch;
+    }
+    if (moved) {
+        // The next frame works every object out again.
+        m_sources.reset();
+    } else {
+        m_sources     = cull.sources;
+        m_memberships = cull.memberships;
+    }
+    m_lastTotal        = cull.total();
+    m_meshFirst        = cull.meshFirst;
+    m_terrainEnd       = cull.terrainEnd();
+    m_result.meshFirst = cull.meshFirst;
+    m_checkPhase       = (m_checkPhase + 1) % FIXED_CHECK_STRIDE;
 }
 
 } // namespace Vkm::Engine

@@ -1,25 +1,17 @@
 #pragma once
 
-#include <cstdint>
-
 #include <glm/glm.hpp>
 
 namespace Vkm::Engine {
 
-/**
- * @brief Flattened irradiance volume for the frame (see GLIrradianceVolume).
- */
+/// Flattened irradiance volume for the frame, as the renderer uploads it.
 struct IrradianceVolumeData {
-    glm::vec3 center;       ///< World space.
-    glm::vec3 halfExtents;
+    glm::vec3 center{0.0f};       ///< World space.
+    glm::vec3 halfExtents{0.0f};
 
-    uint32_t resolutionX;   ///< Probe counts per axis.
-    uint32_t resolutionY;
-    uint32_t resolutionZ;
+    glm::uvec3 resolution{0};  ///< Probe counts per axis.
 
-    float    intensity;     ///< Linear-HDR multiplier.
-    float    blendDistance; ///< Fade-in depth inside the box, metres.
-    uint32_t bakeVersion;   ///< Re-bake trigger.
+    float blendDistance = 0.0f;  ///< Fade-in depth inside the box, meters.
 };
 
 } // namespace Vkm::Engine

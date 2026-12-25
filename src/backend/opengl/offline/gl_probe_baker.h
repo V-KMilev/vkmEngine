@@ -1,12 +1,14 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
-#include "offline/gl_cube_convolver.h"
+#include "vkm_opengl/shader/compute_shader.h"
 
-namespace Vkm::GL {
-    class Context;
-}
+#include "core/frame_job.h"
+
+#include "offline/capture/gl_cube_convolver.h"
+#include "system/render/data/probe_data.h"
 
 namespace Vkm::Engine {
 
@@ -14,35 +16,23 @@ class GLIBL;
 class GLIrradianceVolume;
 class GLProbeArray;
 class GLSceneCapture;
-class GLView;
-struct ProbeData;
-struct RenderView;
+struct GLBakeFrame;
 
 /**
- * @brief Bakes a reflection probe from the live scene.
+ * @brief Bakes a reflection probe from the live scene, a step a piece of the probes' job (GLProbeManager).
  *
- * Renders the opaque scene and the global sky into the six env-cube faces, lit by direct lights,
- * the GLOBAL IBL and the baked irradiance volume where it covers them (other probes would
- * recurse), the shadowed sun cast over the influence box by a map of the capture's own, since
- * the frame's atlas fits the camera. Then GLCubeConvolver makes the irradiance cube and the
- * GGX-prefiltered specular mips.
+ * Captures the opaque scene and the sky into the six env-cube faces (GLSceneCapture). Each face's depth also measures the share of the sky the probe's center sees (shaders/opengl/offline/probe_sky). GLCubeConvolver then makes the irradiance and prefiltered cubes. Steps go into the arrays' staging layer, copied into the probe's after the last, so no frame samples half a bake.
  *
- * bake() does it at once. beginRefresh() and advance() do it a step a frame - a face of the
- * capture, then GLCubeConvolver::slices's steps - into the arrays' staging layer, copied into the
- * probe's after the last: how a probe follows a change of light without one frame paying for all
- * of it.
- *
- * The capture and convolver are the backend's, borrowed: both hold expensive programs. bake() and
- * advance() bind their own camera, lights and shadow blocks, so run them at the end of a frame.
+ * advance() binds its own camera, lights and shadow blocks, so the lane runs it after the frame's draw.
  */
 class GLProbeBaker {
     public:
-        /// A refresh's steps before the convolution's: one a cube face.
-        static constexpr int CAPTURE_STEPS = 6;
+        static constexpr int     CAPTURE_STEPS = 6;                        ///< A bake's steps before the convolution's: one a cube face.
+        static constexpr uint8_t FACE_METER    = GLCubeConvolver::METERS;  ///< The meter of a face's step, a face a unit. Its sky measure goes with it, as the next face draws over the depth it reads.
 
     public:
         /**
-         * @brief Bind the shared capture and convolution rig this baker draws with.
+         * @brief Binds the shared capture and convolution rig this baker draws with.
          *
          * @param capture   Scene capture; the backend's, and outlives this baker.
          * @param convolver Cube convolver; the backend's, and outlives this baker.
@@ -58,123 +48,69 @@ class GLProbeBaker {
 
     public:
         /**
-         * @brief Bake @p probe into @p layer of @p arr.
+         * @brief Starts baking @p probe into @p layer of @p arr, ending any bake under way.
          *
-         * Ends a refresh under way: the bake draws into the env cube it was drawing into.
+         * Every face is captured from where @p probe stands now, however it moves before the bake ends.
          *
-         * @param gl        Live GL context the capture draws through.
-         * @param arr       The shared arrays the bake lands in.
-         * @param layer     The probe's layer in them.
-         * @param probe     Where it stands and what box it covers.
-         * @param view      Supplies the scene and its lights.
-         * @param glView    GPU mirror the capture draws from.
-         * @param globalIBL The environment, the capture's backdrop and ambient.
-         * @param volume    The baked irradiance volume, at the view's box, lighting the captured
-         *                  surfaces it covers; null for none.
+         * @param arr   The shared arrays, at the resolution the bake is cut for.
+         * @param layer The probe's layer, which the finished bake replaces.
+         * @param probe Where it stands and what box it covers.
          */
-        void bake(
-            Vkm::GL::Context& gl,
-            GLProbeArray& arr,
-            int layer,
-            const ProbeData& probe,
-            const RenderView& view,
-            GLView& glView,
-            const GLIBL& globalIBL,
-            const GLIrradianceVolume* volume
-        );
+        void begin(const GLProbeArray& arr, int layer, const ProbeData& probe);
 
         /**
-         * @brief Start refreshing a probe in @p arr's staging layer, a step a frame.
+         * @brief Takes the next step of the bake under way.
          *
-         * Every advance() after it draws into the arrays' env cube; a bake() between ends it.
-         *
-         * @param arr The shared arrays, at the resolution the refresh is cut for.
-         */
-        void beginRefresh(const GLProbeArray& arr);
-
-        /**
-         * @brief How many advance() calls a refresh takes for a probe asking @p resolution.
-         *
-         * @param resolution The capture resolution asked for, clamped as the arrays clamp it.
-         * @return CAPTURE_STEPS and the convolution's steps.
-         */
-        static int refreshSteps(int resolution);
-
-        /**
-         * @brief Take the next step of the refresh beginRefresh() started.
-         *
-         * @param gl        Live GL context the step draws through.
+         * @param frame     The frame: the scene and its lights, and what the capture draws through.
          * @param arr       The shared arrays.
-         * @param layer     The probe's layer, which the finished refresh replaces.
-         * @param probe     Where it stands and what box it covers.
-         * @param view      Supplies the scene and its lights.
-         * @param glView    GPU mirror the capture draws from.
          * @param globalIBL The environment, the capture's backdrop and ambient.
-         * @param volume    The irradiance volume lighting the captured surfaces; null for none.
-         * @return Whether that was the last step, and @p layer now holds the refresh.
+         * @param volume    The baked irradiance volume, at the view's box, lighting the captured surfaces it covers; null for none.
+         * @return Whether that was the last step, and the probe's layer now shows the bake.
          */
         bool advance(
-            Vkm::GL::Context& gl,
+            const GLBakeFrame& frame,
             GLProbeArray& arr,
-            int layer,
-            const ProbeData& probe,
-            const RenderView& view,
-            GLView& glView,
             const GLIBL& globalIBL,
             const GLIrradianceVolume* volume
         );
 
-        /// Whether a refresh has steps left.
-        bool refreshing() const { return m_next < idle(); }
+        /// The next step as a piece of the probes' job: its meter and its units, taken whole.
+        FrameJob::Piece nextPiece() const;
 
-        /// Drop the refresh under way, if any.
-        void endRefresh() { m_next = idle(); }
+        /// Runs the sky measure once on a face of one texel, so a bake's first face does not pay for the program's first use (GLStandIns).
+        void warm();
+
+        /// Whether a bake has steps left.
+        bool baking() const { return m_next < idle(); }
+
+        /// The layer the bake under way replaces.
+        int layer() const { return m_layer; }
+
+        /// Drops the bake under way, if any.
+        void end() { m_next = idle(); }
 
     private:
+        /**
+         * @brief Measures the sky face @p face shows, from the depth at BakeTextureSlots::SOURCE into @p layer's sums at SSBOBindingPoints::PROBE_SKY.
+         *
+         * @param face  Cube face index (0..5); the first starts the layer's sums over.
+         * @param layer The sums' layer.
+         */
+        void measureSky(int face, int layer);
+
         /// m_next past the last step: the faces', then m_steps.
         int idle() const { return CAPTURE_STEPS + static_cast<int>(m_steps.size()); }
-
-        /**
-         * @brief Begin a capture of @p probe's scene, lit as it lights it.
-         *
-         * @param gl        Live GL context.
-         * @param arr       The shared arrays, whose resolution is the face size.
-         * @param probe     The probe captured.
-         * @param view      Supplies the scene and its lights.
-         * @param glView    GPU mirror the capture draws from.
-         * @param globalIBL The environment, the capture's backdrop and ambient.
-         * @param volume    The irradiance volume lighting the captured surfaces; null for none.
-         */
-        void beginCapture(
-            Vkm::GL::Context& gl,
-            const GLProbeArray& arr,
-            const ProbeData& probe,
-            const RenderView& view,
-            GLView& glView,
-            const GLIBL& globalIBL,
-            const GLIrradianceVolume* volume
-        );
-
-        void captureFaces(
-            Vkm::GL::Context& gl,
-            GLProbeArray& arr,
-            const ProbeData& probe,
-            const RenderView& view,
-            GLView& glView,
-            const GLIBL& globalIBL,
-            const GLIrradianceVolume* volume
-        );
-
-        void convolve(Vkm::GL::Context& gl, GLProbeArray& arr, int layer);
 
     private:
         GLSceneCapture&  m_capture;    ///< Scene -> the six env-cube faces.
         GLCubeConvolver& m_convolver;  ///< Env cube -> irradiance + prefilter.
 
-        /// The refresh's convolution, after its CAPTURE_STEPS.
-        std::vector<GLCubeConvolver::Step> m_steps;
-        /// The refresh's next step, the faces first; idle() when none runs.
-        int m_next = CAPTURE_STEPS;
+        Vkm::OpenGL::ComputeShader m_sky;  ///< A face's depth -> the sky it shows, into the layer's sums.
+
+        std::vector<GLCubeConvolver::Step> m_steps;                  ///< The convolution, after the CAPTURE_STEPS.
+        int                                m_next  = CAPTURE_STEPS;  ///< The next step, the faces first; idle() when none runs.
+        int                                m_layer = -1;             ///< The layer the bake replaces.
+        ProbeData                          m_probe;                  ///< The probe as it stood when the bake began.
 };
 
 } // namespace Vkm::Engine

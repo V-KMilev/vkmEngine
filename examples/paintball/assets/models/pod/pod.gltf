@@ -1,0 +1,119 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "paintball tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "pod",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "pod",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "pod"
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC3",
+   "min": [
+    -0.027499999850988388,
+    -0.07000000029802322,
+    -0.030500000342726707
+   ],
+   "max": [
+    0.027499999850988388,
+    0.07000000029802322,
+    0.03400000184774399
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC3",
+   "min": [
+    -0.9999583959579468,
+    -1.0,
+    -1.0
+   ],
+   "max": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 2568,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 7284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 7284,
+   "byteLength": 7284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14568,
+   "byteLength": 4856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19424,
+   "byteLength": 10272,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "pod.bin",
+   "byteLength": 29696
+  }
+ ]
+}

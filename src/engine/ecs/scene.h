@@ -2,34 +2,61 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "l_assert.h"
+#include "vkm_log/assert.h"
 
-#include "ecs/component/core/hierarchy.h"
-#include "core/memory/type_registry.h"
-#include "ecs/environment.h"
-#include "ecs/physics_settings.h"
+#include "base/container/slot_allocator.h"
+#include "base/container/sparse_set.h"
+#include "base/container/type_registry.h"
+#include "base/container/type_values.h"
+#include "base/pool_thread.h"
 #include "ecs/entity.h"
-#include "ecs/scene_observer.h"
-#include "core/memory/slot_allocator.h"
-#include "core/memory/sparse_set.h"
-#include "core/memory/types.h"
 
 namespace Vkm::Engine {
 
+class EntityCopy;
+class Hierarchy;
+struct Environment;
+struct PhysicsSettings;
+struct WorldTransform;
+
 /**
- * @brief Central registry managing entities and an open set of component types.
+ * @brief Is told when a Scene destroys an entity, but not by clear(), copyFrom() or swap().
+ */
+class ISceneObserver {
+    public:
+        ISceneObserver() = default;
+        virtual ~ISceneObserver() = default;
+
+        ISceneObserver(const ISceneObserver& other) = delete;
+        ISceneObserver& operator=(const ISceneObserver& other) = delete;
+
+        ISceneObserver(ISceneObserver && other) = delete;
+        ISceneObserver& operator=(ISceneObserver && other) = delete;
+
+    public:
+        /**
+         * @brief Called just before @p id is destroyed.
+         *
+         * @param id Still alive, with all its components.
+         */
+        virtual void onEntityDestroyed(EntityId id) = 0;
+};
+
+/**
+ * @brief Holds the entities of a world and their components.
  *
- * Entities come from a SlotAllocator; components live in SparseSet<T>s created
- * on first use, so any type can be a component.
+ * Any type that can be copied can be a component, without being registered. Only the frame's thread creates or destroys an entity, and adds or removes a component: on a thread of the pool, that asserts.
  */
 class Scene {
     public:
-        Scene() = default;
-        ~Scene() = default;
+        Scene();
+        ~Scene();
 
         Scene(const Scene& other) = delete;
         Scene& operator=(const Scene& other) = delete;
@@ -39,17 +66,15 @@ class Scene {
 
     public:
         /**
-         * @brief Create a new entity and assign a unique EntityId.
+         * @brief Create an entity without components.
          *
-         * A recycled slot is emptied first: add() only asserts against a dead
-         * id, so without asserts a stale write leaves a component on the free
-         * slot, which the next entity there would inherit.
-         *
-         * @return The created entity's id.
+         * @return Its id.
          */
         EntityId createEntity() {
+            assertOffPool("Scene::createEntity");
             bool recycled = false;
             const EntityId id{m_entityAllocator.allocate(&recycled)};
+            // A component whose destructor adds to its own entity leaves that one on the slot.
             if (recycled) {
                 m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
             }
@@ -57,16 +82,13 @@ class Scene {
         }
 
         /**
-         * @brief Allocate an entity at the requested slot index.
+         * @brief Create an entity in a given slot, which has no components.
          *
-         * For recreating an entity at a recorded slot (a scene file, an undo
-         * step, a peer) with no id remap. Empties the slot as createEntity() does.
-         *
-         * @param index Slot to claim; must not hold a live entity.
-         * @return The new entity, or null when the slot was taken, is 0, or lies
-         *         past SlotAllocator::MAX_CLAIMED_INDEX.
+         * @param index The slot. One that is taken asserts.
+         * @return The entity, or null when the slot is taken, is 0, or is past SlotAllocator::MAX_CLAIMED_INDEX.
          */
         EntityId createEntityAt(uint32_t index) {
+            assertOffPool("Scene::createEntityAt");
             const EntityId id{m_entityAllocator.allocateAt(index)};
             if (id) {
                 m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
@@ -75,76 +97,109 @@ class Scene {
         }
 
         /**
-         * @brief Destroy an entity by removing all of its components and recycling its slot.
+         * @brief Destroy an entity and everything below it.
          *
-         * The teardown is keyed on the bare slot, so a stale id asserts and is
-         * refused, or it would destroy the slot's new owner.
-         *
-         * @param id Entity to destroy.
+         * @param id The entity. A dead id asserts and changes nothing.
          */
-        void destroyEntity(EntityId id) {
-            VKM_ASSERT(isAlive(id), "Scene::destroyEntity called with dead/stale entity");
-            if (!isAlive(id)) return;
-
-            // Before tear-down, while the entity and its components are still intact.
-            for (ISceneObserver* observer : m_observers) {
-                observer->onEntityDestroyed(id);
-            }
-            detachFromHierarchy(*this, id);
-
-            m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
-            m_entityAllocator.free(id.key);
-        }
-
-        bool isAlive(EntityId id)           const { return m_entityAllocator.has(id.key); }
-        bool isAliveAtIndex(uint32_t index) const { return m_entityAllocator.isAliveAtIndex(index); }
-        size_t entityCount()                const { return m_entityAllocator.size(); }
+        void destroyEntity(EntityId id);
 
         /**
-         * @brief The full id of the entity in slot @p index, generation included.
+         * @brief Destroy an entity and everything below it, and keep their slots for revive().
          *
-         * Total: a dead slot yields an id that fails isAlive().
+         * createEntity() uses none of them before clear().
          *
-         * @param index Slot index; any value is accepted.
-         * @return The entity id for that slot, null when the slot is out of reach.
+         * @param id The entity. A dead id asserts and changes nothing.
          */
-        EntityId entityAt(uint32_t index) const {
-            return EntityId{m_entityAllocator.handleAt(index)};
+        void shelve(EntityId id);
+
+        /**
+         * @brief Keep createEntity() from using a slot below @p floor.
+         *
+         * createEntityAt() still can.
+         */
+        void reserveSlotsBelow(uint32_t floor) { m_entityAllocator.reserveBelow(floor); }
+        uint32_t slotFloor() const          { return m_entityAllocator.floor(); }
+        /**
+         * @brief One past the highest slot.
+         *
+         * Every entity's slot is below this.
+         */
+        uint32_t slotExtent() const         { return static_cast<uint32_t>(m_entityAllocator.extent()); }
+
+        /**
+         * @brief Make a destroyed entity alive again under the same id, without components.
+         *
+         * @param id An entity that this scene has destroyed.
+         * @return False when its slot holds a live entity.
+         */
+        bool revive(EntityId id) {
+            assertOffPool("Scene::revive");
+            if (!m_entityAllocator.revive(id.key)) return false;
+            m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
+            return true;
+        }
+
+        bool   isAlive(EntityId id) const { return m_entityAllocator.has(id.key); }
+        size_t entityCount()        const { return m_entityAllocator.size(); }
+
+        /**
+         * @brief The live entity in a slot.
+         *
+         * @param slot Any value.
+         * @return The entity, or null when the slot holds none.
+         */
+        EntityId liveAt(uint32_t slot) const {
+            if (!m_entityAllocator.isAliveAtIndex(slot)) return {};
+            return EntityId{m_entityAllocator.handleAt(slot)};
         }
 
     public:
         /**
-         * @brief Give an entity a component it does not have yet.
+         * @brief Add a component to an entity that has none of that type.
          *
-         * A second T asserts; without asserts the existing one is kept. To
-         * overwrite, `remove<T>()` then add, or assign through `get<T>()`.
-         *
-         * @tparam T Component type; storage is created on first use.
-         * @param entity Entity to add to; alive, without a T.
-         * @param component Moved or copied in.
-         * @return The component in storage.
+         * @tparam T The component's type.
+         * @param entity    Must be alive. A dead one asserts and gets nothing.
+         * @param component Moved or copied. When the entity has a T already, this asserts, and the first is kept.
+         * @return The component in storage. For a dead entity, one that no entity has, valid until the next such add or until the world goes.
          */
         template<typename T>
         auto& add(EntityId entity, T && component) {
-            VKM_ASSERT(isAlive(entity), "Scene::add called with dead/stale entity");
+            assertOffPool("Scene::add");
             using U = std::remove_cv_t<std::remove_reference_t<T>>;
+            if (!VKM_GUARD(isAlive(entity), "Scene::add: entity %u is dead and gets no component", entity.slot())) {
+                return state<Spare<U>>().value.emplace(std::forward<T>(component));
+            }
             VKM_ASSERT(!has<U>(entity), "Scene::add: entity already carries this component type");
             return getStorage<U>().add(entity.slot(), std::forward<T>(component));
         }
 
         /**
-         * @brief Take a component of type T off an entity.
+         * @brief The T of an entity, default-constructed first when it has none.
          *
-         * A missing T is fine. A stale entity asserts and is refused, or the
-         * removal would hit the slot's new owner.
+         * @tparam T Needs a default constructor.
+         * @param entity Must be alive.
+         * @return The component in storage.
+         */
+        template<typename T>
+        T& getOrAdd(EntityId entity) {
+            if (T* held = tryGet<T>(entity)) return *held;
+            return add(entity, T{});
+        }
+
+        /**
+         * @brief Remove the T of an entity, if it has one.
          *
-         * @tparam T Component type.
-         * @param entity Entity to take it from; must be alive.
+         * @tparam T Not Hierarchy or WorldTransform.
+         * @param entity Must be alive. A dead one asserts and loses nothing.
          */
         template<typename T>
         void remove(EntityId entity) {
-            VKM_ASSERT(isAlive(entity), "Scene::remove called with dead/stale entity");
-            if (!isAlive(entity)) return;
+            static_assert(
+                !std::is_same_v<T, Hierarchy> && !std::is_same_v<T, WorldTransform>,
+                "an entity leaves the hierarchy through HierarchyOperations::removeFromParent"
+            );
+            assertOffPool("Scene::remove");
+            if (!VKM_GUARD(isAlive(entity), "Scene::remove: entity %u is dead", entity.slot())) return;
             auto* store = findStorage<T>();
             if (store && store->contains(entity.slot())) {
                 store->remove(entity.slot());
@@ -152,11 +207,11 @@ class Scene {
         }
 
         /**
-         * @brief Check if an entity has a component of type T.
+         * @brief Whether an entity has a T.
          *
-         * @tparam T Component type.
-         * @param entity Entity to look on; any value is accepted.
-         * @return True when that entity is alive and carries a T.
+         * @tparam T Any type, also one never added.
+         * @param entity Any value. A dead id gives false, without an assert.
+         * @return True when it is alive and has a T.
          */
         template<typename T>
         bool has(EntityId entity) const {
@@ -166,11 +221,11 @@ class Scene {
         }
 
         /**
-         * @brief Get a mutable reference to an entity's component of type T.
+         * @brief The T of an entity that has one.
          *
-         * @tparam T Component type.
-         * @param entity Entity to read; must be alive and carry a T.
-         * @return The component in storage.
+         * @tparam T The component's type.
+         * @param entity Asserts when it is dead or has no T.
+         * @return The component. It may move when a T is added or removed on any entity.
          */
         template<typename T>
         T& get(EntityId entity) {
@@ -180,13 +235,7 @@ class Scene {
             return store->get(entity.slot());
         }
 
-        /**
-         * @brief Get a const reference to an entity's component of type T.
-         *
-         * @tparam T Component type.
-         * @param entity Entity to read; must be alive and carry a T.
-         * @return The component in storage.
-         */
+        /// @copydoc get()
         template<typename T>
         const T& get(EntityId entity) const {
             VKM_ASSERT(isAlive(entity), "Scene::get called with dead/stale entity");
@@ -196,11 +245,11 @@ class Scene {
         }
 
         /**
-         * @brief The entity's T, or null when it has none.
+         * @brief The T of an entity, if it has one.
          *
-         * @tparam T Component type.
-         * @param entity Entity to look on; any value is accepted.
-         * @return Pointer to its component, or nullptr.
+         * @tparam T Any type, also one never added.
+         * @param entity Any value.
+         * @return The component, or null when the entity is dead or has no T.
          */
         template<typename T>
         T* tryGet(EntityId entity) {
@@ -220,10 +269,10 @@ class Scene {
         }
 
         /**
-         * @brief Number of live components of type T.
+         * @brief How many entities have a T.
          *
-         * @tparam T Component type.
-         * @return How many entities carry a T.
+         * @tparam T Any type, also one never added.
+         * @return The count.
          */
         template<typename T>
         size_t count() const {
@@ -233,134 +282,90 @@ class Scene {
 
     public:
         /**
-         * @brief Iterate all live components densely (no holes).
+         * @brief Call @p fn for every entity that has all these types.
          *
-         * Walks First, yielding entities that also carry every Rest; put the
-         * rarest first. Do not add or remove a First, or create or destroy
-         * entities, during the walk (see SparseSet::forEach); collect and act after.
-         *
-         * @tparam First Component type iterated.
-         * @tparam Rest  Further required component types.
+         * @tparam First The type whose set is walked, so name the rarest. Do not add or remove one inside, nor destroy an entity that has one.
+         * @tparam Rest  The other types an entity must have.
          * @param fn Callable as void(EntityId, First&, Rest&...).
          */
         template<typename First, typename... Rest, typename Fn>
-        void forEach(Fn&& fn) {
-            // findStorage: creating the set here would flip a later storage<T>()
-            // from null, which a caller may branch on.
-            auto* firstStorage = findStorage<First>();
-            if (!firstStorage) return;
+        void forEach(Fn&& fn) { walk<First, Rest...>(*this, fn); }
 
-            if constexpr (sizeof...(Rest) == 0) {
-                firstStorage->forEach([&](uint32_t entityIdx, First& first) {
-                    EntityId eid = entityAt(entityIdx);
-                    fn(eid, first);
-                });
-            } else {
-                auto restStorages = std::make_tuple(findStorage<Rest>()...);
-                if (!(std::get<SparseSet<Rest>*>(restStorages) && ...)) return;
-
-                firstStorage->forEach([&](uint32_t entityIdx, First& first) {
-                    if (!(std::get<SparseSet<Rest>*>(restStorages)->contains(entityIdx) && ...)) return;
-
-                    EntityId eid = entityAt(entityIdx);
-                    fn(eid, first, std::get<SparseSet<Rest>*>(restStorages)->get(entityIdx)...);
-                });
-            }
-        }
-
+        /// @copydoc forEach()
         template<typename First, typename... Rest, typename Fn>
-        void forEach(Fn&& fn) const {
-            auto* firstStorage = findStorage<First>();
-            if (!firstStorage) return;
-
-            if constexpr (sizeof...(Rest) == 0) {
-                firstStorage->forEach([&](uint32_t entityIdx, const First& first) {
-                    EntityId eid = entityAt(entityIdx);
-                    fn(eid, first);
-                });
-            } else {
-                auto restStorages = std::make_tuple(findStorage<Rest>()...);
-                if (!(std::get<const SparseSet<Rest>*>(restStorages) && ...)) return;
-
-                firstStorage->forEach([&](uint32_t entityIdx, const First& first) {
-                    if (!(std::get<const SparseSet<Rest>*>(restStorages)->contains(entityIdx) && ...)) return;
-
-                    EntityId eid = entityAt(entityIdx);
-                    fn(eid, first, std::get<const SparseSet<Rest>*>(restStorages)->get(entityIdx)...);
-                });
-            }
-        }
+        void forEach(Fn&& fn) const { walk<First, Rest...>(*this, fn); }
 
         /**
-         * @brief Invoke fn(EntityId) for every live entity in this scene.
+         * @brief Call @p fn for every live entity, in the order of the slots.
          *
-         * @tparam Fn Callable taking an EntityId.
-         * @param fn Called once per live entity, ascending by slot.
+         * @tparam Fn Takes an EntityId.
+         * @param fn Callable as void(EntityId).
          */
         template<typename Fn>
         void forEachEntity(Fn&& fn) const {
             m_entityAllocator.forEach([&](uint32_t idx) {
-                fn(entityAt(idx));
+                fn(liveAt(idx));
             });
         }
 
     public:
         /**
-         * @brief Drop every component set and reset the entity allocator, the
-         *        environment and the physics settings in one pass.
+         * @brief Reset everything but the observers.
          *
-         * The sets are destroyed, not emptied: a set's vtable may live in the
-         * gameplay module, which a project switch unloads next.
+         * The sets and the states are destroyed, because their code may be in a gameplay module that is unloaded next.
          */
-        void clear() {
-            // Every entity goes at once, so no detachFromHierarchy is needed.
-            m_components.clear();
-            m_entityAllocator.clear();
-            m_environment = Environment{};
-            m_physics     = PhysicsSettings{};
-            ++m_epoch;
-        }
+        void clear();
 
-        /**
-         * @brief Compact every component SparseSet to reclaim wasted memory.
-         */
+        /// Free the unused memory of every set.
         void compact() {
             m_components.forEach([](ISparseSet& set) { set.compact(); });
         }
 
         /**
-         * @brief Swap internal state with another Scene.
+         * @brief Copy the entities under their own ids, their components and the settings, but not the states.
          *
-         * For committing a staging scene atomically. Re-fetch any storage<T>()
-         * pointer held across it; it now names the other scene's set.
-         *
-         * @param other Scene to exchange state with.
+         * @param other The scene to copy, which must not be this one.
          */
-        void swap(Scene& other) noexcept {
-            using std::swap;
-            m_entityAllocator.swap(other.m_entityAllocator);
-            m_components.swap(other.m_components);
-            swap(m_environment, other.m_environment);
-            swap(m_physics, other.m_physics);
-            ++m_epoch;
-            ++other.m_epoch;
-        }
+        void copyFrom(const Scene& other);
 
         /**
-         * @brief Register an observer, notified at the start of every destroyEntity.
+         * @brief Copy every component of some entities, except Hierarchy and WorldTransform.
          *
-         * Survives swap() and clear(); remove it before it is destroyed.
+         * @param entities Must be alive. The copy names each by its place here.
+         * @return The copy.
+         */
+        EntityCopy copyEntities(const std::vector<EntityId>& entities) const;
+
+        /**
+         * @brief Give entities the components in @p copy.
          *
-         * @param observer Observer to notify; not owned.
+         * No hierarchy is linked.
+         *
+         * @param copy     Made by copyEntities(), from any scene.
+         * @param entities One for each place of the copy, alive and with none of those components.
+         */
+        void addCopy(const EntityCopy& copy, const std::vector<EntityId>& entities);
+
+        /**
+         * @brief Exchange everything but the observers.
+         *
+         * @param other The other scene. A pointer from storage<T>() then points into it.
+         */
+        void swap(Scene& other) noexcept;
+
+        /**
+         * @brief Register an observer.
+         *
+         * @param observer Not owned. Remove it before it is destroyed.
          */
         void addObserver(ISceneObserver* observer) {
             m_observers.push_back(observer);
         }
 
         /**
-         * @brief Unregister an observer added with addObserver.
+         * @brief Remove an observer.
          *
-         * @param observer Observer to stop notifying; absent is a no-op.
+         * @param observer Nothing happens when it is not registered.
          */
         void removeObserver(ISceneObserver* observer) {
             for (auto it = m_observers.begin(); it != m_observers.end(); ++it) {
@@ -373,12 +378,10 @@ class Scene {
 
     public:
         /**
-         * @brief Direct access to the typed SparseSet for component type T.
+         * @brief The set that holds every T.
          *
-         * For index-based or parallel iteration.
-         *
-         * @tparam T Component type.
-         * @return The storage, or nullptr if no entity has ever added a T.
+         * @tparam T Any type, also one never added.
+         * @return The set, or null when no entity ever had a T.
          */
         template<typename T>
         SparseSet<T>* storage() { return findStorage<T>(); }
@@ -387,50 +390,88 @@ class Scene {
         const SparseSet<T>* storage() const { return findStorage<T>(); }
 
         /**
-         * @brief Identity of the world these entities belong to, bumped by clear() and swap().
+         * @brief A number that clear(), swap() and copyFrom() change.
          *
-         * A replacement world can reuse the old ids (createEntityAt), so a cache
-         * keyed on an entity or a pose must drop its capture when this moves.
+         * The next world may use the same ids, so a cache of entities must forget them.
          *
          * @return The current epoch.
          */
         uint64_t epoch() const { return m_epoch; }
 
         /**
-         * @brief The scene's lighting environment, saved with it.
+         * @brief The scene's environment.
          *
-         * @return This scene's Environment.
+         * @return The environment, saved with the scene.
          */
-        Environment& environment() { return m_environment; }
-        const Environment& environment() const { return m_environment; }
+        Environment& environment() { return *m_environment; }
+        const Environment& environment() const { return *m_environment; }
 
         /**
-         * @brief The scene's physics world parameters, saved with it.
+         * @brief The scene's physics settings.
          *
-         * @return This scene's PhysicsSettings.
+         * @return The settings, saved with the scene.
          */
-        PhysicsSettings& physics() { return m_physics; }
-        const PhysicsSettings& physics() const { return m_physics; }
+        PhysicsSettings& physics() { return *m_physics; }
+        const PhysicsSettings& physics() const { return *m_physics; }
+
+        /**
+         * @brief The scene's one T, made on first use and never saved.
+         *
+         * @tparam T Any type with a default constructor.
+         * @return The state. It stays at its address until clear() or copyFrom() destroys it, or swap() gives it to the other scene.
+         */
+        template<typename T>
+        T& state() { return m_states.value<T>(); }
+
+        /// The scene's one T, or null when none was made yet.
+        template<typename T>
+        const T* findState() const { return m_states.find<T>(); }
 
     private:
-        /**
-         * @brief Get or create the typed SparseSet for component type T.
-         *
-         * @tparam T Component type.
-         * @return The storage, created if absent.
-         */
+        /// What add() gives for a dead entity, so that its caller has a T to write to.
+        template<typename T>
+        struct Spare {
+            std::optional<T> value;
+        };
+
+    private:
+        using LetGo = void (SlotAllocator::*)(StorageIndex);  ///< How the slot of a destroyed entity is freed.
+
+        void destroySubtree(EntityId id, LetGo letGo);
+
+        /// Destroy one entity that has no children.
+        void destroyLeaf(EntityId id, LetGo letGo);
+
+        /// The type that findStorage<T>() returns for a @p Self.
+        template<typename T, typename Self>
+        using StorageOf = decltype(std::declval<Self&>().template findStorage<T>());
+
+        /// Does the work of both forEach().
+        template<typename First, typename... Rest, typename Self, typename Fn>
+        static void walk(Self& self, Fn& fn) {
+            auto* const first = self.template findStorage<First>();
+            const auto  rest  = std::make_tuple(self.template findStorage<Rest>()...);
+            if (!first || !(std::get<StorageOf<Rest, Self>>(rest) && ...)) return;
+
+            [[maybe_unused]] const uint64_t walked = first->structure();
+            first->forEach([&](uint32_t slot, auto& component) {
+                if (!(std::get<StorageOf<Rest, Self>>(rest)->contains(slot) && ...)) return;
+                fn(self.liveAt(slot), component, std::get<StorageOf<Rest, Self>>(rest)->get(slot)...);
+                VKM_ASSERT(
+                    first->structure() == walked,
+                    "Scene::forEach: the type walked was added or removed inside the walk; collect and act after"
+                );
+            });
+        }
+
+        /// The set that holds every T, created on first use.
         template<typename T>
         SparseSet<T>& getStorage() {
             ISparseSet& base = m_components.ensure<T>([] { return std::make_unique<SparseSet<T>>(); });
             return static_cast<SparseSet<T>&>(base);
         }
 
-        /**
-         * @brief Find the typed SparseSet for component type T, never creating it.
-         *
-         * @tparam T Component type.
-         * @return The storage, or nullptr if no T has ever been added.
-         */
+        /// The set that holds every T, or null when no entity ever had one.
         template<typename T>
         SparseSet<T>* findStorage() {
             return static_cast<SparseSet<T>*>(m_components.find<T>());
@@ -442,34 +483,33 @@ class Scene {
         }
 
     private:
-        Environment     m_environment;
-        PhysicsSettings m_physics;
+        // Never null, made in Scene(), so that the settings' headers stay out of this one.
+        std::unique_ptr<Environment>     m_environment;
+        std::unique_ptr<PhysicsSettings> m_physics;
 
         uint64_t m_epoch = 0;
 
-        SlotAllocator m_entityAllocator;
-        TypeRegistry<ISparseSet> m_components;
-        std::vector<ISceneObserver*> m_observers;  ///< Non-owning.
+        SlotAllocator                m_entityAllocator;
+        TypeRegistry<ISparseSet>     m_components;
+        TypeValues                   m_states;
+        std::vector<ISceneObserver*> m_observers;  ///< Not owned.
 };
 
 /**
- * @brief The lowest-slot entity carrying @p First (and @p Rest) that @p pred accepts.
+ * @brief The fitting entity with the lowest slot.
  *
- * Breaks a tie (two active cameras) stably: iteration order is not, since a
- * `SparseSet` removal swaps the last element into the hole.
- *
- * @tparam First Component type iterated; put the rarest first.
- * @tparam Rest  Further components the entity must also carry.
- * @param scene Scene to search.
- * @param pred  Called with (First&, Rest&...); true accepts the candidate.
- * @return The winning entity, or a null id when nothing qualifies.
+ * @tparam First The type whose set is walked, so name the rarest.
+ * @tparam Rest  The other types the entity must have.
+ * @param scene The scene to search.
+ * @param pred  Callable as bool(EntityId, const First&, const Rest&...): whether an entity fits.
+ * @return The entity, or null when none fits.
  */
 template <typename First, typename... Rest, typename Pred>
 EntityId findLowestSlot(const Scene& scene, Pred pred) {
     EntityId found{};
     scene.forEach<First, Rest...>([&](EntityId id, const First& first, const Rest&... rest) {
-        if (!pred(first, rest...)) return;
-        if (!found || id.slot() < found.slot()) found = id;
+        const bool lower = !found || id.slot() < found.slot();
+        if (lower && pred(id, first, rest...)) found = id;
     });
     return found;
 }

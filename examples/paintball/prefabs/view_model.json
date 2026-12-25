@@ -1,0 +1,555 @@
+{
+  "entities": [
+    {
+      "components": {
+        "Name": {
+          "value": "View Model"
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "aimZoom": 0.75,
+                "aimedAt": [
+                  -0.198048,
+                  0.016776,
+                  -0.0426
+                ],
+                "aimedTurn": [
+                  0.99509,
+                  -0.04912,
+                  -0.047101,
+                  0.071872
+                ],
+                "handUp": "assets/arms/arms_out.glb:clip0",
+                "kickBack": 0.02,
+                "kickUp": 1.0,
+                "loweredAt": [
+                  0.0,
+                  -0.03,
+                  0.03
+                ],
+                "loweredTurn": [
+                  0.996195,
+                  -0.087156,
+                  0.0,
+                  0.0
+                ],
+                "reload": "assets/arms/arms_reload.glb:clip0",
+                "sway": 0.04,
+                "swayMost": 1.5
+              },
+              "type": "ViewModel"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "assets/arms/arms_idle.glb:clip0",
+          "looping": true,
+          "playOnStart": true,
+          "skeleton": "assets/arms/arms.glb:skeleton",
+          "speed": 1.0,
+          "speedClips": [
+            {
+              "clip": "assets/arms/arms_idle.glb:clip0",
+              "fromSpeed": 0.0,
+              "naturalSpeed": 0.0,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/arms/arms_walk.glb:clip0",
+              "fromSpeed": 0.5,
+              "naturalSpeed": 2.042,
+              "stance": "Standing"
+            },
+            {
+              "clip": "assets/arms/arms_run.glb:clip0",
+              "fromSpeed": 4.0,
+              "naturalSpeed": 5.5,
+              "stance": "Standing"
+            }
+          ]
+        },
+        "Name": {
+          "value": "Arms"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 1,
+      "uid": 1
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/jersey_red.material",
+          "mesh": "assets/arms/arms.glb:mesh0",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Sleeves"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 2
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/arms_glove.material",
+          "mesh": "assets/arms/arms.glb:mesh1",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Gloves"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 3
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/pod.material",
+          "mesh": "assets/arms/arms.glb:mesh2",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Pod"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 4
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "hand_r",
+          "offset": {
+            "position": [
+              -0.031,
+              0.085,
+              0.004
+            ],
+            "rotation": [
+              0.587785,
+              0.809017,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        },
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh0",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Marker"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 2,
+      "uid": 5
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": false,
+          "material": "assets/materials/marker_smoked.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh2",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Smoked"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 6,
+      "uid": 6
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Muzzle"
+        },
+        "ParticleEmitter": {
+          "acceleration": [
+            0.0,
+            0.3,
+            0.0
+          ],
+          "angle": 0.12,
+          "blend": "Alpha",
+          "bounce": 0.0,
+          "burst": 8,
+          "burstOnStart": false,
+          "collide": false,
+          "color": {
+            "keys": [
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.2
+                ],
+                "time": 0.0
+              },
+              {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  0.0
+                ],
+                "time": 1.0
+              }
+            ]
+          },
+          "destroyWhenSpent": false,
+          "distortion": 0.0,
+          "drag": 7.0,
+          "emission": 0.0,
+          "emitting": false,
+          "fromSurface": false,
+          "halfExtents": [
+            0.5,
+            0.5,
+            0.5
+          ],
+          "inheritVelocity": 0.0,
+          "intensity": 1.0,
+          "lifeLostOnHit": 1.0,
+          "lifetime": {
+            "max": 0.35,
+            "min": 0.15
+          },
+          "lightColor": [
+            1.0,
+            0.6,
+            0.3
+          ],
+          "lightIntensity": 0.0,
+          "lightRadius": 8.0,
+          "normalMap": "",
+          "radius": 0.003,
+          "randomFrame": false,
+          "rate": 0.0,
+          "ratePerMeter": 0.0,
+          "render": "Stretched",
+          "rotation": {
+            "max": 6.28,
+            "min": 0.0
+          },
+          "seenBy": "Viewmodel",
+          "shape": "Cone",
+          "sheetBlend": false,
+          "sheetColumns": 1,
+          "sheetFps": 0.0,
+          "sheetRows": 1,
+          "size": {
+            "max": 0.008,
+            "min": 0.004
+          },
+          "sizeOverLife": {
+            "keys": [
+              {
+                "time": 0.0,
+                "value": 1.0
+              },
+              {
+                "time": 1.0,
+                "value": 5.0
+              }
+            ]
+          },
+          "softness": 1.0,
+          "speed": {
+            "max": 4.5,
+            "min": 1.0
+          },
+          "spin": {
+            "max": 0.0,
+            "min": 0.0
+          },
+          "stretch": 0.04,
+          "texture": "",
+          "trailLength": 0.3,
+          "turbulence": 0.0,
+          "turbulenceScale": 1.0
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.098,
+            -0.4956
+          ],
+          "rotation": [
+            0.707107,
+            -0.707107,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 6,
+      "uid": 7
+    },
+    {
+      "components": {
+        "Name": {
+          "value": "Loader"
+        },
+        "Script": {
+          "behaviors": [
+            {
+              "properties": {
+                "ball": "prefabs/loader_ball.json",
+                "ballRadius": 0.00865,
+                "friction": 0.3,
+                "hardest": 25.0,
+                "inside": [
+                  {
+                    "middle": [
+                      0.0,
+                      0.0125,
+                      -0.034
+                    ],
+                    "radius": 0.021
+                  },
+                  {
+                    "middle": [
+                      0.0,
+                      0.0165,
+                      0.034
+                    ],
+                    "radius": 0.026
+                  },
+                  {
+                    "middle": [
+                      0.0,
+                      -0.0235,
+                      0.0
+                    ],
+                    "radius": 0.013
+                  }
+                ],
+                "lidTurn": 100.0,
+                "mouth": [
+                  0.0,
+                  0.032436,
+                  0.02
+                ],
+                "mouthWidth": 0.021,
+                "pourSpeed": 2.0
+              },
+              "type": "Loader"
+            }
+          ]
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.2045,
+            -0.06
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 6,
+      "uid": 8
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/marker.material",
+          "mesh": "assets/models/marker/marker.gltf:mesh1",
+          "movable": true,
+          "seenBy": "Viewmodel"
+        },
+        "Name": {
+          "value": "Lid"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.041984,
+            0.001
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "parent": 9,
+      "uid": 9
+    }
+  ],
+  "nextUid": 10,
+  "version": 6
+}

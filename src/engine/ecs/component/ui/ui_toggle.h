@@ -2,31 +2,29 @@
 
 #include <glm/glm.hpp>
 
-#include "core/reflect.h"
+#include "base/reflect/reflect.h"
 #include "ecs/entity.h"
 
 namespace Vkm::Engine {
 
 /**
- * @brief A UIButton that is on or off, flipped by its click.
+ * @brief Makes a UIButton a switch, which a click turns on or off.
  *
- * The UISystem flips `on` and enqueues a UIValueEvent (1 on, 0 off) beside the
- * button's UIClickEvent, so `on` is already flipped when either is delivered. Every
- * frame it stands `knob`, if named, at its parent's left end when off and its right
- * when on (the toggle owns its UIElement::anchor.x and pivot.x) - so best the button's
- * child, to slide along the button - and while on draws
- * the button in `onColor` where it would have drawn normalColor, unless that is clear.
+ * A click queues a UIValueEvent with 1 for on and 0 for off, and a change by the game does not.
+ *
+ * `knob` needs UIElement::blocksPointer off, or it takes the press from the button.
  */
 struct UIToggle {
-    bool      on      = false;                     ///< Write it to set the toggle.
-    glm::vec4 onColor = {0.0f, 0.0f, 0.0f, 0.0f};  ///< The button at rest while on; clear keeps normalColor.
+    bool      on      = false;
+    glm::vec4 onColor = {0.0f, 0.0f, 0.0f, 0.0f};
 
-    EntityId knob{};  ///< Slid to the end that says the state; none for no knob.
+    EntityId knob{};
 };
 
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::UIToggle)
-    VKM_F(on)
-    VKM_F(onColor)
+    VKM_F(on, "Set by a click; write it to set the toggle")
+    VKM_F(onColor, "The button at rest while on; clear keeps Normal Color")
+    VKM_F(knob, "At its parent's left end when off, the right when on: best the button's child; none for no knob")
 VKM_REFLECT_END()

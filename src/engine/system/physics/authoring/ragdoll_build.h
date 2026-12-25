@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "ecs/entity.h"
 #include "ecs/component/physics/ragdoll.h"
 #include "resource/asset/skeleton_asset.h"
@@ -8,54 +10,35 @@ namespace Vkm::Engine {
 
 class Scene;
 
-/**
- * @brief How a ragdoll is proportioned and weighted.
- */
-struct RagdollSettings {
-    /**
-     * @brief Bone radius as a fraction of its length; a rig carries no thickness of its own.
-     */
-    float thickness = 0.22f;
-
-    /**
-     * @brief Shortest bone that gets a body of its own, in metres; a shorter one follows its parent.
-     */
-    float minBoneLength = 0.06f;
-
-    float mass      = 70.0f;  ///< Total mass, shared out by limb volume
-    float stiffness = 1.0f;   ///< Passed to every joint the build makes
-
-    /**
-     * @brief How much of the body's shape it keeps once limp, 0 to 1.
-     *
-     * Each joint's Joint::holdTorque is this fraction of what holds every limb beyond it out level. 0 is
-     * a rag that folds where it stands; 1 holds its pose against its own weight, as a mannequin would.
-     */
-    float muscle = 0.4f;
-
-    /**
-     * @brief Collision layer the bones are put on, as a single bit.
-     *
-     * The build takes it out of the owner's mask, so the bones and the collider they sit inside never
-     * push each other, and out of the bones' own mask, since overlapping limbs would spend the first tick
-     * resolving their authored interpenetration. Everything else hits them, as hit boxes while inactive.
-     */
-    int boneLayer = Ragdoll::DEFAULT_BONE_LAYER;
+/// How the mass of a ragdoll is shared among its bones.
+enum class RagdollWeighing : uint8_t {
+    Person,  ///< As in a human body, by the names of the bones.
+    Volume,  ///< By the volume of each body, for any other rig.
 };
 
 /**
- * @brief Build bodies and joints shaped like @p rig, and attach a Ragdoll.
+ * @brief The proportions and the weight of a ragdoll (docs/physics/using.md, "Ragdolls").
+ */
+struct RagdollSettings {
+    float thickness = 0.22f;  ///< The radius of each bone's capsule, as a share of the bone's length.
+
+    RagdollWeighing weighing = RagdollWeighing::Person;
+
+    float mass = 70.0f;  ///< The total mass.
+
+    float muscle = 0.4f;  ///< How much of its pose the body keeps when it goes limp, from 0 to 1, as a share of the torque that would hold each limb straight out (Joint::holdTorque).
+};
+
+/**
+ * @brief Make bodies and joints in the shape of @p rig, and add a Ragdoll component for them.
  *
- * One capsule per bone long enough to matter, spanning it to its first child, and a point joint to the
- * parent's body at the bone's origin. An existing Ragdoll's bodies are destroyed and rebuilt.
+ * It replaces a Ragdoll that the entity has.
  *
- * @param scene Scene the bodies are created in.
- * @param rigEntity Gets the Ragdoll; the bones are grouped under a new child. Must not be scaled: a
- *        ColliderPart is unscaled and the hierarchy is not. The bones are *placed* in the frame of the
- *        Animator at or below it, which importModelIntoScene can put on a child.
- * @param rig The skeleton to mirror.
- * @param settings Proportions.
- * @return Bodies created; zero when the rig has no usable bones.
+ * @param scene     The scene to make the bodies in.
+ * @param rigEntity Gets the Ragdoll, and a child with the bodies.
+ * @param rig       The skeleton to copy.
+ * @param settings  The proportions and the weight.
+ * @return How many bodies were made; 0 when the entity has no Transform or no bone of the rig is long enough.
  */
 uint32_t buildRagdoll(
     Scene& scene,
@@ -65,10 +48,10 @@ uint32_t buildRagdoll(
 );
 
 /**
- * @brief Destroy a ragdoll's bodies and drop the component.
+ * @brief Destroy a ragdoll's bodies and remove the component.
  *
- * @param scene Scene holding them.
- * @param rigEntity Entity carrying the Ragdoll.
+ * @param scene     Holds the ragdoll.
+ * @param rigEntity Has the Ragdoll.
  */
 void clearRagdoll(Scene& scene, EntityId rigEntity);
 
