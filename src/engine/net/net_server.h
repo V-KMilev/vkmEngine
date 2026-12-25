@@ -279,7 +279,7 @@ class NetServer {
         std::vector<Rewound> m_rewound;  ///< What the open rewind moved.
 
         uint32_t         m_maxPlayers      = 0;
-        PlayerId         m_nextPlayer      = 1;
+        PlayerId         m_nextPlayer      = FIRST_PLAYER;
         uint8_t          m_worldGeneration = 0;      ///< The number of the world the session is in. It skips zero when it wraps around.
         NetSnapshotStats m_lastSnapshot;
         uint32_t         m_refusedMismatch = 0;      ///< The joins that turnAway() refused.

@@ -501,7 +501,7 @@ TEST("a fixed prop stands where it was put while its slot belongs to one that mo
         if (frame % SECOND == 0 && frame > SECOND) {
             server.destroyEntity(inSlot);
             if (frame == 3 * SECOND) {
-                inSlot = match.serverNet().spawn(server, match.server.resources(), "prefabs/post.json", spot);
+                inSlot = match.serverNet().instantiateShared(server, match.server.resources(), "prefabs/post.json", spot);
             } else {
                 inSlot = addCrate(server, spot.position);
                 server.add(inSlot, Said{});

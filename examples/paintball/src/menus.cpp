@@ -4,7 +4,6 @@
 
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_text.h"
-#include "net/wire/protocol.h"
 
 #include "hud.h"
 #include "marker.h"
@@ -31,13 +30,14 @@ constexpr float WORN = 0.35f;  ///< How opaque the name of a paint another playe
 constexpr const char* UNSET = "\u2013";  ///< A best not yet set, a number not yet known
 
 std::string whyGone(GameNet net) {
-    const NetEnd end = net.ending();
-    if (end == NetEnd::Refused && net.refusal() == NetRefusal::Full) return "THE YARD IS FULL";
-    if (end == NetEnd::Refused && net.refusal() == NetRefusal::Mismatch) return "ANOTHER VERSION";
-    if (end == NetEnd::Refused) return toString(net.refusal());
-    const bool gone = end == NetEnd::ServerClosed || end == NetEnd::ServerSilent
-        || end == NetEnd::ServerEnded;
-    return gone ? "THE SERVER IS GONE" : toString(end);
+    switch (net.ending()) {
+        case NetEnd::Full:         return "THE YARD IS FULL";
+        case NetEnd::OtherBuild:   return "ANOTHER VERSION";
+        case NetEnd::ServerClosed:
+        case NetEnd::ServerSilent:
+        case NetEnd::ServerEnded:  return "THE SERVER IS GONE";
+        default:                   return toString(net.ending());
+    }
 }
 
 } // namespace

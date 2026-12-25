@@ -186,9 +186,6 @@ class NetClient {
         /// Why the session ended, once receive() has returned false.
         NetEnd ending() const { return m_ending; }
 
-        /// Why the server refused this end, when ending() is NetEnd::Refused.
-        NetRefusal refusal() const { return m_refusal; }
-
         /// The link to the server, as NetSession::link gives it.
         Network::Link link() const { return m_guest.link(); }
 
@@ -472,10 +469,9 @@ class NetClient {
         std::future<Network::Address> m_lookup;    ///< Of lookUp(), until receive() takes its answer.
         std::string                   m_lookedUp;  ///< What it looks up.
 
-        PlayerId   m_localPlayer = NO_PLAYER;
-        EntityId   m_localEntity;  ///< As the newest snapshot says. Null before the first of a world, and while this end drives nothing.
-        NetEnd     m_ending      = NetEnd::None;
-        NetRefusal m_refusal     = NetRefusal::Mismatch;
+        PlayerId m_localPlayer = NO_PLAYER;
+        EntityId m_localEntity;  ///< As the newest snapshot says. Null before the first of a world, and while this end drives nothing.
+        NetEnd   m_ending      = NetEnd::None;
 
         uint8_t  m_worldGeneration = 0;  ///< Of the world this end has loaded. It equals the server's once both have the same world.
         uint8_t  m_driveGeneration = 0;  ///< Of m_localEntity (SnapshotHeader::driveGeneration).

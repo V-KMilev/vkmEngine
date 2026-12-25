@@ -44,13 +44,10 @@ enum class NetMessage : uint8_t {
  */
 enum class NetRefusal : uint8_t {
     Full      = 1,  ///< Every seat is taken.
-    Mismatch  = 2,  ///< Another build, another world or other input actions.
+    Mismatch  = 2,  ///< Another version of the game, other replicated types, other input actions or another world.
     Declined  = 3,  ///< The game itself said no.
     TickRate  = 4,  ///< The two ends tick at different rates.
 };
-
-/// Describe @p reason in words, for the log and for the player.
-const char* toString(NetRefusal reason);
 
 /// Write the kind that a payload starts with.
 void writeKind(Network::BitWriter& out, NetMessage kind);

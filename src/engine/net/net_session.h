@@ -18,8 +18,6 @@ struct Address;
 
 namespace Vkm::Engine {
 
-enum class NetRefusal : uint8_t;
-
 class Engine;
 class EventBus;
 class ResourceManager;
@@ -39,7 +37,7 @@ class NetSession {
         /**
          * @brief Gives a player who joins the entity to drive, or returns a null entity to refuse the join.
          *
-         * An entity that another player drives refuses it too, with an error in the log. It is called again for every seated player when the session changes scene, without a DespawnPlayer before it. Offline it is called once for each world, for OFFLINE_PLAYER. During play, letDrive() gives the player another.
+         * An entity that another player drives refuses it too, with an error in the log. It is called again for every seated player, in the order they joined, when the session changes scene, without a DespawnPlayer before it. Offline it is called once for each world, for FIRST_PLAYER. During play, letDrive() gives the player another.
          */
         using SpawnPlayer = std::function<EntityId(Scene&, ResourceManager&, PlayerId)>;
 
@@ -229,10 +227,7 @@ class NetSession {
          */
         NetEnd ending() const;
 
-        /// Why the server refused this end, when ending() is NetEnd::Refused.
-        NetRefusal refusal() const;
-
-        /// The number of this end's own player: OFFLINE_PLAYER once it is seated offline, and NO_PLAYER on a server or before the player has a seat.
+        /// The number of this end's own player: FIRST_PLAYER once it is seated offline, and NO_PLAYER on a server or before the player has a seat.
         PlayerId localPlayer() const;
 
         /// The port this end is bound to.
@@ -371,7 +366,7 @@ class NetSession {
          * @param at        On a server it must be finite, with a rotation that is not zero and a scale within NET_MAX_SCALE.
          * @return The instance root, or a null id when nothing was built.
          */
-        EntityId spawn(
+        EntityId instantiateShared(
             Scene& scene,
             ResourceManager& resources,
             const std::string& prefab,

@@ -59,7 +59,7 @@ TEST("offline, the game's spawn seats one player as the world first moves, and o
         if (frame == 1) CHECK(net.sendMessage(choice, sizeof choice));
         if (frame < 30) return;
         CHECK(net.localEntity() == mine);
-        CHECK(net.localPlayer() == OFFLINE_PLAYER);
+        CHECK(net.localPlayer() == FIRST_PLAYER);
         CHECK(net.playerOf(mine) == FIRST_PLAYER);
         CHECK(net.playerOf(other) == NO_PLAYER);
         CHECK(net.playerCount() == 1u);
@@ -67,11 +67,11 @@ TEST("offline, the game's spawn seats one player as the world first moves, and o
         CHECK(!net.isMine(other));
     });
 
-    CHECK(seated == std::vector<PlayerId>{OFFLINE_PLAYER});
+    CHECK(seated == std::vector<PlayerId>{FIRST_PLAYER});
     CHECK(positionOf(scene, mine).x > -3.5f);
     CHECK_NEAR(positionOf(scene, other).x, -4.0f, 0.01f);
     REQUIRE(heard.size() == 1u);
-    CHECK(heard[0].player == OFFLINE_PLAYER);
+    CHECK(heard[0].player == FIRST_PLAYER);
     CHECK(heard[0].entity == mine);
 }
 
@@ -89,7 +89,7 @@ TEST("offline, the player is seated again in a world that replaced its own, and 
             return walker;
         },
         [&](Scene&, ResourceManager&, PlayerId id, EntityId entity) {
-            CHECK(id == OFFLINE_PLAYER);
+            CHECK(id == FIRST_PLAYER);
             left.push_back(entity);
         }
     );
@@ -132,7 +132,7 @@ TEST_WITH_INFO_LOG("offline, a player let drive another drives it from the next 
         if (frame == 30) {
             left = positionOf(scene, first).x;
             CHECK(!net.letDrive(2, second));
-            REQUIRE(net.letDrive(OFFLINE_PLAYER, second));
+            REQUIRE(net.letDrive(FIRST_PLAYER, second));
             CHECK(net.isMine(second));
             CHECK(!net.isMine(first));
             // What is left of the tick was for the first.
@@ -144,12 +144,12 @@ TEST_WITH_INFO_LOG("offline, a player let drive another drives it from the next 
         }
         if (frame == 90) {
             CHECK(!net.localEntity());
-            CHECK(net.localPlayer() == OFFLINE_PLAYER);
+            CHECK(net.localPlayer() == FIRST_PLAYER);
             CHECK(net.playerCount() == 1u);
             // Not everything is the player's, as where no player is seated.
             CHECK(!net.isMine(first));
             CHECK_NEAR(positionOf(scene, first).x, left, 0.5f);
-            REQUIRE(net.letDrive(OFFLINE_PLAYER, first));
+            REQUIRE(net.letDrive(FIRST_PLAYER, first));
         }
     });
     CHECK(positionOf(scene, first).x > left + 1.0f);

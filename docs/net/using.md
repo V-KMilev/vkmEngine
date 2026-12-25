@@ -20,7 +20,7 @@ vkm_runtime [project]                        # single player
 { "maxPlayers": 4, "netPort": 27750, "maxLag": 1.0 }
 ```
 
-A connection past the last seat is refused with a reason, and a project with zero seats cannot be hosted. A port on the command line wins over `netPort`. `maxLag` is a round trip in seconds ([lag compensation](#lag-compensation)).
+A player past the last seat is refused (`NetEnd::Full`), and a project with zero seats cannot be hosted. A port on the command line wins over `netPort`. `maxLag` is a round trip in seconds ([lag compensation](#lag-compensation)).
 
 **A server holds every seat's commands of the longest frame**: `maxPlayers` times `NET_COMMAND_RATE` datagrams a second, for `Config::MAX_FRAME_ACCUMULATOR` seconds, and it reads no more than that in one frame. It asks the system for room for them. Linux gives a socket at most `net.core.rmem_max` bytes, so a server for many players needs it raised. Without that, what comes on top in one long frame is lost as if on the way, and the server's log says once, at Info, how much it asked for, what it got and `net.core.rmem_max`.
 
@@ -57,9 +57,9 @@ When the player leaves, what it drives by then is destroyed. A game that has mor
 }
 ```
 
-`GamePlayers` (`system/script/game_handles.h`) holds only what this needs: `onSpawn`, `instantiateShared`, which builds the player's prefab on every end, `isDriven`, which says whether another player has a character that stands in the scene, and `carried<T>()`, the state a behavior carries from world to world ([carried state](../script/using.md#carried-state)). It lasts as long as the callbacks, so they may keep a reference to it. Without the function a project is for one player, and `vkm_server` refuses to serve it. Returning a null id refuses the join (`NetRefusal::Declined`). That is how a game says "the match has started".
+`GamePlayers` (`system/script/game_handles.h`) holds only what this needs: `onSpawn`, `instantiateShared`, which builds the player's prefab on every end, `isDriven`, which says whether another player has a character that stands in the scene, and `carried<T>()`, the state a behavior carries from world to world ([carried state](../script/using.md#carried-state)). It lasts as long as the callbacks, so they may keep a reference to it. Without the function a project is for one player, and `vkm_server` refuses to serve it. Returning a null id refuses the join (`NetEnd::Declined`). That is how a game says "the match has started".
 
-**Offline, the same callback seats the player at this computer**, as `OFFLINE_PLAYER`. It is called once for each world, before anything in the world starts. A world for which it returns a null id, such as a menu, seats no one. When a session opens in that world, the player leaves it as any player does, and is seated again once the game plays offline. So one game's code serves both: offline is a server with its one player at the keyboard.
+**Offline, the same callback seats the player at this computer**, as `FIRST_PLAYER`, the number that a server's first player has too. It is called once for each world, before anything in the world starts. A world for which it returns a null id, such as a menu, seats no one. When a session opens in that world, the player leaves it as any player does, and is seated again once the game plays offline. So one game's code serves both: offline is a server with its one player at the keyboard. What only a game played alone needs, a behavior makes in `onStart` after it has asked `net().isOffline()`.
 
 ## Another entity to drive
 
@@ -209,7 +209,7 @@ If you put one of the game's replicated components on such an entity, an error s
 
 ## Spawning
 
-A behavior's `instantiateShared(prefab, at)` (`NetSession::spawn`) builds a prefab on the server and on every client, also on those that join later. Offline it builds it here. An entity that needs no prefab, as it only holds replicated components, is the server's `scene().createEntity()`. **There is no despawn call**: destroy the entity, and the clients drop it too. The prefab must lie inside the project, because a client opens the path that the server names.
+A behavior's `instantiateShared(prefab, at)` builds a prefab on the server and on every client, also on those that join later. Offline it builds it here. An entity that needs no prefab, as it only holds replicated components, is the server's `scene().createEntity()`. **There is no despawn call**: destroy the entity, and the clients drop it too. The prefab must lie inside the project, because a client opens the path that the server names.
 
 ## Changing scene
 
@@ -238,7 +238,7 @@ A client can join only a server that runs the same game: the same replicated com
 
 ## Limits
 
-- **After a lost connection the world stands still.** The session is `NetRole::Disconnected` until the game loads a world of its own, which it plays offline. `isDisconnected()` and `ending()` say what happened, and `refusal()` says why a join was refused. What to show the player is up to the game.
+- **After a lost connection the world stands still.** The session is `NetRole::Disconnected` until the game joins again or plays offline, in a world of its own that it loads or in this one after `close()`. `isDisconnected()` says so, and `ending()` says why, also for a join that was refused (`NetEnd`). What to show the player is up to the game.
 - **At most 64 players in a game** (`Config::MAX_PLAYERS_PER_GAME`), **and from 4 to 480 ticks a second** (`Config::MIN_TICK_RATE`, `Config::MAX_TICK_RATE`). A session works alike at every tick rate in that range.
 - **A player's commands wait at the server at most `NET_QUEUE_SECONDS` longer than the next tick and a lost packet need.** It is a design number of the wire, and trades input delay against replays: every player's input is delayed by up to that much, and a shorter wait skips more commands on a link that loses or bunches packets, each skip a correction that the client replays. A skipped command keeps its presses.
 - **A message is at most `Network::MAX_MESSAGE_BYTES` bytes as it travels**, four of which say its type. `send` logs a larger one and answers false.

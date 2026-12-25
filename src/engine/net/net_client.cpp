@@ -66,6 +66,17 @@ uint32_t simulatedTypes() {
     return mask;
 }
 
+NetEnd endingOf(NetRefusal reason) {
+    switch (reason) {
+        case NetRefusal::Full:     return NetEnd::Full;
+        case NetRefusal::Declined: return NetEnd::Declined;
+        case NetRefusal::Mismatch:
+        case NetRefusal::TickRate: break;
+    }
+    // A number that names no reason comes from another build too.
+    return NetEnd::OtherBuild;
+}
+
 } // namespace
 
 NetClient::NetClient(const NetGame& game, NetNames& names)
@@ -581,17 +592,17 @@ bool NetClient::onRefused() {
     Network::BitReader reader(m_event.bytes.data(), m_event.bytes.size());
     RefuseBody refusal;
     refusal.read(reader);
-    m_refusal = refusal.reason;
-    LOG_ERROR("Refused: %s", toString(m_refusal));
-    if (m_refusal == NetRefusal::Mismatch) {
+    const NetEnd why = endingOf(refusal.reason);
+    LOG_ERROR("Refused: %s", toString(why));
+    if (refusal.reason == NetRefusal::Mismatch) {
         LOG_ERROR("This end replicates: %s", NetSchema::describe().c_str());
-    } else if (m_refusal == NetRefusal::TickRate) {
+    } else if (refusal.reason == NetRefusal::TickRate) {
         LOG_ERROR(
             "This end ticks at %u a second; the project's tickRate must match the server's",
             m_game.tickRate
         );
     }
-    return end(NetEnd::Refused);
+    return end(why);
 }
 
 void NetClient::savePredicted(const Scene& scene, std::vector<DrawnFrom>& takenFrom) {

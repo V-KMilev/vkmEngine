@@ -241,9 +241,6 @@ class GameNet {
         /// @copydoc NetSession::ending
         NetEnd ending() const { return m_net.ending(); }
 
-        /// @copydoc NetSession::refusal
-        NetRefusal refusal() const { return m_net.refusal(); }
-
         /// @copydoc NetSession::localPlayer
         PlayerId localPlayer() const { return m_net.localPlayer(); }
 
@@ -302,14 +299,14 @@ class GamePlayers {
             m_net.onSpawn(std::move(spawn), std::move(despawn));
         }
 
-        /// @copydoc NetSession::spawn
+        /// @copydoc NetSession::instantiateShared
         EntityId instantiateShared(
             Scene& scene,
             ResourceManager& resources,
             const std::string& prefab,
             const Transform& at
         ) {
-            return m_net.spawn(scene, resources, prefab, at);
+            return m_net.instantiateShared(scene, resources, prefab, at);
         }
 
         /// @copydoc NetSession::isDriven

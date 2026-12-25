@@ -31,8 +31,9 @@ enum class NetEnd : uint8_t {
     NoPort,           ///< The port would not bind.
     NoAddress,        ///< The address to join named no place: it was null, or no lookup found its host.
     NoSocket,         ///< No socket would open to join from.
-    Refused,          ///< NetSession::refusal says why.
-    OtherBuild,       ///< The server speaks another protocol.
+    Full,             ///< The server has no seat left.
+    Declined,         ///< The server's game gave this player nothing to drive (NetSession::onSpawn).
+    OtherBuild,       ///< The server is another build of the game: another version, other data or another engine. The two logs say what each end has.
     ServerClosed,     ///< The server said goodbye.
     ServerSilent,     ///< The server stopped answering.
     BadWelcome,       ///< The server's welcome did not say who this end is.

@@ -256,7 +256,7 @@ EntityId BehaviorBase::instantiate(const PrefabRef& prefab, const Transform& at,
 }
 
 EntityId BehaviorBase::instantiateShared(const PrefabRef& prefab, const Transform& at) {
-    return frame().net.spawn(frame().scene, frame().resources, prefab.path, at);
+    return frame().net.instantiateShared(frame().scene, frame().resources, prefab.path, at);
 }
 
 EntityId BehaviorBase::instantiateOn(

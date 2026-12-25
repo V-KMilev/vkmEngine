@@ -13,7 +13,6 @@
 #include "ecs/component/prefab/prefab_instance.h"
 #include "io/project/tick_rate.h"
 #include "io/scene/prefab.h"
-#include "net/wire/protocol.h"
 #include "net/wire/quantize.h"
 #include "net/wire/schema.h"
 
@@ -145,7 +144,7 @@ void saveSoldier() {
 EntityId spawnSoldier(Game& server, float x) {
     Transform at;
     at.position = {x, 0.9f, 4.0f};
-    return server.engine().net().spawn(server.scene(), server.resources(), SOLDIER, at);
+    return server.engine().net().instantiateShared(server.scene(), server.resources(), SOLDIER, at);
 }
 
 // Until a frame, what the relay has comes in lots, after which the client shows the world later for a while than an even link needs.
@@ -531,7 +530,7 @@ TEST("a player whom the game gives what another drives gets no seat, and the oth
         CHECK(match.serverNet().playerCount() == 1u);
         CHECK(match.serverNet().isDriven(walker));
         CHECK(match.clientNet().localEntity() == copyAt(match.client, walker));
-        CHECK(match.second.engine().net().refusal() == NetRefusal::Declined);
+        CHECK(match.second.engine().net().ending() == NetEnd::Declined);
     }, SECOND);
     CHECK(countInLog("an entity has one driver") == 1);
 }

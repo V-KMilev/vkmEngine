@@ -3,7 +3,6 @@
 #include "net/net_session.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -84,8 +83,9 @@ const char* toString(NetEnd ending) {
         case NetEnd::NoPort:          return "could not bind the port";
         case NetEnd::NoAddress:       return "no such address";
         case NetEnd::NoSocket:        return "could not open a socket";
-        case NetEnd::Refused:         return "the server refused this end";
-        case NetEnd::OtherBuild:      return "the server is another build";
+        case NetEnd::Full:            return "the server is full";
+        case NetEnd::Declined:        return "the game declined the connection";
+        case NetEnd::OtherBuild:      return "the server runs another version of the game";
         case NetEnd::ServerClosed:    return "the server closed the game";
         case NetEnd::ServerSilent:    return "the server stopped answering";
         case NetEnd::BadWelcome:      return "the server's welcome did not say who this end is";
@@ -115,8 +115,7 @@ struct NetSession::Impl {
 
     std::variant<Offline, NetServer, NetClient, Disconnected> half;  ///< The server while this end serves, the client while it joins or plays.
 
-    NetEnd     ending  = NetEnd::None;          ///< Why the last session ended or would not open.
-    NetRefusal refusal = NetRefusal::Mismatch;  ///< Why the server refused, when ending is Refused.
+    NetEnd ending = NetEnd::None;  ///< Why the last session ended or would not open.
 
     bool        offlineOnly = false;  ///< stayOffline() was called.
     std::string offlineWhy;           ///< Logged at the first refusal only.
@@ -300,7 +299,6 @@ void NetSession::close() {
 }
 
 void NetSession::disconnect(NetEnd why) {
-    if (m_impl->client()) m_impl->refusal = m_impl->client()->refusal();
     end();
     m_impl->ending = why;
     m_impl->half.emplace<Impl::Disconnected>();
@@ -342,11 +340,9 @@ bool NetSession::awaitsSnapshot() const {
 
 NetEnd NetSession::ending() const { return m_impl->ending; }
 
-NetRefusal NetSession::refusal() const { return m_impl->refusal; }
-
 PlayerId NetSession::localPlayer() const {
     if (m_impl->client()) return m_impl->client()->localPlayer();
-    return isOffline() && m_impl->offlineSeated ? OFFLINE_PLAYER : NO_PLAYER;
+    return isOffline() && m_impl->offlineSeated ? FIRST_PLAYER : NO_PLAYER;
 }
 
 uint16_t NetSession::localPort() const {
@@ -623,13 +619,13 @@ void NetSession::seatOfflinePlayer(Scene& scene, ResourceManager& resources) {
     if (!isOffline() || !m_impl->spawn) return;
     if (m_impl->offlineWorld != scene.epoch()) {
         m_impl->offlineWorld  = scene.epoch();
-        m_impl->offlineEntity = m_impl->spawn(scene, resources, OFFLINE_PLAYER);
+        m_impl->offlineEntity = m_impl->spawn(scene, resources, FIRST_PLAYER);
         m_impl->offlineSeated = static_cast<bool>(m_impl->offlineEntity);
         m_impl->toldGone      = false;
     }
     if (!m_impl->offlineEntity || scene.isAlive(m_impl->offlineEntity)) return;
     m_impl->offlineEntity = {};
-    if (!std::exchange(m_impl->toldGone, true)) NetServer::logGone(OFFLINE_PLAYER);
+    if (!std::exchange(m_impl->toldGone, true)) NetServer::logGone(FIRST_PLAYER);
 }
 
 void NetSession::releaseOfflinePlayer(Scene& scene, ResourceManager& resources) {
@@ -646,7 +642,7 @@ void NetSession::releaseOfflinePlayer(Scene& scene, ResourceManager& resources) 
     const bool     seated = std::exchange(m_impl->offlineSeated, false);
     m_impl->offlineWorld = NO_WORLD;
     if (!seated) return;
-    m_impl->despawn(scene, resources, OFFLINE_PLAYER, scene.isAlive(entity) ? entity : EntityId{});
+    m_impl->despawn(scene, resources, FIRST_PLAYER, scene.isAlive(entity) ? entity : EntityId{});
 }
 
 void NetSession::setWorld(uint64_t fingerprint, const Scene& scene, const std::string& path) {
@@ -696,14 +692,14 @@ void NetSession::send(Scene& scene, uint32_t tick) {
     else                  m_impl->client()->send();
 }
 
-EntityId NetSession::spawn(
+EntityId NetSession::instantiateShared(
     Scene& scene,
     ResourceManager& resources,
     const std::string& prefab,
     const Transform& at
 ) {
     if (!isAuthority(role())) {
-        LOG_ERROR("A client asked to spawn '%s'; what exists is the server's to decide", prefab.c_str());
+        LOG_ERROR("A client asked to instantiate '%s' for everyone; what exists is the server's to decide", prefab.c_str());
         return EntityId{};
     }
 
@@ -711,7 +707,7 @@ EntityId NetSession::spawn(
     NetSpawn said{prefab, at, {}};
     if (m_impl->server() && !isSayable(said)) {
         LOG_ERROR(
-            "Cannot spawn '%s': a client can be told a relative .json path of at "
+            "Cannot instantiate '%s' for everyone: a client can be told a relative .json path of at "
                 "most %zu characters inside the project, and a finite pose with a "
                 "rotation and a scale within %.0f",
             prefab.c_str(),
@@ -779,12 +775,7 @@ std::string NetSession::describe() const {
     if (m_impl->client()) return m_impl->client()->describe();
     if (!isDisconnected()) return "offline";
 
-    const char* why = m_impl->ending == NetEnd::Refused
-        ? toString(m_impl->refusal)
-        : toString(m_impl->ending);
-    char line[320];
-    std::snprintf(line, sizeof(line), "disconnected - %s; the world is holding still", why);
-    return line;
+    return std::string("disconnected - ") + toString(m_impl->ending) + "; the world is holding still";
 }
 
 } // namespace Vkm::Engine

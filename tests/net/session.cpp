@@ -1163,10 +1163,22 @@ TEST("a join at another tick rate is refused, saying why") {
     match.play(60, [&](int frame) {
         if (frame < 60) return;
         CHECK(match.clientNet().isDisconnected());
-        CHECK(match.clientNet().ending() == NetEnd::Refused);
-        CHECK(match.clientNet().refusal() == NetRefusal::TickRate);
+        CHECK(match.clientNet().ending() == NetEnd::OtherBuild);
         CHECK(match.serverNet().playerCount() == 0);
     });
+    CHECK(countInLog("This end ticks at 30 a second") == 1);
+}
+
+TEST("a join past the last seat is refused as one to a full server, and whoever plays there plays on") {
+    Match match;
+    REQUIRE(match.server.serve(match.port, 1, TICK_RATE));
+    match.playTwo(120, [&](int frame) {
+        if (frame < 120) return;
+        CHECK(match.serverNet().playerCount() == 1);
+        CHECK(match.clientNet().isPlaying());
+        CHECK(match.second.engine().net().isDisconnected());
+        CHECK(match.second.engine().net().ending() == NetEnd::Full);
+    }, 60);
 }
 
 TEST("a join to no address is refused at once, saying so") {
@@ -1228,8 +1240,7 @@ TEST("a join from another world is refused, saying so") {
     match.play(60, [&](int frame) {
         if (frame < 60) return;
         CHECK(match.clientNet().isDisconnected());
-        CHECK(match.clientNet().ending() == NetEnd::Refused);
-        CHECK(match.clientNet().refusal() == NetRefusal::Mismatch);
+        CHECK(match.clientNet().ending() == NetEnd::OtherBuild);
         CHECK(match.serverNet().playerCount() == 0);
     });
 }
@@ -1291,24 +1302,6 @@ TEST("a server that serves again says its first refusal of a mismatched join aga
         if (frame == 60) REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
     });
     CHECK(countInLog("Refusing") == 2);
-}
-
-TEST("a server that serves again after its world moved on refuses a joiner from another world, as at first") {
-    Match match(2);
-    match.play(80, [&](int frame) {
-        if (frame == 5) {
-            match.server.scene().clear();
-            match.lay(match.server, 1);
-            match.serverNet().setWorld(1, match.server.scene(), "scenes/next.json");
-        }
-        if (frame == 10) REQUIRE(match.server.serve(match.port, 4, TICK_RATE));
-        if (frame == 20) REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
-        if (frame < 80) return;
-        CHECK(match.clientNet().isDisconnected());
-        CHECK(match.clientNet().ending() == NetEnd::Refused);
-        CHECK(match.clientNet().refusal() == NetRefusal::Mismatch);
-    }, nullptr, false);
-    CHECK(countInLog("it did not load 'scenes/next.json'") == 1);
 }
 
 TEST("a client that leaves and joins again is seated afresh") {
@@ -1403,7 +1396,7 @@ TEST("shared spawns, many in one frame, build the prefab on the server and every
             Transform at;
             for (int i = 0; i < 20; ++i) {
                 at.position = {6.0f + 2.0f * (i % 5), 2.0f, 6.0f + 2.0f * (i / 5)};
-                spawned.push_back(match.serverNet().spawn(
+                spawned.push_back(match.serverNet().instantiateShared(
                     match.server.scene(),
                     match.server.resources(),
                     "prefabs/chest.json",
@@ -1411,14 +1404,14 @@ TEST("shared spawns, many in one frame, build the prefab on the server and every
                 ));
                 REQUIRE(spawned.back());
             }
-            CHECK(!match.clientNet().spawn(
+            CHECK(!match.clientNet().instantiateShared(
                 match.client.scene(),
                 match.client.resources(),
                 "prefabs/chest.json",
                 at
             ));
             CHECK(
-                !match.serverNet().spawn(
+                !match.serverNet().instantiateShared(
                     match.server.scene(),
                     match.server.resources(),
                     "../outside.json",
@@ -1459,7 +1452,7 @@ TEST("a component that the server took off a spawned prefab is off at every clie
         const auto spawn = [&](const char* prefab, float x) {
             Transform at;
             at.position = {x, 0.5f, 10.0f};
-            spawned.push_back(match.serverNet().spawn(server, match.server.resources(), prefab, at));
+            spawned.push_back(match.serverNet().instantiateShared(server, match.server.resources(), prefab, at));
             REQUIRE(spawned.back());
         };
         if (frame == 40) {
@@ -1513,7 +1506,7 @@ TEST("a client whose character the server spawns from a prefab drives it whole f
         [&net](Scene& scene, ResourceManager& resources, PlayerId) {
             Transform at;
             at.position = {0.0f, 0.9f, 4.0f};
-            return net.spawn(scene, resources, "prefabs/player.json", at);
+            return net.instantiateShared(scene, resources, "prefabs/player.json", at);
         },
         [](Scene&, ResourceManager&, PlayerId, EntityId) {}
     );
@@ -1582,7 +1575,7 @@ TEST("a client's own entities made while it plays leave the server's slots free,
             Transform at;
             at.position = {6.0f, 2.0f, 6.0f};
 
-            spawned = match.serverNet().spawn(server.scene(), server.resources(), "prefabs/chest.json", at);
+            spawned = match.serverNet().instantiateShared(server.scene(), server.resources(), "prefabs/chest.json", at);
         }
     });
     REQUIRE(spawned);

@@ -11,7 +11,7 @@ namespace Vkm::Engine {
 /**
  * @brief Tells clients which prefab the server built at this entity after the scene loaded.
  *
- * NetSession::spawn adds it, and a client removes it once it has built the same.
+ * NetSession::instantiateShared adds it, and a client removes it once it has built the same.
  */
 struct NetSpawn {
     std::string prefab;  ///< Relative to the project.

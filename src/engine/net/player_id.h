@@ -10,7 +10,7 @@ namespace Vkm::Engine {
  * It counts from one, and zero means nobody.
  */
 using PlayerId = uint16_t;
-constexpr PlayerId NO_PLAYER      = 0;
-constexpr PlayerId OFFLINE_PLAYER = 1;  ///< This end's own player when it plays offline.
+constexpr PlayerId NO_PLAYER    = 0;
+constexpr PlayerId FIRST_PLAYER = 1;  ///< The first that a server seats, and the one player of a game played offline.
 
 } // namespace Vkm::Engine

@@ -32,7 +32,6 @@
 #include "io/project/roots.h"
 #include "net/net_session.h"
 #include "net/wire/codecs.h"
-#include "net/wire/protocol.h"
 #include "system/script/module/script_module.h"
 
 #include "e2e/game_project.h"
@@ -191,8 +190,7 @@ TEST("a server refuses a player whose game replicates other types, and both ends
 
     CHECK(!seated);
     CHECK(refused);
-    CHECK(net.ending() == NetEnd::Refused);
-    CHECK(net.refusal() == NetRefusal::Mismatch);
+    CHECK(net.ending() == NetEnd::OtherBuild);
     CHECK(countInLog("This end replicates: ") == 1);
     CHECK(countInLog("Health") == 0);
     CHECK(countIn(server.output, ": a different build or project. This end replicates: ") == 1);

@@ -2,16 +2,6 @@
 
 namespace Vkm::Engine {
 
-const char* toString(NetRefusal reason) {
-    switch (reason) {
-        case NetRefusal::Full:     return "the server is full";
-        case NetRefusal::Mismatch: return "a different build or world";
-        case NetRefusal::Declined: return "the game declined the connection";
-        case NetRefusal::TickRate: return "the server ticks at a different rate";
-        default:                   return "no reason given";
-    }
-}
-
 void writeKind(Network::BitWriter& out, NetMessage kind) {
     out.writeU8(static_cast<uint8_t>(kind));
 }
