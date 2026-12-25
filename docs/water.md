@@ -16,7 +16,7 @@ Water is a surface that moves, shines and lets things float: a pond, a river, a 
 
 In the editor, **Create > Water** makes a still pool. **Create > Sea** makes a sheet that takes all the waves, has no bottom, and foams at its crests and at the shore. Then change the two things that describe it:
 
-- **The material** says how the water looks: its color, how rough it is, how it bends light (`ior`), and the light it scatters back (`subsurface`, `subsurfaceColor`).
+- **The material** says how the water looks: its color, how rough it is, how strongly it reflects (`ior`), and the light it scatters back (`subsurface`, `subsurfaceColor`).
 - **The `Water`** says the rest: its share of the waves (`waves`) and of the ripples, its flow, its depth and its foam.
 
 **Flow** runs along the +U of the mesh's texture coordinates, so the water of a river follows its bends.
@@ -31,7 +31,7 @@ In the editor, **Create > Water** makes a still pool. **Create > Sea** makes a s
 
 The scene's waves are its `WaveSettings` (`Environment::waves`), in the editor's World settings. You set the wind, how far it has blown over open water, and the depth (`WaveShape`). Waves longer than `minWavelength` are the swell, and shorter ones are ripples. `choppiness` makes the crests sharper. Away from `calmCenter`, the waves get lower past `calmRadius` and are gone at `stillRadius`.
 
-To send a surge, fill one of the `WaveSettings::MAX_SURGES` entries of `scene().environment().waves.surges` (`WaveSurge`), and move its `center` in each tick. One with a height of 0 is not there. Surges are never saved.
+To send a surge, fill one of the `WaveSettings::MAX_SURGES` entries of `scene().environment().waves.surges` (`WaveSurge`), and move its `center` in each tick. One with a height of 0 is not there. Surges are never saved. The network sends neither them nor a change of the wind, so in a network game every end sets them itself, by `worldTime()`.
 
 ## Where the water is
 

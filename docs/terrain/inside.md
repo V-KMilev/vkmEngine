@@ -44,7 +44,7 @@ Each job has its own room on the pool, so the chunks begun under strokes in ever
 
 ## In the cull
 
-`VisibilitySystem` lists the plants first, then the chunks, then the meshes, all as fixed objects ([What a frame draws](../render/visibility.md)). So a mesh that is spawned or removed moves no plant's index.
+`VisibilitySystem` lists the plants first, then the chunks, both as fixed objects, and then the meshes ([What a frame draws](../render/visibility.md)). So a mesh that is spawned or removed moves no plant's index.
 
 A tile's plants are a group (`TerrainPlantGroup`): a run of `TerrainFrame::plants`, in the terrain's own space. The cull writes again only the groups whose revision moved. Each group names its terrain's `TerrainPlacement`, which says where the terrain lies this frame and whether it shows. So a terrain that is moved or hidden lists no plant again, and the cull places a moved terrain's plants again in that frame.
 
@@ -69,7 +69,9 @@ A `.terrain` file holds a `TerrainFile` (`io/asset/terrain_file.h`). The editor 
 - `src/engine/system/terrain/terrain_plants.{h,cpp}` - where plants stand
 - `src/engine/system/terrain/terrain_plant_layers.{h,cpp}` - what they are drawn as
 - `src/engine/system/terrain/terrain_plant_space.{h,cpp}` - the slots they are listed in
+- `src/engine/system/terrain/terrain_window.{h,cpp}` - `TerrainWindow`, the copy a task reads
+- `src/engine/core/frame/terrain_frame.h` - `TerrainFrame`, what is published
 - `src/engine/io/asset/terrain_file.{h,cpp}` - the `.terrain` body
 - `src/editor/panels/terrain_editor_panel.{h,cpp}` - the Terrain window
-- `src/editor/session/asset/terrain_files.{h,cpp}` - the terrains' files, written at a save and Play, read back at Stop
+- `src/editor/session/asset/terrain_files.{h,cpp}` - the terrains' files, written at a save, and their copies against a crash
 - `src/editor/terrain_tool.{h,cpp}`, `src/editor/overlays/terrain_tool_overlay.{h,cpp}` - the brush

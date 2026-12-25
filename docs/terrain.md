@@ -14,7 +14,7 @@ A terrain is ground that you shape with brushes in the editor, instead of modeli
 
 ## Making one
 
-In the editor, **Entity > Create > Terrain** makes a flat terrain and an entity for it, and opens the **Terrain** window. The entity has a `Terrain`, a static `Rigidbody` and a `Collider` with a `ColliderShape::Terrain` part, so things stand on it at once. The window has the brushes: raise, smooth, flatten, paint, and grow plants. Each stroke is one undo step.
+In the editor, **Entity > Create > Terrain** makes a flat terrain and an entity for it, and opens the **Terrain** window. The entity has a `Terrain`, a static `Rigidbody` and a `Collider` with a `ColliderShape::Terrain` part, so things stand on it at once. The window has the brushes: raise, lower, smooth, flatten, paint, and grow plants. Each stroke is one undo step.
 
 The ground is saved in a `.terrain` file of the project. The editor's Save writes each terrain that changed. What a game digs while you play goes away at Stop.
 
@@ -24,6 +24,8 @@ The ground is saved in a `.terrain` file of the project. The editor's Save write
 
 It is cooked and loaded like every other asset ([io](io/using.md#assets)). A terrain with a fault is neither drawn nor solid, and the log says why: more plant layers than `TerrainAsset::MAX_FOLIAGE`, or heights that do not fit its grid.
 
+**Give the four layers' materials maps of one size,** 1024 or 2048 texels a side. The ground draws from arrays of its own, where the largest map of any layer sets the size of all four. Those arrays take 43 MiB of video memory at 1024 texels, 171 at 2048 and 683 at 4096, beside the maps themselves.
+
 **The ground at a point.** `strongestLayerAt` names the layer with the largest share at a point, blended between the grid's points as the picture blends them. `terrainLayerAt` (`ecs/component/landscape/terrain.h`) asks the same of a point in the world, on the terrain of an entity. With a character's `CharacterController::groundEntity`, it says whether it stands on grass or on gravel. `Terrain::groundSounds` names what each layer sounds like underfoot ([Footsteps](audio/using.md#footsteps)).
 
 ### Changing it from code
@@ -31,6 +33,8 @@ It is cooked and loaded like every other asset ([io](io/using.md#assets)). A ter
 `TerrainBrush` (`system/terrain/terrain_brush.h`) makes the changes that a stroke in the editor makes, and its `hit` finds where a ray meets the ground. Each change returns the part of the grid it touched.
 
 Then tell the engine what changed: commit the asset with that part (`ResourceManager::commit`), as in [this example](recipes/make-a-terrain.md#dig-a-hole-from-code). Only the ground there is made again. A commit that does not say where is correct too, but all of the terrain is read again, a little in each frame. The same happens when the list of plant layers changes.
+
+**What code changes lasts until the scene is loaded again,** as a load reads the ground from its file. The network does not send it. So in a network game every end makes the same change itself, from something that [replicates](net/using.md#what-replicates), such as a list of the craters.
 
 ## Plants
 

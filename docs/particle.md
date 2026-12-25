@@ -4,10 +4,10 @@ Particles are the small things an effect is made of: the flames of a fire, the s
 
 ## The ideas
 
-- **An emitter** is an entity with a `ParticleEmitter`. Its fields say everything about the effect, and you see the effect in the editor as you change them.
+- **An emitter** is an entity with a `ParticleEmitter`. Its fields say everything about the effect. The Play button on its card shows the effect in the editor, also while you change them.
 - **A particle** is born at the emitter, flies, changes its size and color as it ages, and dies. It has no entity of its own.
-- **A shape** says where particles are born and which way they leave: from a point, a ball, a cone, a box or a disc.
-- **A burst** is many particles at once, for a hit or an explosion. A rate is so many a second, for a fire that burns on.
+- **A shape** says where particles are born and which way they leave: from a point, a ball, half a ball, a cone, a box or a disc.
+- **A burst** is many particles at once, for a hit or an explosion. A rate is so many a second, for a fire that burns on, or so many a meter that the emitter travels (`ratePerMeter`), for the dust behind a wheel.
 - **A blend** says how a particle joins the picture. `Additive` gives off light, as fire does. `Alpha` is lit by the scene, as smoke is. `Distortion` bends what is behind it, as hot air does.
 - **The look** is a soft disc, or a picture that you give. A picture can hold many frames, so a puff of smoke moves by itself.
 - **A trail** is a strip behind each particle. A stretched particle is drawn long in the direction it flies, as a spark.
@@ -49,7 +49,7 @@ Some things are easy to get wrong:
 
 ## Light and looks
 
-- **Order.** Additive particles are drawn first, then alpha ones, then distortion ones, which bend all that was drawn before them. Within one blend, trails are drawn after the rest.
+- **Order.** Additive particles are drawn first, then alpha ones, then distortion ones, which bend all that was drawn before them. Within one blend, trails are drawn after the rest. All of them are drawn after every see-through surface, so smoke behind a window shows in front of the glass.
 - **Thick smoke** is drawn at half the resolution and laid over the picture, without bleeding onto what stands in front of it.
 - **`lightIntensity` lets an effect light the scene,** as a fireball's flash does. All live particles of the emitter share one point light in their middle. Each adds its part by its alpha, so the light fades and dies with them. This light casts no shadow, and no baked light or probe sees it. For a fire that probes should see, add a `Light` that flickers.
 
@@ -59,7 +59,7 @@ Some things are easy to get wrong:
 - **[ecs](ecs.md)** says where each emitter is in this frame. A hidden emitter shows nothing.
 - **[physics](physics.md)** answers the rays of particles that collide.
 - **[render](render.md)** draws the particles, and takes the light they give off.
-- **[editor](editor.md)** plays the selected effect while the game does not run.
+- **[editor](editor.md)** previews the selected effect while the game does not run.
 
 ## Go deeper
 

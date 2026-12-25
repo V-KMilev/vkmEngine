@@ -6,7 +6,7 @@ This page is for anyone who changes how water is computed or drawn. The waves ar
 
 **The graphics card** works the swell out in each frame that draws water with waves, into `SSBO_SWELL` (`GLWater`). **The processor** works out the same grids for the same moment only when something asks: a body that floats, or a query (`SwellMoment`).
 
-They agree because both follow the same steps. The transform is in `shaders/opengl/scene/water/swell/swell.glsl` and in `core/frame/water/swell.h`. Between the points of a grid both read it alike (`swellCorners` in `shaders/opengl/include/waves.glsl`). So what floats rides the water that is drawn.
+They agree because both follow the same steps. The transform is in `shaders/opengl/scene/water/wave_fft.glsl`, which the ripples use too, and in `core/frame/water/swell.cpp`. Between the points of a grid both read it alike (`swellCorners` in `shaders/opengl/include/waves.glsl`). So what floats rides the water that is drawn.
 
 **The grids repeat.** The swell lies on up to `MAX_SWELL_CASCADES` of them, and the largest repeats every `WaveShape::maxWavelength`. When one grid can hold all the waves, there is only that one. It then repeats as far apart as it can while still showing the waves of `minWavelength`.
 
@@ -19,7 +19,7 @@ Water has programs of its own, and only they read the waves. `shaders/opengl/sce
 - `shaders/opengl/include/water_grid.glsl` places the vertices. Water with waves gets a grid made from `gl_VertexID`, without a vertex buffer, of at most `GLWater::MOST_GRID_CELLS` cells a side. A wider water gets wider cells. Other water uses the vertices of its mesh.
 - `shaders/opengl/include/waves.glsl` moves them by the waves.
 
-Each pixel then takes its share of the ripples and of the shore's foam, and scatters the water's color (`waterShade`, `shaders/opengl/scene/forward/water/water.glsl`).
+Each pixel then takes its share of the ripples and of the foam (`waterShade`), and scatters the water's color (`waterScatter`). Both are in `shaders/opengl/scene/forward/water/water.glsl`.
 
 **What the graphics card holds** is all in `GLWater`: the waves' settings, the values of each water, the swell, the ripples, the shore and the grids. Its work is the first pass of a frame ([the passes](../render/inside.md#the-passes)):
 
@@ -28,7 +28,7 @@ Each pixel then takes its share of the ripples and of the shore's foam, and scat
 3. Draw the ripples into three fields that repeat.
 4. Draw the shore, seen from above: how far each point ahead of the eye is from whatever breaks the water. It is drawn at one level a frame, that of the nearest drawn water with a waterline.
 
-The swell is computed while a drawn water has waves, the ripples are drawn while any water is drawn and the wind makes ripples, and the shore while a drawn water has a waterline. The cull makes a water's box larger by its share of `WaveSurface::maxDisplacement`, so that no wave is cut off.
+The swell is computed while a drawn water has waves, the ripples are drawn while any water is drawn and the wind makes ripples, and the shore while a drawn water has a waterline. At a high frame rate not every frame draws the last two: a field of ripples is drawn at most `FIELD_RATE` times a second, and the shore `CAPTURE_RATE` times (`GLWater`). The cull makes a water's box larger by its share of `WaveSurface::maxDisplacement`, so that no wave is cut off.
 
 ## Key files
 

@@ -37,7 +37,7 @@ int mirrorOf(int i) {
     return (FIELD - i) % FIELD;
 }
 
-// Its bits reversed, as shaders/opengl/scene/water/swell/swell.glsl.
+// Its bits reversed, as shaders/opengl/scene/water/wave_fft.glsl.
 uint32_t shuffled(uint32_t i) {
     static const std::array<uint32_t, FIELD> s_table = [] {
         std::array<uint32_t, FIELD> made{};
@@ -90,7 +90,7 @@ void butterfly(glm::vec4* line, uint32_t a, uint32_t b, const glm::vec2& w) {
     line[b] = low - turn;
 }
 
-// Loaded in shuffled() order, they end in natural order. The butterflies of shaders/opengl/scene/water/swell/swell.glsl, in its order.
+// Loaded in shuffled() order, they end in natural order. The butterflies of shaders/opengl/scene/water/wave_fft.glsl, in its order.
 void transform(glm::vec4* first, glm::vec4* second) {
     const std::array<glm::vec2, FIELD - 1>& w = twiddles();
     for (uint32_t span = 1; span < uint32_t(FIELD); span <<= 1) {
