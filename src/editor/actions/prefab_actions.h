@@ -23,15 +23,26 @@ namespace EditorActions {
 std::vector<std::string> listPrefabs();
 
 /**
- * @brief Write @p entity's subtree to a file in prefabs/, and make @p entity an instance of it.
+ * @brief Write @p entity's subtree to a new file in prefabs/, named after the entity, and make @p entity an instance of it.
  *
- * An instance is written over its own file, and every other instance of the file is built again from it. A file that was changed outside the editor is refused once (mayWriteOver).
+ * The prefab that @p entity was an instance of stays as it is, with its other instances. A reference to an entity outside the subtree is cleared, because a prefab cannot keep it.
  *
  * @param ec     The frame. Its toasts tell the result.
  * @param entity The root of the subtree.
  * @return True when the prefab was written.
  */
 bool saveAsPrefab(EditorCoreContext& ec, EntityId entity);
+
+/**
+ * @brief Write an instance over its prefab's file, and build every other instance of the file again from it.
+ *
+ * A file that was changed outside the editor is refused once (mayWriteOver). A reference to an entity outside the instance is cleared, as saveAsPrefab() does.
+ *
+ * @param ec   The frame. Its toasts tell the result.
+ * @param root The root of the instance. Nothing happens for any other entity.
+ * @return True when the prefab was written.
+ */
+bool applyToPrefab(EditorCoreContext& ec, EntityId root);
 
 /**
  * @brief Whether the open world names a prefab, in an instance or in the field of a behavior.
@@ -82,6 +93,8 @@ void stepHistory(EditorCoreContext& ec, void (*step)(Scene&, EditorState&));
 
 /**
  * @brief Build an instance of a prefab at the top of the scene and select it, as one undo step.
+ *
+ * Its root keeps the turn and the scale that the prefab was saved with.
  *
  * @param ec   The frame.
  * @param path The prefab's file, relative to the project or absolute.

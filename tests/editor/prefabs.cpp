@@ -6,8 +6,11 @@
 #include <string>
 #include <vector>
 
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <nlohmann/json.hpp>
 
+#include "actions/asset_actions.h"
 #include "actions/clipboard_actions.h"
 #include "actions/component_actions.h"
 #include "actions/copy_parent.h"
@@ -19,7 +22,9 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
+#include "ecs/component/landscape/terrain.h"
 #include "ecs/component/light/light.h"
+#include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
@@ -27,11 +32,16 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "entity_clipboard.h"
+#include "io/asset/asset_loader.h"
 #include "io/json/json_file.h"
 #include "io/project/roots.h"
 #include "io/scene/prefab.h"
 #include "io/scene/prefab_ref.h"
 #include "io/scene/scene_serializer.h"
+#include "panels/inspector/inspector_panel.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "session/asset/asset_writes.h"
 #include "system/script/behavior.h"
 #include "system/script/behaviors.h"
 #include "undo/component_edit.h"
@@ -186,6 +196,160 @@ TEST("Save as Prefab writes the subtree and makes it an instance, and another of
     CHECK(bulbs == 2);
 }
 
+TEST("Save as Prefab of a changed instance makes a second prefab, and the first and its other instance stay as they were") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::filesystem::path root = openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const EntityId other    = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    const std::string first = readText(root / Roots::Folder::prefabs / "Lamp.json");
+
+    turnRed(desk, lamp);
+    rename(desk, lamp, "Beacon");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    CHECK(listPrefabs() == std::vector<std::string>{"prefabs/Beacon.json", "prefabs/Lamp.json"});
+    CHECK(holds(root / Roots::Folder::prefabs / "Lamp.json", first));
+    CHECK(scene.get<PrefabInstance>(other).source == "prefabs/Lamp.json");
+    CHECK(scene.get<Light>(other).color != RED);
+    CHECK(scene.get<PrefabInstance>(lamp).source == "prefabs/Beacon.json");
+    CHECK(scene.get<PrefabInstance>(lamp).overrides.empty());
+
+    const EntityId placed = placePrefab(desk.ec, "prefabs/Beacon.json", glm::vec3(0.0f));
+    REQUIRE(placed);
+    CHECK(scene.get<Light>(placed).color == RED);
+}
+
+TEST("a prefab is placed with the turn and the scale that its root was saved with, where it is put") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    const glm::quat turned = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 small(0.6f);
+    scene.get<Transform>(lamp) = Transform{glm::vec3(1.0f, 2.0f, 3.0f), turned, small};
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+
+    const glm::vec3 at(4.0f, 0.0f, 0.0f);
+    const EntityId other = placeLamp(desk, at);
+    for (int again = 0; again < 2; ++again) {
+        const Transform& stands = scene.get<Transform>(other);
+        CHECK(stands.position == at);
+        CHECK(glm::angle(glm::inverse(stands.rotation) * turned) < 1e-3f);
+        CHECK(stands.scale == small);
+        undo(desk.ec);
+        redo(desk.ec);
+    }
+}
+
+TEST("Save as Prefab says which reference it cannot keep, and keeps one inside the prefab without a word") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId post  = makeLamp(desk, "Post");
+    const EntityId gate  = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId hinge = createEntity(desk.ec, EntityKind::Sphere, gate);
+    scene.add(hinge, Joint{}).connected = gate;
+    REQUIRE(saveAsPrefab(desk.ec, gate));
+    CHECK(desk.said("Saved prefab 'Cube'"));
+    CHECK(!desk.said("reference"));
+
+    const EntityId door = createEntity(desk.ec, EntityKind::Sphere);
+    scene.add(door, Joint{}).connected = post;
+    REQUIRE(saveAsPrefab(desk.ec, door));
+    CHECK(desk.said("Saved prefab 'Sphere' without its reference to 'Post'"));
+}
+
+TEST("Save as Prefab and an Apply clear in the open instance the reference that the prefab cannot keep, and no other") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId post  = makeLamp(desk, "Post");
+    const EntityId gate  = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId hinge = createEntity(desk.ec, EntityKind::Sphere, gate);
+    scene.add(gate, Joint{}).connected  = post;
+    scene.add(hinge, Joint{}).connected = gate;
+
+    REQUIRE(saveAsPrefab(desk.ec, gate));
+    CHECK(!scene.get<Joint>(gate).connected);
+    CHECK(scene.get<Joint>(hinge).connected == gate);
+
+    // As a Joint that was added to the instance has it.
+    scene.get<Joint>(gate).connected = post;
+    REQUIRE(applyToPrefab(desk.ec, gate));
+    CHECK(!scene.get<Joint>(gate).connected);
+    CHECK(scene.get<Joint>(hinge).connected == gate);
+}
+
+TEST("Apply to Prefab on an instance's card writes over the instance's own prefab") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    turnRed(desk, lamp);
+    desk.state.document.selection.select(lamp);
+
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    ImGuiID apply = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::PushID("Prefab Instance");
+        apply = ImGui::GetID("Apply to Prefab");
+        ImGui::PopID();
+    });
+    ImGui::ActivateItemByID(apply);
+    pointer.frame(draw);
+    CHECK(listPrefabs() == std::vector<std::string>{"prefabs/Lamp.json"});
+    CHECK(desk.scene().get<Light>(other).color == RED);
+}
+
+TEST("a prefab saves with it the changed materials and terrain that it uses, and the scene's save the rest") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::filesystem::path root = openProject();
+    Scene& scene = desk.scene();
+    ResourceManager& resources = desk.resources();
+    const std::string saved = R"({"roughness": 0.25})";
+    const auto changed = [&](const char* name) {
+        writeText(root / name, saved);
+        const MaterialHandle material = loadAsset<MaterialAsset>(name, resources);
+        REQUIRE(material);
+        resources.edit(material).roughness = 0.5f;
+        resources.commit(material);
+        return material;
+    };
+    const MaterialHandle glass = changed("assets/glass.material");
+    const MaterialHandle grass = changed("assets/grass.material");
+    changed("assets/wall.material");
+    const TerrainHandle ground = createNewTerrain(resources);
+    const TerrainHandle field  = createNewTerrain(resources);
+    resources.edit(ground).layers[0] = grass;
+    resources.commit(ground);
+
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    const EntityId bulb = bulbOf(scene, lamp);
+    scene.get<Mesh>(bulb).material = glass;
+    scene.add(bulb, Terrain{ground});
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    CHECK(!holds(root / "assets/glass.material", saved));
+    CHECK(!holds(root / "assets/grass.material", saved));
+    CHECK(std::filesystem::exists(root / resources.get(ground).name()));
+    CHECK(holds(root / "assets/wall.material", saved));
+    CHECK(!std::filesystem::exists(root / resources.get(field).name()));
+
+    REQUIRE(writeAssets(resources).missed().empty());
+    CHECK(!holds(root / "assets/wall.material", saved));
+    CHECK(std::filesystem::exists(root / resources.get(field).name()));
+}
+
 TEST("an edit inside an instance is its override, Apply writes it to the prefab and Revert All takes it back") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -215,13 +379,32 @@ TEST("an edit inside an instance is its override, Apply writes it to the prefab 
     undo(desk.scene(), desk.state);
     CHECK(desk.scene().get<Light>(lamp).intensity == authored + 5.0f);
 
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
     CHECK(overrides().empty());
     CHECK(desk.scene().get<Light>(other).intensity == authored + 5.0f);
     rename(desk, other, "Other");
     Reopened again(desk, root / Roots::Folder::scenes / "lamps.json");
     CHECK(again.intensityOf("Lamp") == authored + 5.0f);
     CHECK(again.intensityOf("Other") == authored + 5.0f);
+}
+
+TEST("an edit of a field that the prefab's older file lacks holds over undo and redo, and in the scene opened again") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::filesystem::path root = openProject();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const std::filesystem::path prefab = root / Roots::Folder::prefabs / "Lamp.json";
+    nlohmann::json older = parseJson(readText(prefab));
+    older["entities"][0]["components"]["Light"].erase("intensity");
+    writeText(prefab, older.dump());
+
+    setIntensity(desk, lamp, 42.0f);
+    undo(desk.ec);
+    redo(desk.ec);
+    CHECK(desk.scene().get<Light>(lamp).intensity == 42.0f);
+    Reopened again(desk, root / Roots::Folder::scenes / "lamps.json");
+    CHECK(again.intensityOf("Lamp") == 42.0f);
 }
 
 TEST("Apply builds the other instances again where they stand, each with its overrides, and a part of one keeps the id a Joint holds") {
@@ -245,7 +428,7 @@ TEST("Apply builds the other instances again where they stand, each with its ove
 
     turnRed(desk, lamp);
     const EntityId shade = giveShade(scene, lamp);
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
     CHECK(scene.get<Light>(other).color == RED);
     CHECK(scene.get<Light>(other).intensity == 42.0f);
     CHECK(scene.get<PrefabInstance>(other).overrides.size() == 1);
@@ -257,7 +440,7 @@ TEST("Apply builds the other instances again where they stand, each with its ove
     CHECK(partOf(scene, other, scene.get<PrefabEntity>(shade).uid));
 
     // The next Apply, from the other one, keeps what the first wrote.
-    REQUIRE(saveAsPrefab(desk.ec, other));
+    REQUIRE(applyToPrefab(desk.ec, other));
     CHECK(scene.get<Light>(lamp).color == RED);
     CHECK(scene.get<Light>(lamp).intensity == 42.0f);
     CHECK(scene.isAlive(shade));
@@ -285,7 +468,7 @@ TEST("an instance that undo or redo brings back after an Apply is built as the f
     }
 
     turnRed(desk, lamp);
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
     const uint32_t uid = scene.get<PrefabEntity>(shade).uid;
 
     // The part that is new in the file took no slot that a step waits for.
@@ -353,7 +536,7 @@ TEST("the parts deleted from an instance and put back by an Apply are not brough
     REQUIRE(!bulbOf(scene, other));
 
     turnRed(desk, lamp);
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
     REQUIRE(bulbOf(scene, other));
     const size_t whole = scene.entityCount();
     for (int back = 0; back < 2; ++back) {
@@ -363,22 +546,112 @@ TEST("the parts deleted from an instance and put back by an Apply are not brough
     CHECK(desk.said("its prefab has put it back"));
 }
 
-TEST("Apply over a prefab that another program changed is refused once, and then written") {
+TEST("what undo or redo brings back into an instance is a part of it only while the prefab has it, and else the editor says how to keep it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::filesystem::path root = openProject();
+    Scene& scene = desk.scene();
+    const auto step   = [&](EditorCommand command) { REQUIRE(runCommand(desk.ec, command)); };
+    const auto remove = [&](EntityId id) {
+        deleteEntity(scene, desk.state, id);
+        desk.state.document.commands.endGesture();
+    };
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, lamp);
+    desk.state.document.commands.endGesture();
+    step(EditorCommand::Undo);
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+
+    const EntityId bulb = bulbOf(scene, lamp);
+    REQUIRE(bulb);
+    step(EditorCommand::Redo);
+    REQUIRE(scene.isAlive(cube));
+    CHECK(desk.said("'Cube' is not in the prefab"));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    CHECK(scene.has<PrefabEntity>(cube));
+
+    remove(bulb);
+    step(EditorCommand::Undo);
+    CHECK(scene.has<PrefabEntity>(bulb));
+    CHECK(!desk.said("'Sphere'"));
+    remove(bulb);
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    step(EditorCommand::Undo);
+    REQUIRE(scene.isAlive(bulb));
+    CHECK(!scene.has<PrefabEntity>(bulb));
+    CHECK(desk.said("'Sphere' is not in the prefab"));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    Reopened again(desk, root / Roots::Folder::scenes / "lamps.json");
+    CHECK(again.scene.entityCount() == 3);
+
+    // An instance is no part of another, so an Apply could not keep it there.
+    const EntityId yard = createEntity(desk.ec, EntityKind::Empty);
+    desk.state.document.commands.endGesture();
+    const EntityId post = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    HierarchyOperations::setParent(scene, post, yard);
+    remove(post);
+    REQUIRE(saveAsPrefab(desk.ec, yard));
+    step(EditorCommand::Undo);
+    REQUIRE(scene.isAlive(post));
+    CHECK(!Prefab::isUnbuiltInstance(scene, post));
+    CHECK(desk.said("move it out of the instance"));
+}
+
+TEST("a part that was deleted before its instance was saved as another prefab comes back by undo, though another part has its number there") {
+    for (const bool unpacked : {true, false}) {
+        Bench bench;
+        Desk& desk = bench.desk;
+        openProject();
+        Scene& scene = desk.scene();
+        const auto remove = [&](EntityId id) {
+            deleteEntity(scene, desk.state, id);
+            desk.state.document.commands.endGesture();
+        };
+        const EntityId lamp = makeLamp(desk, "Lamp");
+        const EntityId bulb = bulbOf(scene, lamp);
+        const EntityId cap  = createEntity(desk.ec, EntityKind::Cube, lamp);
+        desk.state.document.commands.endGesture();
+        REQUIRE(saveAsPrefab(desk.ec, lamp));
+        const uint32_t uid = scene.get<PrefabEntity>(bulb).uid;
+
+        remove(bulb);
+        if (unpacked) {
+            unpackPrefab(desk.ec, lamp);
+            REQUIRE(saveAsPrefab(desk.ec, lamp));
+        } else {
+            remove(cap);
+            REQUIRE(saveAsPrefab(desk.ec, lamp));
+            REQUIRE(runCommand(desk.ec, EditorCommand::Undo));
+            REQUIRE(applyToPrefab(desk.ec, lamp));
+        }
+        REQUIRE(scene.get<PrefabEntity>(cap).uid == uid);
+
+        REQUIRE(runCommand(desk.ec, EditorCommand::Undo));
+        REQUIRE(scene.isAlive(bulb));
+        CHECK(!scene.has<PrefabEntity>(bulb));
+        CHECK(desk.said("'Sphere' is not in the prefab"));
+        REQUIRE(applyToPrefab(desk.ec, lamp));
+        CHECK(scene.get<PrefabEntity>(bulb).uid != uid);
+        CHECK(scene.get<PrefabEntity>(cap).uid == uid);
+    }
+}
+
+TEST("Apply over a prefab that another program changed is refused once, says what writes over it, and then writes") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path root = openProject();
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     turnRed(desk, lamp);
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
 
     const std::filesystem::path file = root / Roots::Folder::prefabs / "Lamp.json";
     const std::string outside = readText(file) + "\n";
     writeText(file, outside);
-    CHECK(!saveAsPrefab(desk.ec, lamp));
-    CHECK(desk.said("Lamp.json changed outside the editor"));
+    CHECK(!applyToPrefab(desk.ec, lamp));
+    CHECK(desk.said("Lamp.json changed outside the editor since it was read: use Apply to Prefab again to write over it"));
     CHECK(holds(file, outside));
-    CHECK(saveAsPrefab(desk.ec, lamp));
+    CHECK(applyToPrefab(desk.ec, lamp));
     CHECK(!holds(file, outside));
 }
 
@@ -407,7 +680,7 @@ TEST("an Apply drops the steps that would put a behavior or a component of the l
     REQUIRE(desk.state.document.commands.undoDepth() == placed + 5);
 
     turnRed(desk, lamp);
-    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
     REQUIRE(scene.get<ScriptComponent>(other).behaviors.size() == 1);
     REQUIRE(scene.has<Rigidbody>(other));
     CHECK(scene.get<Rigidbody>(other).mass == scene.get<Rigidbody>(lamp).mass);
@@ -478,7 +751,7 @@ TEST("a rename that writes a prefab's file is the editor's own change, and the n
     REQUIRE(renamePrefab(desk.ec, "prefabs/Glow.json", "Ember"));
     const std::string written = readText(root / Roots::Folder::prefabs / "Lamp.json");
     REQUIRE(written.find("\"prefabs/Ember.json\"") != std::string::npos);
-    CHECK(saveAsPrefab(desk.ec, lamp));
+    CHECK(applyToPrefab(desk.ec, lamp));
 }
 
 TEST("a prefab is deleted only while neither the scene nor a behavior names it, and the history goes with it") {
@@ -542,6 +815,7 @@ TEST("Apply writes nothing over a prefab that did not open or did not build, and
         EntityId left;
         desk.scene().forEach<PrefabInstance>([&](EntityId id, const PrefabInstance&) { left = id; });
         REQUIRE(left);
+        CHECK(!applyToPrefab(desk.ec, left));
         CHECK(!saveAsPrefab(desk.ec, left));
         CHECK(!Prefab::save(desk.scene(), left, "prefabs/Lamp.json", desk.resources()));
         CHECK(holds(prefab, broken));
@@ -569,7 +843,7 @@ TEST("inside an instance, what the scene could not store is refused and what it 
     desk.state.document.selection.select(bulb);
     groupSelection(scene, desk.state);
     CHECK(!saveAsPrefab(desk.ec, bulb));
-    CHECK(desk.said("Save as Prefab on 'Lamp'"));
+    CHECK(desk.said("select 'Lamp', the instance root"));
     CHECK(changes(before, desk.sceneText()) == "");
     CHECK(desk.state.document.commands.undoDepth() == depth);
 

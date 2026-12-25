@@ -9,7 +9,7 @@ The editor is the program you make a game in. You place things in a scene, tune 
 - **The Inspector** shows what you selected, one card for each component. Drag a number and the scene changes at once.
 - **The Assets window** lists the project's art. You drop files on the editor to bring them in.
 - **Play** runs the game on the scene as it is. **Stop** puts the scene back as Play found it, so you can try anything while the game runs.
-- **Every edit of the scene or of the project's settings is one step of undo.** A drag of any length is one step.
+- **Every edit of the scene or of the project's settings is one step of undo.** A drag of any length is one step. Saving a prefab and deleting a file are no steps, so Undo cannot bring the old file back.
 - **Three things are saved apart.** The scene holds its entities. The project holds the settings of the whole game. Your own preferences follow you from project to project, and no game sees them.
 - **The editor is not in your game.** It is another program that opens the same project. The game that players get holds none of it.
 

@@ -61,12 +61,15 @@ uint64_t hashNow(const std::filesystem::path& path) {
     return stamp ? stamp->hash : 0;
 }
 
-bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, Toasts& toasts) {
+bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, const char* action, Toasts& toasts) {
     const uint64_t now = hashNow(path);
     const uint64_t was = std::exchange(known, now);
     if (was == 0 || was == now || now == 0) return true;
     const std::string shown = path.filename().string();
-    toasts.push(ToastKind::Warning, shown + " changed outside the editor since it was read: save again to write over it");
+    toasts.push(
+        ToastKind::Warning,
+        shown + " changed outside the editor since it was read: " + action + " again to write over it"
+    );
     return false;
 }
 
@@ -79,10 +82,10 @@ FileState fileStateOf(const Resource& asset, std::optional<bool> same) {
     return same ? FileState::ChangedOutside : FileState::Unreadable;
 }
 
-AssetWrites writeAssets(ResourceManager& resources) {
+AssetWrites writeAssets(ResourceManager& resources, const AssetSet* only) {
     AssetWrites writes;
-    writes.terrains  = writeTerrainFiles(resources, writes.left);
-    writes.materials = writeMaterialFiles(resources, writes.left);
+    writes.terrains  = writeTerrainFiles(resources, only, writes.left);
+    writes.materials = writeMaterialFiles(resources, only, writes.left);
     return writes;
 }
 

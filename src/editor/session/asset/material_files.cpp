@@ -21,6 +21,7 @@
 #include "io/list_files.h"
 #include "io/project/roots.h"
 #include "resource/asset/material_asset.h"
+#include "resource/asset_set.h"
 #include "resource/resource_manager.h"
 #include "session/asset/asset_writes.h"
 #include "session/asset/editor_cook.h"
@@ -76,9 +77,10 @@ std::optional<bool> fileMatches(const std::filesystem::path& file, const nlohman
 
 } // namespace
 
-bool writeMaterialFiles(ResourceManager& resources, std::vector<FileLeft>& left) {
+bool writeMaterialFiles(ResourceManager& resources, const AssetSet* only, std::vector<FileLeft>& left) {
     bool written = true;
     for (const MaterialHandle handle : fileMaterials(resources)) {
+        if (only && !only->has(handle)) continue;
         const MaterialAsset& material = resources.get(handle);
         const nlohmann::json document = documentOf(material, resources);
         const std::filesystem::path file = Roots::resolveProjectPath(material.name());

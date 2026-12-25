@@ -10,6 +10,7 @@
 
 namespace Vkm::Engine {
 
+class AssetSet;
 class Resource;
 class ResourceManager;
 class Toasts;
@@ -62,13 +63,14 @@ uint64_t hashNow(const std::filesystem::path& path);
 /**
  * @brief Whether a save may write the scene's file, a prefab's or project.json.
  *
- * One that was changed outside the editor since it read it is refused once, with a toast, so the next save writes over it.
+ * One that was changed outside the editor since it read it is refused once, with a toast that says what writes over it.
  *
  * @param path   The file.
  * @param known  Its hashNow() as last read or saved, 0 for a file the editor has not read. Gets the one of now.
+ * @param action Completes the toast's text "<action> again to write over it".
  * @param toasts Gets the toast.
  */
-bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, Toasts& toasts);
+bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, const char* action, Toasts& toasts);
 
 /**
  * @brief How @p asset compares with its file.
@@ -87,9 +89,10 @@ FileState fileStateOf(const Resource& asset, std::optional<bool> same);
  * A file that was changed outside is not written over. When one fails, the others are still written.
  *
  * @param resources The assets.
+ * @param only      The assets to write, or null for all.
  * @return What was written and what was not.
  */
-AssetWrites writeAssets(ResourceManager& resources);
+AssetWrites writeAssets(ResourceManager& resources, const AssetSet* only = nullptr);
 
 /**
  * @brief Write each changed terrain and material into @p dir, for a crash copy.

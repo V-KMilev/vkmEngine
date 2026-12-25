@@ -8,6 +8,7 @@
 
 namespace Vkm::Engine {
 
+class AssetSet;
 class ResourceManager;
 struct FileLeft;
 
@@ -17,10 +18,11 @@ struct FileLeft;
  * A file that was changed outside is not written over (fileStateOf), and a model's own materials are never written.
  *
  * @param resources The materials.
+ * @param only      As for writeAssets().
  * @param left      Gets each file that was not written over.
  * @return False when a file could not be written.
  */
-bool writeMaterialFiles(ResourceManager& resources, std::vector<FileLeft>& left);
+bool writeMaterialFiles(ResourceManager& resources, const AssetSet* only, std::vector<FileLeft>& left);
 
 /**
  * @brief Write each material that differs from its `.material` file into @p dir, for a crash copy.

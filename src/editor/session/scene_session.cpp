@@ -103,7 +103,7 @@ SceneSession::~SceneSession() = default;
 bool SceneSession::writeScene(FrameContext& ctx, EditorState& state, const std::string& path) {
     // The copy is written first, so that a save that is cut short loses nothing.
     if (!m_copy.file.empty()) writeRecoveryCopy(ctx, state);
-    if (!mayWriteOver(path, state.document.fileHash, state.shell.toasts)) return false;
+    if (!mayWriteOver(path, state.document.fileHash, "save", state.shell.toasts)) return false;
     const AssetWrites writes = writeAssets(ctx.resources);
 
     const std::string shown = std::filesystem::path(path).filename().string();

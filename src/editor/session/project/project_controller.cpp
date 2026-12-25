@@ -153,7 +153,7 @@ bool open(EditorCoreContext& ec, ScriptModule& scriptModule, const std::string& 
 bool save(const Project& edited, EditorState& state) {
     if (!state.project.unsaved(edited)) return true;
     const fs::path file = Roots::projectRoot() / Project::FILE;
-    if (!mayWriteOver(file, state.project.fileHash, state.shell.toasts)) return false;
+    if (!mayWriteOver(file, state.project.fileHash, "save", state.shell.toasts)) return false;
     if (!saveProject(Roots::projectRoot(), edited)) {
         state.shell.toasts.push(ToastKind::Error, "Could not write project.json", ConsoleView::Log);
         return false;

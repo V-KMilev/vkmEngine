@@ -314,7 +314,7 @@ void warnComponentIsPrefabs(
 ) {
     if (!Prefab::instanceRootOf(scene, id)) return;
     const std::string message = std::string("'") + component + "' " + fate
-        + " - Save as Prefab to put it in the prefab";
+        + " - use Apply to Prefab to keep the change";
     state.shell.toasts.push(ToastKind::Warning, message);
 }
 

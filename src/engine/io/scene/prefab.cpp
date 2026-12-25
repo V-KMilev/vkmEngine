@@ -752,17 +752,30 @@ std::shared_ptr<const json> document(const std::string& path) {
     return readPrefab(path).doc;
 }
 
+namespace {
+
+// Null when the prefab has no entity of that uid.
+const json* entryOf(const json& prefab, uint32_t uid) {
+    const json& entities = prefab.at("entities");
+    for (size_t i = 0; i < entities.size(); ++i) {
+        if (uidAt(entities, i) == uid) return &entities[i];
+    }
+    return nullptr;
+}
+
+} // namespace
+
+bool definesEntity(const std::string& path, uint32_t uid) {
+    const std::shared_ptr<const json> doc = readPrefab(path).doc;
+    return doc && entryOf(*doc, uid);
+}
+
 bool definesComponent(const std::string& path, uint32_t uid, const std::string& component) {
     const std::shared_ptr<const json> doc = readPrefab(path).doc;
-    if (!doc) return false;
-
-    const json& entities = doc->at("entities");
-    for (size_t i = 0; i < entities.size(); ++i) {
-        if (uidAt(entities, i) != uid) continue;
-        const auto it = entities[i].find("components");
-        return it != entities[i].end() && it->contains(component);
-    }
-    return false;
+    const json* entry = doc ? entryOf(*doc, uid) : nullptr;
+    if (!entry) return false;
+    const auto it = entry->find("components");
+    return it != entry->end() && it->contains(component);
 }
 
 } // namespace Vkm::Engine::Prefab

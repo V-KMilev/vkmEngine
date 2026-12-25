@@ -104,6 +104,15 @@ namespace Prefab {
     std::shared_ptr<const nlohmann::json> document(const std::string& path);
 
     /**
+     * @brief Whether a prefab has an entity.
+     *
+     * @param path The prefab file.
+     * @param uid  The uid of the entity in the prefab.
+     * @return False also when the file could not be read.
+     */
+    bool definesEntity(const std::string& path, uint32_t uid);
+
+    /**
      * @brief Whether a prefab has a component on one of its entities, so that an override of it can apply.
      *
      * @param path      The prefab file.

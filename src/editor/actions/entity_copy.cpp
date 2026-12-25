@@ -1,21 +1,16 @@
 #include "actions/entity_copy.h"
 
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <vector>
 
-#include "undo/entity_commands.h"
-#include "undo/entity_snapshot.h"
 #include "core/frame_context.h"
 #include "editor_core_context.h"
 #include "editor_state.h"
 #include "ecs/scene.h"
-#include "ecs/component/scene/transform.h"
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/ui/ui_element.h"
 #include "ecs/hierarchy_operations.h"
 #include "io/scene/prefab.h"
 #include "ecs/prefab_instances.h"
@@ -37,26 +32,18 @@ void readyCopy(Scene& scene, EntityId root) {
     }
 }
 
-Duplicate placeInstance(
-    EditorCoreContext& ec,
-    const PrefabInstance& instance,
-    const Transform& at,
-    EntityId parent,
-    const char* label
-) {
+EntityId buildInstance(EditorCoreContext& ec, const PrefabInstance& instance) {
     Scene& scene = ec.frame.scene;
-    const EntityId copy = scene.createEntity();
-    scene.add(copy, Transform{at});
-    scene.add(copy, PrefabInstance{instance});
-    if (!Prefab::instantiateInto(scene, ec.frame.resources, instance, copy)) {
+    const EntityId root = scene.createEntity();
+    scene.add(root, PrefabInstance{instance});
+    if (!Prefab::instantiateInto(scene, ec.frame.resources, instance, root)) {
         // This also destroys what a failed build put under it.
-        scene.destroyEntity(copy);
+        scene.destroyEntity(root);
         const std::string name = std::filesystem::path(instance.source).filename().string();
         ec.state.shell.toasts.push(ToastKind::Error, "Could not build the instance of '" + name + "'");
         return {};
     }
-    if (parent) HierarchyOperations::setParent(scene, copy, parent);
-    return {copy, std::make_unique<CreateSubtreeCommand>(SubtreeSnapshot::capture(scene, copy), label)};
+    return root;
 }
 
 } // namespace Vkm::Engine::EditorActions

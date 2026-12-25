@@ -13,6 +13,7 @@
 #include "io/asset/terrain_file.h"
 #include "io/project/roots.h"
 #include "resource/asset/terrain_asset.h"
+#include "resource/asset_set.h"
 #include "resource/resource_manager.h"
 #include "session/asset/asset_writes.h"
 #include "session/asset/editor_cook.h"
@@ -41,9 +42,10 @@ std::optional<bool> matchesItsFile(const TerrainAsset& terrain, const ResourceMa
 
 } // namespace
 
-bool writeTerrainFiles(ResourceManager& resources, std::vector<FileLeft>& left) {
+bool writeTerrainFiles(ResourceManager& resources, const AssetSet* only, std::vector<FileLeft>& left) {
     bool written = true;
     for (const TerrainHandle handle : namedTerrains(resources)) {
+        if (only && !only->has(handle)) continue;
         const TerrainAsset& terrain = resources.get(handle);
         // A terrain's name is the path of its file in the project.
         const std::string& name = terrain.name();

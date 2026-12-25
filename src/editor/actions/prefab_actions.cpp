@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -10,6 +9,8 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "actions/asset_actions.h"
 #include "actions/entity_copy.h"
@@ -35,6 +36,9 @@
 #include "io/scene/prefab.h"
 #include "io/scene/scene_file.h"
 #include "ecs/prefab_instances.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset_set.h"
 #include "resource/resource_manager.h"
 #include "session/asset/asset_files.h"
 #include "session/asset/asset_writes.h"
@@ -47,10 +51,7 @@ namespace {
 
 std::string prefabStem(const Scene& scene, EntityId entity) {
     const Name* named = scene.tryGet<Name>(entity);
-    std::string stem  = named ? named->value : "";
-    for (char& c : stem) {
-        if (static_cast<unsigned char>(c) < 32 || std::strchr("<>:\"/\\|?*", c)) c = '_';
-    }
+    const std::string stem = named ? Roots::fileNameOf(named->value) : "";
     return stem.empty() ? "prefab" : stem;
 }
 
@@ -149,60 +150,114 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root) {
     ec.state.document.commands.push(std::move(step));
 }
 
-bool saveAsPrefab(EditorCoreContext& ec, EntityId entity) {
+namespace {
+
+// Prefab::save refuses both too, but only the log says so.
+bool refusedSave(const Scene& scene, EditorState& state, EntityId root) {
+    std::string refused;
+    const EntityId owner = Prefab::instanceRootOf(scene, root);
+    if (owner && owner != root) {
+        refused = std::string("This entity belongs to a prefab - select '") + entityName(scene, owner).buf
+            + "', the instance root, to save it with the rest";
+    } else if (Prefab::isUnbuiltInstance(scene, root)) {
+        refused = "This instance's prefab could not be opened, so there is nothing to save";
+    }
+    if (!refused.empty()) state.shell.toasts.push(ToastKind::Warning, refused);
+    return !refused.empty();
+}
+
+// Only the kinds that writeAssets writes: materials and terrains.
+AssetSet assetsOf(
+    const Scene& scene,
+    const std::vector<EntityId>& entities,
+    const ResourceManager& resources
+) {
+    SceneAssets::EntityAssetRefs refs;
+    for (const EntityId entity : entities) SceneAssets::collectAssetRefs(scene, entity, resources, refs);
+    for (const auto& [type, name] : refs.names) {
+        if (type != AssetType::Terrain) continue;
+        if (const TerrainHandle terrain = resources.findByName<TerrainAsset>(name)) refs.handles.emplace_back(type, terrain.key);
+    }
+
+    AssetSet assets;
+    for (const auto& [type, key] : refs.handles) {
+        if (type == AssetType::Terrain) assets.add(type, key);
+    }
+    SceneAssets::forEachMaterialOf(refs, resources, [&](MaterialHandle material) { assets.add(material); });
+    return assets;
+}
+
+// Empty when the prefab keeps every reference of its entities.
+std::string lostReferences(
+    const Scene& scene,
+    const ResourceManager& resources,
+    EntityId root,
+    const std::vector<EntityId>& subtree
+) {
+    std::vector<EntityId> outside;
+    Prefab::writeEntities(scene, subtree, resources, root, &outside);
+    const auto gone = [&](EntityId entity) { return !scene.isAlive(entity); };
+    outside.erase(std::remove_if(outside.begin(), outside.end(), gone), outside.end());
+    if (outside.empty()) return {};
+    const size_t others    = outside.size() - 1;
+    const std::string rest = others > 0 ? " and " + std::to_string(others) + " more" : std::string();
+    return "its reference to '" + std::string(entityName(scene, outside.front())) + "'" + rest
+        + ": a prefab cannot refer to what is outside it";
+}
+
+// The path is relative to the project, because the instance stores it.
+bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
-    if (!scene.isAlive(entity)) return false;
-
-    // Prefab::save refuses this too, but here the message can name the root.
-    const EntityId owner = Prefab::instanceRootOf(scene, entity);
-    if (owner && owner != entity) {
-        const std::string message = std::string("This entity belongs to a prefab - Save as Prefab on '")
-            + entityName(scene, owner).buf + "', the instance root, writes it with the rest";
-        state.shell.toasts.push(ToastKind::Warning, message);
-        return false;
-    }
-    if (Prefab::isUnbuiltInstance(scene, entity)) {
-        const char* empty = "This instance's prefab could not be opened - saving it would leave the prefab empty";
-        state.shell.toasts.push(ToastKind::Warning, empty);
-        return false;
-    }
-
-    // Relative to the project, because the instance stores it.
-    PrefabInstance* instance = scene.tryGet<PrefabInstance>(entity);
-    const bool editsItsOwn = instance && !instance->source.empty();
-    std::string path = editsItsOwn ? instance->source : std::string{};
-    if (editsItsOwn) {
-        const std::filesystem::path file = Roots::resolveProjectPath(path);
-        if (!mayWriteOver(file, instance->fileHash, state.shell.toasts)) return false;
-    } else {
-        const std::string file = freePrefabStem(prefabStem(scene, entity)) + SCENE_EXTENSION;
-        path = Roots::toProjectRelative((Roots::prefabs() / file).string());
-    }
+    const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(scene, root);
+    const std::string lost = lostReferences(scene, resources, root, subtree);
 
     // Written too, so that a later session finds the assets that the prefab names.
-    const AssetWrites writes = writeAssets(resources);
+    const AssetSet named     = assetsOf(scene, subtree, resources);
+    const AssetWrites writes = writeAssets(resources, &named);
 
     const std::string shown = std::filesystem::path(path).stem().string();
-    if (!Prefab::save(scene, entity, path, resources)) {
+    if (!Prefab::save(scene, root, path, resources)) {
         state.shell.toasts.push(ToastKind::Error, "Could not save prefab '" + shown + "'");
         return false;
     }
 
     // The scene no longer saves these components one by one, so no undo step may refer to them.
-    state.document.commands.forget(HierarchyOperations::collectSubtree(scene, entity));
+    state.document.commands.forget(subtree);
     state.document.commands.markChanged();
+    // The saved instance still has the reference that the file lacks, so it is built again as the others are.
+    if (!lost.empty()) scene.get<PrefabInstance>(root).fileHash = 0;
     std::vector<EntityId> instances;
-    scene.forEach<PrefabInstance>([&](EntityId root, const PrefabInstance& of) {
-        if (of.source == path) instances.push_back(root);
+    scene.forEach<PrefabInstance>([&](EntityId id, const PrefabInstance& of) {
+        if (of.source == path) instances.push_back(id);
     });
     refreshInstances(ec, instances);
     const std::string missed = writes.missed();
     const std::string saved  = "Saved prefab '" + shown + "'";
-    if (missed.empty()) state.shell.toasts.push(ToastKind::Done, saved);
-    else                state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
+    if (!missed.empty())    state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
+    else if (!lost.empty()) state.shell.toasts.push(ToastKind::Warning, saved + " without " + lost);
+    else                    state.shell.toasts.push(ToastKind::Done, saved);
     return true;
+}
+
+} // namespace
+
+bool saveAsPrefab(EditorCoreContext& ec, EntityId entity) {
+    const Scene& scene = ec.frame.scene;
+    if (!scene.isAlive(entity) || refusedSave(scene, ec.state, entity)) return false;
+    const std::string file = freePrefabStem(prefabStem(scene, entity)) + SCENE_EXTENSION;
+    return writePrefab(ec, entity, Roots::toProjectRelative((Roots::prefabs() / file).string()));
+}
+
+bool applyToPrefab(EditorCoreContext& ec, EntityId root) {
+    Scene& scene = ec.frame.scene;
+    PrefabInstance* instance = scene.tryGet<PrefabInstance>(root);
+    if (!instance || refusedSave(scene, ec.state, root)) return false;
+    const std::string path = instance->source;
+    const std::filesystem::path file = Roots::resolveProjectPath(path);
+    if (!mayWriteOver(file, instance->fileHash, "use Apply to Prefab", ec.state.shell.toasts)) return false;
+    return writePrefab(ec, root, path);
 }
 
 void stepHistory(EditorCoreContext& ec, void (*step)(Scene&, EditorState&)) {
@@ -217,15 +272,16 @@ void stepHistory(EditorCoreContext& ec, void (*step)(Scene&, EditorState&)) {
 }
 
 EntityId placePrefab(EditorCoreContext& ec, const std::string& path, const glm::vec3& at) {
-    Transform pose;
-    pose.position = at;
+    Scene& scene = ec.frame.scene;
     PrefabInstance instance;
     instance.source = path;
-    Duplicate placed = placeInstance(ec, instance, pose, {}, "Place Prefab");
-    if (!placed.entity) return {};
-    ec.state.document.commands.push(std::move(placed.step));
-    ec.state.document.selection.select(placed.entity);
-    return placed.entity;
+    const EntityId root = buildInstance(ec, instance);
+    if (!root) return {};
+    scene.get<Transform>(root).position = at;
+    SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, root);
+    ec.state.document.commands.push(std::make_unique<CreateSubtreeCommand>(std::move(placed), "Place Prefab"));
+    ec.state.document.selection.select(root);
+    return root;
 }
 
 } // namespace Vkm::Engine::EditorActions

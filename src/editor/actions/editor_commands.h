@@ -64,7 +64,7 @@ enum class EditorCommand : uint8_t {
     StepPlay,    ///< Runs one tick of a paused session, or starts a session that is paused after its first tick.
     StopPlay,
     AlignViewToSelected,  ///< Moves the view to the pose of the active entity.
-    SaveAsPrefab,         ///< Saves the active entity's subtree.
+    SaveAsPrefab,         ///< Saves the active entity's subtree as a new prefab.
     Unparent,             ///< Moves what is selected to the top of the scene.
     ResetLayout,          ///< Goes back to the layout of a first launch.
     KeysAndMouse,         ///< Shows that page of Preferences.

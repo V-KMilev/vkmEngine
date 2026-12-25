@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "ecs/entity.h"
@@ -21,6 +22,7 @@ struct SubtreeSnapshot {
     EntityCopy            values;      ///< Their components, in the same order.
     EntityId              rootParent;  ///< Null when the top entity was at the top of the scene.
     EntityId              rootNext;    ///< The sibling after the top entity, or null when it was the last.
+    std::string           prefab;      ///< The prefab that the top entity was a part of. Its PrefabEntity::uid counts in this one alone. Empty outside an instance.
 
     /**
      * @brief Copy @p root and everything under it.

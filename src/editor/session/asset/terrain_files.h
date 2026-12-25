@@ -8,6 +8,7 @@
 
 namespace Vkm::Engine {
 
+class AssetSet;
 class ResourceManager;
 struct FileLeft;
 
@@ -17,10 +18,11 @@ struct FileLeft;
  * A file that was changed outside is not written over (fileStateOf).
  *
  * @param resources The terrains.
+ * @param only      As for writeAssets().
  * @param left      Gets each file that was not written over.
  * @return False when a file could not be written.
  */
-bool writeTerrainFiles(ResourceManager& resources, std::vector<FileLeft>& left);
+bool writeTerrainFiles(ResourceManager& resources, const AssetSet* only, std::vector<FileLeft>& left);
 
 /**
  * @brief Write each terrain that differs from its `.terrain` file into @p dir, for a crash copy.
