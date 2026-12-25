@@ -138,6 +138,38 @@ std::optional<uint64_t> hashOf(const std::filesystem::path& path) {
     return hash;
 }
 
+nlohmann::json tableJson(
+    const std::map<std::pair<std::string, std::string>, TableRow>& rows,
+    const std::map<std::pair<std::string, std::string>, TableRow>& failed,
+    const std::unordered_map<std::string, FileStamp>& taken
+) {
+    // Only the stamps of files that a row still reads.
+    std::set<std::string> read;
+    std::set<std::string> served;
+    nlohmann::json assets = nlohmann::json::array();
+    for (const auto& [key, row] : rows) {
+        assets.push_back(rowJson(row, true));
+        read.insert(row.inputs.begin(), row.inputs.end());
+        served.insert(AssetName::fileOf(row.name));
+    }
+    // A file without any row is cooked again anyway.
+    std::vector<std::string> incomplete;
+    for (const auto& [key, row] : failed) {
+        if (row.use.empty() && served.count(row.name) > 0) incomplete.push_back(row.name);
+    }
+    nlohmann::json stamps = nlohmann::json::object();
+    for (const std::string& file : read) {
+        const auto it = taken.find(file);
+        if (it != taken.end()) stamps[file] = {it->second.size, it->second.time, hex(it->second.hash)};
+    }
+    nlohmann::json doc;
+    doc["version"] = TABLE_VERSION;
+    doc["stamps"]  = std::move(stamps);
+    doc["assets"]  = std::move(assets);
+    if (!incomplete.empty()) doc["incomplete"] = std::move(incomplete);
+    return doc;
+}
+
 } // namespace
 
 std::string rowUse(AssetType kind, const TextureUse& use) {
@@ -635,44 +667,29 @@ bool AssetFolder::save() {
     const std::lock_guard<std::mutex> saving(m_saving);
     const std::optional<Platform::FileLock> claim = claimTable(claimFile());
     mergeSaved();
-    nlohmann::json doc;
-    std::map<RowKey, TableRow> rows;
-    std::map<RowKey, TableRow> failed;
+    std::map<RowKey, TableRow>                 rows;
+    std::map<RowKey, TableRow>                 failed;
+    std::unordered_map<std::string, FileStamp> taken;
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        rows      = m_rows;
-        failed    = m_failed;
         m_unsaved = false;
-        // Only the stamps of files that a row still reads.
-        std::set<std::string> read;
-        std::set<std::string> served;
-        nlohmann::json assets = nlohmann::json::array();
-        for (const auto& [key, row] : m_rows) {
-            assets.push_back(rowJson(row, true));
-            read.insert(row.inputs.begin(), row.inputs.end());
-            served.insert(AssetName::fileOf(row.name));
-        }
-        // A file without any row is cooked again anyway.
-        std::vector<std::string> incomplete;
-        for (const auto& [key, row] : m_failed) {
-            if (row.use.empty() && served.count(row.name) > 0) incomplete.push_back(row.name);
-        }
-        nlohmann::json stamps = nlohmann::json::object();
-        for (const std::string& file : read) {
-            const auto it = m_stamps.find(file);
-            if (it != m_stamps.end()) stamps[file] = {it->second.size, it->second.time, hex(it->second.hash)};
-        }
-        doc["version"] = TABLE_VERSION;
-        doc["stamps"]  = std::move(stamps);
-        doc["assets"]  = std::move(assets);
-        if (!incomplete.empty()) doc["incomplete"] = std::move(incomplete);
     }
+    {
+        // Copied under a shared lock and written out after it, because a frame reads this folder and may not wait for a large table.
+        const std::shared_lock<std::shared_mutex> lock(m_lock);
+        rows   = m_rows;
+        failed = m_failed;
+        taken  = m_stamps;
+    }
+    nlohmann::json doc = tableJson(rows, failed, taken);
     if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) return false;
     const std::optional<uint64_t> table = hashOf(tableFile());
+
+    // Swapped, so that the old rows are freed after the lock.
     const std::unique_lock<std::shared_mutex> lock(m_lock);
-    m_savedRows   = std::move(rows);
-    m_savedFailed = std::move(failed);
-    m_savedTable  = table;
+    m_savedRows.swap(rows);
+    m_savedFailed.swap(failed);
+    m_savedTable = table;
     return true;
 }
 

@@ -1,5 +1,6 @@
 // A folder's table: a row for each name, with the cooked file and the stamps of its source files.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -107,6 +108,43 @@ TEST("the names' revision moves when a file cooked again gives fewer names, or n
     CHECK(folder.namesRevision() != one);
 }
 
+TEST("while a large table is saved, whoever reads the folder goes on") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    std::vector<TableRow> rows;
+    for (int i = 0; i < 20000; ++i) {
+        const std::string file = "assets/models/box" + std::to_string(i) + ".gltf";
+        rows.push_back({file + ":mesh0", {}, AssetType::Mesh, static_cast<uint64_t>(i) + 1, {file}});
+    }
+    folder.addRows(std::move(rows), {});
+
+    // The best of a few saves, because a busy machine can hold up any one of them.
+    using Clock = std::chrono::steady_clock;
+    double least = 1.0;
+    for (int save = 0; save < 5; ++save) {
+        folder.addRows({{"assets/chime.wav", {}, AssetType::AudioClip, static_cast<uint64_t>(save) + 1, {}}}, {});
+        bool saved = false;
+        std::atomic<bool> saving{true};
+        const Clock::time_point began = Clock::now();
+        std::thread writer([&] {
+            saved  = folder.save();
+            saving = false;
+        });
+        // Between two answers, so that a lock held for long shows even when this thread did not ask at that moment.
+        Clock::duration longest{};
+        Clock::time_point answered = began;
+        while (saving) {
+            folder.revision();
+            const Clock::time_point now = Clock::now();
+            longest  = std::max(longest, now - answered);
+            answered = now;
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+        writer.join();
+        REQUIRE(saved);
+        least = std::min(least, std::chrono::duration<double>(longest) / (Clock::now() - began));
+    }
+    CHECK(least < 0.1);
 }
 
 TEST("a cook writes each name's row and the stamps of what it read, and the table reads back as written") {
