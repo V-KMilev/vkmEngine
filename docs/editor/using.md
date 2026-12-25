@@ -79,7 +79,7 @@ While a scene or the project's settings have unsaved changes, the editor keeps a
 
 As the project opens, a message names each other scene that has such a copy: open the scene to recover its changes. A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
 
-**The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then says how many, and the Console names them, because your next save writes over them.
+**The files of the project may have changed since the editor that crashed read them,** by a colleague's change or by a save of yours. **Recover** then says how many, and the Console names them, because your next save writes over them.
 
 **The copy stays until you answer.** If you cancel the offer, it comes again the next time, even when you have saved the scene meanwhile, because that save has nothing of the copy in it. Your new changes get a copy of their own. When some assets cannot be brought back, the editor says how many and in which folder they are, and the Console says why. The copy then stays, and is offered again.
 

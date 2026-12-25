@@ -109,7 +109,7 @@ SceneSession::~SceneSession() = default;
 bool SceneSession::writeScene(FrameContext& ctx, EditorState& state, const std::string& path) {
     // The copy is written first, so that a save that is cut short loses nothing.
     if (!m_copy.file.empty()) writeRecoveryCopy(ctx, state);
-    if (!mayWriteOver(path, state.document.fileHash, "save", state.shell.toasts)) return false;
+    if (!mayWriteOver(path, state.document.fileHash, "save", state)) return false;
     const AssetWrites writes = writeAssets(ctx.resources);
 
     const std::string shown = std::filesystem::path(path).filename().string();
@@ -289,7 +289,7 @@ void SceneSession::recover(FrameContext& ctx, EditorState& state, const std::str
         m_copy = {copy, WorldStamp::of(frame.scene, state.document.commands, frame.resources), source};
         // The copy lacks the settings that this session had unsaved, so the next frame writes them into it.
         m_copy.source.edited = withEdit(state.project.saved, source.saved, source.edited);
-        for (const std::string& file : changed) LOG_WARNING("%s changed since the copy was made", file.c_str());
+        for (const std::string& file : changed) LOG_WARNING("%s changed since the editor that kept the copy last read or saved it", file.c_str());
         const std::string since = std::to_string(changed.size()) + " file(s) changed since, which a save writes over";
         if (changed.empty()) state.shell.toasts.push(ToastKind::Info, "Recovered the unsaved changes - save to keep them");
         else state.shell.toasts.push(ToastKind::Warning, "Recovered the unsaved changes, but " + since, ConsoleView::Log);

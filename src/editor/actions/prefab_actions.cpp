@@ -251,12 +251,12 @@ bool saveAsPrefab(EditorCoreContext& ec, EntityId entity) {
 }
 
 bool applyToPrefab(EditorCoreContext& ec, EntityId root) {
-    Scene& scene = ec.frame.scene;
-    PrefabInstance* instance = scene.tryGet<PrefabInstance>(root);
+    const Scene& scene = ec.frame.scene;
+    const PrefabInstance* instance = scene.tryGet<PrefabInstance>(root);
     if (!instance || refusedSave(scene, ec.state, root)) return false;
     const std::string path = instance->source;
     const std::filesystem::path file = Roots::resolveProjectPath(path);
-    if (!mayWriteOver(file, instance->fileHash, "use Apply to Prefab", ec.state.shell.toasts)) return false;
+    if (!mayWriteOver(file, instance->fileHash, "use Apply to Prefab", ec.state)) return false;
     return writePrefab(ec, root, path);
 }
 

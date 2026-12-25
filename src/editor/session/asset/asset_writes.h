@@ -13,7 +13,7 @@ namespace Vkm::Engine {
 class AssetSet;
 class Resource;
 class ResourceManager;
-class Toasts;
+struct EditorState;
 
 /// How an asset compares with its file.
 enum class FileState : uint8_t {
@@ -66,11 +66,11 @@ uint64_t hashNow(const std::filesystem::path& path);
  * One that was changed outside the editor since it read it is refused once, with a toast that says what writes over it.
  *
  * @param path   The file.
- * @param known  Its hashNow() as last read or saved, 0 for a file the editor has not read. Gets the one of now.
+ * @param known  Its hashNow() as last read or saved, 0 for a file the editor has not read.
  * @param action Completes the toast's text "<action> again to write over it".
- * @param toasts Gets the toast.
+ * @param state  Gets the toast, and remembers the refusal until the file may be written (Document::refusedFiles).
  */
-bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, const char* action, Toasts& toasts);
+bool mayWriteOver(const std::filesystem::path& path, uint64_t known, const char* action, EditorState& state);
 
 /**
  * @brief How @p asset compares with its file.

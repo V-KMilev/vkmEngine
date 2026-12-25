@@ -985,8 +985,8 @@ TEST("Recover names the files that changed since the crash, which a save then wr
     Desk& desk = after.desk;
     after.recover(after.file);
     CHECK(desk.said("but 2 file(s) changed since, which a save writes over"));
-    CHECK(countInLog("level.json changed since") == 1);
-    CHECK(countInLog(wood + " changed since") == 1);
+    CHECK(countInLog("level.json changed since the editor that kept the copy last read or saved it") == 1);
+    CHECK(countInLog(wood + " changed since the editor that kept the copy last read or saved it") == 1);
     desk.session.save(desk.ec.frame, desk.state);
     CHECK(!desk.state.document.commands.isDirty());
     CHECK(readText(root / wood).find("0.25") != std::string::npos);

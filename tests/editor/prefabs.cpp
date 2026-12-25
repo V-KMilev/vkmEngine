@@ -676,6 +676,10 @@ TEST("Apply over a prefab that another program changed is refused once, says wha
     CHECK(holds(file, outside));
     CHECK(applyToPrefab(desk.ec, lamp));
     CHECK(!holds(file, outside));
+
+    // The other program writes the same again, over what the Apply wrote.
+    writeText(file, outside);
+    CHECK(!applyToPrefab(desk.ec, lamp));
 }
 
 TEST("an Apply drops the steps that would put a behavior or a component of the last build back in another instance, and keeps the rest") {
