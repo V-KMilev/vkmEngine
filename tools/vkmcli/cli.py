@@ -140,10 +140,8 @@ def main() -> int:
         "  vkm package                 <name>-<version>-<platform>/ on the shipping engine, and its\n"
         "                              symbols beside it; the last line says where\n"
         "  vkm package --archive       and a .zip (Windows) or .tar.gz of it, ready to hand out\n"
-        "  vkm package --server        with the dedicated server, for a multiplayer game\n"
         "  vkm package --development   on the development engine: quick, for testing only\n"
     ), cmd_package)
-    p.add_argument("--server", action="store_true", help="also carry the dedicated server, as <name>-server")
     p.add_argument("--archive", action="store_true", help="also pack it into one file to hand out")
     p.add_argument(
         "--development",

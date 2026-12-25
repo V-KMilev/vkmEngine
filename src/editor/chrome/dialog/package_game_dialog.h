@@ -32,7 +32,6 @@ class PackageGameDialog {
 
     private:
         bool m_open    = false;
-        bool m_server  = false;  ///< The `--server` option.
         bool m_archive = false;  ///< The `--archive` option.
 };
 

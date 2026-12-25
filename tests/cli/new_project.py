@@ -17,7 +17,7 @@ import _vkm
 from _vkm import vkm
 
 from vkmcli import build, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
-from vkmcli.shell import EXE, platform_tag  # noqa: E402
+from vkmcli.shell import EXE, megabytes, platform_tag  # noqa: E402
 
 # The project and its folder. Cyrillic, which a Windows code page such as 1252 does not hold.
 NAME = "\u041a\u0443\u0442\u0438\u044f"
@@ -150,6 +150,38 @@ class NewProject(unittest.TestCase):
         for building in ("package", "tool", "templates", "examples", "shippingEngine"):
             self.assertNotIn(building, said)
 
+    def test_a_game_that_takes_players_is_packaged_with_its_server_and_one_that_does_not_without(self):
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        hosted = self.where / "hosted"
+        self.assertEqual(vkm("new", hosted).returncode, 0)
+        with (described(hosted).folders.sources / "module.cpp").open("a", encoding="utf-8") as module:
+            module.write("\nVKM_MODULE_ENTRY void vkmSetupNetwork(Vkm::Engine::GamePlayers&) {}\n")
+        ran = vkm("package", hosted, "--development", "-j", "4", answer=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+
+        with_server = {"runtime": f"hosted{EXE}", "server": f"hosted-server{EXE}"}
+        for game, name, hosts in ((packaged(ran), "hosted", with_server), (self.package, NAME, {"runtime": GAME})):
+            with self.subTest(name):
+                programs = game / self.engine.dir.name
+                said = json.loads((programs / engine.ENGINE_FILE).read_text(encoding="utf-8"))
+                self.assertEqual(said["hosts"], hosts)
+                self.assertEqual({f.name for f in programs.glob(f"{name}*")}, set(hosts.values()))
+
+    def test_a_title_and_a_version_that_no_file_can_have_still_name_a_package(self):
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        file = self.project / "project.json"
+        before = file.read_text(encoding="utf-8")
+        titled = {**json.loads(before), "name": "Harbor: The Game?", "version": "1/2"}
+        file.write_text(json.dumps(titled), encoding="utf-8")
+        try:
+            ran = vkm("package", self.project, "--development", "-j", "4", answer=True)
+        finally:
+            file.write_text(before, encoding="utf-8")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        made = packaged(ran)
+        self.assertEqual(made, self.package.parent / f"Harbor The Game-12-{platform_tag()}")
+        self.assertTrue((made / self.engine.dir.name / ("Harbor The Game" + EXE)).is_file())
+
     def test_the_package_leaves_the_source_art_the_code_and_the_build_behind(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
         made = described(self.project)
@@ -163,6 +195,12 @@ class NewProject(unittest.TestCase):
         self.assertEqual({f for f in carried if Path(f).parts[0] not in beside} - listed, set())
         self.assertEqual([f.name for f in self.package.rglob("*.loaded.*")], [])
         self.assertFalse((self.programs() / self.engine.said["moduleStamp"]).exists(), "the editor's reload stamp")
+
+    def test_the_package_says_how_big_the_projects_own_files_are(self):
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        beside = (self.engine.dir.name, package.PACKAGE_ENGINE, self.engine.licenses.name)
+        own = sum(size for file, size in listing(self.package) if Path(file).parts[0] not in beside)
+        self.assertRegex(self.steps[-1].stderr, rf"project files, as its cook lists them \.\.\. [\d.]+ s, {re.escape(megabytes(own))}\n")
 
     def test_the_debug_info_is_split_out_beside_the_package(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
@@ -234,6 +272,22 @@ class NewProject(unittest.TestCase):
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn("borrows libraries it does not carry", ran.stdout)
         self.assertEqual(listing(self.package.parent), before)
+
+    def test_a_package_with_no_folder_to_go_into_says_so(self):
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        # A file stands in the folder's place.
+        packages = self.package.parent
+        aside = packages.rename(self.where / "aside")
+        packages.touch()
+        try:
+            ran = vkm(*self.packaging)
+        finally:
+            packages.unlink()
+            aside.rename(packages)
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn(f"vkm: could not package {NAME}: ", ran.stdout)
+        self.assertNotIn("Traceback", ran.stdout)
+        self.assertNotIn("could not delete", ran.stdout)
 
     def test_a_package_whose_own_code_needs_a_library_it_does_not_carry_is_refused(self):
         module = described(self.project).module.name

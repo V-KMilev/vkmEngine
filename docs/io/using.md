@@ -22,7 +22,7 @@ Every file belongs to the engine, to the project or to the player. `Roots` (`src
 |------|------|
 | `engineRoot()` | what ships with the engine, which a game only reads |
 | `projectRoot()` | the game being made: its content, its code, and what the cook makes of its files |
-| `playerRoot(game)` | what a game writes for its player, such as settings and saves. It is a folder with the game's name, where the system keeps a user's settings. |
+| `playerRoot(game)` | what a game writes for its player, such as settings and saves. It is a folder named after the game (`fileNameOf()`), where the system keeps a user's settings. |
 
 - **No path depends on the working directory.** A project's paths start at its root.
 - **The folders of a project are one list** (`VKM_PROJECT_FOLDERS`): `assets`, `scenes`, `prefabs` and `src`, and what the tools make: `build`, `bin`, `cooked`, `logs` and `dist`.

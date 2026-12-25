@@ -333,12 +333,22 @@ class Commands(unittest.TestCase):
     def test_a_package_carries_what_the_cook_lists_and_no_source_work_file_library_or_asset_the_game_does_not_reach(self):
         art, list_file, listed = self.cooked_project("package_list")
         out = art.parent / "out"
-        package.copy_listed(art, list_file, out)
+        with contextlib.redirect_stderr(io.StringIO()):
+            package.copy_listed("the project's files", art, list_file, out)
         carried = sorted(f.relative_to(out).as_posix() for f in out.rglob("*") if f.is_file())
         self.assertEqual(carried, sorted([*listed["files"], *listed["cook"]]))
         # The table is cut to what the game reaches, under the name the runtime reads.
         made = layout()
         self.assertEqual((out / made.part(made.table)).read_text(encoding="utf-8"), "the rows of what the game reaches")
+
+    def test_a_project_whose_name_leaves_nothing_for_a_file_is_not_packaged_and_nothing_is_built_for_it(self):
+        where = _vkm.scratch("package_unnamed")
+        self.assertEqual(vkm("new", where / "game").returncode, 0)
+        rewrite(where / "game", name="???")
+        ran = vkm("package", where / "game", "--development")
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn("vkm: '???' holds nothing that a file's name can", ran.stdout)
+        self.assertFalse(described(where / "game").folders.build.exists())
 
     def test_the_package_list_is_read_as_the_cook_wrote_it_and_one_missing_or_unread_stops_the_package_naming_it(self):
         _, list_file, listed = self.cooked_project("package_list_read")

@@ -239,13 +239,15 @@ def package_files(listed: Path) -> tuple[dict[str, str], dict[str, str]]:
     return files("files"), files("cook")
 
 
-def copy_listed(root: Path, listed: Path, out: Path):
-    """Copy into `out` the files that the cook of the folder at `root` listed in `listed` (package_files)."""
+def copy_listed(label: str, root: Path, listed: Path, out: Path):
+    """Copy into `out`, as the step `label`, the files that the cook of the folder at `root` listed in `listed` (package_files)."""
     files, cook = package_files(listed)
-    for at, part in ((root, files), (listed.parent, cook)):
-        for to, src in sorted(part.items()):
-            (out / to).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(at / src, out / to)
+    # These files alone, because `out` may hold more of the package.
+    with step(label, *(out / to for to in (*files, *cook))):
+        for at, part in ((root, files), (listed.parent, cook)):
+            for to, src in sorted(part.items()):
+                (out / to).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(at / src, out / to)
 
 
 def package_engine_json(engine: Engine, programs: Path, out: Path, cooked: Path, hosts: dict[str, str]) -> dict:
@@ -287,8 +289,6 @@ class Package:
     project: Project
     # The package's folder. None puts it among the project's packages, as <name>-<version>-<platform>.
     out: Path | None = None
-    # Whether it carries the server too, for a multiplayer game.
-    server: bool = False
     # Whether an archive of it is made beside it.
     archive: bool = False
     # With asserts on, for testing and not for players.
@@ -299,14 +299,13 @@ class Package:
     @property
     def folder(self) -> Path:
         """The folder the game goes into."""
-        tag = "-".join(part for part in (self.project.name, self.project.version, platform_tag()) if part)
+        tag = "-".join(part for part in (self.project.file_name, self.project.file_version, platform_tag()) if part)
         return (self.out or self.project.folders.dist / tag).absolute()
 
 
 def cmd_package(args) -> int:
     choices = Package(
         describe(args.project),
-        server=args.server,
         archive=args.archive,
         development_engine=args.development,
         jobs=args.jobs
@@ -336,6 +335,8 @@ def package(choices: Package) -> tuple[int, Path | None, Path | None]:
     """Put a project together as a standalone game. Return the exit code, and the game's folder and its executable when the game was made."""
     start = time.monotonic()
     project = choices.project
+    if not project.file_name:
+        die(f"'{project.name}' holds nothing that a file's name can, and the game's files are named after it; give the project another name in its settings")
     engine = shipping_engine_for(choices.development_engine, choices.jobs)
     if rc := cook(project) or build_module(project, engine, jobs=choices.jobs):
         return rc, None, None
@@ -352,13 +353,13 @@ def package(choices: Package) -> tuple[int, Path | None, Path | None]:
 def assemble_in_place(choices: Package, engine: Engine, module: Path) -> Path:
     """Put the game together in a hidden folder beside its place and move it in once every step has passed, so a run that fails leaves the last package whole. Return the game's executable, in its final place."""
     out = choices.folder
-    # A run that was killed had no chance to clean up.
-    for left in sorted(out.parent.glob(".*.partial")):
-        say(f"deleting {left.name}, a package a stopped run left half made")
-        shutil.rmtree(left)
     partial = out.parent / f".{out.name}.partial"
-    partial.mkdir(parents=True)
     try:
+        # A run that was killed had no chance to clean up.
+        for left in sorted(out.parent.glob(".*.partial")):
+            say(f"deleting {left.name}, a package a stopped run left half made")
+            shutil.rmtree(left)
+        partial.mkdir(parents=True)
         made = assemble(choices, engine, module, partial / out.name)
         if choices.archive:
             with step("archiving"):
@@ -377,7 +378,8 @@ def assemble_in_place(choices: Package, engine: Engine, module: Path) -> Path:
         die(f"could not package {choices.project.name}: {e}")
     finally:
         try:
-            shutil.rmtree(partial)
+            if partial.is_dir():
+                shutil.rmtree(partial)
         except OSError as e:
             say(f"could not delete {partial} ({e}); the next package deletes it")
     return out / made.relative_to(partial / out.name)
@@ -412,16 +414,25 @@ def assemble(choices: Package, engine: Engine, module: Path, out: Path) -> Path:
     return game_exe
 
 
+# The entry of a game's module that says what a player is, without which a server refuses the game (src/engine/system/script/module/script_module.cpp).
+NETWORK_ENTRY = "vkmSetupNetwork"
+
+
+def takes_players(module: Path) -> bool:
+    """Return whether the gameplay module at `module` has NETWORK_ENTRY. A library's file holds the name of each function that it exports, ended by a zero byte, on Linux as on Windows."""
+    return NETWORK_ENTRY.encode() + b"\0" in module.read_bytes()
+
+
 def copy_programs(choices: Package, engine: Engine, module: Path, programs: Path) -> dict[str, str]:
     """Copy the programs, their libraries and the gameplay module into the new folder `programs`. Return each program's file name by its role, as the package's engine.json lists them."""
     programs.mkdir(parents=True)
-    name = choices.project.name
+    name = choices.project.file_name
     hosts = {"runtime": name + EXE}
     with step("the runtime, as the game", programs / hosts["runtime"]):
         shutil.copy2(engine.host("runtime"), programs / hosts["runtime"])
 
     # The game's server hosts its multiplayer game, also when the game starts it from its menu (docs/net/using.md).
-    if choices.server:
+    if takes_players(module):
         hosts["server"] = name + "-server" + EXE
         with step("the server, as the game's", programs / hosts["server"]):
             shutil.copy2(engine.host("server"), programs / hosts["server"])
@@ -445,8 +456,7 @@ def copy_files(project: Project, engine: Engine, out: Path):
     """Copy into `out` the engine's files that a game reads, the licenses, and the project's files, as the two cooks list them."""
     # A shipping engine's folder holds only its programs.
     data = development().engine
-    with step("engine programs and files, as its cook lists them", out / PACKAGE_ENGINE):
-        copy_listed(data, project.engine_package_list, out / PACKAGE_ENGINE)
+    copy_listed("engine programs and files, as its cook lists them", data, project.engine_package_list, out / PACKAGE_ENGINE)
 
     # The engine's build gathers the license of everything built into the game.
     own = engine.licenses / f"{engine.name}.txt"
@@ -455,8 +465,7 @@ def copy_files(project: Project, engine: Engine, out: Path):
     with step("the licenses", out / engine.licenses.name):
         shutil.copytree(engine.licenses, out / engine.licenses.name)
 
-    with step("project files, as its cook lists them", out):
-        copy_listed(project.root, project.package_list, out)
+    copy_listed("project files, as its cook lists them", project.root, project.package_list, out)
 
 
 def finish_programs(choices: Package, game_exe: Path, symbols: Path):

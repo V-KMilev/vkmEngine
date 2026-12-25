@@ -1,6 +1,7 @@
 #include "io/project/roots.h"
 
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -8,6 +9,7 @@
 
 #include "vkm_platform/process/this_process.h"
 
+#include "io/asset/asset_names.h"
 #include "io/json/json_file.h"
 
 namespace Vkm::Engine::Roots {
@@ -94,12 +96,17 @@ std::filesystem::path& projectOverride() {
     return s_path;
 }
 
+// Whether Windows takes the name for a device, as it does whatever extension follows.
+bool namesDevice(const std::string& name) {
+    const std::string stem = lowercase(name.substr(0, name.find('.')));
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return true;
+    const std::string port = stem.substr(0, 3);
+    return stem.size() == 4 && (port == "com" || port == "lpt") && stem[3] >= '0' && stem[3] <= '9';
+}
+
 std::filesystem::path gameFolder(const std::filesystem::path& base, const std::string& game) {
-    std::filesystem::path name = std::filesystem::path(game).lexically_normal();
-    if (name.filename().empty()) name = name.parent_path();
-    name = name.filename();
-    if (base.empty() || name.empty() || name == "." || name == "..") return {};
-    return base / name;
+    const std::string name = fileNameOf(game);
+    return base.empty() || name.empty() ? std::filesystem::path() : base / name;
 }
 
 } // namespace
@@ -119,6 +126,19 @@ void setProjectRoot(const std::filesystem::path& path) {
 }
 
 std::filesystem::path projectRoot() { return projectOverride(); }
+
+std::string fileNameOf(const std::string& title) {
+    constexpr std::string_view refused = "<>:\"/\\|?*";
+    std::string name;
+    for (const char c : title) {
+        const bool control = static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
+        if (!control && refused.find(c) == std::string_view::npos) name += c;
+    }
+    const size_t first = name.find_first_not_of(". ");
+    if (first == std::string::npos) return {};
+    name = name.substr(first, name.find_last_not_of(". ") - first + 1);
+    return namesDevice(name) ? "_" + name : name;
+}
 
 std::filesystem::path pathOf(const std::string& typed) {
     std::filesystem::path path;

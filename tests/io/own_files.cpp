@@ -105,6 +105,25 @@ TEST("a game's own file is kept by its field names in the player's folder and re
     CHECK(parseJson(readText(file))["mode"] == "Hard");
 }
 
+TEST("a title names a file or a folder by what both Windows and Linux allow in one") {
+    openProject();
+
+    CHECK(Roots::fileNameOf("Tower Climb 2.5") == "Tower Climb 2.5");
+    CHECK(Roots::fileNameOf("Harbor: The \"Last\" Game?") == "Harbor The Last Game");
+    CHECK(Roots::fileNameOf(" .<Day|Night/Dusk\\Dawn*>\n\x7f. ") == "DayNightDuskDawn");
+    CHECK(Roots::fileNameOf("\xd0\x9a\xd1\x83\xd1\x82\xd0\xb8\xd1\x8f") == "\xd0\x9a\xd1\x83\xd1\x82\xd0\xb8\xd1\x8f");
+    CHECK(Roots::fileNameOf("???").empty());
+    CHECK(Roots::fileNameOf("Con") == "_Con");
+    CHECK(Roots::fileNameOf("aux.the game") == "_aux.the game");
+    CHECK(Roots::fileNameOf("LPT1") == "_LPT1");
+    CHECK(Roots::fileNameOf("Contact 1") == "Contact 1");
+    CHECK(Roots::fileNameOf("Come") == "Come");
+    CHECK(Roots::pathOf("levels/Level 1: The Yard") == std::filesystem::path("levels") / "Level 1 The Yard");
+    CHECK(Roots::pathOf("/../nul/x") == std::filesystem::path("_nul") / "x");
+    CHECK(Roots::playerRoot("Harbor: The Game") == Roots::playerRoot("Harbor The Game"));
+    CHECK(Roots::playerRoot("..").empty());
+}
+
 TEST("a game that writes nothing leaves no player folder, and its first file written makes one") {
     openProject();
 

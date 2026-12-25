@@ -50,6 +50,10 @@ class Facts(unittest.TestCase):
         server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")
         self.assertIn(f'LOG_INFO(\n        "{play.SERVING}', server)
 
+    def test_the_entry_that_says_a_game_takes_players_is_the_one_the_engine_looks_up(self):
+        loader = (_vkm.ENGINE / "src" / "engine" / "system" / "script" / "module" / "script_module.cpp").read_text(encoding="utf-8")
+        self.assertIn(f'symbol("{package.NETWORK_ENTRY}")', loader)
+
     def test_the_changes_that_gccs_license_names_are_those_of_the_builder_of_the_pinned_gcc_for_windows(self):
         runtime = (_vkm.ENGINE / "cmake" / "compiler_runtime.cmake").read_text(encoding="utf-8")
         builder = re.search(r"changes at (https://github\.com/\w+/)", runtime)

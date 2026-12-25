@@ -20,7 +20,7 @@ The game is now in `dist/`, in a folder such as `mygame-0.1.0-linux-x64`. It hol
 6. **Keep the symbols.** They are beside the game, in a folder that ends in `-symbols`. Keep them for each version that you give out, and do not give them out.
 7. **Send the whole folder,** or let `vkm package --archive` make one file of it: a `.zip` on Windows, and a `.tar.gz` on Linux.
 
-**A game for several players** needs a server. `vkm package --server` adds it to the same folder, as `bin/mygame-server`, and the game's menu starts it with `net().host(port)` ([hosting from the game](../net/using.md#hosting-from-the-game)).
+**A game for several players** needs a server. `vkm package` adds one, `bin/mygame-server`, to every game with a `vkmSetupNetwork` ([what a player is](../net/using.md#what-a-player-is)), and its menu starts it with `net().host()` ([hosting from the game](../net/using.md#hosting-from-the-game)). Only copies of one version play together, so raise it for each build you give out ([the handshake](../net/using.md#the-handshake)).
 
 ## Where the player's files are
 

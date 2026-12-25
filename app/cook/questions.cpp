@@ -72,6 +72,9 @@ int describe(const char* path) {
         {"root", Roots::projectRoot().generic_string()},
         {"name", project->name},
         {"version", project->version},
+        // The files of a package are named after these.
+        {"fileName", Roots::fileNameOf(project->name)},
+        {"fileVersion", Roots::fileNameOf(project->version)},
         {"iconFile", file(project->icon)},
         {"madeFor", project->engineVersion},
         {"fits", Engine::compatibleEngine(project->engineVersion)},

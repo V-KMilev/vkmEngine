@@ -23,7 +23,6 @@ void PackageGameDialog::draw(EditorState& state, const Project& edited) {
         "and what it plays."
     );
     ImGui::Spacing();
-    checkbox("With the dedicated server, for a multiplayer game", &m_server);
     checkbox("As one archive too, to hand out", &m_archive);
     if (unsaved(state, edited)) {
         cardNote(Note::Warning, "Made from what is saved: File > Save puts your changes in it.");
@@ -32,7 +31,6 @@ void PackageGameDialog::draw(EditorState& state, const Project& edited) {
 
     if (dialogButtons(m_open, {"Package"}) == DialogResult::Confirm) {
         std::vector<std::string> words = {"package", Roots::projectRoot().string()};
-        if (m_server) words.push_back("--server");
         if (m_archive) words.push_back("--archive");
         state.shell.requests.post(VkmRun{std::move(words), {}, "Packaged into"});
     }

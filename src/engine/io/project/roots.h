@@ -95,6 +95,14 @@ std::filesystem::path projectRoot();
 std::filesystem::path packagedGame();
 
 /**
+ * @brief A title as the name of a file or a folder, on Windows as on Linux.
+ *
+ * @param title E.g. Project::name.
+ * @return @p title without `< > : " / \ | ? *` and control characters, with no dot or space at its ends, and with a `_` before a name that Windows keeps for a device, such as `Con`. Empty when nothing is left.
+ */
+std::string fileNameOf(const std::string& title);
+
+/**
  * @brief A typed path whose every part has a name that both Windows and Linux take.
  *
  * @param typed A name, or folders and a name.
@@ -107,7 +115,7 @@ std::filesystem::path pathOf(const std::string& typed);
  *
  * The first write creates it.
  *
- * @param game Usually the game's Project::name. Only its last part is used.
+ * @param game Usually the game's Project::name. fileNameOf() makes the folder's name of it.
  * @return Absolute. Empty when the system has no such folder or @p game gives no folder name.
  */
 std::filesystem::path playerRoot(const std::string& game);

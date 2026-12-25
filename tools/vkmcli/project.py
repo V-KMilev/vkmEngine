@@ -55,6 +55,9 @@ class Project:
         self.root = Path(needed("root"))
         self.name: str = needed("name")
         self.version: str = needed("version")
+        # The same two without what a file's name cannot hold. A name such as "???" leaves nothing.
+        self.file_name: str = needed("fileName")
+        self.file_version: str = needed("fileVersion")
         self.icon_file = path_or_none(needed("iconFile"))
         self.made_for: str = needed("madeFor")
         # Whether this engine builds and runs the project as it is (compatibleEngine).
