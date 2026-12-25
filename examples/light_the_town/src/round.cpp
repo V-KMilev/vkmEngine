@@ -49,15 +49,19 @@ void Round::onStart() {
         m_seconds = m_start = run->seconds;
         m_levels  = run->levels;
     }
-    // The town's first level and the one after this, in the order that the menus keep.
+    // This level, the town's first and the one after this, in the order that the menus keep.
     const Menus* menus = findInScene<Menus>();
     const std::vector<Level> order = menus ? menus->levels : std::vector<Level>{};
     if (!order.empty()) m_first = order.front().scene;
     const auto here = std::find_if(order.begin(), order.end(), [this](const Level& level) {
         return level.title == title;
     });
-    if (here == order.end()) LOG_ERROR("'%s' is not one of the menus' levels, so its gate leads nowhere", title.c_str());
-    else if (std::next(here) != order.end()) m_next = std::next(here)->scene;
+    if (here == order.end()) {
+        LOG_ERROR("'%s' is not one of the menus' levels, so its gate leads nowhere", title.c_str());
+    } else {
+        m_level = *here;
+        if (std::next(here) != order.end()) m_next = std::next(here)->scene;
+    }
 
     forEachBehavior<Lamp>([this](EntityId, Lamp& lamp) {
         m_lamps += lamp.kind == LampKind::Lamp ? 1 : 0;
@@ -76,9 +80,9 @@ void Round::onStart() {
         // The last lamp: the level keeps its bests, and the town's at its end, opens the gate, and says so.
         m_done = true;
         const float time = m_seconds - m_start;
-        Medal medal = time <= bronze ? Medal::Bronze : Medal::None;
-        if (time <= silver) medal = Medal::Silver;
-        if (time <= gold) medal = Medal::Gold;
+        Medal medal = time <= m_level.bronze ? Medal::Bronze : Medal::None;
+        if (time <= m_level.silver) medal = Medal::Silver;
+        if (time <= m_level.gold) medal = Medal::Gold;
         m_levels.push_back(Result{title, time, medal, m_lanternsLit, m_lanterns, m_splits});
         Progress progress = readOwnFile<Progress>(playerFile(PROGRESS));
         keep(progress.levels[title], m_levels.back());

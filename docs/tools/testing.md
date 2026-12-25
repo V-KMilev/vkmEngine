@@ -18,7 +18,7 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 | Runs | Tests | Needs |
 |------|-------|-------|
 | `vkm_engine_tests` | every part but what the GPU draws, `tests/<area>/<topic>.cpp`, and the backend's parts that need no device, `tests/backend/<api>/` | the art that Git LFS holds; no GPU or display |
-| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
+| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, and whole games of the examples, `tests/play/`, all labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
 | `vkm_render_tests` | what the GPU draws, `tests/render/opengl/`, labeled `gpu` | an EGL device |
 | `tests/cli/*.py` | `tools/vkm`, the installer for Linux and the start of the engine's configure, run as a user runs them | Python |
 | `tests/docs/check_docs.py` | `docs: the docs and the tree agree` | Python and Git |
@@ -30,7 +30,7 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 [Add a test](../recipes/add-a-test.md) writes one, step by step, and lists the stages that a test may stand on, from one system to a server with its clients. Each test runs in a process of its own, with a scratch folder of its own. These facts come up later:
 
 - **A project of the test's own:** `openProject()` makes an empty one in the scratch folder (`tests/harness/projects.h`).
-- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change.
+- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change. Only `tests/play/` does.
 - **A gameplay module:** `tests/fixture/` holds the ones that the script tests load.
 - **A test that this machine cannot run** calls `skip()`.
 - **A wait for what takes its own time**, such as a read on a worker or another program, is `WAIT_FOR(condition)`. It has no limit and says what it waits for, so ctest's `--timeout` ends a test that waits for what never comes. Work done between two looks goes in a named lambda, whose name is what it says.

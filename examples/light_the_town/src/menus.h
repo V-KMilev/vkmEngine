@@ -7,18 +7,13 @@
 
 #include "system/script/behavior_api.h"
 
+#include "town.h"
+
 namespace Town {
 
 namespace Engine = Vkm::Engine;
 
-class Round;
 struct Result;
-
-/// One of the town's levels, as the menus list it.
-struct Level {
-    std::string title;
-    std::string scene;
-};
 
 /**
  * @brief The menus, one at a time: the main menu over the level with the player's bests, its levels and settings, the pause menu with the level so far, and the end screen with the run's time and each level's, seen through the level's EndView.
@@ -51,8 +46,8 @@ class Menus : public Engine::Behavior<Menus> {
         /// A row of the bests, LEVELS or the end screen: its time, medal and lanterns.
         void showResult(Engine::EntityId row, const Result& result);
 
-        /// The level's times for each medal, on one line.
-        static std::string medalTimes(const Round& round);
+        /// @p level's times for each medal, on one line.
+        static std::string medalTimes(const Level& level);
 
         bool shown(std::string_view menu);
 };
@@ -65,11 +60,6 @@ class EndView : public Engine::Behavior<EndView> {
 };
 
 } // namespace Town
-
-VKM_REFLECT_BEGIN(::Town::Level)
-    VKM_F(title, "Its round's title, which its bests are kept under")
-    VKM_F(scene, "Its scene, relative to the project")
-VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::Town::Menus)
     VKM_F(click, "Played as any button is clicked")

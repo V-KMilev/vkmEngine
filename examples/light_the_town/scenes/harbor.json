@@ -9546,9 +9546,6 @@
           "behaviors": [
             {
               "properties": {
-                "bronze": 41.0,
-                "gold": 14.0,
-                "silver": 21.0,
                 "title": "THE HARBOR"
               },
               "type": "Round"

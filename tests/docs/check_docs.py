@@ -1144,9 +1144,9 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         self.assertEqual(found, [])
 
     def test_no_test_names_an_example(self):
-        # An example is free to change, so a test only walks their folder. A project a test reads by name is one of tests/projects/.
-        named = re.compile(r'\bexamples(?:\(\))?"?\s*/\s*["\w$]')
-        tests = [ROOT / f for f in OURS if f.startswith('tests/') and not f.startswith(('tests/docs/', 'tests/projects/'))
+        # An example is free to change, so a test only walks their folder. A project a test reads by name is one of tests/projects/. Only tests/play/, which holds the examples to their own rules, names them.
+        named = re.compile(r'\bexamples(?:\(\)\s*/\s*"|"?\s*/\s*["\w$])|\bExample\s+\w+\("')
+        tests = [ROOT / f for f in OURS if f.startswith('tests/') and not f.startswith(('tests/docs/', 'tests/projects/', 'tests/play/'))
                  and Path(f).suffix in ('.cpp', '.h', '.py', '.txt', '.cmake')]
         found = [f'{p.relative_to(ROOT).as_posix()}:{number}' for p in tests
                  for number, line in enumerate(text(p).split('\n'), 1) if named.search(line)]

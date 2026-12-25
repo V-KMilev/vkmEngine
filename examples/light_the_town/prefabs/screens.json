@@ -25,11 +25,17 @@
                 ],
                 "levels": [
                   {
+                    "bronze": 68.0,
+                    "gold": 22.0,
                     "scene": "scenes/square.json",
+                    "silver": 34.0,
                     "title": "THE SQUARE"
                   },
                   {
+                    "bronze": 41.0,
+                    "gold": 14.0,
                     "scene": "scenes/harbor.json",
+                    "silver": 21.0,
                     "title": "THE HARBOR"
                   }
                 ],
