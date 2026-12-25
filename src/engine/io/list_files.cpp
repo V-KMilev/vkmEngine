@@ -8,7 +8,6 @@
 #include <string>
 #include <system_error>
 #include <type_traits>
-#include <utility>
 
 #include "vkm_log/logger.h"
 
@@ -40,10 +39,12 @@ bool hasUtf8Name(const std::filesystem::path& path) {
     return false;
 }
 
+using Wanted = bool (*)(const std::filesystem::directory_entry&, std::error_code&);
+
 template<typename Iterator>
 std::error_code collect(
     const std::filesystem::path& dir,
-    bool (*wanted)(const std::filesystem::directory_entry&, std::error_code&),
+    Wanted wanted,
     std::vector<std::filesystem::path>& found
 ) {
     std::error_code ec;
@@ -68,11 +69,15 @@ bool isFolder(const std::filesystem::directory_entry& entry, std::error_code& ec
     return entry.is_directory(ec);
 }
 
-std::optional<std::vector<std::filesystem::path>> walked(
+std::optional<std::vector<std::filesystem::path>> list(
     const std::filesystem::path& dir,
-    std::error_code ec,
-    std::vector<std::filesystem::path> found
+    Walk walk,
+    Wanted wanted
 ) {
+    std::vector<std::filesystem::path> found;
+    const std::error_code ec = walk == Walk::Tree
+        ? collect<std::filesystem::recursive_directory_iterator>(dir, wanted, found)
+        : collect<std::filesystem::directory_iterator>(dir, wanted, found);
     if (ec && ec != std::errc::no_such_file_or_directory) {
         LOG_ERROR("Could not read '%s': %s", dir.string().c_str(), ec.message().c_str());
         return std::nullopt;
@@ -84,17 +89,11 @@ std::optional<std::vector<std::filesystem::path>> walked(
 } // namespace
 
 std::optional<std::vector<std::filesystem::path>> listFiles(const std::filesystem::path& dir, Walk walk) {
-    std::vector<std::filesystem::path> files;
-    const std::error_code ec = walk == Walk::Tree
-        ? collect<std::filesystem::recursive_directory_iterator>(dir, isFile, files)
-        : collect<std::filesystem::directory_iterator>(dir, isFile, files);
-    return walked(dir, ec, std::move(files));
+    return list(dir, walk, isFile);
 }
 
-std::optional<std::vector<std::filesystem::path>> listFolders(const std::filesystem::path& dir) {
-    std::vector<std::filesystem::path> folders;
-    const std::error_code ec = collect<std::filesystem::directory_iterator>(dir, isFolder, folders);
-    return walked(dir, ec, std::move(folders));
+std::optional<std::vector<std::filesystem::path>> listFolders(const std::filesystem::path& dir, Walk walk) {
+    return list(dir, walk, isFolder);
 }
 
 } // namespace Vkm::Engine

@@ -107,7 +107,7 @@ void FilePicker::search() {
 }
 
 void FilePicker::listWalkedFolder() {
-    for (const fs::path& folder : listFolders(m_folder).value_or(std::vector<fs::path>{})) {
+    for (const fs::path& folder : listFolders(m_folder, Walk::Folder).value_or(std::vector<fs::path>{})) {
         const std::string name = folder.filename().string();
         if (!hidden(name)) m_entries.push_back(name + FOLDER_MARK);
     }
@@ -296,12 +296,14 @@ FilePicker::ListClick FilePicker::drawList(const std::vector<int>& view, const P
 }
 
 void FilePicker::drawNothingListed() const {
+    const std::string root = shownPath(m_options.root, ImGui::GetContentRegionAvail().x);
     if (!m_entries.empty()) {
         ImGui::TextDisabled("(nothing matches the search)");
     } else if (m_options.walk) {
         ImGui::TextDisabled("Nothing here to pick.");
+    } else if (m_options.kind == Kind::Directories) {
+        ImGui::TextDisabled("No folder in %s. Copy one there.", root.c_str());
     } else {
-        const std::string root = Roots::toProjectRelative(m_options.root.string());
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("No files of these kinds in %s.", root.c_str());
         ImGui::TextDisabled("Drop them on the editor's window to copy them in, or copy them there.");

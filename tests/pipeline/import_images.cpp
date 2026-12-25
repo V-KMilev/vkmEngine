@@ -164,8 +164,6 @@ TEST("an .hdr's light and a 16-bit png's levels read as data are kept as half fl
         REQUIRE(held.size() == file.texels.size());
         for (size_t i = 0; i < held.size(); ++i) CHECK_NEAR(held[i], file.texels[i], 1e-3f);
 
-        // Not the .hdr: the sky reads it directly, and it is never a texture asset.
-        if (AssetName::kindOf(file.ref) != AssetType::Texture) continue;
         writeText(root / AssetName::settingsOf(file.ref), R"({"mips": false})");
         ResourceManager again;
         const TextureHandle loaded = loadTexture(file.ref, {TextureUsage::Data, {}}, again);
@@ -261,6 +259,98 @@ TEST("a folder of color, normal and roughness maps becomes one material, each ma
     CHECK(resources.countOfType<TextureAsset>() == 4);
     CHECK(!loadMaterialFromFolder("assets/none", resources));
     CHECK(countInLog("Material folder not found: 'assets/none'") == 1);
+}
+
+TEST("the last word in a name says which map an image is, in each style that such sets are named in, and the log names the images left out") {
+    struct Image {
+        const char*       name;
+        MaterialMapMember map = nullptr;  // Null for an image that is left out.
+    };
+    struct Set {
+        std::string        folder;
+        std::vector<Image> images;
+    };
+    const std::vector<Set> sets = {
+        {"assets/rough_wood", {
+            {"rough_wood_arm_1k.png",    &MaterialAsset::aoMetallicRoughnessTexture},
+            {"rough_wood_diff_1k.png",   &MaterialAsset::albedoTexture},
+            {"rough_wood_disp_1k.png"},
+            {"rough_wood_nor_dx_1k.png"},
+            {"rough_wood_nor_gl_1k.png", &MaterialAsset::normalTexture},
+            {"rough_wood_rough_1k.png"},
+        }},
+        {"assets/Metal01", {
+            {"Metal01.png"},
+            {"Metal01_1K-PNG_Color.png",     &MaterialAsset::albedoTexture},
+            {"Metal01_1K-PNG_Displacement.png"},
+            {"Metal01_1K-PNG_Metalness.png", &MaterialAsset::metallicTexture},
+            {"Metal01_1K-PNG_NormalDX.png"},
+            {"Metal01_1K-PNG_NormalGL.png",  &MaterialAsset::normalTexture},
+            {"Metal01_1K-PNG_Roughness.png", &MaterialAsset::roughnessTexture},
+        }},
+        {"assets/rusty-metal", {
+            {"rusty-metal_albedo.png",     &MaterialAsset::albedoTexture},
+            {"rusty-metal_ao.png",         &MaterialAsset::aoTexture},
+            {"rusty-metal_height.png"},
+            {"rusty-metal_metallic.png",   &MaterialAsset::metallicTexture},
+            {"rusty-metal_normal-dx.png"},
+            {"rusty-metal_normal-ogl.png", &MaterialAsset::normalTexture},
+            {"rusty-metal_roughness.png",  &MaterialAsset::roughnessTexture},
+        }},
+    };
+    const auto root = openCookingProject();
+    for (const Set& set : sets) {
+        for (const Image& image : set.images) writeImage(root / set.folder / image.name, 4, 2, 3, texels(3));
+        ResourceManager resources;
+        const MaterialHandle made = loadMaterialFromFolder(set.folder, resources);
+        REQUIRE(made);
+        REQUIRE(awaitAsyncLoads(resources));
+        const MaterialAsset& material = resources.get(made);
+        size_t taken = 0;
+        for (const Image& image : set.images) {
+            CHECK(countInLog(std::string(image.name) + " (") == (image.map ? 0 : 1));
+            if (!image.map) continue;
+            ++taken;
+            const TextureHandle map = material.*image.map;
+            REQUIRE(map);
+            CHECK(resources.get(map).name() == set.folder + "/" + image.name);
+        }
+        CHECK(resources.countOfType<TextureAsset>() == taken);
+    }
+}
+
+TEST("a folder with two sets of maps makes a material of one, and the log names the maps of the other") {
+    const auto root = openCookingProject();
+    const char* const names[] = {"lamp_arm.png", "lamp_diff.png", "lamp_glass_arm.png", "lamp_glass_diff.png",
+                                 "lamp_glass_nor_gl.png", "lamp_nor_gl.png"};
+    for (const char* name : names) writeImage(root / "assets/lamp" / name, 4, 2, 3, texels(3));
+    ResourceManager resources;
+    const MaterialHandle lamp = loadMaterialFromFolder("assets/lamp", resources);
+    REQUIRE(lamp);
+    REQUIRE(awaitAsyncLoads(resources));
+    const MaterialAsset& material = resources.get(lamp);
+    REQUIRE(material.albedoTexture);
+    REQUIRE(material.normalTexture);
+    REQUIRE(material.aoMetallicRoughnessTexture);
+    CHECK(resources.get(material.albedoTexture).name() == "assets/lamp/lamp_diff.png");
+    CHECK(resources.get(material.normalTexture).name() == "assets/lamp/lamp_nor_gl.png");
+    CHECK(resources.get(material.aoMetallicRoughnessTexture).name() == "assets/lamp/lamp_arm.png");
+    for (const char* other : {"lamp_glass_arm.png", "lamp_glass_diff.png", "lamp_glass_nor_gl.png"}) {
+        CHECK(countInLog(std::string(other) + " (another image has its map)") == 1);
+    }
+}
+
+TEST("a folder without an image named for a map makes no material, and the log says why") {
+    const auto root = openCookingProject();
+    for (const char* name : {"beach.png", "wall_normal_dx.png"}) {
+        writeImage(root / "assets/photos" / name, 4, 2, 3, texels(3));
+    }
+    ResourceManager resources;
+    CHECK(!loadMaterialFromFolder("assets/photos", resources));
+    CHECK(resources.countOfType<MaterialAsset>() == 0);
+    CHECK(countInLog("No image in 'assets/photos' is named for a map") == 1);
+    CHECK(countInLog("beach.png (its name says no map)") == 1);
+    CHECK(countInLog("wall_normal_dx.png (a normal map for DirectX") == 1);
 }
 
 TEST("a wav imports at its own rate and channels, sample for sample, and one that does not decode adds nothing") {

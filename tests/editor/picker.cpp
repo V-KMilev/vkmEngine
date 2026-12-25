@@ -284,6 +284,38 @@ TEST("a walk for a folder hands over the folder it shows when none is picked") {
     CHECK(picks == std::vector<std::string>{std::filesystem::absolute(away).lexically_normal().string()});
 }
 
+TEST("a picker of a project's folder lists each one, those inside others too, and says when there is none") {
+    const std::filesystem::path assets = openProject() / Roots::Folder::assets;
+    std::filesystem::create_directories(assets);
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title = "Folder";
+    options.root  = assets;
+    options.kind  = FilePicker::Kind::Directories;
+    std::vector<std::string> picks;
+    bool picked = false;
+    // The search field takes the keyboard in the frame after the popup appears.
+    const auto opened = [&] {
+        picker.open(options);
+        saidBy(pointer, picker, picks, picked);
+        return saidBy(pointer, picker, picks, picked);
+    };
+    CHECK(opened().find("No folder in assets") != std::string::npos);
+
+    std::filesystem::create_directories(assets / "textures" / "wood");
+    const std::string said = opened();
+    CHECK(said.find("assets/textures" IM_NEWLINE) != std::string::npos);
+    CHECK(said.find("assets/textures/wood") != std::string::npos);
+    ImGui::ActivateItemByID(pickerWindow(true)->GetID("assets/textures/wood"));
+    saidBy(pointer, picker, picks, picked);
+    saidBy(pointer, picker, picks, picked);
+    ImGui::ActivateItemByID(idIn("Folder", "Choose"));
+    saidBy(pointer, picker, picks, picked);
+    REQUIRE(picked);
+    CHECK(picks == std::vector<std::string>{"assets/textures/wood"});
+}
+
 TEST("a picker given pictures shows its files as tiles, and asks a picture not shown yet one a frame, round its list") {
     const std::filesystem::path root = openProject() / "images";
     for (const char* name : {"a.png", "b.png", "c.png", "d.png"}) writeText(root / name, "");

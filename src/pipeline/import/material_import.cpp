@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -27,52 +29,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-// A pattern of up to three letters must be a word of its own, because "orm" and "rma" are also inside "normal".
-bool nameMatchesPattern(const std::string& filename, const std::string& pattern) {
-    constexpr size_t ACRONYM_MAX = 3;
-    if (pattern.size() > ACRONYM_MAX) return filename.find(pattern) != std::string::npos;
-
-    const auto isWordChar = [](unsigned char c) { return std::isalnum(c) != 0; };
-    for (size_t at = filename.find(pattern); at != std::string::npos; at = filename.find(pattern, at + 1)) {
-        const bool leftOk  = at == 0 || !isWordChar(static_cast<unsigned char>(filename[at - 1]));
-        const size_t after = at + pattern.size();
-        const bool rightOk = after >= filename.size()
-            || !isWordChar(static_cast<unsigned char>(filename[after]));
-        if (leftOk && rightOk) return true;
-    }
-    return false;
-}
-
-// Sorted, so that the result does not depend on the order in which the folder returns its files.
-std::vector<std::filesystem::path> imagesIn(const std::string& folderRef) {
-    const std::filesystem::path folder = Roots::resolveProjectPath(folderRef);
-    std::vector<std::filesystem::path> images;
-    std::error_code ec;
-    if (!std::filesystem::is_directory(folder, ec)) return images;
-    const std::optional<std::vector<std::filesystem::path>> files = listFiles(folder, Walk::Folder);
-    if (!files) return images;
-    for (const std::filesystem::path& file : *files) {
-        const std::string extension = lowercaseExtension(file);
-        const auto image = std::find(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end(), extension);
-        if (image != IMAGE_EXTENSIONS.end()) images.push_back(file);
-    }
-    return images;
-}
-
-std::string findMap(
-    const std::vector<std::filesystem::path>& images,
-    const std::vector<std::string>& patterns
-) {
-    for (const std::string& pattern : patterns) {
-        for (const std::filesystem::path& image : images) {
-            if (nameMatchesPattern(lowercase(image.filename().string()), pattern)) {
-                return Roots::toProjectRelative(image.string());
-            }
-        }
-    }
-    return {};
-}
-
 struct FolderMaps {
     std::string albedo;
     std::string normal;
@@ -84,44 +40,124 @@ struct FolderMaps {
     std::string emission;
 };
 
-FolderMaps findMaps(const std::string& folderRef) {
-    const std::vector<std::filesystem::path> images = imagesIn(folderRef);
-    FolderMaps maps;
-    maps.albedo            = findMap(images, {"color", "albedo", "diffuse"});
-    maps.normal            = findMap(images, {"normal", "norm"});
-    maps.metallic          = findMap(images, {"metallic", "metalness", "metal"});
-    maps.roughness         = findMap(images, {"roughness", "rough"});
-    maps.orm               = findMap(images, {"orm", "occlusionroughnessmetallic", "occlusion_roughness_metallic"});
-    maps.metallicRoughness = findMap(images, {"metallicroughness", "metallic_roughness"});
-    maps.ao                = findMap(images, {"ao", "ambientocclusion", "ambient_occlusion", "occlusion"});
-    maps.emission          = findMap(images, {"emission", "emissive", "emit", "glow"});
-    // No slot of a material can read an RMA map (roughness, metallic, occlusion). It is only looked for to warn about it.
-    const bool packed     = !maps.orm.empty() || !maps.metallicRoughness.empty();
-    const std::string rma = packed ? std::string{} : findMap(images, {"rma"});
-    if (!rma.empty()) {
-        LOG_WARNING(
-            "'%s' is packed RMA, which this engine does not read - it reads ORM and the glTF "
-            "metallic-roughness layout. The material is built without it; repack it as ORM or "
-            "split the channels.",
-            rma.c_str()
-        );
+struct MapWord {
+    std::string_view          word;
+    std::string FolderMaps::* map;       ///< Null for an image that no material reads.
+    const char*               why = "";  ///< Why none does.
+};
+
+constexpr const char* NO_SLOT = "a material has no such map";
+constexpr const char* FOR_DX  = "a normal map for DirectX, whose green points the other way";
+constexpr const char* RMA     = "packed as RMA; repack it as ORM, or split its channels";
+
+// Of two images for one map, the one with the earlier word is taken.
+constexpr MapWord MAP_WORDS[] = {
+    {"color",                        &FolderMaps::albedo},
+    {"albedo",                       &FolderMaps::albedo},
+    {"diffuse",                      &FolderMaps::albedo},
+    {"diff",                         &FolderMaps::albedo},
+    {"normal",                       &FolderMaps::normal},
+    {"norm",                         &FolderMaps::normal},
+    {"nor",                          &FolderMaps::normal},
+    {"metallic",                     &FolderMaps::metallic},
+    {"metalness",                    &FolderMaps::metallic},
+    {"metal",                        &FolderMaps::metallic},
+    {"roughness",                    &FolderMaps::roughness},
+    {"rough",                        &FolderMaps::roughness},
+    {"orm",                          &FolderMaps::orm},
+    {"arm",                          &FolderMaps::orm},
+    {"occlusionroughnessmetallic",   &FolderMaps::orm},
+    {"occlusion_roughness_metallic", &FolderMaps::orm},
+    {"metallicroughness",            &FolderMaps::metallicRoughness},
+    {"metallic_roughness",           &FolderMaps::metallicRoughness},
+    {"ao",                           &FolderMaps::ao},
+    {"occlusion",                    &FolderMaps::ao},
+    {"emission",                     &FolderMaps::emission},
+    {"emissive",                     &FolderMaps::emission},
+    {"emit",                         &FolderMaps::emission},
+    {"glow",                         &FolderMaps::emission},
+    {"dx",                           nullptr, FOR_DX},
+    {"directx",                      nullptr, FOR_DX},
+    {"normaldx",                     nullptr, FOR_DX},
+    {"rma",                          nullptr, RMA},
+    {"disp",                         nullptr, NO_SLOT},
+    {"height",                       nullptr, NO_SLOT},
+    {"bump",                         nullptr, NO_SLOT},
+    {"opacity",                      nullptr, NO_SLOT},
+    {"mask",                         nullptr, NO_SLOT},
+    {"spec",                         nullptr, NO_SLOT},
+    {"gloss",                        nullptr, NO_SLOT},
+};
+
+struct FolderImage {
+    std::string    file;                 ///< Relative to the project.
+    const MapWord* says      = nullptr;  ///< Null when its name has none of the words.
+    size_t         setLength = 0;        ///< Of what stands before that word: the name of its set.
+};
+
+// Where the word ends the last time that a name has it, or 0. A word of up to three letters must stand alone, because "orm" and "rma" are also inside "normal".
+size_t endOf(std::string_view word, std::string_view name) {
+    constexpr size_t ACRONYM_MAX = 3;
+    const auto isWordChar = [&](size_t at) {
+        return at < name.size() && std::isalnum(static_cast<unsigned char>(name[at])) != 0;
+    };
+    for (size_t at = name.rfind(word); at != std::string_view::npos; at = name.rfind(word, at - 1)) {
+        const size_t end = at + word.size();
+        if (word.size() > ACRONYM_MAX || (!isWordChar(at - 1) && !isWordChar(end))) return end;
+        if (at == 0) break;
     }
-    return maps;
+    return 0;
 }
 
-void logMaps(const FolderMaps& maps) {
-    const char* metalRough = !maps.orm.empty() ? "orm"
-        : !maps.metallicRoughness.empty() ? "packed"
-        : (!maps.metallic.empty() || !maps.roughness.empty()) ? "separate"
-        : "none";
-    LOG_DEBUG(
-        "Material created: albedo=%s, normal=%s, metal/rough=%s, ao=%s, emission=%s",
-        !maps.albedo.empty() ? "custom" : "none",
-        !maps.normal.empty() ? "custom" : "none",
-        metalRough,
-        !maps.orm.empty() ? "orm" : !maps.ao.empty() ? "custom" : "none",
-        !maps.emission.empty() ? "custom" : "none"
-    );
+// The last word counts, because the name of the material comes before it and can hold one too, such as "rough_wood_diff".
+const MapWord* wordIn(const std::string& name) {
+    const MapWord* last = nullptr;
+    size_t lastEnd = 0;
+    for (const MapWord& each : MAP_WORDS) {
+        const size_t end = endOf(each.word, name);
+        // "metallicroughness" ends where "roughness" does.
+        const bool longer = last && end == lastEnd && each.word.size() > last->word.size();
+        if (end <= lastEnd && !longer) continue;
+        last    = &each;
+        lastEnd = end;
+    }
+    return last;
+}
+
+// Sorted, so that the result does not depend on the order in which the folder returns its files.
+std::vector<FolderImage> imagesIn(const std::string& folderRef) {
+    const std::filesystem::path folder = Roots::resolveProjectPath(folderRef);
+    std::vector<FolderImage> images;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(folder, ec)) return images;
+    const std::optional<std::vector<std::filesystem::path>> files = listFiles(folder, Walk::Folder);
+    if (!files) return images;
+    for (const std::filesystem::path& file : *files) {
+        const std::string extension = lowercaseExtension(file);
+        const auto image = std::find(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end(), extension);
+        if (image == IMAGE_EXTENSIONS.end()) continue;
+        const std::string name = lowercase(file.stem().string());
+        const MapWord*    says = wordIn(name);
+        const size_t setLength = says ? endOf(says->word, name) - says->word.size() : 0;
+        images.push_back({Roots::toProjectRelative(file.string()), says, setLength});
+    }
+    // A folder can hold two sets, such as "lamp" and "lamp_glass". The one with the shorter name goes first, so that each map that both have comes from it.
+    std::stable_sort(images.begin(), images.end(), [](const FolderImage& a, const FolderImage& b) {
+        return a.setLength < b.setLength;
+    });
+    return images;
+}
+
+FolderMaps findMaps(const std::vector<FolderImage>& images) {
+    FolderMaps maps;
+    for (const MapWord& each : MAP_WORDS) {
+        if (!each.map || !(maps.*each.map).empty()) continue;
+        const auto image = std::find_if(images.begin(), images.end(), [&](const FolderImage& i) {
+            return i.says == &each;
+        });
+        if (image != images.end()) maps.*each.map = image->file;
+    }
+    return maps;
 }
 
 // The shader multiplies each factor by its map, so the factor is 1 where a map was found. Without maps a material is not metallic and fully rough.
@@ -157,10 +193,33 @@ std::string materialFileOf(const std::string& folderRef) {
     return folderRef + std::string(MATERIAL_EXTENSION);
 }
 
+// Each image that no map of the material names, with the reason.
+std::string leftOutOf(const nlohmann::json& document, const std::vector<FolderImage>& images) {
+    const auto named = materialMaps(document);
+    std::string leftOut;
+    for (const FolderImage& image : images) {
+        const auto isIts = [&](const auto& map) { return map.first == image.file; };
+        if (std::any_of(named.begin(), named.end(), isIts)) continue;
+        const char* why = !image.says ? "its name says no map"
+            : !image.says->map ? image.says->why
+            : "another image has its map";
+        if (!leftOut.empty()) leftOut += ", ";
+        leftOut += image.file.substr(image.file.rfind('/') + 1) + " (" + why + ")";
+    }
+    return leftOut;
+}
+
 MaterialHandle buildFolderMaterial(const std::string& folderRef, ResourceManager& resourceManager) {
-    const FolderMaps maps = findMaps(folderRef);
-    logMaps(maps);
-    const nlohmann::json document = documentOf(maps);
+    const std::string name = materialFileOf(folderRef);
+    const std::vector<FolderImage> images = imagesIn(folderRef);
+    const nlohmann::json document = documentOf(findMaps(images));
+
+    const std::string leftOut = leftOutOf(document, images);
+    if (!leftOut.empty()) LOG_WARNING("Left out of material '%s': %s", name.c_str(), leftOut.c_str());
+    if (!document.contains(MATERIAL_MAPS_KEY)) {
+        LOG_ERROR("No image in '%s' is named for a map, such as color, normal or roughness", folderRef.c_str());
+        return MaterialHandle{};
+    }
 
     std::array<TextureHandle, MATERIAL_MAP_COUNT> loaded{};
     const auto named = materialMaps(document);
@@ -168,7 +227,6 @@ MaterialHandle buildFolderMaterial(const std::string& folderRef, ResourceManager
         if (named[i].first.empty()) continue;
         loaded[i] = loadTexture(named[i].first, named[i].second, resourceManager);
     }
-    const std::string name = materialFileOf(folderRef);
     return resourceManager.add(materialFromJson(document, name, loaded, resourceManager), name);
 }
 

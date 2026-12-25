@@ -93,7 +93,7 @@ TEST("a file and a folder whose names are not UTF-8 are left out of a folder's c
     CHECK(countInLog("its name is not UTF-8") == 2);
     CHECK(countInLog("'caf\xEF\xBF\xBD.material' in") == 1);
     CHECK(listFiles(root / "assets", Walk::Tree) == std::vector<fs::path>{root / "assets/wall.material"});
-    CHECK(listFolders(root / "assets") == std::vector<fs::path>{});
+    CHECK(listFolders(root / "assets", Walk::Tree) == std::vector<fs::path>{});
     CHECK(parseJson(readText(folder.tableFile())).at("assets").size() == 1);
 }
 

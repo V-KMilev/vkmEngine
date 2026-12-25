@@ -420,7 +420,7 @@ void AssetBrowserPanel::serviceMaterialFolder(EditorContext& ec) {
 
     const MaterialHandle built = loadMaterialFromFolder(folder, ec.frame.resources);
     if (!built) {
-        ec.state.shell.toasts.push(ToastKind::Error, "Could not build a material from " + folder);
+        ec.state.shell.toasts.push(ToastKind::Error, "Could not build a material from " + folder + ": the Console says why");
         return;
     }
     ec.state.shell.openAssetEditor(AssetType::Material, built.key);

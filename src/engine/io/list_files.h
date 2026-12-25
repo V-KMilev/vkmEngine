@@ -25,11 +25,14 @@ enum class Walk : uint8_t {
 std::optional<std::vector<std::filesystem::path>> listFiles(const std::filesystem::path& dir, Walk walk);
 
 /**
- * @brief List every folder directly in @p dir, sorted.
+ * @brief List every folder in @p dir, sorted.
  *
- * @param dir One that does not exist gives an empty list.
- * @return The paths, each starting with @p dir. None, after logging why, when @p dir could not be read.
+ * What listFiles() leaves out for its name is left out here too.
+ *
+ * @param dir  One that does not exist gives an empty list.
+ * @param walk How deep the walk goes.
+ * @return The paths, each starting with @p dir. None, after logging why, when a folder could not be read.
  */
-std::optional<std::vector<std::filesystem::path>> listFolders(const std::filesystem::path& dir);
+std::optional<std::vector<std::filesystem::path>> listFolders(const std::filesystem::path& dir, Walk walk);
 
 } // namespace Vkm::Engine

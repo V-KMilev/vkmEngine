@@ -233,7 +233,8 @@ void StartScreen::scanExamples() {
     std::error_code ec;
     if (!fs::is_directory(m_examplesFolder, ec)) return;
 
-    for (const fs::path& root : listFolders(m_examplesFolder).value_or(std::vector<fs::path>{})) {
+    const auto folders = listFolders(m_examplesFolder, Walk::Folder);
+    for (const fs::path& root : folders.value_or(std::vector<fs::path>{})) {
         if (!isProjectRoot(root)) continue;
         const Project     project = readProject(root);
         const std::string icon    = iconOf(root, project);

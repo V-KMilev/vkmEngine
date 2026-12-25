@@ -38,7 +38,20 @@ The numbers follow the file's own order. So when you export the model again and 
 - **A compressed or sparse glTF is refused,** and so is one that requires an extension the engine does not decode. The log names the reason.
 - **A file with animations and no mesh** is bound to a rig of another file. When the project has exactly one rig loaded, the import uses it. Otherwise name the rig in the file's settings.
 
-**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window. Each image goes where its name says, such as `Color`, `Normal`, `Roughness` or `ORM`, and the `.material` lies beside the folder.
+**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder. The last of these words in an image's name says which map it is, in capitals or not:
+
+| Map | Words |
+|---|---|
+| Albedo | `color`, `albedo`, `diffuse`, `diff` |
+| Normal | `normal`, `norm`, `nor` |
+| Metallic | `metallic`, `metalness`, `metal` |
+| Roughness | `roughness`, `rough` |
+| Occlusion, roughness and metallic in one | `orm`, `arm`, `occlusionroughnessmetallic`, `occlusion_roughness_metallic` |
+| Roughness and metallic in one, as in glTF | `metallicroughness`, `metallic_roughness` |
+| Occlusion | `ao`, `occlusion` |
+| Emission | `emission`, `emissive`, `emit`, `glow` |
+
+A word of two or three letters has to stand alone, as in `wall_ao.png`. Give each set a folder of its own. Of two in one folder that name their maps alike, such as `lamp` and `lamp_glass`, the one with the shorter name is taken, but a map that only the other has comes from that one. Where they name a map by different words, the word that stands first in the table is taken, whichever set it is of. The log names each image that was left out, and why: a displacement, for example, because no material reads one, or a normal map for DirectX (`dx`), because its green points the other way.
 
 ## The files beside the art
 
