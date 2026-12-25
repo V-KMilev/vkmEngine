@@ -73,7 +73,7 @@ void authorScene(const std::string& file, const std::vector<Placed>& placed) {
 }
 
 Engine::EntityId entityNamed(const Engine::Scene& scene, const std::string& name) {
-    return Engine::findLowestSlot<Engine::Name>(scene, [&](const Engine::Name& named) {
+    return Engine::findLowestSlot<Engine::Name>(scene, [&](Engine::EntityId, const Engine::Name& named) {
         return name == named.value;
     });
 }

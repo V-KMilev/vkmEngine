@@ -8,7 +8,7 @@ namespace Vkm::Engine {
 EntityId findActiveListener(const Scene& scene) {
     return findLowestSlot<AudioListener, Transform>(
         scene,
-        [](const AudioListener& listener, const Transform&) { return listener.active; }
+        [](EntityId, const AudioListener& listener, const Transform&) { return listener.active; }
     );
 }
 

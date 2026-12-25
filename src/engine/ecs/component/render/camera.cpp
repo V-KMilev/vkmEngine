@@ -16,7 +16,7 @@ EntityId ActiveCamera::of(const Scene& scene) {
 
     m_held = findLowestSlot<Camera, Transform>(
         scene,
-        [](const Camera& camera, const Transform&) { return camera.active; }
+        [](EntityId, const Camera& camera, const Transform&) { return camera.active; }
     );
     return m_held;
 }

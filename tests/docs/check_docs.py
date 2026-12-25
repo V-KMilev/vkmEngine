@@ -1084,6 +1084,14 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         self.assertGreater(len(shown), 1)
         self.assertEqual(found, [])
 
+    def test_every_source_that_logs_names_its_category(self):
+        # A line without one does not say which subsystem wrote it. A game's module gets its category from its build.
+        logs = re.compile(r'\bLOG_(?:DEBUG|INFO|WARNING|ERROR|FATAL)\s*\(')
+        logging = [p for p in source_files('src', 'app') if p.suffix == '.cpp' and logs.search(code_only(text(p)))]
+        found = [p.relative_to(ROOT).as_posix() for p in logging if '#define VKM_LOG_CATEGORY "' not in text(p)]
+        self.assertTrue(logging)
+        self.assertEqual(found, [])
+
     def test_an_example_includes_the_standard_library_glm_its_own_files_and_the_engines_headers_alone(self):
         # An example teaches a game to reach the engine by the paths its SDK installs: behavior_api.h, and the header of each component and other part of the engine it names.
         include = re.compile(r'^\s*#\s*include\s*([<"])([^">]+)[">]', re.M)

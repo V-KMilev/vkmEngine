@@ -14,10 +14,7 @@ namespace Vkm::Engine {
 namespace {
 
 bool canLight(const LightData& light, const Math::AABB& region) {
-    if (light.type == LightType::Directional) return true;
-    const glm::vec3 nearest = glm::clamp(light.position, region.min, region.max);
-    const glm::vec3 apart   = nearest - light.position;
-    return glm::dot(apart, apart) <= light.radius * light.radius;
+    return light.type == LightType::Directional || region.distanceTo(light.position) <= light.radius;
 }
 
 } // namespace

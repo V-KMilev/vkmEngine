@@ -165,11 +165,12 @@ TEST("a tie is broken by the lowest slot, however the entities were made and rem
     scene.remove<Health>(made[4]);
 
     const auto lowestHealthy = [&](int above) {
-        return findLowestSlot<Health>(scene, [&](const Health& h) { return h.hp > above; });
+        return findLowestSlot<Health>(scene, [&](EntityId, const Health& h) { return h.hp > above; });
     };
     CHECK(lowestHealthy(0) == made[2]);
     CHECK(lowestHealthy(3) == made[5]);
     CHECK(!lowestHealthy(10));
+    CHECK(findLowestSlot<Health>(scene, [&](EntityId id, const Health&) { return id != made[2]; }) == made[3]);
 
     scene.add(made[0], Health{9});
     CHECK(lowestHealthy(0) == made[0]);

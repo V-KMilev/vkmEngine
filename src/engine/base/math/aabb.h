@@ -33,6 +33,11 @@ struct AABB {
 
     glm::vec3 halfExtent() const noexcept { return (max - min) * 0.5f; }
 
+    /// How far @p point is from the box, in the units of both; 0 inside.
+    float distanceTo(const glm::vec3& point) const noexcept {
+        return glm::distance(point, glm::clamp(point, min, max));
+    }
+
     /**
      * @brief A box that holds nothing.
      *

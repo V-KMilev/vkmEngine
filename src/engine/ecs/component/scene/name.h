@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "base/reflect/reflect.h"
@@ -34,6 +35,15 @@ Name makeName(std::string_view text);
  * @return The one with the lowest slot, or null when none has it.
  */
 EntityId findNamed(const Scene& scene, std::string_view name);
+
+/**
+ * @brief An entity as a message names it: its Name, where it has one, and its slot.
+ *
+ * @param scene  The scene that it is in, or was.
+ * @param entity Any id. A null one and one that is destroyed are said to be that.
+ * @return Such as "'Door' (entity 12)", to stand in a sentence.
+ */
+std::string described(const Scene& scene, EntityId entity);
 
 } // namespace Vkm::Engine
 

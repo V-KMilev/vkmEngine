@@ -385,9 +385,7 @@ TEST("a surge raises a ridge where gameplay asks, on the water that takes waves,
     CHECK_NEAR(water.at({10.0f, 5.0f, 0.0f}).surface, 0.0f, 0.05f);
     CHECK_NEAR(water.at({0.0f, 5.0f, 30.0f}).surface, 0.0f, 0.05f);
     CHECK_NEAR(water.at({0.0f, 20.5f, 0.0f}).surface, 20.0f, 1e-4f);
-    // Without the surge, the sea has only the wind's waves, and there is no wind here.
     CHECK_NEAR(water.waves().surface.heightAt({0.0f, 0.0f}), 2.0f, 0.05f);
-    CHECK_NEAR(water.waves().surface.withoutSurges().heightAt({0.0f, 0.0f}), 0.0f, 0.05f);
 
     const std::string saved = SceneSerializer::saveToString(scene, frame.resources);
     World loaded;

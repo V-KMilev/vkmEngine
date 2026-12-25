@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "base/math/axes.h"
 #include "ecs/component/audio/audio_source.h"
 
 using namespace Vkm::Engine;
@@ -18,9 +19,7 @@ void Wind::onUpdate(float dt) {
 }
 
 glm::vec3 Wind::toward() const {
-    const glm::vec3 level(-from.x, 0.0f, -from.z);
-    const float size = glm::length(level);
-    return size > 0.0f ? level / size : glm::vec3(0.0f);
+    return Math::leveled(-from);
 }
 
 float Wind::phase() const {

@@ -26,7 +26,15 @@ Name makeName(std::string_view text) {
 }
 
 EntityId findNamed(const Scene& scene, std::string_view name) {
-    return findLowestSlot<Name>(scene, [&](const Name& named) { return name == named.value; });
+    return findLowestSlot<Name>(scene, [&](EntityId, const Name& named) { return name == named.value; });
+}
+
+std::string described(const Scene& scene, EntityId entity) {
+    if (!entity) return "a null entity";
+    const std::string number = "entity " + std::to_string(entity.slot());
+    if (!scene.isAlive(entity)) return number + ", which is destroyed,";
+    const Name* name = scene.tryGet<Name>(entity);
+    return name && name->value[0] ? "'" + std::string(name->value) + "' (" + number + ")" : number;
 }
 
 } // namespace Vkm::Engine

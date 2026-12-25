@@ -296,10 +296,10 @@ void NetServer::greet(Scene& scene, ResourceManager& resources) {
     if (!current) m_host.setTimeout(seat->peer, NET_LOADING_SECONDS);
 
     LOG_INFO(
-        "Player %u joined from %s, driving entity %u (%zu of %u seats)",
+        "Player %u joined from %s, driving %s (%zu of %u seats)",
         seat->id,
         m_event.from.toString().c_str(),
-        seat->entity.slot(),
+        described(scene, seat->entity).c_str(),
         m_seats.size() + 1,
         m_maxPlayers
     );
@@ -311,9 +311,9 @@ EntityId NetServer::spawnFor(Scene& scene, ResourceManager& resources, PlayerId 
     const Seat*    other  = driverOf(entity);
     if (!other) return entity;
     LOG_ERROR(
-        "The game gave player %u entity %u, which player %u drives; an entity has one driver, so player %u gets no seat",
+        "The game gave player %u %s, which player %u drives; an entity has one driver, so player %u gets no seat",
         player,
-        entity.slot(),
+        described(scene, entity).c_str(),
         other->id,
         player
     );
@@ -476,12 +476,10 @@ void NetServer::logLeftOut(const Scene& scene, const NetSnapshotStats& frame) {
         );
     }
     if (frame.tooLarge && !std::exchange(m_toldTooLarge, true)) {
-        const Name* name = scene.tryGet<Name>(frame.tooLarge);
         LOG_ERROR(
-            "Entity %u (%s) is too large for a snapshot, which is one packet and always holds the player's own "
+            "%s is too large for a snapshot, which is one packet and always holds the player's own "
                 "entity, so it is not sent; shorten its lists, or spread them over more entities",
-            frame.tooLarge.slot(),
-            name ? name->value : "no name"
+            described(scene, frame.tooLarge).c_str()
         );
     }
 
@@ -517,10 +515,10 @@ NetSnapshotStats NetServer::sendSnapshot(Scene& scene, Seat& seat, uint32_t tick
     if (silence != NetSilence::None && !std::exchange(seat.toldSilent, true)) {
         // Not an error, as a spectator may drive a camera of its own.
         LOG_WARNING(
-            "Player %u drives entity %u, which is off the wire (%s): what this player predicts of it is never "
+            "Player %u drives %s, which is off the wire (%s): what this player predicts of it is never "
                 "corrected, and no other player sees it move",
             seat.id,
-            seat.entity.slot(),
+            described(scene, seat.entity).c_str(),
             explain(silence).label
         );
     }
@@ -572,9 +570,9 @@ void NetServer::fitScalesToTheWire(Scene& scene) {
         if (!m_warnedScale) {
             m_warnedScale = true;
             LOG_WARNING(
-                "Entity %u has a scale the wire cannot carry; it is held to %.0f either "
+                "%s has a scale the wire cannot carry; it is held to %.0f either "
                     "way, here as on every client, and so is any like it",
-                entity.slot(),
+                described(scene, entity).c_str(),
                 static_cast<double>(NET_MAX_SCALE)
             );
         }

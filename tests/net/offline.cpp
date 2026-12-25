@@ -201,7 +201,7 @@ TEST("a component the game replicates, on an entity off the wire, is reported on
     }
     REQUIRE(said.size() == 1u);
     CHECK(said[0].repeatCount == 1u);
-    CHECK(said[0].source == "Switch");
+    CHECK(said[0].source.find("'Switch'") == 0);
     CHECK(said[0].message.find("SharedCount") != std::string::npos);
     CHECK(said[0].message.find(explain(NetSilence::StaticBody).label) != std::string::npos);
 }

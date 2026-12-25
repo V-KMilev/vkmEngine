@@ -183,16 +183,6 @@ void GLShadowPlan::fitLights(const RenderView& view, const GLAssetMirror& mirror
     }
 }
 
-namespace {
-
-bool aabbIntersectsSphere(const Math::AABB& bounds, const glm::vec3& center, float radius) {
-    const glm::vec3 closest = glm::clamp(center, bounds.min, bounds.max);
-    const glm::vec3 delta   = closest - center;
-    return glm::dot(delta, delta) <= radius * radius;
-}
-
-} // namespace
-
 void GLShadowPlan::cullInto(ShadowCasterBatch& batch, CullScratch& scratch, const CullJob& job) const {
     collectSurvivors(batch, scratch, job);
     signSurvivors(batch, scratch, job);
@@ -381,7 +371,7 @@ void GLShadowPlan::listCubeCandidates(const RenderObjects& objects) {
         candidates.clear();
         for (uint32_t i = 0; i < objects.casterCount; ++i) {
             const uint32_t object = objects.scene[i];
-            if (!aabbIntersectsSphere(objects.bounds[object], job.pos, job.range)) continue;
+            if (objects.bounds[object].distanceTo(job.pos) > job.range) continue;
             candidates.push_back(object);
         }
     }

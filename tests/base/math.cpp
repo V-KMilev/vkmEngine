@@ -71,6 +71,21 @@ TEST("forward is -Z, right is +X and up is +Y for every helper, and a camera loo
     CHECK(aside.x > 0.05f);
 }
 
+TEST("the level direction of a vector does not depend on its length, and one straight up or down or of no length has none") {
+    const glm::vec3 east(1.0f, 0.0f, 0.0f);
+    const glm::vec3 none(0.0f);
+    CHECK_NEAR(Math::leveled(glm::vec3(0.6f, 0.8f, 0.0f)), east, 1e-6f);
+    CHECK_NEAR(Math::leveled(glm::vec3(3000.0f, 40.0f, 0.0f)), east, 1e-6f);
+    CHECK_NEAR(Math::leveled(glm::vec3(4e-4f, 3e-4f, 0.0f)), east, 1e-6f);
+
+    // The angle from straight up decides, so a long vector close to it has none either.
+    CHECK(Math::leveled(glm::vec3(0.02f, 100.0f, 0.0f)) == none);
+    CHECK(Math::leveled(glm::vec3(0.0f, -100.0f, 0.0f)) == none);
+    CHECK(Math::leveled(none) == none);
+    // Too short to divide by its length, as its square is no normal float.
+    CHECK(Math::leveled(glm::vec3(3e-23f, 0.0f, 0.0f)) == none);
+}
+
 TEST("a seeded Rng repeats its stream, two seeds differ, and a draw stays in its range") {
     // The output of PCG32 for seed 42 and stream 54, from O'Neill's pcg32-demo.
     Math::Rng reference(42u, 54u);
@@ -198,6 +213,16 @@ TEST("a box holds something whatever its size, and an empty or broken one holds 
     CHECK(!AABB{{0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 1.0f}}.valid());
     CHECK(!AABB{glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::quiet_NaN())}.valid());
     CHECK(!AABB{glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::infinity())}.valid());
+}
+
+TEST("a point's distance to a box is 0 inside it, and to its nearest face, edge or corner outside") {
+    const Math::AABB box{{-1.0f, 0.0f, -2.0f}, {3.0f, 4.0f, 2.0f}};
+    CHECK(box.distanceTo({1.0f, 1.0f, 0.0f}) == 0.0f);
+    CHECK(box.distanceTo(box.max) == 0.0f);
+    CHECK(box.distanceTo({1.0f, 9.0f, 0.0f}) == 5.0f);
+    // 3 past one face and 4 past another, then 2, 2 and 1 past three.
+    CHECK(box.distanceTo({-4.0f, 8.0f, 0.0f}) == 5.0f);
+    CHECK(box.distanceTo({5.0f, 6.0f, 3.0f}) == 3.0f);
 }
 
 TEST("a moved box holds every corner of the box it moved, and no more") {

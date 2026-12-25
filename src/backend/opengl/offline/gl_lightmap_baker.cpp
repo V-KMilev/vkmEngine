@@ -161,7 +161,7 @@ bool meet(const LightData& a, const LightData& b) {
 }
 
 bool meet(const LightData& light, const Math::AABB& box) {
-    return glm::distance(glm::clamp(light.position, box.min, box.max), light.position) <= light.radius;
+    return box.distanceTo(light.position) <= light.radius;
 }
 
 double secondsNow() {

@@ -1,3 +1,5 @@
+#define VKM_LOG_CATEGORY "RENDER"
+
 #include "system/render/decal_table.h"
 
 #include <algorithm>

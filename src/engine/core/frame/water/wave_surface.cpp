@@ -170,10 +170,4 @@ glm::vec2 WaveSurface::maxDisplacement() const {
     return carried + glm::vec2(0.0f, risen);
 }
 
-WaveSurface WaveSurface::withoutSurges() const {
-    WaveSurface calm = *this;
-    calm.surges = {};
-    return calm;
-}
-
 } // namespace Vkm::Engine

@@ -526,9 +526,8 @@ void GLIrradianceBaker::addCellLights(
         for (int y = first.y; y <= last.y; ++y) {
             for (int x = first.x; x <= last.x; ++x) {
                 const glm::vec3 cellMin = boxMin + cellLen * glm::vec3(x, y, z);
-                const glm::vec3 nearest = glm::clamp(light.position, cellMin, cellMin + cellLen);
-                const glm::vec3 apart   = nearest - light.position;
-                if (glm::dot(apart, apart) > light.radius * light.radius) continue;
+                const Math::AABB cell{cellMin, cellMin + cellLen};
+                if (cell.distanceTo(light.position) > light.radius) continue;
                 m_cellLights.push_back({static_cast<uint32_t>(x + grid.x * (y + grid.y * z)), index});
             }
         }

@@ -62,10 +62,6 @@ Math::AABB poseLocalBounds(const MeshAsset& mesh, const PoseSlice* slice) {
     return {slice->origins.min - pad, slice->origins.max + pad};
 }
 
-float distanceToBox(const Math::AABB& box, const glm::vec3& eye) {
-    return glm::distance(eye, glm::clamp(eye, box.min, box.max));
-}
-
 float farthestOf(const Math::AABB& box, const glm::vec3& eye) {
     return glm::length(glm::max(glm::abs(eye - box.min), glm::abs(eye - box.max)));
 }
@@ -666,7 +662,7 @@ void VisibilitySystem::listChunks(const Cull& cull) {
     const VisibilityContext& context = cull.context;
     for (uint32_t c = 0; c < cull.chunkCount(); ++c) {
         const TerrainChunk& chunk = cull.terrains()->chunks[c];
-        const float distance = distanceToBox(chunk.bounds, context.cameraPosition) * context.lodDistanceScale;
+        const float distance = chunk.bounds.distanceTo(context.cameraPosition) * context.lodDistanceScale;
 
         ObjectColumns now;
         now.model         = chunk.model;
@@ -748,7 +744,7 @@ void VisibilitySystem::writePlants(const Cull& cull, size_t g) {
     record.bounds = Math::transform(placement.model, group.bounds);
     record.quiet  = false;
 
-    const float distance = distanceToBox(record.bounds, context.cameraPosition) * context.lodDistanceScale;
+    const float distance = record.bounds.distanceTo(context.cameraPosition) * context.lodDistanceScale;
     record.levels = {distance, distance, 1.0f};
     // Keyed by its index in the plants, which holds while its group does.
     for (uint32_t p = group.first; p < group.first + group.count; ++p) {
@@ -791,7 +787,7 @@ void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
     const float seconds  = cull.frame.clock.deltaTime();
     const float handedOn = seconds > 0.0f ? seconds / PLANT_HANDOVER_SECONDS : 1.0f;
     // One distance picks every plant's level, so a walk remakes fixed objects as seldom as terrain chunks do.
-    const float distance = distanceToBox(record.bounds, context.cameraPosition);
+    const float distance = record.bounds.distanceTo(context.cameraPosition);
     const float scaled   = distance * context.lodDistanceScale;
     const bool inView    = distance <= group.maxDistance
         && Math::frustumIntersectsAABB(context.frustum, record.bounds);

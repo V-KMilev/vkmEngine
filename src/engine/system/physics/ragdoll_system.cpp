@@ -150,10 +150,9 @@ void RagdollSystem::warnIfRescaled(
     // The rig's own scale is compared and not a bone's, because a clip may scale a bone on purpose.
     const float scaleNow = glm::length(glm::vec3(rigWorld[0])) / ragdoll.rigScale;
     if (std::abs(scaleNow - 1.0f) > STALE_SCALE_TOLERANCE && m_scaled.report()) {
-        const Name* name = scene.tryGet<Name>(self);
         const std::string message = "its bones were built for its rig at another scale (now x"
             + std::to_string(scaleNow) + "); rebuild the ragdoll";
-        reportError("Physics", name ? name->value : "a ragdoll", message);
+        reportError("Physics", described(scene, self), message);
     }
 }
 

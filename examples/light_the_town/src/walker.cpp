@@ -69,8 +69,7 @@ void Walker::onFixedUpdate(float dt) {
         const bool  top  = m_lifting > half && m_lifting - dt <= half;
         m_lifting -= dt;
         controller->moveInput = glm::vec3(0.0f);
-        facing                = worldPosition(m_lamp) - worldPosition();
-        facing.y              = 0.0f;
+        facing                = Math::leveled(worldPosition(m_lamp) - worldPosition());
         if (top) {
             const Flame* flame = findBehavior<Flame>();
             Lamp* lamp = flame && flame->left() > 0.0f ? findBehavior<Lamp>(m_lamp) : nullptr;

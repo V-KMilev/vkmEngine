@@ -22,15 +22,6 @@
 
 namespace Vkm::Engine {
 
-namespace {
-
-const char* nameOf(const Scene& scene, EntityId entity) {
-    const Name* name = scene.tryGet<Name>(entity);
-    return name ? name->value : "<unnamed>";
-}
-
-} // namespace
-
 void BoneSocketSystem::fixedUpdate(FrameContext& ctx) {
     PROFILE_SCOPE("BoneSocketSystem::fixed");
     place(ctx);
@@ -67,7 +58,7 @@ void BoneSocketSystem::placeSockets(FrameContext& ctx) {
         Transform* placed = scene.tryGet<Transform>(entity);
         if (!placed) {
             if (m_noTransform.report()) {
-                LOG_WARNING("Bone socket '%s' has no Transform to place", nameOf(scene, entity));
+                LOG_WARNING("Bone socket %s has no Transform to place", described(scene, entity).c_str());
             }
             continue;
         }
@@ -99,12 +90,12 @@ const glm::mat4* BoneSocketSystem::bonePose(
     }
     if (!m_noBone.report()) return nullptr;
     if (socket.bone.empty()) {
-        LOG_WARNING("Bone socket '%s' names no bone - it stays where it is", nameOf(ctx.scene, entity));
+        LOG_WARNING("Bone socket %s names no bone - it stays where it is", described(ctx.scene, entity).c_str());
     } else {
         LOG_WARNING(
-            "Bone socket '%s' names bone '%s', which rig '%s' does not "
+            "Bone socket %s names bone '%s', which rig '%s' does not "
             "have - it stays where it is",
-            nameOf(ctx.scene, entity),
+            described(ctx.scene, entity).c_str(),
             socket.bone.c_str(),
             skeleton->name().c_str()
         );
@@ -119,9 +110,9 @@ const SkeletonAsset* BoneSocketSystem::rigSkeleton(const FrameContext& ctx, Enti
     if (!animator) {
         if (m_unrooted.report()) {
             LOG_WARNING(
-                "Bone socket '%s' is not a direct child of a rig - a socket hangs "
+                "Bone socket %s is not a direct child of a rig - a socket hangs "
                 "off the entity carrying the Animator, not off a mesh under it",
-                nameOf(scene, entity)
+                described(scene, entity).c_str()
             );
         }
         return nullptr;
@@ -130,10 +121,10 @@ const SkeletonAsset* BoneSocketSystem::rigSkeleton(const FrameContext& ctx, Enti
     if (!animator->skeleton || !ctx.resources.isAlive(animator->skeleton)) {
         if (m_noSkeleton.report()) {
             LOG_WARNING(
-                "Bone socket '%s' hangs off rig '%s', whose Animator names no "
+                "Bone socket %s hangs off rig %s, whose Animator names no "
                 "skeleton - it stays where it last was",
-                nameOf(scene, entity),
-                nameOf(scene, rig)
+                described(scene, entity).c_str(),
+                described(scene, rig).c_str()
             );
         }
         return nullptr;
@@ -143,10 +134,10 @@ const SkeletonAsset* BoneSocketSystem::rigSkeleton(const FrameContext& ctx, Enti
     if (skeleton.bones.empty()) {
         if (m_bonelessSkeleton.report()) {
             LOG_WARNING(
-                "Bone socket '%s' hangs off rig '%s', whose skeleton '%s' has no "
+                "Bone socket %s hangs off rig %s, whose skeleton '%s' has no "
                 "bones - it stays where it last was",
-                nameOf(scene, entity),
-                nameOf(scene, rig),
+                described(scene, entity).c_str(),
+                described(scene, rig).c_str(),
                 skeleton.name().c_str()
             );
         }

@@ -1,3 +1,5 @@
+#define VKM_LOG_CATEGORY "NET"
+
 #include "net/wire/codecs.h"
 
 #include <algorithm>

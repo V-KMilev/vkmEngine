@@ -39,11 +39,10 @@ NetSilence classify(const Scene& scene, EntityId entity, bool posed) {
 void reportIfSilenced(const Scene& scene, EntityId holder, const std::string& type) {
     const NetSilenceText why = explain(netSilence(scene, holder));
     if (!why.label) return;
-    const Name* name = scene.tryGet<Name>(holder);
     const std::string said = "its " + type + " is replicated, but no other end is ever told of it: ";
     reportError(
         "Network",
-        name ? name->value : "an entity",
+        described(scene, holder),
         said + "move it to an entity on the wire. Off the wire: " + why.label + ". " + why.explanation
     );
 }

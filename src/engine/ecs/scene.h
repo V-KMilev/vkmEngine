@@ -472,15 +472,15 @@ class Scene {
  * @tparam First The type whose set is walked, so name the rarest.
  * @tparam Rest  The other types the entity must have.
  * @param scene The scene to search.
- * @param pred  Callable as bool(First&, Rest&...): whether an entity fits.
+ * @param pred  Callable as bool(EntityId, const First&, const Rest&...): whether an entity fits.
  * @return The entity, or null when none fits.
  */
 template <typename First, typename... Rest, typename Pred>
 EntityId findLowestSlot(const Scene& scene, Pred pred) {
     EntityId found{};
     scene.forEach<First, Rest...>([&](EntityId id, const First& first, const Rest&... rest) {
-        if (!pred(first, rest...)) return;
-        if (!found || id.slot() < found.slot()) found = id;
+        const bool lower = !found || id.slot() < found.slot();
+        if (lower && pred(id, first, rest...)) found = id;
     });
     return found;
 }

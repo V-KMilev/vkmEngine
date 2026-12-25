@@ -56,7 +56,7 @@ BehaviorBase* findBehaviorNamed(Scene& scene, EntityId entity, std::string_view 
 }
 
 EntityId lowestWithBehaviorNamed(Scene& scene, std::string_view typeName) {
-    return findLowestSlot<ScriptComponent>(scene, [&](const ScriptComponent& script) {
+    return findLowestSlot<ScriptComponent>(scene, [&](EntityId, const ScriptComponent& script) {
         return namedOn(script, typeName) != nullptr;
     });
 }

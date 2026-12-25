@@ -83,9 +83,6 @@ struct WaveSurface {
 
     /// The farthest the water can be carried: x across, y up or down, with every wave in step and every surge crossing there.
     glm::vec2 maxDisplacement() const;
-
-    /// The same surface without its surges: the wind's sea alone.
-    WaveSurface withoutSurges() const;
 };
 
 } // namespace Vkm::Engine

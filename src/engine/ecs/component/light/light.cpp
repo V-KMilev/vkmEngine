@@ -38,13 +38,9 @@ float flickerWave(const Light& light, double seconds, uint32_t slot) {
 }
 
 EntityId findKeyLight(const Scene& scene) {
-    // findLowestSlot() does not give its predicate the entity, which isHidden() needs.
-    EntityId key{};
-    scene.forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform&) {
-        const bool lower = !key || id.slot() < key.slot();
-        if (lower && light.type == LightType::Directional && !isHidden(scene, id)) key = id;
+    return findLowestSlot<Light, Transform>(scene, [&](EntityId id, const Light& light, const Transform&) {
+        return light.type == LightType::Directional && !isHidden(scene, id);
     });
-    return key;
 }
 
 Light generateLight(LightType type) {

@@ -66,11 +66,6 @@ float horizontalLengthSq(const glm::vec3& normal) {
     return normal.x * normal.x + normal.z * normal.z;
 }
 
-const char* nameOr(const Scene& scene, EntityId id, const char* otherwise) {
-    const Name* name = scene.tryGet<Name>(id);
-    return name ? name->value : otherwise;
-}
-
 Physics::Joint physicsJointOf(const Joint& joint) {
     Physics::Joint handed;
     handed.type             = joint.type;
@@ -127,19 +122,9 @@ void placeCarried(
 }
 
 // Logged once while it lasts.
-void reportLeftOut(
-    FaultLatch& latch,
-    const Scene& scene,
-    EntityId id,
-    const char* otherwise,
-    Physics::Unfit why
-) {
+void reportLeftOut(FaultLatch& latch, const Scene& scene, EntityId id, Physics::Unfit why) {
     if (!latch.report()) return;
-    reportError(
-        "Physics",
-        nameOr(scene, id, otherwise),
-        std::string(Physics::said(why)) + "; the physics leaves it out"
-    );
+    reportError("Physics", described(scene, id), std::string(Physics::said(why)) + "; the physics leaves it out");
 }
 
 // The body as @p start has it, where a step began that carried it out of vkmPhysics' limits, held there: Kinematic, still and touching nothing, so that a tick's other steps can take it.
@@ -338,7 +323,7 @@ void PhysicsSystem::gatherBody(
     const bool posed = id.slot() < m_posedBone.size() && m_posedBone[id.slot()];
     const Physics::Motion motion = posed ? Physics::Motion::Kinematic : rb.motion;
     const bool simulated = net.simulates(scene, id);
-    const BodyPose pose = worldPoseOf(scene, id, *local);
+    const BodyPose pose  = worldPoseOf(scene, id, *local);
 
     // In a replay the pose has already moved, so the live tick's velocity is kept.
     if (motion == Physics::Motion::Kinematic && simulated && !net.isReplaying()) measureMove(rb, pose, tick);
@@ -347,7 +332,7 @@ void PhysicsSystem::gatherBody(
 
     if (const Physics::Unfit why = Physics::unfit(body, m_parts, params); why != Physics::Unfit::None) {
         m_parts.resize(body.firstPart);
-        reportLeftOut(m_unfit, scene, id, "a body", why);
+        reportLeftOut(m_unfit, scene, id, why);
         return;
     }
 
@@ -405,11 +390,7 @@ void PhysicsSystem::gatherJoint(Scene& scene, EntityId self, Joint& joint) {
     if (!joint.connected || !scene.isAlive(joint.connected)) return;
     if (joint.connected == self) {
         if (m_selfJoint.report()) {
-            reportError(
-                "Physics",
-                nameOr(scene, self, "a joint"),
-                "a joint naming its own entity holds nothing"
-            );
+            reportError("Physics", described(scene, self), "a joint naming its own entity holds nothing");
         }
         return;
     }
@@ -430,7 +411,7 @@ void PhysicsSystem::gatherJoint(Scene& scene, EntityId self, Joint& joint) {
     }
 
     if (const Physics::Unfit why = Physics::unfit(handed, m_bodies, m_parts); why != Physics::Unfit::None) {
-        reportLeftOut(m_unfitJoint, scene, self, "a joint", why);
+        reportLeftOut(m_unfitJoint, scene, self, why);
         return;
     }
     m_joints.push_back(handed);
