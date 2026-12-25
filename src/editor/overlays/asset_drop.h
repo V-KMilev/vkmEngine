@@ -1,38 +1,13 @@
 #pragma once
 
-#include "base/container/storage_index.h"
 #include "ecs/entity.h"
-#include "resource/asset_type.h"
 
 namespace Vkm::Engine {
 
-class Scene;
 struct EditorContext;
 struct EditorCoreContext;
 
 namespace EditorActions {
-
-/**
- * @brief Whether @p entity can take an asset of @p type.
- *
- * @param type   The asset's kind.
- * @param scene  Holds the entity.
- * @param entity The entity to check.
- * @return True when assignAsset() would give the entity such an asset.
- */
-bool assignsTo(AssetType type, const Scene& scene, EntityId entity);
-
-/**
- * @brief Give @p entity an asset as one undo step, which is a prefab override in an instance.
- *
- * Call it only when assignsTo() is true.
- *
- * @param ec     Holds the world and the history.
- * @param entity The entity that gets the asset.
- * @param type   The asset's kind.
- * @param key    The asset's slot and generation.
- */
-void assignAsset(EditorCoreContext& ec, EntityId entity, AssetType type, StorageIndex key);
 
 /**
  * @brief Accept an asset or a prefab that is dragged from a tile onto the viewport.

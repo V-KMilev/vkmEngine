@@ -22,6 +22,14 @@
 #include "io/json/json_file.h"
 #include "io/json/reflect_json.h"
 #include "resource/resource_manager.h"
+#include "resource/asset/animation_clip_asset.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset/texture_asset.h"
 #include "system/script/behavior_base.h"
 #include "system/script/behavior_field_visitor.h"
 #include "system/script/behavior_registry.h"
@@ -398,7 +406,7 @@ void collectAssetNames(
     }
     if (!node.is_string()) return;
     const std::string& name = node.get_ref<const std::string&>();
-#define VKM_NAMED_ASSET(tag, Asset, label, dir, cooked) \
+#define VKM_NAMED_ASSET(tag, Asset, label, cooked) \
     if (resources.findByName<Asset>(name)) names.emplace_back(AssetType::tag, name);
     VKM_ASSET_KINDS(VKM_NAMED_ASSET)
 #undef VKM_NAMED_ASSET

@@ -30,7 +30,7 @@ MeshAsset triangle(float x) {
 // A const manager never makes a place for a kind.
 size_t everyKind(const ResourceManager& resources) {
     size_t count = 0;
-#define VKM_TEST_COUNT_KIND(tag, Asset, name, dir, cooked) count += resources.countOfType<Asset>();
+#define VKM_TEST_COUNT_KIND(tag, Asset, name, cooked) count += resources.countOfType<Asset>();
     VKM_ASSET_KINDS(VKM_TEST_COUNT_KIND)
 #undef VKM_TEST_COUNT_KIND
     return count;

@@ -23,7 +23,7 @@ namespace Vkm::Engine {
 
 class GLAssetMirror;
 
-#define VKM_MATERIAL_MAP_UNIT(key, member, slot, usage, doc) GLBindings::TextureSlots::slot,
+#define VKM_MATERIAL_MAP_UNIT(key, member, slot, usage) GLBindings::TextureSlots::slot,
 inline constexpr uint32_t MATERIAL_MAP_UNITS = std::max({VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_UNIT)}) + 1;  ///< The texture units a material's maps take: up to the highest's.
 #undef VKM_MATERIAL_MAP_UNIT
 inline constexpr uint32_t MATERIAL_MAP_LAYER_VECS = (MATERIAL_MAP_UNITS + 3) / 4;  ///< The ivec4s MaterialUBO::mapLayers takes: a unit each.

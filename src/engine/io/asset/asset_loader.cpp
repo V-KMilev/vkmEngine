@@ -246,7 +246,7 @@ struct KindReads {
 };
 
 // Joined by tuple_cat, because a list made from the rows ends in a comma, which a list of types does not allow.
-#define VKM_KIND_READS(tag, Asset, kindName, dir, cooked) std::declval<std::tuple<KindReads<Asset>>>(),
+#define VKM_KIND_READS(tag, Asset, kindName, cooked) std::declval<std::tuple<KindReads<Asset>>>(),
 using EveryKindReads = decltype(std::tuple_cat(VKM_ASSET_KINDS(VKM_KIND_READS) std::declval<std::tuple<>>()));
 #undef VKM_KIND_READS
 
@@ -681,7 +681,7 @@ Handle<Asset> loadAsset(const std::string& name, const Loader& loader) {
     return load<Asset>(loader, name, {});
 }
 
-#define VKM_LOAD_ASSET(tag, Asset, kindName, dir, cooked) \
+#define VKM_LOAD_ASSET(tag, Asset, kindName, cooked) \
     template Handle<Asset> loadAsset<Asset>(const std::string&, const Loader&);
 VKM_ASSET_KINDS(VKM_LOAD_ASSET)
 #undef VKM_LOAD_ASSET

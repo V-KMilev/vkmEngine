@@ -9,7 +9,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -27,6 +26,9 @@
 #include "editor_state.h"
 #include "entity_clipboard.h"
 #include "ecs/scene.h"
+#include "ecs/component/animation/animator.h"
+#include "ecs/component/audio/audio_source.h"
+#include "ecs/component/landscape/terrain.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/script/script_component.h"
@@ -89,32 +91,14 @@ std::string copyNameOf(const std::string& name) {
 }
 
 template<typename Fn>
-auto withHandle(AssetType type, StorageIndex key, Fn&& fn) {
-    using Result = decltype(fn(MaterialHandle{}));
-    switch (type) {
-#define VKM_WITH_HANDLE(tag, Asset, kindName, dir, cooked) \
-        case AssetType::tag: return fn(Handle<Asset>{key});
-        VKM_ASSET_KINDS(VKM_WITH_HANDLE)
-#undef VKM_WITH_HANDLE
-        case AssetType::Count: break;
-    }
-    if constexpr (!std::is_void_v<Result>) return Result{};
-}
-
-std::string nameOf(const ResourceManager& resources, AssetType type, StorageIndex key) {
-    return withHandle(type, key, [&](auto handle) { return resources.get(handle).name(); });
-}
-
-template<typename Fn>
 void eachOf(const ResourceManager& resources, const std::string& file, Fn&& fn) {
-#define VKM_EACH_OF(tag, Asset, kindName, dir, cooked)                                   \
-    resources.forEachOfType<Asset>([&](Handle<Asset> handle, const Asset& asset) {      \
-        if (!asset.isHidden() && AssetFiles::isOf(asset.name(), file)) {                 \
-            fn(AssetType::tag, handle.key, asset.name());                                \
-        }                                                                                \
+    forEachAssetKind([&](auto kind) {
+        using Asset = typename decltype(kind)::Type;
+        resources.forEachOfType<Asset>([&](Handle<Asset> handle, const Asset& asset) {
+            if (asset.isHidden() || !AssetFiles::isOf(asset.name(), file)) return;
+            fn(ASSET_TYPE<Asset>, handle.key, asset.name());
+        });
     });
-    VKM_ASSET_KINDS(VKM_EACH_OF)
-#undef VKM_EACH_OF
 }
 
 // The instances whose prefab's file is still the one that they were built from.
@@ -232,6 +216,63 @@ bool renameUnsaved(
     return true;
 }
 
+bool meshTarget(const Scene& scene, EntityId id) { return scene.has<Mesh>(id); }
+
+void assignMaterial(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<Mesh>(ec, id, "Assign Material")->material = MaterialHandle{key};
+}
+
+void assignMesh(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<Mesh>(ec, id, "Assign Mesh")->mesh = MeshHandle{key};
+}
+
+bool animatorTarget(const Scene& scene, EntityId id) { return scene.has<Animator>(id); }
+
+void assignSkeleton(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<Animator>(ec, id, "Assign Skeleton")->skeleton = SkeletonHandle{key};
+}
+
+void assignClip(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<Animator> animator(ec, id, "Assign Clip");
+    animator->clip = AnimationClipHandle{key};
+    // Not with crossFadeTo(), because the editor does not advance the clock that a blend runs on.
+    animator->time = 0.0f;
+}
+
+bool audioTarget(const Scene& scene, EntityId id) { return scene.has<AudioSource>(id); }
+
+bool terrainTarget(const Scene& scene, EntityId id) { return scene.has<Terrain>(id); }
+
+void assignTerrain(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<Terrain>(ec, id, "Assign Terrain")->terrain = TerrainHandle{key};
+}
+
+void assignSound(EditorCoreContext& ec, EntityId id, StorageIndex key) {
+    EditScope<AudioSource>(ec, id, "Assign Sound")->clip = AudioClipHandle{key};
+}
+
+struct Assignment {
+    AssetType type;
+    bool (*target)(const Scene&, EntityId);
+    void (*assign)(EditorCoreContext&, EntityId, StorageIndex);
+};
+
+constexpr Assignment ASSIGNMENTS[] = {
+    {AssetType::Material,      &meshTarget,     &assignMaterial},
+    {AssetType::Mesh,          &meshTarget,     &assignMesh},
+    {AssetType::Skeleton,      &animatorTarget, &assignSkeleton},
+    {AssetType::AnimationClip, &animatorTarget, &assignClip},
+    {AssetType::AudioClip,     &audioTarget,    &assignSound},
+    {AssetType::Terrain,       &terrainTarget,  &assignTerrain},
+};
+
+const Assignment* assignmentOf(AssetType type) {
+    for (const Assignment& given : ASSIGNMENTS) {
+        if (given.type == type) return &given;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 MaterialHandle copyMaterial(ResourceManager& resources, MaterialHandle base, const std::string& name) {
@@ -310,7 +351,7 @@ bool deleteAsset(EditorCoreContext& ec, AssetType type, StorageIndex key) {
     const bool used    = AssetUse::isUsed(type, key, ec.frame.scene, resources);
     const bool playing = ec.play.isPlaying();
     VKM_ASSERT(!used && !playing, "an asset is deleted only while nothing uses it, outside a play session");
-    const std::string name = nameOf(resources, type, key);
+    const std::string name = resources.nameOf(type, key);
     const std::string file = AssetName::fileOf(name);
     std::error_code fsError;
     // An asset that was never saved has no file.
@@ -344,7 +385,7 @@ bool deleteAsset(EditorCoreContext& ec, AssetType type, StorageIndex key) {
         }
     } else {
         stopHeard(type, key, name);
-        withHandle(type, key, [&](auto handle) { resources.remove(handle); });
+        withAssetKind(type, [&](auto kind) { resources.remove(Handle<typename decltype(kind)::Type>{key}); });
     }
     // Both may still hold a handle of a deleted asset.
     state.document.commands.clear();
@@ -368,7 +409,7 @@ bool moveFile(EditorCoreContext& ec, const std::string& from, const std::string&
 bool renameAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const std::string& typed) {
     EditorState& state = ec.state;
     ResourceManager& resources = ec.frame.resources;
-    const std::string name = nameOf(resources, type, key);
+    const std::string name = resources.nameOf(type, key);
     const std::string file = AssetName::fileOf(name);
     const AssetFiles::Target target = AssetFiles::targetOf(file, typed);
     if (!target.refused.empty()) {
@@ -384,6 +425,15 @@ bool renameAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const 
     if (type == AssetType::Terrain)  return renameUnsaved(resources, state, TerrainHandle{key}, to);
     state.shell.toasts.push(ToastKind::Error, file + " is not there to rename");
     return false;
+}
+
+bool assignsTo(AssetType type, const Scene& scene, EntityId entity) {
+    const Assignment* given = assignmentOf(type);
+    return given && given->target(scene, entity);
+}
+
+void assignAsset(EditorCoreContext& ec, EntityId entity, AssetType type, StorageIndex key) {
+    if (const Assignment* given = assignmentOf(type)) given->assign(ec, entity, key);
 }
 
 } // namespace Vkm::Engine::EditorActions

@@ -22,8 +22,8 @@ inline constexpr MaterialMap MATERIAL_MAPS[] = {
     {"Emission",     &MaterialAsset::emissionTexture,            "Emissive color, multiplied by the Emission tint"},
     {"Metal+Rough",  &MaterialAsset::metallicRoughnessTexture,   "glTF packing: roughness in green, metallic in blue. Bound, it is used instead of the separate Roughness and Metallic maps"},
     {"AO+M+R",       &MaterialAsset::aoMetallicRoughnessTexture, "AO in red, roughness in green, metallic in blue. Bound, it is used instead of the three separate maps"},
-    {"Clearcoat",    &MaterialAsset::clearcoatTexture,           "Clearcoat strength mask; needs the Clearcoat feature"},
-    {"Transmission", &MaterialAsset::transmissionTexture,        "Transmission mask; needs the Transmission feature"},
+    {"Clearcoat",    &MaterialAsset::clearcoatTexture,           "Clearcoat strength mask from the red channel; needs the Clearcoat feature"},
+    {"Transmission", &MaterialAsset::transmissionTexture,        "Transmission mask from the red channel; needs the Transmission feature"},
 };
 static_assert(std::size(MATERIAL_MAPS) == MATERIAL_MAP_COUNT, "every material map needs a row");
 

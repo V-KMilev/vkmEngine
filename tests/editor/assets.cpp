@@ -29,7 +29,6 @@
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_serializer.h"
-#include "overlays/asset_drop.h"
 #include "panels/asset_browser/asset_browser_panel.h"
 #include "panels/asset_browser/asset_grid.h"
 #include "panels/asset_browser/asset_kinds.h"

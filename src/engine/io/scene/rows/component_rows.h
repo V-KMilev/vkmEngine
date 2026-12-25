@@ -163,7 +163,7 @@ void addAssetRefs(const Scene& scene, EntityId id, SceneAssets::EntityAssetRefs&
         References::forEach<IsAssetRef>(*held, [&](const auto& ref) {
             using Asset = typename std::decay_t<decltype(ref)>::Asset;
             if (ref) {
-                AssetRefs::of(refs.handles, Handle<Asset>(ref)).push_back(ref);
+                refs.handles.emplace_back(ASSET_TYPE<Asset>, ref.key);
             } else if (!ref.missingName.empty()) {
                 refs.names.emplace_back(ASSET_TYPE<Asset>, ref.missingName.str());
             }

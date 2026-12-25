@@ -15,7 +15,7 @@ using AudioClipHandle = Handle<AudioClipAsset>;
 
 It is plain data. When it can be broken, write a check that finds the first fault, as `findFontFault` does.
 
-**2. Add the row.** `VKM_ASSET_KINDS` in `src/engine/resource/asset_type.h` lists the kinds. A row has the tag, the struct, the name, the list in a scene file, and a number for the cooked file. The last three are part of the file formats, so take a number that no kind has had. Then give the kind its place in `ASSET_DEPENDENCY_ORDER`, after every kind that it refers to. From here on the build tells you what is missing.
+**2. Add the row.** `VKM_ASSET_KINDS` in `src/engine/resource/asset_type.h` lists the kinds. A row has the tag, the struct, the name, and a number for the cooked file. The last two are part of the file formats, so take a number that no kind has had. Then give the kind its place in `ASSET_DEPENDENCY_ORDER`, after every kind that it refers to. From here on the build tells you what is missing.
 
 **3. Read and write the cooked file.** In `src/engine/io/asset/cooked/asset_cook.h` and its `.cpp`, a pair like `writeAudioClip` and `readAudioClip`. The reader checks every count against the length of the file before it makes room for it, because a file can be damaged. When the layout changes later, raise `COOKER_VERSION`, and everything is cooked again.
 

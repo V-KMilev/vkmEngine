@@ -18,28 +18,30 @@
 namespace Vkm::Engine {
 
 /**
- * @brief The list of a material's texture maps, as (serialized key, member, texture slot, how its image is read, what it holds).
+ * @brief The list of a material's texture maps, as (serialized key, member, texture slot, how its image is read).
+ *
+ * Albedo's alpha is what AlphaMask cuts and Transparent blends on, and normals are in tangent space. metallicRoughness is packed as in glTF, roughness in green and metalness in blue, and aoMetallicRoughness adds occlusion in red. Each other Data map is read from its red channel.
  *
  * materialMapUse adds what two of them need beyond their TextureUsage.
  */
-#define VKM_MATERIAL_MAPS(X)                                                                                                                    \
-    X(albedo,              albedoTexture,              ALBEDO,                Color,  Base color (RGBA; A feeds AlphaMask / Transparent))       \
-    X(normal,              normalTexture,              NORMAL,                Normal, Tangent-space normal map (RGB))                           \
-    X(metallicRoughness,   metallicRoughnessTexture,   METALLIC_ROUGHNESS,    Data,   Combined roughness (G) + metallic (B) in the glTF layout) \
-    X(metallic,            metallicTexture,            METALLIC,              Data,   Separate metalness (R channel))                           \
-    X(roughness,           roughnessTexture,           ROUGHNESS,             Data,   Separate roughness (R channel))                           \
-    X(ao,                  aoTexture,                  AO,                    Data,   Ambient occlusion (R channel))                            \
-    X(aoMetallicRoughness, aoMetallicRoughnessTexture, AO_METALLIC_ROUGHNESS, Data,   Combined AO (R) + roughness (G) + metallic (B))           \
-    X(emission,            emissionTexture,            EMISSION,              Color,  Emission (RGB))                                           \
-    X(clearcoat,           clearcoatTexture,           CLEARCOAT,             Data,   Clearcoat strength mask (R channel))                      \
-    X(transmission,        transmissionTexture,        TRANSMISSION,          Data,   Transmission mask (R channel))
+#define VKM_MATERIAL_MAPS(X)                                                          \
+    X(albedo,              albedoTexture,              ALBEDO,                Color)  \
+    X(normal,              normalTexture,              NORMAL,                Normal) \
+    X(metallicRoughness,   metallicRoughnessTexture,   METALLIC_ROUGHNESS,    Data)   \
+    X(metallic,            metallicTexture,            METALLIC,              Data)   \
+    X(roughness,           roughnessTexture,           ROUGHNESS,             Data)   \
+    X(ao,                  aoTexture,                  AO,                    Data)   \
+    X(aoMetallicRoughness, aoMetallicRoughnessTexture, AO_METALLIC_ROUGHNESS, Data)   \
+    X(emission,            emissionTexture,            EMISSION,              Color)  \
+    X(clearcoat,           clearcoatTexture,           CLEARCOAT,             Data)   \
+    X(transmission,        transmissionTexture,        TRANSMISSION,          Data)
 
 /**
  * @brief How many maps the list has.
  *
  * A table of the maps that is written by hand asserts against it.
  */
-#define VKM_MATERIAL_MAP_COUNT(key, member, slot, usage, doc) +1
+#define VKM_MATERIAL_MAP_COUNT(key, member, slot, usage) +1
 inline constexpr std::size_t MATERIAL_MAP_COUNT = 0 VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_COUNT);
 #undef VKM_MATERIAL_MAP_COUNT
 
@@ -101,7 +103,7 @@ struct MaterialAsset : public Resource {
 
     float boxMapping = 0.0f;
 
-#define VKM_MATERIAL_MAP_MEMBER(key, member, slot, usage, doc) AssetRef<TextureAsset> member;
+#define VKM_MATERIAL_MAP_MEMBER(key, member, slot, usage) AssetRef<TextureAsset> member;
     VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_MEMBER)
 #undef VKM_MATERIAL_MAP_MEMBER
 

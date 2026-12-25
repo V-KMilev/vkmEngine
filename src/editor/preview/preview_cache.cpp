@@ -41,7 +41,7 @@ bool complete(const ResourceManager& resources, const std::vector<PreviewDraw>& 
             const TextureAsset* texture = map ? resources.tryGet(map) : nullptr;
             if (texture && texture->loading) landed = false;
         };
-#define VKM_PREVIEW_CHECK_MAP(key, member, slot, usage, doc) check(material->member);
+#define VKM_PREVIEW_CHECK_MAP(key, member, slot, usage) check(material->member);
         VKM_MATERIAL_MAPS(VKM_PREVIEW_CHECK_MAP)
 #undef VKM_PREVIEW_CHECK_MAP
         if (!landed) return false;
@@ -346,7 +346,7 @@ PictureMaking PreviewCache::makingOf(
         // The materials that it blends would not be listed as sources.
         if (material->layered()) keepable = false;
         add(AssetType::Material, material);
-#define VKM_PREVIEW_ADD_MAP(key, member, slot, usage, doc) add(AssetType::Texture, resources.tryGet(material->member));
+#define VKM_PREVIEW_ADD_MAP(key, member, slot, usage) add(AssetType::Texture, resources.tryGet(material->member));
         VKM_MATERIAL_MAPS(VKM_PREVIEW_ADD_MAP)
 #undef VKM_PREVIEW_ADD_MAP
     }

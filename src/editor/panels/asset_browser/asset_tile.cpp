@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include "actions/asset_actions.h"
 #include "actions/asset_use.h"
 #include "actions/asset_users.h"
 #include "actions/create_entity.h"
@@ -19,7 +20,6 @@
 #include "editor_state.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
-#include "overlays/asset_drop.h"
 #include "preview/asset_pictures.h"
 #include "preview/preview_cache.h"
 #include "resource/asset/animation_clip_asset.h"

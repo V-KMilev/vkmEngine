@@ -4,6 +4,9 @@
 #include "ecs/scene.h"
 #include "io/scene/scene_components.h"
 #include "resource/resource_manager.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/terrain_asset.h"
 
 namespace Vkm::Engine::SceneAssets {
 
@@ -35,14 +38,15 @@ void forEachMaterialOf(
     const ResourceManager& resources,
     const std::function<void(MaterialHandle)>& visit
 ) {
-    for (const MaterialHandle& material : refs.handles.materials) visit(material);
+    for (const auto& [type, key] : refs.handles) {
+        if (type == AssetType::Material) visit(MaterialHandle{key});
+        if (type != AssetType::Terrain) continue;
+        const TerrainAsset* terrain = resources.tryGet(TerrainHandle{key});
+        if (terrain) terrain->forEachReference(visit, [](MeshHandle) {});
+    }
     for (const auto& [type, name] : refs.names) {
         if (type != AssetType::Material) continue;
         if (const MaterialHandle named = resources.findByName<MaterialAsset>(name)) visit(named);
-    }
-    for (const TerrainHandle& terrain : refs.handles.terrains) {
-        const TerrainAsset* held = resources.tryGet(terrain);
-        if (held) held->forEachReference(visit, [](MeshHandle) {});
     }
 }
 

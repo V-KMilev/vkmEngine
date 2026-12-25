@@ -380,8 +380,7 @@ void SceneSession::clearWorld(FrameContext& ctx, EditorState& state) {
     // The behaviors get onDestroy while their world and their code still exist.
     m_behaviors.endSession(ctx.scene);
     ctx.scene.clear();
-    ResourceManager replaced;
-    ctx.resources.swap(replaced);
+    ctx.resources.clear();
     resetDocument(ctx, state, {});
 }
 

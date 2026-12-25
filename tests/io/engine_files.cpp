@@ -163,7 +163,7 @@ TEST("the engine's default look is a material's own values, and water and sea ar
     };
     for (const char* name : looks) {
         const MaterialAsset look = engineLook(name, resources);
-#define VKM_TEST_NO_MAP(key, member, slot, usage, doc) CHECK(!look.member);
+#define VKM_TEST_NO_MAP(key, member, slot, usage) CHECK(!look.member);
         VKM_MATERIAL_MAPS(VKM_TEST_NO_MAP)
 #undef VKM_TEST_NO_MAP
     }

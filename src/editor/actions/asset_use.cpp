@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <unordered_set>
 #include <vector>
 
@@ -25,22 +24,6 @@ namespace Vkm::Engine::AssetUse {
 namespace {
 
 using EntityRefs = SceneAssets::EntityAssetRefs;
-using AssetRefs  = ComponentSerializer::AssetRefs;
-
-template<typename Asset>
-void markByName(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    for (const auto& [type, name] : refs.names) {
-        if (type != ASSET_TYPE<Asset>) continue;
-        if (const Handle<Asset> h = resources.findByName<Asset>(name)) used.mark(h.id());
-    }
-}
-
-template<auto List>
-void markKindNamed(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    using Asset = typename std::decay_t<decltype(refs.handles.*List)>::value_type::Asset;
-    for (const Handle<Asset>& h : refs.handles.*List) used.mark(h.id());
-    markByName<Asset>(refs, resources, used);
-}
 
 void materialsNamed(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
     const auto mark = [&](MaterialHandle material) { used.mark(material.id()); };
@@ -57,7 +40,7 @@ void materialsInUse(const EntityRefs& refs, const ResourceManager& resources, Us
 }
 
 void meshesInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    markKindNamed<&AssetRefs::meshes>(refs, resources, used);
+    markNamed(AssetType::Mesh, refs, resources, used);
     const auto mark = [&](MeshHandle mesh) { used.mark(mesh.id()); };
     resources.forEachOfType<TerrainAsset>([&](TerrainHandle, const TerrainAsset& terrain) {
         terrain.forEachReference([](MaterialHandle) {}, mark);
@@ -76,7 +59,7 @@ void markOtherReads(const ResourceManager& resources, UsedSlots& used) {
 }
 
 void texturesInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    markKindNamed<&AssetRefs::textures>(refs, resources, used);
+    markNamed(AssetType::Texture, refs, resources, used);
     // Also a material that no entity uses names its textures.
     resources.forEachOfType<MaterialAsset>([&](MaterialHandle, const MaterialAsset& m) {
         for (const TexField& f : MATERIAL_TEXTURE_FIELDS) {
@@ -87,7 +70,7 @@ void texturesInUse(const EntityRefs& refs, const ResourceManager& resources, Use
 }
 
 void skeletonsInUse(const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    markKindNamed<&AssetRefs::skeletons>(refs, resources, used);
+    markNamed(AssetType::Skeleton, refs, resources, used);
     // A mesh and a clip name their skeleton with a string.
     const auto claimByName = [&](const std::string& name) {
         if (const SkeletonHandle rig = resources.findByName<SkeletonAsset>(name)) {
@@ -108,7 +91,7 @@ void clipsInUse(
     const ResourceManager& resources,
     UsedSlots& used
 ) {
-    markKindNamed<&AssetRefs::clips>(refs, resources, used);
+    markNamed(AssetType::AnimationClip, refs, resources, used);
     // The clip that a crossfade is leaving is not saved, but it is still sampled.
     scene.forEach<Animator>([&](EntityId, const Animator& a) {
         if (a.fadeFrom) used.mark(a.fadeFrom.id());
@@ -118,17 +101,20 @@ void clipsInUse(
 } // namespace
 
 void markNamed(AssetType type, const EntityRefs& refs, const ResourceManager& resources, UsedSlots& used) {
-    switch (type) {
-        case AssetType::Material:      materialsNamed(refs, resources, used); break;
-        case AssetType::Texture:       markKindNamed<&AssetRefs::textures>(refs, resources, used); break;
-        case AssetType::Mesh:          markKindNamed<&AssetRefs::meshes>(refs, resources, used); break;
-        case AssetType::Skeleton:      markKindNamed<&AssetRefs::skeletons>(refs, resources, used); break;
-        case AssetType::AnimationClip: markKindNamed<&AssetRefs::clips>(refs, resources, used); break;
-        case AssetType::AudioClip:     markKindNamed<&AssetRefs::sounds>(refs, resources, used); break;
-        case AssetType::Terrain:       markKindNamed<&AssetRefs::terrains>(refs, resources, used); break;
-        case AssetType::Font:          markKindNamed<&AssetRefs::fonts>(refs, resources, used); break;
-        case AssetType::Count:         break;
+    if (type == AssetType::Material) {
+        materialsNamed(refs, resources, used);
+        return;
     }
+    for (const auto& [kind, key] : refs.handles) {
+        if (kind == type) used.mark(key.index);
+    }
+    withAssetKind(type, [&](auto asked) {
+        using Asset = typename decltype(asked)::Type;
+        for (const auto& [kind, name] : refs.names) {
+            if (kind != type) continue;
+            if (const Handle<Asset> h = resources.findByName<Asset>(name)) used.mark(h.id());
+        }
+    });
 }
 
 void markUsed(

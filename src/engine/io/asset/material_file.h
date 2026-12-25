@@ -23,7 +23,7 @@ struct TexField {
     TextureUsage      usage;
 };
 // Sized by the macro, so that no row is left empty when a map is removed.
-#define VKM_MATERIAL_MAP_FIELD(key, member, slot, usage, doc) {#key, &MaterialAsset::member, TextureUsage::usage},
+#define VKM_MATERIAL_MAP_FIELD(key, member, slot, usage) {#key, &MaterialAsset::member, TextureUsage::usage},
 inline constexpr std::array<TexField, MATERIAL_MAP_COUNT> MATERIAL_TEXTURE_FIELDS = {{
     VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_FIELD)
 }};

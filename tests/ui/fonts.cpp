@@ -16,7 +16,7 @@ using namespace Vkm::Engine;
 using namespace Vkm::Test;
 namespace fs = std::filesystem;
 
-TEST("a host loads the engine's font and the project's, which a scene's load keeps, and a text naming no font draws in the engine's") {
+TEST("a host loads the engine's font and the project's, which a clear keeps, and a text naming no font draws in the engine's") {
     const fs::path root     = openCookingProject();
     const std::string title = "assets/fonts/title.ttf";
     addProjectFont(root, title);
@@ -33,9 +33,8 @@ TEST("a host loads the engine's font and the project's, which a scene's load kee
     CHECK(!resources.get(project).isHidden());
     CHECK(resources.get(project).pixelHeight == Cook::FONT_BAKE_PIXELS);
 
-    // As a scene load does.
-    ResourceManager staging;
-    resources.swap(staging);
+    // As the editor does for another project.
+    resources.clear();
     CHECK(uiFont(resources, "") == engine);
     CHECK(uiFont(resources, title) == project);
 

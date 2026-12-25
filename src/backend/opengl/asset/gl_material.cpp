@@ -26,7 +26,7 @@ struct MapBinding {
     uint32_t          slot;
 };
 constexpr MapBinding MATERIAL_MAPS[] = {
-#define VKM_MATERIAL_MAP_BINDING(key, member, slot, usage, doc) \
+#define VKM_MATERIAL_MAP_BINDING(key, member, slot, usage) \
     {&MaterialAsset::member, GLBindings::TextureSlots::slot},
     VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_BINDING)
 #undef VKM_MATERIAL_MAP_BINDING

@@ -29,7 +29,7 @@ std::atomic<uint64_t> g_nextUid{0};
 } // namespace
 
 struct TakenAssets::Values {
-#define VKM_TAKEN_KIND(tag, type, name, dir, cooked) std::declval<std::tuple<std::vector<type>>>(),
+#define VKM_TAKEN_KIND(tag, type, name, cooked) std::declval<std::tuple<std::vector<type>>>(),
     using Kinds = decltype(std::tuple_cat(VKM_ASSET_KINDS(VKM_TAKEN_KIND) std::declval<std::tuple<>>()));
 #undef VKM_TAKEN_KIND
 
@@ -114,7 +114,7 @@ bool ResourceManager::refusedClip(const AnimationClipAsset& clip) {
 ResourceManager::ResourceManager()
     : m_loads(std::make_shared<AsyncLoadQueue>())
 {
-#define VKM_MAKE_SLOT(tag, type, name, dir, cooked) m_slots[placeOf<type>()] = std::make_unique<Slot<type>>();
+#define VKM_MAKE_SLOT(tag, type, name, cooked) m_slots[placeOf<type>()] = std::make_unique<Slot<type>>();
     VKM_ASSET_KINDS(VKM_MAKE_SLOT)
 #undef VKM_MAKE_SLOT
 }
@@ -138,12 +138,11 @@ void ResourceManager::swap(ResourceManager& other) noexcept {
         ++each->m_revision;
         each->m_kinds.fill({each->m_revision, each->m_revision});
     }
-    LOG_INFO("Swap committed");
 }
 
 AssetSet ResourceManager::worldAssets() const {
     AssetSet world;
-#define VKM_WORLD_KIND(tag, Asset, kindName, dir, cooked)                         \
+#define VKM_WORLD_KIND(tag, Asset, kindName, cooked)                              \
     forEachOfType<Asset>([&](Handle<Asset> handle, const Asset& asset) {          \
         if (isWorldAsset(AssetType::tag, asset)) world.add(handle);               \
     });
@@ -167,7 +166,7 @@ void ResourceManager::dropKind(const Dropped& dropped, std::vector<T>& into) {
 
 TakenAssets ResourceManager::dropWorldAssets(const Dropped& dropped) {
     TakenAssets taken;
-#define VKM_DROP_KIND(tag, Asset, kindName, dir, cooked) \
+#define VKM_DROP_KIND(tag, Asset, kindName, cooked) \
     dropKind<Asset>(dropped, std::get<std::vector<Asset>>(taken.m_values->kinds));
     VKM_ASSET_KINDS(VKM_DROP_KIND)
 #undef VKM_DROP_KIND
@@ -176,7 +175,7 @@ TakenAssets ResourceManager::dropWorldAssets(const Dropped& dropped) {
 
 std::string ResourceManager::nameOf(AssetType type, StorageIndex key) const {
     switch (type) {
-#define VKM_NAME_OF(tag, Asset, kindName, dir, cooked)               \
+#define VKM_NAME_OF(tag, Asset, kindName, cooked)                    \
         case AssetType::tag: {                                       \
             const Handle<Asset> handle{key};                         \
             return isAlive(handle) ? get(handle).name() : std::string(); \
