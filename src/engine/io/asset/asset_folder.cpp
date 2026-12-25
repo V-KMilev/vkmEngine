@@ -216,6 +216,7 @@ void AssetFolder::open() {
     m_savedTable  = table;
     m_unsaved     = false;
     ++m_revision;
+    ++m_namesRevision;
 }
 
 void AssetFolder::mergeSaved() {
@@ -238,6 +239,7 @@ void AssetFolder::mergeSaved() {
     m_savedFailed = std::move(failed);
     m_savedTable  = table;
     ++m_revision;
+    ++m_namesRevision;
 }
 
 void AssetFolder::readTable(
@@ -345,6 +347,10 @@ std::optional<TableRow> AssetFolder::find(const std::string& name, const std::st
 
 bool AssetFolder::contains(const std::string& name) const {
     const std::shared_lock<std::shared_mutex> lock(m_lock);
+    return hasRow(name);
+}
+
+bool AssetFolder::hasRow(const std::string& name) const {
     const auto it = m_rows.lower_bound({name, std::string{}});
     return it != m_rows.end() && it->first.first == name;
 }
@@ -386,9 +392,19 @@ bool AssetFolder::hasTable() const {
     return m_savedTable.has_value();
 }
 
-void AssetFolder::changed() {
+uint64_t AssetFolder::namesRevision() const {
+    const std::shared_lock<std::shared_mutex> lock(m_lock);
+    return m_namesRevision;
+}
+
+void AssetFolder::rowsChanged() {
     ++m_revision;
     m_unsaved = true;
+}
+
+void AssetFolder::namesChanged() {
+    ++m_namesRevision;
+    rowsChanged();
 }
 
 std::optional<FileStamp> AssetFolder::stampNow(const std::string& input) {
@@ -439,12 +455,15 @@ void AssetFolder::addRows(
 ) {
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     for (const auto& [file, stamp] : stamps) m_stamps[file] = stamp;
+    bool named = false;
     for (TableRow& row : rows) {
+        named = named || !hasRow(row.name);
         RowKey key{row.name, row.use};
         m_failed.erase(key);
         m_rows[std::move(key)] = std::move(row);
     }
-    changed();
+    if (named) namesChanged();
+    else       rowsChanged();
 }
 
 void AssetFolder::replaceFileRows(
@@ -460,13 +479,15 @@ void AssetFolder::replaceFileRows(
                 return made.name == name && made.cooked == plain->second.cooked;
             });
         };
-        eraseWhere(m_rows, [&](const TableRow& row) {
+        const bool charts = eraseWhere(m_rows, [&](const TableRow& row) {
             return row.use == LIGHTMAP_USE && AssetName::fileOf(row.name) == file && !isSame(row.name);
         });
-        eraseWhere(m_rows, [&](const TableRow& row) {
+        const bool plain = eraseWhere(m_rows, [&](const TableRow& row) {
             return row.use.empty() && AssetName::fileOf(row.name) == file;
         });
         m_failed.erase({file, {}});
+        // The new rows may lack a name that these had, and addRows() sees only names that come.
+        if (charts || plain) namesChanged();
     }
     addRows(std::move(rows), stamps);
 }
@@ -474,7 +495,7 @@ void AssetFolder::replaceFileRows(
 void AssetFolder::fail(TableRow row) {
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     RowKey key{row.name, row.use};
-    if (m_rows.erase(key) > 0) changed();
+    if (m_rows.erase(key) > 0) namesChanged();
     m_failed[std::move(key)] = std::move(row);
 }
 
@@ -501,7 +522,7 @@ bool AssetFolder::dropFile(const std::string& file) {
     m_stamps.erase(file);
     m_stamps.erase(AssetName::settingsOf(file));
     if (!served && !failed) return false;
-    changed();
+    namesChanged();
     return true;
 }
 
@@ -538,7 +559,7 @@ void AssetFolder::moveFile(const std::string& from, const std::string& to) {
         stamp.key() = now;
         m_stamps.insert(std::move(stamp));
     }
-    changed();
+    namesChanged();
 }
 
 bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {

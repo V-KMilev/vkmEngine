@@ -39,7 +39,7 @@ struct DetailText {
 /**
  * @brief What the Asset Browser needs to know about one kind of asset.
  *
- * `rows`, `detail` and `find` are never null.
+ * `rows`, `revision`, `detail` and `find` are never null.
  */
 struct BrowserKind {
     /// What the main action of a kind does.
@@ -64,20 +64,22 @@ struct BrowserKind {
         const char* hint  = nullptr;  ///< What the user must do when the item is disabled.
     };
 
-    using RowsFn   = void (*)(const ResourceManager&, const RowSink&);
-    using DetailFn = DetailText (*)(const ResourceManager&, StorageIndex);
-    using BadgeFn  = const char* (*)(const TileContext&, StorageIndex);
-    using FindFn   = StorageIndex (*)(const ResourceManager&, const std::string&);
+    using RowsFn     = void (*)(const ResourceManager&, const RowSink&);
+    using RevisionFn = uint64_t (*)(const ResourceManager&);
+    using DetailFn   = DetailText (*)(const ResourceManager&, StorageIndex);
+    using BadgeFn    = const char* (*)(const TileContext&, StorageIndex);
+    using FindFn     = StorageIndex (*)(const ResourceManager&, const std::string&);
 
-    AssetType   type   = AssetType::Count;
-    const char* label  = "";
+    AssetType   type     = AssetType::Count;
+    const char* label    = "";
     Empty       empty;
     Action      action;
     Assign      assign;
-    RowsFn      rows   = nullptr;
-    DetailFn    detail = nullptr;  ///< The facts about a loaded asset for its tooltip.
-    FindFn      find   = nullptr;  ///< Finds a loaded asset by its name. Returns a null key when there is none.
-    BadgeFn     badge  = nullptr;  ///< A word for the corner of the tile, when the picture alone does not say what the asset holds. Null for a kind without badges.
+    RowsFn      rows     = nullptr;
+    RevisionFn  revision = nullptr;  ///< Moves with every change of the kind's loaded assets (ResourceManager::revision).
+    DetailFn    detail   = nullptr;  ///< The facts about a loaded asset for its tooltip.
+    FindFn      find     = nullptr;  ///< Finds a loaded asset by its name. Returns a null key when there is none.
+    BadgeFn     badge    = nullptr;  ///< A word for the corner of the tile, when the picture alone does not say what the asset holds. Null for a kind without badges.
 };
 
 /// The texts of the Prefabs row, which comes after the asset kinds.

@@ -69,6 +69,44 @@ TEST("a host says it cooks once a cooker is installed, and not once it is taken 
     CHECK(cooks());
     setCooker(nullptr);
     CHECK(!cooks());
+TEST("the names in a folder's table have a revision of their own, which one more use of an asset does not move") {
+    openCookingProject();
+    AssetFolder& folder     = AssetFolder::project();
+    const std::string crate = "assets/crate.gltf:mesh0";
+    folder.addRows({{crate, {}, AssetType::Mesh, 21, {}}}, {});
+
+    const uint64_t rows  = folder.revision();
+    const uint64_t names = folder.namesRevision();
+    folder.addRows({{crate, LIGHTMAP_USE, AssetType::Mesh, 22, {}}}, {});
+    CHECK(folder.revision() != rows);
+    CHECK(folder.namesRevision() == names);
+
+    folder.addRows({{"assets/barrel.gltf:mesh0", {}, AssetType::Mesh, 23, {}}}, {});
+    const uint64_t added = folder.namesRevision();
+    CHECK(added != names);
+    folder.dropFile("assets/barrel.gltf");
+    CHECK(folder.namesRevision() != added);
+}
+
+TEST("the names' revision moves when a file cooked again gives fewer names, or none") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    const TableRow crate{"assets/crate.gltf:mesh0", {}, AssetType::Mesh, 21, {}};
+    const TableRow lid{"assets/crate.gltf:mesh1", {}, AssetType::Mesh, 22, {}};
+    folder.addRows({crate, lid, {crate.name, LIGHTMAP_USE, AssetType::Mesh, 23, {}}}, {});
+
+    // The crate is as it was, so the row with its coordinates for baked light stays.
+    const uint64_t both = folder.namesRevision();
+    folder.replaceFileRows("assets/crate.gltf", {crate}, {});
+    REQUIRE(folder.namesOf(AssetType::Mesh) == std::vector<std::string>{crate.name});
+    const uint64_t one = folder.namesRevision();
+    CHECK(one != both);
+
+    folder.replaceFileRows("assets/crate.gltf", {}, {});
+    REQUIRE(folder.namesOf(AssetType::Mesh).empty());
+    CHECK(folder.namesRevision() != one);
+}
+
 }
 
 TEST("a cook writes each name's row and the stamps of what it read, and the table reads back as written") {

@@ -542,7 +542,8 @@ TEST("an asset added is in the browser's rail and grid at once, a material's map
         return texture;
     };
     resources.add(picture(50), "assets/textures/first.png");
-    look();
+    // A new panel counts one kind in each frame.
+    for (size_t kind = 0; kind < static_cast<size_t>(AssetType::Count); ++kind) look();
     const Seen before = look();
     REQUIRE(before.words.find("first") != std::string::npos);
     const Seen still = look();
@@ -586,6 +587,13 @@ TEST("in a narrow Assets window every control of the toolbar is there, on lines 
         ImGui::PopID();
         ImGui::EndChild();
         ImGui::EndChild();
+    // A material that changes in each frame, as under a dragged slider, holds up no other kind's count.
+    const MaterialHandle dragged = resources.findByName<MaterialAsset>("assets/materials/wall.material");
+    REQUIRE(dragged);
+    const auto drag = [&] {
+        resources.edit(dragged).roughness *= 0.9f;
+        resources.commit(dragged);
+        return look();
     };
     pointer.frame(draw);
     ImGui::ActivateItemByID(materials);
@@ -657,6 +665,11 @@ TEST("a kind of asset with nothing yet says so, and its verb is the empty state'
         }
         CHECK(!picker->Active);
     }
+    const Seen uncounted = drag();
+    resources.add(MeshAsset{}, "assets/crate.gltf:mesh0");
+    Seen last;
+    for (size_t kind = 0; kind < static_cast<size_t>(AssetType::Count); ++kind) last = drag();
+    CHECK(last.rail != uncounted.rail);
 }
 
 TEST("the Assets window's Prefabs row lists the project's prefabs, and one saved since") {
@@ -912,6 +925,15 @@ TEST("a file read for two uses is one tile in the Assets window, its color's, an
     listRows(*kindOf(AssetType::Texture), resources, {file}, "", rows);
     REQUIRE(rows.size() == 1u);
     CHECK(rows[0].key == color.key);
+    CHECK(countRows(*kindOf(AssetType::Texture), resources, {file}, "") == 1u);
+
+    // A name finds only what is read as color.
+    const std::string bumps = "assets/textures/bumps.png";
+    resources.add(picture(TextureUsage::Normal), bumps);
+    listRows(*kindOf(AssetType::Texture), resources, {file, bumps}, "", rows);
+    CHECK(rows.size() == 2u);
+    CHECK(std::all_of(rows.begin(), rows.end(), [](const AssetRow& row) { return row.loaded; }));
+    CHECK(countRows(*kindOf(AssetType::Texture), resources, {file, bumps}, "") == 2u);
 
     MaterialAsset bark;
     bark.normalTexture = normal;

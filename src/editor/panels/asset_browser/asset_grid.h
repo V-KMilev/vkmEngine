@@ -16,14 +16,14 @@ struct EditorContext;
 struct FileModals;
 class ResourceManager;
 
-/// What a list of rows was made from: the revision of the assets, the revision of the library, and the search.
+/// What the list of a kind was made from: the revision of its loaded assets, the revision of the library's names, and the search.
 struct ListedAt {
-    uint64_t    resources = ~0ull;
-    uint64_t    library   = ~0ull;
+    uint64_t    loaded  = ~0ull;
+    uint64_t    library = ~0ull;
     std::string filter;
 
-    bool operator!=(const ListedAt& other) const {
-        return resources != other.resources || library != other.library || filter != other.filter;
+    bool operator==(const ListedAt& other) const {
+        return loaded == other.loaded && library == other.library && filter == other.filter;
     }
 };
 
@@ -42,6 +42,14 @@ void listRows(
     const std::vector<std::string>& library,
     const char* filter,
     std::vector<AssetRow>& out
+);
+
+/// How many rows listRows() gives for the same arguments, without keeping them.
+size_t countRows(
+    const BrowserKind& kind,
+    const ResourceManager& resources,
+    const std::vector<std::string>& library,
+    const char* filter
 );
 
 /// What the Asset Browser gives its grid in each frame.
@@ -78,7 +86,7 @@ class AssetGrid {
         bool draw(EditorContext& ec, const BrowserKind& kind, const GridView& view, FileModals& modals);
 
     private:
-        /// List the assets again when the assets, the library, the kind or the search has changed.
+        /// List the assets again when the kind, its loaded assets, the library or the search has changed.
         void list(EditorContext& ec, const BrowserKind& kind, const GridView& view);
 
         /**

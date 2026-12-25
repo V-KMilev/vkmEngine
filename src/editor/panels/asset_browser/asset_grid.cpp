@@ -1,6 +1,9 @@
 #include "panels/asset_browser/asset_grid.h"
 
 #include <algorithm>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
 #include <imgui.h>
 
@@ -20,7 +23,33 @@
 #include "ui/widgets/surfaces.h"
 
 namespace Vkm::Engine {
+
+namespace {
+
+void eachListed(
+    const BrowserKind& kind,
+    const ResourceManager& resources,
+    const std::vector<std::string>& library,
+    const char* filter,
+    const RowSink& sink
+) {
+    // One row a file. A loaded asset comes before the library's name for it.
+    std::unordered_set<std::string> listed;
+    listed.reserve(library.size());
+    kind.rows(resources, [&](const AssetRow& row) {
         if (!listsAsset(row.name, filter)) return;
+        // A file read for two uses is two textures of one name. Its tile shows the one read as color, which a name finds.
+        const StorageIndex found = kind.find(resources, row.name);
+        const bool shown = !found || found == row.key;
+        if (shown && listed.insert(row.name).second) sink(row);
+    });
+    for (const std::string& name : library) {
+        if (!listsAsset(name, filter) || !listed.insert(name).second) continue;
+        sink(AssetRow{{}, name, 0, false, PreviewCache::libraryKey(kind.type, name)});
+    }
+}
+
+} // namespace
 
 void listRows(
     const BrowserKind& kind,
@@ -30,21 +59,19 @@ void listRows(
     std::vector<AssetRow>& out
 ) {
     out.clear();
-    kind.rows(resources, [&](const AssetRow& row) {
-        if (!matchesFilter(row.name.c_str(), filter)) return;
-        // A file read for two uses is two textures of one name. Its tile shows the one read as color, which a name finds.
-        const StorageIndex found = kind.find(resources, row.name);
-        if (!found || found == row.key) out.push_back(row);
-    });
-    for (const std::string& name : library) {
-        if (!matchesFilter(name.c_str(), filter)) continue;
-        out.push_back(AssetRow{{}, name, 0, false, PreviewCache::libraryKey(kind.type, name)});
-    }
-    // One tile a file. Stable, so a loaded row stays ahead of the library's.
-    const auto byName   = [](const AssetRow& a, const AssetRow& b) { return a.name < b.name; };
-    const auto sameFile = [](const AssetRow& a, const AssetRow& b) { return a.name == b.name; };
-    std::stable_sort(out.begin(), out.end(), byName);
-    out.erase(std::unique(out.begin(), out.end(), sameFile), out.end());
+    eachListed(kind, resources, library, filter, [&](const AssetRow& row) { out.push_back(row); });
+    std::sort(out.begin(), out.end(), [](const AssetRow& a, const AssetRow& b) { return a.name < b.name; });
+}
+
+size_t countRows(
+    const BrowserKind& kind,
+    const ResourceManager& resources,
+    const std::vector<std::string>& library,
+    const char* filter
+) {
+    size_t count = 0;
+    eachListed(kind, resources, library, filter, [&](const AssetRow&) { ++count; });
+    return count;
 }
 
 bool AssetGrid::draw(EditorContext& ec, const BrowserKind& kind, const GridView& view, FileModals& modals) {
@@ -71,8 +98,8 @@ bool AssetGrid::draw(EditorContext& ec, const BrowserKind& kind, const GridView&
 }
 
 void AssetGrid::list(EditorContext& ec, const BrowserKind& kind, const GridView& view) {
-    const ListedAt listed{ec.frame.resources.revision(), view.libraryAt, view.filter};
-    if (listed != m_listedAt || kind.type != m_listedKind) {
+    const ListedAt listed{kind.revision(ec.frame.resources), view.libraryAt, view.filter};
+    if (!(listed == m_listedAt) || kind.type != m_listedKind) {
         listRows(kind, ec.frame.resources, view.library, view.filter, m_rows);
         m_listedAt   = listed;
         m_listedKind = kind.type;
