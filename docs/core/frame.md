@@ -48,7 +48,7 @@ Each system runs in exactly one `SystemStage` (`core/system.h`), in a tick and i
 
 A long frame saves up only `Config::MAX_FRAME_ACCUMULATOR` seconds. Otherwise one slow frame would owe so many ticks that the next frame is slower still. A networked client ticks a little faster or slower to stay in time with its server. It changes how fast time is saved up, and never the step ([Pacing](../net/inside.md#pacing)).
 
-**Between two ticks.** A frame falls between ticks. So before the frame's stages run, every moving body is carried on from its last tick, as the next step would carry it. After them it is put back ([Drawn between ticks](../physics/inside.md#drawn-between-ticks)).
+**Between two ticks.** A frame falls between ticks. So before the frame's stages run, every moving body is carried on from its last tick, as the next step would carry it, and what an `Animation` moves takes its pose of that moment. After them both are put back ([Drawn between ticks](../physics/inside.md#drawn-between-ticks)).
 
 **When ticks wait.** Two things hold the ticks back, and the clock then stops for the world (`Clock::setWorldWaiting`):
 

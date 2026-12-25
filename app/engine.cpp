@@ -19,6 +19,7 @@
 #include "core/project_boot.h"
 #include "core/services.h"
 #include "debug/draw/debug_draw.h"
+#include "system/animation/animation_system.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/ui/ui_system.h"
 
@@ -41,9 +42,10 @@ constexpr bool SHOWS_DEBUG_DRAWING = true;
 } // namespace
 
 struct Engine::Parts {
-    Services   services;
-    DebugDraw  debug;       ///< What FrameContext::debug points to in a host that shows frames.
-    DrawnAhead drawnAhead;
+    Services               services;
+    DebugDraw              debug;     ///< What FrameContext::debug points to in a host that shows frames.
+    DrawnAhead             drawnAhead;
+    std::vector<DrawnPose> animated;  ///< What the Animations move, for drawnAhead.
 };
 
 Engine::Engine()
@@ -228,7 +230,8 @@ void Engine::runFrameStages() {
     const NetSession::Drawn drawn(m_frame.net, m_frame.scene, m_frame.clock.deltaTime());
 
     const float ahead = m_frame.window ? m_frame.clock.secondsPastTick() : 0.0f;
-    m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep());
+    AnimationSystem::gatherDrawnPoses(m_frame.scene, m_frame.net, ahead, m_parts->animated);
+    m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep(), m_parts->animated);
     runStages(&System::update);
     m_parts->drawnAhead.putBack(m_frame.scene);
 }

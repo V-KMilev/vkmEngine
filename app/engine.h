@@ -195,7 +195,7 @@ class Engine {
         /// Build it.
         uint64_t buildSpawn(uint64_t most);
 
-        /// Run update() in every stage, with the moving bodies placed where they are by now (DrawnAhead).
+        /// Run update() in every stage, with the moving bodies, and what an Animation moves, placed where they are by now (DrawnAhead).
         void runFrameStages();
 
         /**

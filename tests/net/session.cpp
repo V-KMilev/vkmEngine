@@ -26,6 +26,7 @@
 #include "base/math/rotation.h"
 #include "core/clock.h"
 #include "core/input_map.h"
+#include "ecs/component/animation/animation.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -49,6 +50,7 @@
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/collider_fit.h"
+#include "system/animation/animation_system.h"
 #include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
@@ -664,10 +666,45 @@ TEST("a kinematic part of a prefab that the server moves is drawn between ticks 
         const float from = positionOf(client, ownHere).x;
         const float tick = match.client.clock().fixedStep();
         DrawnAhead ahead;
-        ahead.carry(client, match.clientNet(), 0.5f * tick, tick);
+        ahead.carry(client, match.clientNet(), 0.5f * tick, tick, {});
         CHECK_NEAR(positionOf(client, towedHere), at, 1e-4f);
         CHECK_NEAR(positionOf(client, ownHere).x - from, 0.5f * step, 1e-3f);
         ahead.putBack(client);
+    });
+}
+
+TEST("a part that an Animation moves on what the server moves is drawn between ticks at a client too") {
+    const float speed = 2.0f;
+    EntityId towed;
+    Match match([&](Scene& scene) { towed = addPlacedCrate(scene, {8.0f, 3.0f, 0.0f}); });
+    EntityId fan;
+    match.play(120, [&](int frame) {
+        Scene& server = match.server.scene();
+        Scene& client = match.client.scene();
+        const EntityId carrier = HierarchyOperations::parentOf(client, sameSlot(client, towed));
+        if (frame < 120) server.get<Transform>(HierarchyOperations::parentOf(server, towed)).position.x += 0.05f;
+        if (frame == 60) {
+            Animation sliding;
+            sliding.position.addKeyframe(0.0f, glm::vec3(0.0f));
+            sliding.position.addKeyframe(10.0f, {10.0f * speed, 0.0f, 0.0f});
+            fan = client.createEntity();
+            client.add(fan, Transform{});
+            client.add(fan, sliding);
+            HierarchyOperations::setParent(client, fan, carrier);
+        }
+        if (frame < 120) return;
+        REQUIRE(match.clientNet().isInterpolated(client, carrier));
+
+        const Transform left = client.get<Transform>(fan);
+        const float tick     = match.client.clock().fixedStep();
+        std::vector<DrawnPose> animated;
+        AnimationSystem::gatherDrawnPoses(client, match.clientNet(), 0.5f * tick, animated);
+        DrawnAhead ahead;
+        ahead.carry(client, match.clientNet(), 0.5f * tick, tick, animated);
+        CHECK(left.position.x > 1.0f);
+        CHECK_NEAR(client.get<Transform>(fan).position.x - left.position.x, 0.5f * tick * speed, 1e-4f);
+        ahead.putBack(client);
+        CHECK(client.get<Transform>(fan).position == left.position);
     });
 }
 

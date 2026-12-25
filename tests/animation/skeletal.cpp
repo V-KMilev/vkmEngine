@@ -764,7 +764,7 @@ TEST("a tick finds a socket where the tick's pose put it, wherever a frame betwe
     const glm::vec3 placed = world.scene.get<Transform>(hat).position;
 
     // A frame 8 ms past its tick, as Engine::run draws it.
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep(), {});
     world.poses = &drawn;
     sockets.update(world);
     const glm::vec3 shown = world.scene.get<Transform>(hat).position;
@@ -804,7 +804,7 @@ TEST("a socketed item a frame drops, unsockets or hangs from another parent stay
 
     // Between ticks, the hat is dropped, the sword moves to the rack, and the torch leaves its bone but stays the character's child.
     DrawnAhead ahead;
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep(), {});
     sockets.update(world);
     const glm::vec3 dropped(3.0f, 0.0f, 1.0f);
     const glm::vec3 racked(0.0f, 1.0f, 0.0f);

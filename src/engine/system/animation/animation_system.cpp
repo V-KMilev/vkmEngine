@@ -17,6 +17,7 @@
 #include "net/net_session.h"
 #include "vkm_platform/threading/thread_pool.h"
 #include "system/animation/playback.h"
+#include "system/physics/drawn_ahead.h"
 
 namespace Vkm::Engine {
 
@@ -94,6 +95,37 @@ void AnimationSystem::poseAt(const Animation& animation, float time, Transform& 
     if (!animation.position.keyframes.empty()) transform.position = animation.position.valueAt(time);
     if (!animation.rotation.keyframes.empty()) transform.rotation = animation.rotation.valueAt(time);
     if (!animation.scale.keyframes.empty())    transform.scale    = animation.scale.valueAt(time);
+}
+
+void AnimationSystem::gatherDrawnPoses(
+    const Scene& scene,
+    const NetSession& net,
+    float ahead,
+    std::vector<DrawnPose>& poses
+) {
+    poses.clear();
+    if (ahead <= 0.0f) return;
+
+    PROFILE_SCOPE("AnimationsAhead");
+    scene.forEach<Animation, Transform>([&](EntityId id, const Animation& animation, const Transform& at) {
+        if (animation.playing && net.simulates(scene, id)) poses.push_back({id, at});
+    });
+    Platform::parallelFor(poses.size(), [&](size_t i) {
+        Transform& at = poses[i].local;
+        const Animation& animation = scene.get<Animation>(poses[i].entity);
+
+        // What something else has moved since the tick stays there.
+        Transform left = at;
+        poseAt(animation, animation.time, left);
+        if (left.position != at.position || left.rotation != at.rotation || left.scale != at.scale) return;
+
+        const float duration = Animation::computeDuration(animation);
+        const float delta    = ahead * animation.speed;
+        float time = animation.time;
+        const HeadMove move = advanceHead(time, duration, delta, animation.looping);
+        if (move == HeadMove::Wrapped && !endsWhereItBegan(animation, duration)) time = delta > 0.0f ? duration : 0.0f;
+        poseAt(animation, time, at);
+    });
 }
 
 } // namespace Vkm::Engine
