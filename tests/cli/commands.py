@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import re
 import subprocess
 import unittest
@@ -11,7 +12,7 @@ from pathlib import Path
 import _vkm
 from _vkm import vkm
 
-from vkmcli import build, engine, package, project  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import build, doctor, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
 
 
 def described(folder) -> project.Project:
@@ -206,6 +207,28 @@ class Commands(unittest.TestCase):
         other = where / "tools" / "clang++"
         self.assertEqual(configured(where / "game", package_dir, other), f"the compiler {other}")
         self.assertIsNone(build.configured_for_another(where / "none", where / "game", configure, None, remembered))
+
+    @unittest.skipIf(os.name == "nt", "the pinned compiler for Windows brings its headers")
+    def test_a_build_that_fails_without_the_systems_c_headers_says_what_to_install_as_doctor_does(self):
+        made = layout()
+        pinned = engine.Engine(engine.development().file)
+        pinned.said["pinned"] = True
+
+        def said_with(header: Path) -> tuple:
+            """Return what a build that fails says, and what doctor says, where `header` is the C library's."""
+            built, checked = io.StringIO(), io.StringIO()
+            with mock.patch.object(toolchain, "C_HEADER", header):
+                with mock.patch.object(build, "tools_on_path"), mock.patch.object(build, "cmake_build", return_value=1):
+                    with contextlib.redirect_stderr(built):
+                        self.assertEqual(build.build_module(made, pinned), 1)
+                with mock.patch.object(doctor, "development", lambda: pinned), contextlib.redirect_stdout(checked):
+                    doctor.cmd_doctor(types.SimpleNamespace(project=made.root))
+            return built.getvalue(), re.search(r"C headers +(.+)\n +-> (.+)", checked.getvalue())
+
+        self.assertEqual(said_with(Path(__file__)), ("", None))
+        built, checked = said_with(made.root / "none.h")
+        self.assertIn("libc6-dev", built)
+        self.assertEqual(built, "vkm: {}\n     {}\n".format(*checked.groups()))
 
     def test_a_project_named_in_any_script_reads_and_prints_whatever_the_systems_code_page(self):
         named = _vkm.scratch("utf8") / "named"

@@ -355,7 +355,8 @@ def assemble_in_place(choices: Package, engine: Engine, module: Path) -> Path:
         made = assemble(choices, engine, module, partial / out.name)
         if choices.archive:
             with step("archiving"):
-                shutil.make_archive(str(partial / out.name), ARCHIVE[0], root_dir=partial, base_dir=out.name)
+                # Root gives what it unpacks to the user that the archive names, who is a stranger on a player's machine or a server.
+                shutil.make_archive(str(partial / out.name), ARCHIVE[0], root_dir=partial, base_dir=out.name, owner="root", group="root")
         # Delete the last package with its symbols and its archive, and move this one in.
         with step("putting it in its place"):
             for old in (out, symbols_of(out), archive_of(out)):

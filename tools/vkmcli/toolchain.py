@@ -196,6 +196,20 @@ def module_compiler(engine: Engine) -> str:
     return engine.compiler
 
 
+# There on every Linux that has the headers of its C library.
+C_HEADER = Path("/usr/include/stdio.h")
+
+
+def missing_c_headers(engine: Engine) -> tuple[str, str] | None:
+    """Say that the system lacks the headers of its C library, which a pinned compiler needs on Linux, and how to get them, or return None."""
+    if not engine.pinned or os.name == "nt" or C_HEADER.is_file():
+        return None
+    return (
+        "the system's C library headers are missing",
+        "install them: `sudo apt install libc6-dev` (Debian, Ubuntu), `glibc-devel` (Fedora)"
+    )
+
+
 def toolchain_first():
     """Put the development engine's compiler first on PATH on Windows. The DLLs of MSYS2's environments share their names, so a compiler started from another environment's shell fails without a message."""
     if os.name != "nt":

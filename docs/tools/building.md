@@ -13,8 +13,8 @@ This page is for working on the engine itself. It says how to configure and buil
 <!-- snippet: ../../.github/workflows/build.yml -->
 ```yaml
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
-    libwayland-dev libxkbcommon-dev wayland-protocols
-    libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev
+    libwayland-dev libxkbcommon-dev
+    libgl1-mesa-dev libegl1-mesa-dev
 ```
 
 Then clone it:
@@ -25,6 +25,8 @@ git clone <repo-url>
 cd vkmEngine
 git submodule update --init --recursive
 ```
+
+The configure stops at a clone that lacks the libraries or the art, and says how to get them.
 
 You need no compiler. A configure that names none builds with the pinned GCC, or with the pinned Clang when you pass `-DVKM_COMPILER=clang`. `vkm toolchain` fetches it ([why it is pinned](../getting-started.md#the-toolchain-pin)).
 
@@ -174,7 +176,7 @@ ctest --test-dir build-asan -LE '^gpu$'
 ASAN_OPTIONS="$ASAN_OPTIONS:detect_leaks=0" ctest --test-dir build-asan -L '^gpu$'
 ```
 
-Run it after you touch code that reads bytes the process did not write: the cooked readers, the scene and prefab loaders, the network. The `handle_` options leave a crash to the tests of the crash report, and the GPU tests look for no leaks, because a graphics driver can leak a little in every program. Three tests of vkmPlatform fail in this tree: two read the stack in a crash report, which the sanitizers change, and one is of a program that has no memory for another thread, which AddressSanitizer needs more of.
+Run it after you touch code that reads bytes the process did not write: the cooked readers, the scene and prefab loaders, the network. The `handle_` options leave a crash to the tests of the crash report, and the GPU tests look for no leaks, because a graphics driver can leak a little in every program. Two tests of vkmPlatform fail in this tree. One is of a program that has no memory for another thread, which AddressSanitizer needs more of. The other opens a window on X11, where the system's libX11 leaks a little.
 
 A tree under ThreadSanitizer, with the pinned Clang:
 

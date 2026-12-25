@@ -20,7 +20,7 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 | `vkm_engine_tests` | every part but what the GPU draws, `tests/<area>/<topic>.cpp`, and the backend's parts that need no device, `tests/backend/<api>/` | the art that Git LFS holds; no GPU or display |
 | `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
 | `vkm_render_tests` | what the GPU draws, `tests/render/opengl/`, labeled `gpu` | an EGL device |
-| `tests/cli/*.py` | `tools/vkm` and the installer for Linux, run as a user runs them | Python |
+| `tests/cli/*.py` | `tools/vkm`, the installer for Linux and the start of the engine's configure, run as a user runs them | Python |
 | `tests/docs/check_docs.py` | `docs: the docs and the tree agree` | Python and Git |
 | `vkm_physics_hash` | `determinism:` the stress project ends in the recorded state at 1, 2 and 3 steps a frame, and on pools of 0, 1 and 2 workers and a game's | no GPU or display |
 | `vkm_<library>_tests` | each library's own tests | an EGL device for a part of vkmOpenGL's |

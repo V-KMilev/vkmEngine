@@ -147,9 +147,12 @@ class NewProject(unittest.TestCase):
         self.assertTrue((symbols / f"{GAME}.debug").is_file())
         self.assertTrue((symbols / f"{self.engine.module}.debug").is_file())
 
+    def archive(self) -> Path:
+        return self.package.parent / (self.package.name + (".zip" if os.name == "nt" else ".tar.gz"))
+
     def test_the_archive_beside_the_package_holds_it(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        archive = self.package.parent / (self.package.name + (".zip" if os.name == "nt" else ".tar.gz"))
+        archive = self.archive()
         self.assertTrue(archive.is_file(), self.steps[-1].stderr)
         if os.name == "nt":
             with zipfile.ZipFile(archive) as z:
@@ -160,6 +163,13 @@ class NewProject(unittest.TestCase):
         self.assertIn(f"{self.package.name}/{self.engine.dir.name}/{GAME}", names)
         made = described(self.project)
         self.assertIn(f"{self.package.name}/{made.part(made.table)}", names)
+
+    def test_the_archive_names_no_user_of_this_machine(self):
+        if os.name == "nt":
+            self.skipTest("a zip names no user")
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        with tarfile.open(self.archive()) as t:
+            self.assertEqual({(file.uid, file.gid, file.uname, file.gname) for file in t}, {(0, 0, "root", "root")})
 
     def packaged_with_a_loader_that(self, script: str):
         """Package again, with a scene that only this run has and `script` in place of ldd, which the last check of a package calls. Return what vkm did, and the packages folder as it was before."""

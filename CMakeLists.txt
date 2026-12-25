@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.28.0)
 
+# Facts the build needs but the engine's code or tool states.
+include(cmake/stated.cmake)
+
+include(cmake/whole_clone.cmake)
+vkm_check_whole_clone()
+
 # A configure that names no compiler builds with the pinned one. This is decided before project(), the last point where a compiler can still be chosen.
 option(VKM_PINNED_TOOLCHAIN "Build with a pinned compiler when no compiler is named" ON)
 set(VKM_COMPILER gcc CACHE STRING "The pinned compiler a configure naming none takes: gcc or clang")
@@ -108,9 +114,6 @@ target_compile_options(vkm_warnings INTERFACE ${_vkm_warnings})
 enable_testing()
 
 add_subdirectory(modules)
-
-# Facts the build needs but the engine's code or tool states.
-include(cmake/stated.cmake)
 
 # An SDK gives a project the same recipe (vkmEngineConfig.cmake.in), so the tests' modules and the examples are built here as a project's are.
 set(VKM_ENGINE_PACKAGE ${PROJECT_NAME})

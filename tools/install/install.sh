@@ -24,6 +24,7 @@ case "$compiler" in
 esac
 command -v curl > /dev/null || die "curl is needed to download the engine"
 command -v tar > /dev/null || die "tar is needed to unpack the engine"
+command -v xz > /dev/null || die "xz is needed to unpack the engine"
 command -v sha256sum > /dev/null || die "sha256sum is needed to check the engine"
 
 # VKM_DOWNLOADS takes a release's files from another place, which cannot say which release is the newest.
@@ -60,7 +61,8 @@ sum=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$work/
 [ -n "$sum" ] || die "the release's SHA256SUMS does not name $archive"
 echo "$sum  $work/$archive" | sha256sum -c --status - \
     || die "$archive does not match the release's SHA256SUMS; nothing was installed"
-tar -xJf "$work/$archive" -C "$work"
+# With -o, an engine installed by root is root's, and not of the user number that packed it.
+tar -xJof "$work/$archive" -C "$work"
 
 # The old engine is kept until the new one is in its place, and is put back when that fails.
 if [ -d "$dest" ]; then

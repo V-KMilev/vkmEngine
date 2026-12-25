@@ -12,7 +12,7 @@ from . import shell
 from .engine import ENGINE_FILE, Engine, development, shipping, shipping_tree
 from .project import Project, describe
 from .shell import capture, die, note, program, run, say
-from .toolchain import build_tools, module_compiler, pinned_compiler, tools_on_path
+from .toolchain import build_tools, missing_c_headers, module_compiler, pinned_compiler, tools_on_path
 
 
 def cmake_cache(build: Path) -> dict:
@@ -135,7 +135,7 @@ def build_module(project: Project, engine: Engine, jobs: int | None = None) -> i
         configure.append(f"-DCMAKE_BUILD_TYPE={engine.build_type}")
 
     tools_on_path(build_tools(engine))
-    return cmake_build(
+    rc = cmake_build(
         f"{project.name}{' for shipping' if engine.shipping else ''}",
         project.root,
         tree(project, engine),
@@ -144,6 +144,10 @@ def build_module(project: Project, engine: Engine, jobs: int | None = None) -> i
         remembered={found_at: "the engine in", "VKM_MODULE_DIR": "the module folder"},
         jobs=jobs
     )
+    # The compiler names a header or an object file that it did not find, and not what brings it.
+    if rc and (missing := missing_c_headers(engine)):
+        say("\n     ".join(missing))
+    return rc
 
 
 def build_shipping_engine(dev: Engine, jobs: int | None) -> Engine:

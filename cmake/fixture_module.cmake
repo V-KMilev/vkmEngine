@@ -5,7 +5,7 @@ function(vkm_fixture_module name source)
     set(_module vkm_fixture_${name})
     add_library(${_module} MODULE ${PROJECT_SOURCE_DIR}/tests/fixture/${source})
     target_compile_definitions(${_module} PRIVATE ${ARGN})
-    target_link_libraries(${_module} PRIVATE vkm_core)
+    target_link_libraries(${_module} PRIVATE vkm_core vkm_warnings)
     set_target_properties(${_module} PROPERTIES
         OUTPUT_NAME              ${name}
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test_fixtures

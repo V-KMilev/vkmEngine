@@ -31,23 +31,23 @@ class Machine:
         self.data = self.home / ".local" / "share"
         self.engine = self.data / "vkmEngine"
 
-    def install(self, version: str, refuse_to_move: bool = False) -> subprocess.CompletedProcess:
-        """Run the installer for `version`. With `refuse_to_move`, mv fails for that version's folder."""
+    def install(self, version: str, refuse_to_move: bool = False, as_root: bool = False) -> subprocess.CompletedProcess:
+        """Run the installer for `version`. With `refuse_to_move`, mv fails for that version's folder. With `as_root`, the user is root of a namespace that has no other user."""
         self.serve(version)
         mv = self.tools / "mv"
         refusal = f'case "$*" in *{archive_name(version)}*) exit 1 ;; esac\n' if refuse_to_move else ""
         mv.write_text(f'#!/bin/sh\n{refusal}exec {shutil.which("mv")} "$@"\n', encoding="utf-8")
         mv.chmod(0o755)
-        return self.run(INSTALLER, {"VKM_VERSION": version, "VKM_DOWNLOADS": self.served.as_uri()})
+        return self.run(INSTALLER, {"VKM_VERSION": version, "VKM_DOWNLOADS": self.served.as_uri()}, ("unshare", "-r") if as_root else ())
 
     def uninstall(self) -> subprocess.CompletedProcess:
         """Run the uninstaller of the installed engine."""
         return self.run(self.engine / "uninstall.sh", {})
 
-    def run(self, script, settings: dict) -> subprocess.CompletedProcess:
-        """Run `script` in this home, with `settings` in the environment."""
+    def run(self, script, settings: dict, through: tuple = ()) -> subprocess.CompletedProcess:
+        """Run `script` in this home, with `settings` in the environment, `through` another command if one is given."""
         return subprocess.run(
-            ["sh", str(script)],
+            [*through, "sh", str(script)],
             env={
                 "HOME": str(self.home),
                 "PATH": f"{self.tools}{os.pathsep}{os.environ['PATH']}",
@@ -65,6 +65,7 @@ class Machine:
         with tarfile.open(file, mode="w:xz") as tar:
             info = tarfile.TarInfo(f"{archive_name(version)}/version")
             info.size = len(version)
+            info.uid = info.gid = 1000  # whoever packed it
             tar.addfile(info, io.BytesIO(version.encode()))
         digest = hashlib.sha256(file.read_bytes()).hexdigest()
         (self.served / "SHA256SUMS").write_text(f"{digest}  {file.name}\n", encoding="utf-8")
@@ -87,6 +88,14 @@ class Installing(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stdout)
             self.assertEqual(machine.installed(), version)
             self.assertEqual(machine.beside(), [])
+
+    def test_root_installs_the_engine_without_the_user_that_packed_it(self):
+        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "true"], stderr=subprocess.DEVNULL).returncode:
+            self.skipTest("this machine lets no user be root of a namespace")
+        machine = Machine("installer_as_root")
+        run = machine.install("1.0.0", as_root=True)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(machine.installed(), "1.0.0")
 
     def test_an_engine_that_does_not_move_into_place_leaves_the_one_installed(self):
         machine = Machine("installer_puts_back")
@@ -116,6 +125,15 @@ class Installing(unittest.TestCase):
         self.assertIn("another install is running", run.stdout)
         self.assertEqual(machine.installed(), "1.0.0")
         self.assertEqual(machine.beside(), [running.name])
+
+    def test_a_machine_without_xz_is_told_so_before_anything_is_downloaded(self):
+        machine = Machine("installer_without_xz")
+        for tool in ("sh", "uname", "curl", "tar", "sha256sum"):
+            (machine.tools / tool).symlink_to(shutil.which(tool))
+        settings = {"VKM_VERSION": "1.0.0", "VKM_DOWNLOADS": machine.served.as_uri(), "PATH": str(machine.tools)}
+        run = machine.run(INSTALLER, settings)
+        self.assertNotEqual(run.returncode, 0, run.stdout)
+        self.assertEqual(run.stdout, "vkmEngine: xz is needed to unpack the engine\n")
 
     def test_an_uninstall_removes_what_a_stopped_install_left_beside_the_engine(self):
         machine = Machine("installer_removes")

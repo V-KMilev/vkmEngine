@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import platform
 import shutil
 import sys
@@ -11,7 +10,7 @@ from pathlib import Path
 from .engine import development, shipping, shipping_tree
 from .project import NO_PROJECT, look
 from .shell import program
-from .toolchain import build_tools
+from .toolchain import build_tools, missing_c_headers
 
 
 def cmd_doctor(args) -> int:
@@ -54,14 +53,9 @@ def cmd_doctor(args) -> int:
             report("ok", tool.name, f"{tool.version}{library} at {tool.dir}")
         else:
             report("--", tool.name, f"{tool.version}, not fetched yet", "`vkm build` fetches it")
-    if dev.pinned:
-        # The pinned GCC compiles against the system's C library, as every native compiler does.
-        if os.name != "nt" and not Path("/usr/include/stdio.h").is_file():
-            report(
-                "!!", "C headers", "the system's C library headers are missing",
-                "install them: `sudo apt install libc6-dev` (Debian, Ubuntu), `glibc-devel` (Fedora)"
-            )
-    else:
+    if missing := missing_c_headers(dev):
+        report("!!", "C headers", *missing)
+    if not dev.pinned:
         compiler = dev.compiler
         if Path(compiler).exists() or shutil.which(compiler):
             report("ok", "compiler", f"{compiler}, the one the engine was built with")
