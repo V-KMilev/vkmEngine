@@ -373,7 +373,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -407,7 +407,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -441,7 +441,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -475,7 +475,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -509,7 +509,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -543,7 +543,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -577,7 +577,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {
@@ -611,7 +611,7 @@
           "castShadows": true,
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
-          "movable": false,
+          "movable": true,
           "seenBy": "All"
         },
         "Name": {

@@ -4920,24 +4920,45 @@
           "parts": [
             {
               "center": [
-                0.047801,
-                0.705557,
-                0.023811
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.894481,
-                0.705557,
-                2.190127
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/covered_car/covered_car.gltf:mesh0",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "halfExtents": [
+                6.0,
+                0.1,
+                6.0
+              ],
+              "halfHeight": 0.5,
+              "mesh": "assets/models/covered_car/covered_car.gltf:mesh1",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Mesh"
             }
           ]
         },
@@ -6267,24 +6288,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6351,24 +6372,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6435,24 +6456,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6519,24 +6540,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6603,24 +6624,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6687,24 +6708,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6771,24 +6792,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -6855,24 +6876,24 @@
           "parts": [
             {
               "center": [
-                0.006528,
-                0.553182,
-                -0.032978
+                0.0,
+                0.0,
+                0.0
               ],
               "halfExtents": [
-                0.782705,
-                0.555976,
-                0.221071
+                6.0,
+                0.1,
+                6.0
               ],
               "halfHeight": 0.5,
-              "mesh": "",
+              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3",
               "meshScale": [
                 1.0,
                 1.0,
                 1.0
               ],
               "radius": 0.5,
-              "shape": "Box"
+              "shape": "Mesh"
             }
           ]
         },
@@ -8172,9 +8193,9 @@
         },
         "Transform": {
           "position": [
-            6.213092,
+            5.884,
             0.345,
-            -4.288772
+            -4.169
           ],
           "rotation": [
             0.67438,
@@ -8382,9 +8403,9 @@
         },
         "Transform": {
           "position": [
-            -6.213092,
+            -5.884,
             0.345,
-            4.288772
+            4.169
           ],
           "rotation": [
             -0.212631,

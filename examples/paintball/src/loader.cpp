@@ -34,10 +34,8 @@ constexpr float LID_TIME = 0.1f;           ///< Seconds after which the lid has 
 } // namespace
 
 void Loader::onStart() {
-    m_lid = findPart("Lid");
-    EntityId up = HierarchyOperations::parentOf(scene(), entity());
-    while (up && !has<Animator>(up)) up = HierarchyOperations::parentOf(scene(), up);
-    m_arms = up;
+    m_lid  = findPart("Lid");
+    m_arms = HierarchyOperations::findInSelfOrAncestors<Animator>(scene(), entity());
     findSides();
     // The pod tips over the lid: its balls fall in now, and count in the hopper as the reload ends.
     subscribe([this](const AnimationEvent& event) {

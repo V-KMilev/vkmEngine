@@ -55,6 +55,8 @@ void Runner::onStart() {
 }
 
 void Runner::onUpdate(float) {
+    // Not in a tick: one that runs again takes back the marker that it puts in view.
+    if (isMine() && !m_viewTaken) takeView();
     const CharacterController* walk = tryGet<CharacterController>();
     Transform* eye = tryGet<Transform>(m_eye);
     if (!walk || !eye) return;
@@ -76,8 +78,6 @@ void Runner::onUpdate(float) {
 }
 
 void Runner::onFixedUpdate(float dt) {
-    // Before the body first turns to the view, or the camera's old facing would turn it from its spawn point's.
-    if (isMine() && !m_viewTaken) takeView();
     CharacterController* walk = tryGet<CharacterController>();
     const Rigidbody* body = tryGet<Rigidbody>();
     Moves* moves = tryGet<Moves>();
@@ -147,7 +147,6 @@ void Runner::takeView() {
     FollowCamera*  follow = tryGet<FollowCamera>(lens);
     if (!follow) return;
     follow->target = m_eye;
-    get<Transform>(lens).rotation = level(worldRotation());
     forEachPartWith<Mesh>([](EntityId, Mesh& mesh) { mesh.seenBy = SeenBy::AllButEye; });
     instantiate(view, Transform{}, lens);
     input().setCursorMode(Vkm::Platform::CursorMode::Disabled);

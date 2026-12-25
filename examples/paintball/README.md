@@ -46,7 +46,7 @@ The game is written once for every end: the same behaviors run on the server and
 ],
 ```
 
-A server takes no more than `maxPlayers`, 4, and a player joins only a server whose actions and `entryScene` are the same as theirs.
+A server takes no more than `maxPlayers`, 4, and a player joins only a server that runs the same game as theirs: the same `version`, the same actions and the same yard.
 
 `src/module.cpp` holds the module's entry, `VKM_GAME_MODULE()`, and one more: `vkmSetupNetwork`, which says what a player is and what of theirs the wire carries. A project without it plays alone, and `vkm_server` refuses to serve it. Each behavior registers itself through its `VKM_BEHAVIOR` block.
 
@@ -54,7 +54,7 @@ More in [the handshake](../../docs/net/using.md#the-handshake) and [the gameplay
 
 ## The yard
 
-`scenes/yard.json` holds the field: its walls and netting, the cover, the four spawn bunkers and their spawn points (the children of `Spawn Points`), the range's 20 targets, the staging area outside the net, and the fields, woods and road round it, a `Terrain` whose trees and shrubs are its plants. The paint of rounds past is decals. It holds the camera, the round's `Match`, the pod box and every screen too, each an instance of its prefab. The scenery is static, so every end reads it from the same file and none of it is sent. The scene holds no player: each is spawned as they join, and offline the one player is spawned the same way.
+`scenes/yard.json` holds the field: its walls and netting, the cover, the four spawn bunkers and their spawn points (the children of `Spawn Points`), the range's 20 targets, the staging area outside the net, and the fields, woods and road round it, a `Terrain` whose trees and shrubs are its plants. The paint of rounds past is decals. It holds the camera and the round's `Match` too. The targets, the pod box and the screens are instances of their prefabs. The scenery is static, so every end reads it from the same file and none of it is sent. The scene holds no player: each is spawned as they join, and offline the one player is spawned the same way.
 
 The cover is laid out the same in both halves, the one turned half round, so spawns across the yard from each other meet the same field. Each half has a ditch dug into the ground, an L with a stair at each end and one out of its corner toward the middle, deep enough that a player crouched in it is out of sight; a dugout under the ground, a boarded passage with a stair at each end and a room between them under a roof of clear acrylic on joists, which players above walk on and see into, lit by a lamp on its wall; a timber deck with a parapet, which a player standing on it sees over the low cover from, its stair along its side up to a landing, its foot about as far from each of the two spawns beside it; two road barriers in a wedge before a bunker; a brick ruin with a window; and barricades set at an angle, each covering one way and open to another. Lines of fire cross the yard at every height, from the ditches' floor to the decks, and none of them looks into a spawn.
 
@@ -85,7 +85,7 @@ The camera is a `FollowCamera` at no distance, so it looks out from its target. 
 },
 ```
 
-A player is `prefabs/player.json`: a `CharacterController` carrying the `Runner` and `Marker` behaviors, an `Eye` that the camera looks from and balls start at, and a body with its rig, its outfit, each part with an `Outline`, and the marker in its hands. Its controller has crouching, lying prone and sliding turned on (`canCrouch`, `canGoProne`, `canSlide`) and shoves off (`canBeShoved`), so that a bump from another player never takes a character from its player. Its body falls 1.7 times as fast as a ball (`gravityScale`), so a jump a meter high is over in 0.7 seconds. It crouches to `crouchHeight` and lies to `proneHeight`, and its `Animator` has a clip for each speed and stance: idle, walk and jog standing, idle and walk crouched, still and crawling prone.
+A player is `prefabs/player.json`: a `CharacterController` carrying the `Runner` and `Marker` behaviors, an `Eye` that the camera looks from and balls start at, and a body with its rig, its outfit, each part but the mask with an `Outline`, and the marker in its hands. Its controller has crouching, lying prone and sliding turned on (`canCrouch`, `canGoProne`, `canSlide`) and shoves off (`canBeShoved`), so that a bump from another player never takes a character from its player. Its body falls 1.7 times as fast as a ball (`gravityScale`), so a jump a meter high is over in 0.7 seconds. It crouches to `crouchHeight` and lies to `proneHeight`, and its `Animator` has a clip for each speed and stance: idle, walk and jog standing, idle and walk crouched, still and crawling prone.
 
 More in [what does not replicate](../../docs/net/using.md#what-does-not-replicate), [cameras](../../docs/render/using.md#cameras), [prefabs](../../docs/io/using.md#prefabs), [the character controller](../../docs/physics/using.md#the-character-controller) and [terrain](../../docs/terrain.md).
 
@@ -194,15 +194,13 @@ More in [the five questions](../../docs/net/using.md#the-five-questions), [input
 
 ## The view
 
-Only a player's own end gives them the camera. Once `isMine()`, the camera follows the `Eye`, the body's meshes are kept out of the eye but still cast their shadow, the marker in view is built under the camera, and the cursor is captured for mouse-look:
+Only a player's own end gives them the camera. Once `isMine()`, the camera follows the `Eye` and starts out looking the way the spawn point faces, the body's meshes are kept out of the eye but still cast their shadow, the marker in view is built under the camera, and the cursor is captured for mouse-look. All of it happens in `onUpdate`, as a tick that runs again would take back the marker:
 
 <!-- snippet: src/runner.cpp -->
 ```cpp
 follow->target = m_eye;
-get<Transform>(lens).rotation = level(worldRotation());
 forEachPartWith<Mesh>([](EntityId, Mesh& mesh) { mesh.seenBy = SeenBy::AllButEye; });
-const Transform at = get<Transform>(lens);
-instantiate(view, at, lens);
+instantiate(view, Transform{}, lens);
 ```
 
 `prefabs/view_model.json` is the arms in the player's jersey and the marker, drawn as the viewmodel: at the camera's own `viewmodelFovY`, over the world, never into a wall. `ViewModel` (`src/view_model.h`) plays the arms' clips, striding at the player's speed, reloading, and the hands up while out. On top it leaves the marker a share of each turn of the look behind, never more than `swayMost`, which keeps it off the crosshair, and kicks it at a shot. `Loader` (`src/loader.h`) keeps the loader as full of balls as the hopper is, and moves them itself: each step lets them fall and feel the marker's motion, then pushes apart those that overlap and back in those that left the shell. They are all one size in one smooth shell, the hull of three spheres, so they cost far less than as many bodies in the physics, and nothing else ever touches them. A shot takes the lowest, at the neck. A reload opens the lid and pours balls in from the arms' `pour` marker, as the pod tips. Aiming narrows the camera by its `zoom`, which slows the look alike, and turns the arms to the middle; while the marker cannot fire (`Marker::steady`), they lower it instead:
@@ -468,20 +466,20 @@ HOST starts the game's own server beside the game and joins it. JOIN shows a tex
 <!-- snippet: src/menus.cpp -->
 ```cpp
 onSubmit(findPart(home, "Address"), [this, home](const std::string& address) {
-    const bool joining = net().connect(address, project().netPort);
+    const bool joining = net().connect(address);
     setText(findPart(home, "Join Note"), joining ? "JOINING " + address : whyGone(net()));
 });
 ```
 
 Online the yard is the server's, so the main menu hides itself as the game joins. The pause menu's LEAVE loads the yard again, offline and under the main menu. Offline, RESTART stands in QUIT's place and starts the run over. Menus shows the one that fits, and the card in the pause menu's corner shows the run so far, or the round. The title is PAUSED, or online MENU, as the yard plays on under it. A run that ends opens the pause menu, with the targets it knocked down as the title. A session that ends shows why: the server gone, the yard full, another version, or the engine's words for any other refusal (`whyGone`), which the text draws in capitals (`UIText::capitals`), as the HUD draws the paints' names and the keys. PRACTICE calls off a game that is still being joined (`close`), which would take its targets into the yard.
 
-The settings screen needs no code. Each tab is a `UITab`: a click shows its page and hides the others, and the file saves every page but GAME's hidden. Each row is a slider or a choice with a `UISetting` that names the player's choice it shows and sets, such as `MouseSensitivity`, kept like the volume; a choice of a quantity reads it from its option's words, so `67%` is a render scale of 0.67 and NONE no frame cap. Each row carries a `UIHint`, whose words the line beside the page shows while the pointer is on the row. A slider's `readout` is the text at its right that shows its value: a volume in percent, the mouse as a multiplier. CROSSHAIR is the game's own choice, which `project.json` lists under `choices`: its `UISetting` names it with `Game`, the engine keeps the player's pick, and `Hud` reads it with `choice("Crosshair")` to show the ticks, a dot, both or a ring. Each key of CONTROLS is a `UIKeyBinding`, which rebinds its action on the next press. The UI sends a `UIClickEvent` for any button, so one listener plays the click for all of them, flat. MUSIC and EFFECTS each name a bus that `project.json` lists in `soundBuses`. A sound that names none, such as every shot and splat, plays on its `defaultSoundBus`, Effects. The main menu and the scoreboard each hold a `Music` source, which plays under the music's volume (`bus`); the engine silences a source while it is hidden, so each is heard only while it shows.
+The settings screen needs no code. Each tab is a `UITab`: a click shows its page and hides the others, and the file saves every page but GAME's hidden. Each row is a slider or a choice with a `UISetting` that names the player's choice it shows and sets, such as `MouseSensitivity`, kept like the volume; a choice of a quantity reads it from its option's words, so `67%` is a render scale of 0.67 and NONE no frame cap. Each row carries a `UIHint`, whose words the line beside the page shows while the pointer is on the row. A slider's `readout` is the text at its right that shows its value: a volume in percent, the mouse as a multiplier. CROSSHAIR is the game's own choice, which `project.json` lists under `choices`: its `UISetting` names it with `Game`, the engine keeps the player's pick, and `Hud` reads it with `choice("Crosshair")` to show the ticks, a dot, both or a ring. Each key of CONTROLS is a `UIKeyBinding`, which rebinds its action on the next press. The UI sends a `UIClickEvent` for any button, so one listener plays the click for all of them, flat. MUSIC and EFFECTS each name a bus that `project.json` lists in `soundBuses`. A sound that names none, such as every shot and splat, plays on its `defaultSoundBus`, Effects. The main menu holds a `Music` source, and the HUD one that `Hud` shows once a round is over. Both play under the music's volume (`bus`), and the engine silences a source while it is hidden.
 
 More in [menus that pause the game](../../docs/ui/using.md#menus-that-pause-the-game), [text fields](../../docs/ui/using.md#text-fields), [settings](../../docs/ui/using.md#settings), [tabs](../../docs/ui/using.md#tabs), [key buttons](../../docs/ui/using.md#key-buttons), [hosting from the game](../../docs/net/using.md#hosting-from-the-game) and [interaction](../../docs/ui/using.md#interaction).
 
 ## The frame time
 
-`bench.json` lists where `vkm bench` times the game: the spawn, the yard from above, the middle, a lane, a corner, a bunker, a round of the yard, the yard from a deck, the staging area, the woods, a player's view down through a dugout's roof, and a player's view from the south bunker across the middle, the marker at the hip. Each tier has a budget there, for the average frame and for the slowest 1%.
+`bench.json` lists where `vkm bench` times the game: the spawn, the yard from above, the middle, a lane, a corner, a bunker, a round of the yard, the yard from a deck, the staging area, the woods, a player's view down through a dugout's roof, and a player's view from the south bunker across the middle, the marker at the hip. The highest and the lowest quality each have a budget there, for the average frame and for the slowest 1%.
 
 More in [measuring a change](../../docs/tools/testing.md#measuring-a-change).
 
