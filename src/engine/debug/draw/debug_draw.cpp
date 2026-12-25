@@ -170,6 +170,13 @@ void DebugDraw::submit(const DebugLine* lines, size_t count, const DebugStyle& s
     const uint32_t tick = m_tick.load(std::memory_order_relaxed);
 
     Buffer& buffer = local();
+    if (lifetime == Lifetime::Frame && style.category != DebugCategory::General) {
+        const size_t taken = std::min(count, MAX_LINES - buffer.shapes.size());
+        buffer.shapes.insert(buffer.shapes.end(), lines, lines + taken);
+        buffer.dropped += count - taken;
+        return;
+    }
+
     std::vector<Pending>& pending = buffer.pending;
     // Lines of an earlier tick would never be shown.
     if (lifetime == Lifetime::Tick && buffer.tick != tick) {
@@ -203,6 +210,22 @@ void DebugDraw::polyline(const glm::vec3* points, size_t count, const DebugStyle
     t_scratch.clear();
     for (size_t i = 0; i + 1 < count; ++i) t_scratch.push_back(between(proto, points[i], points[i + 1]));
     if (closed && count > 2) t_scratch.push_back(between(proto, points[count - 1], points[0]));
+    submit(t_scratch, style);
+}
+
+void DebugDraw::segments(
+    const glm::vec3& center,
+    const glm::quat& rotation,
+    const std::vector<glm::vec3>& ends,
+    const DebugStyle& style
+) {
+    if (!drawing(style)) return;
+    const DebugLine proto = prototype(style);
+    const glm::mat3 turn  = glm::mat3_cast(rotation);
+    t_scratch.clear();
+    for (size_t i = 0; i + 1 < ends.size(); i += 2) {
+        t_scratch.push_back(between(proto, center + turn * ends[i], center + turn * ends[i + 1]));
+    }
     submit(t_scratch, style);
 }
 
@@ -398,7 +421,7 @@ void DebugDraw::collect(float simSeconds, uint64_t worldEpoch) {
     m_dropped += dropped;
     if (!m_warned) {
         m_warned = true;
-        LOG_WARNING("More than %u debug lines in a frame: the oldest are dropped", MAX_LINES);
+        LOG_WARNING("More than %u debug lines in a frame, so not all are drawn", MAX_LINES);
     }
 }
 
@@ -471,7 +494,6 @@ uint64_t DebugDraw::gatherShown(size_t frameLines, size_t frameExcess) {
         if (showing(ticked)) m_lines.push_back(ticked.line);
     }
 
-    uint64_t dropped = 0;
     for (const std::unique_ptr<Buffer>& buffer : m_buffers) {
         for (const Pending& pending : buffer->pending) {
             if (pending.lifetime != Lifetime::Frame) continue;
@@ -482,7 +504,15 @@ uint64_t DebugDraw::gatherShown(size_t frameLines, size_t frameExcess) {
             m_lines.push_back(pending.line);
         }
         buffer->pending.clear();
-        dropped += std::exchange(buffer->dropped, 0);
+    }
+
+    uint64_t dropped = 0;
+    for (const std::unique_ptr<Buffer>& buffer : m_buffers) {
+        const std::vector<DebugLine>& shapes = buffer->shapes;
+        const size_t taken = std::min(shapes.size(), MAX_LINES - m_lines.size());
+        m_lines.insert(m_lines.end(), shapes.begin(), shapes.begin() + static_cast<std::ptrdiff_t>(taken));
+        dropped += shapes.size() - taken + std::exchange(buffer->dropped, 0);
+        buffer->shapes.clear();
     }
     return dropped;
 }
@@ -493,6 +523,7 @@ void DebugDraw::endFrame() {
         const uint32_t tick = m_tick.load(std::memory_order_relaxed);
         const std::lock_guard<std::mutex> buffers(m_buffersMutex);
         for (const std::unique_ptr<Buffer>& buffer : m_buffers) {
+            buffer->shapes.clear();
             std::vector<Pending>& pending = buffer->pending;
             pending.erase(
                 std::remove_if(pending.begin(), pending.end(), [tick](const Pending& p) {

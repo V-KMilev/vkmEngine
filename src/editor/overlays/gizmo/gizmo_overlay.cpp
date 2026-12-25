@@ -108,11 +108,12 @@ void GizmoOverlay::showWorldGizmos(EditorContext& ec, bool shown) const {
     DebugDraw* debug = ec.frame.debug;
     if (!debug) return;
 
-    const bool gameHasView     = ec.input.gameHasViewport();
-    const GizmoVisibility show = displayedGizmos(ec.state.project.gizmos, gameHasView);
+    const bool gameHasView = ec.input.gameHasViewport();
     // General holds the lines of gameplay code, which show whether the editor does or not.
     debug->setShown(DebugCategory::General, true);
-    for (const ShownKind& kind : SHOWN_KINDS) debug->setShown(kind.category, shown && show.*kind.shown);
+    for (const ShownKind& kind : SHOWN_KINDS) {
+        debug->setShown(kind.category, shown && shows(ec.state.project.gizmos, kind.category, gameHasView));
+    }
     debug->setShown(DebugCategory::Selection, shown && !gameHasView);
 
     DebugFocus focus;

@@ -5,7 +5,6 @@
 namespace Vkm::Engine {
 
 struct EditorContext;
-struct EditorState;
 struct Preferences;
 enum class EditorTool;
 enum class RenderMode : uint8_t;
@@ -75,11 +74,11 @@ class ViewportToolbar {
         /**
          * @brief Draw what the view can show as rows with ticks.
          *
-         * Call this inside a popup or a menu, which stays open when a row is clicked.
+         * Call this inside a popup or a menu, which stays open when a row is clicked. The markers and shapes are those of the view as it is now, the editor's or the game's.
          *
-         * @param state Holds the switches, which the rows change.
+         * @param ec Holds the switches, which the rows change.
          */
-        static void showRows(EditorState& state);
+        static void showRows(EditorContext& ec);
 
     private:
         /**

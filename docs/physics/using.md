@@ -130,7 +130,7 @@ A behavior hears of its own entity's contacts through its hooks, such as `onColl
 - They are queued, so a listener runs after the tick and never while the bodies move ([events](../core/events.md)).
 - A tick that a client runs again for the network sends no events a second time.
 
-To see the contacts, turn on **Contacts** under View > Show in the editor's viewport.
+To see the contacts, play in the editor and turn on **Contacts** under View > Show. After **Eject** they show without that.
 
 ## Queries
 

@@ -44,7 +44,9 @@ A picture is made once. It stays on the GPU under a stamp of what it was made fr
 
 A marker stands for what the view does not show. A light, a camera, a probe and an emitter have no mesh, so they get one, drawn through ImGui (`EntityMarkers::markEntity`). A decal shows its paint, so it has a marker only while the pointer is over the paint, while it is selected, or while it paints nothing. A click on a marker's disc picks it, unless a triangle under the pointer is nearer. Any other click picks by triangle (`mesh_pick.h`).
 
-The shapes in the world, such as colliders, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)). The editor gives it a category for each kind of **View > Show** (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). A line that the editor gives it shows one frame late.
+The shapes in the world, such as colliders, the boxes of decals, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)), and `DebugViewSystem` draws them from the scene. A collider made of a mesh is drawn by the edges where its surface ends or turns sharply (`MeshEdges`), because all its triangles would be too many to read. A line that the editor gives `DebugDraw` shows one frame late.
+
+Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). The project's file for this person lists the kinds that are off in the editor's view, and the kinds that are on while the game has the view (`GizmoVisibility`). So a new kind shows from the start, and never over the game.
 
 ## Shader hot reload
 

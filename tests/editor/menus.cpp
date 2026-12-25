@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -657,7 +658,7 @@ TEST("View > Shading picks the view's shading, the view bar's rows, reached whil
     CHECK(desk.state.project.display.mode == RenderMode::Normals);
 }
 
-TEST("the view bar's Show opens the rows View > Show has, the grid's three axes and every kind, and stays open as one is ticked") {
+TEST("the view bar's Show opens the rows View > Show has: the grid's axes, every kind and All, which turns them on or off together") {
     Bench bench;
     Desk& desk = bench.desk;
     desk.state.project.open = true;
@@ -678,8 +679,9 @@ TEST("the view bar's Show opens the rows View > Show has, the grid's three axes 
     ImGui::ActivateItemByID(show);
     pointer.frame(draw);
 
-    // The rows, from ImGui's log, and the id of the Lights row as the popup makes it.
+    // The rows, from ImGui's log, and the ids of two of them as the popup makes them.
     std::string rows;
+    ImGuiID all    = 0;
     ImGuiID lights = 0;
     pointer.frame([&] {
         ImGui::LogToBuffer();
@@ -688,6 +690,7 @@ TEST("the view bar's Show opens the rows View > Show has, the grid's three axes 
         ImGui::LogFinish();
         ImGui::BeginChild("##ViewportViewBar");
         if (ImGui::BeginPopup("##Show")) {
+            all    = ImGui::GetID("All");
             lights = ImGui::GetID("Lights");
             ImGui::EndPopup();
         }
@@ -696,11 +699,21 @@ TEST("the view bar's Show opens the rows View > Show has, the grid's three axes 
     for (const char* axis : {"X Axis", "Y Axis", "Z Axis"}) CHECK(rows.find(axis) != std::string::npos);
     for (const ShownKind& kind : SHOWN_KINDS) CHECK(rows.find(kind.label) != std::string::npos);
 
-    REQUIRE(lights != 0);
-    const bool shown = desk.state.project.gizmos.lights;
-    ImGui::ActivateItemByID(lights);
-    pointer.frame(draw);
-    CHECK(desk.state.project.gizmos.lights != shown);
+    // How many kinds show after a click on a row.
+    const auto shownAfter = [&](ImGuiID row) {
+        REQUIRE(row != 0);
+        ImGui::ActivateItemByID(row);
+        pointer.frame(draw);
+        size_t shown = 0;
+        for (const ShownKind& kind : SHOWN_KINDS) shown += shows(desk.state.project.gizmos, kind.category, false);
+        return shown;
+    };
+    CHECK(shownAfter(lights) == std::size(SHOWN_KINDS) - 1);
+    CHECK(!shows(desk.state.project.gizmos, DebugCategory::Lights, false));
+    CHECK(shownAfter(all) == std::size(SHOWN_KINDS));
+    CHECK(shownAfter(all) == 0u);
+    CHECK(shownAfter(lights) == 1u);
+    CHECK(shownAfter(all) == std::size(SHOWN_KINDS));
     bool open = false;
     inBar([&] { open = ImGui::IsPopupOpen("##Show"); });
     CHECK(open);

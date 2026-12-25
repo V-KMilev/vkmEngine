@@ -36,7 +36,6 @@ struct Color {
 inline constexpr Color HIGHLIGHT{255, 210, 50, 255};          ///< The primary entity of the focus.
 inline constexpr Color SECONDARY = HIGHLIGHT.faded(0.51f);    ///< The other entities of the focus.
 inline constexpr Color JOINT{255, 170, 60, 220};
-inline constexpr Color DECAL{200, 120, 220, 200};
 inline constexpr Color IRRADIANCE_VOLUME{235, 150, 77, 200};
 inline constexpr Color OCCLUDED{255, 96, 72, 230};            ///< A ray to a sound, up to the thing that blocks it.
 
@@ -58,8 +57,9 @@ constexpr Color of(DebugCategory category) {
         case DebugCategory::Probes:    return {77, 158, 235, 200};
         case DebugCategory::Cameras:   return {120, 200, 220, 220};
         case DebugCategory::Skeletons: return {120, 190, 255, 230};
-        case DebugCategory::Effects:   return {240, 200, 90, 200};
-        case DebugCategory::Bounds:    return {230, 200, 60, 160};
+        case DebugCategory::Decals:    return {200, 120, 220, 200};
+        case DebugCategory::Emitters:  return {240, 200, 90, 200};
+        case DebugCategory::Bounds:    return {165, 178, 198, 110};
         case DebugCategory::Selection: return HIGHLIGHT;
         case DebugCategory::FrameRate: return {255, 255, 255, 255};
         case DebugCategory::Count:     break;

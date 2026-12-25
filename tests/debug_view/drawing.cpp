@@ -4,10 +4,17 @@
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include "base/math/aabb.h"
+#include "base/math/axes.h"
 #include "core/host_chrome.h"
 #include "debug/draw/debug_draw.h"
+#include "ecs/component/effect/decal.h"
 #include "ecs/component/light/light.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
@@ -112,6 +119,46 @@ TEST("while the focus asks for it, only the focus draws its detail, as many line
     focus.primary  = lamp;
     seen.draw.setFocus(focus);
     CHECK(seen.lines() == reach);
+}
+
+TEST("every decal is drawn, its box and the way it lays its material, and the selected one with the decals off too") {
+    constexpr size_t DECAL = 12 + 1;
+    Drawn seen;
+    const EntityId left  = seen.at({-2.0f, 0.0f, 0.0f});
+    const EntityId right = seen.at({2.0f, 0.0f, 0.0f});
+    for (const EntityId id : {left, right}) seen.frame.scene.add(id, Decal{});
+    DebugFocus focus;
+    focus.detailForFocusOnly = true;
+    focus.entities           = {left};
+    focus.primary            = left;
+    seen.draw.setFocus(focus);
+
+    seen.draw.setShown(DebugCategory::Selection, true);
+    CHECK(seen.lines() == DECAL);
+    CHECK(seen.drawn.max.x < 0.0f);
+    seen.draw.setShown(DebugCategory::Decals, true);
+    CHECK(seen.lines() == 2 * DECAL);
+}
+
+TEST("a mesh collider is drawn by the edges of its shape, where the collider stands") {
+    Drawn seen;
+    ColliderPart part;
+    part.shape  = ColliderShape::Mesh;
+    part.mesh   = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:cube");
+    part.center = {0.0f, 1.0f, 0.0f};
+    const EntityId crate = seen.at({3.0f, 0.0f, 0.0f});
+    seen.frame.scene.get<Transform>(crate).rotation = glm::angleAxis(glm::quarter_pi<float>(), Math::WORLD_FORWARD);
+    seen.frame.scene.add(crate, Collider{{part}});
+    awaitColliders(seen.frame.scene, seen.frame.resources);
+
+    seen.draw.setShown(DebugCategory::Colliders, true);
+    size_t edges = 0;
+    WAIT_FOR((edges = seen.lines()) > 0);
+    CHECK(edges == 12u);
+    // The cube stands on an edge, and its center lies as far to the side as up.
+    const float half = glm::root_two<float>() * 0.5f;
+    CHECK(glm::distance(seen.drawn.min, glm::vec3(3.0f, 0.0f, -0.5f)) < 1e-4f);
+    CHECK(glm::distance(seen.drawn.max, glm::vec3(3.0f + 2.0f * half, 2.0f * half, 0.5f)) < 1e-4f);
 }
 
 TEST("a box goes round each entity in the focus: its mesh and those below it, in view or not, and none where no mesh is") {

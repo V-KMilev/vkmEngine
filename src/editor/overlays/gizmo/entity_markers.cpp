@@ -1,13 +1,10 @@
 #include "overlays/gizmo/entity_markers.h"
 
-#include <limits>
 #include <utility>
 
 #include <imgui.h>
 #include <glm/glm.hpp>
 
-#include "base/math/aabb.h"
-#include "base/math/ray.h"
 #include "core/frame_context.h"
 #include "core/frame/hidden_set.h"
 #include "core/frame/visibility.h"
@@ -45,8 +42,6 @@ constexpr ImU32 MARKER_DISC_COL = IM_COL32(15, 15, 18, 180);  ///< The disc behi
 constexpr float MARKER_RADIUS = 8.0f;  ///< The radius that a glyph is drawn inside.
 constexpr float HIT_MARGIN    = 1.0f;  ///< How much larger the radius of the disc is.
 constexpr float RING_GAP      = 2.0f;  ///< Between a disc and the ring around a sound that plays.
-
-const Math::AABB DECAL_BOX{glm::vec3(-0.5f), glm::vec3(0.5f)};  ///< What a decal's Transform places.
 
 float markerRadius() { return EditorStyle::px(MARKER_RADIUS); }
 
@@ -110,13 +105,14 @@ void EntityMarkers::draw(const EditorContext& ec) {
         {DebugCategory::Lights,    &EntityMarkers::markLights},
         {DebugCategory::Cameras,   &EntityMarkers::markCameras},
         {DebugCategory::Probes,    &EntityMarkers::markProbes},
-        {DebugCategory::Effects,   &EntityMarkers::markEffects},
+        {DebugCategory::Decals,    &EntityMarkers::markDecals},
+        {DebugCategory::Emitters,  &EntityMarkers::markEmitters},
         {DebugCategory::Audio,     &EntityMarkers::markAudio},
         {DebugCategory::Colliders, &EntityMarkers::markJoints},
     };  ///< Each kind that has markers.
-    const GizmoVisibility gizmos = displayedGizmos(ec.state.project.gizmos, ec.input.gameHasViewport());
+    const bool gameHasView = ec.input.gameHasViewport();
     for (const auto& [category, pass] : PASSES) {
-        if (shows(gizmos, category)) (this->*pass)(ec, view);
+        if (shows(ec.state.project.gizmos, category, gameHasView)) (this->*pass)(ec, view);
     }
 }
 
@@ -134,32 +130,34 @@ void EntityMarkers::markEntity(
     if (pickable(ec.world(), marker.id, ec.state.document.lockedInView)) m_markers.push_back(marker);
 }
 
+void EntityMarkers::markPlaced(
+    const EditorContext& ec,
+    const View& view,
+    EntityId id,
+    const Transform& tf,
+    EditorIcon icon,
+    DebugPalette::Color color
+) {
+    const glm::vec3 pos = resolvedWorldPosition(ec.world(), id, tf);
+    ImVec2 sp;
+    if (view.project(pos, sp)) markEntity(ec, view, {id, sp, pos}, icon, markerColor(ec, id, color));
+}
+
 void EntityMarkers::markLights(const EditorContext& ec, const View& view) {
-    const Scene& scene = ec.world();
-    scene.forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform& tf) {
-        const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
-        ImVec2 sp;
-        if (!view.project(pos, sp)) return;
-        const ImU32 col = markerColor(ec, id, DebugPalette::ofLight(light.color));
-        markEntity(ec, view, {id, sp, pos}, lightIcon(light.type), col);
+    ec.world().forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform& tf) {
+        markPlaced(ec, view, id, tf, lightIcon(light.type), DebugPalette::ofLight(light.color));
     });
 }
 
 void EntityMarkers::markProbes(const EditorContext& ec, const View& view) {
     const Scene& scene = ec.world();
-    const auto mark = [&](EntityId id, const Transform& tf, EditorIcon icon, DebugPalette::Color color) {
-        const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
-        ImVec2 sp;
-        if (view.project(pos, sp)) markEntity(ec, view, {id, sp, pos}, icon, markerColor(ec, id, color));
-    };
     const DebugPalette::Color probe = DebugPalette::of(DebugCategory::Probes);
     scene.forEach<ReflectionProbe, Transform>([&](EntityId id, const ReflectionProbe&, const Transform& tf) {
-        mark(id, tf, EditorIcon::Probe, probe);
+        markPlaced(ec, view, id, tf, EditorIcon::Probe, probe);
     });
-    const auto markVolume = [&](EntityId id, const IrradianceVolume&, const Transform& tf) {
-        mark(id, tf, EditorIcon::Volume, DebugPalette::IRRADIANCE_VOLUME);
-    };
-    scene.forEach<IrradianceVolume, Transform>(markVolume);
+    scene.forEach<IrradianceVolume, Transform>([&](EntityId id, const IrradianceVolume&, const Transform& tf) {
+        markPlaced(ec, view, id, tf, EditorIcon::Volume, DebugPalette::IRRADIANCE_VOLUME);
+    });
 }
 
 void EntityMarkers::markDecals(const EditorContext& ec, const View& view) {
@@ -167,7 +165,6 @@ void EntityMarkers::markDecals(const EditorContext& ec, const View& view) {
     ec.world().forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
         markPlaced(ec, view, id, tf, EditorIcon::Decal, decal);
     });
-    return nearest;
 }
 
 void EntityMarkers::markEmitters(const EditorContext& ec, const View& view) {
@@ -200,24 +197,15 @@ void EntityMarkers::markAudio(const EditorContext& ec, const View& view) {
     scene.forEach<AudioListener, Transform>([&](EntityId id, const AudioListener&, const Transform& tf) {
         // The viewer itself has no marker.
         if (id == eye) return;
-        const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
-        ImVec2 sp;
-        if (!view.project(pos, sp)) return;
-        const ImU32 col = markerColor(ec, id, id == ear ? audio : DebugPalette::QUIET_AUDIO);
-        markEntity(ec, view, {id, sp, pos}, EditorIcon::Listener, col);
+        markPlaced(ec, view, id, tf, EditorIcon::Listener, id == ear ? audio : DebugPalette::QUIET_AUDIO);
     });
 }
 
 void EntityMarkers::markCameras(const EditorContext& ec, const View& view) {
-    const Scene& scene = ec.world();
     const DebugPalette::Color camera = DebugPalette::of(DebugCategory::Cameras);
     const EntityId eye = ec.frame.visibility->cameraEntity;
-    scene.forEach<Camera, Transform>([&](EntityId id, const Camera&, const Transform& tf) {
-        if (id == eye) return;
-        const glm::vec3 pos = resolvedWorldPosition(scene, id, tf);
-        ImVec2 sp;
-        if (!view.project(pos, sp)) return;
-        markEntity(ec, view, {id, sp, pos}, EditorIcon::Camera, markerColor(ec, id, camera));
+    ec.world().forEach<Camera, Transform>([&](EntityId id, const Camera&, const Transform& tf) {
+        if (id != eye) markPlaced(ec, view, id, tf, EditorIcon::Camera, camera);
     });
 }
 

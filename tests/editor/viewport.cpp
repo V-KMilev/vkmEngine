@@ -23,6 +23,7 @@
 #include "overlays/gizmo/click_target.h"
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/gizmo/gizmo_snap.h"
+#include "overlays/gizmo/shown_kinds.h"
 #include "overlays/gizmo/ui_rect_drag.h"
 #include "overlays/terrain_tool_overlay.h"
 #include "resource/asset/material_asset.h"
@@ -158,35 +159,52 @@ TEST("a click picks a thing scaled to zero on an axis where it shows, by its own
     CHECK(clicks[2].picked == wall);
 }
 
-TEST("a kind View > Show hides draws no marker, so no click picks it") {
+TEST("each kind has its marker, and one that View > Show hides has none, so no click picks it") {
     Game game;
     EditorHost& editor = EditorHost::on(game);
     openProject();
     Pointer pointer;
     GizmoOverlay overlay;
 
-    EntityId lamp;
-    // How many markers the lamp has in the frame where its kind is hidden, then in the frame where it is shown.
-    std::vector<long> marked;
-    game.run(5, [&](int frame) {
+    struct Kind { DebugCategory category; EntityKind made; EntityId id; };
+    std::vector<Kind> kinds = {
+        {DebugCategory::Lights,   EntityKind::PointLight,       {}},
+        {DebugCategory::Cameras,  EntityKind::Camera,           {}},
+        {DebugCategory::Probes,   EntityKind::IrradianceVolume, {}},
+        {DebugCategory::Decals,   EntityKind::Decal,            {}},
+        {DebugCategory::Emitters, EntityKind::ParticleEmitter,  {}},
+        {DebugCategory::Audio,    EntityKind::AudioSource,      {}},
+    };
+    // The kinds that had a marker, in the frame where all show, and then where one after another is hidden.
+    std::vector<std::vector<DebugCategory>> marked;
+    game.run(3 + static_cast<int>(kinds.size()) + 1, [&](int frame) {
         Desk& desk = editor.desk();
         Pointer::aimAt(desk.ec);
         if (frame == 1) {
             desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 12.0f}});
-            lamp = placed(desk, EntityKind::PointLight, {0.0f, 1.0f, 0.0f});
+            for (size_t k = 0; k < kinds.size(); ++k) {
+                kinds[k].id = placed(desk, kinds[k].made, {static_cast<float>(k) - 2.5f, 1.0f, 0.0f});
+            }
         }
-        if (frame != 3 && frame != 4) return;
-        desk.state.project.gizmos.lights = frame == 4;
+        // The view stands by frame 3.
+        const int step = frame - 3;
+        if (step < 0 || step > static_cast<int>(kinds.size())) return;
+        std::vector<DebugCategory>& hidden = desk.state.project.gizmos.hidden;
+        hidden.clear();
+        if (step > 0) hidden.push_back(kinds[static_cast<size_t>(step) - 1].category);
         pointer.frame([&] { overlay.markers().draw(desk.ec); });
-        const auto& drawn = overlay.markers().drawn();
-        marked.push_back(
-            std::count_if(drawn.begin(), drawn.end(), [&](const auto& m) { return m.id == lamp; })
-        );
+        marked.emplace_back();
+        for (const EntityMarkers::Marker& marker : overlay.markers().drawn()) {
+            for (const Kind& kind : kinds) if (kind.id == marker.id) marked.back().push_back(kind.category);
+        }
     }, 0);
 
-    REQUIRE(marked.size() == 2);
-    CHECK(marked[0] == 0);
-    CHECK(marked[1] == 1);
+    REQUIRE(marked.size() == kinds.size() + 1);
+    CHECK(marked[0].size() == kinds.size());
+    for (size_t k = 0; k < kinds.size(); ++k) {
+        CHECK(marked[k + 1].size() == kinds.size() - 1);
+        CHECK(!isIn(marked[k + 1], kinds[k].category));
+    }
 }
 
 TEST("a decal is marked whether it lays paint or not, a click on its mark picks it, and over the game it is marked once its kind is turned on there") {
@@ -202,8 +220,7 @@ TEST("a decal is marked whether it lays paint or not, a click on its mark picks 
     // A look, a click on the paint's mark and its end, the game with the view, the game with the decals turned on, and ejected.
     constexpr int CLICK = 1, IN_PLAY = 3, TURNED_ON = 4, EJECTED = 5, STEPS = 6;
     const glm::vec3 middle(0.0f, 1.0f, 0.0f);
-    const std::vector<glm::vec3> path = {off, on, middle, middle, off, off, off};
-    game.run(3 + static_cast<int>(path.size()), [&](int frame) {
+    game.run(3 + STEPS, [&](int frame) {
         Desk& desk = editor.desk();
         Pointer::aimAt(desk.ec);
         if (frame == 1) {
@@ -215,11 +232,12 @@ TEST("a decal is marked whether it lays paint or not, a click on its mark picks 
         }
         // The view stands by frame 3.
         const int step = frame - 3;
-        if (step < 0 || step >= static_cast<int>(path.size())) return;
-        desk.ec.input.playing = step >= 5;
-        desk.ec.input.ejected = step >= 6;
-        pointer.moveTo(onScreen(desk.ec.frame, path[static_cast<size_t>(step)]));
-        pointer.button(step == 2);
+        if (step < 0 || step >= STEPS) return;
+        desk.ec.input.playing = step >= IN_PLAY;
+        desk.ec.input.ejected = step >= EJECTED;
+        if (step == TURNED_ON) toggle(desk.state.project.gizmos, DebugCategory::Decals, desk.ec.input.gameHasViewport());
+        pointer.moveTo(onScreen(desk.ec.frame, middle));
+        pointer.button(step == CLICK);
         pointer.frame([&] {
             overlay.markers().draw(desk.ec);
             overlay.handleViewportPick(desk.ec);

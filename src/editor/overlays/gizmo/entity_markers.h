@@ -6,12 +6,14 @@
 
 #include <imgui.h>
 
+#include "debug/draw/debug_palette.h"
 #include "ecs/entity.h"
 #include "ui/style/editor_icons.h"
 
 namespace Vkm::Engine {
 
 struct EditorContext;
+struct Transform;
 
 /**
  * @brief The radius of a marker's disc, which is also the area that a click hits.
@@ -44,7 +46,7 @@ class EntityMarkers {
 
     public:
         /**
-         * @brief Draw this frame's markers, of the kinds that View > Show has on.
+         * @brief Draw this frame's markers.
          *
          * @param ec The editor's context for the frame.
          */
@@ -71,8 +73,8 @@ class EntityMarkers {
         /// Draw a marker on each reflection probe and irradiance volume.
         void markProbes(const EditorContext& ec, const View& view);
 
-        /// Draw a marker on each particle emitter, and on each decal that the view does not show.
-        void markEffects(const EditorContext& ec, const View& view);
+        /// Draw a marker on each decal.
+        void markDecals(const EditorContext& ec, const View& view);
 
         /// Draw a marker on each particle emitter.
         void markEmitters(const EditorContext& ec, const View& view);
@@ -86,6 +88,25 @@ class EntityMarkers {
 
         /// Draw a marker on each joint.
         void markJoints(const EditorContext& ec, const View& view);
+
+        /**
+         * @brief Draw an entity's marker where its Transform places it, if the view shows that point.
+         *
+         * @param ec    Gives what is selected, hidden and locked.
+         * @param view  The camera and the rectangle to draw with.
+         * @param id    The entity to mark.
+         * @param tf    Its Transform.
+         * @param icon  The glyph for the entity's kind.
+         * @param color The glyph's color while the entity is not selected.
+         */
+        void markPlaced(
+            const EditorContext& ec,
+            const View& view,
+            EntityId id,
+            const Transform& tf,
+            EditorIcon icon,
+            DebugPalette::Color color
+        );
 
         /**
          * @brief Draw an entity's marker, and keep it so that a click can hit it.

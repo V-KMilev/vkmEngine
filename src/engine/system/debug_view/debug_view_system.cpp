@@ -40,8 +40,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr uint32_t MAX_DRAWN_TRIANGLES = 2048;  ///< The most triangles drawn for one mesh collider. With more, only every n-th is drawn.
-
 constexpr float CONE_REACH = 1.0f;  ///< How far up a cone emitter's spray is drawn, in meters.
 
 const float CONE_WIDEST = glm::radians(80.0f);  ///< The widest angle that a cone's opening is drawn with.
@@ -192,26 +190,31 @@ void drawEmitShape(
     }
 }
 
-void drawEffects(const View& view) {
-    const Scene& scene = view.ctx.scene;
+// The Transform's scale is the size of the projection box.
+void drawDecal(const View& view, EntityId id, const Transform& tf, const DebugStyle& style) {
+    const Scene& scene    = view.ctx.scene;
+    const glm::vec3 pos   = resolvedWorldPosition(scene, id, tf);
+    const glm::quat rot   = resolvedWorldRotation(scene, id, tf);
+    const glm::vec3 scale = resolvedWorldScale(scene, id, tf);
+    view.draw.box(pos, scale * 0.5f, rot, style);
+    view.draw.line(pos, pos + Math::computeForward(rot) * (scale.z * 0.75f), style);
+}
 
-    scene.forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
-        if (view.hides(id) || !view.detailed(id)) return;
-        // The Transform's scale is the size of the projection box.
-        const glm::vec3  pos   = resolvedWorldPosition(scene, id, tf);
-        const glm::quat  rot   = resolvedWorldRotation(scene, id, tf);
-        const glm::vec3  scale = resolvedWorldScale(scene, id, tf);
-        const DebugStyle style = view.style(id, DebugPalette::DECAL, DebugCategory::Effects, 1.5f);
-        view.draw.box(pos, scale * 0.5f, rot, style);
-        view.draw.line(pos, pos + Math::computeForward(rot) * (scale.z * 0.75f), style);
+void drawDecals(const View& view) {
+    const DebugPalette::Color decal = DebugPalette::of(DebugCategory::Decals);
+    view.ctx.scene.forEach<Decal, Transform>([&](EntityId id, const Decal&, const Transform& tf) {
+        if (!view.hides(id)) drawDecal(view, id, tf, view.style(id, decal, DebugCategory::Decals, 1.5f));
     });
+}
 
-    const DebugPalette::Color emitterColor = DebugPalette::of(DebugCategory::Effects);
+void drawEmitters(const View& view) {
+    const Scene& scene = view.ctx.scene;
+    const DebugPalette::Color color = DebugPalette::of(DebugCategory::Emitters);
     const auto drawEmitter = [&](EntityId id, const ParticleEmitter& emitter, const Transform& tf) {
         if (view.hides(id)) return;
         const glm::mat4 model = resolvedWorldMatrix(scene, id, tf);
         const glm::vec3  pos(model[3]);
-        const DebugStyle style = view.style(id, emitterColor, DebugCategory::Effects, 1.5f);
+        const DebugStyle style = view.style(id, color, DebugCategory::Emitters, 1.5f);
         if (view.detailed(id)) drawEmitShape(view.draw, emitter, pos, Math::worldRotationOf(model), style);
 
         // These shapes send their particles along +Y.
@@ -300,25 +303,8 @@ void drawCameras(const View& view) {
     });
 }
 
-void drawTriangles(
-    DebugDraw& draw,
-    const Physics::TriangleMesh& triangles,
-    const glm::vec3& center,
-    const glm::mat3& turn,
-    const DebugStyle& style
-) {
-    const uint32_t count = triangles.triangleCount();
-    const uint32_t step  = count / MAX_DRAWN_TRIANGLES + 1;
-    for (uint32_t t = 0; t < count; t += step) {
-        glm::vec3 corners[3];
-        triangles.corners(t, corners);
-        for (glm::vec3& corner : corners) corner = center + turn * corner;
-        draw.polyline(corners, 3, style, true);
-    }
-}
-
 // Drawn for hidden entities too, because a hidden body still collides.
-void drawColliders(const View& view) {
+void drawColliders(const View& view, MeshEdges& edges) {
     const Scene& scene = view.ctx.scene;
     const DebugPalette::Color collider = DebugPalette::of(DebugCategory::Colliders);
 
@@ -339,8 +325,8 @@ void drawColliders(const View& view) {
                     view.draw.capsule(center, rot, part.radius, part.halfHeight, style);
                     break;
                 case ColliderShape::Mesh: {
-                    const Physics::TriangleMesh& mesh = *physicsPartOf(scene, id, part).mesh;
-                    drawTriangles(view.draw, mesh, center, turn, DebugStyle(style).wide(1.0f));
+                    const std::vector<glm::vec3>& ends = edges.of(*physicsPartOf(scene, id, part).mesh);
+                    view.draw.segments(center, rot, ends, DebugStyle(style).wide(1.0f));
                     break;
                 }
                 // The terrain itself shows where it collides.
@@ -350,6 +336,7 @@ void drawColliders(const View& view) {
             }
         }
     });
+    edges.dropUnused();
 }
 
 void drawJoints(const View& view) {
@@ -437,9 +424,15 @@ void drawSelection(const View& view, std::vector<Math::AABB>& boxes) {
 
     const DebugStyle primary = DebugStyle(DebugCategory::Selection);
     const DebugStyle other   = DebugStyle(DebugPalette::SECONDARY).in(DebugCategory::Selection);
+    const Scene& scene = view.ctx.scene;
+    const bool decalsShown = view.draw.shown(DebugCategory::Decals);
     for (size_t i = 0; i < entities.size(); ++i) {
-        if (!boxes[i].valid()) continue;
-        view.draw.bounds(boxes[i].min, boxes[i].max, entities[i] == view.focus.primary ? primary : other);
+        const EntityId id = entities[i];
+        const DebugStyle& style = id == view.focus.primary ? primary : other;
+        if (boxes[i].valid()) view.draw.bounds(boxes[i].min, boxes[i].max, style);
+        // While the decals are shown, drawDecals() draws this one too.
+        const Transform* tf = scene.tryGet<Transform>(id);
+        if (!decalsShown && tf && scene.has<Decal>(id) && !view.hides(id)) drawDecal(view, id, *tf, style);
     }
 }
 
@@ -451,16 +444,18 @@ void DebugViewSystem::update(FrameContext& ctx) {
 
     DebugDraw& draw = *ctx.debug;
     const View view{ctx, draw, draw.focus(), ctx.visibility->cameraEntity};
+    // Those that a large scene has most of come last, as the last are the first to find no room (DebugDraw::MAX_LINES).
+    if (draw.shown(DebugCategory::Selection)) drawSelection(view, m_boxes);
     if (draw.shown(DebugCategory::Lights))    drawLights(view);
     if (draw.shown(DebugCategory::Probes))    drawProbes(view);
-    if (draw.shown(DebugCategory::Effects))   drawEffects(view);
+    if (draw.shown(DebugCategory::Emitters))  drawEmitters(view);
     if (draw.shown(DebugCategory::Audio))     drawAudio(view);
     if (draw.shown(DebugCategory::Cameras))   drawCameras(view);
-    if (draw.shown(DebugCategory::Colliders)) drawColliders(view);
     if (draw.shown(DebugCategory::Colliders)) drawJoints(view);
     if (draw.shown(DebugCategory::Skeletons)) drawSkeletons(view, m_bones);
+    if (draw.shown(DebugCategory::Decals))    drawDecals(view);
+    if (draw.shown(DebugCategory::Colliders)) drawColliders(view, m_edges);
     if (draw.shown(DebugCategory::Bounds))    drawBounds(view);
-    if (draw.shown(DebugCategory::Selection)) drawSelection(view, m_boxes);
 }
 
 } // namespace Vkm::Engine

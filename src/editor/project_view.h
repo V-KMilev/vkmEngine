@@ -8,6 +8,7 @@
 
 #include "base/reflect/reflect.h"
 #include "core/host_chrome.h"
+#include "debug/draw/debug_category.h"
 #include "io/project/project.h"
 #include "session/asset/editor_cook.h"
 #include "view/editor_viewpoint.h"
@@ -16,18 +17,14 @@ namespace Vkm::Engine {
 
 struct ProjectWindows;
 
-/// Which kinds of markers and shapes the viewport draws (View > Show).
+/**
+ * @brief Which kinds of markers and shapes the viewport draws (View > Show).
+ *
+ * The editor's view starts with every kind, and the game's own view with none.
+ */
 struct GizmoVisibility {
-    bool lights    = true;
-    bool cameras   = true;
-    bool audio     = true;
-    bool acoustics = false;
-    bool probes    = true;
-    bool effects   = true;
-    bool colliders = false;
-    bool contacts  = false;
-    bool bounds    = false;
-    bool skeletons = false;
+    std::vector<DebugCategory> hidden;
+    std::vector<DebugCategory> overGame;
 };
 
 /// The display of a project opened for the first time: the lit picture with the grid's X and Z axes.
@@ -88,14 +85,6 @@ struct ProjectView {
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::GizmoVisibility)
-    VKM_F(lights)
-    VKM_F(cameras)
-    VKM_F(audio)
-    VKM_F(acoustics)
-    VKM_F(probes)
-    VKM_F(effects)
-    VKM_F(colliders)
-    VKM_F(contacts)
-    VKM_F(bounds)
-    VKM_F(skeletons)
+    VKM_F(hidden, "The kinds that the person turned off in the editor's view")
+    VKM_F(overGame, "The kinds that the person turned on while the game had the view")
 VKM_REFLECT_END()

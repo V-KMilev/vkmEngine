@@ -25,7 +25,7 @@ Keep this split: **the engine owns everything that has a name, and the library o
 - **The room.** Rays leave the listener in all directions and bounce. The last of them are kept, and a few are replaced each time, so the room changes as the listener walks (`Audio::Acoustics::Ear::reverb`).
 - **How often.** The ear replaces its room rays at one pace at any frame rate, a few in nearly every frame, and gives each voice's walls their turn twice in the time its occlusion takes to follow a change, the turns spread over the frames. Rays are cast only while a sound that uses the acoustics plays, those of the room only where the scene's `reverb` is above 0, and none in a host that has no mixer. A frame that casts any gathers the colliders around the ear and the sounds once (`AudioSystem::world()`), and a frame that casts none gathers nothing.
 
-To see the rays, turn on **Acoustics** under View > Show in the editor's viewport.
+To see the rays, play in the editor and turn on **Acoustics** under View > Show. After **Eject** they show without that.
 
 ## No device
 

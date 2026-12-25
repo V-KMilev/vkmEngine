@@ -1,7 +1,9 @@
 #include "overlays/viewport_toolbar.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <iterator>
 
 #include <imgui.h>
 
@@ -116,7 +118,8 @@ float ViewportToolbar::viewBarBottom() {
         + OverlayStrip::gap() * (VIEW_BAR_BUTTONS - 1) + OverlayStrip::pad() * 2.0f;
 }
 
-void ViewportToolbar::showRows(EditorState& state) {
+void ViewportToolbar::showRows(EditorContext& ec) {
+    EditorState& state = ec.state;
     ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
     HostChrome::Display& grid = state.project.display;
     const struct {
@@ -133,10 +136,18 @@ void ViewportToolbar::showRows(EditorState& state) {
         ImGui::SetItemTooltip("An axis on draws its line; two on, their plane: X and Z the ground");
     }
     ImGui::SeparatorText("Markers and Shapes");
-    GizmoVisibility& kinds = state.project.gizmos;
+    GizmoVisibility& gizmos = state.project.gizmos;
+    const bool gameHasView  = ec.input.gameHasViewport();
+    const auto shown = [&](const ShownKind& kind) { return shows(gizmos, kind.category, gameHasView); };
+    const bool all = std::all_of(std::begin(SHOWN_KINDS), std::end(SHOWN_KINDS), shown);
+    if (ImGui::MenuItem("All", nullptr, all)) {
+        for (const ShownKind& kind : SHOWN_KINDS) {
+            if (shown(kind) == all) toggle(gizmos, kind.category, gameHasView);
+        }
+    }
     for (const ShownKind& kind : SHOWN_KINDS) {
         if (kind.startsGroup) ImGui::Separator();
-        ImGui::MenuItem(kind.label, nullptr, &(kinds.*kind.shown));
+        if (ImGui::MenuItem(kind.label, nullptr, shown(kind))) toggle(gizmos, kind.category, gameHasView);
     }
     ImGui::PopItemFlag();
 }
@@ -176,7 +187,7 @@ void ViewportToolbar::drawViewBar(EditorContext& ec) {
         const char* showTip = "What the view shows: the grid, and the markers and shapes in the world";
         if (iconButton("show", EditorIcon::Eye, showTip, OverlayStrip::button())) ImGui::OpenPopup("##Show");
         if (beginColumnPopup("##Show")) {
-            showRows(state);
+            showRows(ec);
             ImGui::EndPopup();
         }
 

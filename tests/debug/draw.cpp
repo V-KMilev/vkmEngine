@@ -1,5 +1,6 @@
 // How long a debug drawing stays, and what is dropped past the cap.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <thread>
@@ -126,6 +127,37 @@ TEST("past the cap a frame drops what stood for seconds, then the last tick's, t
     CHECK(draw.dropped() == 23u);
     draw.endFrame();
     CHECK(countInLog("debug lines in a frame") == 1);
+}
+
+TEST("the engine's shapes take only the room that the game's lines leave, and their first come first") {
+    DebugDraw draw;
+    draw.setShown(DebugCategory::Bounds, true);
+    const float TIMED  = 1.0f, OWN = 2.0f, SHAPE = 3.0f;
+    const uint32_t MAX = DebugDraw::MAX_LINES;
+    const auto lastShape = [&] {
+        float last = -1.0f;
+        for (const DebugLine& line : draw.lines()) if (line.a.x == SHAPE) last = std::max(last, line.a.y);
+        return last;
+    };
+
+    for (int i = 0; i < 10; ++i) mark(draw, TIMED, static_cast<float>(i), DebugStyle().lasting(10.0f));
+    for (int i = 0; i < 10; ++i) mark(draw, OWN, static_cast<float>(i));
+    for (uint32_t i = 0; i < MAX + 5; ++i) mark(draw, SHAPE, static_cast<float>(i), DebugCategory::Bounds);
+    for (int i = 0; i < 10; ++i) mark(draw, OWN, static_cast<float>(i));
+    draw.collect(FRAME, WORLD);
+    CHECK(draw.lines().size() == MAX);
+    CHECK(countOf(draw, TIMED) == 10u);
+    CHECK(countOf(draw, OWN) == 20u);
+    CHECK(lastShape() == static_cast<float>(MAX - 30 - 1));
+    CHECK(draw.dropped() == 35u);
+    draw.endFrame();
+
+    // A shape stands for its frame, collected or not.
+    mark(draw, SHAPE, 0.0f, DebugCategory::Bounds);
+    draw.endFrame();
+    draw.collect(FRAME, WORLD);
+    CHECK(countOf(draw, SHAPE) == 0u);
+    draw.endFrame();
 }
 
 TEST("what other threads draw before the frame collects shows with the frame's own") {

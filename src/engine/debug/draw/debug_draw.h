@@ -80,7 +80,7 @@ struct DebugFocus {
  */
 class DebugDraw {
     public:
-        static constexpr uint32_t MAX_LINES = 1u << 16;  ///< The most segments that a frame shows. Above it the timed ones are dropped first, then those of the tick, then those of the frame.
+        static constexpr uint32_t MAX_LINES = 1u << 16;  ///< The most segments that a frame shows. Above it the shapes of the engine are dropped first, then the timed segments, then those of the tick, then those of the frame.
 
         static constexpr int CIRCLE_SEGMENTS = 32;  ///< For a full circle.
 
@@ -116,6 +116,18 @@ class DebugDraw {
         ) {
             polyline(points.data(), points.size(), style, closed);
         }
+
+        /**
+         * @brief Draw a shape of separate segments around @p center, turned by @p rotation.
+         *
+         * @param ends Two for each segment, in the frame of the shape.
+         */
+        void segments(
+            const glm::vec3& center,
+            const glm::quat& rotation,
+            const std::vector<glm::vec3>& ends,
+            const DebugStyle& style = {}
+        );
 
         /// Draw a round dot, POINT_WIDTHS times as wide as @p style says.
         void point(const glm::vec3& at, const DebugStyle& style = {});
@@ -274,10 +286,11 @@ class DebugDraw {
         };
 
         struct Buffer {
-            std::vector<Pending> pending;
-            uint64_t             dropped = 0;
-            uint32_t             tick    = 0;  ///< The tick in which this thread last drew lines of the kind Tick
-            std::thread::id      thread;
+            std::vector<Pending>   pending;
+            std::vector<DebugLine> shapes;       ///< The frame's lines of every category but General: what the engine draws of the scene
+            uint64_t               dropped = 0;
+            uint32_t               tick    = 0;  ///< The tick in which this thread last drew lines of the kind Tick
+            std::thread::id        thread;
         };
 
     private:
@@ -322,11 +335,11 @@ class DebugDraw {
         size_t dropStanding(size_t excess);
 
         /**
-         * @brief Copy the lines that are shown into m_lines, and empty the buffers.
+         * @brief Copy the lines that are shown into m_lines, then the engine's shapes that still have room, and empty the buffers.
          *
          * The caller holds m_buffersMutex.
          *
-         * @return The number of lines that the buffers had already dropped.
+         * @return The number of shapes without room, and of lines that the buffers had already dropped.
          */
         uint64_t gatherShown(size_t frameLines, size_t frameExcess);
 

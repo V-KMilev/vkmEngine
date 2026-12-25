@@ -88,16 +88,16 @@ TEST("which panels show and the tool in hand are the person's: another project o
     desk.state.person.panels.showTerrain   = true;
     desk.state.person.panels.showHierarchy = false;
     desk.state.person.tool                 = EditorTool::Rotate;
-    desk.state.project.gizmos.colliders    = true;
+    desk.state.project.gizmos.hidden       = {DebugCategory::Colliders};
 
     REQUIRE(ProjectController::open(desk.ec, module, second.string(), Requested));
     CHECK(desk.state.person.panels.showTerrain);
     CHECK(!desk.state.person.panels.showHierarchy);
     CHECK(desk.state.person.tool == EditorTool::Rotate);
     // View > Show is kept for each project, for this person.
-    CHECK(!desk.state.project.gizmos.colliders);
+    CHECK(desk.state.project.gizmos.hidden.empty());
     REQUIRE(ProjectController::open(desk.ec, module, first.string(), Requested));
-    CHECK(desk.state.project.gizmos.colliders);
+    CHECK(isIn(desk.state.project.gizmos.hidden, DebugCategory::Colliders));
 }
 
 TEST("a build landing while another world change waits has its turn after it, and is asked for once") {

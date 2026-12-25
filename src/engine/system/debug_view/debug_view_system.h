@@ -6,6 +6,7 @@
 
 #include "base/math/aabb.h"
 #include "core/system.h"
+#include "system/debug_view/mesh_edges.h"
 
 namespace Vkm::Engine {
 
@@ -29,6 +30,7 @@ class DebugViewSystem : public System {
         void update(FrameContext& ctx) override;
 
     private:
+        MeshEdges               m_edges;  ///< Of the mesh colliders.
         std::vector<glm::mat4>  m_bones;  ///< The world matrices of one rig's bones.
         std::vector<Math::AABB> m_boxes;  ///< Around each entity in the focus.
 };

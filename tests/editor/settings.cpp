@@ -182,8 +182,8 @@ TEST("the project's editor settings come back as they went, and only for scenes 
     writeText(level, "{}");
 
     EditorState saved;
-    saved.project.gizmos.colliders  = true;
-    saved.project.gizmos.lights     = false;
+    saved.project.gizmos.hidden     = {DebugCategory::Lights, DebugCategory::Bounds};
+    saved.project.gizmos.overGame   = {DebugCategory::Colliders};
     saved.project.display.mode      = RenderMode::Wireframe;
     saved.project.display.gridAxisX = false;
     saved.project.display.gridAxisY = true;
@@ -215,7 +215,7 @@ TEST("the project's editor settings come back as they went, and only for scenes 
 TEST("the editor keeps what a project shows in the person's folder, a file for each project, and none in the project's") {
     const std::filesystem::path first = openProject("first");
     EditorState shown;
-    shown.project.gizmos.colliders = true;
+    shown.project.gizmos.hidden = {DebugCategory::Colliders};
     REQUIRE(EditorSettings::save(shown));
 
     const std::filesystem::path kept = EditorSettings::pathFor(first);
@@ -229,12 +229,12 @@ TEST("the editor keeps what a project shows in the person's folder, a file for e
     CHECK(EditorSettings::pathFor(second) != kept);
     ProjectView other;
     CHECK(!EditorSettings::load(other));
-    CHECK(!other.gizmos.colliders);
+    CHECK(other.gizmos.hidden.empty());
 
     Roots::setProjectRoot(first);
     ProjectView again;
     REQUIRE(EditorSettings::load(again));
-    CHECK(again.gizmos.colliders);
+    CHECK(isIn(again.gizmos.hidden, DebugCategory::Colliders));
 }
 
 TEST("a project's file and a scene's crash copy are named one way, the names the editor always gave them") {
@@ -261,10 +261,10 @@ TEST("a project's file and a scene's crash copy are named one way, the names the
 
 TEST("an older project's editor_settings.json is left where it is, read by nothing: the project opens on the defaults once") {
     const std::filesystem::path root = openProject();
-    writeText(root / "editor_settings.json", R"({ "version": 7, "gizmos": { "colliders": true } })");
+    writeText(root / "editor_settings.json", R"({ "version": 7, "gizmos": { "hidden": ["Colliders"] } })");
     ProjectView read;
     CHECK(!EditorSettings::load(read));
-    CHECK(!read.gizmos.colliders);
+    CHECK(read.gizmos.hidden.empty());
     CHECK(std::filesystem::exists(root / "editor_settings.json"));
 }
 
@@ -297,10 +297,10 @@ TEST("a person's preferences, panels and tool follow them across projects, and a
 
     // A file of another version could mean something else, so none of it is used.
     const std::filesystem::path project = EditorSettings::pathFor(openProject("third"));
-    writeText(project, "{ \"version\": 1, \"gizmos\": { \"colliders\": true } }");
+    writeText(project, R"({ "version": 1, "gizmos": { "hidden": ["Colliders"] } })");
     ProjectView fresh;
     CHECK(!EditorSettings::load(fresh));
-    CHECK(!fresh.gizmos.colliders);
+    CHECK(fresh.gizmos.hidden.empty());
     // The lit picture, with the ground's grid, which a game never draws.
     CHECK(fresh.display.mode == RenderMode::Lit);
     CHECK(fresh.display.gridAxisX);
@@ -1097,21 +1097,36 @@ TEST("the editor's grid stays off the game's picture while the game holds the vi
     CHECK(state.project.display.gridAxisZ);
 }
 
-TEST("while the game holds the view the shapes a person turned on stay, and what stands for things comes back ejected") {
-    GizmoVisibility chosen;
-    chosen.colliders = true;
-    chosen.contacts  = true;
-    const GizmoVisibility inPlay = displayedGizmos(chosen, true);
-    CHECK(inPlay.colliders);
-    CHECK(inPlay.contacts);
-    CHECK(!inPlay.lights);
-    CHECK(!inPlay.cameras);
-    CHECK(!inPlay.audio);
-    CHECK(!inPlay.probes);
-    CHECK(!inPlay.effects);
-    CHECK(!inPlay.bounds);
-    CHECK(displayedGizmos(chosen, false).lights);
-    CHECK(displayedGizmos(chosen, false).effects);
+TEST("the editor's view starts with every kind of View > Show and the game's with none, and what is turned in one stays so in the other") {
+    constexpr bool EDITOR = false, GAME = true;
+    GizmoVisibility gizmos;
+    for (const ShownKind& kind : SHOWN_KINDS) {
+        CHECK(shows(gizmos, kind.category, EDITOR));
+        CHECK(!shows(gizmos, kind.category, GAME));
+    }
+
+    toggle(gizmos, DebugCategory::Lights, EDITOR);
+    toggle(gizmos, DebugCategory::Colliders, GAME);
+    CHECK(!shows(gizmos, DebugCategory::Lights, EDITOR));
+    CHECK(!shows(gizmos, DebugCategory::Lights, GAME));
+    CHECK(shows(gizmos, DebugCategory::Colliders, EDITOR));
+    CHECK(shows(gizmos, DebugCategory::Colliders, GAME));
+
+    toggle(gizmos, DebugCategory::Lights, EDITOR);
+    toggle(gizmos, DebugCategory::Colliders, GAME);
+    CHECK(shows(gizmos, DebugCategory::Lights, EDITOR));
+    CHECK(!shows(gizmos, DebugCategory::Colliders, GAME));
+}
+
+TEST("a project's file that has a switch for each kind, as an earlier build wrote it, opens with all of them on and its scenes as they were") {
+    const std::filesystem::path root = openProject();
+    const std::string level = (root / Roots::Folder::scenes / "level.json").string();
+    writeText(level, "{}");
+    writeText(EditorSettings::pathFor(root), R"({ "version": 7, "gizmos": { "lights": true, "bounds": false }, "recentScenes": ["scenes/level.json"] })");
+    ProjectView read;
+    REQUIRE(EditorSettings::load(read));
+    CHECK(read.gizmos.hidden.empty());
+    CHECK(read.recentScenes == std::vector<std::string>{level});
 }
 
 // A folder name on Windows is UTF-16, so only a system whose names are bytes can have this one.

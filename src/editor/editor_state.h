@@ -108,25 +108,27 @@ inline void openTerrain(EditorState& state, EntityId terrain) {
 }
 
 /**
- * @brief Whether @p set holds @p id itself.
+ * @brief Whether @p set holds @p element itself.
  *
- * @param set Document::hiddenInView or Document::lockedInView.
- * @param id  The entity to look for.
- * @return False when it holds only an ancestor of @p id.
+ * @param set     Document::hiddenInView, Document::lockedInView or a list of GizmoVisibility.
+ * @param element The entity or the kind to look for.
+ * @return False when it holds only an ancestor of an entity.
  */
-inline bool isIn(const std::vector<EntityId>& set, EntityId id) {
-    return std::find(set.begin(), set.end(), id) != set.end();
+template<typename T>
+bool isIn(const std::vector<T>& set, T element) {
+    return std::find(set.begin(), set.end(), element) != set.end();
 }
 
 /**
- * @brief Put @p id in @p set, or take it out if it is there.
+ * @brief Put @p element in @p set, or take it out if it is there.
  *
- * @param set Document::hiddenInView or Document::lockedInView.
- * @param id  The entity.
+ * @param set     A list that isIn() reads.
+ * @param element The entity or the kind.
  */
-inline void toggleIn(std::vector<EntityId>& set, EntityId id) {
-    const auto at = std::find(set.begin(), set.end(), id);
-    if (at == set.end()) set.push_back(id);
+template<typename T>
+void toggleIn(std::vector<T>& set, T element) {
+    const auto at = std::find(set.begin(), set.end(), element);
+    if (at == set.end()) set.push_back(element);
     else                 set.erase(at);
 }
 

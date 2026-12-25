@@ -21,9 +21,10 @@ enum class DebugCategory : uint8_t {
     Probes,     ///< Reflection probes and irradiance volumes
     Cameras,
     Skeletons,
-    Effects,    ///< Decals and particle emitters
+    Decals,     ///< The box of each decal, and the way it lays its material
+    Emitters,   ///< Where each particle emitter sends its particles from
     Bounds,     ///< The world bounding box of every mesh that is drawn
-    Selection,  ///< A box around each entity in the focus (DebugDraw::setFocus): its mesh and those of the entities below it
+    Selection,  ///< A box around each entity in the focus (DebugDraw::setFocus): its mesh and those of the entities below it, or its decal
     FrameRate,  ///< The frame rate as text on the screen of the game (FrameRateReadout)
 
     Count  ///< Keep last.
@@ -42,7 +43,8 @@ VKM_ENUM_NAMES(
     "Probes",
     "Cameras",
     "Skeletons",
-    "Effects",
+    "Decals",
+    "Emitters",
     "Bounds",
     "Selection",
     "FrameRate"

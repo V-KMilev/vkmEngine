@@ -281,7 +281,7 @@ void EditorMenuBar::drawViewMenu(EditorContext& ec) {
             ImGui::EndMenu();
         }
         if (beginSubmenu("Show")) {
-            ViewportToolbar::showRows(state);
+            ViewportToolbar::showRows(ec);
             ImGui::EndMenu();
         }
         ImGui::EndMenu();
