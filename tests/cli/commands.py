@@ -472,6 +472,14 @@ class Commands(unittest.TestCase):
         with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
             package.package_files(list_file)
         self.assertIn(f"{list_file} does not read", said.getvalue())
+    @unittest.skipIf(os.name == "nt", "Windows has no glibc")
+    def test_the_page_of_an_sdk_names_a_glibc_that_is_new_enough_for_its_programs(self):
+        page = (_vkm.BUILD / "install" / "README.md").read_text(encoding="utf-8")
+        named = re.search(r"glibc (\d+)\.(\d+) or newer", page)
+        self.assertIsNotNone(named, page)
+        # A binary holds the version of each function that it takes from glibc, such as GLIBC_2.34.
+        taken = {version for file in package.binaries(engine.development().dir) for version in re.findall(rb"GLIBC_(\d+)\.(\d+)", file.read_bytes())}
+        self.assertLessEqual(max(tuple(map(int, version)) for version in taken), tuple(map(int, named.groups())))
 
     def test_a_packages_engine_json_points_at_its_own_folders_names_the_games_programs_and_nothing_that_builds(self):
         where = _vkm.scratch("package_engine_json")

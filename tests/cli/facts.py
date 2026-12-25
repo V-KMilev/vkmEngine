@@ -49,6 +49,14 @@ class Facts(unittest.TestCase):
     def test_vkm_waits_for_the_line_that_the_server_says_once_it_serves(self):
         server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")
         self.assertIn(f'LOG_INFO(\n        "{play.SERVING}', server)
+
+    def test_the_first_pages_name_the_linux_that_a_release_is_built_on(self):
+        workflow = (_vkm.ENGINE / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+        built_on = re.search(r'linux = "ubuntu-([\d.]+)"', workflow)
+        self.assertIsNotNone(built_on, "the runner that builds for Linux")
+        for page in ("README.md", "docs/getting-started.md"):
+            self.assertIn(f"no older than Ubuntu {built_on.group(1)},", (_vkm.ENGINE / page).read_text(encoding="utf-8"), page)
+
     def test_vkm_asks_by_the_event_that_a_program_of_the_engines_listens_for_on_windows(self):
         listens = (_vkm.ENGINE / "modules" / "vkmPlatform" / "vkm_platform" / "detail" / "stop_event.h").read_text(encoding="utf-8")
         self.assertIn('return L"{}" + std::to_wstring(pid);'.format(shell.STOP_EVENT.replace("\\", "\\\\")), listens)

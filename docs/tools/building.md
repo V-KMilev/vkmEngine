@@ -103,6 +103,8 @@ A module built with another tree's flags may be refused, or may disagree with th
 <prefix>/licenses/      the licenses of the engine, its modules and its compiler's runtime (cmake/licenses.cmake)
 ```
 
+On Linux an SDK may need the glibc that it was built with, or a newer one. The configure writes that version into the SDK's `README.md`.
+
 `cmake --build build --target package` packs the same into one archive with CPack. From an SDK, `vkm package` copies into a game's `engine/` folder only what that game reads, as the cook lists it ([a package](../pipeline/importing.md#a-package)).
 
 ### The shipping engine

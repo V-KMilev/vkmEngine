@@ -1,6 +1,6 @@
 # vkmEngine
 
-A C++ game engine: an editor, a runtime, and `vkm`, the command that builds, runs and packages your game.
+A C++ game engine: an editor, a runtime, and `vkm`, the command that builds, runs and packages your game. This copy runs on @_runs_on@.
 
 ## Start
 
