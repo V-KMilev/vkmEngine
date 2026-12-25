@@ -119,12 +119,18 @@ class AssetBrowserPanel {
 
         void drawRenameModal(EditorContext& ec);
         void drawDeleteModal(EditorContext& ec);
-        /// Open the picker for image files.
-        void openTextureImport();
-        /// Open the picker for audio files.
-        void openSoundImport();
-        /// Open the picker for font files.
-        void openFontImport();
+
+        /**
+         * @brief Open the picker for files to import.
+         *
+         * @param title      The dialog's title.
+         * @param extensions The files to list, as FilePicker::Options::extensions.
+         * @param formats    What the line above the list says of them.
+         */
+        void openImport(const char* title, std::vector<std::string> extensions, const std::string& formats);
+
+        /// Import the files that were picked (FileImport::importFiles).
+        void serviceImport(EditorContext& ec);
 
         /// Open the picker for a folder of maps that a material is built from.
         void openMaterialFolder();
@@ -137,9 +143,6 @@ class AssetBrowserPanel {
          * @param ec The editor context.
          */
         void serviceMaterialFolder(EditorContext& ec);
-        void serviceTextureImport(EditorContext& ec);
-        void serviceSoundImport(EditorContext& ec);
-        void serviceFontImport(EditorContext& ec);
 
     private:
         std::optional<AssetType> m_kind = AssetType::Material;  ///< The chosen kind. Empty while the prefabs are shown.
@@ -148,11 +151,9 @@ class AssetBrowserPanel {
         bool  m_unusedOnly = false;              ///< Whether only the assets that nothing uses are shown.
         char  m_filter[64] = {};                 ///< The text of the search.
 
-        // One for each kind of file, so that no picker's answer is taken for another's.
-        FilePicker m_texturePicker;
-        FilePicker m_soundPicker;
-        FilePicker m_fontPicker;
-        FilePicker m_folderPicker;  ///< Picks the folder of maps that a material is built from.
+        // Two, so that a folder of maps is never taken for a file to import.
+        FilePicker m_importPicker;
+        FilePicker m_folderPicker;
 
         FileModals m_modals;
         AssetGrid  m_grid;

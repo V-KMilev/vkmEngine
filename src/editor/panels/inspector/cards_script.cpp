@@ -22,10 +22,17 @@
 #include "ecs/scene.h"
 #include "actions/prefab_actions.h"
 #include "editor_state.h"
-#include "io/asset/asset_folder.h"
-#include "io/asset/asset_loader.h"
 #include "io/scene/component_serializer.h"
 #include "io/project/roots.h"
+#include "resource/asset/animation_clip_asset.h"
+#include "resource/asset/audio_clip_asset.h"
+#include "resource/asset/font_asset.h"
+#include "resource/asset/material_asset.h"
+#include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
+#include "resource/asset/terrain_asset.h"
+#include "resource/asset/texture_asset.h"
+#include "resource/asset_type.h"
 #include "resource/resource_manager.h"
 #include "ecs/prefab_instances.h"
 #include "system/script/behavior_base.h"
@@ -34,6 +41,8 @@
 #include "system/script/behavior_registry.h"
 #include "system/script/behaviors.h"
 #include "asset_labels.h"
+#include "ui/asset/asset_combo.h"
+#include "ui/asset/asset_drag.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -44,30 +53,41 @@ namespace Vkm::Engine {
 
 namespace {
 
-std::vector<ComboRow> nameRows(const std::vector<std::string>& names, const std::string& current) {
-    std::vector<ComboRow> rows;
-    rows.reserve(names.size() + 1);
-    rows.push_back({"(none)", current.empty()});
-    for (const std::string& name : names) rows.push_back({name, name == current});
-    return rows;
+// pickAsset for a field whose kind of asset is known only at run time.
+bool pickAssetOf(CardContext& card, AssetField asset) {
+    return withAssetKind(asset.type, [&](auto kind) {
+        using Asset = typename decltype(kind)::Type;
+        AssetRef<Asset> ref(Handle<Asset>{asset.key}, asset.missingName.str());
+        Toasts& toasts = card.state().shell.toasts;
+        if (!pickAsset({"##v"}, card.resources(), card.ec.previews, toasts, ref)) return false;
+        asset.key         = ref.key;
+        asset.missingName = ref.missingName;
+        return true;
+    });
 }
 
-template <typename Names>
-bool nameRow(const FieldInfo& info, std::string& current, Names&& names, EditorIcon glyph) {
-    const std::string label = fieldLabel(info.name);
-    drawPropertyLabel(label.c_str());
-    ImGui::PushID(info.name);
-    std::vector<std::string> listed;
-    const std::string preview = current.empty() ? std::string("(none)") : assetCaption(current);
+// The project's files are listed again each time that the combo opens.
+bool pickPrefab(CardMemory& memory, std::string& path) {
+    const std::string preview = path.empty() ? std::string("(none)") : assetCaption(path);
     const int picked = searchCombo("##v", preview.c_str(), [&] {
-        listed = names();
-        return nameRows(listed, current);
-    }, glyph);
-    if (!current.empty()) ImGui::SetItemTooltip("%s", current.c_str());
-    if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
-    ImGui::PopID();
-    if (picked < 0) return false;
-    current = picked == 0 ? std::string() : listed[static_cast<size_t>(picked) - 1];
+        if (ImGui::IsWindowAppearing()) memory.prefabs = EditorActions::listPrefabs();
+        std::vector<ComboRow> rows = {{"(none)", path.empty()}};
+        for (const std::string& name : memory.prefabs) rows.push_back({name, name == path});
+        return rows;
+    }, EditorIcon::Prefab);
+    if (!path.empty()) ImGui::SetItemTooltip("%s", path.c_str());
+
+    bool dropped = false;
+    if (ImGui::BeginDragDropTarget()) {
+        const std::optional<std::string> prefab = peekPrefabDrag();
+        if (prefab && ImGui::AcceptDragDropPayload(PREFAB_DRAG)) {
+            dropped = path != *prefab;
+            path    = *prefab;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (picked < 0) return dropped;
+    path = picked == 0 ? std::string() : memory.prefabs[static_cast<size_t>(picked) - 1];
     return true;
 }
 
@@ -76,10 +96,7 @@ class BehaviorFieldInspector : public BehaviorFieldVisitor {
         static constexpr const char* PLACES = "%.3f";  ///< The format of a behavior's numbers.
 
     public:
-        BehaviorFieldInspector(CardMemory& memory, ResourceManager& resources)
-            : m_memory(memory)
-            , m_resources(resources)
-        {}
+        explicit BehaviorFieldInspector(CardContext& card) : m_card(card) {}
         ~BehaviorFieldInspector() override = default;
 
         BehaviorFieldInspector(const BehaviorFieldInspector& other) = delete;
@@ -100,7 +117,7 @@ class BehaviorFieldInspector : public BehaviorFieldVisitor {
         // Cached, because an angle just typed could jump when it is worked out from the quaternion again.
         void field(const FieldInfo& info, glm::quat& v) override {
             startElement();
-            EulerCache<int>& euler = m_memory.behaviorEulers[&v];
+            EulerCache<int>& euler = m_card.memory.behaviorEulers[&v];
             euler.sync(0, v);
             const std::string label = fieldLabel(info.name);
             if (drawVec3Control(label.c_str(), info.tip, euler.degrees(), 0.5f)) {
@@ -123,27 +140,14 @@ class BehaviorFieldInspector : public BehaviorFieldVisitor {
 
         void assetField(const FieldInfo& info, AssetField asset) override {
             startElement();
-            std::string name = asset.key
-                ? m_resources.nameOf(asset.type, asset.key)
-                : asset.missingName.str();
-            const auto listed = [&] { return AssetFolder::project().namesOf(asset.type); };
-            if (nameRow(info, name, listed, assetIcon(asset.type))) {
-                asset.key         = name.empty() ? StorageIndex{} : loadAsset(asset.type, name, m_resources);
-                asset.missingName = asset.key ? std::string() : name;
-                m_changed         = true;
-            }
-            if (!asset.key && !asset.missingName.empty()) {
-                cardNote(Note::Danger, "No file of this project serves it.");
-            }
+            const std::string label = fieldLabel(info.name);
+            m_changed |= propRow(label.c_str(), info.tip, [&] { return pickAssetOf(m_card, asset); });
         }
 
         void prefabField(const FieldInfo& info, std::string& path) override {
             startElement();
-            const auto prefabs = [&] {
-                if (ImGui::IsWindowAppearing()) m_memory.prefabs = EditorActions::listPrefabs();
-                return m_memory.prefabs;
-            };
-            m_changed |= nameRow(info, path, prefabs, EditorIcon::Prefab);
+            const std::string label = fieldLabel(info.name);
+            m_changed |= propRow(label.c_str(), info.tip, [&] { return pickPrefab(m_card.memory, path); });
             std::error_code missing;
             if (!path.empty() && !std::filesystem::exists(Roots::resolveProjectPath(path), missing)) {
                 cardNote(Note::Danger, "No prefab there: nothing is built.");
@@ -218,8 +222,7 @@ class BehaviorFieldInspector : public BehaviorFieldVisitor {
         }
 
     private:
-        CardMemory&       m_memory;
-        ResourceManager&  m_resources;
+        CardContext&      m_card;
         std::vector<Open> m_open;
         bool              m_changed = false;
 };
@@ -307,7 +310,7 @@ CardChoice drawBehaviors(CardContext& card, ScriptComponent& script, bool& edite
                     "An instance's script values are its prefab's: Apply to Prefab keeps them."
                 );
             }
-            BehaviorFieldInspector inspector(card.memory, card.resources());
+            BehaviorFieldInspector inspector(card);
             behavior->visitFields(inspector);
             edited |= inspector.changed();
         }

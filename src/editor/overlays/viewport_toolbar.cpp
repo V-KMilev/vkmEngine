@@ -52,12 +52,12 @@ void viewRows(EditorContext& ec) {
     CameraControllerSystem& camera = ec.cameraController;
     const Scene& scene = ec.world();
     const EntityId main = ec.frame.camera.of(scene);
-    if (ImGui::Selectable("Editor", !camera.lookingThrough())) camera.lookThrough({});
+    if (ImGui::MenuItem("Editor", nullptr, !camera.lookingThrough())) camera.lookThrough({});
     scene.forEach<Camera, Transform>([&](EntityId id, const Camera&, const Transform&) {
         char label[80];
         snprintf(label, sizeof(label), id == main ? "%s  (main)" : "%s", entityName(scene, id).buf);
         ImGui::PushID(static_cast<int>(id.slot()));
-        if (ImGui::Selectable(label, camera.lookingThrough() == id)) camera.lookThrough(id);
+        if (ImGui::MenuItem(label, nullptr, camera.lookingThrough() == id)) camera.lookThrough(id);
         ImGui::PopID();
     });
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -318,6 +319,35 @@ TEST("a picker of a project's folder lists each one, those inside others too, an
     CHECK(picks == std::vector<std::string>{"assets/textures/wood"});
 }
 
+TEST("a picker in the project's folder calls it by its name, and lists nothing that the tools made") {
+    const std::filesystem::path root = openProject("harbor");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title      = "Picture";
+    options.root       = root;
+    options.extensions = {".png"};
+    std::vector<std::string> picks;
+    bool picked = false;
+    // The search field takes the keyboard in the frame after the popup appears.
+    const auto opened = [&] {
+        picker.open(options);
+        saidBy(pointer, picker, picks, picked);
+        return saidBy(pointer, picker, picks, picked);
+    };
+    CHECK(opened().find("in harbor.") != std::string::npos);
+
+    writeText(root / "icon.png", "");
+    writeText(root / Roots::Folder::assets / "flag.png", "");
+    for (const Roots::ProjectFolder& folder : Roots::PROJECT_FOLDERS) {
+        if (folder.made) writeText(root / folder.name / "pictures" / "made.png", "");
+    }
+    const std::string said = opened();
+    CHECK(said.find("icon.png") != std::string::npos);
+    CHECK(said.find("assets/flag.png") != std::string::npos);
+    CHECK(said.find("made.png") == std::string::npos);
+}
+
 TEST("Open Scene lists a scene kept in a folder of scenes/ too, and opens it") {
     writeText(openProject() / Roots::Folder::scenes / "levels" / "one.json", "{}");
     Bench bench;
@@ -534,4 +564,44 @@ TEST("a path row's Pick... keeps its column with no path, where Clear stands bes
     }
     // Pick... ends the width of Clear and one gap before the row's end.
     CHECK(std::abs(pickEnd - (right - pick - gap)) < 1.0f);
+}
+
+TEST("a pick goes to the path row that opened the picker, though the row's path lies elsewhere in every frame") {
+    const std::filesystem::path root = openProject();
+    writeText(root / "images/wall.png", "");
+    Pointer pointer;
+    FilePicker picker;
+    FilePicker::Options options;
+    options.title = "Pick Picture";
+    options.root  = root;
+    std::string first;
+    std::string second;
+    std::deque<std::string> drawn;  // Every copy stays alive, so no two share an address.
+    ImGuiID pick = 0;
+    const auto row = [&](const char* name, std::string& path) {
+        ImGui::PushID(name);
+        // As a page of settings does, which draws a new copy of them in every frame.
+        std::string& copy = drawn.emplace_back(path);
+        if (picker.pathRow(copy, options)) path = copy;
+        pick = ImGui::GetID("Pick...");
+        ImGui::PopID();
+    };
+    const auto draw = [&] {
+        row("first", first);
+        row("second", second);
+    };
+
+    pointer.frame(draw);
+    ImGui::ActivateItemByID(pick);
+    // The search field takes the keyboard in the frame after the popup appears.
+    pointer.frame(draw);
+    pointer.frame(draw);
+    ImGui::GetIO().AddInputCharactersUTF8("wall");
+    pointer.frame(draw);
+    for (const bool down : {true, false}) {
+        pointer.key(ImGuiKey_Enter, down);
+        pointer.frame(draw);
+    }
+    CHECK(first.empty());
+    CHECK(second == "images/wall.png");
 }

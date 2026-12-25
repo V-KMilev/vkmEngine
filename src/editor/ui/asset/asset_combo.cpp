@@ -54,7 +54,7 @@ int slotTiles(
         const bool matches = i == 0 ? !searching : matchesFilter(tiles[i].name.c_str(), needle);
         if (matches) shown.push_back(static_cast<int>(i));
     }
-    if (shown.empty()) ImGui::TextDisabled("Nothing matches the search.");
+    if (shown.empty()) nothingMatches();
 
     int picked = -1;
     const float face = EditorStyle::px(EditorStyle::TILE);

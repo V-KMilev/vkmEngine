@@ -204,7 +204,9 @@ void endDialog() {
 }
 
 std::string shownPath(const std::filesystem::path& path, float width) {
-    return elidedLine(Roots::toProjectRelative(path.string()).c_str(), width);
+    const bool isRoot = path == Roots::projectRoot();
+    const std::string shown = isRoot ? path.filename().string() : Roots::toProjectRelative(path.string());
+    return elidedLine(shown.c_str(), width);
 }
 
 void dialogLabel(const char* text) {

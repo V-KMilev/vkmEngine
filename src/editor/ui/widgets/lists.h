@@ -21,6 +21,9 @@ namespace Vkm::Engine {
  */
 bool matchesFilter(std::string_view text, std::string_view filter);
 
+/// Draw the line that a list shows when its search finds nothing.
+void nothingMatches();
+
 /// One row of a searchCombo's list.
 struct ComboRow {
     std::string label;

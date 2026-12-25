@@ -341,19 +341,29 @@ void ProjectSettingsPanel::drawLoading(EditorContext& ec, Project& project) {
     loading.scenes.push_back({picked, loading.picture});
 }
 
-void ProjectSettingsPanel::drawFonts(Project& project) {
+void ProjectSettingsPanel::drawFonts(EditorContext& ec, Project& project) {
     ImGui::TextDisabled("A UI Text draws in one by naming its file.");
-    const FilePicker::Options fonts = fontPicker("Pick Font");
-    drawEntries(project.fonts, [&](size_t i) {
-        std::string& font = project.fonts[i];
-        const std::string label = "Font " + std::to_string(i + 1);
-        propRow(label.c_str(), nullptr, [&] { return m_fontPicker.pathRow(font, fonts); });
-        noteMissing(font, "no text draws in it.");
-        return font.empty();
+    std::vector<std::string>& fonts = project.fonts;
+    drawEntries(fonts, [&](size_t i) {
+        ImGui::AlignTextToFramePadding();
+        clippedLine(fonts[i].c_str(), ImGui::GetContentRegionAvail().x - removeRoom(), false);
+        ImGui::SetItemTooltip("%s", fonts[i].c_str());
+        const bool removed = removeButton("remove", "Remove this font");
+        noteMissing(fonts[i], "no text draws in it.");
+        return removed;
     });
-    if (ImGui::Button("+  Add Font")) m_newFont.open(fontPicker("Add Font"));
+    if (ImGui::Button("+  Add Font")) {
+        std::vector<std::string> kinds(FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end());
+        const char* hint = "A font file in the project's assets";
+        m_newFont.open(pickerOf("Add Font", Roots::assets(), std::move(kinds), hint));
+    }
     std::string picked;
-    if (m_newFont.draw(picked)) project.fonts.push_back(picked);
+    if (!m_newFont.draw(picked)) return;
+    if (isAmong(picked, fonts)) {
+        ec.state.shell.toasts.push(ToastKind::Warning, "'" + picked + "' is listed already");
+        return;
+    }
+    fonts.push_back(picked);
 }
 
 void ProjectSettingsPanel::drawIcon(EditorContext& ec, Rows<Project>& rows) {
@@ -442,7 +452,7 @@ void ProjectSettingsPanel::draw(EditorContext& ec) {
         case Page::Sound:         drawSound(project); break;
         case Page::Input:         drawActions(project, ec.frame.device); break;
         case Page::GameChoices:   drawChoices(project); break;
-        case Page::Fonts:         drawFonts(project); break;
+        case Page::Fonts:         drawFonts(ec, project); break;
         case Page::StartupLogos:  drawSplash(project); break;
         case Page::LoadingScreen: drawLoading(ec, project); break;
         case Page::Count:         break;

@@ -19,6 +19,8 @@
 #include "ui/rows.h"
 #include "ui/file_picker.h"
 #include "ui/style/editor_icons.h"
+#include "ui/widgets/cards.h"
+#include "ui/widgets/fields.h"
 #include "ui/euler_cache.h"
 
 namespace Vkm::Engine {
@@ -26,6 +28,7 @@ namespace Vkm::Engine {
 class ResourceManager;
 class Scene;
 struct EditorState;
+struct Project;
 
 /// What the cards remember between frames for the entity they show.
 struct CardMemory {
@@ -57,6 +60,30 @@ struct CardContext {
 #define VKM_CARD(Type, Key) void drawCard(Rows<Type>& rows, CardContext& card);
 VKM_SCENE_VALUE_COMPONENTS(VKM_CARD)
 #undef VKM_CARD
+
+/// The names of the project's input actions, and of the click that the engine adds to them.
+std::vector<std::string> actionNames(const Project& project);
+
+/**
+ * @brief Draw a row that picks the input action that @p Member names, or none.
+ *
+ * A note says when no action has the name.
+ *
+ * @tparam Member A std::string of T.
+ * @param c    The component's rows.
+ * @param card Gives the project.
+ */
+template <auto Member, typename T>
+void actionRow(Rows<T>& c, const CardContext& card) {
+    const std::vector<std::string> names = actionNames(card.ec.frame.project);
+    c.template rowWith<Member>([&](std::string& action, const FieldInfo&, MixedParts mixed) {
+        return nameCombo("##v", action, names, "None", mixed);
+    });
+    const std::string& action = c.value().*Member;
+    if (!action.empty() && !isAmong(action, names)) {
+        c.note(Note::Warning, "None of the project's actions: no key reaches it.");
+    }
+}
 
 /**
  * @brief Draw the three rows of a Transform: position, rotation as Euler angles, and scale.

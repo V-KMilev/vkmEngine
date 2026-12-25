@@ -8,6 +8,7 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "core/input_map.h"
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_choice.h"
@@ -27,8 +28,6 @@
 #include "ecs/component/ui/ui_toggle.h"
 #include "ecs/scene.h"
 #include "io/project/project.h"
-#include "resource/asset/font_asset.h"
-#include "resource/resource_manager.h"
 #include "system/ui/ui_fonts.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"
@@ -38,27 +37,6 @@
 namespace Vkm::Engine {
 
 namespace {
-
-bool pickFont(const ResourceManager& resources, std::string& name, MixedParts mixed) {
-    constexpr const char* ENGINES = "The engine's";
-    std::vector<std::string> fonts{std::string()};
-    const int picked = searchCombo("##v", name.empty() ? ENGINES : name.c_str(), [&] {
-        resources.forEachOfType<FontAsset>([&](Handle<FontAsset>, const FontAsset& font) {
-            if (!font.isHidden()) fonts.push_back(font.name());
-        });
-        std::vector<ComboRow> rows;
-        for (const std::string& font : fonts) rows.push_back({font.empty() ? ENGINES : font, font == name});
-        if (!isAmong(name, fonts)) {
-            rows.push_back({name + "  (not loaded)", true, true});
-        }
-        return rows;
-    }, EditorIcon::None, mixed);
-    if (picked < 0 || static_cast<size_t>(picked) >= fonts.size()) return false;
-    // When the fonts differ across the selection, picking the active entity's own font is an edit too.
-    if (mixed == 0 && fonts[picked] == name) return false;
-    name = fonts[static_cast<size_t>(picked)];
-    return true;
-}
 
 void warnNoUIElement(const Scene& scene, EntityId id) {
     if (!scene.has<UIElement>(id)) cardNote(Note::Danger, "No UI Element to give it a rect: nothing draws.");
@@ -74,16 +52,23 @@ void drawShapeRows(Rows<UIShape>& shape) {
 
 } // namespace
 
+std::vector<std::string> actionNames(const Project& project) {
+    std::vector<std::string> names;
+    for (const InputAction& action : project.actions) names.push_back(action.name);
+    if (!isAmong(InputActions::UI_CLICK, names)) names.push_back(InputActions::UI_CLICK);
+    return names;
+}
+
 CardInfo cardInfo(Tag<UICanvas>) {
     return {"UI Canvas", AddSection::UI, "A layer of UI drawn over the scene", EditorIcon::UICanvas};
 }
 
-void drawCard(Rows<UICanvas>& c, CardContext&) {
+void drawCard(Rows<UICanvas>& c, CardContext& card) {
     c.row<&UICanvas::referenceHeight>("%.0f");
     c.row<&UICanvas::sortOrder>();
     c.row<&UICanvas::pausesGame>();
-    c.row<&UICanvas::toggleAction>();
-    c.row<&UICanvas::backAction>();
+    actionRow<&UICanvas::toggleAction>(c, card);
+    actionRow<&UICanvas::backAction>(c, card);
 }
 
 CardInfo cardInfo(Tag<UIElement>) {
@@ -123,11 +108,11 @@ CardInfo cardInfo(Tag<UIText>) {
 
 void drawCard(Rows<UIText>& c, CardContext& card) {
     const UIText& text = c.value();
+    const std::vector<std::string>& fonts = card.ec.frame.project.fonts;
     c.row<&UIText::text>();
-    const auto fonts = [&](std::string& name, const FieldInfo&, MixedParts mixed) {
-        return pickFont(card.resources(), name, mixed);
-    };
-    c.rowWith<&UIText::font>(fonts);
+    c.rowWith<&UIText::font>([&](std::string& name, const FieldInfo&, MixedParts mixed) {
+        return nameCombo("##v", name, fonts, "The engine's", mixed);
+    });
     c.row<&UIText::pixelSize>("%.0f");
     c.row<&UIText::align>();
     c.row<&UIText::valign>();
@@ -136,7 +121,9 @@ void drawCard(Rows<UIText>& c, CardContext& card) {
     c.row<&UIText::color>();
     c.row<&UIText::shadow>(nullptr, Shown::Color);
     warnNoUIElement(card.scene(), card.id);
-    if (!uiFont(card.resources(), text.font)) {
+    if (!text.font.empty() && !isAmong(text.font, fonts)) {
+        cardNote(Note::Danger, "None of the project's fonts: the game draws nothing.");
+    } else if (!uiFont(card.resources(), text.font)) {
         const char* font = text.font.empty() ? "the engine's" : text.font.c_str();
         cardNote(Note::Danger, "Its font, %s, is not loaded: nothing draws.", font);
     }
@@ -306,7 +293,7 @@ CardInfo cardInfo(Tag<UIKeyBinding>) {
 }
 
 void drawCard(Rows<UIKeyBinding>& c, CardContext& card) {
-    c.row<&UIKeyBinding::action>();
+    actionRow<&UIKeyBinding::action>(c, card);
     c.row<&UIKeyBinding::scale>("%.1f");
     c.row<&UIKeyBinding::prompt>();
     if (!card.scene().has<UIButton>(card.id)) cardNote(Note::Danger, "No UI Button: nothing to click.");

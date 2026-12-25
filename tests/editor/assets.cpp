@@ -46,10 +46,12 @@
 #include "system/async_loader/async_loader_system.h"
 #include "system/audio/audio_system.h"
 #include "system/script/module/script_module.h"
+#include "system/ui/ui_fonts.h"
 
 #include "editor/desk.h"
 #include "harness/art.h"
 #include "harness/check.h"
+#include "harness/cooking.h"
 #include "harness/gltf.h"
 #include "harness/projects.h"
 #include "harness/scratch.h"
@@ -155,6 +157,30 @@ TEST("a file dropped from outside the project is queued on the editor's cook, co
     CHECK(desk.said("notes.txt: not a model, an image, a sound or a font"));
     CHECK(desk.said("is not a file"));
     CHECK(!fs::exists(root / Roots::Folder::assets / "notes.txt"));
+}
+
+TEST("a font brought in is one of the project's fonts, so the game loads it too, as one step that undo takes back") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openCookingProject();
+    const fs::path away = scratch() / "downloads" / "title.ttf";
+    writeText(away, readText(engineFont()));
+    const std::string title = "assets/fonts/title.ttf";
+    const std::vector<std::string>& fonts = desk.ec.frame.project.fonts;
+
+    for (int time = 0; time < 2; ++time) {
+        CHECK(!desk.said("is already imported"));
+        FileImport::importFiles({away.string()}, desk.state);
+        desk.runCook();
+        CHECK(fonts == std::vector<std::string>{title});
+        CHECK(uiFont(desk.resources(), title));
+        CHECK(desk.state.document.commands.undoDepth() == 1u);
+    }
+    CHECK(desk.said("is already imported"));
+
+    undo(desk.ec);
+    CHECK(fonts.empty());
+    CHECK(!uiFont(desk.resources(), title));
 }
 
 TEST("a file an import picks, named from the project's root, comes in as one dropped does, and so does the project's own dropped by a link to it") {
@@ -579,33 +605,49 @@ TEST("a kind of asset with nothing yet says so, and its verb is the empty state'
     AssetBrowserPanel panel;
     const auto draw = [&] { panel.draw(desk.ec); };
 
-    ImGuiID textures = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID("Textures");
-        textures = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
-    });
-    ImGui::ActivateItemByID(textures);
-    pointer.frame(draw);
+    struct Import {
+        const char* kind;
+        const char* picker;
+    };
+    for (const Import asked : {
+        Import{"Textures", "Import Texture"},
+        Import{"Meshes", "Import Model"},
+        Import{"Sounds", "Import Sound"},
+        Import{"Fonts", "Import Font"},
+    }) {
+        ImGuiID row = 0;
+        pointer.frame([&] {
+            draw();
+            ImGui::BeginChild("##abRail");
+            ImGui::PushID(asked.kind);
+            row = ImGui::GetID("##row");
+            ImGui::PopID();
+            ImGui::EndChild();
+        });
+        ImGui::ActivateItemByID(row);
+        pointer.frame(draw);
 
-    // The Import... of the empty state, inside the grid, not the one in the toolbar.
-    ImGuiID import = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::BeginChild("##abGrid");
-        import = ImGui::GetID("Import...");
-        ImGui::EndChild();
-    });
-    ImGui::ActivateItemByID(import);
-    pointer.frame(draw);
-    pointer.frame(draw);
+        // The Import... of the empty state, inside the grid, not the one in the toolbar.
+        ImGuiID import = 0;
+        pointer.frame([&] {
+            draw();
+            ImGui::BeginChild("##abGrid");
+            import = ImGui::GetID("Import...");
+            ImGui::EndChild();
+        });
+        ImGui::ActivateItemByID(import);
+        pointer.frame(draw);
+        pointer.frame(draw);
 
-    const ImGuiWindow* picker = ImGui::FindWindowByName("Import Texture");
-    REQUIRE(picker != nullptr);
-    CHECK(picker->Active);
+        const ImGuiWindow* picker = ImGui::FindWindowByName(asked.picker);
+        REQUIRE(picker != nullptr);
+        CHECK(picker->Active);
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiKey_Escape, down);
+            pointer.frame(draw);
+        }
+        CHECK(!picker->Active);
+    }
 }
 
 TEST("the Assets window's Prefabs row lists the project's prefabs, and one saved since") {

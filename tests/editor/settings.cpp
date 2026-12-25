@@ -855,6 +855,30 @@ TEST("a scene picked for the loading screen that it lists already is not listed 
     CHECK(desk.said(refusal));
 }
 
+TEST("a font added on the Fonts page is listed once, however often it is picked, and its cross takes it off the list and out of the session") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    const std::string title = "assets/fonts/title.ttf";
+    addProjectFont(openCookingProject(), title);
+    SettingsPage page(desk, "Fonts");
+    const std::vector<std::string>& fonts = desk.ec.frame.project.fonts;
+    const char* refusal = "'assets/fonts/title.ttf' is listed already";
+    for (int time = 0; time < 2; ++time) {
+        CHECK(!desk.said(refusal));
+        page.press(page.idOf("+  Add Font"));
+        page.draw();
+        // The only font there is, which Enter in the picker's search takes.
+        page.enter("");
+        REQUIRE(fonts == std::vector<std::string>{title});
+    }
+    CHECK(desk.said(refusal));
+    CHECK(uiFont(desk.resources(), title));
+
+    page.press(page.idOf("remove", {0}));
+    CHECK(fonts.empty());
+    CHECK(!uiFont(desk.resources(), title));
+}
+
 TEST("Project Settings has no Save and no unsaved words of its own: an edit there is the work's to save, as the top bar marks it") {
     Bench bench;
     Desk& desk = bench.desk;

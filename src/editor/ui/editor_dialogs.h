@@ -117,6 +117,8 @@ void dialogLabel(const char* text);
 /**
  * @brief Give @p path relative to the project when it lies inside, else absolute, and cut in its middle when it is too long.
  *
+ * The project's folder itself is given by its name.
+ *
  * @param path  Absolute, or from the project's root.
  * @param width The room for the text, in screen pixels.
  * @return The text to draw.

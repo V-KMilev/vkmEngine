@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <imgui.h>
+
 #include "system/render/editor_render_hooks.h"
 #include "ui/style/editor_icons.h"
 
@@ -78,7 +80,7 @@ class FilePicker {
         /**
          * @brief Draw a row for a path that is picked and never typed, with Pick... and Clear buttons.
          *
-         * One picker can serve several rows. The row that opened it receives the pick, so it must be drawn every frame.
+         * One picker can serve several rows, each in an ImGui id scope of its own. The row that opened it receives the pick, so it must be drawn every frame.
          *
          * @param path    Relative to the project's root. Written by a pick or by Clear.
          * @param options What the picker lists when Pick... opens it.
@@ -214,14 +216,14 @@ class FilePicker {
         Options                  m_options;
         bool                     m_wantOpen   = false;
         char                     m_filter[64] = {};
-        std::vector<int>         m_selected;              ///< Indexes into m_entries, in list order.
-        int                      m_anchor     = -1;       ///< The last entry clicked without Shift, where a Shift selection starts.
-        std::vector<std::string> m_entries;               ///< Paths relative to the project's root, or in a walk names inside m_folder.
-        std::vector<int>         m_view;                  ///< Indexes of the entries that the search shows, in list order.
-        std::string              m_searched;              ///< The search that m_view was made for.
-        std::vector<uint8_t>     m_pictured;              ///< For each entry, whether its picture was ready when last asked for.
-        int                      m_askFrom    = 0;        ///< The first entry that may ask for a new picture this frame.
-        const std::string*       m_for        = nullptr;  ///< The path that pathRow opened the picker for, while it is open.
+        std::vector<int>         m_selected;            ///< Indexes into m_entries, in list order.
+        int                      m_anchor     = -1;     ///< The last entry clicked without Shift, where a Shift selection starts.
+        std::vector<std::string> m_entries;             ///< Paths relative to the project's root, or in a walk names inside m_folder.
+        std::vector<int>         m_view;                ///< Indexes of the entries that the search shows, in list order.
+        std::string              m_searched;            ///< The search that m_view was made for.
+        std::vector<uint8_t>     m_pictured;            ///< For each entry, whether its picture was ready when last asked for.
+        int                      m_askFrom    = 0;      ///< The first entry that may ask for a new picture this frame.
+        ImGuiID                  m_row        = 0;      ///< The id of the Pick... button of the row that opened the picker, while it is open. 0 for none.
 
         std::filesystem::path       m_folder;
         size_t                      m_folders    = 0;      ///< How many entries, at the start of a walk's list, are folders.

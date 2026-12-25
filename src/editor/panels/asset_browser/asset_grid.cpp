@@ -51,7 +51,7 @@ bool AssetGrid::draw(EditorContext& ec, const BrowserKind& kind, const GridView&
 
     list(ec, kind, view);
     if (m_rows.empty() && view.filter[0]) {
-        ImGui::TextDisabled("Nothing matches the search.");
+        nothingMatches();
         return false;
     }
     if (m_rows.empty()) {

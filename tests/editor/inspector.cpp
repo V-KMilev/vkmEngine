@@ -15,6 +15,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "core/input_map.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/animation/bone_socket.h"
@@ -35,15 +36,21 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/ui/ui_setting.h"
 #include "ecs/component/ui/ui_stats.h"
+#include "ecs/component/ui/ui_text.h"
 #include "ecs/hierarchy_operations.h"
 #include "io/asset/engine_assets.h"
+#include "io/project/project.h"
+#include "io/scene/prefab_ref.h"
+#include "resource/asset/font_asset.h"
 #include "resource/asset/material_asset.h"
+#include "resource/asset_ref.h"
 #include "actions/edit_actions.h"
 #include "panels/inspector/inspector_panel.h"
 #include "ecs/component/script/script_component.h"
 #include "system/script/behavior.h"
 #include "system/script/behavior_registry.h"
 #include "system/script/behaviors.h"
+#include "ui/asset/asset_drag.h"
 #include "ui/euler_cache.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
@@ -72,6 +79,12 @@ class Stops : public Vkm::Engine::Behavior<Stops> {
         std::vector<float> at = {1.0f, 2.0f, 3.0f};
 };
 
+class Brush : public Vkm::Engine::Behavior<Brush> {
+    public:
+        Vkm::Engine::AssetRef<Vkm::Engine::MaterialAsset> paint;
+        Vkm::Engine::PrefabRef                            splash;
+};
+
 } // namespace EditorInspector
 
 VKM_BEHAVIOR(::EditorInspector::Facing)
@@ -86,8 +99,14 @@ VKM_BEHAVIOR(::EditorInspector::Stops)
     VKM_F(at, "Where it stops")
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::EditorInspector::Brush)
+    VKM_F(paint, "What it paints with")
+    VKM_F(splash, "What it leaves where it hits")
+VKM_REFLECT_END()
+
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+using EditorInspector::Brush;
 using EditorInspector::Facing;
 using EditorInspector::Pace;
 using EditorInspector::Stops;
@@ -913,6 +932,84 @@ TEST("a behavior's list shows each element under its number, a cross takes one o
     CHECK(stops() == std::vector<float>{1.0f, 2.0f, 3.0f});
 }
 
+TEST("a behavior's asset field is the slot of a component's: a tile sets it, an asset dropped on it is taken and one of another kind is not, and its prefab field takes a dropped prefab, each one step") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const MaterialHandle red  = desk.resources().add(MaterialAsset{}, "assets/materials/Red.material");
+    const MaterialHandle blue = desk.resources().add(MaterialAsset{}, "assets/materials/Blue.material");
+    const MeshHandle cube = desk.resources().add(engineShape(EngineShapes::CUBE), "test:cube");
+    const EntityId painter = scene.createEntity();
+    addBehavior<Brush>(scene, painter);
+    const auto brush = [&]() -> const Brush& {
+        return static_cast<const Brush&>(*scene.get<ScriptComponent>(painter).behaviors.front());
+    };
+    desk.state.document.selection.select(painter);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID paint  = 0;
+    ImGuiID splash = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::PushID(0);
+        paint  = inspectorId({"Brush", "Paint", "##v"});
+        splash = inspectorId({"Brush", "Splash", "##v"});
+        ImGui::PopID();
+    });
+    // Carries the payload down over the fields until @p onto lights up, and lets go of it there. Returns whether it lit up.
+    const auto drop = [&](ImGuiID onto, const char* type, const void* data, size_t size) {
+        bool lit = false;
+        for (float y = 0.0f; y < Pointer::HEIGHT && !lit; y += 4.0f) {
+            pointer.moveTo({Pointer::WIDTH * 0.75f, y});
+            pointer.frame([&] {
+                ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceExtern | ImGuiDragDropFlags_SourceNoPreviewTooltip);
+                ImGui::SetDragDropPayload(type, data, size);
+                ImGui::EndDragDropSource();
+                draw();
+            });
+            lit = ImGui::GetCurrentContext()->DragDropAcceptIdCurr == onto;
+        }
+        pointer.frame(draw);
+        desk.state.document.commands.endGesture();
+        return lit;
+    };
+    const auto dropAsset = [&](AssetType type, StorageIndex key) {
+        const AssetDrag drag{type, key};
+        return drop(paint, ASSET_DRAG, &drag, sizeof(drag));
+    };
+
+    // The list's first tile is for none. Its search takes the keyboard in the frame after the list opens.
+    press(pointer, paint, draw);
+    pointer.frame(draw);
+    const ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
+    REQUIRE(list != nullptr);
+    const int     first = 1;
+    const ImGuiID tile  = ImHashStr("tile", 0, ImHashData(&first, sizeof(first), list->ID));
+    press(pointer, ImHashStr("##face", 0, tile), draw);
+    desk.state.document.commands.endGesture();
+    CHECK(brush().paint == red);
+
+    CHECK(dropAsset(AssetType::Material, blue.key));
+    CHECK(brush().paint == blue);
+    CHECK(!dropAsset(AssetType::Mesh, cube.key));
+    CHECK(brush().paint == blue);
+
+    const std::string blot = "prefabs/blot.json";
+    CHECK(drop(splash, PREFAB_DRAG, blot.c_str(), blot.size() + 1));
+    CHECK(brush().splash.path == blot);
+
+    CHECK(desk.state.document.commands.undoDepth() == 3);
+    EditorActions::undo(desk.ec);
+    CHECK(brush().splash.empty());
+    EditorActions::undo(desk.ec);
+    CHECK(brush().paint == red);
+    EditorActions::undo(desk.ec);
+    CHECK(!brush().paint);
+}
+
 TEST("the cross on a component's list takes that element out as one step, and the rest stay in their order") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -1127,4 +1224,73 @@ TEST("an enum's values are listed in words, and each read of a UI Stats starts i
     const std::string choices = listed(choice);
     CHECK(occurrences(choices, "Field Of View") == 1);
     CHECK(occurrences(choices, "VSync") == 1);
+}
+
+TEST("a UI Text picks among the project's fonts alone, and is told when its font is none of them, though it is loaded") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    const std::string title = "assets/fonts/title.ttf";
+    const std::string tried = "assets/fonts/tried.ttf";
+    for (const std::string& font : {title, tried}) desk.resources().add(FontAsset{}, font);
+    desk.ec.frame.project.fonts = {title};
+    Scene& scene = desk.scene();
+    const EntityId label = scene.createEntity();
+    scene.add(label, UIText{}).font = title;
+    desk.state.document.selection.select(label);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const char* missing = "None of the project's fonts";
+    CHECK(countIn(inspectorText(desk, panel, pointer), missing) == 0);
+
+    ImGuiID font = 0;
+    pointer.frame([&] {
+        draw();
+        font = inspectorId({"UI Text", "font", "##v"});
+    });
+    press(pointer, font, draw);
+    pointer.frame(draw);
+    const std::string offered = inspectorText(desk, panel, pointer);
+    CHECK(countIn(offered, title) == 1);
+    CHECK(countIn(offered, tried) == 0);
+
+    scene.get<UIText>(label).font = tried;
+    CHECK(countIn(inspectorText(desk, panel, pointer), missing) == 1);
+}
+
+TEST("a row that names an input action picks among the project's and the engine's click, and says when its name is none of them") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    desk.ec.frame.project.actions = {{"Menu", {}}, {"Move/Jump", {}}};
+    Scene& scene = desk.scene();
+    const EntityId pause = scene.createEntity();
+    scene.add(pause, UICanvas{}).toggleAction = "Munu";
+    desk.state.document.selection.select(pause);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const char* unknown = "None of the project's actions";
+    CHECK(countIn(inspectorText(desk, panel, pointer), unknown) == 1);
+
+    ImGuiID toggle = 0;
+    pointer.frame([&] {
+        draw();
+        toggle = inspectorId({"UI Canvas", "toggleAction", "##v"});
+    });
+    press(pointer, toggle, draw);
+    pointer.frame(draw);
+    const std::string offered = inspectorText(desk, panel, pointer);
+    CHECK(countIn(offered, "Move/Jump") == 1);
+    CHECK(countIn(offered, InputActions::UI_CLICK) == 1);
+    const ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
+    REQUIRE(list != nullptr);
+    press(pointer, ImHashStr("Menu", 0, list->ID), draw);
+    CHECK(scene.get<UICanvas>(pause).toggleAction == "Menu");
+    CHECK(countIn(inspectorText(desk, panel, pointer), unknown) == 0);
+
+    CHECK(desk.state.document.commands.undoDepth() == 1);
+    EditorActions::undo(desk.ec);
+    CHECK(scene.get<UICanvas>(pause).toggleAction == "Munu");
 }

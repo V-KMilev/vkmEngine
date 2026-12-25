@@ -74,7 +74,7 @@ setText(findPart(findPart("Best"), "Value"), std::to_string(m_best));
 
 ### Fonts
 
-A font is a `.ttf` or `.otf` file of the project, listed under `fonts` in `project.json`. A `UIText` names its font by that file, or names none for the engine's own. A name that no font has draws nothing. Fonts belong to the project and not to a scene, so they stay when another scene loads.
+A font is a `.ttf` or `.otf` file of the project, listed under `fonts` in `project.json`. The editor adds each font that you import to the list, and the Fonts page of Project Settings shows it. A `UIText` names its font by that file, or names none for the engine's own. A name that the list does not have draws nothing, and the log says so once. Fonts belong to the project and not to a scene, so they stay when another scene loads.
 
 ## Interaction
 

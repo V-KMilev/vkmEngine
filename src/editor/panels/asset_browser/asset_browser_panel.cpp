@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -115,9 +116,7 @@ void AssetBrowserPanel::draw(EditorContext& ec) {
     ImGui::EndGroup();
 
     // Outside the child window, because ImGui makes a popup's id from the window that opens it.
-    serviceTextureImport(ec);
-    serviceSoundImport(ec);
-    serviceFontImport(ec);
+    serviceImport(ec);
     serviceMaterialFolder(ec);
     drawRenameModal(ec);
     drawDeleteModal(ec);
@@ -230,10 +229,20 @@ void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
         case BrowserKind::Verb::NewTerrain:
             EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
             break;
-        case BrowserKind::Verb::ImportModel:   ec.state.shell.requests.post(Request::ImportModel); break;
-        case BrowserKind::Verb::ImportTexture: openTextureImport(); break;
-        case BrowserKind::Verb::ImportSound:   openSoundImport();   break;
-        case BrowserKind::Verb::ImportFont:    openFontImport();    break;
+        case BrowserKind::Verb::ImportModel: ec.state.shell.requests.post(Request::ImportModel); break;
+        case BrowserKind::Verb::ImportTexture:
+            openImport(
+                "Import Texture",
+                {IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end()},
+                "PNG / JPG / TGA / BMP, read as color (sRGB), and HDR for a sky"
+            );
+            break;
+        case BrowserKind::Verb::ImportSound:
+            openImport("Import Sound", {AUDIO_EXTENSIONS.begin(), AUDIO_EXTENSIONS.end()}, "WAV / MP3 / FLAC");
+            break;
+        case BrowserKind::Verb::ImportFont:
+            openImport("Import Font", {FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end()}, "TTF / OTF");
+            break;
     }
 }
 
@@ -284,7 +293,7 @@ void AssetBrowserPanel::drawPrefabs(EditorContext& ec) {
         if (matchesFilter(m_prefabs[i].path.c_str(), m_filter)) m_shown.push_back(i);
     }
     if (m_shown.empty()) {
-        ImGui::TextDisabled("Nothing matches the search.");
+        nothingMatches();
         return;
     }
 
@@ -349,58 +358,24 @@ void AssetBrowserPanel::drawPrefabMenu(EditorContext& ec, const std::string& pat
     m_modals.drawItems({}, {}, path, ec.input.playing, used);
 }
 
-void AssetBrowserPanel::openTextureImport() {
+void AssetBrowserPanel::openImport(
+    const char* title,
+    std::vector<std::string> extensions,
+    const std::string& formats
+) {
     FilePicker::Options options;
-    options.title      = "Import Texture";
+    options.title      = title;
     options.root       = Roots::assets();
-    options.extensions.assign(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end());
-    options.hint       = "PNG / JPG / TGA / BMP, read as color (sRGB); Ctrl or Shift picks several";
+    options.extensions = std::move(extensions);
+    options.hint       = formats + "; Ctrl or Shift picks several";
     options.many       = true;
     options.bringsIn   = true;
-    m_texturePicker.open(options);
+    m_importPicker.open(std::move(options));
 }
 
-void AssetBrowserPanel::serviceTextureImport(EditorContext& ec) {
+void AssetBrowserPanel::serviceImport(EditorContext& ec) {
     std::vector<std::string> picked;
-    if (!m_texturePicker.draw(picked)) return;
-
-    FileImport::importFiles(picked, ec.state);
-}
-
-void AssetBrowserPanel::openSoundImport() {
-    FilePicker::Options options;
-    options.title      = "Import Sound";
-    options.root       = Roots::assets();
-    options.extensions.assign(AUDIO_EXTENSIONS.begin(), AUDIO_EXTENSIONS.end());
-    options.hint       = "WAV / MP3 / FLAC; Ctrl or Shift picks several";
-    options.many       = true;
-    options.bringsIn   = true;
-    m_soundPicker.open(options);
-}
-
-void AssetBrowserPanel::serviceSoundImport(EditorContext& ec) {
-    std::vector<std::string> picked;
-    if (!m_soundPicker.draw(picked)) return;
-
-    FileImport::importFiles(picked, ec.state);
-}
-
-void AssetBrowserPanel::openFontImport() {
-    FilePicker::Options options;
-    options.title      = "Import Font";
-    options.root       = Roots::assets();
-    options.extensions.assign(FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end());
-    options.hint       = "TTF / OTF; Ctrl or Shift picks several";
-    options.many       = true;
-    options.bringsIn   = true;
-    m_fontPicker.open(options);
-}
-
-void AssetBrowserPanel::serviceFontImport(EditorContext& ec) {
-    std::vector<std::string> picked;
-    if (!m_fontPicker.draw(picked)) return;
-
-    FileImport::importFiles(picked, ec.state);
+    if (m_importPicker.draw(picked)) FileImport::importFiles(picked, ec.state);
 }
 
 void AssetBrowserPanel::openMaterialFolder() {

@@ -29,6 +29,8 @@ bool matchesFilter(std::string_view text, std::string_view filter) {
         || std::search(text.begin(), text.end(), filter.begin(), filter.end(), same) != text.end();
 }
 
+void nothingMatches() { ImGui::TextDisabled("Nothing matches the search."); }
+
 bool beginSearchCombo(const char* id, const char* preview, EditorIcon glyph, MixedParts mixed) {
     // ImGui keeps the list at least as wide as the field.
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -48,6 +50,7 @@ int searchComboRows(const std::vector<ComboRow>& rows) {
     for (size_t i = 0; i < rows.size(); ++i) {
         if (matchesFilter(rows[i].label.c_str(), needle)) shown.push_back(static_cast<int>(i));
     }
+    if (narrowed && shown.empty()) nothingMatches();
 
     // Drawn here instead of by ImGui, so that they can be cut in their middle.
     int picked = -1;
@@ -306,7 +309,8 @@ const PickerItem* drawPickerItems(SectionedPicker& picker, const ImVec2& size, b
         column = 1 - column;
     }
     if (picker.shown.empty()) {
-        ImGui::TextDisabled(searching ? "Nothing matches the search" : "Nothing more to add");
+        if (searching) nothingMatches();
+        else           ImGui::TextDisabled("Nothing more to add");
     }
     ImGui::EndChild();
     return picked;

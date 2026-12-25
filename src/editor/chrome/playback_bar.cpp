@@ -74,7 +74,7 @@ void drawSpeed(Clock& clock, const char* text, ImVec2 size) {
     ImGui::SetItemTooltip("Playback speed; the game's own time scale is untouched");
     if (ImGui::BeginPopup("##Speeds")) {
         for (const float choice : SPEEDS) {
-            if (ImGui::Selectable(speedLabel(choice).buf, choice == speed)) clock.setHostScale(choice);
+            if (ImGui::MenuItem(speedLabel(choice).buf, nullptr, choice == speed)) clock.setHostScale(choice);
         }
         ImGui::EndPopup();
     }

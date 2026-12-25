@@ -207,7 +207,7 @@ void drawCard(Rows<FollowCamera>& c, CardContext& card) {
     c.row<&FollowCamera::target>();
     c.row<&FollowCamera::distance>("%.2f m");
     c.row<&FollowCamera::height>("%.2f m");
-    c.row<&FollowCamera::lookAction>();
+    actionRow<&FollowCamera::lookAction>(c, card);
 
     const Scene& scene = card.scene();
     if (!scene.has<Camera>(card.id)) cardNote(Note::Danger, "No Camera here: nothing follows.");

@@ -27,9 +27,11 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
+#include "io/project/project.h"
 #include "io/project/roots.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
+#include "undo/settings_edit_command.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/font_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -46,8 +48,8 @@ namespace {
 enum class Imported { Model, Image, Sound, Font };
 
 template<typename List>
-bool among(const List& list, const std::string& extension) {
-    return std::find(list.begin(), list.end(), extension) != list.end();
+bool among(const List& list, const std::string& name) {
+    return std::find(list.begin(), list.end(), name) != list.end();
 }
 
 std::optional<Imported> importedAs(const fs::path& file) {
@@ -226,6 +228,17 @@ void loadCooked(const std::string& name, EditorCoreContext& ec) {
     ec.state.shell.toasts.push(ToastKind::Error, "Could not decode " + name);
 }
 
+// A game loads the fonts that its project lists and no other, so the import lists it, as one undo step that loads it too.
+void listFont(const std::string& name, EditorCoreContext& ec) {
+    Project listed = ec.frame.project;
+    if (among(listed.fonts, name)) {
+        loadCooked<FontAsset>(name, ec);
+        return;
+    }
+    listed.fonts.push_back(name);
+    editSettings(ec.frame, ec.state, ec.frame.project, listed, "Add Font");
+}
+
 EditorCook::Completion say(ToastKind kind, std::string what) {
     return [kind, what = std::move(what)](EditorCoreContext& ec) { ec.state.shell.toasts.push(kind, what); };
 }
@@ -240,7 +253,7 @@ void importCooked(
         case Imported::Model: placeImported(name, world, ec); return;
         case Imported::Image: showImage(name, ec); return;
         case Imported::Sound: loadCooked<AudioClipAsset>(name, ec); return;
-        case Imported::Font:  loadCooked<FontAsset>(name, ec); return;
+        case Imported::Font:  listFont(name, ec); return;
     }
 }
 

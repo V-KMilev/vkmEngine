@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <iterator>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -41,6 +42,16 @@ std::string fromProject(const fs::path& p) {
     std::error_code ec;
     const std::string relative = fs::relative(p, Roots::projectRoot(), ec).generic_string();
     return ec ? p.string() : relative;
+}
+
+// @p path is from the project's root.
+bool isMadeByTools(const std::string& path) {
+    const fs::path top = *fs::path(path).begin();
+    return std::any_of(
+        std::begin(Roots::PROJECT_FOLDERS),
+        std::end(Roots::PROJECT_FOLDERS),
+        [&](const Roots::ProjectFolder& folder) { return folder.made && top == fs::path(folder.name); }
+    );
 }
 
 constexpr const char* PICK   = "Pick...";
@@ -295,7 +306,7 @@ FilePicker::ListClick FilePicker::drawList(const std::vector<int>& view, const P
 void FilePicker::drawNothingListed() const {
     const std::string root = shownPath(m_options.root, ImGui::GetContentRegionAvail().x);
     if (!m_entries.empty()) {
-        ImGui::TextDisabled("(nothing matches the search)");
+        nothingMatches();
     } else if (m_options.walk) {
         ImGui::TextDisabled("Nothing here to pick.");
     } else if (m_options.kind == Kind::Directories) {
@@ -390,6 +401,7 @@ int FilePicker::drawTiles(const std::vector<int>& view, const PictureFn& picture
 }
 
 bool FilePicker::pathRow(std::string& path, const Options& options, const PictureFn& picture) {
+    const ImGuiID row = ImGui::GetID(PICK);
     const float gap    = ImGui::GetStyle().ItemSpacing.x;
     const float button = rowButtonWidth();
     float left  = ImGui::GetCursorPosX();
@@ -401,7 +413,7 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
         const bool clicked = pictureSlot("##picture", none ? 0 : picture(path), ImGui::GetFrameHeight());
         if (clicked) {
             open(options);
-            m_for = &path;
+            m_row = row;
         }
         ImGui::SameLine();
         width -= ImGui::GetCursorPosX() - left;
@@ -413,7 +425,7 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
     ImGui::SameLine(left + width - buttons);
     if (ImGui::Button(PICK, ImVec2(button, 0.0f))) {
         open(options);
-        m_for = &path;
+        m_row = row;
     }
     bool changed = false;
     if (!none) {
@@ -421,13 +433,13 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
         changed = ImGui::Button(CLEAR, ImVec2(button, 0.0f));
         if (changed) path.clear();
     }
-    if (m_for != &path) return changed;
+    if (m_row != row) return changed;
     std::string picked;
     if (draw(picked, picture) && picked != path) {
         path    = picked;
         changed = true;
     }
-    if (!m_wantOpen) m_for = nullptr;
+    if (!m_wantOpen) m_row = 0;
     return changed;
 }
 

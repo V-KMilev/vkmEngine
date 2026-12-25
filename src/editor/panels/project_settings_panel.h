@@ -82,7 +82,7 @@ class ProjectSettingsPanel {
         void drawLoading(EditorContext& ec, Project& project);
 
         /// Draw the list of the project's own font files.
-        void drawFonts(Project& project);
+        void drawFonts(EditorContext& ec, Project& project);
 
         /**
          * @brief Draw the game's input actions, and bind the next key or mouse button pressed to the action that waits for one.
@@ -122,7 +122,6 @@ class ProjectSettingsPanel {
 
         FilePicker m_scenePicker;
         FilePicker m_imagePicker;  ///< For the icon, every logo and every loading picture.
-        FilePicker m_fontPicker;   ///< For every font.
         FilePicker m_newLogo;
         FilePicker m_newFont;
         FilePicker m_newScene;     ///< A scene for the loading screen to show a picture of its own for.

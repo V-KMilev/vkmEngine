@@ -804,7 +804,10 @@ const char* listSearch(bool shown) {
     if (opening) s_needle[0] = '\0';
     if (!shown) return "";
     if (opening) ImGui::SetKeyboardFocusHere();
+    // An empty field of ImGui's only lets go of the keyboard at an Escape.
+    const bool leaves = s_needle[0] == '\0' && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     searchField("##search", s_needle, sizeof(s_needle), -1.0f);
+    if (leaves) ImGui::CloseCurrentPopup();
     ImGui::Separator();
     return s_needle;
 }

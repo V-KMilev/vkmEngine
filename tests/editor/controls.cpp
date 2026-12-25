@@ -218,6 +218,47 @@ TEST("a long list opens sixteen rows tall under its search") {
     CHECK(list->Active);
     CHECK(list->Size.y >= 16.0f * row);
     CHECK(list->Size.y < 18.0f * row + ImGui::GetStyle().WindowPadding.y * 2.0f + 2.0f * row);
+
+    std::string said;
+    ImGui::GetIO().AddInputCharactersUTF8("no such row");
+    pointer.frame([&] {
+        ImGui::LogToBuffer();
+        draw();
+        said = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+    });
+    CHECK(said.find("Nothing matches the search.") != std::string::npos);
+}
+
+TEST("Escape empties a long list's search, and the next one closes the list") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    std::vector<ComboRow> rows;
+    for (int i = 0; i < 40; ++i) rows.push_back({"row " + std::to_string(i)});
+    Seen combo;
+    const auto draw = [&] {
+        searchCombo("##rows", "row 0", [&] { return rows; });
+        combo.look();
+    };
+    const auto openAfterEscape = [&] {
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiKey_Escape, down);
+            pointer.frame(draw);
+        }
+        return ImGui::FindWindowByName("##Combo_00")->Active;
+    };
+    pointer.frame(draw);
+    click(pointer, combo.center(), draw);
+    // The search has the keyboard a frame after the list opens.
+    pointer.frame(draw);
+    ImGui::GetIO().AddInputCharactersUTF8("row 3");
+    pointer.frame(draw);
+    REQUIRE(ImGui::FindWindowByName("##Combo_00") != nullptr);
+
+    CHECK(openAfterEscape());
+    CHECK(!openAfterEscape());
 }
 
 TEST("a sectioned picker lists its sections' items in their order, a search finds them in any, and Down then Enter picks the next found") {

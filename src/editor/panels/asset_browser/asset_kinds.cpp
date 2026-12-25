@@ -258,7 +258,7 @@ const BrowserKind BROWSER_KINDS[] = {
     ),
     kind<FontAsset>(
         "Fonts",
-        {"No fonts yet", "Import brings in a TrueType font; Project Settings lists those the game's text draws in."},
+        {"No fonts yet", "Import brings in a TTF or OTF file for the game's text, or drop one on the window from elsewhere."},
         {"Import...", "Import a font - TTF or OTF", Verb::ImportFont},
         {}
     ),

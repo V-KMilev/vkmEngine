@@ -388,7 +388,7 @@ bool searchField(const char* id, char* buf, size_t size, float width, const char
 /**
  * @brief Draw the search field above the rows of an open combo's list.
  *
- * It is empty and takes the keyboard when the list opens.
+ * It is empty and takes the keyboard when the list opens. An Escape empties it, and the next one closes the list.
  *
  * @param shown False draws no field, and the list is not narrowed.
  * @return The search text, for matchesFilter().
