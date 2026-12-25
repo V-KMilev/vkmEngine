@@ -865,7 +865,9 @@ const char* listSearch(bool shown) {
 
 void factRow(const char* label, const char* value) {
     drawPropertyLabel(label);
-    ImGui::TextUnformatted(value);
+    const std::string shown = elidedLine(value, ImGui::GetContentRegionAvail().x);
+    ImGui::TextUnformatted(shown.c_str());
+    if (shown != value) ImGui::SetItemTooltip("%s", value);
 }
 
 } // namespace Vkm::Engine

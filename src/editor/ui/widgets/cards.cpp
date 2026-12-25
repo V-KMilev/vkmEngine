@@ -1,5 +1,6 @@
 #include "ui/widgets/cards.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 
@@ -21,16 +22,15 @@ bool cardHeader(const char* title, EditorIcon icon, bool defaultOpen, const char
     const ImGuiID openId = ImGui::GetID(CARD_OPEN);
     bool open = storage->GetBool(openId, defaultOpen);
 
-    // The line separates the cards of the panel, so it is as wide as the window and not as the rows.
-    ImDrawList*  dl   = ImGui::GetWindowDrawList();
-    const ImVec2 at   = ImGui::GetCursorScreenPos();
-    const float  left = ImGui::GetWindowPos().x;
-    dl->PushClipRect(ImVec2(left, at.y), ImVec2(left + ImGui::GetWindowWidth(), at.y + 1.0f), false);
-    dl->AddLine(
-        ImVec2(left, at.y + 0.5f),
-        ImVec2(left + ImGui::GetWindowWidth(), at.y + 0.5f),
-        ImGui::GetColorU32(EditorStyle::HAIRLINE)
-    );
+    // The line separates the cards of the panel, so it is as wide as the window and not as the rows. Above and below, the rows' clip stands, or a card scrolled out of the window would draw its line outside it.
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float y      = ImGui::GetCursorScreenPos().y;
+    const float left   = ImGui::GetWindowPos().x;
+    const float right  = left + ImGui::GetWindowWidth();
+    const float top    = std::max(y, dl->GetClipRectMin().y);
+    const float bottom = std::min(y + 1.0f, dl->GetClipRectMax().y);
+    dl->PushClipRect(ImVec2(left, top), ImVec2(right, bottom), false);
+    dl->AddLine(ImVec2(left, y + 0.5f), ImVec2(right, y + 0.5f), ImGui::GetColorU32(EditorStyle::HAIRLINE));
     dl->PopClipRect();
     ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
 
@@ -242,6 +242,10 @@ bool beginFold(const char* label, bool defaultOpen) {
 void endFold() {
     ImGui::Unindent(EditorStyle::px(EditorStyle::INDENT));
     ImGui::PopID();
+}
+
+void openFold(const char* label) {
+    ImGui::GetStateStorage()->SetBool(ImGui::GetID(label), true);
 }
 
 bool sectionFold(const char* label, bool defaultOpen, bool overridden, bool mixed) {

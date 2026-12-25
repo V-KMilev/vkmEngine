@@ -1,8 +1,10 @@
 #include "panels/inspector/cards.h"
 #include "panels/inspector/component_cards.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <string>
 #include <utility>
 
 #include <glm/glm.hpp>
@@ -11,6 +13,7 @@
 
 #include "actions/component_actions.h"
 #include "base/math/rotation.h"
+#include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
@@ -89,6 +92,13 @@ float capsuleRadiusOf(const Scene& scene, EntityId id) {
     return 0.0f;
 }
 
+// Whether the physics takes no Dynamic body with this collider (Physics::Unfit::DynamicTriangles).
+bool hasTriangles(const Collider& collider) {
+    return std::any_of(collider.parts.begin(), collider.parts.end(), [](const ColliderPart& part) {
+        return part.shape == ColliderShape::Mesh || part.shape == ColliderShape::Terrain;
+    });
+}
+
 // How the character holds itself, after its footing: nothing while it stands.
 const char* postureOf(const CharacterController& cc) {
     if (cc.sliding()) return ", sliding";
@@ -121,10 +131,6 @@ void drawPartRows(Rows<ColliderPart>& part, CardContext& card) {
                 break;
             }
             ImGui::TextDisabled("%u triangles", triangles);
-            const Rigidbody* rb = card.scene().tryGet<Rigidbody>(card.id);
-            if (rb && rb->motion == Physics::Motion::Dynamic) {
-                cardNote(Note::Danger, "Meshes never collide with each other: it falls through mesh floors");
-            }
             break;
         }
         case ColliderShape::Box:
@@ -224,6 +230,11 @@ void drawCard(Rows<Rigidbody>& c, CardContext& card) {
     if (c.value().motion == Physics::Motion::Dynamic && !card.scene().has<Collider>(card.id)) {
         cardNote(Note::Danger, "No Collider: it falls through everything.");
     }
+    const Animation* clip = card.scene().tryGet<Animation>(card.id);
+    const bool moved = clip && (!clip->position.keyframes.empty() || !clip->rotation.keyframes.empty());
+    if (moved && c.value().motion != Physics::Motion::Kinematic) {
+        cardNote(Note::Danger, "Its Animation moves it: make it Kinematic.");
+    }
     c.more([&] {
         c.slider<&Rigidbody::linearDamping>("%.3f");
         c.slider<&Rigidbody::angularDamping>("%.3f");
@@ -238,22 +249,38 @@ CardInfo cardInfo(Tag<Collider>) {
 }
 
 void drawCard(Rows<Collider>& c, CardContext& card) {
-    const Collider& col = c.value();
+    Collider& col = c.value();
+    const std::string parts = std::to_string(col.parts.size()) + " parts###parts";
     c.row<&Collider::enabled>();
     if (col.parts.size() == 1) {
         c.each<&Collider::parts>([&](Rows<ColliderPart>& part, size_t) {
             drawPartRows(part, card);
             return false;
         });
-    } else {
-        ImGui::TextDisabled("%zu parts", col.parts.size());
+    } else if (beginFold(parts.c_str(), false)) {  // Shut at first, because Fit to Mesh can make hundreds.
+        c.each<&Collider::parts>([&](Rows<ColliderPart>& part, size_t i) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("Part %zu", i + 1);
+            const bool remove = removeButton("remove", "Remove this part");
+            drawPartRows(part, card);
+            return remove;
+        });
+        endFold();
+    }
+    if (ImGui::Button("+  Add Part", ImVec2(-1.0f, 0.0f))) {
+        col.parts.emplace_back();
+        c.edited();
+        openFold(parts.c_str());
     }
     drawFitRows(c, card);
     c.row<&Collider::isTrigger>();
 
     // PhysicsSystem uses a Collider only together with a Rigidbody on the same entity.
-    if (card.scene().has<Rigidbody>(card.id)) return;
-    if (col.isTrigger) {
+    if (const Rigidbody* rb = card.scene().tryGet<Rigidbody>(card.id)) {
+        if (rb->motion == Physics::Motion::Dynamic && hasTriangles(col)) {
+            cardNote(Note::Danger, "Dynamic with a part of triangles: physics leaves it out. Use boxes, or make it Static.");
+        }
+    } else if (col.isTrigger) {
         cardNote(Note::Danger, "No Rigidbody: it senses nothing. Add one, Static where it stays put.");
     } else {
         cardNote(Note::Danger, "No Rigidbody: nothing hits it.");
@@ -388,9 +415,9 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
     const float scale  = c.custom<&Ragdoll::rigScale>();
     const size_t bones = c.custom<&Ragdoll::bones>().size();
     ImGui::TextDisabled(
-        "%zu simulated bones on layer bit %d, built at scale %.2f",
+        "%zu simulated bones on %s, built at scale %.2f",
         bones,
-        Ragdoll::BONE_LAYER,
+        physicsLayerName(glm::findLSB(Ragdoll::BONE_LAYER)).c_str(),
         scale
     );
     ImGui::BeginDisabled();

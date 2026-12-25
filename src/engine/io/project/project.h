@@ -175,7 +175,7 @@ VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::SplashEntry)
     VKM_F(image, "The image to show, by its path from the project's root")
-    VKM_F(seconds, "Seconds it stays at full opacity")
+    VKM_F(seconds, 0.1f, 10.0f, "Seconds it stays at full opacity; the fades add to it")
 VKM_REFLECT_END()
 
 // `actions` has a format of its own (actions_json.h).

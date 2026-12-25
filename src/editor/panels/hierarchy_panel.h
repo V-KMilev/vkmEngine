@@ -144,7 +144,7 @@ class HierarchyPanel {
         /**
          * @brief Draw the text field that replaces a row while its entity is renamed.
          *
-         * Enter sets the name, as one undo step. Escape, leaving the field, or Enter with an empty name cancels.
+         * Enter sets the name, as one undo step, and so does leaving the field once something was typed. Escape cancels, and so does an empty name.
          *
          * @param ec     The editor context.
          * @param entity The entity to rename.

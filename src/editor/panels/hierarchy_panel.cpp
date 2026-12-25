@@ -478,20 +478,19 @@ void HierarchyPanel::drawRenameField(EditorContext& ec, EntityId entity) {
         sizeof(m_renameBuf),
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll
     );
-    const bool lostFocus = ImGui::IsItemDeactivated() && !committed;
-    const bool canceled  = ImGui::IsKeyPressed(ImGuiKey_Escape);
+    const bool canceled = ImGui::IsKeyPressed(ImGuiKey_Escape);
+    // Left without an edit, the field may show the label of an entity that has no name.
+    const bool left = ImGui::IsItemDeactivatedAfterEdit() && !canceled;
 
-    if (committed && m_renameBuf[0] != '\0') {
+    if ((committed || left) && m_renameBuf[0] != '\0') {
         if (!ec.world().has<Name>(entity)) {
             EditorActions::addComponent(ec, {entity}, makeName(m_renameBuf), "Name", "Rename");
         } else {
             EditScope<Name> n(ec, entity, "Rename");
             *n = makeName(m_renameBuf);
         }
-        m_renameTarget = {};
-    } else if (canceled || lostFocus || committed) {
-        m_renameTarget = {};
     }
+    if (canceled || ImGui::IsItemDeactivated()) m_renameTarget = {};
     ImGui::PopID();
 }
 

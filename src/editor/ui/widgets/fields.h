@@ -157,6 +157,8 @@ inline bool propRow(const char* label, const char* tooltip, Widget&& widget) {
 /**
  * @brief Draw a row that only shows something.
  *
+ * A value too long for the row is cut in its middle, and its tooltip shows it whole.
+ *
  * @param label The text at the left.
  * @param value The text at the right.
  */

@@ -22,6 +22,7 @@
 #include "ui/style/editor_fonts.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
 #include "ui/widgets/surfaces.h"
@@ -146,6 +147,49 @@ TEST("a floating window gets its edge, and the window ImGui keeps for stray widg
     }
     CHECK(edged > 0);
     CHECK(stray == 0);
+}
+
+TEST("a card scrolled out of its window draws nothing outside it, the line above it neither") {
+    Pointer pointer;
+    const ImVec2 at(100.0f, 200.0f);
+    const ImVec2 size(300.0f, 200.0f);
+    int drawn   = 0;
+    int outside = 0;
+    // A window takes its scroll in the frame after it is told.
+    for (int frame = 0; frame < 3; ++frame) {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(at);
+        ImGui::SetNextWindowSize(size);
+        ImGui::Begin("Cards", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
+        for (int card = 0; card < 30; ++card) {
+            ImGui::PushID(card);
+            beginComponentCard("Card", EditorIcon::Anim, false, nullptr);
+            endComponentCard();
+            ImGui::PopID();
+        }
+        // So cards lie above the window as well as below it.
+        ImGui::SetScrollY(size.y);
+        const ImDrawList* cards = ImGui::GetWindowDrawList();
+        ImGui::End();
+        ImGui::Render();
+        for (const ImDrawCmd& command : cards->CmdBuffer) {
+            float top    = FLT_MAX;
+            float bottom = -FLT_MAX;
+            for (unsigned int i = 0; i < command.ElemCount; ++i) {
+                const ImDrawIdx corner = cards->IdxBuffer[static_cast<int>(command.IdxOffset + i)];
+                const float y = cards->VtxBuffer[static_cast<int>(command.VtxOffset + corner)].pos.y;
+                top    = std::min(top, y);
+                bottom = std::max(bottom, y);
+            }
+            top    = std::max(top, command.ClipRect.y);
+            bottom = std::min(bottom, command.ClipRect.w);
+            if (top >= bottom) continue;
+            ++drawn;
+            if (top < at.y || bottom > at.y + size.y) ++outside;
+        }
+    }
+    CHECK(drawn > 0);
+    CHECK(outside == 0);
 }
 
 TEST("the count on a rail's row is read as easily on the row that is selected") {

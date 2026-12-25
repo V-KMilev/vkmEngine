@@ -294,11 +294,13 @@ void ProjectSettingsPanel::drawSplash(Project& project) {
     for (size_t i = 0; i < project.splash.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
         SplashEntry& logo = project.splash[i];
+        Rows<SplashEntry> rows(logo, {}, nullptr);
         const std::string label = "Logo " + std::to_string(i + 1);
-        propRow(label.c_str(), nullptr, [&] { return m_imagePicker.pathRow(logo.image, logos); });
+        propRow(label.c_str(), rows.infoOf<&SplashEntry::image>().tip, [&] {
+            return m_imagePicker.pathRow(logo.image, logos);
+        });
         noteMissing(logo.image, "it is skipped.");
-        const char* tip = "Held at full opacity; the fades add to it";
-        propDrag(&logo.seconds, {"Seconds", 0.1f, 10.0f, 0.05f, "%.2f s", tip});
+        rows.row<&SplashEntry::seconds>("%.2f s");
         const bool moved = entryControls(project.splash, i);
         ImGui::PopID();
         if (moved) break;
@@ -312,18 +314,22 @@ void ProjectSettingsPanel::drawLoading(EditorContext& ec, Project& project) {
     LoadingScreen& loading = project.loading;
     ImGui::TextDisabled("Shown from the next load. A scene's own picture comes before the game's.");
     const FilePicker::Options pictures = picturePicker("Pick Picture");
-    propRow("Picture", nullptr, [&] { return m_imagePicker.pathRow(loading.picture, pictures); });
+    const auto pathRow = [&](std::string& picture, const FieldInfo&, MixedParts) {
+        return m_imagePicker.pathRow(picture, pictures);
+    };
+    Rows<LoadingScreen> rows(loading, {}, nullptr);
+    rows.rowWith<&LoadingScreen::picture>(pathRow);
     notePicture(loading.picture);
 
     ImGui::Spacing();
     sectionLabel("Scenes");
-    drawEntries(loading.scenes, [&](size_t i) {
-        auto& [scene, picture] = loading.scenes[i];
+    rows.each<&LoadingScreen::scenes>([&](Rows<ScenePicture>& entry, size_t) {
+        const auto& [scene, picture] = entry.value();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(scene.c_str());
         const bool removed = removeButton("remove", "Remove");
         noteMissing(scene, "no scene loads with this picture.");
-        propRow("Picture", nullptr, [&, &own = picture] { return m_imagePicker.pathRow(own, pictures); });
+        entry.rowWith<&ScenePicture::picture>(pathRow);
         notePicture(picture);
         return removed;
     });
@@ -400,11 +406,7 @@ void ProjectSettingsPanel::drawIcon(EditorContext& ec, Rows<Project>& rows) {
 }
 
 void ProjectSettingsPanel::drawProject(EditorContext& ec, Project& project) {
-    const std::string folder = Roots::projectRoot().string();
-    drawPropertyLabel("Folder");
-    const std::string shown = elidedLine(folder.c_str(), ImGui::GetContentRegionAvail().x);
-    ImGui::TextUnformatted(shown.c_str());
-    if (shown != folder) ImGui::SetItemTooltip("%s", folder.c_str());
+    factRow("Folder", Roots::projectRoot().string().c_str());
 
     Rows<Project> rows(project, {}, nullptr);
     rows.row<&Project::name>();

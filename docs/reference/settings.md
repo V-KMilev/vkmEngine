@@ -148,7 +148,7 @@ A logo that a project shows at startup. `#include "io/project/project.h"`.
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `image` | `std::string` |  |  | The image to show, by its path from the project's root |
-| `seconds` | `float` | `1.5` |  | Seconds it stays at full opacity |
+| `seconds` | `float` | `1.5` | 0.1 to 10 | Seconds it stays at full opacity; the fades add to it |
 
 ### LoadingScreen
 

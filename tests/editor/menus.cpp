@@ -265,6 +265,58 @@ TEST("F2 renames the Hierarchy's active row, one that an arrow key stepped to, a
     CHECK(std::string(scene.get<Name>(first).value) == "First");
 }
 
+TEST("a name typed in the Hierarchy stays when another row is clicked, as one step, one left untouched makes none, and Escape gives it up") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const CommandStack& history = desk.state.document.commands;
+    const EntityId named   = scene.createEntity();
+    const EntityId unnamed = scene.createEntity();
+    scene.add(named, makeName("First"));
+    Pointer pointer;
+    HierarchyPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const auto press = [&](ImGuiKey key) {
+        for (const bool down : {true, false}) {
+            pointer.key(key, down);
+            pointer.frame(draw);
+        }
+    };
+    const auto click = [&](int row) {
+        pointer.moveTo(hierarchyRow(row));
+        pointer.frame(draw);
+        for (const bool down : {true, false}) {
+            pointer.button(down);
+            pointer.frame(draw);
+        }
+    };
+    const auto type = [&](const char* text) {
+        press(RENAME_KEY);
+        pointer.frame(draw);
+        ImGui::GetIO().AddInputCharactersUTF8(text);
+        pointer.frame(draw);
+    };
+    pointer.frame(draw);
+
+    click(0);
+    type("Lamp");
+    click(1);
+    CHECK(std::string(scene.get<Name>(named).value) == "Lamp");
+    CHECK(history.undoDepth() == 1u);
+    REQUIRE(desk.state.document.selection.active() == unnamed);
+
+    type("");
+    click(0);
+    CHECK(!scene.has<Name>(unnamed));
+    REQUIRE(desk.state.document.selection.active() == named);
+
+    type("Door");
+    press(ImGuiKey_Escape);
+    CHECK(std::string(scene.get<Name>(named).value) == "Lamp");
+    CHECK(history.undoDepth() == 1u);
+}
+
 TEST("a panel shown from the Window menu comes forward in its island, and one hidden asks nothing") {
     Bench bench;
     Desk& desk = bench.desk;

@@ -826,6 +826,82 @@ TEST("Fit to Mesh and Make Mesh Collider put the shape where a child node draws 
     CHECK_NEAR(parts[0].meshScale, glm::vec3(4.0f, 1.0f, -2.0f), 1e-5f);
 }
 
+TEST("a collider lists its parts in a fold that starts shut, a cross takes a part out and Add Part puts a new one last and opens the fold, each one step") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId stool = scene.createEntity();
+    Collider& collider = scene.add(stool, Collider{});
+    collider.parts.resize(2);
+    collider.parts[0].center.x = 1.0f;
+    collider.parts[1].center.x = 2.0f;
+    const auto places = [&] {
+        std::vector<float> at;
+        for (const ColliderPart& part : scene.get<Collider>(stool).parts) at.push_back(part.center.x);
+        return at;
+    };
+    desk.state.document.selection.select(stool);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const auto partsShown = [&] { return countIn(inspectorText(desk, panel, pointer), "Half Extents"); };
+
+    ImGuiID cross = 0;  // Of the second part.
+    ImGuiID add   = 0;
+    pointer.frame([&] {
+        draw();
+        add = inspectorId({"Collider", "+  Add Part"});
+        ImGui::PushID("Collider");
+        ImGui::PushID("2 parts###parts");
+        ImGui::PushID(1);
+        cross = ImGui::GetID("remove");
+        ImGui::PopID();
+        ImGui::PopID();
+        ImGui::PopID();
+    });
+    const auto click = [&](ImGuiID id) {
+        press(pointer, id, draw);
+        desk.state.document.commands.endGesture();
+    };
+
+    CHECK(partsShown() == 0);
+    click(add);
+    CHECK(partsShown() == 3);
+    CHECK(places() == std::vector<float>{1.0f, 2.0f, 0.0f});
+    click(cross);
+    CHECK(places() == std::vector<float>{1.0f, 0.0f});
+    EditorActions::undo(desk.ec);
+    CHECK(places() == std::vector<float>{1.0f, 2.0f, 0.0f});
+    EditorActions::undo(desk.ec);
+    CHECK(places() == std::vector<float>{1.0f, 2.0f});
+}
+
+TEST("a collider's card says that the physics leaves out a Dynamic body with a part of triangles, a mesh's or a terrain's, in its shut fold too, and not a Static one") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    Scene& scene = desk.scene();
+    const EntityId rock = scene.createEntity();
+    scene.add(rock, Transform{});
+    scene.add(rock, Rigidbody{});
+    std::vector<ColliderPart>& parts = scene.add(rock, Collider{}).parts;
+    desk.state.document.selection.select(rock);
+    const auto saysLeftOut = [&] {
+        Pointer pointer;
+        InspectorPanel panel;
+        return inspectorText(desk, panel, pointer).find("physics leaves it out") != std::string::npos;
+    };
+    CHECK(!saysLeftOut());
+    for (const ColliderShape triangles : {ColliderShape::Mesh, ColliderShape::Terrain}) {
+        parts[0].shape = triangles;
+        CHECK(saysLeftOut());
+    }
+    parts.emplace_back();
+    CHECK(saysLeftOut());
+    scene.get<Rigidbody>(rock).motion = Vkm::Physics::Motion::Static;
+    CHECK(!saysLeftOut());
+}
+
 TEST("a character's card shows a move input that rounds to zero with no minus") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -973,6 +1049,33 @@ TEST("a positioned sound is said to be silent only with neither a listener nor a
     CHECK(!saysSilent());
 }
 
+TEST("a Rigidbody's card says to make it Kinematic while a clip on the entity moves or turns it, and not for one that only scales it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    Scene& scene = desk.scene();
+    const EntityId lift = scene.createEntity();
+    scene.add(lift, Transform{});
+    scene.add(lift, Rigidbody{});
+    Animation& clip = scene.add(lift, Animation{});
+    desk.state.document.selection.select(lift);
+    const auto asksForKinematic = [&] {
+        Pointer pointer;
+        InspectorPanel panel;
+        return inspectorText(desk, panel, pointer).find("make it Kinematic") != std::string::npos;
+    };
+    clip.scale.addKeyframe(1.0f, glm::vec3(2.0f));
+    CHECK(!asksForKinematic());
+    clip.rotation.addKeyframe(1.0f, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    CHECK(asksForKinematic());
+    clip.rotation.keyframes.clear();
+    clip.position.addKeyframe(1.0f, glm::vec3(0.0f, 3.0f, 0.0f));
+    CHECK(asksForKinematic());
+    scene.get<Rigidbody>(lift).motion = Vkm::Physics::Motion::Static;
+    CHECK(asksForKinematic());
+    scene.get<Rigidbody>(lift).motion = Vkm::Physics::Motion::Kinematic;
+    CHECK(!asksForKinematic());
+}
+
 TEST("an Irradiance Volume's card shows the grid that its spacing comes to, and how far apart the probes stand where a limit widens it") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -996,7 +1099,7 @@ TEST("an Irradiance Volume's card shows the grid that its spacing comes to, and 
     CHECK(countIn(widened, "1.00 m apart") == 1);
 }
 
-TEST("a Ragdoll's Bones fold opens, its rows read and not edited") {
+TEST("a Ragdoll's card names its bones' layer as a Layer row does, and its Bones fold opens, its rows read and not edited") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -1015,7 +1118,9 @@ TEST("a Ragdoll's Bones fold opens, its rows read and not edited") {
         draw();
         bones = inspectorId({"Ragdoll", "Bones", "##fold"});
     });
-    CHECK(occurrences(inspectorText(desk, panel, pointer), "from its bone") == 0);
+    const std::string text = inspectorText(desk, panel, pointer);
+    CHECK(countIn(text, "1 simulated bones on Layer 2, built at scale 1.00") == 1);
+    CHECK(countIn(text, "from its bone") == 0);
     press(pointer, bones, draw);
     CHECK(occurrences(inspectorText(desk, panel, pointer), "from its bone") == 1);
 }
@@ -1614,4 +1719,45 @@ TEST("a row that names an input action picks among the project's and the engine'
     CHECK(desk.state.document.commands.undoDepth() == 1);
     EditorActions::undo(desk.ec);
     CHECK(scene.get<UICanvas>(pause).toggleAction == "Munu");
+}
+
+TEST("Enter starts the next line of a UI Text's words, all typed in one step, and words that differ across the selection show a dash") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId title = scene.createEntity();
+    scene.add(title, UIText{});
+    desk.state.document.selection.select(title);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID words = 0;
+    pointer.frame([&] {
+        draw();
+        words = inspectorId({"UI Text", "text", "##v"});
+    });
+    press(pointer, words, draw);
+    ImGui::GetIO().AddInputCharactersUTF8("Red");
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Enter, true);
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Enter, false);
+    pointer.frame(draw);
+    ImGui::GetIO().AddInputCharactersUTF8("team");
+    pointer.frame(draw);
+    CHECK(scene.get<UIText>(title).text == "Red\nteam");
+    CHECK(desk.state.document.commands.undoDepth() == 1);
+    // As a click elsewhere leaves the field.
+    pointer.frame([&] {
+        ImGui::ClearActiveID();
+        draw();
+    });
+    CHECK(scene.get<UIText>(title).text == "Red\nteam");
+
+    const EntityId other = scene.createEntity();
+    scene.add(other, UIText{}).text = "Blue team";
+    desk.state.document.selection.add(other);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) > 0);
 }

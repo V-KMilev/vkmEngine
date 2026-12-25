@@ -38,8 +38,19 @@ namespace Vkm::Engine {
 
 namespace {
 
+constexpr int BOX_LINES = 5;  ///< The most lines that a box shows at once. It scrolls to the rest.
+
 void warnNoUIElement(const Scene& scene, EntityId id) {
     if (!scene.has<UIElement>(id)) cardNote(Note::Danger, "No UI Element to give it a rect: nothing draws.");
+}
+
+// A box as high as its lines, up to BOX_LINES. Values that differ keep the one line that shows the dash.
+bool editLines(std::string& text, const FieldInfo&, MixedParts mixed) {
+    if (mixed != 0) return editText(text, mixed);
+    const auto  breaks = static_cast<int>(std::count(text.begin(), text.end(), '\n'));
+    const float lines  = static_cast<float>(std::min(breaks + 1, BOX_LINES));
+    const float height = ImGui::GetTextLineHeight() * lines + ImGui::GetStyle().FramePadding.y * 2.0f;
+    return ImGui::InputTextMultiline("##v", &text, ImVec2(-1.0f, height));
 }
 
 void drawShapeRows(Rows<UIShape>& shape) {
@@ -109,7 +120,7 @@ CardInfo cardInfo(Tag<UIText>) {
 void drawCard(Rows<UIText>& c, CardContext& card) {
     const UIText& text = c.value();
     const std::vector<std::string>& fonts = card.ec.frame.project.fonts;
-    c.row<&UIText::text>();
+    c.rowWith<&UIText::text>(editLines);
     c.rowWith<&UIText::font>([&](std::string& name, const FieldInfo&, MixedParts mixed) {
         return nameCombo("##v", name, fonts, "The engine's", mixed);
     });
@@ -226,7 +237,7 @@ void drawCard(Rows<UIChoice>& c, CardContext& card) {
     c.rowWith<&UIChoice::options>([&](std::vector<std::string>& options, const FieldInfo&, MixedParts) {
         std::string lines;
         for (size_t i = 0; i < options.size(); ++i) lines += (i > 0 ? "\n" : "") + options[i];
-        const ImVec2 box(-1.0f, ImGui::GetTextLineHeightWithSpacing() * 5.0f);
+        const ImVec2 box(-1.0f, ImGui::GetTextLineHeightWithSpacing() * BOX_LINES);
         if (!ImGui::InputTextMultiline("##v", &lines, box)) return false;
         lines.erase(std::remove(lines.begin(), lines.end(), '\r'), lines.end());
         options.clear();

@@ -32,6 +32,7 @@
 #include "system/render/render_system.h"
 #include "system/ui/ui_fonts.h"
 #include "ui/editor_keys.h"
+#include "ui/rows.h"
 #include "ui/style/editor_style.h"
 #include "undo/settings_edit_command.h"
 #include "vkm_platform/input/input_state.h"
@@ -167,6 +168,29 @@ struct SettingsPage {
             ImGui::LogFinish();
         });
         return text;
+    }
+
+    // words(), a tooltip's too: a few long frames without movement last longer than its delay.
+    std::string restedWords() {
+        ImGui::GetIO().DeltaTime = 0.25f;
+        for (int rest = 0; rest < 3; ++rest) draw();
+        return words();
+    }
+
+    // All that is said while the pointer goes down the page's labels and rests on each.
+    std::string wordsOverLabels() {
+        ImRect room;
+        float font = 0.0f;
+        among({}, [&] {
+            room = ImGui::GetCurrentWindow()->WorkRect;
+            font = ImGui::GetFontSize();
+        });
+        std::string said;
+        for (float y = room.Min.y; y < room.Max.y; y += 0.5f * font) {
+            pointer.moveTo({room.Min.x + font, y});
+            said += restedWords();
+        }
+        return said;
     }
 
     Desk&                desk;
@@ -831,10 +855,28 @@ TEST("Enter in the field for a new action adds it, and a name that is taken is r
     });
     const auto draw = [&] { page.panel.draw(desk.ec); };
     REQUIRE(walkTo(page.pointer, draw, room, font, [&] { return hoveredId() == add; }));
-    // A few long frames without movement last longer than the tooltip's delay.
-    ImGui::GetIO().DeltaTime = 0.25f;
-    for (int rest = 0; rest < 3; ++rest) page.draw();
-    CHECK(page.words().find("'Jump' is taken") != std::string::npos);
+    CHECK(page.restedWords().find("'Jump' is taken") != std::string::npos);
+}
+
+TEST("a startup logo, its seconds and each picture of the loading screen say on hover what their fields are for, as every row of Project Settings does") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    desk.ec.frame.project.splash         = {SplashEntry{}};
+    desk.ec.frame.project.loading.scenes = {ScenePicture{}};
+    const auto says = [&](const char* name, const std::vector<const char*>& tips) {
+        SettingsPage page(desk, name);
+        const std::string said = page.wordsOverLabels();
+        for (const char* tip : tips) CHECK(said.find(tip) != std::string::npos);
+    };
+    says("Startup Logos", {
+        Rows<SplashEntry>::infoOf<&SplashEntry::image>().tip,
+        Rows<SplashEntry>::infoOf<&SplashEntry::seconds>().tip
+    });
+    says("Loading Screen", {
+        Rows<LoadingScreen>::infoOf<&LoadingScreen::picture>().tip,
+        Rows<ScenePicture>::infoOf<&ScenePicture::picture>().tip
+    });
 }
 
 TEST("a scene picked for the loading screen that it lists already is not listed twice, and a toast says so") {

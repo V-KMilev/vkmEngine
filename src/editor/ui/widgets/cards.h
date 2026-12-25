@@ -93,6 +93,9 @@ bool foldRow(const char* label, bool& open, bool overridden, bool mixed);
 bool beginFold(const char* label, bool defaultOpen);
 void endFold();
 
+/// Opens the beginFold of the same id that is drawn next, as after a click that puts something into it.
+void openFold(const char* label);
+
 /**
  * @brief Draw the heading of a card's section, which folds its rows.
  *

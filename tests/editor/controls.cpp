@@ -723,6 +723,33 @@ TEST("a sentence too long for its line is cut at its end, and no letter of its s
     });
 }
 
+TEST("a fact too long for its row is cut in its middle, and its tooltip shows it whole") {
+    Pointer pointer;
+    ImGui::GetIO().DisplaySize.x = 240.0f;
+    const std::string rig = "assets/character/mannequin.glb:skeleton";
+    Seen  fact;
+    float edge = 0.0f;
+    const auto words = [&] {
+        std::string text;
+        pointer.frame([&] {
+            edge = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::LogToBuffer();
+            factRow("Rig", rig.c_str());
+            fact.look();
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+        });
+        return text;
+    };
+    CHECK(countIn(words(), rig) == 0);
+    CHECK(fact.max.x <= edge);
+    // A few long frames without movement last longer than the tooltip's delay.
+    ImGui::GetIO().DeltaTime = 0.25f;
+    pointer.moveTo({fact.center().x, fact.center().y});
+    for (int rest = 0; rest < 3; ++rest) words();
+    CHECK(countIn(words(), rig) == 1);
+}
+
 TEST("an entity's field inside a prefab instance says why it is off in its tooltip, and nothing under it") {
     Pointer pointer;
     Scene scene;

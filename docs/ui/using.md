@@ -61,7 +61,7 @@ The wheel scrolls the innermost scroll view under the pointer. Over a panel, `in
 
 `UIText::text` is UTF-8. One font serves a wide range of sizes. It covers the letters of Europe's national Latin alphabets and of Vietnamese, and the marks of their text: dashes, curly quotes, the bullet, the ellipsis and the euro sign (`FontAsset::RANGES`). Any other character, and one that the font file lacks, draws nothing.
 
-- **Lines.** A newline always starts a new line. With `UIText::wrap` on, a line too wide for the element breaks at the last space that fits, or inside a word that is wider than the element.
+- **Lines.** A newline always starts a new line. In the Inspector, Enter types one. With `UIText::wrap` on, a line too wide for the element breaks at the last space that fits, or inside a word that is wider than the element.
 - **Placing.** `align` and `valign` place the lines in the element. Text that is too tall goes past its edge.
 - **Capitals.** With `UIText::capitals` on, every letter draws as its capital, whatever the text holds, so a screen written in capitals shows the engine's words that way too: a key's name, an enum's name, a readout. The sharp s draws as SS. Measuring, wrapping and a text field's caret go by the capitals.
 - **Measuring.** `measureText` (`system/ui/text_layout.h`) gives the width that is drawn.
