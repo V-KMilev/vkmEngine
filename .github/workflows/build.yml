@@ -135,9 +135,8 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
-      # The compiler too, as each library's own CI has it: a library's suite builds programs of its own and runs them.
       - name: Fetch the pinned tools
-        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python ${{ matrix.compiler }} --path >> "$GITHUB_PATH"
+        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
 
       # Build everything, which the Build job does not. A target that nothing ships must still compile. Clang builds without the precompiled headers, so a file that misses an include fails here.
       - name: Build
@@ -192,12 +191,11 @@ jobs:
       - name: Fetch the pinned tools
         run: python3 tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
 
-      # Build every suite that the label below runs, the engine's and vkmOpenGL's, and nothing else. Until a suite is built, ctest shows one test in its place, which is named for the suite's target.
-      - name: Build the GPU suites
+      # Build nothing but the suite that the label below runs.
+      - name: Build the GPU suite
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          suites="$(ctest --test-dir build --label-regex '^gpu$' --show-only | sed -n 's/.*: \([^ ]*\) is built$/\1/p')"
-          cmake --build build --target $suites
+          cmake --build build --target vkm_render_tests
 
       # Run every n-th test, starting at this shard's number. All the shards together run every test. A test that stops answering is ended at --timeout, as in the Test step above.
       - name: Test

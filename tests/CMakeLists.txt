@@ -81,7 +81,6 @@ target_link_libraries(vkm_engine_tests PRIVATE
 vkm_discover_tests(vkm_engine_tests engine WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 target_compile_definitions(vkm_engine_tests PRIVATE
     VKM_TEST_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
-    VKM_TEST_PROJECT_MODULE="$<TARGET_FILE:stress_module>"
     VKM_TEST_EDITOR_DIR="$<TARGET_PROPERTY:vkm_editor,SOURCE_DIR>"  # for a test that reads the editor's sources
 )
 vkm_precompile_headers(vkm_engine_tests)

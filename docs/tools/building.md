@@ -80,7 +80,7 @@ A module built with another tree's flags may be refused, or may disagree with th
 | `<project>_module` | Shared lib | A project's gameplay module, `game.dll` or `libgame.so`, into its `bin/` |
 | `vkm_runtime_app`, `vkm_editor_app`, `vkm_cook_app`, `vkm_server_app` | Executables | The programs, run as `vkm_runtime`, `vkm_editor`, `vkm_cook` and `vkm_server`. On Windows the runtime and the editor open no console |
 | `vkm_engine_assets` | Custom | [The engine's own files](../pipeline/importing.md#the-engines-own-files), cooked by `vkm_cook --engine` into the tree's own `cooked/`, again whenever one of them or a shader changes |
-| `vkm_engine_tests`, `vkm_e2e_tests`, `vkm_render_tests`, `vkm_<library>_tests`, `vkm_physics_hash` | Executables | [The tests](testing.md#tests), never installed |
+| `vkm_engine_tests`, `vkm_e2e_tests`, `vkm_render_tests`, `vkm_physics_hash` | Executables | [The tests](testing.md#tests), never installed |
 | `docs` | Custom | The API reference, made by Doxygen into `build/docs/html` where CMake finds Doxygen (`cmake/docs.cmake`) |
 
 `vkm_core` is a shared library so that a gameplay module uses the engine's one copy of everything. With a copy of its own it would have its own type registry and its own singletons. The runtime links neither the pipeline nor the editor, so it holds no importer and no ImGui. On Windows every program and test runs with UTF-8 as its code page (`cmake/utf8_code_page.cmake`), because the C libraries open paths with a narrow `fopen`.
