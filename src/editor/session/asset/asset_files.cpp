@@ -140,8 +140,9 @@ bool rewriteTerrain(const fs::path& path, const std::string& from, const std::st
 }
 
 bool rewriteText(const fs::path& path, const std::string& from, const std::string& to) {
-    std::string text = textOf(path);
-    renameIn(text, from, to);
+    std::optional<std::string> text = textOf(path);
+    if (!text) return false;
+    renameIn(*text, from, to);
     WholeFileWrite file(path, std::ios::binary, "A file naming a moved asset");
     if (!file) return false;
     file.stream().write(text.data(), static_cast<std::streamsize>(text.size()));

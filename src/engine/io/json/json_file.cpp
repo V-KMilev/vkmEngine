@@ -119,6 +119,15 @@ bool readJsonFile(const std::filesystem::path& path, nlohmann::json& out, const 
     return true;
 }
 
+bool readForWrite(const std::filesystem::path& path, nlohmann::json& out, const char* what) {
+    std::error_code ec;
+    out = nlohmann::json::object();
+    if (!std::filesystem::exists(path, ec)) return true;
+    if (readJsonFile(path, out, what) && out.is_object()) return true;
+    LOG_ERROR("'%s' does not read as a JSON object; not written over, so mend it by hand", path.string().c_str());
+    return false;
+}
+
 bool readsFormatVersion(const nlohmann::json& doc, int newest, const char* what, const char* source) {
     const auto found  = doc.find("version");
     const bool whole  = found != doc.end() && found->is_number_integer() && fitsIn<int>(*found);

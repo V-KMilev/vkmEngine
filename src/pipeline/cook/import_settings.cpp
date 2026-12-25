@@ -184,10 +184,13 @@ nlohmann::json ImportSettings::toJson() const {
 
 bool ImportSettings::writeFor(const std::filesystem::path& file) const {
     const std::filesystem::path path = file.string() + std::string(IMPORT_EXTENSION);
+    nlohmann::json held;
+    if (!readForWrite(path, held, "Import settings")) return false;
     nlohmann::json json = toJson();
     if (json.empty()) {
         std::error_code ec;
         std::filesystem::remove(path, ec);
+        if (ec) LOG_ERROR("Could not remove '%s': %s", path.string().c_str(), ec.message().c_str());
         return !ec;
     }
     return writeJsonFile(path, json, "Import settings");

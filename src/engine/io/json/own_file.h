@@ -12,6 +12,8 @@ namespace Vkm::Engine {
 /**
  * @brief Read one of a project's own files as JSON, such as its settings or a save.
  *
+ * A file that holds no JSON object is renamed to its own name with `.damaged` at the end, over an earlier one, so that the next write does not wipe what it held.
+ *
  * @param path Under Roots::playerRoot.
  * @return The document. An empty object when there is no file yet and, with a warning, when the file holds no JSON object.
  */

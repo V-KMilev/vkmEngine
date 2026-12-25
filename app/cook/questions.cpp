@@ -34,11 +34,12 @@ constexpr std::string_view NAME_FLAG     = "--name";
 std::optional<Engine::Project> projectAt(const char* path) {
     std::error_code ec;
     const fs::path asked = fs::absolute(path, ec);
-    const fs::path root  = Engine::findProjectRoot(asked);
     const auto refuse = [](const std::string& why) {
         std::printf("%s\n", nlohmann::json{{"error", Engine::Utf8::mended(why)}}.dump().c_str());
         return std::nullopt;
     };
+    if (!fs::exists(asked, ec)) return refuse("none", "'" + asked.string() + "' does not exist");
+    const fs::path root = Engine::findProjectRoot(asked);
     if (root.empty()) {
         const std::string file = Engine::Project::FILE;
         return refuse("no " + file + " in '" + asked.string() + "' or any directory above it");

@@ -157,7 +157,7 @@ bool compatibleEngine(const std::string& engineVersion);
  * @brief Find the project that a path belongs to.
  *
  * @param start A directory or a file.
- * @return The root, absolute and normalized. Empty when there is no project.json at @p start or above it, or @p start is empty.
+ * @return The root, absolute and normalized. Empty when there is no project.json at @p start or above it, and when @p start is empty or does not exist.
  */
 std::filesystem::path findProjectRoot(const std::filesystem::path& start);
 

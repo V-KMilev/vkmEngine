@@ -94,7 +94,7 @@ TEST("a host refuses a project it cannot play or cook, and a folder that is no p
     const std::filesystem::path nowhere = scratch() / "nowhere";
     std::filesystem::create_directories(nowhere);
     const std::string quoted    = "'" + nowhere.string() + "'";
-    const std::string noProject = quoted + " is not a project: no project.json in it or above it";
+    const std::string noProject = quoted + " is not a project: it does not exist, or no project.json is in it or above it";
 
     expectRefused({
         {RUNTIME, {unbuilt}, ": build the project first"},

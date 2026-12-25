@@ -5,7 +5,6 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <type_traits>
 #include <utility>
 
@@ -172,8 +171,6 @@ bool readMaterialFile(const std::filesystem::path& path, nlohmann::json& documen
 }
 
 bool writeMaterialFile(const std::filesystem::path& path, nlohmann::json document) {
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
     return writeJsonFile(path, document, "Material");
 }
 

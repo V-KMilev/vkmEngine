@@ -29,6 +29,16 @@ nlohmann::json parseJson(std::string_view text);
 bool readJsonFile(const std::filesystem::path& path, nlohmann::json& out, const char* what);
 
 /**
+ * @brief Read the object in a JSON file that people edit too, before a write replaces it.
+ *
+ * @param path The file.
+ * @param out  Receives the object, which is empty when there is no file.
+ * @param what What the document is, for the log.
+ * @return False, after logging why, when the file does not hold an object. Then do not write it, because that would wipe what a person can mend.
+ */
+bool readForWrite(const std::filesystem::path& path, nlohmann::json& out, const char* what);
+
+/**
  * @brief Whether this build can read the layout version of @p doc.
  *
  * @param doc    A scene or a prefab.

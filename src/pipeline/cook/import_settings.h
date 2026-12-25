@@ -63,7 +63,7 @@ struct ImportSettings {
      * When all of them are the defaults, delete it instead.
      *
      * @param file The file that the settings are for.
-     * @return False when that failed, which is logged.
+     * @return False when that failed, which is logged. A `.import` that does not parse is left as it is.
      */
     bool writeFor(const std::filesystem::path& file) const;
 };

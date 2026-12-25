@@ -39,7 +39,7 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 
 - `playerFile(name)`, in a behavior, gives the path of a file in the player's folder.
 - `writeOwnFile(path, record)` writes the struct by its field names, whole or not at all, and `readOwnFile<T>(path)` reads it back (`src/engine/io/json/own_file.h`).
-- **A read never fails.** A field that the file lacks keeps its default, so an older save still loads. A field that does not read keeps it too, and so does every field of a file that is missing or damaged. The log says what it could not read.
+- **A read never fails.** A field that the file lacks keeps its default, so an older save still loads. A field that does not read keeps it too, and so does every field of a file that is missing or damaged. A damaged file is renamed first, `progress.json` to `progress.json.damaged`, so the next write does not wipe what it held. The log says what it could not read.
 - Without the struct, the same two calls write and read the JSON itself, and `ReflectJson` (`src/engine/io/json/reflect_json.h`) turns a struct into JSON and back.
 
 [Save a player's progress](../recipes/saves-and-settings.md#save-a-players-progress) has the few lines.

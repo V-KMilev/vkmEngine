@@ -95,16 +95,6 @@ std::optional<Project> loadProject(const fs::path& projectRoot) {
 
 namespace {
 
-// Read the file before a write, so that keys the write does not set are kept. False when it does not parse, because the write would wipe it.
-bool readForWrite(const fs::path& file, nlohmann::json& doc) {
-    std::error_code ec;
-    doc = nlohmann::json::object();
-    if (!fs::exists(file, ec)) return true;
-    if (readJsonFile(file, doc, "project") && doc.is_object()) return true;
-    LOG_ERROR("'%s' does not parse; not written over, so mend it by hand", file.string().c_str());
-    return false;
-}
-
 nlohmann::json changedFrom(const nlohmann::json& value, const nlohmann::json& defaults) {
     nlohmann::json changed = nlohmann::json::object();
     for (auto it = value.begin(); it != value.end(); ++it) {
@@ -123,8 +113,9 @@ nlohmann::json changedFrom(const nlohmann::json& value, const nlohmann::json& de
 
 bool saveProject(const fs::path& projectRoot, const Project& project) {
     const fs::path file = projectRoot / Project::FILE;
+    // Its keys that this write does not set are kept.
     nlohmann::json doc;
-    if (!readForWrite(file, doc)) return false;
+    if (!readForWrite(file, doc, "project")) return false;
 
     const nlohmann::json fields  = ReflectJson::toJson(project);
     const nlohmann::json changed = changedFrom(fields, ReflectJson::toJson(Project{}));
@@ -180,6 +171,8 @@ fs::path findProjectRoot(const fs::path& start) {
     // Absolute first, because the name of a file alone has no parent.
     std::error_code ec;
     const fs::path from = fs::absolute(start, ec);
+    // Not the project around it: the path is mistyped, and that project is another one than was asked for.
+    if (!fs::exists(from, ec)) return {};
     fs::path dir = normalDirectory(fs::is_directory(from, ec) ? from : from.parent_path());
 
     while (!dir.empty()) {

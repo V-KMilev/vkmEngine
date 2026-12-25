@@ -56,6 +56,18 @@ class Commands(unittest.TestCase):
             if command != "doctor":
                 self.assertEqual(ran.returncode, 1, ran.stdout)
 
+    def test_a_path_that_does_not_exist_is_refused_and_never_taken_for_the_project_around_it(self):
+        game = _vkm.scratch("no_such_path") / "game"
+        self.assertEqual(vkm("new", game).returncode, 0)
+        # What follows `--` is a path, also when it looks like an option.
+        for command in (("cook", "gone"), ("build", "--", "-DNAME=ON"), ("doctor", "scenes/gone.json"), ("new", "copy", "-t", "./gone")):
+            ran = vkm(*command, cwd=game)
+            self.assertIn(f"'{game / command[-1]}' does not exist", ran.stdout, command)
+            # Doctor checks the engine anyway.
+            if command[0] != "doctor":
+                self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertFalse((game / "copy").exists())
+
     def test_new_copies_a_template_named_or_by_path_under_the_folder_name_and_refuses_a_folder_in_use(self):
         where = _vkm.scratch("new")
         dev = engine.development()

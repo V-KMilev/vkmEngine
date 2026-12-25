@@ -133,6 +133,21 @@ TEST("settings are written with only what is not a default, read back as written
     CHECK(ImportSettings::of(rock).toJson().empty());
 }
 
+TEST("a settings file that does not parse, or holds no object, is neither written over nor deleted, and says so") {
+    const fs::path rock = openProject() / "assets/rock.glb";
+    const fs::path file = rock.string() + ".import";
+    ImportSettings changed;
+    changed.lods["mesh0"] = {0.5f};
+    // Markers typed by hand, with a comma missing.
+    for (const std::string text : {R"({"clips": {"clip0": {"markers": [{"name": "step" "time": 0.5}]}}})", "[]"}) {
+        writeText(file, text);
+        CHECK(!changed.writeFor(rock));
+        CHECK(!ImportSettings{}.writeFor(rock));
+        CHECK(readText(file) == text);
+    }
+    CHECK(countInLog("not written over, so mend it by hand") == 4);
+}
+
 TEST("a setting this build does not read, or a value of the wrong shape, is said naming its file and read as the default") {
     const json wrong = {
         {"wrap", "sideways"},

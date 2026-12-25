@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <functional>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -105,8 +104,6 @@ bool SceneSession::writeScene(FrameContext& ctx, EditorState& state, const std::
     // The copy is written first, so that a save that is cut short loses nothing.
     if (!m_copy.file.empty()) writeRecoveryCopy(ctx, state);
     if (!mayWriteOver(path, state.document.fileHash, state.shell.toasts)) return false;
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     const AssetWrites writes = writeAssets(ctx.resources);
 
     const std::string shown = std::filesystem::path(path).filename().string();

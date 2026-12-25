@@ -12,6 +12,7 @@
 #include "vkm_log/logger.h"
 
 #include "cook/import_settings.h"
+#include "debug/error/engine_error_log.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "mesh/mesh_decimate.h"

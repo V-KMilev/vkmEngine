@@ -83,7 +83,7 @@ TEST("a missing or malformed project.json reads as no project, saying why, and o
     CHECK(slow.maxLag == 0.0f);
 }
 
-TEST("a project is found from its folder, a file in it and a file of the working directory named alone, and from no path at all it is not") {
+TEST("a project is found from its folder, a file in it and a file of the working directory named alone, and from no path at all or one that does not exist it is not") {
     const std::filesystem::path root = openProject();
     writeText(root / Project::FILE, R"({"name": "Yard"})");
     writeText(root / "scenes" / "yard.json", "{}");
@@ -94,12 +94,14 @@ TEST("a project is found from its folder, a file in it and a file of the working
     const std::filesystem::path inside = findProjectRoot(root / "scenes" / "yard.json");
     const std::filesystem::path alone  = findProjectRoot("yard.json");
     const std::filesystem::path none   = findProjectRoot({});
+    const std::filesystem::path gone   = findProjectRoot(root / "scenes" / "gone");
     std::filesystem::current_path(was);
 
     CHECK(std::filesystem::equivalent(found, root));
     CHECK(inside == found);
     CHECK(alone == found);
     CHECK(none.empty());
+    CHECK(gone.empty());
 }
 
 TEST("a project made with another engine version reads, and says so") {

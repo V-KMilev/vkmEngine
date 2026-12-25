@@ -91,8 +91,9 @@ def ask_cook(where: Path, *flags: str) -> tuple[int, str, list[str]]:
 
 
 def look(where: str | Path | None) -> Project | str:
-    """Return the project at `where`, or in the nearest folder above it, or the engine's words for why there is none. None starts from the current folder."""
-    rc, out, err = ask_cook(Path(where or ".").resolve(), DESCRIBE)
+    """Return the project at `where`, or in the nearest folder above it, or the words for why there is none. Stop at one that the engine cannot use. None starts from the current folder."""
+    start = Path(where or ".").resolve()
+    rc, out, err = ask_cook(start, DESCRIBE)
     try:
         answer = json.loads(out)
     except ValueError:

@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <vector>
 
 #include "vkm_log/logger.h"
@@ -54,10 +53,7 @@ bool writeTerrainFiles(ResourceManager& resources, std::vector<FileLeft>& left) 
             left.push_back({name, state});
             continue;
         }
-        const std::filesystem::path path = Roots::resolveProjectPath(name);
-        std::error_code ec;
-        std::filesystem::create_directories(path.parent_path(), ec);
-        if (!TerrainFile::write(path, terrain, resources)) {
+        if (!TerrainFile::write(Roots::resolveProjectPath(name), terrain, resources)) {
             written = false;
             continue;
         }

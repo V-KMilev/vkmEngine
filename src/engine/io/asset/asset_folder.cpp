@@ -623,8 +623,6 @@ bool AssetFolder::save() {
         doc["assets"]  = std::move(assets);
         if (!incomplete.empty()) doc["incomplete"] = std::move(incomplete);
     }
-    std::error_code ec;
-    std::filesystem::create_directories(tableFile().parent_path(), ec);
     if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) return false;
     const std::optional<uint64_t> table = hashOf(tableFile());
     const std::unique_lock<std::shared_mutex> lock(m_lock);
@@ -638,8 +636,6 @@ bool AssetFolder::writeTable(const std::vector<TableRow>& rows, const std::files
     nlohmann::json assets = nlohmann::json::array();
     for (const TableRow& row : rows) assets.push_back(rowJson(row, false));
     nlohmann::json doc = {{"version", TABLE_VERSION}, {"assets", std::move(assets)}};
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
     return writeJsonFileIfChanged(path, doc, "Asset table");
 }
 

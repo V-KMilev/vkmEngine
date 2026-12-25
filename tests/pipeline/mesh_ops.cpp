@@ -347,6 +347,28 @@ TEST("generateLOD names its levels as parts of the mesh's file and writes them i
     CHECK(countInLog("'rock' is no part of a model file") == 1);
 }
 
+TEST("generateLOD reports settings that do not parse and leaves them as they are, so its levels last this session only") {
+    const fs::path root  = openCookingProject();
+    const fs::path model = root / "assets/rock.glb";
+    fs::create_directories(root / Roots::Folder::assets);
+    fs::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, model);
+    ResourceManager resources;
+    const MeshHandle source = loadAsset<MeshAsset>("assets/rock.glb:mesh0", resources);
+    REQUIRE(source);
+    REQUIRE(awaitAsyncLoads(resources));
+    // A comma is missing.
+    const fs::path    file  = AssetName::settingsOf(model.string());
+    const std::string typed = R"({"lods": {"mesh0": [0.6 0.4]}})";
+    writeText(file, typed);
+    drainErrorReports();
+
+    CHECK(generateLOD(resources, source, 1).size() == 1u);
+    CHECK(readText(file) == typed);
+    const std::vector<ErrorReport> said = drainErrorReports();
+    REQUIRE(said.size() == 1u);
+    CHECK(said[0].source == "assets/rock.glb.import");
+}
+
 TEST("a mesh with nothing to simplify gains no level, and decimation never hands back a copy") {
     ResourceManager resources;
     const MeshHandle triangle = resources.add(engineShape(EngineShapes::TRIANGLE), "flat");

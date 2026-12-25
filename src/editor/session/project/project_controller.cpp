@@ -47,7 +47,7 @@ std::optional<Found> findProject(EditorCoreContext& ec, const std::string& proje
     if (root.empty()) {
         // At startup, the command line need not name a project.
         if (kind == OpenKind::Requested) {
-            LOG_ERROR("'%s' is not a project (no project.json in it or above it)", projectRoot.c_str());
+            LOG_ERROR("'%s' is not a project: it does not exist, or no %s is in it or above it", projectRoot.c_str(), Project::FILE);
             ec.state.shell.toasts.push(ToastKind::Error, "Not a project: " + projectRoot);
         } else {
             LOG_INFO("No project was named: the start screen opens");

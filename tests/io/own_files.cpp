@@ -143,11 +143,33 @@ TEST("an own file from an older build, or with a field gone wrong, gives the def
     CHECK(readOwnFile<Progress>(scratch() / "none.json").hero == "nobody");
     std::filesystem::create_directories(scratch() / "folder.json");
     CHECK(readOwnFile(scratch() / "folder.json") == json::object());
+    CHECK(std::filesystem::is_directory(scratch() / "folder.json"));
     writeText(file, "[1, 2");
     CHECK(readOwnFile<Progress>(file).level == 1);
     writeText(file, "[1, 2]");
     CHECK(readOwnFile(file) == json::object());
     CHECK(countInLog("starting afresh") == 3);
+}
+
+TEST("a damaged own file is kept beside the one that the next write makes, and a file that is missing or that reads leaves nothing") {
+    const fs::path file    = scratch() / "save.json";
+    const fs::path damaged = scratch() / "save.json.damaged";
+    CHECK(readOwnFile(file) == json::object());
+    writeText(file, R"({"level": 7})");
+    CHECK(readOwnFile(file)["level"] == 7);
+    CHECK(!fs::exists(damaged));
+
+    // A save with its last brace gone, and then one that holds no object. The later one is kept.
+    for (const std::string text : {R"({"level": 7)", "[7]"}) {
+        writeText(file, text);
+        CHECK(readOwnFile<Progress>(file).level == 1);
+        CHECK(!fs::exists(file));
+        REQUIRE(writeOwnFile(file, Progress{}));
+        CHECK(readText(damaged) == text);
+        CHECK(readOwnFile<Progress>(file).level == 1);
+        CHECK(readText(damaged) == text);
+    }
+    CHECK(countInLog("and what it held is in '" + damaged.string() + "'") == 2);
 }
 
 TEST("an own file in a folder that takes no new file is left as it was, with nothing beside it") {

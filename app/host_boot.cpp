@@ -123,7 +123,7 @@ std::optional<Engine::Project> bootHost(int argc, char** argv, const std::filesy
 
     // Only now is there a log for these errors.
     if (named && root.empty()) {
-        LOG_ERROR("'%s' is not a project: no %s in it or above it", argv[1], Engine::Project::FILE);
+        LOG_ERROR("'%s' is not a project: it does not exist, or no %s is in it or above it", argv[1], Engine::Project::FILE);
         return std::nullopt;
     }
     if (!root.empty() && !game) {
