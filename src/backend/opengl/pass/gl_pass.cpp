@@ -44,10 +44,9 @@ void bindFog(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool air) {
     shader.setUniform1i("u_hasAir", ctx.aerialPerspective ? 1 : 0);
 }
 
-void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool sampled) {
-    const bool hasAO = sampled && ctx.ao;
-    if (hasAO) ctx.ao->bindTexture(GLTarget::Attachment::Color, GLBindings::PostTextureSlots::AO);
-    shader.setUniform1i("u_hasAO", hasAO ? 1 : 0);
+void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader) {
+    if (ctx.ao) ctx.ao->bindTexture(GLTarget::Attachment::Color, GLBindings::PostTextureSlots::AO);
+    shader.setUniform1i("u_hasAO", ctx.ao ? 1 : 0);
 }
 
 void bindAmbient(GLFrameContext& ctx, Vkm::OpenGL::ShaderBase& shader) {
@@ -66,10 +65,10 @@ void bindAmbient(GLFrameContext& ctx, Vkm::OpenGL::ShaderBase& shader) {
     }
 }
 
-void setReflectRoughnessWritable(bool writable) {
+void protectReflectRoughness() {
     // A draw-buffer index, which is the output location.
     constexpr uint32_t WEIGHT = GLBindings::FragmentOutputs::REFLECT_WEIGHT;
-    Vkm::OpenGL::setColorMask(WEIGHT, true, true, true, writable);
+    Vkm::OpenGL::setColorMask(WEIGHT, true, true, true, false);
 }
 
 } // namespace Vkm::Engine

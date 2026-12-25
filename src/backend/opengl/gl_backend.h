@@ -429,7 +429,7 @@ class GLBackend : public RenderBackend {
         static bool boxedOf(const RenderView& view);
 
         /**
-         * @brief Sends up the source's bone palettes and the transform, flags and box of every object its copies lack.
+         * @brief Sends up the transform, flags, first bone and box of every object the source's copies lack.
          *
          * @param source What the frame draws, or raises under the loading screen.
          * @param paced  Whether the Objects job sends the missing objects; false sends all of them now.

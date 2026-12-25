@@ -1,12 +1,8 @@
 #pragma once
 
-#include "vkm_opengl/buffer/block.h"
-#include <memory>
-
 #include <glm/glm.hpp>
 
-namespace Vkm::OpenGL {
-}
+#include "vkm_opengl/buffer/block.h"
 
 namespace Vkm::Engine {
 

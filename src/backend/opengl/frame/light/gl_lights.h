@@ -1,16 +1,13 @@
 #pragma once
 
-#include "vkm_opengl/buffer/block.h"
-#include <memory>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "vkm_opengl/buffer/block.h"
+
 #include "storage/light/gl_light_slots.h"
 #include "system/render/render_limits.h"
-
-namespace Vkm::OpenGL {
-}
 
 namespace Vkm::Engine {
 

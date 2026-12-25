@@ -241,12 +241,7 @@ void GLWater::bind(Vkm::OpenGL::Shader& program) const {
 void GLWater::drawGrid(const WaterGrid& grid, Vkm::OpenGL::Shader& program) const {
     program.setUniform1i("u_gridObject", static_cast<int32_t>(grid.object) + 1);
     program.setUniform4fv("u_gridArea", grid.area);
-    program.setUniform3f(
-        "u_gridCells",
-        static_cast<float>(grid.cells.x),
-        static_cast<float>(grid.cells.y),
-        grid.level
-    );
+    program.setUniform3fv("u_gridCells", glm::vec3(grid.cells, grid.level));
     // A strip a row of cells, two vertices a column.
     const GLenum front = turnForMirror(grid.mirrored);
     m_restVertices.array().drawArraysInstanced(

@@ -62,8 +62,7 @@ void GLGridPass::execute(GLFrameContext& ctx) {
 
     static const char* const COLOR_NAMES[3] = {"u_axisColor[0]", "u_axisColor[1]", "u_axisColor[2]"};
     for (int axis = 0; axis < 3; ++axis) {
-        const DebugPalette::Color c = DebugPalette::AXES[axis];
-        m_shader.setUniform3f(COLOR_NAMES[axis], c.r / 255.0f, c.g / 255.0f, c.b / 255.0f);
+        m_shader.setUniform3fv(COLOR_NAMES[axis], glm::vec3(DebugPalette::AXES[axis].value()));
     }
     m_shader.setUniform3iv("u_axisShown", glm::ivec3(s.gridAxisX, s.gridAxisY, s.gridAxisZ));
     m_shader.setUniform3iv("u_planeShown", planesShown(s, ctx.view.camera));

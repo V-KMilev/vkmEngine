@@ -158,7 +158,7 @@ void GLForwardPass::drawTransparent(GLFrameContext& ctx, LitInputs lit) {
     Vkm::OpenGL::setDepthWrite(false);
 
     // A transparent surface does not reflect through the reflection pass; it dims what the surface behind it reflects, by its own opacity.
-    setReflectRoughnessWritable(false);
+    protectReflectRoughness();
 
     m_batcher.buildBackToFront(ctx.transparent, batchSource(ctx), view.camera.position, ctx.meshes());
     lit.decalCells = ctx.decals;

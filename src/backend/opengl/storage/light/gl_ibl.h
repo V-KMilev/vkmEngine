@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"

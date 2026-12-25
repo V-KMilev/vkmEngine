@@ -210,14 +210,14 @@ glm::mat4 GLPreview::drawGround(
     m_across.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);
     Vkm::OpenGL::setViewport(0, 0, static_cast<int32_t>(GROUND_SIZE), static_cast<int32_t>(GROUND_SIZE));
     m_blur->setUniform1i("u_fromDepth", 1);
-    m_blur->setUniform2f("u_step", texel, 0.0f);
+    m_blur->setUniform2fv("u_step", glm::vec2(texel, 0.0f));
     m_under.bindTexture(GLTarget::Attachment::Depth, GLBindings::PreviewTextureSlots::SOURCE);
     m_tri->draw();
 
     m_ground.fbo.bind();
     m_ground.fbo.setDrawBuffer(GL_COLOR_ATTACHMENT0);
     m_blur->setUniform1i("u_fromDepth", 0);
-    m_blur->setUniform2f("u_step", 0.0f, texel);
+    m_blur->setUniform2fv("u_step", glm::vec2(0.0f, texel));
     m_across.texture->bindSlot(GLBindings::PreviewTextureSlots::SOURCE);
     m_tri->draw();
     m_ground.texture->generateMipmaps();

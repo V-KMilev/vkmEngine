@@ -345,7 +345,7 @@ void GLParticlePass::execute(GLFrameContext& ctx) {
 
     // Depth-tested, never depth-writing. A particle dims the reflection behind it as it dims the surface (shaders/opengl/scene/particle/shade.glsl).
     Vkm::OpenGL::setDepthWrite(false);
-    setReflectRoughnessWritable(false);
+    protectReflectRoughness();
 
     for (Vkm::OpenGL::Shader* program : {&m_shader, &m_strip}) {
         program->bind();

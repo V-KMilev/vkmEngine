@@ -50,11 +50,10 @@ void bindFog(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool air = true);
 /**
  * @brief Give @p shader this frame's GTAO, or tell it there is none (u_hasAO).
  *
- * @param ctx     For the AO target.
- * @param shader  The program that draws.
- * @param sampled False tells the shader there is none even so: a draw GTAO did not see.
+ * @param ctx    For the AO target.
+ * @param shader The program that draws.
  */
-void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool sampled = true);
+void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader);
 
 /**
  * @brief Give @p shader, which includes shaders/opengl/include/ambient.glsl, the sky's irradiance cube and the baked irradiance volume.
@@ -66,11 +65,7 @@ void bindAO(GLFrameContext& ctx, Vkm::OpenGL::Shader& shader, bool sampled = tru
  */
 void bindAmbient(GLFrameContext& ctx, Vkm::OpenGL::ShaderBase& shader);
 
-/**
- * @brief Let draws write the roughness beside the reflection weight, or not.
- *
- * @param writable False to protect the roughness, true to put it back.
- */
-void setReflectRoughnessWritable(bool writable);
+/// Keep the draws that follow from writing the roughness beside the reflection weight, until the next pass's state.
+void protectReflectRoughness();
 
 } // namespace Vkm::Engine

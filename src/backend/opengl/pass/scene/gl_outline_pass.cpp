@@ -117,7 +117,7 @@ void GLOutlinePass::drawMeshes(GLFrameContext& ctx, Which which, float widen, fl
 
         Vkm::OpenGL::Shader& program = rim.skinned ? m_skinnedShader : m_shader;
         program.bind();
-        program.setUniform2f("u_pixel", pixel.x, pixel.y);
+        program.setUniform2fv("u_pixel", pixel);
         program.setUniform1f("u_widen", widen);
         program.setUniform4fv("u_tint", glm::vec4(glm::vec3(tint * unexposed), alpha));
 

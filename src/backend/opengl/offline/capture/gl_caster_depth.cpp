@@ -40,7 +40,7 @@ void GLCasterDepth::draw(
     frame.objects.bind();
     masked.bind();
     masked.setUniformMatrix4fv("u_lightVP", lightVP);
-    masked.setUniform2f("u_ditherShift", 0.0f, 0.0f);
+    masked.setUniform2fv("u_ditherShift", glm::vec2(0.0f));
     solid.bind();
     solid.setUniformMatrix4fv("u_lightVP", lightVP);
     const Vkm::OpenGL::Shader* bound = &solid;

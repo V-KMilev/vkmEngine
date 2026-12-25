@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include <glm/glm.hpp>
+
 #include "vkm_opengl/core/context.h"
 
 #include "gl_screen_triangle.h"
@@ -32,11 +34,7 @@ void GLUpscalePass::execute(GLFrameContext& ctx) {
         m_scaled.bind();
         m_easu.bind();
         ctx.upscaleSource->bindTexture(GLTarget::Attachment::Color, GLBindings::UpscaleTextureSlots::SOURCE);
-        m_easu.setUniform2f(
-            "u_outputSize",
-            static_cast<float>(view.viewportWidth),
-            static_cast<float>(view.viewportHeight)
-        );
+        m_easu.setUniform2fv("u_outputSize", glm::vec2(view.viewportWidth, view.viewportHeight));
         ctx.screenTri.draw();
     }
     {
@@ -46,7 +44,7 @@ void GLUpscalePass::execute(GLFrameContext& ctx) {
         m_scaled.bindTexture(GLTarget::Attachment::Color, GLBindings::UpscaleTextureSlots::SOURCE);
         const int32_t left   = static_cast<int32_t>(view.viewportX);
         const int32_t height = static_cast<int32_t>(view.viewportHeight);
-        m_rcas.setUniform2i("u_origin", left, backbufferBottom(view, 0, height));
+        m_rcas.setUniform2iv("u_origin", glm::ivec2(left, backbufferBottom(view, 0, height)));
         ctx.screenTri.draw();
     }
 }

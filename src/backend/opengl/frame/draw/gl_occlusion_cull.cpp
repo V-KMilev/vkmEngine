@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include <glm/glm.hpp>
+
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"
 
@@ -118,7 +120,7 @@ void GLOcclusionCull::cullAgainst(const GLTarget& scene, uint32_t width, uint32_
 
     PROFILE_GPU_SCOPE("Occlusion/Cull");
     bindBuffers();
-    m_cullProgram.setUniform2f("u_sceneSize", static_cast<float>(width), static_cast<float>(height));
+    m_cullProgram.setUniform2fv("u_sceneSize", glm::vec2(width, height));
     m_cullProgram.setUniform1i("u_againstDepth", 1);
     m_cullProgram.dispatch(ComputeGroups::covering(m_instanceCount, ComputeGroups::CULL));
     cullBarrier();

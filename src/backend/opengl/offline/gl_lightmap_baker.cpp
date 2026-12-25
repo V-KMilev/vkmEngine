@@ -424,8 +424,8 @@ void GLLightmapBaker::warm(const GLBakeFrame& frame, const std::vector<uint32_t>
     rasterReceivers(frame, *position, *normal, 0, receivers);
     spread(*position, *normal, texel, 1, 0, 1);
     // Over no texel: the program's first run is the driver's, whatever it bakes.
-    m_shadow.setUniform2i("u_held", 0, 0);
-    m_shadow.setUniform2i("u_origin", 0, 0);
+    m_shadow.setUniform2iv("u_held", glm::ivec2(0));
+    m_shadow.setUniform2iv("u_origin", glm::ivec2(0));
     shade(*position, *normal, maps, pages, &skyLeft, sky, 1, 1);
 }
 
@@ -1091,7 +1091,7 @@ uint64_t GLLightmapBaker::shadeBand(uint64_t most) {
     const glm::uvec2 held = run().held;
     const uint32_t   rows = rowsFor(held.x, m_row, held.y, most);
     passUniforms();
-    m_shadow.setUniform2i("u_origin", 0, static_cast<int>(m_row));
+    m_shadow.setUniform2iv("u_origin", glm::ivec2(0, m_row));
     shade(*m_position, *m_normal, *m_maps, m_lightmaps.bakingPages(), m_skyLeft.get(), m_lightmaps.bakingSky(), held.x, rows);
     m_done += rows;
     m_row  += rows;
@@ -1110,10 +1110,10 @@ void GLLightmapBaker::passUniforms() {
     const glm::vec3 way = planned.kind == LightKind::Sky ? glm::vec3(0.0f) : glm::normalize(light.direction);
     m_shadow.setUniform1i("u_page", static_cast<int>(run.page));
     m_shadow.setUniform1i("u_row", static_cast<int>(run.from));
-    m_shadow.setUniform2i("u_held", static_cast<int>(run.held.x), static_cast<int>(run.held.y));
+    m_shadow.setUniform2iv("u_held", glm::ivec2(run.held));
     m_shadow.setUniform1i("u_channel", planned.channel);
-    m_shadow.setUniform3f("u_lightPos", light.position.x, light.position.y, light.position.z);
-    m_shadow.setUniform3f("u_lightDir", way.x, way.y, way.z);
+    m_shadow.setUniform3fv("u_lightPos", light.position);
+    m_shadow.setUniform3fv("u_lightDir", way);
     m_shadow.setUniform1f("u_source", lamp ? light.sourceRadius : std::tan(light.sourceRadius));
     m_shadow.setUniform1f("u_near", SHADOW_NEAR);
     m_shadow.setUniform1f("u_far", m_view.depth);
@@ -1128,7 +1128,7 @@ void GLLightmapBaker::passUniforms() {
     for (uint32_t layer = 0; layer < LAYERS; ++layer) {
         const glm::vec3   up   = skyward(drawing().first + layer);
         const std::string name = "u_skyward[" + std::to_string(layer) + "]";
-        m_shadow.setUniform3f(name.c_str(), up.x, up.y, up.z);
+        m_shadow.setUniform3fv(name.c_str(), up);
     }
     // The heights sum to half the directions: a texel facing up, hidden everywhere, sees none.
     m_shadow.setUniform1f("u_skyShare", 2.0f / static_cast<float>(SKY_DIRECTIONS));
@@ -1195,8 +1195,8 @@ void GLLightmapBaker::spread(
 ) {
     position.bindImage(0, GL_READ_WRITE);
     normal.bindImage(1, GL_READ_WRITE);
-    m_dilate.setUniform2i("u_held", static_cast<int>(held.x), static_cast<int>(held.y));
-    m_dilate.setUniform2i("u_origin", 0, static_cast<int>(from));
+    m_dilate.setUniform2iv("u_held", glm::ivec2(held));
+    m_dilate.setUniform2iv("u_origin", glm::ivec2(0, from));
     m_dilate.setUniform1i("u_pass", pass);
     namespace Groups = GLBindings::ComputeGroups;
     m_dilate.dispatch(Groups::covering(held.x, Groups::IMAGE), Groups::covering(rows, Groups::IMAGE));

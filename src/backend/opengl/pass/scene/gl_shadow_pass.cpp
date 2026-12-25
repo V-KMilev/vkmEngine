@@ -207,7 +207,7 @@ void GLShadowPass::useProgram(const ShadowDraw& draw) const {
     Vkm::OpenGL::Shader& program = m_programs.program(cut, draw.posed);
     program.bind();
     program.setUniformMatrix4fv("u_lightVP", m_lightVP);
-    if (cut) program.setUniform2f("u_ditherShift", m_ditherShift.x, m_ditherShift.y);
+    if (cut) program.setUniform2fv("u_ditherShift", m_ditherShift);
 }
 
 } // namespace Vkm::Engine

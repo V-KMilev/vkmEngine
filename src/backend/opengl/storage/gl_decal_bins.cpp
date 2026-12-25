@@ -132,7 +132,7 @@ void GLDecalBins::release(Vkm::OpenGL::StreamRing& stream) {
 
 void GLDecalBins::bindGrid(Vkm::OpenGL::ShaderBase& program) const {
     program.setUniform1i("u_decalWords", static_cast<int32_t>(wordsFor(m_capacity)));
-    program.setUniform4f("u_decalGrid", m_grid.low.x, m_grid.low.y, m_grid.low.z, m_grid.edge);
+    program.setUniform4fv("u_decalGrid", glm::vec4(m_grid.low, m_grid.edge));
     program.setUniform3iv("u_decalCells", glm::ivec3(m_grid.cells));
 }
 

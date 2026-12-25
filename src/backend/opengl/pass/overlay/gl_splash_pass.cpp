@@ -102,7 +102,7 @@ void GLSplashPass::bindLogo(const SplashFrame& splash, float screen) {
         width  = IDENT_HEIGHT * aspect / screen;
     }
 
-    m_shader.setUniform4f("u_rect", 0.5f - width * 0.5f, 0.5f - height * 0.5f, width, height);
+    m_shader.setUniform4fv("u_rect", glm::vec4(0.5f - width * 0.5f, 0.5f - height * 0.5f, width, height));
     m_shader.setUniform1f("u_opacity", splash.opacity);
     m_shader.setUniform1i("u_hasLogo", logo ? 1 : 0);
     if (logo) {
@@ -129,7 +129,7 @@ void GLSplashPass::bindCaption(float screen) {
     const float lineAspect = caption ? aspectOf(m_caption) : 1.0f;
     const float lineW      = std::min(CAPTION_HEIGHT * lineAspect / screen, CAPTION_WIDEST);
     const float lineH      = lineW * screen / lineAspect;
-    m_shader.setUniform4f("u_captionRect", 0.5f - lineW * 0.5f, CAPTION_FOOT, lineW, lineH);
+    m_shader.setUniform4fv("u_captionRect", glm::vec4(0.5f - lineW * 0.5f, CAPTION_FOOT, lineW, lineH));
     m_shader.setUniform1i("u_hasCaption", caption ? 1 : 0);
     if (caption) bindImage(m_caption, "u_captionLayer", GLBindings::OverlayTextureSlots::SPLASH_CAPTION);
 }
