@@ -5,6 +5,7 @@
 #include <atomic>
 #include <exception>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -88,11 +89,20 @@ void CollisionMeshes::request(const ResourceManager& resources, MeshHandle mesh,
 
 void CollisionMeshes::request(const ResourceManager& resources, TerrainHandle terrain) {
     const TerrainAsset* asset = resources.tryGet(terrain);
-    if (!asset || !findTerrainFault(*asset).empty()) return;
+    if (!asset) return;
     Ground& ground = m_grounds[handleOf(terrain.key)];
     ground.requestedSince = true;
     const Made made{asset->uid(), asset->version()};
     if (ground.made == made) return;
+    if (const std::string fault = findTerrainFault(*asset); !fault.empty()) {
+        // Logged once while it keeps a fault: a refused terrain has no grid.
+        if (ground.made.uid != made.uid || ground.resolution > 0) {
+            LOG_ERROR("Terrain '%s' cannot be collided with - %s", asset->name().c_str(), fault.c_str());
+        }
+        ground      = {};
+        ground.made = made;
+        return;
+    }
 
     std::optional<std::vector<GridRegion>> said;
     if (ground.made.uid == made.uid) said = asset->changedSince(ground.made.version);
@@ -128,7 +138,7 @@ const Physics::TriangleMesh* CollisionMeshes::find(MeshHandle mesh, const glm::v
 
 const Physics::HeightGrid* CollisionMeshes::find(TerrainHandle terrain) const {
     const auto it = m_grounds.find(handleOf(terrain.key));
-    return it == m_grounds.end() ? nullptr : &it->second.grid;
+    return it == m_grounds.end() || it->second.resolution == 0 ? nullptr : &it->second.grid;
 }
 
 void CollisionMeshes::collectBuilds() {

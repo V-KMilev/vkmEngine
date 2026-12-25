@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "ecs/scene.h"
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/ragdoll_build.h"
+#include "system/physics/query.h"
 
 #include "harness/check.h"
 #include "harness/game.h"
@@ -206,6 +208,35 @@ TEST("buildRagdoll makes a body per bone, which follows the clip while inactive 
     CHECK_NEAR(ended, spanning(90.0f), 1e-3f);
     CHECK(!isPosedByAnimation(scene, upper));
     for (const RagdollBone& bone : doll.bones) CHECK(centerOf(bone.body).y < 0.6f);
+}
+
+TEST("a ray hits a character's bone where its clip holds it, and one that ignores the character passes the bone") {
+    Game game;
+    Scene& scene = game.scene();
+    const SkeletonHandle rig = addRig(game.resources());
+    const EntityId walker = addCharacter(
+        scene,
+        rig,
+        addTurn(game.resources(), "test:turned", 90.0f, 90.0f),
+        {0.0f, 3.0f, 0.0f}
+    );
+    REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
+
+    std::optional<RayHit> hit, passed;
+    game.run(10, [&](int frame) {
+        if (frame < 10) return;
+        // Down on the middle of upper, which lies along -X. Without the clip it would stand at x = 0.
+        const glm::vec3 above(-0.5f, 6.0f, 0.0f);
+        const glm::vec3 down(0.0f, -1.0f, 0.0f);
+        hit = raycast(scene, above, down, 10.0f);
+        QueryFilter filter;
+        filter.ignore = walker;
+        passed        = raycast(scene, above, down, 10.0f, filter);
+    });
+
+    REQUIRE(hit.has_value());
+    CHECK(hit->entity == scene.get<Ragdoll>(walker).bones[1].body);
+    CHECK(!passed.has_value());
 }
 
 TEST("a rig with no bone long enough builds no ragdoll, and says so") {

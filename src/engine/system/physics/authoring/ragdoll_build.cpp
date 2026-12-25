@@ -146,10 +146,10 @@ std::vector<int32_t> firstChildren(const SkeletonAsset& rig) {
 }
 
 struct BoneBodies {
-    const SkeletonAsset&   rig;          ///< The world matrix of the space that the rig's bones are in.
-    glm::mat4              model{1.0f};  ///< Of each bone, in model space (bindModel).
-    std::vector<glm::mat4> bind;         ///< Null for a bone without a body.
-    std::vector<EntityId>  bodyOf;       ///< Of each bone's body.
+    const SkeletonAsset&   rig;
+    glm::mat4              model{1.0f};  ///< The world matrix of the space that the rig's bones are in.
+    std::vector<glm::mat4> bind;         ///< Of each bone, in model space (bindModel).
+    std::vector<EntityId>  bodyOf;       ///< Each bone's body. Null for a bone without one.
     std::vector<float>     volumes;      ///< The volume of each bone's body, by which the mass of a segment is shared among its bones.
 };
 

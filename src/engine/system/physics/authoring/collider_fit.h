@@ -17,6 +17,8 @@ inline constexpr int COLLIDER_FIT_MAX_DETAIL = 64;  ///< The highest `detail` of
 /**
  * @brief Fill a mesh's solid volume with boxes: one for each stretch that a ray along X is inside, in a grid of cells in Y and Z.
  *
+ * Cells side by side with the same stretch share one box, so a mesh that is a box gets one at any detail.
+ *
  * @param mesh   The mesh.
  * @param detail How many cells the grid has along each axis, clamped to 1 to COLLIDER_FIT_MAX_DETAIL. 1 gives the bounding box.
  * @param scale  The scale of the entity's Transform, worked into the boxes.

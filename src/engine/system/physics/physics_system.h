@@ -73,7 +73,7 @@ Physics::Body stepBodyOf(
  *
  * See docs/physics/inside.md.
  *
- * The pose of a body's parent is read once for a tick, and must have no scale.
+ * The pose of a body's parent is read once for a tick. Its scale does not size a collider.
  */
 class PhysicsSystem : public System {
     public:

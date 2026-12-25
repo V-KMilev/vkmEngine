@@ -14,6 +14,7 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/script/script_component.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
@@ -25,6 +26,7 @@
 #include "harness/game.h"
 #include "harness/lockstep.h"
 #include "harness/match.h"
+#include "harness/scratch.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -98,6 +100,18 @@ TEST("a character with a body as it comes is heard by a trigger as long as it st
     CHECK(!bodyOf(scene, still).sleeping);
     CHECK(positionOf(scene, still).x > 0.0f);
     CHECK(scene.get<Transform>(still).rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+}
+
+TEST("a character without an enabled capsule Collider is named in the log, once while that lasts") {
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene);
+    const EntityId guard = addBody(scene, {0.0f, 0.5f, 0.0f}, box(glm::vec3(0.5f)));
+    scene.add(guard, makeName("Guard"));
+    scene.add(guard, CharacterController{});
+    game.run(3);
+    CHECK(countInLog("'Guard'") == 1);
+    CHECK(countInLog("no enabled capsule Collider") == 1);
 }
 
 TEST("a character walks at the speed asked, stays grounded and slides along a wall") {
@@ -2000,6 +2014,34 @@ TEST("a character held to a face with no input stays where it is held, and falls
 
     CHECK_NEAR(stillHeld, held, 1e-3f);
     CHECK(feetOf(scene, climber) < stillHeld - 0.5f);
+}
+
+TEST("a character held to a face climbs as fast as it is pushed into it, up to climbSpeed, goes down pulled away from it, and moves along it") {
+    // How far it goes in a second on a face toward +Z.
+    const auto climbed = [](const glm::vec3& input) {
+        Game game;
+        Scene& scene = game.scene();
+        const EntityId climber = addCharacter(scene, {0.0f, 20.0f, 0.0f});
+        glm::vec3 from(0.0f), to(0.0f);
+        // It has its speed long before frame 30.
+        game.run(90, [&](int frame) {
+            if (frame == 30) from = positionOf(scene, climber);
+            if (frame == 90) to = positionOf(scene, climber);
+            CharacterController& cc = controllerOf(scene, climber);
+            cc.climbing    = true;
+            cc.climbNormal = {0.0f, 0.0f, -1.0f};
+            cc.moveInput   = input;
+        });
+        return to - from;
+    };
+    const float speed = CharacterController{}.climbSpeed;
+
+    CHECK_NEAR(climbed({0.0f, 0.0f, 0.5f * speed}), glm::vec3(0.0f, 0.5f * speed, 0.0f), 0.05f);
+    CHECK_NEAR(climbed({0.0f, 0.0f, 2.0f * speed}), glm::vec3(0.0f, speed, 0.0f), 0.05f);
+    CHECK_NEAR(climbed({0.0f, 0.0f, -2.0f * speed}), glm::vec3(0.0f, -speed, 0.0f), 0.05f);
+    const glm::vec3 along = climbed({speed, 0.0f, 0.0f});
+    CHECK(along.x > 0.05f);
+    CHECK_NEAR(along, glm::vec3(along.x, 0.0f, 0.0f), 0.05f);
 }
 
 TEST("a character that leaps off a face it holds while standing on the floor is thrown, and from that tick not grounded") {

@@ -54,7 +54,7 @@ class CollisionMeshes {
          * After a change, only the regions that the terrain's commits name are written again, or the whole grid when they name none (Resource::changedSince).
          *
          * @param resources The manager that holds @p terrain.
-         * @param terrain   Nothing is requested for a handle that names none, or for a terrain with a fault (findTerrainFault).
+         * @param terrain   A handle that names none requests nothing. A terrain with a fault (findTerrainFault) gets no ground, and the log says why.
          */
         void request(const ResourceManager& resources, TerrainHandle terrain);
 
@@ -115,8 +115,8 @@ class CollisionMeshes {
         /// One terrain's ground, which colliders on it use.
         struct Ground {
             Physics::HeightGrid grid;                   ///< As the terrain had it at its last request.
-            Made                made;                   ///< What `grid` was last written from.
-            uint32_t            resolution     = 0;     ///< Grid points a side.
+            Made                made;                   ///< What the terrain was at its last request.
+            uint32_t            resolution     = 0;     ///< Grid points a side; 0 for a terrain with a fault, which has no grid.
             float               spacing        = 0.0f;  ///< Meters between neighboring points.
             bool                requestedSince = true;  ///< Since the last dropUnrequested().
         };

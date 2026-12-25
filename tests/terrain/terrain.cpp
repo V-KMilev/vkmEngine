@@ -422,7 +422,8 @@ TEST("a terrain whose grid is not whole is refused alike by its brushes, its reg
     });
     REQUIRE(ran > 0);
     CHECK(drawn() == std::vector<EntityId>({good, over}));
-    CHECK(countInLog("can be neither drawn nor collided") == 2);
+    CHECK(countInLog("cannot be drawn") == 2);
+    CHECK(countInLog("cannot be collided with") == 2);
 }
 
 TEST("a terrain grows its plants on its surface where their density is painted, as many as it asks, the same every time") {

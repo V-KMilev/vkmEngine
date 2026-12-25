@@ -323,7 +323,7 @@ uint32_t TerrainSystem::follow(ResourceManager& resources, Made& made, TerrainHa
         // Logged once while it keeps a fault: a refused terrain has no ground.
         if (wasOf != handle || ground.resolution > 0) {
             const char* name = terrain.name().c_str();
-            LOG_ERROR("Terrain '%s' can be neither drawn nor collided - %s", name, fault.c_str());
+            LOG_ERROR("Terrain '%s' cannot be drawn - %s", name, fault.c_str());
         }
         if (made.drawn) release(resources, *made.drawn);
         made.drawn.reset();

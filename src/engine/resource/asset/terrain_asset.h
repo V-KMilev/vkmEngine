@@ -221,7 +221,7 @@ glm::vec3 normalAt(uint32_t resolution, float size, int i, int j, const HeightOf
  * @brief Find why a terrain can be neither drawn nor collided with: its grid is not valid (TerrainAsset::hasValidGrid), its size is not a positive length, or it has more plant layers than MAX_FOLIAGE.
  *
  * @param terrain The terrain to check.
- * @return The first fault found, worded to follow "can be neither drawn nor collided - ", or an empty string when there is none.
+ * @return The first fault found, worded to follow "cannot be drawn - ", or an empty string when there is none.
  */
 std::string findTerrainFault(const TerrainAsset& terrain);
 

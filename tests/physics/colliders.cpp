@@ -270,7 +270,7 @@ TEST("a terrain dug in every tick holds none back: the world keeps the clock's t
     }
 }
 
-TEST("a terrain that cannot be drawn is not collided either, and is again once it can") {
+TEST("a terrain that cannot be drawn is not collided either, says why once while it cannot, and is again once it can") {
     World frame;
     Scene& scene = frame.scene;
     const TerrainHandle ground = terrainOf(scene, addTerrain(scene, frame.resources, 2.0f));
@@ -283,10 +283,13 @@ TEST("a terrain that cannot be drawn is not collided either, and is again once i
     REQUIRE(collided());
     terrain.foliage.resize(TerrainAsset::MAX_FOLIAGE + 1);
     CHECK(!collided());
+    CHECK(!collided());
+    CHECK(countInLog("cannot be collided with") == 1);
     terrain.foliage.resize(TerrainAsset::MAX_FOLIAGE);
     CHECK(collided());
     terrain.size = 0.0f;
     CHECK(!collided());
+    CHECK(countInLog("cannot be collided with") == 2);
 }
 
 TEST("a terrain's ground holds what its commits say moved, and is built anew on another grid") {
@@ -606,6 +609,34 @@ TEST("Fit to Mesh covers a mesh's solid with boxes inside its bounds") {
     for (const int under : {0, -3}) CHECK(boxes(under) == boxes(1));
     const std::vector<glm::vec3> finest = boxes(COLLIDER_FIT_MAX_DETAIL);
     for (const int over : {COLLIDER_FIT_MAX_DETAIL + 1, 1000}) CHECK(boxes(over) == finest);
+}
+
+TEST("Fit to Mesh makes one box of a mesh that is a box, and one more for each step in its outline") {
+    const MeshAsset cube = engineShape(EngineShapes::CUBE);
+    for (const int detail : {2, 4, 7, COLLIDER_FIT_MAX_DETAIL}) {
+        const std::vector<ColliderPart> parts = fitBoxesToMesh(cube, detail, glm::vec3(2.0f, 1.0f, 1.0f));
+        REQUIRE(parts.size() == 1);
+        CHECK_NEAR(parts[0].center, glm::vec3(0.0f), 1e-4f);
+        CHECK_NEAR(parts[0].halfExtents, glm::vec3(1.0f, 0.5f, 0.5f), 1e-4f);
+    }
+
+    // The cube stands on another one that is twice as wide.
+    MeshAsset stair = cube;
+    for (Vertex& v : stair.vertices) v.position.x *= 2.0f;
+    const auto first = static_cast<uint32_t>(stair.vertices.size());
+    for (Vertex v : cube.vertices) {
+        v.position.y += 1.0f;
+        stair.vertices.push_back(v);
+    }
+    for (const uint32_t index : cube.indices) stair.indices.push_back(first + index);
+    stair.computeAndSetBounds();
+
+    const std::vector<ColliderPart> steps = fitBoxesToMesh(stair, 4, glm::vec3(1.0f));
+    REQUIRE(steps.size() == 2);
+    CHECK_NEAR(steps[0].center, glm::vec3(0.0f), 1e-4f);
+    CHECK_NEAR(steps[0].halfExtents, glm::vec3(1.0f, 0.5f, 0.5f), 1e-4f);
+    CHECK_NEAR(steps[1].center, glm::vec3(0.0f, 1.0f, 0.0f), 1e-4f);
+    CHECK_NEAR(steps[1].halfExtents, glm::vec3(0.5f), 1e-4f);
 }
 
 TEST("Fit to Mesh on flat geometry grows the box behind its faces, so what stands on a floor stands where it is drawn") {

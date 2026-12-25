@@ -1,5 +1,3 @@
-#define VKM_LOG_CATEGORY "PHYSICS"
-
 #include "system/physics/character_controller_system.h"
 
 #include <algorithm>
@@ -12,8 +10,6 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
-#include "vkm_log/logger.h"
-
 #include "vkm_physics/body.h"
 #include "vkm_physics/part.h"
 #include "vkm_physics/tolerance.h"
@@ -21,9 +17,11 @@
 #include "core/clock.h"
 #include "base/event/event_bus.h"
 #include "base/profiler.h"
+#include "debug/error/engine_error_log.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/settings/physics_settings.h"
 #include "net/net_session.h"
@@ -754,17 +752,16 @@ void CharacterControllerSystem::reportLandings(FrameContext& ctx) {
     if (scene.epoch() != m_world) m_falls.clear();
     m_world = scene.epoch();
 
-    const auto isOver = [&](const Fall& fall) {
+    for (const Fall& fall : m_falls) {
         const CharacterController* cc = scene.tryGet<CharacterController>(fall.entity);
         const Rigidbody* rb = scene.tryGet<Rigidbody>(fall.entity);
-        if (!cc || !rb || !cc->grounded || rb->teleports != fall.teleports) return true;
+        if (!cc || !rb || !cc->grounded || rb->teleports != fall.teleports) continue;
         const glm::vec3 at = worldPoseOf(scene, fall.entity, scene.get<Transform>(fall.entity)).position;
         const float rise   = carriedBy(scene, cc->groundEntity, at, cc->groundNormal).velocity.y;
         ctx.events.enqueue(LandingEvent{fall.entity, cc->groundEntity, glm::max(fall.speed + rise, 0.0f)});
-        return true;
-    };
-    m_falls.erase(std::remove_if(m_falls.begin(), m_falls.end(), isOver), m_falls.end());
+    }
 
+    m_falls.clear();
     for (const EntityId id : m_order) {
         const Rigidbody& rb = scene.get<Rigidbody>(id);
         if (!scene.get<CharacterController>(id).airborne) continue;
@@ -799,9 +796,10 @@ void CharacterControllerSystem::steer(
     updatePosture(cc, body, shape);
     Stride stride = standOn(scene, cc, rb, body, ctx.clock.fixedStep());
     if (!body.capsule && m_noCapsule.report()) {
-        LOG_WARNING(
-            "CharacterController: an entity has no enabled capsule Collider - "
-            "it will not climb steps"
+        reportError(
+            "Physics",
+            described(scene, id),
+            "it has no enabled capsule Collider, so it climbs no step, cannot crouch and is not carried by what it stands on"
         );
     }
 

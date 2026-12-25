@@ -81,7 +81,15 @@ std::vector<float> crossingsAlongX(const MeshAsset& mesh, const glm::vec3& origi
     return xs;
 }
 
-std::vector<ColliderPart> fillColumn(const MeshAsset& mesh, const ScanGrid& grid, int iy, int iz) {
+// The cells from lo up to hi in Y and Z, filled along X from x0 to x1.
+struct Stretch {
+    glm::ivec2 lo{0};
+    glm::ivec2 hi{0};
+    float      x0 = 0.0f;
+    float      x1 = 0.0f;
+};
+
+std::vector<Stretch> fillColumn(const MeshAsset& mesh, const ScanGrid& grid, int iy, int iz) {
     const glm::vec3 origin(
         grid.min.x - grid.cell.x,
         grid.min.y + (static_cast<float>(iy) + 0.5f) * grid.cell.y,
@@ -89,24 +97,38 @@ std::vector<ColliderPart> fillColumn(const MeshAsset& mesh, const ScanGrid& grid
     );
     const std::vector<float> xs = crossingsAlongX(mesh, origin, grid.mergeEps);
 
-    std::vector<ColliderPart> boxes;
+    std::vector<Stretch> filled;
     for (std::size_t k = 0; k + 1 < xs.size(); k += 2) {
-        const float x0 = xs[k];
-        const float x1 = xs[k + 1];
-        if (x1 - x0 < grid.mergeEps) continue;
-        const glm::vec3 lo(
-            x0,
-            grid.min.y + static_cast<float>(iy)     * grid.cell.y,
-            grid.min.z + static_cast<float>(iz)     * grid.cell.z
-        );
-        const glm::vec3 hi(
-            x1,
-            grid.min.y + static_cast<float>(iy + 1) * grid.cell.y,
-            grid.min.z + static_cast<float>(iz + 1) * grid.cell.z
-        );
-        boxes.push_back(boxSpanning(lo, hi, grid.scale));
+        if (xs[k + 1] - xs[k] < grid.mergeEps) continue;
+        filled.push_back({{iy, iz}, {iy + 1, iz + 1}, xs[k], xs[k + 1]});
     }
-    return boxes;
+    return filled;
+}
+
+// One stretch for each run of neighbors along an axis of the cells, 0 for Y and 1 for Z, that are alike in the rest.
+std::vector<Stretch> joinedAlong(int axis, const std::vector<Stretch>& filled, float mergeEps) {
+    const int across = 1 - axis;
+    std::vector<Stretch> joined;
+    for (const Stretch& next : filled) {
+        const auto before = std::find_if(joined.begin(), joined.end(), [&](const Stretch& run) {
+            return run.hi[axis] == next.lo[axis]
+                && run.lo[across] == next.lo[across]
+                && run.hi[across] == next.hi[across]
+                && std::abs(run.x0 - next.x0) <= mergeEps
+                && std::abs(run.x1 - next.x1) <= mergeEps;
+        });
+        if (before == joined.end()) joined.push_back(next);
+        else before->hi[axis] = next.hi[axis];
+    }
+    return joined;
+}
+
+ColliderPart boxOver(const ScanGrid& grid, const Stretch& filled) {
+    const glm::vec2 corner(grid.min.y, grid.min.z);
+    const glm::vec2 cell(grid.cell.y, grid.cell.z);
+    const glm::vec3 lo(filled.x0, corner + glm::vec2(filled.lo) * cell);
+    const glm::vec3 hi(filled.x1, corner + glm::vec2(filled.hi) * cell);
+    return boxSpanning(lo, hi, grid.scale);
 }
 
 } // namespace
@@ -134,17 +156,21 @@ std::vector<ColliderPart> fitBoxesToMesh(const MeshAsset& mesh, int detail, cons
     grid.scale    = scale;
     grid.mergeEps = grid.cell.x * CROSSING_MERGE_FRACTION;
 
-    std::vector<ColliderPart> boxes;
+    std::vector<Stretch> filled;
     for (int iy = 0; iy < detail; ++iy) {
         for (int iz = 0; iz < detail; ++iz) {
-            const std::vector<ColliderPart> column = fillColumn(mesh, grid, iy, iz);
-            boxes.insert(boxes.end(), column.begin(), column.end());
+            const std::vector<Stretch> column = fillColumn(mesh, grid, iy, iz);
+            filled.insert(filled.end(), column.begin(), column.end());
         }
     }
-
-    if (boxes.empty()) {
+    if (filled.empty()) {
         return { boxSpanning(bmin, bmax, scale, behindFaces(mesh)) };
     }
+    filled = joinedAlong(0, joinedAlong(1, filled, grid.mergeEps), grid.mergeEps);
+
+    std::vector<ColliderPart> boxes;
+    boxes.reserve(filled.size());
+    for (const Stretch& stretch : filled) boxes.push_back(boxOver(grid, stretch));
     return boxes;
 }
 

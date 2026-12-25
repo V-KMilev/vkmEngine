@@ -236,7 +236,6 @@ void PhysicsSystem::fixedUpdate(FrameContext& ctx) {
         return;
     }
 
-    if (!replaying || scene.storage<Joint>()) indexBodiesBySlot();
     gatherJoints(scene);
 
     stepTick(params, stepsATick, client);
@@ -368,6 +367,7 @@ void PhysicsSystem::gatherJoints(Scene& scene) {
     m_jointOf.clear();
 
     if (auto* storage = scene.storage<Joint>()) {
+        indexBodiesBySlot();
         const uint32_t count = static_cast<uint32_t>(storage->size());
         for (uint32_t i = 0; i < count; ++i) {
             gatherJoint(scene, scene.liveAt(storage->keyAt(i)), storage->dataAt(i));
