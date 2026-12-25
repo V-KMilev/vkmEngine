@@ -46,7 +46,7 @@ cmake --build build
 
 A configure with no build type gets `RelWithDebInfo`. Asserts stay on in every build type, also in `Release`. Turn them off in a tree that you profile, with `-DVKM_ASSERTS=OFF`.
 
-These programs run what was built last. `tools/vkm run <project>` builds the module and cooks first ([the commands](../tools.md#the-command)). Each one stops cleanly on Ctrl+C, when its terminal closes and, on Linux, on SIGTERM. So when `timeout 10 vkm_runtime ...` answers 124, it started and ran.
+These programs run what was built last. `tools/vkm run <project>` builds the module and cooks first ([the commands](../tools.md#the-command)). Each one stops cleanly on Ctrl+C, when its terminal closes, when the `vkm` that started it asks it to and, on Linux, on SIGTERM. So when `timeout 10 vkm_runtime ...` answers 124, it started and ran.
 
 The programs land in `build/bin/` beside `engine.json`, the file that describes the build. The programs and `vkm` read from it where everything is, and which compiler and switches it was built with ([Where the engine is](../io/inside.md#where-the-engine-is)).
 

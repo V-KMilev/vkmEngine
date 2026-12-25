@@ -320,21 +320,24 @@ jobs:
           [ "$failed" = 0 ]
           ls "$RUNNER_TEMP/games"
 
-      # A game that takes players hosts with the server in its package, so each packaged server must serve. The server has no window. It prints `Serving` once it takes players (SERVING, tools/vkmcli/play.py). Each is killed before the next one starts, because two games may use the same port. Where no package holds a server, the pattern itself is run, and the step fails.
+      # A game that takes players hosts with the server in its package, so each packaged server must serve, and end with code 0 when vkm asks it to stop. The server has no window. Each has stopped before the next one starts, because two games may use the same port. Where no package holds a server, the pattern itself is run, and the step fails.
       - name: Host with the packaged games
         timeout-minutes: 5
         run: |
           cd "$RUNNER_TEMP/use-the-sdk"
-          for server in */dist/*/bin/*-server*; do
-            log="$(basename "$server").log"
-            "$server" > "$log" 2>&1 &
-            until grep -s "Serving '" "$log"; do
-              kill -0 $! || { cat "$log"; exit 1; }
-              sleep 0.2
-            done
-            kill -9 $!
-            wait $! || true
-          done
+          ${{ matrix.python }} - "$SDK/bin" */dist/*/bin/*-server* <<'HOST'
+          import os, subprocess, sys, threading
+          sys.path.insert(0, sys.argv[1])
+          from vkmcli import play, shell
+          for program in sys.argv[2:]:
+              server = subprocess.Popen([os.path.abspath(program)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+              serves = any(play.SERVING in line for line in play.passed_on(server))
+              if serves:
+                  threading.Thread(target=list, args=[play.passed_on(server)]).start()
+              shell.stop(server)
+              if not serves or server.returncode:
+                  sys.exit(f"{program} ended with code {server.returncode}")
+          HOST
 
       - name: Use the SDK from cmd.exe
         if: runner.os == 'Windows'

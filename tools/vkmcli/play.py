@@ -52,6 +52,7 @@ def passed_on(program: subprocess.Popen):
     for line in program.stdout:
         note(line, end="")
         yield line
+    program.stdout.close()
 
 
 def play_together(project: Project, players: int, port: int | None) -> int:
@@ -93,7 +94,7 @@ def play_together(project: Project, players: int, port: int | None) -> int:
             for child in children:
                 if child.poll() is not None:
                     return child.returncode
-            time.sleep(0.2)
+            time.sleep(shell.LOOK_EVERY)
     except KeyboardInterrupt:
         return 0
     finally:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import _vkm
 
-from vkmcli import engine, package, play, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import engine, package, play, project, shell, toolchain  # noqa: E402 - _vkm put tools/ on the path
 
 VKMCLI = sorted((_vkm.TOOLS / "vkmcli").glob("*.py"))
 
@@ -49,6 +49,9 @@ class Facts(unittest.TestCase):
     def test_vkm_waits_for_the_line_that_the_server_says_once_it_serves(self):
         server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")
         self.assertIn(f'LOG_INFO(\n        "{play.SERVING}', server)
+    def test_vkm_asks_by_the_event_that_a_program_of_the_engines_listens_for_on_windows(self):
+        listens = (_vkm.ENGINE / "modules" / "vkmPlatform" / "vkm_platform" / "detail" / "stop_event.h").read_text(encoding="utf-8")
+        self.assertIn('return L"{}" + std::to_wstring(pid);'.format(shell.STOP_EVENT.replace("\\", "\\\\")), listens)
 
     def test_the_entry_that_says_a_game_takes_players_is_the_one_the_engine_looks_up(self):
         loader = (_vkm.ENGINE / "src" / "engine" / "system" / "script" / "module" / "script_module.cpp").read_text(encoding="utf-8")
