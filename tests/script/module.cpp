@@ -187,7 +187,7 @@ TEST("a new build reloads into the running game: each behavior keeps its fields 
     CHECK_NEAR(game.scene().get<Transform>(crate).position.x, 4.0f, 1e-4f);
 }
 
-TEST("a batch a behavior waits for as it goes has left the module's code before a reload unmaps it") {
+TEST("a behavior's batch waits for its work as the behavior goes, so the work has left the module's code before a reload unmaps it") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
@@ -195,16 +195,17 @@ TEST("a batch a behavior waits for as it goes has left the module's code before 
     Game game;
     addScripted(game.scene(), "Searcher", nlohmann::json::object());
 
-    bool reloaded = false;
+    bool reloaded     = false;
+    int endedAtReload = 0;
     game.run(20, [&](int frame) {
         if (frame != 10) return;
         rebuildAs("game_v2");
-        reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+        reloaded      = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+        endedAtReload = countInLog("The search ended");
     });
 
     CHECK(reloaded);
-    // Once for the build that the reload took down, and once for the game's end.
-    CHECK(countInLog("The search ended") == 2);
+    CHECK(endedAtReload == 1);
 }
 
 TEST("what a game carries goes while its module is loaded: at a reload, before the old build is unmapped, and at the game's end") {

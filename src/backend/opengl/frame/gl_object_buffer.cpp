@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 
 #include <glm/glm.hpp>
 
@@ -61,7 +62,6 @@ GLObjectBuffer::~GLObjectBuffer() = default;
 
 void GLObjectBuffer::upload(
     const RenderObjects& objects,
-    bool posed,
     bool boxed,
     Vkm::OpenGL::StreamRing& stream,
     bool paced
@@ -72,12 +72,10 @@ void GLObjectBuffer::upload(
         "An instance names an object in INSTANCE_OBJECT_BITS"
     );
 
-    m_posed = posed;
     m_boxed = boxed;
 
-    // A column not carried last frame holds nothing, so a change in the columns carried writes every object again.
-    const uint64_t carried = (posed ? 1u : 0u) | (boxed ? 2u : 0u);
-    const GLHeldObjects::Follow follow = m_held.follow(objects, carried);
+    // The boxes hold nothing from a frame that did not carry them, so as they come or go every object is written again.
+    const GLHeldObjects::Follow follow = m_held.follow(objects, boxed ? 1u : 0u);
     if (follow != GLHeldObjects::Follow::Still) {
         m_runs.clear();
         for (const uint32_t object : objects.changed) {
@@ -111,11 +109,10 @@ uint32_t GLObjectBuffer::fill(const RenderObjects& objects, Vkm::OpenGL::StreamR
 }
 
 uint64_t GLObjectBuffer::mostBytes(size_t objects) {
-    // A column is written a page at a time, each aligned.
+    // Each column is written a page at a time.
     const uint64_t pages = (objects + GLHeldObjects::PIECE - 1) / GLHeldObjects::PIECE;
-    uint64_t bytes = 0;
-    for (const uint32_t each : BYTES) bytes += objects * each + pages * MOST_OFFSET_ALIGNMENT;
-    return bytes;
+    const uint64_t bytes = objects * std::accumulate(BYTES.begin(), BYTES.end(), uint64_t{0});
+    return Vkm::OpenGL::StreamRing::roomFor(bytes, static_cast<uint32_t>(COLUMNS * pages));
 }
 
 bool GLObjectBuffer::outgrowing() const {
@@ -139,9 +136,7 @@ void GLObjectBuffer::grow(Vkm::OpenGL::StreamRing& stream) {
 }
 
 bool GLObjectBuffer::carries(Column column) const {
-    if (column == SKIN_FIRST) return m_posed;
-    if (column == BOXES) return m_boxed;
-    return true;
+    return column != BOXES || m_boxed;
 }
 
 void GLObjectBuffer::write(
@@ -194,7 +189,7 @@ void GLObjectBuffer::bind() const {
     };
     bind(SSBO::INSTANCE_MODELS, m_copies[MODELS].stream.span());
     bind(SSBO::INSTANCE_FLAGS, m_copies[FLAGS].stream.span());
-    if (m_posed) bind(SSBO::INSTANCE_SKIN_BASE, m_copies[SKIN_FIRST].stream.span());
+    bind(SSBO::INSTANCE_SKIN_BASE, m_copies[SKIN_FIRST].stream.span());
     if (m_boxed) bind(SSBO::INSTANCE_BOXES, m_copies[BOXES].stream.span());
 }
 

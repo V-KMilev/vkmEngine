@@ -121,6 +121,8 @@ std::optional<Math::AABB> GLPreview::gather(
     m_object.bounds.resize(count);
     m_object.draws.resize(count);
     m_object.skinFirst.assign(count, 0u);
+    // They are none of the last request's, so every one goes up again.
+    ++m_object.serial;
     m_object.visible.clear();
     m_bones.clear();
     m_opaque.clear();
@@ -332,7 +334,7 @@ LitInputs GLPreview::drawAsset(
     const bool posed = !m_bones.empty();
     m_skin.update(posed ? &m_bones : nullptr, parts.stream);
     if (posed) m_skin.bind();
-    m_objectBuffer.upload(m_object, posed, false, parts.stream);
+    m_objectBuffer.upload(m_object, false, parts.stream);
     m_objectBuffer.bind();
 
     // The studio's room where the sky's cubes are read, or the scene's sky at its own strength; none of the frame's inputs, which describe its eye.

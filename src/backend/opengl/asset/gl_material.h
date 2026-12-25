@@ -69,7 +69,8 @@ static_assert(sizeof(MaterialUBO) == 352 + 16 * MATERIAL_MAP_LAYER_VECS, "Materi
 
 /// The bytes from one block of a page to the next, rounded up so the next starts where any driver may bind it.
 inline constexpr uint32_t MATERIAL_BLOCK_BYTES =
-    (sizeof(MaterialUBO) + MOST_OFFSET_ALIGNMENT - 1) / MOST_OFFSET_ALIGNMENT * MOST_OFFSET_ALIGNMENT;
+    (sizeof(MaterialUBO) + Vkm::OpenGL::MOST_OFFSET_ALIGNMENT - 1)
+        / Vkm::OpenGL::MOST_OFFSET_ALIGNMENT * Vkm::OpenGL::MOST_OFFSET_ALIGNMENT;
 
 /// The materials whose blocks a page holds.
 inline constexpr uint32_t MATERIALS_PER_PAGE = BAND_BYTES / MATERIAL_BLOCK_BYTES;

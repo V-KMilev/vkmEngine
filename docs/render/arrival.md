@@ -65,7 +65,7 @@ So as the stage opens, the world's objects are walked in their draw order (`GLWa
 
 ## The objects
 
-A world's objects go up before its warming. Two things hold something for every object: the copies of their transforms, flags and boxes (`GLObjectBuffer`), and their places in the lightmaps (`GLLightmaps`). Both follow the frame's objects through one class (`GLHeldObjects`). A world that replaces another begins both from none, and so does the stage that fills them. So a screen over a world already shown fills them the same way.
+A world's objects go up before its warming. Two things hold something for every object: the copies of their transforms, flags, first bones and boxes (`GLObjectBuffer`), and their places in the lightmaps (`GLLightmaps`). Both follow the frame's objects through one class (`GLHeldObjects`). A world that replaces another begins both from none, and so does the stage that fills them. So a screen over a world already shown fills them the same way.
 
 Behind the loading screen each is filled a piece at a time, a page of objects a piece (`GLHeldObjects::PIECE`), as many pieces a frame as the budget allows (the `Render/Objects` and `Render/Places` jobs). A piece is sent through the frame's ring and a copy on the GPU. A large world sent whole in one frame would look up every object there, and touch the memory of each for the first time.
 

@@ -364,7 +364,7 @@ class GLBackend : public RenderBackend {
         /**
          * @brief Gives the frame's stream room for all objects and bones of @p view (GLObjectBuffer::mostBytes()) to fill to FILL_MARK.
          *
-         * Its regions take it a frame each (StreamRing::reserve()), and the Objects stage waits for the last.
+         * Its regions take it a frame each (StreamRing::reserve()), up to MOST_REGION_BYTES, and the Objects stage waits for the last.
          */
         void makeStreamRoom(const RenderView& view);
 

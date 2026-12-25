@@ -7,7 +7,6 @@
 
 #include <glm/glm.hpp>
 
-#include "vkm_opengl/buffer/fence.h"
 #include "vkm_opengl/buffer/gpu_clock.h"
 #include "vkm_opengl/buffer/timer_ring.h"
 
@@ -82,7 +81,6 @@ class GLFrameTimes {
     private:
         Vkm::OpenGL::TimerRing m_ring{SPANS_PER_FRAME};
         Vkm::OpenGL::GpuClock  m_clock;                  ///< Places the end of a span on the CPU's clock.
-        Vkm::OpenGL::Fence     m_sent;                   ///< Placed after each swap to send it to the GPU.
 
         std::array<Presented, Vkm::OpenGL::TimerRing::FRAMES_HELD> m_frames;  ///< Those the ring holds, by their number.
 

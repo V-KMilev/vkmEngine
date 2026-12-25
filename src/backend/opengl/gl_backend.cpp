@@ -325,9 +325,10 @@ void GLBackend::raiseWorld(const RenderView& view) {
 
 void GLBackend::makeStreamRoom(const RenderView& view) {
     const uint64_t bones = view.lists.skinMatrices ? view.lists.skinMatrices->size() : 0;
-    const uint64_t posed = bones * sizeof(glm::mat4) + MOST_OFFSET_ALIGNMENT;
-    const uint64_t most  = GLObjectBuffer::mostBytes(view.objects->draws.size()) + posed;
-    if (most > Vkm::OpenGL::StreamRing::MOST_REGION_BYTES || m_stream.fits(static_cast<uint32_t>(most))) return;
+    const uint64_t bytes = GLObjectBuffer::mostBytes(view.objects->draws.size()) + bones * sizeof(glm::mat4);
+    // The bones are one write after the objects' own.
+    const uint64_t most = Vkm::OpenGL::StreamRing::roomFor(bytes, 2);
+    if (m_stream.fits(most)) return;
     const double room = std::min(most / FILL_MARK, static_cast<double>(Vkm::OpenGL::StreamRing::MOST_REGION_BYTES));
     m_stream.reserve(static_cast<uint32_t>(room));
 }

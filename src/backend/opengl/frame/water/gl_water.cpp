@@ -116,23 +116,24 @@ void GLWater::prepare(
     Shore shore;
     const float rise = waves.surface.maxDisplacement().y;
     float nearest    = INFINITY;
-    for (const uint32_t object : listed) {
-        const uint16_t water = objects.draws[object].water;
-        if (water == 0) continue;
-        m_shown = true;
-        const Water& body     = objects.waters[water - 1u];
-        const Math::AABB& box = objects.bounds[object];
-        const glm::vec3 eye   = view.camera.position;
-        const float apart     = glm::distance(eye, glm::clamp(eye, box.min, box.max));
-        if (body.waterline > 0.0f && apart < nearest) {
-            const float share = std::max(body.waves, 0.0f);
-            nearest = apart;
-            shore   = {box.max.y - share * rise, body.waterline, share};
-        }
-        if (body.waves <= 0.0f) continue;
-        swelling = true;
-        if (const GLMesh* mesh = drawing.mirror.getMesh(objects.draws[object].mesh)) {
-            layGrid(objects, object, mesh->bounds(), m_spacing);
+    if (!objects.waters.empty()) {
+        for (const uint32_t object : listed) {
+            const uint16_t water = objects.draws[object].water;
+            if (water == 0) continue;
+            m_shown = true;
+            const Water& body     = objects.waters[water - 1u];
+            const Math::AABB& box = objects.bounds[object];
+            const float apart     = box.distanceTo(view.camera.position);
+            if (body.waterline > 0.0f && apart < nearest) {
+                const float share = std::max(body.waves, 0.0f);
+                nearest = apart;
+                shore   = {box.max.y - share * rise, body.waterline, share};
+            }
+            if (body.waves <= 0.0f) continue;
+            swelling = true;
+            if (const GLMesh* mesh = drawing.mirror.getMesh(objects.draws[object].mesh)) {
+                layGrid(objects, object, mesh->bounds(), m_spacing);
+            }
         }
     }
     m_widened.endPass();

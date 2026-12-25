@@ -487,7 +487,7 @@ class GLShadowPlan {
         const RenderView*    m_cullView   = nullptr;
         const GLAssetMirror* m_cullMirror = nullptr;
         CullTaskBody         m_cullTaskBody{this};
-        Platform::Batch      m_cullBatch{m_cullTaskBody};
+        Platform::Batch      m_cullBatch{m_cullTaskBody};  ///< Last, so that its work ends before what it writes goes.
 };
 
 } // namespace Vkm::Engine

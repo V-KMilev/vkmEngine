@@ -356,7 +356,7 @@ class Followed : Gpu {
             m_mirror.sync(m_lit.view(), m_frame.resources);
             FrameJob& uploading = m_mirror.uploadsJob();
             for (uint32_t piece = 0; piece < uploads && uploading.next(); ++piece) uploading.run(UINT64_MAX);
-            m_kept.buffer.upload(objects, true, true, m_kept.ring, covered);
+            m_kept.buffer.upload(objects, true, m_kept.ring, covered);
             m_kept.maps.prepare(objects, m_mirror, m_kept.ring, covered);
             m_kept.fixed.follow(objects, m_mirror);
             if (covered) {
@@ -452,7 +452,7 @@ class Followed : Gpu {
             ++m_compared;
             m_litFrames += m_kept.maps.any() ? 1 : 0;
             m_whole.arrive();
-            m_whole.buffer.upload(objects, true, true, m_whole.ring);
+            m_whole.buffer.upload(objects, true, m_whole.ring);
             m_whole.maps.prepare(objects, m_mirror, m_whole.ring);
             const bool held = onGpu(m_kept, objects.draws.size()) == onGpu(m_whole, objects.draws.size());
             if (!held) std::printf("  what the GPU holds is not as made from nothing\n");

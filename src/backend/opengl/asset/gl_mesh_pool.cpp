@@ -377,10 +377,19 @@ void GLMeshPool::endFrame() {
 }
 
 void GLMeshPool::giveBack(const MeshRange& range) {
-    std::unique_ptr<Page>& page = m_pages[range.page];
-    release(page->vertexSpans, range.firstVertex, range.vertexCount);
-    release(page->indexSpans, range.firstIndex, range.indexCount);
-    if (--page->meshes == 0 && !crowdedWithout(page->layout, page.get())) page.reset();
+    std::unique_ptr<Page>& emptied = m_pages[range.page];
+    release(emptied->vertexSpans, range.firstVertex, range.vertexCount);
+    release(emptied->indexSpans, range.firstIndex, range.indexCount);
+    if (--emptied->meshes > 0) return;
+    const VertexLayout layout = emptied->layout;
+    const auto alike = [&](const std::unique_ptr<Page>& page) { return page && page->layout == layout; };
+    const auto holds = [&](const std::unique_ptr<Page>& page) { return alike(page) && page->meshes > 0; };
+    if (std::none_of(m_pages.begin(), m_pages.end(), holds)) {
+        // Nothing else lets go of a page made ahead that no mesh entered.
+        std::replace_if(m_pages.begin(), m_pages.end(), alike, nullptr);
+    } else if (!crowdedWithout(layout, emptied.get())) {
+        emptied.reset();
+    }
 }
 
 void GLMeshPool::draw(const MeshRange& range) const {

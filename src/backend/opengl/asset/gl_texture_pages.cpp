@@ -98,21 +98,23 @@ void GLTexturePages::endFrame() {
     m_retired.erase(std::remove_if(m_retired.begin(), m_retired.end(), freed), m_retired.end());
 }
 
-uint64_t GLTexturePages::streamedBytes(uint64_t bytes, uint32_t writes) {
-    return bytes + uint64_t{std::max(writes, 1u) - 1} * (MOST_OFFSET_ALIGNMENT - 1);
-}
-
 bool GLTexturePages::fits(uint64_t bytes, uint32_t writes) const {
-    const uint64_t streamed = streamedBytes(bytes, writes);
-    return streamed <= UINT32_MAX && m_stream.fits(static_cast<uint32_t>(streamed));
+    return m_stream.fits(Vkm::OpenGL::StreamRing::roomFor(bytes, writes));
 }
 
 void GLTexturePages::giveBack(const GLTexturePlace& place) {
-    const auto page = pageOf(place);
-    if (page == m_pages.end()) return;
-    (*page)->free.push_back(place.layer);
-    const Kind kind = (*page)->kind;
-    if ((*page)->free.size() == (*page)->texture.layers() && !crowdedWithout(kind, page->get())) m_pages.erase(page);
+    const auto found = pageOf(place);
+    if (found == m_pages.end()) return;
+    (*found)->free.push_back(place.layer);
+    const Kind kind = (*found)->kind;
+    const auto alike = [&](const std::unique_ptr<Page>& page) { return page->kind == kind; };
+    const auto holds = [&](const std::unique_ptr<Page>& page) { return alike(page) && !page->isEmpty(); };
+    if (std::none_of(m_pages.begin(), m_pages.end(), holds)) {
+        // Nothing else lets go of a page made ahead that no texture entered.
+        m_pages.erase(std::remove_if(m_pages.begin(), m_pages.end(), alike), m_pages.end());
+    } else if ((*found)->isEmpty() && !crowdedWithout(kind, found->get())) {
+        m_pages.erase(found);
+    }
     noteCrowded(kind);
 }
 

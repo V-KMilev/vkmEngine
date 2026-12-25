@@ -44,6 +44,7 @@
 #include "core/frame/render_objects.h"
 #include "core/frame_work.h"
 #include "frame/draw/gl_draw_list.h"
+#include "resource/asset/font_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -890,6 +891,29 @@ TEST("a kind's layers taken past FILL_MARK have its next page made ahead of need
     pages.release(one);
 }
 
+TEST("with a kind's last texture go all its pages, the one made ahead of need too, which stays while a texture of the kind is held") {
+    const Device device;
+    Vkm::OpenGL::setShaderSources(shaderSources());
+    GLAssetPrograms uploads;
+    GLTexturePages pages(1.0f, uploads.levels);
+    const GLAssetTexture other(pages, solid({1, 0, 0, 255}, 8));
+    const TextureAsset small = solid({1, 0, 0, 255});
+    const GLTexturePages::Kind kind = GLTexturePages::kindOf(small.params);
+    std::vector<std::unique_ptr<GLAssetTexture>> held;
+    for (int i = 0; i < 4; ++i) held.push_back(std::make_unique<GLAssetTexture>(pages, small));
+    // Pages of 1, 1 and 2 layers, all taken: the next, of 4, is made ahead.
+    REQUIRE(pages.crowded());
+    pages.grow(*pages.crowded());
+    REQUIRE(pages.pageCount() == 5u);
+    held.resize(1);
+    letGo(pages);
+    CHECK(pages.layersOf(kind) == 1u + 4u);
+    held.clear();
+    letGo(pages);
+    CHECK(pages.layersOf(kind) == 0u);
+    CHECK(pages.pageCount() == 1u);
+}
+
 TEST("materials whose maps share pages each draw their own, and draw it again where it moved when made at another size") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -1210,6 +1234,20 @@ TEST("a mesh pool whose layout's meshes fill its pages past FILL_MARK has that l
     CHECK(bufferBytes() == held);
     letGo(pool);
     CHECK(bufferBytes() < held);
+}
+
+TEST("with a layout's last mesh go all its pages, the one made ahead of need too") {
+    const Device device;
+    GLMeshPool pool;
+    // The layout has the one page made with the pool, and the next would be as big.
+    const uint64_t without = bufferBytes() - pool.pageBytes(VertexLayout::Static);
+    std::vector<std::unique_ptr<GLMesh>> held;
+    for (int i = 0; i < 4; ++i) held.push_back(std::make_unique<GLMesh>(pool, gridOf(100)));
+    REQUIRE(pool.crowded());
+    pool.grow(*pool.crowded());
+    held.clear();
+    letGo(pool);
+    CHECK(bufferBytes() == without);
 }
 
 TEST("a mesh alone in its layout put up whole again keeps its page, makes none, and writes no space a frame in flight may draw, which is free again once none does") {
@@ -1749,6 +1787,8 @@ TEST("a mesh added while the game plays goes up ahead of need, and what is left 
 TEST("a mesh or a texture removed while its pieces go up gives back all it took") {
     Frames frames;
     ResourceManager& r = frames.resources;
+    // Holds the page that the pool began with, which would go with the layout's last mesh.
+    r.add(gridOf(2), "test:stays");
     frames.settle();
     const uint32_t held = objectsHeld();
     // Each with some of its pieces up, in a page made for it, then removed.
@@ -2238,7 +2278,7 @@ TEST("a texture changed in so many places that their writes, each padded, are pa
     }
     REQUIRE(places.back().j1 < 512);
     REQUIRE(bytes <= BAND_BYTES);
-    REQUIRE(GLTexturePages::streamedBytes(bytes, COUNT) > uint64_t{REGION_BANDS} * BAND_BYTES);
+    REQUIRE(Vkm::OpenGL::StreamRing::roomFor(bytes, COUNT) > uint64_t{REGION_BANDS} * BAND_BYTES);
     const TextureAsset next = noise(TextureInternalFormat::RGBA8, 1024, 512, 5);
     r.edit(map).pixelData = next.pixelData;
     r.commit(map, places);
@@ -2308,6 +2348,7 @@ TEST("the revisions move as a mesh goes up or away and as a material draws or cu
     const TextureHandle canvas = r.add(noise(TextureInternalFormat::SRGBA8, 64, 64), "test:canvas");
     const TextureHandle holes  = r.add(noise(TextureInternalFormat::SRGBA8, 64, 64, 2), "test:holes");
     const TextureHandle unread = r.add(noise(TextureInternalFormat::SRGBA8, 64, 64, 3), "test:unread");
+    const TextureHandle mask   = r.add(noise(TextureInternalFormat::RGBA8, 64, 64, 4), "test:mask");
     MaterialAsset solidLook;
     solidLook.albedoTexture = canvas;
     const MaterialHandle wall = r.add(std::move(solidLook), "test:wall");
@@ -2352,9 +2393,21 @@ TEST("the revisions move as a mesh goes up or away and as a material draws or cu
     r.edit(glass).emission = glm::vec3(1.0f);
     r.commit(glass);
     CHECK(moved() == "1 0");
-    // How much light the pane lets through.
+    // How much light the pane lets through, by its opacity, then by its transmission and by the mask of that.
     r.edit(glass).albedo.w = 0.25f;
     r.commit(glass);
+    CHECK(moved() == "1 1");
+    r.edit(glass).albedo.w     = 1.0f;
+    r.edit(glass).transmission = 0.5f;
+    r.commit(glass);
+    CHECK(moved() == "1 1");
+    r.edit(glass).transmission = 1.0f;
+    r.commit(glass);
+    CHECK(moved() == "1 1");
+    r.edit(glass).transmissionTexture = mask;
+    r.commit(glass);
+    CHECK(moved() == "1 1");
+    r.commit(mask);
     CHECK(moved() == "1 1");
     // One cut where it was not, its map with it, then no longer.
     r.edit(wall).type = MaterialType::AlphaMask;
@@ -3211,6 +3264,20 @@ TEST("what is committed every frame out of the eye's view, one past a band or ma
         frames.settle();
         CHECK(std::all_of(written.begin(), written.end(), isUp));
     }
+}
+
+TEST("a font goes up ahead of need, before any text names it") {
+    Frames frames;
+    FontAsset font;
+    font.atlasWidth  = 64;
+    font.atlasHeight = 32;
+    font.atlasPixels.assign(size_t{64} * 32, 255);
+    const FontHandle loaded = frames.resources.add(std::move(font), "test:font");
+    frames.settle();
+    const Vkm::OpenGL::Texture* atlas = frames.mirror->getFontAtlas(loaded);
+    REQUIRE(atlas);
+    CHECK(atlas->width() == 64u);
+    CHECK(atlas->height() == 32u);
 }
 
 TEST("a map that will not load has its checker made before anything draws it") {

@@ -54,10 +54,8 @@ class Searcher : public Behavior<Searcher> {
     public:
         void onStart() override { Vkm::Platform::addBatch(m_batch, 1); }
 
-        void onDestroy() override {
-            m_going = true;
-            Vkm::Platform::waitForBatch(m_batch);
-        }
+        // The batch itself waits for the search as the behavior goes.
+        void onDestroy() override { m_going = true; }
 
     private:
         void search() {

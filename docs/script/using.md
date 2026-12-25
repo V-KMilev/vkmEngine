@@ -167,7 +167,7 @@ m_seconds = carried<Run>().seconds;  // in the next world's onStart
 
 ## Work beside the frame
 
-Work that takes longer than a frame runs on the engine's thread pool (`vkm_platform/threading/thread_pool.h`), as a `Batch` that the behavior holds. The batch does not copy the work, so declare the work as a member before it:
+Work that takes longer than a frame runs on the engine's thread pool (`vkm_platform/threading/thread_pool.h`), as a `Batch` that the behavior holds. The batch does not copy the work, and as the behavior goes it waits for work that still runs. So declare it last, after the work and all that the work uses:
 
 ```cpp
 std::atomic<bool>           m_found{false};
@@ -186,9 +186,9 @@ if (m_found.exchange(false)) {
 
 - **Wait for every batch as soon as its work is done.** The pool has a fixed number of slots, which the engine's batches and yours share. A batch holds a slot from `addBatch` until `waitForBatch`, even when its work is over. When no slot is free, a new batch runs only once you wait for it, on the thread that waits, and the engine's own loops run on one thread.
 - **Put many pieces of work in one batch.** `addBatch(m_batch, count)` calls the work once for each index below `count`. So one behavior that finds the paths of a hundred walkers holds one slot. With a batch in each walker, they would hold a hundred.
-- **Wait in `onDestroy` too,** because the work may still run. The behavior is gone after it, and so may be your code, as the editor unloads the module for a reload. A wait for work that is over, or that never started, returns at once.
+- **Tell long work to stop in `onDestroy`,** by a flag that it reads, because the behavior goes only once its work has ended, and the frame waits for that.
 - **Read the result only once the work says that it is done.** Here the work sets `m_found` last. The work itself must not touch an entity, an asset or an event. A build with asserts, which is any but a shipped game, stops at work that changes the scene or sends an event.
-- **Do not use `addTask`.** Nothing can wait for such a task, so a reload could unload the code while it runs. A thread that the game starts itself must also end in `onDestroy`.
+- **Do not use `addTask`.** Nothing can wait for such a task, so a reload could unload the code while it runs. A thread that the game starts itself must end in `onDestroy`.
 
 For a loop over many things, `Vkm::Platform::parallelFor(count, fn)` shares the loop between the threads when that is quicker, and returns once all of it is done. The body writes only what belongs to its own index. It creates and destroys no entity, adds and removes no component and sends no event: collect what to do, and do it after the loop ([threading](../core/threading.md#the-rules)).
 

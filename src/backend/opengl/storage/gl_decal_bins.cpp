@@ -14,7 +14,6 @@
 #include "asset/gl_asset_mirror.h"
 #include "asset/gl_layer_maps.h"
 #include "asset/gl_material.h"
-#include "asset/gl_upload_sizes.h"
 #include "base/math/frustum.h"
 #include "convention/gl_bindings.h"
 #include "system/render/render_view.h"
@@ -26,8 +25,8 @@ namespace {
 static_assert(sizeof(DecalData) % 16 == 0, "DecalData must match the std430 Decal");
 
 // Records whose bytes every storage block offset alignment divides: the drawn ones are bound from a multiple of it.
-constexpr uint32_t RECORDS_A_STEP =
-    MOST_OFFSET_ALIGNMENT / std::gcd(uint32_t{sizeof(DecalData)}, MOST_OFFSET_ALIGNMENT);
+constexpr uint32_t RECORDS_A_STEP = Vkm::OpenGL::MOST_OFFSET_ALIGNMENT
+    / std::gcd(uint32_t{sizeof(DecalData)}, Vkm::OpenGL::MOST_OFFSET_ALIGNMENT);
 
 // The decals' bounds cut to the world box around the view's frustum, which holds every fragment it draws.
 Math::AABB inSight(const RenderView& view) {

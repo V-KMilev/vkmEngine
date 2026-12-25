@@ -143,7 +143,7 @@ class GLMeshPool {
         /**
          * @brief Ends the frame: frees the space removed RETIRE_FRAMES frame ends ago.
          *
-         * A page left empty goes too, unless its layout would be crowded without it.
+         * A page left empty goes too, unless its layout would be crowded without it. With a layout's last mesh go all its pages.
          */
         void endFrame();
 
@@ -223,7 +223,7 @@ class GLMeshPool {
         /// Write @p bytes of @p data into @p buffer at @p offset, a band at a time.
         static void writeBands(Vkm::OpenGL::Buffer& buffer, const void* data, uint32_t bytes, uint32_t offset);
 
-        /// Frees @p range's space, and its page once empty, unless its layout would be crowded without it.
+        /// Frees @p range's space, and lets go of what endFrame() says goes with it.
         void giveBack(const MeshRange& range);
 
         /// @p page's vertex array, fed @p instances behind the object index for its next draw.

@@ -37,10 +37,7 @@ namespace Vkm::Engine {
 
 GLShadowPlan::GLShadowPlan() = default;
 
-GLShadowPlan::~GLShadowPlan() {
-    // The tasks write into this object; none may outlive it.
-    finishCull();
-}
+GLShadowPlan::~GLShadowPlan() = default;
 
 namespace {
 

@@ -111,7 +111,7 @@ class KeptPictures {
         void forget();
 
     public:
-        static constexpr uint32_t FORMAT = 3;  ///< Raise it when the stage draws a picture differently from the same assets.
+        static constexpr uint32_t FORMAT = 4;  ///< Raise it when the stage draws a picture differently from the same assets.
 
         /// The pictures' folder, inside the project's folder of cooked files.
         static std::filesystem::path folder();

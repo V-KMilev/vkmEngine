@@ -237,6 +237,7 @@ class LightmapBake {
                 draw.fixed    = true;
                 m_objects.draws.push_back(draw);
                 m_objects.models.push_back(each.model);
+                m_objects.skinFirst.push_back(0u);
                 m_objects.bounds.push_back(Math::transform(each.model, m_resources.get(each.mesh).bounds));
                 m_objects.bases.push_back(each.mesh);
                 m_objects.keys.push_back((uint64_t(each.mesh.id()) + 1) << 32 | m_objects.keys.size());
@@ -245,6 +246,7 @@ class LightmapBake {
             for (int spare = 0; m_moving && spare < 2; ++spare) {
                 m_objects.draws.push_back(m_objects.draws[0]);
                 m_objects.models.push_back(m_objects.models[0]);
+                m_objects.skinFirst.push_back(0u);
                 m_objects.bounds.push_back(m_objects.bounds[0]);
                 m_objects.bases.push_back(m_objects.bases[0]);
                 m_objects.keys.push_back(~uint64_t(0) - m_objects.keys.size());
@@ -256,7 +258,7 @@ class LightmapBake {
 
         void step() {
             m_maps.beginFrame(false, m_stream, m_spent);
-            m_placed.upload(m_objects, false, false, m_stream);
+            m_placed.upload(m_objects, false, m_stream);
             m_maps.prepare(m_objects, m_mirror, m_stream);
             m_fixed.follow(m_objects, m_mirror);
             const GLBakeFrame frame{m_view, m_mirror, m_placed, m_stream, m_fixed, m_spent, m_covered};

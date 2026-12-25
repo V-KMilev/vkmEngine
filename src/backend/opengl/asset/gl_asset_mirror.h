@@ -269,8 +269,8 @@ class GLAssetMirror {
 
         /// An asset waiting its turn to go up ahead of need.
         struct Owed {
-            std::variant<MeshHandle, MaterialHandle, TextureHandle> asset;
-            uint64_t                                                turn = 0;  ///< Its number in the queue, rising along it.
+            std::variant<MeshHandle, MaterialHandle, TextureHandle, FontHandle> asset;
+            uint64_t                                                            turn = 0;  ///< Its number in the queue, rising along it.
         };
 
         /// What the jobs count their pieces in (FrameJob::Piece::meter).
@@ -283,6 +283,7 @@ class GLAssetMirror {
             Carried,      ///< Uploads: a texture's bytes carried, rows of a level.
             Built,        ///< Uploads: a texture's texels built, rows of a level of a chain built at upload.
             Whole,        ///< Uploads: a texture's bytes carried in one piece, all of it or the regions it changed in, its chain built over them.
+            Font,         ///< Uploads: a font's atlas carried in one piece, its levels made over it, in its texels.
             Array,        ///< Fills: a layered material's array made, in texels of its layers' chains.
             Layer,        ///< Fills: a layer of one filled, in texels of its chain.
         };
@@ -292,7 +293,7 @@ class GLAssetMirror {
             None,     ///< None waits, or the first waits for a frame whose stream holds it.
             Room,     ///< Its page first, which the job makes (Plan::room).
             Block,    ///< A material's block, whole.
-            Whole,    ///< Whole into the copy drawn: a band at the most, or one that changed while its pieces came (Slot::whole).
+            Whole,    ///< Whole into the copy drawn: a band at the most, one that changed while its pieces came (Slot::whole), or a font's atlas.
             Regions,  ///< A texture's changed regions into the copy drawn: a band at the most.
             Pieces,   ///< A mesh or a texture a piece at a time beside the copy drawn (Slot::coming).
         };
@@ -445,7 +446,7 @@ class GLAssetMirror {
         static bool refuses(Slot<GLAssetTexture>& slot, const TextureAsset& asset);
 
         /**
-         * @brief The bytes of the pages' stream that writing @p asset's changed regions takes, each region padded (GLTexturePages::streamedBytes).
+         * @brief The room that writing @p asset's changed regions takes in the pages' stream (StreamRing::roomFor()).
          *
          * Not after pixels were refused.
          *
@@ -490,6 +491,7 @@ class GLAssetMirror {
         Plan wayOf(Slot<GLMaterial>& slot, const MaterialAsset& asset);
         Plan wayOf(Slot<GLMesh>& slot, const MeshAsset& asset);
         Plan wayOf(Slot<GLAssetTexture>& slot, const TextureAsset& asset);
+        Plan wayOf(Slot<GLImage>& slot, const FontAsset& asset);
 
         /**
          * @brief Does the piece @p plan names of the first asset, within @p most.
@@ -502,6 +504,7 @@ class GLAssetMirror {
         uint64_t uploadPiece(Slot<GLMaterial>& slot, const MaterialHandle& handle, const MaterialAsset& asset, Way way, uint64_t most);
         uint64_t uploadPiece(Slot<GLMesh>& slot, const MeshHandle& handle, const MeshAsset& asset, Way way, uint64_t most);
         uint64_t uploadPiece(Slot<GLAssetTexture>& slot, const TextureHandle& handle, const TextureAsset& asset, Way way, uint64_t most);
+        uint64_t uploadPiece(Slot<GLImage>& slot, const FontHandle& handle, const FontAsset& asset, Way way, uint64_t most);
 
         /// The page the Uploads job makes ahead of its next upload: the next of a pool past FILL_MARK; none while none is due.
         std::optional<Growth> growth() const;

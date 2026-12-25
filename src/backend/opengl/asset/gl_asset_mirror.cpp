@@ -218,7 +218,7 @@ std::optional<uint64_t> GLAssetMirror::regionBytes(const Slot<GLAssetTexture>& s
     if (!regions) return std::nullopt;
     uint64_t bytes = 0;
     for (const GridRegion& region : *regions) bytes += GLAssetTexture::carriedBytes(asset, region);
-    return GLTexturePages::streamedBytes(bytes, static_cast<uint32_t>(regions->size()));
+    return Vkm::OpenGL::StreamRing::roomFor(bytes, static_cast<uint32_t>(regions->size()));
 }
 
 void GLAssetMirror::putRegions(Slot<GLAssetTexture>& slot, const TextureAsset& asset) {
@@ -550,13 +550,14 @@ void GLAssetMirror::syncOverlay(const UIDrawData& overlay, const ResourceManager
 
 void GLAssetMirror::queueChanged(const ResourceManager& resources) {
     PROFILE_SCOPE("SyncAssets/Ahead");
-    const uint64_t graph = resources.revision<MeshAsset, MaterialAsset, TextureAsset>();
+    const uint64_t graph = resources.revision<MeshAsset, MaterialAsset, TextureAsset, FontAsset>();
     if (graph == m_walked) return;
     m_walked = graph;
     m_layered.clear();
     queueStale<MeshAsset>(resources);
     queueStale<MaterialAsset>(resources);
     queueStale<TextureAsset>(resources);
+    queueStale<FontAsset>(resources);
 }
 
 template <typename AssetT>
@@ -651,6 +652,10 @@ GLAssetMirror::Plan GLAssetMirror::wayOf(Slot<GLAssetTexture>& slot, const Textu
     return {Way::Pieces, {meterOf(builds ? Meter::Built : Meter::Carried), std::max<uint64_t>(least, 1), true}, {}};
 }
 
+GLAssetMirror::Plan GLAssetMirror::wayOf(Slot<GLImage>&, const FontAsset& asset) {
+    return {Way::Whole, {meterOf(Meter::Font), std::max<uint64_t>(asset.atlasPixels.size(), 1), true}, {}};
+}
+
 uint64_t GLAssetMirror::runFront(const Plan& plan, uint64_t most) {
     const uint64_t done = std::visit([&](const auto& handle) {
         auto& slot = slotFor(tableOf(handle), handle);
@@ -687,6 +692,17 @@ uint64_t GLAssetMirror::uploadPiece(Slot<GLAssetTexture>& slot, const TextureHan
     else                     putAll(slot, asset, m_pages);
     slot.refused = false;
     return carried;
+}
+
+uint64_t GLAssetMirror::uploadPiece(
+    Slot<GLImage>& slot,
+    const FontHandle& handle,
+    const FontAsset& asset,
+    Way,
+    uint64_t
+) {
+    bringUp(slot, handle, asset);
+    return asset.atlasPixels.size();
 }
 
 std::optional<FrameJob::Piece> GLAssetMirror::uploadsNext() {

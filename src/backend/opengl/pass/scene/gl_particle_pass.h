@@ -245,7 +245,7 @@ class GLParticlePass : public GLPass {
         const RenderView* m_preparing   = nullptr;  ///< The view prepare() handed the batch, until its execute(); null when none is.
         bool              m_choosesSize = false;
         OrderTask         m_orderTask{this};
-        Platform::Batch   m_ordering{m_orderTask};
+        Platform::Batch   m_ordering{m_orderTask};  ///< Last, so that its work ends before what it writes goes.
 };
 
 } // namespace Vkm::Engine

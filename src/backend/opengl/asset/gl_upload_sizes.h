@@ -16,9 +16,6 @@ inline constexpr uint32_t BAND_BYTES = 1u << 20;
 /// The bands a region of an upload stream holds: the most a frame's uploads ahead of need write through it, so the stream turns only at a frame's end.
 inline constexpr uint32_t REGION_BANDS = 4;
 
-/// The largest offset alignment GL lets a driver ask of a uniform or storage block.
-inline constexpr uint32_t MOST_OFFSET_ALIGNMENT = 256;
-
 /// How full a pool of GPU copies gets before its next page is made ahead of need.
 inline constexpr double FILL_MARK = 0.75;
 

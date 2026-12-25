@@ -8,6 +8,9 @@
 #include <utility>
 #include <vector>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
 #include "vkm_opengl/core/gl.h"
 
 #include "core/frame_work.h"
@@ -193,6 +196,46 @@ TEST("an asset shades the floor it stands on, and a clear one shows the floor th
     ) / backdrops;
     CHECK(through > 0.25f);
     CHECK(through < 0.75f);
+}
+
+TEST("a preview shows its own parts where they stand, whatever the one before it showed") {
+    Screen screen;
+    ResourceManager& r = screen.resources();
+    yard(screen.scene(), r);
+    const MeshHandle ball = r.add(engineShape(EngineShapes::SPHERE), "test:preview ball");
+    MaterialAsset plain;
+    plain.type = MaterialType::Unlit;
+    const MaterialHandle white = r.add(std::move(plain), "test:preview white");
+
+    // A ball in the middle, then through the same camera two small ones beside it, a prefab's parts.
+    const PreviewRequest one = tileOf(r, 1, ball, white);
+    PreviewRequest two = one;
+    two.key = 2;
+    two.draws.clear();
+    const glm::vec3 across = 0.35f * glm::vec3(one.camera.view[0][0], one.camera.view[1][0], one.camera.view[2][0]);
+    for (const glm::vec3& at : {-across, across}) {
+        const glm::mat4 there = glm::translate(glm::mat4(1.0f), at);
+        two.draws.push_back({ball, white, glm::scale(there, glm::vec3(0.3f))});
+    }
+    std::vector<Picture> seen;
+    const auto look = [&](const PreviewRequest& request) { seen.push_back(preview(screen, request)); };
+    screen.shots({[&] {
+        look(one);
+        look(two);
+        look(one);
+    }});
+    REQUIRE(seen.size() == 3u);
+
+    // Whether the picture is white at a point, as only the balls are.
+    const auto shows = [&](const Picture& picture, const glm::vec3& point) {
+        const glm::vec4 clip = one.camera.viewProjection * glm::vec4(point, 1.0f);
+        const glm::vec2 at   = (0.5f + 0.5f * glm::vec2(clip.x, -clip.y) / clip.w) * static_cast<float>(SIDE);
+        return luminance(patch(picture, static_cast<uint32_t>(at.x) - 4, static_cast<uint32_t>(at.y) - 4)) > 128.0f;
+    };
+    for (const Picture* alone : {&seen[0], &seen[2]}) CHECK(shows(*alone, glm::vec3(0.0f)));
+    CHECK(shows(seen[1], -across));
+    CHECK(shows(seen[1], across));
+    CHECK(!shows(seen[1], glm::vec3(0.0f)));
 }
 
 TEST("glass in a picture shows what is behind it, the rest of its model and the studio's room, in its own color") {

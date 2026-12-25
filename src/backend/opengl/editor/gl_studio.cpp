@@ -8,6 +8,7 @@
 #include "vkm_platform/threading/thread_pool.h"
 
 #include "asset/gl_asset_texture.h"
+#include "asset/gl_texture_pages.h"
 #include "convention/gl_bindings.h"
 #include "core/frame_work.h"
 #include "io/asset/engine_assets.h"
@@ -82,7 +83,7 @@ GLStudio::GLStudio()
 
 GLStudio::~GLStudio() = default;
 
-void GLStudio::paint(GLCubeConvolver& convolver, Vkm::OpenGL::Shader& levels, const TextureAsset& room) {
+void GLStudio::paint(GLCubeConvolver& convolver, GLTexturePages& pages, const TextureAsset& room) {
     // RGBA16F, as the sky's cubes: rendered into, and half floats hold the lights' range.
     m_env        = Vkm::OpenGL::Texture(
         "studio_env",
@@ -100,9 +101,8 @@ void GLStudio::paint(GLCubeConvolver& convolver, Vkm::OpenGL::Shader& levels, co
         GLIBL::cubeSampling(GLIBL::PREFILTER_MIPS)
     );
 
-    // Read by nothing after the faces, so it and its page go with this call; one the engine's folder did not serve paints black. Its upload draws, so the bake's state is set after it.
-    GLTexturePages page(1.0f, levels);
-    const GLAssetTexture image(page, room);
+    // Read by nothing after the faces, so its layer goes back with this call; one the engine's folder did not serve paints black. Its upload draws, so the bake's state is set after it.
+    const GLAssetTexture image(pages, room);
     bindTarget();
     RoomTarget target(m_fbo, m_env, m_irradiance, m_prefilter, IRRADIANCE_SIZE, ENV_SIZE);
     convolver.paint(image.place(), target);
@@ -140,7 +140,7 @@ std::optional<FrameJob::Piece> GLStudio::next() {
 
 uint64_t GLStudio::run(uint64_t) {
     if (!m_painted) {
-        paint(m_parts->convolver, m_parts->uploads.levels, m_reading.get());
+        paint(m_parts->convolver, m_parts->mirror.texturePages(), m_reading.get());
         m_painted = true;
         return 1;
     }

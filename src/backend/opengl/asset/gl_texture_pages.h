@@ -111,21 +111,12 @@ class GLTexturePages {
         /**
          * @brief Ends the frame: turns the stream and frees the layers released RETIRE_FRAMES frame ends ago.
          *
-         * A page left empty goes too, unless its kind would be crowded without it.
+         * A page left empty goes too, unless its kind would be crowded without it. With a kind's last texture go all its pages.
          */
         void endFrame();
 
         /**
-         * @brief The most stream bytes @p writes writes of @p bytes together take, each but the last padded as the stream aligns a span.
-         *
-         * @param bytes  The bytes written, every write's together.
-         * @param writes How many writes carry them, one at the least.
-         * @return The bytes, the padding with them.
-         */
-        static uint64_t streamedBytes(uint64_t bytes, uint32_t writes);
-
-        /**
-         * @brief Whether the open region of the stream holds @p writes writes of @p bytes together (streamedBytes()).
+         * @brief Whether the open region of the stream holds @p writes writes of @p bytes together.
          *
          * @param bytes  The bytes written, every write's together.
          * @param writes How many writes carry them, one at the least.
@@ -182,6 +173,9 @@ class GLTexturePages {
             Vkm::OpenGL::Texture                  texture;
             std::vector<uint32_t>                 free;    ///< Layers no texture holds; the last is allocated next.
             std::vector<Vkm::OpenGL::TextureView> levels;  ///< Each level but the last alone, which build() draws the next from; none for a block-compressed kind.
+
+            /// Whether no texture holds a layer of it.
+            bool isEmpty() const { return free.size() == texture.layers(); }
         };
 
         /// A released layer, held until no frame in flight draws it.
@@ -196,7 +190,7 @@ class GLTexturePages {
         /// Makes a page of @p kind, every layer free.
         Page& makePage(const Kind& kind);
 
-        /// Frees @p place's layer, and its page once empty, unless its kind would be crowded without it.
+        /// Frees @p place's layer, and lets go of what endFrame() says goes with it.
         void giveBack(const GLTexturePlace& place);
 
         /**

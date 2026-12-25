@@ -1,6 +1,7 @@
 // Every object's transform on the GPU (GLObjectBuffer): written a piece at a time behind the loading screen, its columns grown ahead of need.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -13,12 +14,20 @@
 
 #include "base/math/aabb.h"
 #include "convention/gl_bindings.h"
+#include "core/frame/pose_buffer.h"
 #include "core/frame/render_objects.h"
+#include "core/frame_context.h"
+#include "ecs/component/animation/animator.h"
+#include "ecs/scene.h"
 #include "frame/gl_object_buffer.h"
+#include "gl_backend.h"
 #include "storage/gl_held_objects.h"
 
 #include "harness/check.h"
+#include "harness/rig.h"
+#include "harness/watch.h"
 #include "render/opengl/gpu.h"
+#include "render/opengl/scenery.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -35,6 +44,7 @@ RenderObjects crowd(uint32_t count) {
         const glm::vec3 at(static_cast<float>(i), 0.0f, 0.0f);
         objects.draws.push_back(ObjectDraw{});
         objects.models.push_back(glm::translate(glm::mat4(1.0f), at));
+        objects.skinFirst.push_back(i);
         objects.bounds.push_back(Math::AABB{at - glm::vec3(0.5f), at + glm::vec3(0.5f)});
     }
     objects.serial     = 1;
@@ -49,7 +59,7 @@ void next(RenderObjects& objects) {
 }
 
 uint32_t covered(GLObjectBuffer& buffer, RenderObjects& objects, Vkm::OpenGL::StreamRing& ring) {
-    buffer.upload(objects, false, true, ring, true);
+    buffer.upload(objects, true, ring, true);
     const uint32_t wrote = buffer.fill(objects, ring);
     ring.endFrame();
     next(objects);
@@ -69,9 +79,11 @@ bool holdsAll(const GLObjectBuffer& buffer, const RenderObjects& objects) {
     namespace SSBO = GLBindings::SSBOBindingPoints;
     buffer.bind();
     const std::vector<glm::mat4> models = held<glm::mat4>(SSBO::INSTANCE_MODELS, objects.models.size());
+    const std::vector<uint32_t> bones   = held<uint32_t>(SSBO::INSTANCE_SKIN_BASE, objects.skinFirst.size());
     const std::vector<Math::AABB> boxes = held<Math::AABB>(SSBO::INSTANCE_BOXES, objects.bounds.size());
     for (uint32_t i = 0; i < models.size(); ++i) {
-        if (models[i] != objects.models[i] || boxes[i].min != objects.bounds[i].min || boxes[i].max != objects.bounds[i].max) return false;
+        if (models[i] != objects.models[i] || bones[i] != objects.skinFirst[i]) return false;
+        if (boxes[i].min != objects.bounds[i].min || boxes[i].max != objects.bounds[i].max) return false;
     }
     return true;
 }
@@ -87,7 +99,7 @@ TEST("a world's objects behind the loading screen go up a piece at a time, all o
     GLObjectBuffer buffer;
     uint32_t pieces = 0;
     bool counted    = true;  // whether each fill wrote the piece written() said
-    buffer.upload(objects, false, true, ring, true);
+    buffer.upload(objects, true, ring, true);
     while (!buffer.written().isComplete() && pieces < PIECES) {
         const uint32_t piece = buffer.written().piece();
         counted = counted && buffer.fill(objects, ring) == piece;
@@ -109,9 +121,9 @@ TEST("an object buffer's column holding more than FILL_MARK of the room made for
     Vkm::OpenGL::StreamRing ring(REGION);
     RenderObjects objects = crowd(PIECE);
     GLObjectBuffer buffer;
-    buffer.upload(objects, false, true, ring);
-    // Each column of the boxed copies, matrices, flags and boxes, outgrows its empty start.
-    constexpr uint32_t CARRIED = 3;
+    buffer.upload(objects, true, ring);
+    // Each column of the boxed copies, matrices, flags, first bones and boxes, outgrows its empty start.
+    constexpr uint32_t CARRIED = 4;
     uint32_t grown = 0;
     while (buffer.outgrowing() && grown <= CARRIED) {
         buffer.grow(ring);
@@ -122,12 +134,12 @@ TEST("an object buffer's column holding more than FILL_MARK of the room made for
     CHECK(holdsAll(buffer, objects));
 
     // The room grown for these objects keeps them under FILL_MARK and one more passes it, as it is rounded up by less than a byte.
-    buffer.upload(objects, false, true, ring);
+    buffer.upload(objects, true, ring);
     ring.endFrame();
     CHECK(!buffer.outgrowing());
     RenderObjects more = crowd(PIECE + 1);
     more.serial = objects.serial + 1;
-    buffer.upload(more, false, true, ring);
+    buffer.upload(more, true, ring);
     ring.endFrame();
     CHECK(buffer.outgrowing());
 }
@@ -180,7 +192,7 @@ TEST("a frame drawn ends a paced copy of a world's objects: it holds every one")
     covered(buffer, objects, ring);
     REQUIRE(!buffer.written().isComplete());
 
-    buffer.upload(objects, false, true, ring);
+    buffer.upload(objects, true, ring);
     ring.endFrame();
     CHECK(buffer.written().isCompleteFor(objects));
     CHECK(holdsAll(buffer, objects));
@@ -191,14 +203,40 @@ TEST("an object buffer that carries another column than the frame before writes 
     Vkm::OpenGL::StreamRing ring(REGION);
     RenderObjects objects = crowd(PIECE + 7);
     GLObjectBuffer buffer;
-    buffer.upload(objects, false, false, ring);
+    buffer.upload(objects, false, ring);
     ring.endFrame();
     next(objects);
 
-    buffer.upload(objects, false, true, ring);
+    buffer.upload(objects, true, ring);
     ring.endFrame();
     CHECK(buffer.written().isCompleteFor(objects));
     CHECK(holdsAll(buffer, objects));
+}
+
+TEST("the first animated figure to come into a world has no other object sent up again, and the last to go has none either") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId red = yard(scene, screen.resources()).red;
+    Animator animator;
+    animator.skeleton = addRig(screen.resources());
+    const Watch& seen = watch(screen.game());
+    const GLHeldObjects& written = screen.gl().objects().written();
+
+    std::array<bool, 3> posed{};
+    std::array<bool, 3> kept{};  // whether the copies were never begun again
+    screen.play(3, [&](int frame) {
+        const auto at = static_cast<size_t>(frame - 1);
+        const PoseBuffer* poses = seen.frame().poses;
+        posed[at] = poses && !poses->slices().empty();
+        kept[at]  = written.isFirstFill();
+        if (frame == 1) scene.add(red, animator);
+        if (frame == 2) scene.remove<Animator>(red);
+    });
+
+    REQUIRE((posed == std::array<bool, 3>{false, true, false}));
+    REQUIRE(kept[0]);
+    CHECK(kept[1]);
+    CHECK(kept[2]);
 }
 
 TEST("a world whose every frame has its objects begun again, as one that moves something fixed in each does, is up whole in every frame behind the loading screen") {
@@ -213,7 +251,7 @@ TEST("a world whose every frame has its objects begun again, as one that moves s
     for (uint32_t frame = 0; frame < 3; ++frame) {
         for (uint32_t i = 0; i < objects.models.size(); ++i) objects.models[i][3].y += 1.0f;
         objects.allChanged = true;
-        buffer.upload(objects, false, true, ring, true);
+        buffer.upload(objects, true, ring, true);
         ring.endFrame();
         whole = whole && buffer.written().isCompleteFor(objects) && holdsAll(buffer, objects);
         next(objects);

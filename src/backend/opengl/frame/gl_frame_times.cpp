@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "vkm_opengl/core/context.h"
+
 namespace Vkm::Engine {
 
 namespace {
@@ -47,9 +49,8 @@ void GLFrameTimes::presented(std::chrono::steady_clock::time_point began, bool v
         m_watch = {};
     }
     m_refresh = refresh;
-    // The check sends the stop to the GPU now. Kept back, it would run with the next frame's commands and count their wait too.
-    m_sent.place();
-    m_sent.passed();
+    // Kept back, the stop would run with the next frame's commands and count their wait too.
+    Vkm::OpenGL::flush();
 }
 
 void GLFrameTimes::read() {

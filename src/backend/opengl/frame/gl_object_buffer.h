@@ -37,14 +37,12 @@ class GLObjectBuffer {
          * @brief Take the frame's objects into the copies.
          *
          * @param objects The objects this frame's index lists address.
-         * @param posed   Whether the frame has a bone palette, so first bones are written.
          * @param boxed   Whether world boxes are written, for the GPU occlusion cull.
          * @param stream  GLFrameContext::stream.
          * @param paced   Leave the first fill to fill(), behind the loading screen.
          */
         void upload(
             const RenderObjects& objects,
-            bool posed,
             bool boxed,
             Vkm::OpenGL::StreamRing& stream,
             bool paced = false
@@ -125,7 +123,6 @@ class GLObjectBuffer {
         std::vector<uint32_t> m_flagScratch;  ///< The flags of one write.
         GLObjectRuns          m_runs;         ///< The held objects this frame changed.
 
-        bool m_posed = false;  ///< The last upload carried first bones.
         bool m_boxed = false;  ///< The last upload carried world boxes.
 };
 

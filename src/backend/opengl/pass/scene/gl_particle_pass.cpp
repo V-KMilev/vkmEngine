@@ -124,10 +124,7 @@ GLParticlePass::GLParticlePass()
     , m_halfDepth("scene/particle/half_depth")
     , m_composite("scene/particle/composite") {}
 
-GLParticlePass::~GLParticlePass() {
-    // The batch writes into this object, so it must finish first.
-    Platform::waitForBatch(m_ordering);
-}
+GLParticlePass::~GLParticlePass() = default;
 
 void GLParticlePass::prepare(const RenderView& view, bool choosesSize) {
     // A batch from a frame that threw before its pass may still run, and it reads what this one writes.

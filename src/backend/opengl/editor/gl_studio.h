@@ -39,7 +39,7 @@ class GLStudio final : public FrameJob {
         /**
          * @brief Makes as much of the room as the frame's work leaves time for.
          *
-         * @param parts The backend's: the convolver, the upload programs, the frame's work, and the window, bound again before it returns.
+         * @param parts The backend's: the textures' pages, the convolver, the frame's work, and the window, bound again before it returns.
          * @return Whether the room is whole, and bind() has something to bind.
          */
         bool bake(const GLBackend::PreviewParts& parts);
@@ -57,8 +57,8 @@ class GLStudio final : public FrameJob {
         static constexpr uint8_t PAINT_METER = GLCubeConvolver::METERS;  ///< The painting's meter, after the convolution's.
 
     private:
-        /// Paints @p room, uploaded with @p levels, into the environment cube's six faces.
-        void paint(GLCubeConvolver& convolver, Vkm::OpenGL::Shader& levels, const TextureAsset& room);
+        /// Paints @p room, uploaded into @p pages, into the environment cube's six faces.
+        void paint(GLCubeConvolver& convolver, GLTexturePages& pages, const TextureAsset& room);
 
         /// Binds the bake's framebuffer, and the state its draws rely on.
         void bindTarget();

@@ -63,7 +63,7 @@ struct Captures : Stage {
     ) {
         const RenderObjects& objects = world.objects;
         lit.show(objects);
-        buffer.upload(objects, false, false, ring);
+        buffer.upload(objects, false, ring);
         fixed.follow(objects, mirror);
         RenderView view = lit.view();
         view.frameSeconds = frameSeconds;
