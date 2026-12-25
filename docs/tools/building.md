@@ -98,7 +98,7 @@ A module built with another tree's flags may be refused, or may disagree with th
 <prefix>/templates/  <prefix>/examples/   what vkm new copies
 <prefix>/python/        the pinned Python, when VKM_PYTHON names it
 <prefix>/shipping/      the shipping engine, when VKM_SHIPPING_ENGINE names it
-<prefix>/licenses/      the engine's license and every module's (cmake/licenses.cmake)
+<prefix>/licenses/      the licenses of the engine, its modules and its compiler's runtime (cmake/licenses.cmake)
 ```
 
 `cmake --build build --target package` packs the same into one archive with CPack. From an SDK, `vkm package` copies into a game's `engine/` folder only what that game reads, as the cook lists it ([a package](../pipeline/importing.md#a-package)).

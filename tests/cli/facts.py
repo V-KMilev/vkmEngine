@@ -1,13 +1,14 @@
 """vkm states no fact that the engine owns. What it must state itself is compared here with the source that owns it."""
 
 import ast
+import json
 import re
 import unittest
 from pathlib import Path
 
 import _vkm
 
-from vkmcli import build, engine, package, play  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import engine, package, play, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
 
 VKMCLI = sorted((_vkm.TOOLS / "vkmcli").glob("*.py"))
 
@@ -48,6 +49,13 @@ class Facts(unittest.TestCase):
     def test_vkm_waits_for_the_line_that_the_server_says_once_it_serves(self):
         server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")
         self.assertIn(f'LOG_INFO(\n        "{play.SERVING}', server)
+
+    def test_the_changes_that_gccs_license_names_are_those_of_the_builder_of_the_pinned_gcc_for_windows(self):
+        runtime = (_vkm.ENGINE / "cmake" / "compiler_runtime.cmake").read_text(encoding="utf-8")
+        builder = re.search(r"changes at (https://github\.com/\w+/)", runtime)
+        self.assertIsNotNone(builder, "whose changes are in the pinned GCC")
+        pinned = json.loads(toolchain.TOOLCHAIN_FILE.read_text(encoding="utf-8"))
+        self.assertTrue(pinned["windows-x64"]["gcc"]["url"].startswith(builder.group(1)))
 
     def test_a_modules_configure_refuses_another_minor_release_as_the_engine_does(self):
         # compatibleEngine (io/project/project.cpp) owns the rule. The configure runs before any of the engine's programs can, so it states the rule a second time.

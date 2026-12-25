@@ -10,7 +10,7 @@ The engine stands on libraries. Some of them are its own, and do a job that any 
 - **Each job has one library.** The window is vkmPlatform's and a sound is vkmAudio's, so a question about either has one place to look.
 - **A pin says which version is used.** The engine holds each library at one exact commit. A change to a library reaches the engine only when the engine moves the pin.
 - **A player's game holds only what it needs.** What reads art files or draws the editor is left out of it.
-- **Every library brings its license.** The build gathers them, and each packed game carries them.
+- **Every library brings its license.** So does a library inside another one, such as LZ4 in Tracy, and so do the compiler's own libraries, which a game needs beside it. The build gathers them all, and each packed game carries them.
 
 ## The engine's own libraries
 
@@ -53,7 +53,7 @@ Every module but `bc7e` is a Git submodule. `bc7e` is two files of a larger proj
 
 To change a library of ours, commit in that library's repository first, and then move the pin with a commit in the engine.
 
-To add a library from others, build it in `modules/CMakeLists.txt`, give it a row here that says why it is needed, and name its license in `cmake/licenses.cmake`. The tests fail while the row is missing.
+To add a library from others, build it in `modules/CMakeLists.txt`, give it a row here that says why it is needed, and name its license, its notice if it has one, and the terms of any library inside it in `cmake/licenses.cmake`. The tests fail while a row is missing.
 
 ## What it talks to
 

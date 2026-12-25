@@ -105,12 +105,12 @@ if(VKM_PROFILER)
     )
 endif()
 
-vkm_compiler_runtime(_vkm_compiler_runtime)
+vkm_compiler_runtime(_vkm_compiler_runtime _vkm_runtime_licenses)
 install(FILES ${_vkm_compiler_runtime} DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Every install carries the licenses, a shipping engine inside an SDK too.
 set(_vkm_licenses ${CMAKE_BINARY_DIR}/licenses)
-vkm_gather_licenses(${_vkm_licenses})
+vkm_gather_licenses(${_vkm_licenses} ${_vkm_runtime_licenses})
 install(DIRECTORY ${_vkm_licenses} DESTINATION .)
 
 # The Python the SDK runs vkm with, as `vkm toolchain python --dir` leaves it. Without it, vkm runs with the system's.

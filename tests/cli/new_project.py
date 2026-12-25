@@ -110,6 +110,20 @@ class NewProject(unittest.TestCase):
         cooked = [f for f in (self.package / table).parent.iterdir() if f.name != Path(table).name]
         self.assertEqual(sorted(f.stem for f in cooked), sorted({row["cooked"] for row in rows}))
 
+    def test_every_library_beside_the_game_has_its_license(self):
+        self.assertIsNotNone(self.package, self.steps[-1].stderr)
+        texts = {f.stem: f.read_text(encoding="utf-8") for f in (self.package / self.engine.licenses.name).iterdir()}
+        libraries = {f.name.split(".")[0] for f in self.programs().iterdir() if re.search(r"\.(so|dll)\b", f.name)}
+        # The engine's license covers its own libraries, and the gameplay module is the game's own code. The text of GLFW is named for its folder, and every other for its library.
+        own = {lib for lib in libraries if re.match("(lib)?vkm_", lib)} | {Path(self.engine.module).stem}
+        brought = {"glfw" if "glfw" in lib else lib for lib in libraries - own}
+        self.assertEqual(brought - set(texts), set())
+        # GCC's license asks for the way to the source too.
+        for lib in brought:
+            if lib.startswith(("libstdc++", "libgcc")):
+                source = r"GCC ([\d.]+) at https://gcc\.gnu\.org/pub/gcc/releases/gcc-\1/"
+                self.assertRegex(texts[lib], f"^{self.engine.name} changes nothing in the source of {re.escape(lib)}, which is {source}")
+
     def test_the_packages_engine_json_says_where_its_engine_and_game_are_and_names_the_games_programs(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
         said = json.loads((self.programs() / engine.ENGINE_FILE).read_text(encoding="utf-8"))

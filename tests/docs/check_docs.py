@@ -31,6 +31,14 @@ for folder, inside, files in os.walk(ROOT / 'modules'):
     within = Path(folder).relative_to(ROOT).as_posix()
     MODULE_FILES.extend(f'{within}/{name}' for name in files)
 MODULE_FILES.sort()
+# What the build reads of the libraries from others, by how its paths begin. The rest of a library is its tests, its tools and what those need.
+BUILT_FROM_OTHERS = (
+    'modules/bc7e/', 'modules/cgltf/cgltf.h', 'modules/glm/glm/', 'modules/imgui/backends/', 'modules/imgui/im',
+    'modules/imgui/misc/cpp/', 'modules/json/include/', 'modules/meshoptimizer/src/', 'modules/mikktspace/',
+    'modules/stb/stb_', 'modules/tracy/public/', 'modules/ufbx/ufbx.', 'modules/vkmAudio/modules/miniaudio/miniaudio.',
+    'modules/vkmOpenGL/modules/glad/', 'modules/vkmPlatform/modules/glfw/include/',
+    'modules/vkmPlatform/modules/glfw/src/', 'modules/xatlas/source/xatlas/',
+)
 # An example's README is its guide, which the site shows among the docs.
 PAGES = ([ROOT / f for f in OURS if f.startswith('docs/') and f.endswith('.md')] + [ROOT / 'README.md', ROOT / 'CONTRIBUTING.md']
          + [ROOT / f for f in OURS if re.fullmatch(r'examples/[^/]+/README\.md', f)])
@@ -519,6 +527,11 @@ def code_lines(path):
     return count
 
 
+def shipped_licenses():
+    """The files that cmake/licenses.cmake puts in the folder of licenses, as paths from the root."""
+    return re.findall(r'"[^"=]+=([^"=]+)', text(ROOT / 'cmake/licenses.cmake'))
+
+
 def includes(path):
     return re.findall(r'^\s*#\s*include\s*"([^"]+)"', text(path), re.M)
 
@@ -729,6 +742,24 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         libraries = [ROOT / library for library in LIBRARIES]
         self.assertGreater(len(libraries), 5)
         self.assertEqual([p.name for p in libraries if (p / 'LICENSE').read_bytes() != engine], [])
+
+    def test_the_build_ships_the_license_and_the_notice_of_every_library_from_others(self):
+        terms = re.compile(r'modules/(?:[^/]+/modules/)?[^/]+/(?:licen[cs]e|copying|notice)[^/]*', re.I)
+        theirs = [f for f in MODULE_FILES if terms.fullmatch(f) and f.rsplit('/', 1)[0] not in LIBRARIES]
+        self.assertTrue(theirs)
+        self.assertEqual([f for f in theirs if f not in shipped_licenses()], [])
+
+    def test_the_build_ships_the_terms_of_every_library_inside_another(self):
+        # Such a library is a few files of the other one, or a part of a file, with its terms in a comment there. MIT's and BSD's terms ask to go with every program, with the holder's name.
+        library = re.compile(r'modules/(?:vkm\w+/modules/)?(?!vkm)[^/]+/')
+        built = [f for f in MODULE_FILES if f.startswith(BUILT_FROM_OTHERS)]
+        self.assertEqual({library.match(f).group() for f in built}, {m.group() for m in map(library.match, MODULE_FILES) if m},
+                         'BUILT_FROM_OTHERS leaves out a module, or names one that is gone')
+        terms = re.compile(r'\bMIT\b|Permission is hereby granted, free of charge|Redistribution and use in source and binary forms')
+        holder = re.compile(r'copyright (?:\(c\) )?\d[\d, -]*(?:by )?([^<(,"\n]+)', re.I)
+        holders = {name.rstrip(' .'): f for f in built if terms.search(text(ROOT / f)) for name in holder.findall(text(ROOT / f))}
+        shipped = '\n'.join(text(ROOT / f) for f in shipped_licenses() if (ROOT / f).is_file())
+        self.assertEqual({name: f for name, f in holders.items() if name not in shipped}, {})
 
     def test_every_recipe_takes_ten_lines_or_fewer(self):
         # A longer one is no recipe: the engine or a page owes the reader something shorter.
