@@ -7,9 +7,9 @@
 namespace Vkm::Engine {
 
 /**
- * @brief The most one piece of an upload ahead of need carries, so a piece runs past its frame's allowance by this at the most.
+ * @brief The most a piece of a mesh's or a texture's upload ahead of need carries, so it runs past its frame's allowance by this at the most.
  *
- * It holds four rows of the widest texture.
+ * One that changed while its pieces came goes up whole. A band holds four rows of the widest texture.
  */
 inline constexpr uint32_t BAND_BYTES = 1u << 20;
 

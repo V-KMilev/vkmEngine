@@ -8,7 +8,7 @@ What the files promise to a game is in [Projects, scenes and files](using.md). H
 
 The build writes what it is into a file beside its programs, `engine.json` (`cmake/engine_json.cmake`). A build tree has one in its `bin/`, so does an SDK, and `vkm package` writes one for a game. Every path in it starts at its own folder. A program with no `engine.json` beside it stops and says so: no source path is compiled in, and no folder is guessed.
 
-- `Roots` reads the file once (`engineRoot`, `engineCooked`, `templates`, `examples`, `gameplayModule`, `moduleStamp`). `vkm` reads the rest.
+- `Roots` reads the file once (`engineRoot`, `engineCooked`, `templates`, `examples`, `vkmTool`, `serverProgram`, `packagedGame`, `gameplayModule`, `moduleStamp`). `vkm` reads the rest.
 - The file's name belongs to `vkm` (`ENGINE_FILE`, `tools/vkmcli/engine.py`), because `vkm` must find an engine before it can ask one anything. The build reads the name there (`cmake/stated.cmake`) and hands it to the programs as `VKM_ENGINE_FILE`.
 - `vkm` reads no `project.json` itself. It asks `vkm_cook <project> --describe`, so there is one reading of the file, the engine's.
 

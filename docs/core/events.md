@@ -29,7 +29,7 @@ A flush delivers events in the order they were queued, whatever their types. So 
 - **The bus is for the main thread only.** Nothing in it locks, and a build with asserts stops at a call on a thread of the pool.
 - **A listener may subscribe and unsubscribe while it runs**, and may remove itself. One that was added during a delivery hears nothing of that delivery.
 - **A `flush()` called by a listener does nothing.** The flush that is running goes on and delivers the rest.
-- **A listener that throws ends the delivery.** The exception reaches whoever called `EventBus::emit` or `EventBus::flush`. After an `emit`, the listeners after it have not heard the event. After a flush, every event that was not yet delivered is lost. The bus itself still works.
+- **A system's listener that throws ends the delivery.** The exception reaches whoever called `EventBus::emit` or `EventBus::flush`. After an `emit`, the listeners after it have not heard the event. After a flush, every event that was not yet delivered is lost. The bus itself still works. A behavior's listener ends nothing: its error is reported, and the delivery goes on.
 - **In a network game a tick can send its events again.** A client that guessed wrong runs its last ticks once more. So ask `isReplaying()` before an event that must be heard once ([The five questions](../net/using.md#the-five-questions)).
 
 ## How the bus keeps them

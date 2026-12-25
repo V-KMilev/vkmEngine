@@ -19,9 +19,10 @@ RenderSystem::update(FrameContext)
   |-- DebugDraw::collect          the frame's debug lines
   |-- RenderView::build(...)      borrow the frame's products; gather lights, probes, decals, particles, waves
   |-- backend.render(view, resources)              // GLBackend
-        |-- the programs' lane: those built at startup checked as the driver is done with them, also where the view has no pixels
         |-- onWorldReplaced   drop every cache of a replaced world or asset graph
         |-- GLAssetMirror::sync      upload what the frame draws; the rest is owed to the assets' lane
+        |-- the images' lane: the pictures that the splash and the loading screen draw
+        |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels
         |-- Compiling: the chrome alone, and the frame ends there
         |-- the assets' lane (FrameWork::run): the uploads ahead of need, before the draws that read them
         |-- GLSky::follow     a bake of the sky's light begun where one is owed

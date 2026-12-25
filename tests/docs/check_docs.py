@@ -949,7 +949,7 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_no_vkm_core_file_includes_the_render_system(self):
-        # system/render/ is vkm_render, which the cook and a gameplay module do not link. A vkm_core file that calls into it links on Linux, and fails where vkm_core is loaded without vkm_render.
+        # system/render/ is vkm_render, which a gameplay module does not link. A vkm_core file that calls into it links on Linux, and fails where vkm_core is loaded without vkm_render.
         engine = ROOT / 'src' / 'engine'
         found = []
         for p in source_files('src/engine'):
@@ -1487,6 +1487,22 @@ class EachLevelRuleFindsItsDefect(unittest.TestCase):
             reference.Field('volume', 'float', '0.5', '0', 'MOST', 'How loud, "full" at 1'),
             reference.Field('cuts', 'std::vector<int>', '{1, 2}', None, None, '')
         ])
+
+    def jobs_of_a_studio(self, added):
+        """The page of jobs of a tree whose one job is a studio that adds itself with @p added."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'src/editor/studio.cpp'
+            source.parent.mkdir(parents=True)
+            source.write_text(f'Studio::Studio() {{\n    {added}\n}}\n', encoding='utf-8')
+            header = '/// The room that lights a preview. Painted once.\nclass Studio final : public FrameJob {\n};\n'
+            source.with_suffix('.h').write_text(header, encoding='utf-8')
+            return reference.jobs_page(Path(folder))
+
+    def test_every_job_added_to_a_lane_is_listed_or_found(self):
+        listed = self.jobs_of_a_studio('m_lane.add(*this, 0, "Editor/Studio");')
+        self.assertIn('| 0 | `Editor/Studio` | The room that lights a preview. |', listed)
+        with self.assertRaisesRegex(ValueError, 'src/editor/studio.cpp'):
+            self.jobs_of_a_studio('m_lane.add(*this, FIRST, "Editor/Studio");')
 
 
 class TheDrawCheckFindsItsDefect(unittest.TestCase):

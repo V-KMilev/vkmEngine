@@ -12,7 +12,7 @@ A directory is a project when it holds a `project.json`. `Project` (`src/engine/
 - **The icon** is a PNG of at most `Project::MAX_ICON_SIDE` pixels a side, the largest that a Windows program can have.
 - **A key that is missing keeps its default.** So does a key that does not read, and the log says so.
 - **A key that the engine does not know is named in the log,** as a mistyped one would otherwise leave its setting at the default in silence. A save keeps such a key at the top of the file, and drops one inside a block such as `render`.
-- **A `project.json` that does not parse is refused,** and the project does not open.
+- **A `project.json` that does not parse stops every program.** Only the editor, from its start screen or its menu, still opens the project, with the defaults, and does not write over the file.
 
 ### Who owns a path
 

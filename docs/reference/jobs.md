@@ -6,6 +6,14 @@ Made from the code by `tests/docs/reference.py`. Do not edit this page: change t
 
 A lane runs its jobs from the lowest priority number to the highest. Jobs with the same number take turns at going first. The last column is the first sentence of the code's own comment.
 
+## Editor: m_lane
+
+Added in `src/backend/opengl/editor/gl_studio.cpp`.
+
+| Priority | Job | Its next piece |
+|---|---|---|
+| 0 | `Editor/Studio` | The previews' studio: the room an asset is lit by and reflects. |
+
 ## Render: m_programLane
 
 Added in `src/backend/opengl/gl_backend.cpp`.
@@ -55,13 +63,13 @@ Added in `src/backend/opengl/gl_backend.cpp`.
 | 0 | `Render/Probes` | The probes' next piece (GLProbeManager::next()), once the volume is done (volumeDue()). |
 | 0 | `Render/Volume` | The irradiance volume's next piece (GLIrradianceBaker::next()). |
 
-## previews: m_lane
+## PreviewCache: m_lane
 
 Added in `src/editor/preview/preview_cache.cpp`.
 
 | Priority | Job | Its next piece |
 |---|---|---|
-| 0 | `previews` |  |
+| 0 | `PreviewCache/Pictures` | The piece that spend() offers: a thumbnail asked of the disk, uploaded, drawn or painted, or the picture that plays. |
 
 ## SceneChange: m_lane
 

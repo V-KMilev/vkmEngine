@@ -16,7 +16,7 @@ A game's art and sound are its assets. This part keeps every asset that is loade
 
 A scene names its assets. When the scene loads, the engine asks for each one by name. An asset that is already loaded is used as it is.
 
-Large assets do not stop the frame. A mesh or a texture exists at once, but empty, and a worker thread reads its file. Once a frame the engine takes what the workers have read and puts it in place, before the frame is drawn. The small kinds are read whole, at the moment they are asked for. The loading screen covers a new scene until it is ready to show.
+Large assets do not stop the frame. A mesh or a texture exists at once, but empty, and a worker thread reads its file. Once a frame the engine takes what the workers have read and puts it in place, before the frame is drawn. The other kinds are read whole, at the moment they are asked for. The loading screen covers a new scene until it is ready to show.
 
 When the game moves to another scene, the assets that both scenes use stay loaded. The rest are freed.
 
@@ -26,7 +26,7 @@ What is loaded is not the art file itself. The [pipeline](pipeline.md) has alrea
 
 - **[io](io.md)** finds the file behind a name, reads it, and gives the asset to the manager.
 - **[pipeline](pipeline.md)** turns art files into the files that io reads.
-- **[render](render.md)** keeps a copy of each asset on the graphics card, and follows the versions.
+- **[render](render.md)** keeps on the graphics card a copy of each asset that it draws, and follows the versions.
 - **[ecs](ecs.md)** holds the components, whose fields refer to assets.
 - **[script](script.md)** lets your code find, make and change assets.
 - **[physics](physics.md)**, **[animation](animation.md)**, **[audio](audio.md)**, **[ui](ui.md)** and **[terrain](terrain.md)** each read the kinds they need.

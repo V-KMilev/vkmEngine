@@ -71,7 +71,7 @@ void frameTile(PreviewRequest& req, const ResourceManager& resources, float fram
 PreviewCache::PreviewCache(EditorRenderHooks& hooks)
     : m_hooks(hooks)
     , m_lane(hooks.pictureTimer()) {
-    m_lane.add(m_job, 0, "previews");
+    m_lane.add(m_job, 0, "PreviewCache/Pictures");
     m_full.set();
 }
 

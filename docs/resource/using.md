@@ -6,7 +6,7 @@ An asset's file, its settings and its name are in [Importing art](../pipeline/im
 
 ## Using it
 
-`ResourceManager` owns every asset that is loaded. A behavior reaches it with `resources()`:
+`ResourceManager` (`resource/resource_manager.h`) owns every asset that is loaded. A behavior reaches it with `resources()`:
 
 ```cpp
 ResourceManager& rm = resources();
@@ -46,7 +46,7 @@ While a game runs, a texture that was read from its file gives up its texels onc
 
 **`MaterialAsset`** holds a type, a set of values, and a texture for each map. The type is `Opaque`, `AlphaMask` (a cut-out), `Transparent` or `Unlit`. Glass is `Transparent` with a `transmission` of 1. An `Opaque` or `AlphaMask` one with a `transmission` lets light shine through from behind, but shows nothing that is behind it.
 
-- **Where the maps are read:** at `uv * uvScale + uvOffset`. With `boxMapping` set, they are read off the object's own box instead, at that many meters a repeat, so a cube stretched into a beam keeps its texture square. On a mesh that never moves (`movable` off) the count starts at the world's origin, so two walls that meet carry one row of bricks on; on one that moves, at its own. A skinned mesh and water ignore `boxMapping`. A decal ignores all three, because its image fills its box.
+- **Where the maps are read:** at `uv * uvScale + uvOffset`. With `boxMapping` set, the `uv` comes off the object's own box instead, at that many meters a repeat, so a cube stretched into a beam keeps its texture square. On a mesh that never moves (`movable` off) the count starts at the world's origin, so two walls that meet carry one row of bricks on; on one that moves, at its own. A skinned mesh and water ignore `boxMapping`. A decal ignores all three, because its image fills its box.
 - **What the values mean** is what glTF says of the same names. `emission` is a linear color.
 - **A layered material** blends up to four others by a weight map. A terrain makes one to draw its ground with. It is never saved.
 

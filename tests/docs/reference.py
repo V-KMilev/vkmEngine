@@ -250,11 +250,14 @@ def systems_page(root):
     return lines
 
 
-LANE_ADD = re.compile(r'(\w+)\.add\(([\w.]+)(?:\(\))?,\s*(\d+),\s*"([^"]+)"\)')
+LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((\*this|[\w.]+)(?:\(\))?,\s*(\d+),\s*"([^"]+)"\)')
 
 
 def next_piece(job, sources, adder):
     """The first sentence of the comment at the method or the class that returns the next piece of @p job. @p adder is the file that adds the job to a lane, and @p sources has the text of every file by its path."""
+    if job == '*this':  # The job is the class that adds itself, declared in its header.
+        header = sources[adder.with_suffix('.h')]
+        return brief_before(header, re.search(r'\bclass \w+[^;{]*: public FrameJob\b', header).start())
     name = job.split('.')[-1]
     for source in sources.values():  # The job belongs to another object, and a method in a header returns it.
         lent = re.search(rf'FrameJob& {name}\(\)\s*\{{ return (\w+); \}}', source)
@@ -276,7 +279,10 @@ def jobs_page(root):
     lanes, sources = {}, {path: path.read_text(encoding='utf-8') for part in ('src', 'app') for path in sorted((root / part).rglob('*'))
                           if path.suffix in ('.h', '.cpp')}
     for path, source in sources.items():
-        for lane, job, priority, name in LANE_ADD.findall(source) if path.suffix == '.cpp' else ():
+        added = LANE_ADD.findall(source)
+        if len(added) != len(re.findall(r'[Ll]ane\.add\(', source)):
+            raise ValueError(f'{path.relative_to(root).as_posix()} adds a job to a lane in words that LANE_ADD does not read')
+        for lane, job, priority, name in added:
             lanes.setdefault((path.relative_to(root).as_posix(), lane), []).append((int(priority), name, next_piece(job, sources, path)))
     lines = ['# Jobs', '', 'Every kind of work that the engine does a little at a time, before anything needs it: assets sent to the graphics card, light baked, ground built. Each place in the frame that has such work keeps its jobs in one list, called a lane, and the lanes share one budget a frame. Look here for a job\'s name as the profiler shows it, and for what goes before what.', '', NOTE, '',
              'A lane runs its jobs from the lowest priority number to the highest. Jobs with the same number take turns at going first. The last column is the first sentence of the code\'s own comment.', '']

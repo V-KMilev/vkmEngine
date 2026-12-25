@@ -191,7 +191,7 @@ VKM_REFLECT_END()
 
 // `actions` has a format of its own (actions_json.h).
 VKM_REFLECT_BEGIN(::Vkm::Engine::Project)
-    VKM_F(name, "Titles the window and names the project everywhere")
+    VKM_F(name, "Titles the window and names the project everywhere, the folder of the player's saves and settings too: after a new name, every player starts afresh")
     VKM_F(icon, "The game's icon, its window's and its executable's: a small square PNG in the project; none wears the engine's")
     VKM_F(version, "The game's own version: it names the packages, and a server takes only players who have the same")
     VKM_F(engineVersion, "The engine release it is made for; `vkm update` moves it to this one")

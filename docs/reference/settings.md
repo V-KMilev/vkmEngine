@@ -123,7 +123,7 @@ What a project.json says about its game. `#include "io/project/project.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `name` | `std::string` |  |  | Titles the window and names the project everywhere |
+| `name` | `std::string` |  |  | Titles the window and names the project everywhere, the folder of the player's saves and settings too: after a new name, every player starts afresh |
 | `icon` | `std::string` |  |  | The game's icon, its window's and its executable's: a small square PNG in the project; none wears the engine's |
 | `version` | `std::string` |  |  | The game's own version: it names the packages, and a server takes only players who have the same |
 | `engineVersion` | `std::string` |  |  | The engine release it is made for; `vkm update` moves it to this one |

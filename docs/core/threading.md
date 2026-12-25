@@ -34,10 +34,10 @@ parallelFor(entities.size(), [&](size_t i) {
 
 | What runs on it | How |
 |---|---|
-| The loops of `VisibilitySystem`, `HierarchySystem`, `AnimationSystem`, `SkeletalAnimationSystem` and `ParticleSystem`, the physics' search for contacts (its narrowphase) and its islands, the bodies drawn between ticks (`DrawnAhead`), each emitter's billboards (`RenderView::build`) and the keys the opaque draws are sorted by (`GLInstanceBatcher`) | `parallelFor` |
+| The loops of `VisibilitySystem`, `HierarchySystem`, `AnimationSystem`, `SkeletalAnimationSystem` and `ParticleSystem`, the physics' search for contacts (its narrowphase) and its islands, the bodies drawn between ticks (`DrawnAhead`), each emitter's billboards (`RenderView::build`), the decals compared with the scene (`DecalTable`), the keys the opaque draws are sorted by (`GLInstanceBatcher`), and in the cook a font's glyphs, a texture's blocks and the meshes unwrapped for baked light | `parallelFor` |
 | The shadow casters that each shadow tile sees | a batch: `GLShadowPlan::cullCasters` starts it, and `GLShadowPlan::finishCull` waits for it as the shadow pass begins |
 | The particles' order and bounds, one blend per index | a batch: `GLParticlePass::prepare` starts it as the backend begins to draw the world, and the particle pass waits for it as it begins |
-| The reading of assets and scenes, the triangles of mesh colliders, a terrain's chunks and plants, the waves of the next tick, a screenshot's file | tasks |
+| The reading of assets and scenes, the triangles of mesh colliders, a terrain's chunks and plants, the waves of the next tick, a screenshot's file, the previews that the editor keeps on disk | tasks |
 | The loads that a program waits for, as `vkm_cook` does | `awaitAsyncLoads` runs queued tasks with `runQueued` while it waits |
 
 A terrain's chunks and plants are work ahead of need. The frame's thread copies what such a task reads, and publishes what it made, a little in each frame ([Work ahead of need](work-ahead-of-need.md)).

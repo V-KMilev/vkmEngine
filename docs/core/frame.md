@@ -92,7 +92,7 @@ While an editor or a test steps a paused world, `deltaTime()` gives the length o
 
 What the last frame's time went to is in `FrameContext::times` (`core/frame/frame_times.h`): what the frame thread spent before the picture was shown and how long it then waited, what the GPU took for a frame, and [the latency](#from-input-to-picture). The bench reports them ([measuring a change](../tools/testing.md#measuring-a-change)), and a game can show them.
 
-Limits that the whole engine shares stand with their subject, in the namespace `Config` (`system/render/render_limits.h`, `io/project/tick_rate.h`). A system's own constants are its `static constexpr` members.
+Limits that the whole engine shares stand with their subject, in the namespace `Config` (`system/render/render_limits.h`, `io/project/project.h`, `io/project/tick_rate.h`). A system's own constants are its `static constexpr` members.
 
 ## From input to picture
 

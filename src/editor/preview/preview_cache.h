@@ -339,6 +339,7 @@ class PreviewCache {
          */
         bool spend(Meter meter, const std::function<bool()>& make);
 
+        /// The piece that spend() offers: a thumbnail asked of the disk, uploaded, drawn or painted, or the picture that plays.
         std::optional<FrameJob::Piece> nextPiece();
         uint64_t runPiece(uint64_t most);
 

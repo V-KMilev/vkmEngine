@@ -66,7 +66,7 @@ struct HostChrome {
     bool                  authoring       = false;  ///< The host may change the world this frame, so nothing is kept for a fixed Mesh (Mesh::movable).
     bool                  viewTaken       = false;  ///< The host has taken the view from a running game, so the game's canvases are not laid out over it.
     EffectPreview         effectPreview;            ///< What plays while authoring with the world still; it changes nothing of the scene.
-    std::vector<EntityId> hiddenInView;             ///< Roots whose subtrees are hidden whole, as a Hidden one is (HiddenSet).
+    std::vector<EntityId> hiddenInView;             ///< Roots whose subtrees are hidden whole while `authoring`, as a Hidden one is (HiddenSet). A game hides with setHidden.
     bool                  answersClose    = false;  ///< The host answers the window's close button itself; otherwise the button ends the session.
     Display               display;
 

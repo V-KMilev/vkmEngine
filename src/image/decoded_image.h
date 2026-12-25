@@ -10,7 +10,7 @@ namespace Vkm::Engine {
 /**
  * @brief An image as 8-bit RGBA pixels.
  *
- * It is not an asset, because the splash needs it before the project's assets load. The bottom row comes first.
+ * It is not an asset, because a host opens it by path: a project's icon, and the pictures of the editor's start screen, where no project is open. The bottom row comes first.
  */
 struct DecodedImage {
     uint32_t             width  = 0;
