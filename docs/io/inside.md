@@ -54,11 +54,13 @@ To add a kind of asset, follow [the recipe](../recipes/add-an-asset-kind.md): th
 
 A scene loads in two halves (`SceneLoad`, `io/scene/scene_load.h`). It loads into the assets that are already there, which a change of level keeps, so what both worlds use is not read or uploaded again.
 
-**Off the frame, a worker reads.** It reads and parses the scene's file and its prefabs. It also reads ahead the cooked files of what the scene names and the manager does not have (`WorldAssets::prefetch`).
+**Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case.
 
 **On the frame, the scene is built a step at a time** (`SceneSerializer::SceneBuild`). A step is an entity, an instance, or the components of one entry. `SceneChange` runs the steps as the last work of a frame under the loading screen, so they take what the rest of the frame leaves ([work ahead of need](../core/work-ahead-of-need.md)).
 
 A name whose asset is there means that asset, and its copy on the graphics card stays.
+
+**The assets of a prefab that a behavior's field names load with the world** (`Prefab::preload`), so that its first spawn reads no file. The prefab is built into a scene that is let go. That loads what a spawn will use, and follows the prefabs that it names in turn. A world does this once for each prefab, also where two name each other. A prefab that only code spawns loads at its first spawn, and what it names loads then.
 
 **`build` says whether the scene came,** before anything of the old world has changed or ended. A load that fails takes back what it added.
 

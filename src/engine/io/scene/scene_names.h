@@ -19,7 +19,7 @@ struct ScriptComponent;
 namespace SceneSerializer {
 
     /**
-     * @brief List every asset that a scene names in its components, its prefabs and its behaviors, without loading any.
+     * @brief List every asset that a scene names in its components and its behaviors, and in the prefabs that it places or that a behavior names, without loading any.
      *
      * Textures in the fields of components are left out (ComponentSerializer::assetNames).
      *

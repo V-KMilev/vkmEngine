@@ -185,7 +185,7 @@ For a field of another kind, the pieces are there: `input().text()` gives the ch
 
 While a world is on its way in, the engine's loading screen covers it, and fades once the world is ready. This happens for a load, a restart and a server's next scene. The world already runs under it, and a behavior asks `isCovered()` whether the player can see it yet.
 
-The screen waits for what the world has from its scene file and its first tick: its assets, its terrain, its light and its bakes. It does not wait for what the game loads, spawns or changes later. So load in `onStart` what must be there when the screen lifts. A game that changes something in every frame does not keep the screen up.
+The screen waits for what the world has from its scene file and its first tick: its assets, those of each prefab that a behavior's field names, its terrain, its light and its bakes. It does not wait for what the game loads, spawns or changes later. So load in `onStart` what else must be there when the screen lifts. A game that changes something in every frame does not keep the screen up.
 
 The engine's own screen shows the engine's mark, the game's name and the scene's, and three steps, each with a bar and its words, and the one at work with how far through it is. A game gives its own on the Loading Screen page of Project Settings, which writes `loading` in `project.json`:
 

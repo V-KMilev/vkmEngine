@@ -6,7 +6,6 @@
 #include <future>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -364,9 +363,6 @@ class NetClient {
          */
         bool readPredicted(Scene& scene, bool switched);
 
-        /// Load the assets of the prefabs that a snapshot spawns, so that they are there by its tick.
-        void loadSpawned(ResourceManager& resources, const std::vector<std::string>& prefabs);
-
         /// Put every body whose lease ran out back to what the server says of it at the tick drawn.
         void giveBack(Scene& scene);
 
@@ -492,11 +488,10 @@ class NetClient {
 
         Prediction m_prediction;
 
-        uint32_t              m_simulated = 0;  ///< The types that this end simulates on what it predicts, in a mask of the schema's.
-        NetInterpolation      m_interpolation;
-        std::vector<Waiting>  m_waiting;        ///< What the server said of the entities that this end does not predict, until the drawn clock comes to it. Oldest first.
-        Waiting               m_arriving;       ///< What the next one is read into, with the buffers of the last one shown.
-        std::set<std::string> m_spawned;        ///< The prefabs that loadSpawned() has loaded.
+        uint32_t             m_simulated = 0;  ///< The types that this end simulates on what it predicts, in a mask of the schema's.
+        NetInterpolation     m_interpolation;
+        std::vector<Waiting> m_waiting;        ///< What the server said of the entities that this end does not predict, until the drawn clock comes to it. Oldest first.
+        Waiting              m_arriving;       ///< What the next one is read into, with the buffers of the last one shown.
 };
 
 } // namespace Vkm::Engine

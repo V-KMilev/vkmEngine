@@ -17,6 +17,7 @@
 #include "io/json/reflect_json.h"
 #include "io/scene/asset_refs.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/prefab.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -255,15 +256,14 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
     CHECK(propertiesOf(read, resources) == saved["behaviors"][0]["properties"]);
 }
 
-TEST("an asset a behavior names loads with its scene as its kind, and a prefab it names stays a path") {
+TEST("an asset a behavior names loads with its scene as its kind") {
     openProject();
     cookedInProject("assets/sfx/thud.wav", "assets/rock.glb:mesh0");
     World world;
     const EntityId knight = world.scene.createEntity();
     AssetNamer& armed     = addBehavior<AssetNamer>(world.scene, knight);
-    armed.thud   = loadAsset<AudioClipAsset>("assets/sfx/thud.wav", world.resources);
-    armed.shape  = loadAsset<MeshAsset>("assets/rock.glb:mesh0", world.resources);
-    armed.spawns = PrefabRef{"prefabs/boom.json"};
+    armed.thud  = loadAsset<AudioClipAsset>("assets/sfx/thud.wav", world.resources);
+    armed.shape = loadAsset<MeshAsset>("assets/rock.glb:mesh0", world.resources);
 
     const std::string saved = SceneSerializer::saveToString(world.scene, world.resources);
     World loaded;
@@ -276,7 +276,27 @@ TEST("an asset a behavior names loads with its scene as its kind, and a prefab i
     const auto& back = static_cast<const AssetNamer&>(*script->behaviors[0]);
     CHECK(back.thud == loaded.resources.findByName<AudioClipAsset>("assets/sfx/thud.wav"));
     CHECK(back.shape == loaded.resources.findByName<MeshAsset>("assets/rock.glb:mesh0"));
-    CHECK(back.spawns.path == "prefabs/boom.json");
+}
+
+TEST("a prefab a behavior names stays a path, and the assets a spawn of it uses load with the scene") {
+    openProject();
+    cookedInProject("assets/sfx/boom.wav", "assets/shard.glb:mesh0");
+    World author;
+    const EntityId boom = author.scene.createEntity();
+    const AudioClipHandle blast = loadAsset<AudioClipAsset>("assets/sfx/boom.wav", author.resources);
+    REQUIRE(blast);
+    addBehavior<AssetNamer>(author.scene, boom).thud = blast;
+    REQUIRE(Prefab::save(author.scene, boom, "prefabs/boom.json", author.resources));
+
+    World world;
+    const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
+        {"type": "AssetNamer", "properties": {"thud": "", "shape": "", "spawns": "prefabs/boom.json"}}]}}}]})";
+    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
+    CHECK(static_cast<bool>(world.resources.findByName<AudioClipAsset>("assets/sfx/boom.wav")));
+    CHECK(world.scene.entityCount() == 1u);
+    const ScriptComponent& script = world.scene.get<ScriptComponent>(world.scene.liveAt(3));
+    REQUIRE(script.behaviors.size() == 1);
+    CHECK(static_cast<const AssetNamer&>(*script.behaviors[0]).spawns.path == "prefabs/boom.json");
 }
 
 TEST("a behavior's asset field nothing serves keeps its name, is reported, and is written back on the next save") {

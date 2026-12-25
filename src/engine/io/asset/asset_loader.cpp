@@ -180,8 +180,20 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
         return false;
     }
 
+    static size_t missingIn(const TerrainAsset& terrain) {
+        size_t missing = 0;
+        for (const auto& layer : terrain.layers) missing += !layer.missingName.empty();
+        for (const TerrainFoliage& foliage : terrain.foliage) {
+            for (const TerrainPlantPart& part : foliage.parts) {
+                missing += !part.mesh.missingName.empty();
+                missing += !part.material.missingName.empty();
+            }
+        }
+        return missing;
+    }
+
     // TerrainFile::resolve looks up the names that the assets have in the graph.
-    static TerrainAsset make(const Loader& loader, const std::string&, Body body) {
+    static TerrainAsset make(const Loader& loader, const std::string& name, Body body) {
         TerrainFile::Names& names = body.names;
         for (std::string& layer : names.layers) {
             load<MaterialAsset>(loader, layer, {});
@@ -196,6 +208,9 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
             }
         }
         TerrainFile::resolve(body.terrain, names, loader.resources());
+        if (const size_t missing = missingIn(body.terrain)) {
+            LOG_ERROR("'%s' names %zu material(s) or mesh(es) that did not load, each reported above. Pick them again in the editor's Terrain window.", name.c_str(), missing);
+        }
         return std::move(body.terrain);
     }
 

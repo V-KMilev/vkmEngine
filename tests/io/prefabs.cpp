@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/prefab/prefab_entity.h"
@@ -241,6 +242,40 @@ TEST("an override with no home, on the root's pose or on a behavior is kept, sai
     CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
 }
 
+TEST("an override changes a field that the prefab's older file lacks, and one whose value has a key more or less than the file's") {
+    openProject();
+    ResourceManager resources;
+    writeLamp(resources);
+    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
+    json& components = file["entities"][1]["components"];
+    components["Light"].erase("shadows");
+    components["Light"].erase("flicker");
+    components["ParticleEmitter"] = {{"speed", {{"min", 2.0f}}}, {"size", {{"min", 0.5f}, {"max", 0.5f}}}};
+    writeText(Roots::resolveProjectPath(LAMP), file.dump());
+
+    Scene scene;
+    const EntityId root = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
+    REQUIRE(root);
+    const uint32_t bulb = scene.get<PrefabEntity>(childOf(scene, root)).uid;
+    scene.get<PrefabInstance>(root).overrides = {
+        {bulb, "Light", "shadows", "\"Baked\""},
+        {bulb, "Light", "flicker", "\"deep\""},
+        {bulb, "ParticleEmitter", "speed", R"({"min": 3.0, "max": 5.0})"},
+        {bulb, "ParticleEmitter", "size", R"({"max": 2.0})"},
+    };
+
+    Scene loaded;
+    REQUIRE(SceneSerializer::loadFromString(SceneSerializer::saveToString(scene, resources), loaded, resources));
+    const EntityId top = childOf(loaded, root);
+    CHECK(loaded.get<Light>(top).shadows == LightShadows::Baked);
+    CHECK(loaded.get<ParticleEmitter>(top).speed.max == 5.0f);
+    CHECK(loaded.get<ParticleEmitter>(top).size.max == 2.0f);
+    // A text for a number, which the loader would throw at.
+    CHECK(loaded.get<Light>(top).flicker == 0.0f);
+    CHECK(countInLog("type does not match") == 1);
+    CHECK(countInLog("not applied") == 1);
+}
+
 TEST("a prefab file stores its parents by place, never as Hierarchy, and refuses a nested instance") {
     openProject();
     ResourceManager resources;
@@ -284,6 +319,16 @@ TEST("a prefab whose entry names no earlier entry as its parent is refused whole
         CHECK(scene.entityCount() == 0u);
     }
     CHECK(countInLog("does not name an earlier entry as its parent") == 3);
+}
+
+TEST("a prefab without a name is none, and the log says that a field may be empty") {
+    openProject();
+    Scene scene;
+    ResourceManager resources;
+    CHECK(!Prefab::instantiate(scene, resources, ""));
+    CHECK(scene.entityCount() == 0);
+    CHECK(countInLog("Is a behavior's PrefabRef field still empty?") == 1);
+    CHECK(countInLog("malformed JSON") == 0);
 }
 
 TEST("a key no field of this build reads is warned of once a read of the prefab, not once an instance") {

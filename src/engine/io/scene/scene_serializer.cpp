@@ -36,6 +36,7 @@
 #include "io/json/json_file.h"
 #include "io/json/json_number.h"
 #include "io/json/reflect_json.h"
+#include "io/scene/asset_refs.h"
 #include "io/scene/component_serializer.h"
 #include "io/scene/prefab.h"
 #include "io/scene/scene_components.h"
@@ -87,8 +88,9 @@ void loadComponents(
 #undef VKM_SCENE_LOAD
 
     if (!src.contains(sceneKey<ScriptComponent>())) return;
-    const auto& unknown = unknownBehaviorNames(s.get<ScriptComponent>(e));
-    for (const auto& [type, name] : unknown) loadAsset(type, name, loader);
+    const ScriptComponent& script = s.get<ScriptComponent>(e);
+    for (const auto& [type, name] : unknownBehaviorNames(script)) loadAsset(type, name, loader);
+    SceneAssets::forEachPrefabRef(script, [&](const std::string& path) { Prefab::preload(s, loader, path); });
 }
 
 namespace {

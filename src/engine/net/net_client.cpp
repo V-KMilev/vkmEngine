@@ -28,7 +28,6 @@
 #include "ecs/scene.h"
 #include "ecs/prefab_instances.h"
 #include "io/scene/prefab.h"
-#include "io/scene/scene_names.h"
 #include "net/latency/command_packet.h"
 #include "net/message_bodies.h"
 #include "net/net_game.h"
@@ -206,7 +205,6 @@ void NetClient::forgetWorld() {
     m_prediction  = Prediction{};
     m_interpolation.clear();
     m_waiting.clear();
-    m_spawned.clear();
 }
 
 void NetClient::lease(const Scene& scene, const std::vector<EntityId>& entities) {
@@ -681,7 +679,8 @@ void NetClient::onSnapshot(Scene& scene, ResourceManager& resources, Network::Bi
         m_prediction.answered.add(scene, m_localEntity);
     }
     easeLeased(scene, takenFrom);
-    loadSpawned(resources, m_waiting.back().outline.spawned);
+    // So that they are there by its tick.
+    for (const std::string& prefab : m_waiting.back().outline.spawned) Prefab::preload(scene, resources, prefab);
 
     // Not from the frame's budget, as other spawns are: this frame's ticks run it, and only the prefab gives it its body.
     if (scene.has<NetSpawn>(m_localEntity)) buildSpawnAt(scene, resources, m_localEntity);
@@ -783,18 +782,6 @@ bool NetClient::readPredicted(Scene& scene, bool switched) {
     return described;
 }
 
-void NetClient::loadSpawned(ResourceManager& resources, const std::vector<std::string>& prefabs) {
-    for (const std::string& path : prefabs) {
-        if (!m_spawned.insert(path).second) continue;
-        const auto prefab = Prefab::document(path);
-        // The build says what is wrong with it.
-        if (!prefab) continue;
-        for (const auto& [type, name] : SceneSerializer::assetNames(*prefab)) {
-            loadAsset(type, name, resources);
-        }
-    }
-}
-
 void NetClient::easeLeased(const Scene& scene, const std::vector<DrawnFrom>& takenFrom) {
     for (const DrawnFrom& taken : takenFrom) correctDraw(scene, taken.entity, taken.drawn);
     for (Lease& lease : m_prediction.leases) lease.isNew = false;
@@ -887,8 +874,7 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
 
     const Prefab::BuiltSlots* slots = spawn.slots.empty() ? nullptr : &spawn.slots;
     if (!Prefab::instantiateInto(scene, resources, PrefabInstance{spawn.prefab, {}}, root, {slots})) {
-        // The root stays, as the server still has an entity at this slot.
-        LOG_ERROR("The server built '%s' and this end could not", spawn.prefab.c_str());
+        // Prefab::preload has reported it. The root stays, as the server still has an entity at this slot.
         scene.remove<PrefabInstance>(root);
     }
 

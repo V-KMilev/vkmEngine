@@ -44,6 +44,8 @@ namespace SceneSerializer {
     /**
      * @brief Add to an entity every component that @p src has, except its Hierarchy.
      *
+     * The assets that they name load with them, and so does what a spawn of each prefab that a behavior names uses (Prefab::preload).
+     *
      * The caller links the parents once all entities exist.
      *
      * @param src     As saveComponents() filled it.

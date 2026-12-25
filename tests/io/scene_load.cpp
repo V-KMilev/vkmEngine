@@ -46,6 +46,7 @@
 #include "resource/async_load_queue.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
+#include "system/script/behavior.h"
 
 #include "harness/art.h"
 #include "harness/check.h"
@@ -57,8 +58,28 @@
 #include "harness/workers.h"
 #include "harness/world.h"
 
+namespace SceneLoads {
+
+using namespace Vkm::Engine;
+
+class Thrower : public Behavior<Thrower> {
+    public:
+        static inline int made = 0;
+
+    public:
+        std::vector<PrefabRef> throws;
+        int                    number = ++made;
+};
+
+} // namespace SceneLoads
+
+VKM_BEHAVIOR(::SceneLoads::Thrower)
+    VKM_F(throws)
+VKM_REFLECT_END()
+
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+using SceneLoads::Thrower;
 using nlohmann::json;
 
 namespace {
@@ -114,6 +135,21 @@ std::filesystem::path groundWorld() {
     json broken = parseJson(readText(file));
     broken["entities"].push_back({{"id", 9}, {"components", {{"Transform", {{"position", "nowhere"}}}}}});
     writeText(root / Roots::Folder::scenes / "broken.json", broken.dump());
+    return root;
+}
+
+// The world of twoWorlds(), and one that draws nothing and throws a shell. A shell throws shells and sparks, and a spark throws shells.
+std::filesystem::path throwingWorld() {
+    const std::filesystem::path root = twoWorlds();
+    writeText(root / Roots::Folder::prefabs / "shell.json", R"({"version": 6, "entities": [{"components": {
+        "Mesh": {"mesh": "assets/rock.obj:mesh0", "material": "assets/moss.material"},
+        "Script": {"behaviors": [{"type": "Thrower", "properties": {
+            "throws": ["prefabs/shell.json", "prefabs/spark.json"]}}]}}}]})");
+    writeText(root / Roots::Folder::prefabs / "spark.json", R"({"version": 6, "entities": [{"components": {
+        "Mesh": {"mesh": "assets/rock.obj:mesh0", "material": "assets/sand.material"},
+        "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
+    writeText(root / Roots::Folder::scenes / "range.json", R"({"version": 5, "entities": [{"id": 1, "components": {
+        "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
     return root;
 }
 
@@ -213,7 +249,8 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     part.add(boulder, Transform{});
     part.add(boulder, rock);
     REQUIRE(Prefab::save(part, boulder, "prefabs/boulder.json", authored));
-    REQUIRE(Prefab::instantiate(scene, authored, "prefabs/boulder.json"));
+    const EntityId instance = Prefab::instantiate(scene, authored, "prefabs/boulder.json");
+    REQUIRE(instance);
     const std::filesystem::path file = root / Roots::Folder::scenes / "quarry.json";
     REQUIRE(SceneSerializer::save(scene, authored, file.string()));
     const std::string written  = readText(file);
@@ -224,10 +261,9 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     WAIT_FOR(load.ready());
     CHECK(load.fingerprint() == fingerprint);
 
-    // The build must use only what the load holds.
+    // The build must use only what the load holds. The prefab's file stays, because a host that cooks looks whether it has changed.
     std::filesystem::remove(file);
     std::filesystem::remove(root / "assets/moss.material");
-    std::filesystem::remove(root / Roots::Folder::prefabs / "boulder.json");
     Scene world;
     REQUIRE(load.finish(world));
     CHECK(world.entityCount() == scene.entityCount());
@@ -235,9 +271,49 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     REQUIRE(moss);
     CHECK(resources.get(moss).roughness == 0.75f);
     CHECK(world.get<Mesh>(placed).material == moss);
+    CHECK(world.get<Mesh>(instance).material == moss);
     // The thread pool reads a mesh's body after the build asks for it.
     REQUIRE(awaitAsyncLoads(resources));
     CHECK(resources.get(world.get<Mesh>(placed).mesh).indices.size() == 36u);
+}
+
+TEST("the assets of a prefab that a behavior names are read off the frame and there as the world comes, and so are those of a prefab that one names, also where the two name each other") {
+    const std::filesystem::path root = throwingWorld();
+    ResourceManager resources;
+    SceneLoad load("scenes/range.json", resources);
+    WAIT_FOR(load.ready());
+    std::filesystem::remove(root / "assets/moss.material");
+    std::filesystem::remove(root / "assets/sand.material");
+
+    Scene world;
+    REQUIRE(load.finish(world));
+    CHECK(world.entityCount() == 1u);
+    CHECK(resources.findByName<MaterialAsset>("assets/moss.material"));
+    CHECK(resources.findByName<MaterialAsset>("assets/sand.material"));
+    const MeshHandle rock = resources.findByName<MeshAsset>("assets/rock.obj:mesh0");
+    REQUIRE(rock);
+    REQUIRE(awaitAsyncLoads(resources));
+    CHECK(resources.get(rock).indices.size() == 36u);
+}
+
+TEST("the assets of a prefab that a behavior names stay through a restart, a spawn builds nothing else, and they go with a world that does not name it") {
+    throwingWorld();
+    World frame;
+    changeTo(frame, "scenes/range.json");
+    ResourceManager& resources = frame.resources;
+    const MaterialHandle moss  = resources.findByName<MaterialAsset>("assets/moss.material");
+    REQUIRE(moss);
+    const uint64_t version = resources.get(moss).version();
+
+    changeTo(frame, "scenes/range.json");
+    REQUIRE(resources.isAlive(moss));
+    CHECK(resources.get(moss).version() == version);
+    const int made = Thrower::made;
+    REQUIRE(Prefab::instantiate(frame.scene, resources, "prefabs/shell.json"));
+    CHECK(Thrower::made == made + 1);
+
+    changeTo(frame, "scenes/second.json");
+    CHECK(!resources.isAlive(moss));
 }
 
 TEST("what a load fails to read off the frame is reported by the frame that builds it, once") {

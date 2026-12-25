@@ -96,7 +96,7 @@ namespace Prefab {
     /**
      * @brief The document of a prefab.
      *
-     * The file is parsed again only after it has changed. Any thread may call this.
+     * The file is parsed again only after it has changed, and in a packaged game never. Any thread may call this.
      *
      * @param path Relative to the project or absolute.
      * @return The document, or null when the file could not be read or was refused.
@@ -133,6 +133,17 @@ namespace Prefab {
      * @return The root of the instance, or null on failure.
      */
     EntityId instantiate(Scene& scene, const Loader& loader, const std::string& path);
+
+    /**
+     * @brief Load what a spawn of a prefab uses, and what a spawn of each prefab that its behaviors name uses, so that the spawn reads no file.
+     *
+     * A world does this once for each prefab. One that cannot be built is reported.
+     *
+     * @param scene  The world that will spawn it. Nothing is added to it.
+     * @param loader Turns names into assets.
+     * @param path   Relative to the project or absolute. An empty one names none.
+     */
+    void preload(Scene& scene, const Loader& loader, const std::string& path);
 
     /// Options of instantiateInto().
     struct Rebuild {

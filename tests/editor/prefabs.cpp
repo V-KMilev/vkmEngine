@@ -124,7 +124,7 @@ EntityId partOf(const Scene& scene, EntityId instance, uint32_t uid) {
 // It reads well, and still no instance can be built from it.
 std::string misread(const std::string& prefab) {
     nlohmann::json doc = nlohmann::json::parse(prefab);
-    doc["entities"][0]["components"]["Light"]["intensity"] = "bright";
+    doc["entities"][0]["components"]["Light"]["radius"] = "wide";
     return doc.dump();
 }
 

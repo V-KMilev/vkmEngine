@@ -37,12 +37,14 @@ using namespace Vkm::Engine;
 class SoundNamer : public Behavior<SoundNamer> {
     public:
         AssetRef<AudioClipAsset> sound;
+        PrefabRef                burst;
 };
 
 } // namespace FailingLoads
 
 VKM_BEHAVIOR(::FailingLoads::SoundNamer)
     VKM_F(sound)
+    VKM_F(burst)
 VKM_REFLECT_END()
 
 using namespace Vkm::Engine;
@@ -88,7 +90,8 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
             {"id": 2, "prefab": "prefabs/gone.json", "components": {"Transform": {}}},
             {"id": 3, "components": {"Mesh": {"material": "assets/rough.material"}}},
             {"id": 4, "components": {"Script": {"behaviors": [
-                {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav"}}]}}}
+                {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav", "burst": "prefabs/lost.json"}},
+                {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav", "burst": "prefabs/lost.json"}}]}}}
         ]})");
 
     reportError("Elsewhere", "another system", "not the load's");
@@ -96,7 +99,7 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
     LoadFailures    failures;
     Scene           world;
     REQUIRE(SceneSerializer::load(world, Loader(resources).notingFailures(failures), "scenes/broken.json"));
-    // Four assets that no file serves, a material whose document does not read, and a prefab that does not open.
+    // Four assets that no file serves, a material whose document does not read, and two prefabs that do not open, one placed and one that behaviors name.
     const std::vector<std::string> leftEmpty = {
         "assets/gone.glb:mesh0",
         "assets/gone.png",
@@ -104,6 +107,7 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
         "assets/gone.wav",
         "assets/rough.material",
         "prefabs/gone.json",
+        "prefabs/lost.json",
     };
     // Once, where its load failed, and not again by the asset that named it.
     for (const std::string& left : leftEmpty) CHECK(naming(failures, left) == 1);
@@ -129,6 +133,7 @@ TEST("an asset's load notes what it left empty: a file read at once, a body that
     REQUIRE(loadAsset<TerrainAsset>("assets/ground.terrain", Loader(resources).notingFailures(unpainted)));
     const std::string layer = named(AssetType::Material, "assets/gone.material");
     CHECK(sourcesOf(unpainted) == std::vector<std::string>{layer});
+    CHECK(countInLog("'assets/ground.terrain' names 1 material(s) or mesh(es) that did not load") == 1);
 
     REQUIRE(loadAsset<MeshAsset>("assets/rock.obj:mesh0", resources));
     REQUIRE(loadAsset<MaterialAsset>("assets/moss.material", resources));

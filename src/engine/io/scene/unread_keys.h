@@ -16,6 +16,14 @@ struct UnreadKeys {
 };
 
 /**
+ * @brief What this build saves for a component at its defaults, with one element in every list.
+ *
+ * @param component The component's key in a scene file.
+ * @return The component's block, with every key that a save can write, or null when the key is of no component.
+ */
+const nlohmann::json* componentShape(const std::string& component);
+
+/**
  * @brief Add the keys in the components of one entity that a load does not read.
  *
  * @param components As saveComponents() filled it. Any other JSON adds nothing.

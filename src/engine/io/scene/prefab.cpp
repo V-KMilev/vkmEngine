@@ -135,13 +135,18 @@ std::unordered_map<std::string, ReadPrefab> g_read;
 std::mutex                                  g_readLock;
 
 ReadPrefab readPrefab(const std::string& path) {
+    if (path.empty()) {
+        LOG_ERROR("A prefab was asked for without a name, so none is made. Is a behavior's PrefabRef field still empty?");
+        return {};
+    }
     const std::string resolved = Roots::resolveProjectPath(path).string();
     ReadPrefab held;
     {
         const std::lock_guard<std::mutex> lock(g_readLock);
         if (const auto found = g_read.find(resolved); found != g_read.end()) held = found->second;
     }
-    if (held.doc && isAsStamped(resolved, held.stamp)) return held;
+    // Nothing writes into a packaged game's folder while it runs, so a spawn there asks the disk nothing.
+    if (held.doc && (Roots::isPackagedGame() || isAsStamped(resolved, held.stamp))) return held;
 
     // Before the file is read, so that a change in between is read the next time.
     const std::optional<FileStamp> stamp = FileStamp::of(resolved);
@@ -170,26 +175,23 @@ std::string driftMessage(const std::string& what, const PrefabOverride& o, const
         + " (" + o.component + "." + o.field + "): " + reason;
 }
 
-// Only arrays of numbers (vec3, quat) must have the same length, because an array of objects is a list.
-bool sameShape(const json& was, const json& value) {
-    if (was.is_number()) return value.is_number();
-    if (was.type() != value.type()) return false;
+// Whether the loader reads the value as a field of this shape (componentShape).
+bool fitsShape(const json& shape, const json& value) {
+    if (shape.is_number()) return value.is_number();
+    if (shape.type() != value.type()) return false;
 
-    if (was.is_array()) {
-        if (was.empty()) return true;  // There is no element to compare with.
-        if (was.front().is_number() && was.size() != value.size()) return false;
+    if (shape.is_array()) {
+        // Only arrays of numbers (vec3, quat) must have the same length, because an array of objects is a list.
+        if (shape.front().is_number() && shape.size() != value.size()) return false;
         for (const json& element : value) {
-            if (!sameShape(was.front(), element)) return false;
+            if (!fitsShape(shape.front(), element)) return false;
         }
-        return true;
-    }
-    if (was.is_object()) {
-        if (was.size() != value.size()) return false;
-        for (const auto& [key, sub] : was.items()) {
-            const auto it = value.find(key);
-            if (it == value.end() || !sameShape(sub, *it)) return false;
+    } else if (shape.is_object()) {
+        // The loader keeps the default of a key that is missing, and skips one that it does not know.
+        for (const auto& [key, sub] : value.items()) {
+            const auto it = shape.find(key);
+            if (it != shape.end() && !fitsShape(*it, sub)) return false;
         }
-        return true;
     }
     return true;
 }
@@ -221,11 +223,14 @@ json applyOverrides(
             report("behavior fields are the prefab's, not per-instance");
             continue;
         }
-        if (!out.contains(o.component)) {
+        // The fields are this build's, because an older file lacks those that came after it.
+        const json* shape = SceneSerializer::componentShape(o.component);
+        const auto held   = out.find(o.component);
+        if (!shape || held == out.end() || !held->is_object()) {
             report("no such component");
             continue;
         }
-        if (!out[o.component].contains(o.field)) {
+        if (!shape->contains(o.field)) {
             report("no such field");
             continue;
         }
@@ -239,12 +244,12 @@ json applyOverrides(
         }
 
         // A field whose type has changed would throw in the loader, and the whole instance would be lost.
-        if (!sameShape(out[o.component][o.field], value)) {
-            report("type does not match the prefab's");
+        if (!fitsShape(shape->at(o.field), value)) {
+            report("type does not match the field's");
             continue;
         }
 
-        out[o.component][o.field] = std::move(value);
+        (*held)[o.field] = std::move(value);
     }
 
     return out;
@@ -537,6 +542,27 @@ EntityId instantiate(Scene& scene, const Loader& loader, const std::string& path
         return {};
     }
     return root;
+}
+
+namespace {
+
+struct Preloaded {
+    std::set<std::string> prefabs;
+};
+
+} // namespace
+
+void preload(Scene& scene, const Loader& loader, const std::string& path) {
+    Preloaded& loaded = scene.state<Preloaded>();
+    if (path.empty() || !loaded.prefabs.insert(path).second) return;
+    // Built whole and let go, because only a build loads each texture as its field asks. It takes the list along, so that prefabs that name each other end.
+    Scene trial;
+    Preloaded& taken = trial.state<Preloaded>();
+    taken.prefabs.swap(loaded.prefabs);
+    const bool built = static_cast<bool>(instantiate(trial, loader, path));
+    taken.prefabs.swap(loaded.prefabs);
+    if (built) return;
+    loader.reportFailure("Scene", "prefab '" + path + "'", "could not be built, so a spawn of it makes nothing");
 }
 
 namespace {

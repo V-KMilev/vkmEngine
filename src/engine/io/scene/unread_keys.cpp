@@ -43,13 +43,18 @@ const std::map<std::string, json>& componentShapes() {
 
 } // namespace
 
+const json* componentShape(const std::string& component) {
+    const std::map<std::string, json>& shapes = componentShapes();
+    const auto shape = shapes.find(component);
+    return shape == shapes.end() ? nullptr : &shape->second;
+}
+
 void collectUnread(const json& components, UnreadKeys& unread) {
     if (!components.is_object()) return;
-    const std::map<std::string, json>& shapes = componentShapes();
     for (const auto& [key, block] : components.items()) {
-        const auto shape = shapes.find(key);
-        if (shape == shapes.end()) unread.components.insert(key);
-        else                       ReflectJson::unreadKeys(block, shape->second, key, unread.fields);
+        const json* shape = componentShape(key);
+        if (!shape) unread.components.insert(key);
+        else        ReflectJson::unreadKeys(block, *shape, key, unread.fields);
     }
     // A default ScriptComponent does not show the fields of a behavior.
     const auto script = components.find(sceneKey<ScriptComponent>());

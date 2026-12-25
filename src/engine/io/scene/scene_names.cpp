@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <system_error>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -17,9 +18,11 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/json/json_file.h"
+#include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
 #include "io/scene/prefab.h"
 #include "io/scene/scene_components.h"
+#include "io/scene/scene_file.h"
 
 namespace Vkm::Engine::SceneSerializer {
 
@@ -27,13 +30,16 @@ namespace {
 
 using nlohmann::json;
 
-void projectAssetsNamedIn(const json& node, AssetNames& names) {
+template<typename Visit>
+void forEachString(const json& node, const Visit& visit) {
     if (node.is_object() || node.is_array()) {
-        for (const json& item : node) projectAssetsNamedIn(item, names);
-        return;
+        for (const json& item : node) forEachString(item, visit);
+    } else if (node.is_string()) {
+        visit(node.get_ref<const std::string&>());
     }
-    if (!node.is_string()) return;
-    const std::string& name = node.get_ref<const std::string&>();
+}
+
+void addIfAsset(const std::string& name, AssetNames& names) {
     const std::optional<AssetType> kind = AssetName::kindOf(name);
     const AssetFolder& folder = AssetFolder::project();
     std::error_code ec;
@@ -43,6 +49,19 @@ void projectAssetsNamedIn(const json& node, AssetNames& names) {
         names.emplace_back(*kind, name);
     }
 }
+
+// By its folder, because a behavior names a scene by the same extension.
+bool isPrefab(const std::string& name) {
+    if (std::filesystem::path(name).extension() != SCENE_EXTENSION) return false;
+    const std::filesystem::path file = Roots::resolveProjectPath(name);
+    std::error_code ec;
+    return std::filesystem::exists(file, ec) && !Roots::below(file, Roots::prefabs()).empty();
+}
+
+struct Named {
+    AssetNames            assets;
+    std::set<std::string> prefabs;  ///< Each is read once, so that prefabs that name each other end.
+};
 
 // A component of the wrong shape names nothing here. Its load says what is wrong with it.
 template<typename T>
@@ -56,51 +75,61 @@ void addNamesOf(const json& components, const char* key, AssetNames& names) {
     }
 }
 
-void namesIn(const json& components, AssetNames& names) {
+void namesInPrefab(const std::string& path, Named& named);
+
+void namesIn(const json& components, Named& named) {
     if (!components.is_object()) return;
-#define VKM_SCENE_NAMES(Type, Key) addNamesOf<Type>(components, Key, names);
+#define VKM_SCENE_NAMES(Type, Key) addNamesOf<Type>(components, Key, named.assets);
     VKM_SCENE_COMPONENTS(VKM_SCENE_NAMES)
 #undef VKM_SCENE_NAMES
-    if (const auto script = components.find(sceneKey<ScriptComponent>()); script != components.end()) {
-        projectAssetsNamedIn(*script, names);
+    const auto script = components.find(sceneKey<ScriptComponent>());
+    if (script == components.end()) return;
+    forEachString(*script, [&](const std::string& text) {
+        addIfAsset(text, named.assets);
+        if (isPrefab(text)) namesInPrefab(text, named);
+    });
+}
+
+void namesInPrefab(const std::string& path, Named& named) {
+    if (!named.prefabs.insert(path).second) return;
+    const std::shared_ptr<const json> file = Prefab::document(path);
+    if (!file) return;
+    for (const json& part : file->at("entities")) {
+        if (const auto components = part.find("components"); components != part.end()) {
+            namesIn(*components, named);
+        }
     }
 }
 
 } // namespace
 
 AssetNames assetNames(const json& doc) {
-    AssetNames names;
     const auto entries = doc.find("entities");
-    if (!doc.is_object() || entries == doc.end() || !entries->is_array()) return names;
+    if (!doc.is_object() || entries == doc.end() || !entries->is_array()) return {};
+    Named named;
     for (const json& entry : *entries) {
         if (!entry.is_object()) continue;
         if (const auto components = entry.find("components"); components != entry.end()) {
-            namesIn(*components, names);
+            namesIn(*components, named);
         }
         const auto prefab = entry.find("prefab");
         if (prefab == entry.end() || !prefab->is_string()) continue;
-        if (const std::shared_ptr<const json> file = Prefab::document(prefab->get<std::string>())) {
-            for (const json& part : file->at("entities")) {
-                if (const auto components = part.find("components"); components != part.end()) {
-                    namesIn(*components, names);
-                }
-            }
-        }
+        namesInPrefab(prefab->get<std::string>(), named);
         // An override has the value of one field, so a block of overrides reads like a component.
         const auto overrides = entry.find("overrides");
         if (overrides == entry.end() || !overrides->is_object()) continue;
-        for (const auto& [uid, components] : overrides->items()) namesIn(components, names);
+        for (const auto& [uid, components] : overrides->items()) namesIn(components, named);
     }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
+    std::sort(named.assets.begin(), named.assets.end());
+    named.assets.erase(std::unique(named.assets.begin(), named.assets.end()), named.assets.end());
+    return std::move(named.assets);
 }
 
 AssetNames unknownBehaviorNames(const ScriptComponent& script) {
     AssetNames names;
     for (const UnknownBehavior& unknown : script.unknown) {
         try {
-            projectAssetsNamedIn(parseJson(unknown.properties), names);
+            forEachString(parseJson(unknown.properties), [&](const std::string& text) { addIfAsset(text, names); });
         } catch (const json::parse_error& e) {
             LOG_ERROR("Behavior '%s', kept as text, holds no JSON: %s", unknown.type.c_str(), e.what());
         }
