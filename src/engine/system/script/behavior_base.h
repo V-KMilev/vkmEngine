@@ -854,10 +854,10 @@ class BehaviorBase {
         /**
          * @brief Create an entity called @p name, only on this machine: a server tells no client of it (NetLocal).
          *
-         * A repeated tick creates it again, so in onFixedUpdate check isReplaying() first.
+         * What a repeated tick creates is destroyed at the end of that tick, because the tick created it when it ran live. So create what you keep in onStart or onUpdate, which are never repeated.
          *
          * @param name   Cut off where the Name component is full.
-         * @param parent The entity to put it under. May be null.
+         * @param parent The entity to put it under. May be null. One that is destroyed is an error, as for get().
          * @return The new entity.
          */
         EntityId spawn(std::string_view name, EntityId parent = {});
@@ -881,11 +881,11 @@ class BehaviorBase {
         /**
          * @brief Create the prefab that a PrefabRef field names, only on this machine: a server tells no client of it (NetLocal).
          *
-         * A repeated tick creates it again, so in onFixedUpdate check isReplaying() first.
+         * What a repeated tick creates is destroyed at the end of that tick, because the tick created it when it ran live. So create what you keep in onStart or onUpdate, which are never repeated.
          *
          * @param prefab The field with the prefab's file.
-         * @param at     The place of its root in the world.
-         * @param parent An entity for it to move with. May be null.
+         * @param at     The place of its root: under @p parent, as of any child, or in the world when there is none.
+         * @param parent The entity to put it under. May be null. One that is destroyed is an error, as for get().
          * @return The root, or null when nothing was created.
          */
         EntityId instantiate(const PrefabRef& prefab, const Transform& at, EntityId parent = {});
@@ -919,7 +919,7 @@ class BehaviorBase {
          *
          * Each call costs the same, however many are kept.
          *
-         * One destroyed another way keeps its place until @p most more are kept. A new scene starts with none.
+         * One destroyed another way keeps its place until @p most more are kept. A new scene starts with none. A repeated tick keeps nothing.
          *
          * @param made The root of a prefab instance. Anything else is not kept.
          * @param most How many stay.

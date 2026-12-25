@@ -106,6 +106,14 @@ void warnMissing(
     LOG_WARNING("%s %s; it asks for the whole name, as the Hierarchy shows it", missing.c_str(), where.c_str());
 }
 
+// End the hook that would make @p made under a parent that is gone, before anything is made.
+void requireParent(const Scene& scene, EntityId parent, std::string_view made) {
+    if (!parent || scene.isAlive(parent)) return;
+    throw std::runtime_error(
+        described(scene, parent) + " cannot be the parent of '" + std::string(made) + "'; where it may be gone, ask scene().isAlive() first"
+    );
+}
+
 // What keepNewest() kept in a scene, by prefab, oldest first.
 struct KeptNewest {
     std::unordered_map<std::string, std::deque<EntityId>> byPrefab;
@@ -227,26 +235,23 @@ double BehaviorBase::playTime() const {
 
 EntityId BehaviorBase::spawn(std::string_view name, EntityId parent) {
     Scene& world = frame().scene;
+    requireParent(world, parent, name);
     const EntityId entity = world.createEntity();
     world.add(entity, makeName(name));
     world.add(entity, NetLocal{});
     if (parent) HierarchyOperations::setParent(world, entity, parent);
+    if (isReplaying()) destroy(entity);  // The tick made it when it ran live.
     return entity;
 }
 
 EntityId BehaviorBase::instantiate(const PrefabRef& prefab, const Transform& at, EntityId parent) {
     Scene& world = frame().scene;
+    requireParent(world, parent, prefab.path);
     const EntityId root = Prefab::instantiate(world, frame().resources, prefab.path, at);
     if (!root) return root;
     world.getOrAdd<NetLocal>(root);
-    if (!parent) return root;
-
-    HierarchyOperations::setParent(world, root, parent);
-    // The root stays where it was asked to be. It has no parent when setParent() refused it.
-    if (HierarchyOperations::parentOf(world, root) == parent) {
-        const glm::mat4 told = Transform::computeModelMatrix(at);
-        world.get<Transform>(root) = HierarchyOperations::localTransformUnder(world, parent, told);
-    }
+    if (parent) HierarchyOperations::setParent(world, root, parent);
+    if (isReplaying()) destroy(root);  // The tick made it when it ran live.
     return root;
 }
 
@@ -269,6 +274,7 @@ EntityId BehaviorBase::instantiateOn(
     at.position = point;
     at.rotation = Math::lookRotation(into, Math::stableUp(into))
         * glm::angleAxis(Math::Random::range(0.0f, glm::two_pi<float>()), Math::WORLD_FORWARD);
+    if (rides) at = HierarchyOperations::localTransformUnder(world, struck, at);
     const EntityId made = instantiate(prefab, at, rides ? struck : EntityId{});
     if (!made || !rides) return made;
     HierarchyOperations::findInSelfOrDescendantsIf(world, made, [&](EntityId part) {
@@ -282,7 +288,7 @@ EntityId BehaviorBase::instantiateOn(
 void BehaviorBase::keepNewest(EntityId made, size_t most) {
     Scene& world = frame().scene;
     const PrefabInstance* instance = world.tryGet<PrefabInstance>(made);
-    if (!instance) return;
+    if (!instance || isReplaying()) return;
     std::deque<EntityId>& kept = world.state<KeptNewest>().byPrefab[instance->source];
     kept.push_back(made);
     // Out of the list at once, so a second call this pass takes the next oldest.

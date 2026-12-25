@@ -210,6 +210,21 @@ class Splatter : public Behavior<Splatter> {
         int ticks = 0;
 };
 
+// Hangs something on another entity in each tick: an instance of its prefab, or a spawned flame when it names none.
+class Hanger : public Behavior<Hanger> {
+    public:
+        void onFixedUpdate(float) override {
+            ++ticks;
+            if (charm.path.empty()) spawn("Flame", on);
+            else                    instantiate(charm, {}, on);
+        }
+
+    public:
+        PrefabRef charm;
+        EntityId  on;
+        int       ticks = 0;
+};
+
 // Marks each of its hits on its second tick, as a gun's hits would be.
 class HitMarker : public Behavior<HitMarker> {
     public:
@@ -245,6 +260,24 @@ class JumpMarker : public Behavior<JumpMarker> {
     public:
         PrefabRef mark;
         int       made            = 0;
+        int       replayedPresses = 0;
+};
+
+// Makes a spark and a shell at each press of Jump, in the tick, sets both up at once, and keeps the newest shell.
+class JumpEjector : public Behavior<JumpEjector> {
+    public:
+        void onFixedUpdate(float) override {
+            if (!pressed("Jump")) return;
+            if (isReplaying()) ++replayedPresses;
+            const EntityId spark = spawn("Spark", entity());
+            addBehavior<VerbClerk>(spark);
+            const EntityId ejected = instantiate(shell, {});
+            get<Transform>(ejected).position = worldPosition();
+            keepNewest(ejected, 1);
+        }
+
+    public:
+        PrefabRef shell;
         int       replayedPresses = 0;
 };
 
@@ -642,12 +675,20 @@ VKM_BEHAVIOR(::ScriptVerbs::Splatter)
     VKM_F(ember)
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::ScriptVerbs::Hanger)
+    VKM_F(charm)
+VKM_REFLECT_END()
+
 VKM_BEHAVIOR(::ScriptVerbs::HitMarker)
     VKM_F(mark)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::JumpMarker)
     VKM_F(mark)
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::ScriptVerbs::JumpEjector)
+    VKM_F(shell)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::MarkKeeper)
@@ -925,11 +966,11 @@ TEST("destroy and spawn wait for the hook pass to end, and instantiate builds a 
     CHECK(glows == 1);
 }
 
-TEST("instantiate onto a body stands it where it is told in the world, and it rides with the body from there") {
+TEST("instantiate under a parent stands the prefab where it is told under it, as any child, and it moves with the parent from there") {
     openProject();
     Game game;
     Scene& scene = game.scene();
-    // Turned and away from the origin, so a pose read as the cart's local one would land elsewhere.
+    // Turned and away from the origin, so a place read as the world's would be elsewhere.
     const EntityId cart = named(scene, "Cart");
     scene.get<Transform>(cart).position = {10.0f, 0.0f, 0.0f};
     scene.get<Transform>(cart).rotation = glm::angleAxis(glm::radians(90.0f), Math::WORLD_UP);
@@ -943,15 +984,38 @@ TEST("instantiate onto a body stands it where it is told in the world, and it ri
 
     REQUIRE(scene.isAlive(splatting.riding));
     CHECK(HierarchyOperations::parentOf(scene, splatting.riding) == cart);
-    const glm::mat4 told   = Transform::computeModelMatrix(splatting.at);
-    const glm::mat4 placed = HierarchyOperations::computeWorldMatrix(scene, splatting.riding);
-    for (int column = 0; column < 4; ++column) {
-        CHECK_NEAR(glm::vec3(placed[column]), glm::vec3(told[column]), 1e-4f);
-    }
+    CHECK(scene.get<Transform>(splatting.riding).position == splatting.at.position);
+    CHECK(scene.get<Transform>(splatting.riding).rotation == splatting.at.rotation);
+    const auto inWorld = [&] { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, splatting.riding)[3]); };
+    CHECK_NEAR(inWorld(), glm::vec3(13.0f, 2.0f, -1.0f), 1e-4f);
 
     scene.get<Transform>(cart).position.z += 5.0f;
-    const glm::vec3 carried(HierarchyOperations::computeWorldMatrix(scene, splatting.riding)[3]);
-    CHECK_NEAR(carried, glm::vec3(1.0f, 2.0f, 8.0f), 1e-4f);
+    CHECK_NEAR(inWorld(), glm::vec3(13.0f, 2.0f, 4.0f), 1e-4f);
+}
+
+TEST("spawn and instantiate under a parent that is gone make nothing, and the error names the parent and what was to be made") {
+    openProject();
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId gone = scene.createEntity();
+    scene.destroyEntity(gone);
+    Hanger& spawning      = addBehavior<Hanger>(scene, scene.createEntity());
+    Hanger& instantiating = addBehavior<Hanger>(scene, scene.createEntity());
+    spawning.on         = gone;
+    instantiating.on    = gone;
+    instantiating.charm = saveEmber();
+    const size_t before = scene.entityCount();
+
+    game.run(3);
+
+    CHECK(scene.entityCount() == before);
+    CHECK(spawning.ticks == 1);
+    CHECK(instantiating.ticks == 1);
+    const std::vector<EngineErrorLog::Entry>& errors = game.engine().errors().entries();
+    REQUIRE(errors.size() == 2u);
+    const std::string parent = "entity " + std::to_string(gone.slot()) + ", which is destroyed, cannot be the parent of ";
+    CHECK(errors[0].message.find(parent + "'Flame'") == 0u);
+    CHECK(errors[1].message.find(parent + "'prefabs/ember.json'") == 0u);
 }
 
 TEST("instantiateOn stands a prefab where it hit, its forward into the surface and turned at random about it, on a wall and a floor alike") {
@@ -1012,8 +1076,10 @@ TEST("instantiateOn rides a body that moves, and its decals on Scenery land on w
     CHECK(landsOnOf(scene, stuck, "Paint") == LandsOn::Scenery);
     CHECK(landsOnOf(scene, stuck, "Sheen") == LandsOn::All);
 
-    // It stood where it hit, and goes where the cart goes.
-    CHECK_NEAR(glm::vec3(HierarchyOperations::computeWorldMatrix(scene, worn)[3]), glm::vec3(9.0f, 1.0f, 0.0f), 1e-4f);
+    // It stood where it hit, facing in, and goes where the cart goes.
+    const glm::mat4 stood = HierarchyOperations::computeWorldMatrix(scene, worn);
+    CHECK_NEAR(glm::vec3(stood[3]), glm::vec3(9.0f, 1.0f, 0.0f), 1e-4f);
+    CHECK_NEAR(Math::computeForward(Math::worldRotationOf(stood)), glm::vec3(1.0f, 0.0f, 0.0f), 1e-4f);
     scene.get<Transform>(cart).position.z += 5.0f;
     CHECK_NEAR(glm::vec3(HierarchyOperations::computeWorldMatrix(scene, worn)[3]), glm::vec3(9.0f, 1.0f, 5.0f), 1e-4f);
 }
@@ -1120,6 +1186,31 @@ TEST("a replayed tick makes no mark through instantiateOn: each is made once, by
     REQUIRE(marking.replayedPresses > 0);
     CHECK(marking.made == 1);
     CHECK(instancesOf(client, mark) == 1);
+}
+
+TEST("what a replayed tick spawns or instantiates can be set up as ever, and goes at its end: the live tick's stays alone") {
+    openProject();
+    Match match;
+    Scene& client = match.client.scene();
+    JumpEjector& ejecting = addBehavior<JumpEjector>(client, match.walkers[0]);
+    ejecting.shell = saveEmber();
+    match.play(150, [&](int frame) {
+        // Each snapshot corrects the client, which then replays the ticks since, the press among them.
+        Scene& server = match.server.scene();
+        if (frame >= 70 && frame < 110) server.get<Transform>(match.walkers[0]).position.z += 0.02f;
+        if (frame == 80) match.hold(Key::Space);
+        if (frame == 81) match.hold(Key::Space, false);
+    });
+
+    REQUIRE(ejecting.replayedPresses > 0);
+    CHECK(match.client.engine().errors().entries().empty());
+    CHECK(instancesOf(client, ejecting.shell) == 1);
+    int sparks = 0;
+    client.forEach<Name>([&](EntityId, const Name& name) { sparks += std::string(name.value) == "Spark"; });
+    CHECK(sparks == 1);
+    // A behavior on one that goes never starts.
+    const auto begun = [](const std::string& line) { return line.rfind("start ", 0) == 0; };
+    CHECK(std::count_if(journal().begin(), journal().end(), begun) == 1);
 }
 
 TEST("loadScene replaces the world once the frame's hooks have run, and restartScene starts that scene over") {

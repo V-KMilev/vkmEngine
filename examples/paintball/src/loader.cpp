@@ -107,9 +107,8 @@ void Loader::match(size_t wanted) {
     const float turned = m_draw.nextFloat(0.0f, glm::two_pi<float>());
     for (float angle = turned; angle < turned + glm::two_pi<float>() - 0.5f * around && m_balls.size() < wanted; angle += around) {
         const glm::vec3 at   = mouth + 0.5f * mouthWidth * glm::vec3(std::cos(angle), 0.0f, std::sin(angle));
-        const EntityId shell = instantiate(ball, Transform{}, entity());
+        const EntityId shell = instantiate(ball, Transform{at}, entity());
         if (!shell) return;
-        get<Transform>(shell) = Transform{at};
         m_balls.push_back({shell, at, at, at, glm::vec3(0.0f, -pourSpeed, 0.0f)});
         m_paint.reset();
     }

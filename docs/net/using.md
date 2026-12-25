@@ -115,7 +115,7 @@ A behavior asks them by a plain call, so a behavior for many players reads like 
 | `isSimulated()` | before writing a transform, a velocity, anything the world can see | always true |
 | `isMine()` | before touching the camera, the pointer, the HUD - anything about *this* player | true for the seated player's entity; for everything where none is seated |
 | `command()` | instead of reading the device inside a fixed update | the local command, where `isMine()` is true |
-| `isReplaying()` | before anything that should happen once, such as an effect, as a corrected client runs a tick again; `spawn` and `instantiate` do not ask for you, `instantiateOn` and `net().send` do | always false |
+| `isReplaying()` | before something of your own that should happen once, such as counting a shot or sending an event, as a corrected client runs a tick again; the calls that play, wait or make something ask for you, and so does `net().send` | always false |
 | `isAuthority()` | before deciding what is shared - a score, a door - or `instantiateShared` | always true |
 
 The first three take another entity too. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`, and `input().pressed(command(player), "Fire")`. Its shot is judged for the player too: `net().rewind(player)`. A tick that is run again leaves the parts out, so let the player's own behavior change what is [predicted](#predicted-state).

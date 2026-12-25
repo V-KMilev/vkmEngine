@@ -150,8 +150,7 @@ void Runner::takeView() {
     follow->target = m_eye;
     get<Transform>(lens).rotation = level(worldRotation());
     forEachPartWith<Mesh>([](EntityId, Mesh& mesh) { mesh.seenBy = SeenBy::AllButEye; });
-    const Transform at = get<Transform>(lens);
-    instantiate(view, at, lens);
+    instantiate(view, Transform{}, lens);
     input().setCursorMode(Vkm::Platform::CursorMode::Disabled);
     m_viewTaken = true;
 }

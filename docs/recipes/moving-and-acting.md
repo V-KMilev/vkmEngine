@@ -39,7 +39,7 @@ if (auto hit = cast(eye, forward, range)) damage(hit->entity);
 
 ## Make a prefab appear
 
-With a `PrefabRef impact;` field, `instantiateOn(impact, hit->entity, hit->point, hit->normal);` makes one where the line hit, facing in and riding a body that moves. `instantiate(impact, at, parent)` makes one anywhere, `keepNewest(made, most)` keeps the newest `most`, and the server's `instantiateShared` one for all.
+With a `PrefabRef impact;` field, `instantiateOn(impact, hit->entity, hit->point, hit->normal);` makes one where the line hit, facing in and riding a body that moves. `instantiate(impact, at)` makes one anywhere, `instantiate(sword, at, hand)` one in a hand, `keepNewest(made, most)` keeps the newest `most`, and the server's `instantiateShared` one for all.
 
 ## Do it later, or wait between two
 
