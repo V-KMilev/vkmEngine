@@ -208,7 +208,7 @@ class Engine {
         /**
          * @brief Show the frame in the window, if there is one, and then wait as long as the frame pacer says.
          *
-         * Behind a loading screen, a frame is not shown before its time for work has ended.
+         * Behind a loading screen, a frame is not shown before its time for work has ended, and the pacer does not hold it. A frame of a minimized window lasts a refresh of the display at least.
          */
         void present();
 

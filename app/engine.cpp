@@ -255,8 +255,9 @@ void Engine::present() {
     m_frame.times.worked = std::chrono::duration<double>(began - m_frame.clock.frameBegan()).count();
     PresentTimer* presents = m_frame.presents;
     if (presents) presents->drawn();
-    // All frames behind the loading screen get the same length, so that it moves evenly.
-    if (m_frame.loading && m_frame.work.covered()) {
+    // All frames behind the loading screen get the same length, so that it moves evenly. A frame cap does not hold them, because the load would take longer.
+    const bool behindLoading = m_frame.loading && m_frame.work.covered();
+    if (behindLoading) {
         PROFILE_SCOPE("CoverRest");
         m_frame.pacer.sleepUntil(m_frame.work.until());
     }
@@ -268,9 +269,14 @@ void Engine::present() {
         window->present();
         if (presents) presents->presented(m_frame.clock.frameBegan(), window->vsync(), m_frame.refresh);
     }
-    {
+    if (!behindLoading) {
         // A zone of its own, so that the wait for a frame cap does not look like a wait for the display.
         PROFILE_SCOPE("FrameLimiter");
+        if (m_frame.window && m_frame.window->isMinimized()) {
+            // The swap of a minimized window waits for nothing.
+            const std::chrono::duration<double> refresh(m_frame.refresh > 0.0f ? m_frame.refresh : FrameWork::DEFAULT_REFRESH);
+            m_frame.pacer.sleepUntil(m_frame.clock.frameBegan() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(refresh));
+        }
         m_frame.pacer.wait();
     }
     m_frame.times.waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();

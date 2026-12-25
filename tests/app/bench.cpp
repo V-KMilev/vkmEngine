@@ -134,7 +134,7 @@ void playTwoScenes(Game& game, const std::filesystem::path& root, const std::str
     const std::optional<Project> project = loadProject(root);
     REQUIRE(project);
     game.engine().open(*project);
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
 }
 
 std::filesystem::path reportOf(const std::filesystem::path& root) {
@@ -633,6 +633,24 @@ TEST("a run's picture is drawn at its own tier, as the next run begins a frame l
     REQUIRE(pictures.taken().size() == 2u);
     CHECK(pictures.taken()[0] == std::pair<std::string, std::string>("Low_spawn", "Low"));
     CHECK(pictures.taken()[1] == std::pair<std::string, std::string>("Max_spawn", "Max"));
+}
+
+TEST("a view of any name gets its picture in the report's folder, with the characters that no file's name may hold left out") {
+    const std::filesystem::path root = openProject("named");
+    writeText(
+        root / "bench.json",
+        R"({ "warmupSeconds": 0, "seconds": 0, "tiers": [{ "tier": "Low", "averageMs": 100, "low1Ms": 100 }],)"
+        R"( "views": [{ "name": "Dawn: harbor/2" }] })"
+    );
+    std::optional<BenchPlan> plan = Vkm::App::loadBenchPlan(root / "bench.json");
+    REQUIRE(plan);
+
+    Game game;
+    game.engine().addSystem<BenchSystem>(SystemStage::Simulation, std::move(*plan), &evenFrames);
+    game.run(FRAMES);
+
+    const std::filesystem::path asked = game.engine().graphics().consumeScreenshotRequest();
+    CHECK(asked == reportOf(root).parent_path() / "Low_Dawn harbor2.png");
 }
 
 TEST("a view that names no sun keeps the scene's, which a world arriving under the splash brings") {

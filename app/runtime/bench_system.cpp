@@ -407,7 +407,7 @@ void BenchSystem::endRun(Engine::FrameContext& ctx) {
 
     // After the last frame that counts, so that writing it costs none of them.
     ctx.graphics.saveScreenshot(
-        (m_plan.resultsDir / (std::string(name) + "_" + view.name + ".png")).string()
+        (m_plan.resultsDir / (std::string(name) + "_" + Engine::Roots::fileNameOf(view.name) + ".png")).string()
     );
 
     m_run = {};

@@ -84,7 +84,7 @@ TEST("a scene saved as the editor saves it is the world the game opens, on the p
 
     Game game;
     game.engine().open(projectAt(root));
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
     CHECK(SceneSerializer::saveToString(
         game.scene(),
         game.resources()
@@ -102,14 +102,14 @@ TEST("a played host refuses a project whose entry scene will not load, and one t
     writeText(root / Project::FILE, R"({"name": "Broken", "entryScene": "scenes/gone.json"})");
     Game failed;
     failed.engine().open(projectAt(root));
-    CHECK(!Vkm::App::bootPlayedWorld(failed.engine(), "play"));
-    CHECK(countInLog("Project 'Broken' has no world of its own to play") == 1);
+    CHECK(!Vkm::App::bootPlayedWorld(failed.engine()));
+    CHECK(countInLog("Project 'Broken' does not start: its entry scene did not load") == 1);
 
     writeText(root / Project::FILE, R"({"name": "Empty"})");
     Game empty;
     empty.engine().open(projectAt(root));
-    CHECK(!Vkm::App::bootPlayedWorld(empty.engine(), "serve"));
-    CHECK(countInLog("Project 'Empty' names no entry scene, so it has no world of its own to serve") == 1);
+    CHECK(!Vkm::App::bootPlayedWorld(empty.engine()));
+    CHECK(countInLog("Project 'Empty' names no entry scene, so it has no world to start in") == 1);
 }
 
 TEST("a played host's first world comes as any load: past the frames its loading screen covers, or with none at the end of its first frame") {
@@ -125,7 +125,7 @@ TEST("a played host's first world comes as any load: past the frames its loading
     Game bare;
     const FrameCount& bareRan = bare.engine().addSystem<FrameCount>(SystemStage::Editor);
     bare.engine().open(project);
-    REQUIRE(Vkm::App::bootPlayedWorld(bare.engine(), "serve"));
+    REQUIRE(Vkm::App::bootPlayedWorld(bare.engine()));
     CHECK(bareRan.frames == 1u);
     CHECK(bare.scene().entityCount() == 1u);
 
@@ -134,7 +134,7 @@ TEST("a played host's first world comes as any load: past the frames its loading
     covered.engine().addSystem<LoadingSystem>(SystemStage::Simulation);
     const FrameCount& coveredRan = covered.engine().addSystem<FrameCount>(SystemStage::Editor);
     covered.engine().open(project);
-    REQUIRE(Vkm::App::bootPlayedWorld(covered.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(covered.engine()));
     CHECK(coveredRan.frames > SceneChange::COVERED_FRAMES);
     CHECK(covered.scene().entityCount() == 1u);
 }
@@ -153,7 +153,7 @@ TEST("a played host says nothing of a camera while its world is on its way in un
     Game game;
     game.engine().addSystem<LoadingSystem>(SystemStage::Simulation);
     game.engine().open(projectAt(root));
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
     game.run(3);
     CHECK(countInLog("No active camera found for visibility") == 0);
 }

@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
     }
 
     Vkm::App::HostRole hashing;
-    hashing.plays = Vkm::App::PlayedWorld{"hash", "hashing"};
+    hashing.plays = true;
     return Vkm::App::runHost(2, argv, hashing, [&](Vkm::App::Host& host) {
         if (!host.start() || !host.playWorld()) return EXIT_FAILURE;
         Hasher& hasher = host.engine().addSystem<Hasher>(SystemStage::Editor, ticks, steps, expected);

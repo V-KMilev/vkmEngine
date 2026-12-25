@@ -77,7 +77,7 @@ int serve(int argc, char** argv, Vkm::App::Host& host) {
 
 int main(int argc, char** argv) {
     Vkm::App::HostRole server;
-    server.plays = Vkm::App::PlayedWorld{"serve", "serving"};
+    server.plays = true;
 
     const int status = Vkm::App::runHost(argc, argv, server, [&](Vkm::App::Host& host) {
         return serve(argc, argv, host);

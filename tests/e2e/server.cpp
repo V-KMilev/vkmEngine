@@ -130,11 +130,11 @@ TEST("vkm_server serves a project with no display, seats a player who joins, and
 
     AssetFolder::project().open();
     ScriptModule module;
-    REQUIRE(Vkm::App::bootGameplayModule(module, "playing"));
+    REQUIRE(Vkm::App::bootGameplayModule(module));
     Project project = loadProject(root).value_or(Project{});
     Game client;
     client.engine().open(project);
-    REQUIRE(Vkm::App::bootPlayedWorld(client.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(client.engine()));
     NetSession& net = client.engine().net();
     REQUIRE(module.setupNetwork(net, client.engine().carried()));
     REQUIRE(client.join(Address{0x7F000001u, server.port}, project.tickRate));
@@ -176,7 +176,7 @@ TEST("a server refuses a player whose game replicates other types, and both ends
     Project project = loadProject(root).value_or(Project{});
     Game client;
     client.engine().open(project);
-    REQUIRE(Vkm::App::bootPlayedWorld(client.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(client.engine()));
     NetSession& net = client.engine().net();
     REQUIRE(client.join(Address{0x7F000001u, server.port}, project.tickRate));
 
@@ -342,7 +342,7 @@ TEST("a game that hosts from its menu starts its server beside it, plays there, 
     noDisplay();
     AssetFolder::project().open();
     ScriptModule module;
-    REQUIRE(Vkm::App::bootGameplayModule(module, "playing"));
+    REQUIRE(Vkm::App::bootGameplayModule(module));
     Project project = loadProject(root).value_or(Project{});
     bool seated     = false;
     serveOnFreePort([&](uint16_t port) {
@@ -351,7 +351,7 @@ TEST("a game that hosts from its menu starts its server beside it, plays there, 
         std::filesystem::remove(log, ec);
         Game client;
         client.engine().open(project);
-        REQUIRE(Vkm::App::bootPlayedWorld(client.engine(), "play"));
+        REQUIRE(Vkm::App::bootPlayedWorld(client.engine()));
         NetSession& net = givenGame(client, project);
         REQUIRE(module.setupNetwork(net, client.engine().carried()));
         REQUIRE(net.host(port));

@@ -41,20 +41,14 @@ LogClaim claimLog(const std::filesystem::path& folder, const std::string& fileNa
  */
 std::string programName(int argc, char** argv);
 
-/// The words with which a host's messages say what it does with the world of its project.
-struct PlayedWorld {
-    const char* verb  = nullptr;  ///< "play" or "serve", as in "no world of its own to serve".
-    const char* doing = nullptr;  ///< "playing" or "serving", as in "build the project before serving it".
-};
-
 /**
  * @brief How one program differs from the others in the steps that every host takes (runProgram, Host::start).
  */
 struct HostRole {
-    std::string                shownAs;                 ///< The name in the message to the user when the program cannot start or an exception ends it. Empty for a console program.
-    std::filesystem::path      ownLogs;                 ///< The folder of its log when it runs without a project. Empty for none.
-    std::optional<PlayedWorld> plays;                   ///< Empty for a host that does not play the world of its project. One that plays it loads the gameplay module and the project in Host::start().
-    Shows                      shows = Shows::Nothing;
+    std::string           shownAs;                 ///< The name in the message to the user when the program cannot start or an exception ends it. Empty for a console program.
+    std::filesystem::path ownLogs;                 ///< The folder of its log when it runs without a project. Empty for none.
+    bool                  plays = false;           ///< Whether it plays the world of its project. Host::start() then loads the gameplay module and the project.
+    Shows                 shows = Shows::Nothing;
 };
 
 /**

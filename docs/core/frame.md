@@ -15,7 +15,7 @@ The engine runs a game in frames. Each frame reads what arrived, moves the world
 5. **It runs the stages once for the frame**, each with its systems' `update`.
 6. **It moves to the next scene**, if one was asked for and is whole.
 7. **It sends** the other end of a network session what the ticks made.
-8. **It shows the picture**, and waits if the frame rate has a cap.
+8. **It shows the picture**, and waits if the frame rate has a cap. A cap never holds a frame behind the loading screen. A frame of a minimized window lasts a refresh of the display at least, because the display does not hold it.
 9. **It collects the errors** that were reported, so the next frame can show them.
 
 The events that wait on the bus are delivered just before the Simulation stage, once in each tick and once for the frame ([Events](events.md)).

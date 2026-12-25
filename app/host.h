@@ -102,10 +102,9 @@ int runHost(int argc, char** argv, const HostRole& role, const std::function<int
  * Call it before any scene is read.
  *
  * @param module Gets the loaded module. It must outlive the Engine whose behaviors it holds.
- * @param doing  "playing" or "serving", for the message when there is no module.
  * @return False when there is no module or it was refused (ScriptModule::load). The log says why.
  */
-bool bootGameplayModule(Engine::ScriptModule& module, const char* doing);
+bool bootGameplayModule(Engine::ScriptModule& module);
 
 /**
  * @brief Load the world of the session's project, its entry scene, and run frames until it is there.
@@ -113,9 +112,8 @@ bool bootGameplayModule(Engine::ScriptModule& module, const char* doing);
  * Call it after Engine::open().
  *
  * @param engine The engine that gets the world.
- * @param verb   "play" or "serve", for the message when there is no world.
  * @return False when the project has no entry scene, or the scene does not load. The log says which. True when the window was closed first.
  */
-bool bootPlayedWorld(Engine::Engine& engine, const char* verb);
+bool bootPlayedWorld(Engine::Engine& engine);
 
 } // namespace Vkm::App

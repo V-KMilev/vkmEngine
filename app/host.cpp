@@ -35,7 +35,7 @@ bool Host::start() {
     if (m_role.plays) {
         // The project holds the asset table and the module.
         if (Roots::projectRoot().empty()) {
-            LOG_ERROR("No project to %s: name its folder on the command line", m_role.plays->verb);
+            LOG_ERROR("No project: name its folder on the command line");
             return false;
         }
         Engine::AssetFolder& assets = Engine::AssetFolder::project();
@@ -45,7 +45,7 @@ bool Host::start() {
             const std::string root = assets.root().string();
             LOG_ERROR("%s has no asset table, so none of its assets loads: cook it with `vkm cook %s`", root.c_str(), root.c_str());
         }
-        if (!bootGameplayModule(m_module, m_role.plays->doing)) return false;
+        if (!bootGameplayModule(m_module)) return false;
     }
     m_engine.emplace();
     if (m_role.plays) m_engine->open(m_project);
@@ -55,7 +55,7 @@ bool Host::start() {
 
 bool Host::playWorld() {
     VKM_ASSERT(m_engine && m_role.plays, "a host that plays a world of its own plays it once started");
-    return bootPlayedWorld(*m_engine, m_role.plays->verb);
+    return bootPlayedWorld(*m_engine);
 }
 
 void Host::run() {
@@ -77,18 +77,14 @@ int runHost(int argc, char** argv, const HostRole& role, const std::function<int
     });
 }
 
-bool bootGameplayModule(Engine::ScriptModule& module, const char* doing) {
+bool bootGameplayModule(Engine::ScriptModule& module) {
     const std::filesystem::path modulePath = Roots::gameplayModule();
     // There is no event bus and no earlier module yet.
     switch (module.load(modulePath, nullptr)) {
         case Engine::ModuleLoad::Loaded:
             return true;
         case Engine::ModuleLoad::Missing:
-            LOG_ERROR(
-                "No gameplay module at '%s' - build the project before %s it",
-                modulePath.string().c_str(),
-                doing
-            );
+            LOG_ERROR("No gameplay module at '%s': build the project first", modulePath.string().c_str());
             return false;
         case Engine::ModuleLoad::Refused:
             return false;
@@ -96,14 +92,10 @@ bool bootGameplayModule(Engine::ScriptModule& module, const char* doing) {
     return false;
 }
 
-bool bootPlayedWorld(Engine::Engine& engine, const char* verb) {
+bool bootPlayedWorld(Engine::Engine& engine) {
     const Engine::Project& project = engine.project();
     if (project.entryScene.empty()) {
-        LOG_ERROR(
-            "Project '%s' names no entry scene, so it has no world of its own to %s",
-            project.name.c_str(),
-            verb
-        );
+        LOG_ERROR("Project '%s' names no entry scene, so it has no world to start in", project.name.c_str());
         return false;
     }
     // The scene is asked for as in a running game, so there is only one way to load one.
@@ -117,7 +109,7 @@ bool bootPlayedWorld(Engine::Engine& engine, const char* verb) {
     );
     if (!engine.runUntil([&] { return came->has_value(); })) return true;
     if (!**came) {
-        LOG_ERROR("Project '%s' has no world of its own to %s", project.name.c_str(), verb);
+        LOG_ERROR("Project '%s' does not start: its entry scene did not load", project.name.c_str());
         return false;
     }
     return true;

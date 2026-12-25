@@ -11,7 +11,7 @@ Some work would make a frame late if one frame did all of it: sending a picture 
 The budget is a share of the display's refresh (`FrameContext::refresh`). A display that names none, such as a host with no window, counts as 60 Hz (`DEFAULT_REFRESH`). The Engine begins the budget once a frame, before the Transform stage, once the screens have said whether they cover the frame (`FrameWork::beginFrame`, `SceneChange::covered`).
 
 - **In play** the work takes `PLAY_SHARE` of the refresh of the CPU, and as much of the GPU. That is too little to be seen.
-- **Under the loading screen or the splash**, which hide the whole frame, the work runs until `COVER_SHARE` of the refresh after the frame began (`Clock::frameBegan`), and the GPU gets as much. The rest of the refresh is for the cover's own draw and the present. A covered frame always gives the CPU at least the share of play, however slow its frames are. Under a loading screen the frame then rests until that end (`FrameWork::until`), so the cover moves evenly.
+- **Under the loading screen or the splash**, which hide the whole frame, the work runs until `COVER_SHARE` of the refresh after the frame began (`Clock::frameBegan`), and the GPU gets as much. The rest of the refresh is for the cover's own draw and the present. A covered frame always gives the CPU at least the share of play, however slow its frames are. Under a loading screen the frame then rests until that end (`FrameWork::until`), so the cover moves evenly. A frame cap does not hold it, so a load takes no longer with one.
 - **A world that stands still**, as in the editor out of play or in a paused game, is on screen. So it gets the share of play.
 
 A piece that costs more than the budget still runs, one a frame, and that frame is late by it.

@@ -91,7 +91,7 @@ TEST("a behavior reads the game it is played in, as the host opened it") {
 
     Game game;
     game.engine().open(tower);
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
     game.run(2);
 
     CHECK(GameReader::read == "Tower Climb 0.3.0");

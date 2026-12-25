@@ -199,9 +199,10 @@ struct Frame {
     bool                 covered = false;
 };
 
-std::vector<Frame> arrive(bool screen, float refresh, float inPlay) {
+std::vector<Frame> arrive(bool screen, float refresh, float inPlay, int cap = 0) {
     std::vector<Frame> frames;
     Game game;
+    game.engine().pacer().setRate(cap);
     game.engine().addSystem<Display>(SystemStage::Input, refresh, inPlay);
     game.systems().render.setBackend(std::make_unique<Owing>(), game.engine().window());
     if (screen) game.engine().addSystem<LoadingSystem>(SystemStage::Simulation);
@@ -256,6 +257,42 @@ TEST("a frame the loading screen covers lasts its share of the display's refresh
         const int covered = coveredIn(frames);
         REQUIRE(static_cast<int>(frames.size()) == covered + IN_PLAY + 1);
         checkWentOn(frames, static_cast<size_t>(covered));
+    }
+}
+
+TEST("a frame cap holds the frames in play and none that the loading screen covers, so a load takes no longer with one") {
+    constexpr int CAP = 10;
+    constexpr double PERIOD = 1.0 / CAP;
+    const std::vector<Frame> frames = arrive(true, FrameWork::DEFAULT_REFRESH, 0.0f, CAP);
+    const int covered = coveredIn(frames);
+    REQUIRE(covered >= OWED);
+    REQUIRE(static_cast<int>(frames.size()) == covered + IN_PLAY + 1);
+
+    // A cap counts from the end of the first frame that waits for it, and never holds that one.
+    const FrameWork::TimePoint lifted = frames[static_cast<size_t>(covered)].began;
+    CHECK(std::chrono::duration<double>(lifted - frames.front().began).count() < (covered - 1) * PERIOD);
+    CHECK(std::chrono::duration<double>(frames.back().began - lifted).count() >= (IN_PLAY - 1) * PERIOD);
+}
+
+TEST("a frame in play of a minimized window lasts a refresh of the display, without a cap too") {
+    // GLFW's null platform has one monitor, at 60 Hz.
+    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+    Game windowed;
+    windowed.engine().openWindow(
+        "test",
+        Vkm::Platform::WindowMode::Windowed,
+        std::make_unique<BareSurface>()
+    );
+    const Waits& waits = windowed.engine().addSystem<Waits>(SystemStage::Input);
+    glfwIconifyWindow(windowed.engine().window()->glfwWindow());
+    windowed.run(IN_PLAY + 1);
+
+    const std::vector<Waits::Seen>& frames = waits.frames();
+    REQUIRE(static_cast<int>(frames.size()) == IN_PLAY + 1);
+    for (size_t i = 1; i < frames.size(); ++i) {
+        const double lasted = std::chrono::duration<double>(frames[i].began - frames[i - 1].began).count();
+        // A microsecond for the clock's nanosecond steps and a float's rounding.
+        CHECK(lasted >= FrameWork::DEFAULT_REFRESH - 1e-6);
     }
 }
 

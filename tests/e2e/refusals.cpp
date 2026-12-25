@@ -97,11 +97,11 @@ TEST("a host refuses a project it cannot play or cook, and a folder that is no p
     const std::string noProject = quoted + " is not a project: no project.json in it or above it";
 
     expectRefused({
-        {RUNTIME, {unbuilt}, "build the project before playing it"},
-        {SERVER, {unbuilt}, "build the project before serving it"},
+        {RUNTIME, {unbuilt}, ": build the project first"},
+        {SERVER, {unbuilt}, ": build the project first"},
         {RUNTIME, {stale}, "was built against " VKM_ENGINE_NAME " 0.0.0 but this is " VKM_ENGINE_VERSION ". Rebuild the module (vkm build)."},
         {SERVER, {offline}, "has no vkmSetupNetwork entry, so it cannot take players"},
-        {SERVER, {worldless}, "has no world of its own to serve"},
+        {SERVER, {worldless}, "names no entry scene, so it has no world to start in"},
         {COOK, {missing}, "loaded with 1 failure(s)"},
         {COOK, {logoless}, "Failed to load 'project.json'"},
         {RUNTIME, {nowhere.string()}, noProject},

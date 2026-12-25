@@ -161,7 +161,7 @@ VKM_PLATFORM_PREFER_DISCRETE_GPU()
 int main(int argc, char** argv) {
     Vkm::App::HostRole game;
     game.shownAs = Vkm::App::programName(argc, argv);
-    game.plays   = Vkm::App::PlayedWorld{"play", "playing"};
+    game.plays   = true;
     game.shows   = Vkm::App::Shows::Frames;
 
     const int status = Vkm::App::runHost(argc, argv, game, [&](Vkm::App::Host& host) {

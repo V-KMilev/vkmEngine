@@ -83,11 +83,11 @@ TEST("a project cooked by vkm_cook plays from its table alone as its behaviors s
     REQUIRE(!std::filesystem::exists(root / Roots::Folder::assets));
     AssetFolder::project().open();
     ScriptModule module;
-    REQUIRE(Vkm::App::bootGameplayModule(module, "playing"));
+    REQUIRE(Vkm::App::bootGameplayModule(module));
     Project project = loadProject(root).value_or(Project{});
     Game game;
     game.engine().open(project);
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
     const EntityId crate = entityNamed(game.scene(), "Crate");
     REQUIRE(crate);
 

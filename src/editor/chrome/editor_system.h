@@ -86,7 +86,7 @@ class EditorSystem : public System {
         void shutdown(FrameContext& ctx) override;
 
     private:
-        static constexpr int IDLE_FRAMERATE = 15;  ///< The most frames a second while no window of the editor has the focus and no play session runs.
+        static constexpr int IDLE_FRAMERATE = 15;  ///< The most frames a second while no window of the editor has the focus and no play session runs. The loading screen is not held to it.
 
     private:
         /**

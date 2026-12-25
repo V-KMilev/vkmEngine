@@ -80,7 +80,7 @@ TEST("a program is called as it was started, so a packaged game's runtime tells 
 TEST("a host that plays a project never cooked says so once, with the command that cooks it") {
     const std::filesystem::path root = openProject("raw");
     Vkm::App::HostRole role;
-    role.plays = Vkm::App::PlayedWorld{"play", "playing"};
+    role.plays = true;
     Vkm::Engine::ScriptModule module;
     Vkm::App::Host host(role, Vkm::Engine::Project{}, module);
     CHECK(!host.start());
@@ -93,11 +93,11 @@ TEST("a host that plays a project and is given none says so, and not that a proj
     const std::filesystem::path was = Roots::projectRoot();
     Roots::setProjectRoot({});
     Vkm::App::HostRole role;
-    role.plays = Vkm::App::PlayedWorld{"play", "playing"};
+    role.plays = true;
     Vkm::Engine::ScriptModule module;
     Vkm::App::Host host(role, Vkm::Engine::Project{}, module);
     CHECK(!host.start());
-    CHECK(countInLog("No project to play: name its folder on the command line") == 1);
+    CHECK(countInLog("No project: name its folder on the command line") == 1);
     CHECK(countInLog("No gameplay module") == 0);
     Roots::setProjectRoot(was);
 }

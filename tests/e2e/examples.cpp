@@ -55,7 +55,7 @@ std::optional<Project> openExample(const fs::path& root, ScriptModule& module) {
     AssetFolder::engine().open();
     AssetFolder::project().open();
     std::optional<Project> project = loadProject(root);
-    if (!project || !Vkm::App::bootGameplayModule(module, "playing")) return std::nullopt;
+    if (!project || !Vkm::App::bootGameplayModule(module)) return std::nullopt;
     return project;
 }
 
@@ -82,7 +82,7 @@ void play(const std::string& played) {
 
     Game game;
     game.engine().open(*project);
-    REQUIRE(Vkm::App::bootPlayedWorld(game.engine(), "play"));
+    REQUIRE(Vkm::App::bootPlayedWorld(game.engine()));
     module.setupNetwork(game.engine().net(), game.engine().carried());
     CHECK(awaitAsyncLoads(game.resources()));
     game.run(TICKS, [&](int) { Vkm::App::closeMenus(game.scene()); });
