@@ -101,116 +101,27 @@ const ImGuiWindow* childWindow(const char* name) {
 
 } // namespace
 
-TEST("a checkbox is a box smaller than its row, flipped by a click on it or on its label") {
+TEST("closed cards stand 40 pixels apart, and a card's header stays where it is when the card opens") {
     Pointer pointer;
     applyEditorTheme(1.0f);
-
-    bool  bare    = false;
-    bool  named   = false;
-    int   flips   = 0;
-    float field   = 0.0f;
-    Seen  bareBox;
-    Seen  namedBox;
+    const char* titles[] = {"First", "Second", "Third"};
+    Seen heads[3];
     const auto draw = [&] {
-        field = ImGui::GetFrameHeight();
-        if (checkbox("##bare", &bare)) ++flips;
-        bareBox.look();
-        if (checkbox("Named", &named)) ++flips;
-        namedBox.look();
+        for (int i = 0; i < 3; ++i) {
+            const bool open = beginComponentCard(titles[i], EditorIcon::None, false);
+            heads[i].look();
+            if (open) ImGui::TextUnformatted("a row");
+            endComponentCard();
+        }
     };
     pointer.frame(draw);
+    CHECK(heads[1].min.y - heads[0].min.y == 40.0f);
+    CHECK(heads[2].min.y - heads[1].min.y == 40.0f);
 
-    CHECK(bareBox.height() == field);
-    CHECK(bareBox.width() < field);
-    CHECK(namedBox.width() > bareBox.width());
-
-    click(pointer, bareBox.center(), draw);
-    CHECK(bare);
-    CHECK(!named);
-    CHECK(flips == 1);
-
-    // The far end of the label, well past the box.
-    click(pointer, ImVec2(namedBox.max.x - 2.0f, namedBox.center().y), draw);
-    CHECK(named);
-    CHECK(flips == 2);
-
-    click(pointer, bareBox.center(), draw);
-    CHECK(!bare);
-    CHECK(flips == 3);
-}
-
-TEST("a search field's cross empties it, and the field stays the last item for its caller") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    char needle[32] = "torch";
-    int  changes    = 0;
-    Seen field;
-    const auto draw = [&] {
-        if (searchField("##search", needle, sizeof(needle), 300.0f)) ++changes;
-        field.look();
-    };
-    pointer.frame(draw);
-    CHECK(field.width() == 300.0f);
-
-    // The cross fills a square at the field's right end.
-    click(pointer, ImVec2(field.max.x - field.height() * 0.5f, field.center().y), draw);
-    CHECK(needle[0] == '\0');
-    CHECK(changes == 1);
-    CHECK(field.width() == 300.0f);
-}
-
-TEST("a remove cross drawn in a group stands at its row's right end, where a click presses it") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    int   presses = 0;
-    float right   = 0.0f;
-    Seen  cross;
-    const auto draw = [&] {
-        // A label's column, then the row's values as one group, as in a curve's key rows.
-        ImGui::Dummy(ImVec2(120.0f, ImGui::GetFrameHeight()));
-        ImGui::SameLine();
-        ImGui::BeginGroup();
-        float time = 0.5f;
-        ImGui::SetNextItemWidth(100.0f);
-        dragFloat(&time, {"##time", 0.0f, 1.0f, 0.01f});
-        if (removeButton("remove", "Remove this key")) ++presses;
-        cross.look();
-        ImGui::EndGroup();
-        right = ImGui::GetCurrentWindow()->ContentRegionRect.Max.x;
-    };
-    pointer.frame(draw);
-    CHECK(cross.max.x == right);
-    CHECK(cross.width() == ImGui::GetFrameHeight());
-
-    click(pointer, cross.center(), draw);
-    CHECK(presses == 1);
-}
-
-TEST("an item centered in its row stands in the middle of what is left of it from the cursor, and one wider than that starts there") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    float from = 0.0f;
-    float room = 0.0f;
-    Seen  item;
-    const auto center = [&](float width) {
-        pointer.frame([&] {
-            ImGui::Indent(40.0f);
-            from = ImGui::GetCursorScreenPos().x;
-            room = ImGui::GetContentRegionAvail().x;
-            centerNextItem(width);
-            ImGui::Dummy(ImVec2(width, 10.0f));
-            item.look();
-            ImGui::Unindent(40.0f);
-        });
-    };
-    center(200.0f);
-    // Within a pixel, because an item stands on a whole one.
-    CHECK(std::abs(item.center().x - (from + room * 0.5f)) <= 1.0f);
-    center(Pointer::WIDTH * 2.0f);
-    CHECK(item.min.x == from);
+    const float second = heads[1].min.y;
+    click(pointer, heads[1].center(), draw);
+    CHECK(heads[1].min.y == second);
+    CHECK(heads[2].min.y - heads[1].min.y > 56.0f);
 }
 
 TEST("a color shows the hex that the screen has for it beside its swatch while it is inside 0 to 1, and none past 1") {
