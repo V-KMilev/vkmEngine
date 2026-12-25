@@ -888,8 +888,8 @@ void GLLightmapBaker::lookOver(const glm::vec3& travels, float source, const Cel
         spread = std::max(spread, rise * source);
         top    = std::max(top, c.max.z);
     }
-    // Over a depth of the cell's own, its steps stay as fine whatever stands above it.
-    if (source == 0.0f) top = seen.max.z;
+    // The sky's depth is the cell's own, so its steps stay as fine whatever stands above it (drawCasters()).
+    if (planned().kind == LightKind::Sky) top = seen.max.z;
 
     const float across = 2.0f * (around + spread);
     const float finest = 0.5f * cell.texel;

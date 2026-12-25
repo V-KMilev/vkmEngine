@@ -515,6 +515,25 @@ TEST("a level its file's settings ask for reads the lightmap of the part it is m
     CHECK(loadedMesh("assets/pebble.obj:mesh0").chartsOf == "assets/pebble.obj:mesh0");
 }
 
+TEST("a level asked for after its mesh was unwrapped reads that mesh's lightmap too, and the unwrapped mesh is not made again") {
+    const fs::path root = openCookingProject();
+    writeText(root / "assets/rock.obj", sphereObj(1.0f));
+    const std::string base = "assets/rock.obj:mesh0";
+    REQUIRE(Cook::cookFile(AssetFolder::project(), "assets/rock.obj"));
+    REQUIRE(unwrapped(base));
+    const fs::path charted = cookedOf(base, LIGHTMAP_USE);
+    const auto marks = markFiles(root);
+
+    writeText(root / "assets/rock.obj.import", R"({"lods": {"mesh0": [0.5], "mesh0:lod1": [0.5]}})");
+    const std::string level = LOD::levelName(base, 1);
+    // The first load of it cooks it.
+    CHECK(loadedMesh(level).chartsOf == base);
+    CHECK(loadedMesh(LOD::levelName(level, 1)).chartsOf == base);
+    CHECK(loadedMesh(base).chartsOf == base);
+    CHECK(cookedOf(base, LIGHTMAP_USE) == charted);
+    CHECK(touched(marks).empty());
+}
+
 TEST("a cook from nothing of a ship writes its mesh, plain and unwrapped, and the level made from each byte for byte as the last did") {
     const fs::path ship     = testProjects() / "stress/assets/models/dutch_ship_medium";
     const std::string mesh  = "assets/ship/dutch_ship_medium_1k.gltf:mesh0";

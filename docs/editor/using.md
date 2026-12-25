@@ -51,7 +51,7 @@ A prefab is an entity, with all under it, kept in a file to be used many times. 
 
 ## Creating
 
-**Entity > Create** places a new entity where you look: on the first surface at the center of the view, else on the ground, else ahead of you. A camera takes the view's own place and direction. A terrain and a sea stay at the origin. **Create > UI** makes the engine's own controls ([the controls](../ui/using.md#the-engines-controls)). A control goes on the canvas or the element that is selected, else on the scene's first canvas that shows. When there is none, a canvas is made in the same step.
+**Entity > Create** places a new entity where you look: on the first surface at the center of the view, else on the ground, else ahead of you. A lamp and a spot hang above it, [where they light it well](../recipes/light-a-scene.md), and a spot shines straight down. A camera takes the view's own place and direction. A terrain and a sea stay at the origin. **Create > UI** makes the engine's own controls ([the controls](../ui/using.md#the-engines-controls)). A control goes on the canvas or the element that is selected, else on the scene's first canvas that shows. When there is none, a canvas is made in the same step.
 
 **All basic shapes share one material,** and all cubes one mesh. They are the engine's own files, copied into the project the first time a scene uses them ([The engine's own files](../pipeline/importing.md#the-engines-own-files)). To give a shape a material of its own, use **Duplicate** on the Mesh card, or **New** in the Assets window. The next save writes it into `assets/materials/`. A material that is part of a model cannot be changed, so the card then has **Edit a Copy** instead, which gives the entity a `.material` of its own and opens it.
 

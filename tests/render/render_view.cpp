@@ -435,6 +435,41 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     CHECK(countInLog("farthest from the eye are left out") == 1);
 }
 
+TEST("where baked lights take every place of a frame, no live one shines, not even beside the eye, and it says so once") {
+    World frame;
+    frame.chrome.viewport = {0, 0, 320, 180};
+    const EntityId eye = frame.scene.createEntity();
+    frame.scene.add(eye, Transform{});
+    frame.scene.add(eye, Camera{});
+
+    const EntityId torch = frame.scene.createEntity();
+    frame.scene.add(torch, Transform{});
+    frame.scene.add(torch, generateLight(LightType::Point));
+    Light baked = generateLight(LightType::Point);
+    baked.shadows = LightShadows::Baked;
+    Transform beyond;
+    beyond.position = {0.0f, 0.0f, -10000.0f};
+    for (uint32_t k = 0; k < Config::MAX_LIGHTS; ++k) {
+        const EntityId lamp = frame.scene.createEntity();
+        frame.scene.add(lamp, beyond);
+        frame.scene.add(lamp, baked);
+    }
+
+    VisibilitySystem cull;
+    RenderView view;
+    DecalTable decals;
+    for (int look = 0; look < 2; ++look) {
+        beginWork(frame);
+        cull.update(frame);
+        view.build(frame.scene, frame, decals);
+    }
+
+    CHECK(view.lists.lights.size() == Config::MAX_LIGHTS);
+    for (const LightData& light : view.lists.lights) CHECK(light.entitySlot != torch.slot());
+    CHECK(countInLog("so no other one shines") == 1);
+    CHECK(countInLog("farthest from the eye are left out") == 0);
+}
+
 TEST("a scene's decals come with the box around them and the median of their widest sides, and a box of no volume lays nothing") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};

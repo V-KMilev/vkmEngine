@@ -8,6 +8,7 @@ Light in a scene comes from two places. **Direct light** comes straight from a `
 
 `Light` and its fields are in `src/engine/ecs/component/light/light.h`. A light stands where its entity's `Transform` is. A sun and a spot shine along the entity's forward direction, -Z.
 
+- **`intensity`** is how bright it is. A sun shines alike everywhere. The light of a lamp or a spot falls off with the square of the distance, so one of 12 lights the floor 2 m below it as a sun of 3 does.
 - **`radius`** is how far the light of a lamp or a spot reaches, in meters. It ends there, so a small one costs less.
 - **`sourceRadius`** is the size of the light: the radius of a lamp or a spot in meters, or the angle of a sun's radius in radians. A larger light has a larger highlight and softer baked shadows, and a larger sun is drawn larger in the sky.
 - **`flicker`** makes a lamp or a spot waver as a fire does, by the world's clock (`flickerWave`). It never changes `intensity`, so your code reads the steady value and the scene saves it. A sun does not flicker.
@@ -62,7 +63,8 @@ A `Baked` light has the shadows of fixed meshes baked into lightmaps, images tha
 **The sky is baked too,** for everything that takes baked light: how much of the sky each texel sees. That darkens the ambient light under a roof.
 
 - **What takes baked light** is a fixed mesh (`Mesh::movable` off), a terrain chunk or a plant. Its mesh must have lightmap coordinates (`MeshAsset::lightmapUVs`), which the cook [makes for it](../pipeline/importing.md#lightmap-coordinates), and its material must be opaque. Cut-outs, glass, water and what moves are lit live.
-- **At most four baked lights reach one place** (`GLLightmaps::CHANNELS`). Lamps that never light the same place do not count against each other, so a level can hold any number of them. A directional light reaches every place. A light that finds no room stays live, and the log names it once.
+- **At most four baked lights reach one place** (`GLLightmaps::CHANNELS`). Lamps that never light the same place do not count against each other, so a level can hold many of them. A directional light reaches every place. A light that finds no room stays live, and the log names it once.
+- **Every baked light is one of the 256 that a frame lights** (`MAX_LIGHTS`), however far from the eye it is, and it is kept before a live one that is no sun. So a level with 256 of them has no live lamp and no torch, and the log says so.
 - **The detail is the scene's.** `BakedLightSettings::detail` is how many texels a meter of a surface takes, 8 by default. Twice the detail takes four times the memory. The **Baked Light** card in the Inspector shows how many pages the scene takes, and their memory. A scene that would fill more pages than the lightmaps' array holds (`GLTexturePages::MOST_LAYERS`) is baked at half the detail, halved again as often as it takes, down to `BakedLightSettings::LEAST_DETAIL`, and the log says so. What the least detail still leaves over is lit live, and the log says how many.
 - **One mesh takes one page at the most,** which is 255 meters of a square floor at 8 texels a meter. A larger floor gets a coarser shadow, so make it of several meshes.
 - **A bake is used only while it is true.** A baked light that moves is live until it holds still, and then it is baked again. A fixed mesh that moved is lit live. So is one that draws a level of detail with lightmap coordinates of its own.

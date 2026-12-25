@@ -18,7 +18,7 @@ The forward fragment shader is `shaders/opengl/scene/forward/pbr/`. Its lobes ar
 
 The view's frustum is cut into clusters: `CLUSTER_X` by `CLUSTER_Y` tiles of the screen, by `CLUSTER_Z` slices of depth. The ClusterCull pass marks what reaches each cluster, a bit for each light and for each reflection probe of the frame. A surface and a particle take only the lights of the cluster they lie in, and a froxel, a cell of the fog, those of the clusters it spans (`nextLight` in `shaders/opengl/include/cluster_grid.glsl`). A surface and a particle take its probes the same way (`clusterProbes`), so a probe costs only the pixels near its box. The fog and the captures take no probe.
 
-A frame lights at most `MAX_LIGHTS`, the size of the light buffer. Past that, the view keeps the key light, the directional lights and those that a lightmap bakes. Then it keeps those whose reach comes nearest the eye, in the order it gathered them. It says once that the rest were left out.
+A frame lights at most `MAX_LIGHTS`, the size of the light buffer. Past that, the view keeps the key light, then the directional lights, then those that a lightmap bakes, wherever they are, and then those whose reach comes nearest the eye. It keeps them in the order it gathered them. The log says once that the rest are left out, and once where the first three kinds take every place, because then no other light shines.
 
 ## Shadow atlas
 

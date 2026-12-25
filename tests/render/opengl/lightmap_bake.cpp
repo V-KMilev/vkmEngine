@@ -1115,6 +1115,20 @@ TEST("a roof's penumbra on the ground is as wide as the sun's size makes it from
     }
 }
 
+TEST("a sun of no size bakes the shade of a roof that stands above its cell") {
+    LightmapBake bake;
+    ResourceManager& r = bake.resources();
+    LightData shining  = sun({0.0f, -1.0f, 0.0f});
+    shining.sourceRadius = 0.0f;
+    const Fixed roof{r.add(block(), "test:roof"), placed({0.0f, 10.0f, 0.0f}, {4.0f, 0.2f, 4.0f}), true};
+    bake.bake({{r.add(plate(20.0f), "test:plate")}, roof}, {shining});
+    const Texels page   = bake.page(0);
+    const Square square = bake.squares()[0];
+    const auto litAt = [&](uint32_t at) { return page.mask[(size_t(square.y + at) * PAGE + square.x + at) * 4]; };
+    CHECK(litAt(square.side / 2) == 0.0f);
+    CHECK(litAt(square.side / 8) == 1.0f);
+}
+
 TEST("a post's shadow is as it is alone under a roof high above, whose penumbra does not reach it") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();

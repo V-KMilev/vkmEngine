@@ -58,7 +58,7 @@ R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
 The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (`LIGHTMAP_USE`), beside the plain mesh and not instead of it. An import does not wait for them, and a mesh that moves never has them.
 
 - **The world says which meshes** (`meshesToUnwrap`): those of its fixed, opaque entities and of its terrains' plants that have no coordinates yet.
-- **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs.
+- **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs. A level that is asked for later is made from the unwrapped mesh too, by the cook of the model.
 - **A load takes the unwrapped mesh where it is current,** and the plain one otherwise (`servingRow`). Nothing has to ask for it. When the plain mesh changes, its unwrapped row goes with it.
 - **The editor** unwraps on a thread beside its cook. It stops at once when the world no longer wants the mesh, or when the mesh's file is saved. Once the row is there, the editor reads the mesh again as it does any changed asset.
 - **`vkm_cook`** unwraps after each world that it loads. A package carries one cooked file of a mesh: the unwrapped one where a world wants it.

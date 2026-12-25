@@ -55,7 +55,7 @@ struct RenderView {
     struct SceneLists {
         static constexpr size_t PARTICLE_BLENDS = static_cast<size_t>(ParticleBlend::Count);
 
-        std::vector<LightData>   lights;    ///< The enabled ones, in world space.
+        std::vector<LightData>   lights;    ///< Those that are not hidden, in world space; Config::MAX_LIGHTS at the most.
         std::optional<uint32_t>  keyIndex;  ///< The key light's index in `lights` (findKeyLight); none when the scene has none.
         std::vector<ProbeData>   probes;
         DecalSet                 decals;    ///< The scene's, as the DecalTable build() was given keeps them; the backend draws those the camera sees.

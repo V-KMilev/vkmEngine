@@ -93,7 +93,7 @@ In a network game, each player's computer points the camera at its own character
 
 **Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it.
 
-- When a mesh breaks its promise, the engine finds it after some frames. The log says so once, and everything is worked out again.
+- Each time a mesh breaks its promise, the level's baked light is made again. The log names the first mesh that does, once a world: turn `movable` on for it. One that moved is found only after some frames.
 - A skinned mesh, water with waves and a viewmodel are never kept, whatever they promise.
 - While you edit in the editor, nothing is kept, so you can move a fixed mesh there.
 

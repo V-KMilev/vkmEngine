@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "ecs/component/light/light.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
@@ -192,6 +193,12 @@ TEST("the engine's default scene is a camera, a sun and a cube, whose files a pr
     size_t cameras = 0;
     scene.forEach<Camera>([&](EntityId, const Camera& camera) { cameras += camera.active; });
     CHECK(cameras == 1u);
+    size_t suns = 0;
+    scene.forEach<Light>([&](EntityId, const Light& light) {
+        // Turned into a lamp or a spot it shines too.
+        suns += light.type == LightType::Directional && light.radius > 0.0f && light.outerConeAngle > 0.0f;
+    });
+    CHECK(suns == 1u);
     size_t shown = 0;
     scene.forEach<Mesh>([&](EntityId, const Mesh& mesh) {
         shown += mesh.mesh && mesh.material && !resources.get(mesh.mesh).vertices.empty();

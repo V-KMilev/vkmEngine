@@ -67,7 +67,8 @@ class VisibilitySystem : public System {
         /// A warning an object calls for, logged once.
         enum class Warning : uint8_t {
             None,
-            MovedFixed,       ///< A cached fixed mesh moved or changed while the world ran. The next frame works every object out again.
+            MovedFixed,       ///< A cached fixed mesh was found to have moved or changed while the world ran. The next frame works every object out again.
+            ShownFixed,       ///< A fixed mesh was hidden, shown or given another mesh while the world ran, which its own columns tell at once.
             WaterAsMaterial,  ///< Water drawn as its material: on a skinned mesh, or past the ObjectDraw::MAX_WATERS-th.
             Uncharted,        ///< A fixed opaque mesh without lightmap charts, where no cook makes them. It is lit live.
         };
@@ -327,7 +328,7 @@ class VisibilitySystem : public System {
         uint32_t                     m_plantCount = 0;  ///< TerrainFrame::plants' length last frame.
         std::vector<PlantRecord>     m_plantRecords;    ///< Per plant group.
 
-        uint64_t m_fixedMovedEpoch  = UINT64_MAX;  ///< Scene::epoch() in which a moved fixed mesh was last logged.
+        uint64_t m_fixedMovedEpoch  = UINT64_MAX;  ///< Scene::epoch() in which a fixed mesh that broke its promise was last logged.
         bool     m_posedWaterLogged = false;
         std::vector<MeshHandle> m_uncharted;       ///< Meshes logged as lit live for want of charts, once a run.
         uint64_t m_world            = 0;           ///< Scene::epoch() of the last frame, read or not.

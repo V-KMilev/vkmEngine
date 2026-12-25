@@ -30,7 +30,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [Lighting](render/lighting.md)
 
-- **Lights**: suns, lamps and spots, with a size and a flicker - 256 in a frame, and past them the farthest are left out.
+- **Lights**: suns, lamps and spots, with a size and a flicker - 256 in a frame, the suns first, then the baked ones and then the nearest.
 - **Live shadows** - from one sun, two lamps, and six spots, or two beside a sun.
 - **Baked shadows** of lamps, the sun and the sky, for what never moves, made as the level loads - up to four reaching one place, nothing saved.
 - **Ambient occlusion** in corners and creases.

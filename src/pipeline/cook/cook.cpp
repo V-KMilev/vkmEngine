@@ -224,12 +224,17 @@ void cookMeshes(FileCook& cook, const ModelFile& model) {
     for (size_t i = 0; i < model.source.meshes.size(); ++i) {
         if (model.source.meshes[i].geometry.vertices.empty()) continue;
         const int index = static_cast<int>(i);
-        const TableRow row{AssetName::mesh(model.file, index), {}, AssetType::Mesh, 0, model.inputs};
+        TableRow row{AssetName::mesh(model.file, index), {}, AssetType::Mesh, 0, model.inputs};
         cookMesh(cook, row, model.settings, [&] {
             MeshAsset mesh = buildMesh(model.source, model.file, index, model.rig);
             optimizeMeshForGpu(mesh);
             return mesh;
         });
+        // An unwrapped mesh is not unwrapped again, so levels that it got since are made here, from its cooked file.
+        row.use = LIGHTMAP_USE;
+        const std::filesystem::path unwrapped = cook.folder.cookedFile(cookedKey(row, cook.stamps));
+        if (!AssetCook::isCookedCurrent(row.kind, unwrapped)) continue;
+        cookMesh(cook, row, model.settings, [] { return MeshAsset{}; });
     }
     for (const auto& [part, shares] : model.settings.lods) {
         const std::string name = model.file + ":" + part;

@@ -10,7 +10,9 @@
 #include "actions/asset_actions.h"
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
+#include "base/math/axes.h"
 #include "base/math/rotation.h"
+#include "ecs/component/light/light.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
@@ -19,6 +21,7 @@
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/settings/sky_settings.h"
 #include "io/asset/engine_assets.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
@@ -94,7 +97,7 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     CHECK_NEAR(at(desk, onGround), glm::vec3(97.0f, 0.5f, 0.0f), 1e-4f);
     const float edge = glm::length(glm::vec3(30.0f, 30.0f, 0.0f)) / EditorViewpoint::FRAMED_FARTHEST;
     look(desk, {100.0f, 30.0f, 0.0f}, {70.0f, 0.0f, 0.0f}, edge * 1.01f);
-    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::PointLight)), glm::vec3(70.0f, 0.0f, 0.0f), 1e-4f);
+    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::PointLight)), glm::vec3(70.0f, Light::LAMP_HEIGHT, 0.0f), 1e-4f);
     look(desk, {100.0f, 30.0f, 0.0f}, {70.0f, 0.0f, 0.0f}, edge * 0.99f);
     const EntityId far = createEntity(desk.ec, EntityKind::PointLight);
     CHECK_NEAR(glm::length(at(desk, far) - glm::vec3(100.0f, 30.0f, 0.0f)), edge * 0.99f, 1e-3f);
@@ -105,6 +108,31 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
         glm::vec3(50.0f, 1.0f, 0.0f) + glm::normalize(glm::vec3(0.0f, 1.0f, 1.0f)) * 7.0f,
         1e-4f
     );
+}
+
+TEST("a new lamp or spot hangs where it lights what the view looks at as the default sun does, a spot shining straight down") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    slab(desk, 1.0f);
+    const glm::vec3 seen(3.0f, 1.0f, 0.0f);
+
+    look(desk, {0.0f, 10.0f, -10.0f}, seen);
+    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId spot = createEntity(desk.ec, EntityKind::SpotLight);
+    for (const EntityId light : {lamp, spot}) {
+        const float above = at(desk, light).y - seen.y;
+        CHECK(above > 0.0f);
+        CHECK_NEAR(at(desk, light), seen + Math::WORLD_UP * above, 1e-4f);
+        CHECK_NEAR(scene.get<Light>(light).intensity, SkySettings{}.lightIntensity * above * above, 1e-3f);
+    }
+    CHECK_NEAR(Math::computeForward(scene.get<Transform>(spot).rotation), -Math::WORLD_UP, 1e-5f);
+
+    // A sun shines alike from any place. A surface seen from below is a ceiling, and a lamp stays at it.
+    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::DirectionalLight)), seen, 1e-4f);
+    look(desk, {3.0f, -5.0f, 1.0f}, {3.0f, 0.0f, 0.0f});
+    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::PointLight)), glm::vec3(3.0f, 0.0f, 0.0f), 1e-4f);
 }
 
 TEST("a camera takes the view's pose and is the game's only when the scene has none, and ground and sea stay at the origin") {

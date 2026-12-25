@@ -75,6 +75,7 @@ Every mesh is worked out in parallel (`visibility_system.cpp`). Then one thread 
 **Fixed meshes** (`Mesh::movable` off) are worked out once and cached, with `ObjectDraw::fixed` set:
 
 - In each frame, one in `VisibilitySystem::FIXED_CHECK_STRIDE` is worked out again and compared. One that differs is a warning, and everything is worked out again. Its levels are looked at then too, as an LOD may be edited: other ones are a change, not a warning.
+- One that is hidden, shown or given another mesh is worked out in that frame, alone, and is the same warning. It changes the fixed world (`RenderObjects::fixedSerial`), so what was baked for that world is baked again.
 - What is cached is also worked out again when what it was made from changes (`VisibilitySystem::ObjectSources`).
 - A program that may edit the world (`HostChrome::authoring`) caches nothing.
 

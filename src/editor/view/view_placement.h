@@ -69,7 +69,7 @@ std::optional<float> dropBelow(const Scene& scene, const ResourceManager& resour
  * @param resources Where the assets are found.
  * @param ray       In world space, such as the one under the cursor.
  * @param focus     ViewAim::focus. It is how far along the ray the entity goes when the ray meets nothing.
- * @param base      How far the entity reaches below its origin, in world units.
+ * @param base      How far above the surface or the ground plane the entity's origin goes, in world units.
  * @return In world space.
  */
 glm::vec3 placeAlong(
@@ -99,7 +99,7 @@ float meshBase(const ResourceManager& resources, MeshHandle mesh);
  * @param scene     The scene to test.
  * @param resources Where the assets are found.
  * @param aim       Where the editor's view looks.
- * @param base      How far the entity reaches below its origin, in world units.
+ * @param base      How far above the surface or the ground plane the entity's origin goes, in world units.
  * @return In world space.
  */
 glm::vec3 placeInView(const Scene& scene, const ResourceManager& resources, const ViewAim& aim, float base);

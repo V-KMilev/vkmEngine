@@ -9,6 +9,7 @@
 #include "ecs/scene.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/settings/sky_settings.h"
 
 namespace Vkm::Engine {
 
@@ -21,6 +22,8 @@ constexpr double FLICKER_NOTES[] = {1.0, 2.31, 4.17};  ///< The rates of the sin
 constexpr double SLOT_LEAD = 0.618034;  ///< How many seconds a light is ahead of the one a slot below, so that neighbors differ.
 
 constexpr float BULB_RADIUS = 0.03f;  ///< In meters: a household bulb.
+
+constexpr float SPOT_REACH = 20.0f;  ///< In meters.
 
 } // namespace
 
@@ -46,21 +49,12 @@ EntityId findKeyLight(const Scene& scene) {
 Light generateLight(LightType type) {
     Light light;
     light.type = type;
+    if (type == LightType::Directional) return light;
 
-    if (type != LightType::Spot) {
-        light.innerConeAngle = 0.0f;
-        light.outerConeAngle = 0.0f;
-    }
-
-    if (type == LightType::Point || type == LightType::Spot) light.sourceRadius = BULB_RADIUS;
-
-    switch (type) {
-        case LightType::Directional: light.radius = 0.0f;  break;  // a sun reaches everywhere
-        case LightType::Point:                             break;
-        case LightType::Spot:        light.radius = 20.0f; break;
-        case LightType::Count:                             break;
-    }
-
+    // Light falls off with the square of the distance.
+    light.intensity    = SkySettings{}.lightIntensity * Light::LAMP_HEIGHT * Light::LAMP_HEIGHT;
+    light.sourceRadius = BULB_RADIUS;
+    if (type == LightType::Spot) light.radius = SPOT_REACH;
     return light;
 }
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <random>
 #include <set>
 #include <string>
@@ -21,6 +22,7 @@
 #include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
@@ -105,6 +107,34 @@ struct Seen {
 
 bool listed(const std::vector<uint32_t>& list, int object) {
     return object >= 0 && std::find(list.begin(), list.end(), static_cast<uint32_t>(object)) != list.end();
+}
+
+constexpr const char* BROKEN = " has Movable off on its Mesh, but";  ///< What the log says of a fixed mesh that changed, after the entity.
+
+// Makes @p change in play to a mesh that may move, then to two that promised not to: the log names the first of these alone.
+void changeInPlay(bool startsHidden, const std::function<void(Seen& seen, EntityId id)>& change) {
+    Seen seen;
+    Scene& scene = seen.frame.scene;
+    const EntityId mover = seen.mesh({3.0f, 0.0f, -10.0f});
+    const EntityId pod   = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+    const EntityId other = seen.mesh({-3.0f, 0.0f, -10.0f}, false);
+    scene.add(pod, makeName("Pod"));
+    for (const EntityId id : {mover, pod, other}) {
+        if (startsHidden) scene.add(id, Hidden{});
+    }
+    for (int i = 0; i < 3; ++i) seen.look();
+
+    change(seen, mover);
+    seen.look();
+    CHECK(countInLog(BROKEN) == 0);
+
+    change(seen, pod);
+    seen.look();
+    CHECK(countInLog(described(scene, pod) + BROKEN) == 1);
+
+    change(seen, other);
+    for (int i = 0; i < 3; ++i) seen.look();
+    CHECK(countInLog(BROKEN) == 1);
 }
 
 } // namespace
@@ -215,10 +245,11 @@ TEST("a LOD draws the Mesh up close and its levels by distance, fading each in a
     CHECK(at(18.0f).first == seen.cube);
 }
 
-TEST("a mesh that promises never to move is kept, and one moved anyway is drawn where it went within the stride, said once") {
+TEST("a mesh that promises never to move is kept, and one moved anyway is drawn where it went within the stride, said once and by its name") {
     Seen seen;
     Scene& scene = seen.frame.scene;
     const EntityId rock  = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+    scene.add(rock, makeName("Rock"));
     const EntityId other = seen.mesh({3.0f, 0.0f, -10.0f}, false);
     for (int i = 0; i < 3; ++i) seen.look();
     const int index = Seen::objectOf(seen.look(), rock);
@@ -236,7 +267,7 @@ TEST("a mesh that promises never to move is kept, and one moved anyway is drawn 
     }
     CHECK(keptFirst);
     CHECK(frames <= static_cast<int>(VisibilitySystem::FIXED_CHECK_STRIDE) + 1);
-    CHECK(countInLog("movable off moved") == 1);
+    CHECK(countInLog(described(scene, rock) + BROKEN) == 1);
 
     // Another broken promise in the same world is drawn right too, and not said again.
     scene.get<Transform>(other).position.x = -3.0f;
@@ -245,7 +276,37 @@ TEST("a mesh that promises never to move is kept, and one moved anyway is drawn 
         *seen.frame.visibility,
         other
     )][3].x == -3.0f);
-    CHECK(countInLog("movable off moved") == 1);
+    CHECK(countInLog(BROKEN) == 1);
+}
+
+TEST("a mesh that promises never to move is said by its name as it is hidden in play, once a world, and one that may move is not") {
+    changeInPlay(false, [](Seen& seen, EntityId id) { seen.frame.scene.add(id, Hidden{}); });
+}
+
+TEST("a mesh that promises never to move is said by its name as it is shown in play, once a world, and one that may move is not") {
+    changeInPlay(true, [](Seen& seen, EntityId id) { seen.frame.scene.remove<Hidden>(id); });
+}
+
+TEST("a mesh that promises never to move is said by its name as it is given another mesh in play, once a world, and one that may move is not") {
+    changeInPlay(false, [](Seen& seen, EntityId id) {
+        const MeshHandle sphere = seen.frame.resources.add(engineShape(EngineShapes::SPHERE), "test:sphere");
+        for (int i = 0; i < 2; ++i) seen.look();
+        seen.frame.scene.get<Mesh>(id).mesh = sphere;
+    });
+}
+
+TEST("a mesh made in play that promises never to move, or that promises it from then on, broke no promise") {
+    Seen seen;
+    const EntityId wall = seen.mesh({0.0f, 0.0f, -10.0f});
+    for (int i = 0; i < 3; ++i) seen.look();
+    seen.frame.scene.get<Mesh>(wall).movable = false;
+    const EntityId built = seen.mesh({3.0f, 0.0f, -10.0f}, false);
+    for (int i = 0; i < 3; ++i) seen.look();
+
+    const RenderObjects& objects = seen.frame.visibility->objects;
+    CHECK(objects.draws[Seen::objectOf(*seen.frame.visibility, wall)].fixed);
+    CHECK(objects.draws[Seen::objectOf(*seen.frame.visibility, built)].fixed);
+    CHECK(countInLog(BROKEN) == 0);
 }
 
 TEST("a fixed mesh without lightmap charts, as one fixed by code alone in a game, is named once as lit live, and one with them is not") {
@@ -262,7 +323,7 @@ TEST("a fixed mesh without lightmap charts, as one fixed by code alone in a game
     bareAt({0.0f, 2.0f, -10.0f});
     seen.look();
     CHECK(countInLog("is lit live") == 1);
-    CHECK(countInLog("'test:bare' is lit live") == 1);
+    CHECK(countInLog("'test:bare' is lit live: it has no lightmap coordinates, which vkm run makes") == 1);
 }
 
 TEST("a fixed mesh given another material is drawn with it within the stride, and given another mesh or made water at once") {

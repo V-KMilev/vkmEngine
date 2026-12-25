@@ -37,6 +37,7 @@ enum class LightShadows : uint8_t {
 struct Light {
     static constexpr float SHADOW_BIAS        = 0.5f;  ///< How far a point is moved toward the light before the compare, in texels of the shadow map. biasSlide in shaders/opengl/include/shadows.glsl adds to it at a grazing angle.
     static constexpr float SHADOW_NORMAL_BIAS = 1.0f;  ///< How far a point is moved along its normal before the compare, in shadow texels, times the sine of the angle between the light and the normal.
+    static constexpr float LAMP_HEIGHT        = 2.0f;  ///< In meters: how high above the floor a new lamp or spot hangs. It lights the floor from there as the default sun does from overhead.
 
     LightType type      = LightType::Directional;
     glm::vec3 color     = {1.0f, 1.0f, 1.0f};
@@ -79,7 +80,7 @@ float flickerWave(const Light& light, double seconds, uint32_t slot);
 EntityId findKeyLight(const Scene& scene);
 
 /**
- * @brief Make a light with a reach, a source and cone angles that suit its type.
+ * @brief Make a light whose strength, reach and source suit its type, and which still shines when its type is changed.
  *
  * @param type The type.
  * @return The light.
@@ -94,7 +95,7 @@ VKM_ENUM_NAMES(::Vkm::Engine::LightShadows, "None", "Live", "Baked")
 VKM_REFLECT_BEGIN(::Vkm::Engine::Light)
     VKM_F(type, "A sun, a point lamp or a spot")
     VKM_F(color)
-    VKM_F(intensity, 0.0f, 100000.0f, "How bright: a sun takes hundreds, a room's lamp tens")
+    VKM_F(intensity, 0.0f, 100000.0f, "How bright: the default sun is 3, a room's lamp about 10")
     VKM_F(radius, 0.1f, 1000.0f, "How far a lamp or a spot reaches")
     VKM_F(innerConeAngle, 0.0f, 1.5708f, "A spot's cone at full brightness")
     VKM_F(outerConeAngle, 0.0f, 1.5708f, "A spot's cone where its light ends")

@@ -110,13 +110,16 @@ void limitLights(RenderView& view) {
     }
     view.lists.keyIndex = key;
 
-    static std::atomic<bool> s_said{false};
-    if (!s_said.exchange(true)) {
+    // No place is left for a light that goes by its distance.
+    const bool full = order[Config::MAX_LIGHTS - 1].first < 0.0f;
+    static std::atomic<bool> s_said[2] = {{false}, {false}};
+    if (!s_said[full].exchange(true)) {
         LOG_WARNING(
-            "%zu lights in a frame, past the %u it lights: those farthest from the eye are left out, "
-            "never the key light, a directional one or one a lightmap bakes",
+            "%zu lights in a frame, past the %u it lights: %s",
             lights.size(),
-            Config::MAX_LIGHTS
+            Config::MAX_LIGHTS,
+            full ? "the directional and the baked ones take every place, so no other one shines"
+                 : "those farthest from the eye are left out, never the key light, a directional one or one a lightmap bakes"
         );
     }
     lights = std::move(kept);

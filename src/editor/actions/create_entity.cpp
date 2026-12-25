@@ -4,10 +4,12 @@
 #include <string>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include "actions/asset_actions.h"
 #include "actions/copy_parent.h"
 #include "asset_labels.h"
+#include "base/math/rotation.h"
 #include "core/frame_context.h"
 #include "ecs/component/audio/audio_listener.h"
 #include "ecs/component/audio/audio_source.h"
@@ -92,6 +94,10 @@ template <LightType TYPE>
 EntityId light(CreateKit& kit) {
     const EntityId entity = made<Transform>(kit);
     kit.scene.add(entity, generateLight(TYPE));
+    // Straight down, because it hangs above the floor and an entity that is not turned faces level.
+    if constexpr (TYPE == LightType::Spot) {
+        kit.scene.get<Transform>(entity).rotation = Math::fromYawPitch(0.0f, -glm::half_pi<float>());
+    }
     return entity;
 }
 
@@ -350,6 +356,20 @@ EntityId assetEntity(Scene& scene, ResourceManager& resources, AssetType type, S
     }
 }
 
+float heightAboveSurface(
+    const Scene& scene,
+    const ResourceManager& resources,
+    const ViewAim& aim,
+    EntityId entity
+) {
+    if (const Mesh* mesh = scene.tryGet<Mesh>(entity)) return ViewPlacement::meshBase(resources, mesh->mesh);
+
+    // A surface seen from below is a ceiling, and a lamp above it would light another room.
+    const Light* lamp = scene.tryGet<Light>(entity);
+    const bool hangs  = lamp && lamp->type != LightType::Directional && aim.ray.direction.y < 0.0f;
+    return hangs ? Light::LAMP_HEIGHT : 0.0f;
+}
+
 } // namespace
 
 EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
@@ -370,9 +390,8 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
             placed->position = state.shell.viewAim.ray.origin;
             placed->rotation = state.shell.viewAim.rotation;
         } else {
-            const Mesh* mesh = scene.tryGet<Mesh>(entity);
-            const float base = mesh ? ViewPlacement::meshBase(resources, mesh->mesh) : 0.0f;
-            placed->position = ViewPlacement::placeInView(scene, resources, state.shell.viewAim, base);
+            const float height = heightAboveSurface(scene, resources, state.shell.viewAim, entity);
+            placed->position = ViewPlacement::placeInView(scene, resources, state.shell.viewAim, height);
         }
     }
 

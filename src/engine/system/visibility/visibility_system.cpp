@@ -21,6 +21,7 @@
 #include "io/asset/asset_loader.h"
 #include "resource/resource_manager.h"
 #include "ecs/scene.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/render/camera.h"
@@ -476,8 +477,12 @@ void VisibilitySystem::cullMesh(const Cull& cull, uint32_t i) {
         && (!cull.recheck || stillHasComponents(cull, i, *m_cached[i]))
         && cull.meshes.dataAt(i).mesh == m_result.objects.bases[o];
     if (!cached) {
+        // Cached or listing nothing last frame, it changes the fixed world now only by a promise it broke. A mover made fixed broke none.
+        const bool promised = sameMesh && cull.cacheValid && (m_cached[i] || m_objects[o].listing == Listing::None);
         m_stamps[i] = stamp;
         cullWorkedOut(cull, i);
+        ObjectState& state = m_objects[o];
+        if (promised && state.change == Change::Fixed) state.warning = Warning::ShownFixed;
         return;
     }
 
@@ -936,13 +941,14 @@ void VisibilitySystem::closeFrame(const Cull& cull, bool warned) {
     // A change lasts one frame, also for a slot nothing writes again.
     for (const uint32_t i : objects.changed) m_objects[i].change = Change::None;
 
-    const auto warns = [&](Warning warning) {
+    // The first object that calls for a warning, or none.
+    const auto first = [&](Warning warning) -> std::optional<uint32_t> {
         for (uint32_t o = cull.meshFirst; warned && o < cull.total(); ++o) {
-            if (m_objects[o].warning == warning) return true;
+            if (m_objects[o].warning == warning) return o;
         }
-        return false;
+        return {};
     };
-    if (!m_posedWaterLogged && warns(Warning::WaterAsMaterial)) {
+    if (!m_posedWaterLogged && first(Warning::WaterAsMaterial)) {
         const uint32_t most = ObjectDraw::MAX_WATERS;
         LOG_WARNING("Water on a skinned mesh, or past the %u-th, draws as its material", most);
         m_posedWaterLogged = true;
@@ -953,14 +959,21 @@ void VisibilitySystem::closeFrame(const Cull& cull, bool warned) {
         if (std::find(m_uncharted.begin(), m_uncharted.end(), mesh) != m_uncharted.end()) continue;
         m_uncharted.push_back(mesh);
         const std::string name = cull.frame.resources.nameOf(AssetType::Mesh, mesh.key);
-        LOG_WARNING("'%s' is lit live: no cooked scene or prefab holds it fixed", name.c_str());
+        LOG_WARNING("'%s' is lit live: it has no lightmap coordinates, which vkm run makes for each mesh that a scene or a prefab holds fixed", name.c_str());
     }
-    if (warns(Warning::MovedFixed)) {
-        // The next frame works every object out again. Logged once a world.
-        if (m_fixedMovedEpoch != cull.sources.sceneEpoch) {
-            LOG_WARNING("A Mesh with movable off moved or changed while the world ran; cached state rebuilt");
-            m_fixedMovedEpoch = cull.sources.sceneEpoch;
-        }
+    const std::optional<uint32_t> moved = first(Warning::MovedFixed);
+    const std::optional<uint32_t> broke = moved ? moved : first(Warning::ShownFixed);
+    // Logged once a world.
+    if (broke && m_fixedMovedEpoch != cull.sources.sceneEpoch) {
+        LOG_WARNING(
+            "%s has Movable off on its Mesh, but was moved, changed, hidden or shown while the world ran. "
+            "Each time, the level's baked light is made again; turn Movable on",
+            described(cull.frame.scene, m_result.entities[*broke]).c_str()
+        );
+        m_fixedMovedEpoch = cull.sources.sceneEpoch;
+    }
+    if (moved) {
+        // The next frame works every object out again.
         m_sources.reset();
     } else {
         m_sources     = cull.sources;

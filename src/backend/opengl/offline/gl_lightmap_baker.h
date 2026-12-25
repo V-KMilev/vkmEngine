@@ -364,7 +364,7 @@ class GLLightmapBaker {
         /**
          * @brief Look over a cell from far above: a square map along @p travels, over the cell and as far past it as the shade that falls on it spreads.
          *
-         * What stands above the cell's depth is drawn at its top (GL_DEPTH_CLAMP), where @p source is 0 and no caster's distance is asked.
+         * The sky's depth is the cell's own: what stands above it is drawn at its top (GL_DEPTH_CLAMP), as no caster's distance is asked.
          *
          * @param travels The way the light travels.
          * @param source  The tangent of its source's angular radius.

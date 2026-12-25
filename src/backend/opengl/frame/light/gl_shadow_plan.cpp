@@ -174,7 +174,8 @@ void GLShadowPlan::fitLights(const RenderView& view, const GLAssetMirror& mirror
     if (m_refused > 0 && !std::exchange(m_budgetLogged, true)) {
         LOG_WARNING(
             "%u shadow-casting light(s) found no free atlas tile (%u 2D, of which %u are "
-            "the sun's cascades, and %u cube); they cast none and shine through walls",
+            "the sun's cascades, and %u cube); they cast no live shadow and shine through "
+            "walls where none is baked",
             m_refused,
             MAX_SHADOW_CASTERS_2D,
             NUM_CASCADES,

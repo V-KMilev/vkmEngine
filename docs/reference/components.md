@@ -234,7 +234,7 @@ A light in the scene, placed and turned by the entity's Transform. `#include "ec
 |---|---|---|---|---|
 | `type` | `LightType` | `LightType::Directional` | Directional, Point, Spot | A sun, a point lamp or a spot |
 | `color` | `glm::vec3` | `{1, 1, 1}` |  |  |
-| `intensity` | `float` | `1` | 0 to 100000 | How bright: a sun takes hundreds, a room's lamp tens |
+| `intensity` | `float` | `1` | 0 to 100000 | How bright: the default sun is 3, a room's lamp about 10 |
 | `radius` | `float` | `10` | 0.1 to 1000 | How far a lamp or a spot reaches |
 | `innerConeAngle` | `float` | `0.5` | 0 to 1.5708 | A spot's cone at full brightness |
 | `outerConeAngle` | `float` | `0.785` | 0 to 1.5708 | A spot's cone where its light ends |

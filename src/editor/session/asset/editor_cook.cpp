@@ -256,14 +256,13 @@ void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& lo
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
         if (!row) {
-            const std::string use = rowUse(asset.type, asset.use);
             // Only a failure that is new is counted.
-            if (folder.failsStill(asset.name, use)) continue;
+            if (folder.failsStill(asset.name, rowUse(asset.type, asset.use))) continue;
             if (!Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
                 ++found.failed;
                 continue;
             }
-            row = folder.find(asset.name, use);
+            row = servingRow(folder, asset.type, asset.name, asset.use);
         }
         if (row && row->cooked != asset.cooked) found.changed.push_back(asset);
     }

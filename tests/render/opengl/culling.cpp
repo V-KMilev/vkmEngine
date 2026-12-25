@@ -171,5 +171,5 @@ TEST("a fixed mesh moved anyway is drawn where it went within the cull's stride,
     CHECK(reddish(frames[0].mean(left)));
     CHECK(reddish(frames[1].mean(middle)));
     CHECK(!reddish(frames[1].mean(left)));
-    CHECK(countInLog("movable off moved") == 1);
+    CHECK(countInLog("has Movable off on its Mesh") == 1);
 }

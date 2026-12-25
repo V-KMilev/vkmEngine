@@ -288,7 +288,7 @@ Served currentRow(AssetFolder& folder, AssetType type, const std::string& name, 
     std::optional<TableRow> row = servingRow(folder, type, name, use);
     if (const Cooker cooker = g_cooker.load(); cooker && !row) {
         if (!cooker(folder, type, name, use)) return {{}, "its files did not cook (the log says why)"};
-        row = folder.find(name, rowUse(type, use));
+        row = servingRow(folder, type, name, use);
     }
     if (!row) {
         const std::string table = folder.tableFile().string();
