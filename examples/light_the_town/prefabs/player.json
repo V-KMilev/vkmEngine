@@ -580,7 +580,7 @@
           "radius": 7.0,
           "shadowDistance": 100.0,
           "shadowPriority": 0,
-          "shadows": "None",
+          "shadows": "Live",
           "sourceRadius": 0.02,
           "type": "Point"
         },

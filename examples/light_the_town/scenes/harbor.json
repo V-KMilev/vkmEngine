@@ -6429,6 +6429,154 @@
     },
     {
       "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Upright"
+        },
+        "Transform": {
+          "position": [
+            -1.45,
+            1.5725,
+            77.98
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.03,
+            0.245,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 57
+        }
+      },
+      "id": 434
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Arm"
+        },
+        "Transform": {
+          "position": [
+            -1.6,
+            1.71,
+            77.98
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.03,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 57
+        }
+      },
+      "id": 435
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hook"
+        },
+        "Transform": {
+          "position": [
+            -1.735,
+            1.67,
+            77.98
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.015,
+            0.05,
+            0.015
+          ]
+        },
+        "Hierarchy": {
+          "parent": 57
+        }
+      },
+      "id": 436
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
+        "Transform": {
+          "position": [
+            -1.735,
+            1.1148,
+            77.98
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 447,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4327,
+        "10": 4336,
+        "11": 4337,
+        "2": 4328,
+        "3": 4329,
+        "4": 4330,
+        "5": 4331,
+        "6": 4332,
+        "7": 4333,
+        "8": 4334,
+        "9": 4335
+      }
+    },
+    {
+      "components": {
         "Hierarchy": {
           "parent": 58
         },
@@ -7146,6 +7294,154 @@
         }
       },
       "id": 102
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Upright"
+        },
+        "Transform": {
+          "position": [
+            1.45,
+            1.5725,
+            66.01
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.03,
+            0.245,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 58
+        }
+      },
+      "id": 431
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Arm"
+        },
+        "Transform": {
+          "position": [
+            1.6,
+            1.71,
+            66.01
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.03,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 58
+        }
+      },
+      "id": 432
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hook"
+        },
+        "Transform": {
+          "position": [
+            1.735,
+            1.67,
+            66.01
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.015,
+            0.05,
+            0.015
+          ]
+        },
+        "Hierarchy": {
+          "parent": 58
+        }
+      },
+      "id": 433
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
+        "Transform": {
+          "position": [
+            1.735,
+            1.1148,
+            66.01
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 446,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4316,
+        "10": 4325,
+        "11": 4326,
+        "2": 4317,
+        "3": 4318,
+        "4": 4319,
+        "5": 4320,
+        "6": 4321,
+        "7": 4322,
+        "8": 4323,
+        "9": 4324
+      }
     },
     {
       "components": {
@@ -11287,6 +11583,46 @@
     {
       "components": {
         "Hierarchy": {
+          "parent": 323
+        },
+        "Transform": {
+          "position": [
+            0.85,
+            1.5548,
+            1.685
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 445,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4305,
+        "10": 4314,
+        "11": 4315,
+        "2": 4306,
+        "3": 4307,
+        "4": 4308,
+        "5": 4309,
+        "6": 4310,
+        "7": 4311,
+        "8": 4312,
+        "9": 4313
+      }
+    },
+    {
+      "components": {
+        "Hierarchy": {
           "parent": 334
         },
         "LOD": {
@@ -14189,12 +14525,12 @@
             {
               "center": [
                 0.0,
-                0.35,
+                0.365,
                 0.0
               ],
               "halfExtents": [
                 0.12,
-                0.35,
+                0.365,
                 0.12
               ],
               "halfHeight": 0.5,
@@ -14345,12 +14681,12 @@
             {
               "center": [
                 0.0,
-                0.35,
+                0.365,
                 0.0
               ],
               "halfExtents": [
                 0.12,
-                0.35,
+                0.365,
                 0.12
               ],
               "halfHeight": 0.5,
@@ -15190,204 +15526,6 @@
       "components": {
         "Mesh": {
           "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Upright"
-        },
-        "Transform": {
-          "position": [
-            1.45,
-            1.5725,
-            66.01
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.03,
-            0.245,
-            0.03
-          ]
-        }
-      },
-      "id": 431
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Arm"
-        },
-        "Transform": {
-          "position": [
-            1.6,
-            1.71,
-            66.01
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.3,
-            0.03,
-            0.03
-          ]
-        }
-      },
-      "id": 432
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Hook"
-        },
-        "Transform": {
-          "position": [
-            1.735,
-            1.67,
-            66.01
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.015,
-            0.05,
-            0.015
-          ]
-        }
-      },
-      "id": 433
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Upright"
-        },
-        "Transform": {
-          "position": [
-            -1.45,
-            1.5725,
-            77.98
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.03,
-            0.245,
-            0.03
-          ]
-        }
-      },
-      "id": 434
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Arm"
-        },
-        "Transform": {
-          "position": [
-            -1.6,
-            1.71,
-            77.98
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.3,
-            0.03,
-            0.03
-          ]
-        }
-      },
-      "id": 435
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Hook"
-        },
-        "Transform": {
-          "position": [
-            -1.735,
-            1.67,
-            77.98
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.015,
-            0.05,
-            0.015
-          ]
-        }
-      },
-      "id": 436
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
           "material": "assets/materials/rope.material",
           "mesh": "assets/meshes/rope.glb:mesh0",
           "movable": false,
@@ -15713,126 +15851,6 @@
         }
       },
       "id": 444
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
-            -9.35,
-            1.386,
-            51.285
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 445,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4305,
-        "10": 4314,
-        "11": 4315,
-        "2": 4306,
-        "3": 4307,
-        "4": 4308,
-        "5": 4309,
-        "6": 4310,
-        "7": 4311,
-        "8": 4312,
-        "9": 4313
-      }
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
-            1.735,
-            1.1148,
-            66.01
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 446,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4316,
-        "10": 4325,
-        "11": 4326,
-        "2": 4317,
-        "3": 4318,
-        "4": 4319,
-        "5": 4320,
-        "6": 4321,
-        "7": 4322,
-        "8": 4323,
-        "9": 4324
-      }
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
-            -1.735,
-            1.1148,
-            77.98
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 447,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4327,
-        "10": 4336,
-        "11": 4337,
-        "2": 4328,
-        "3": 4329,
-        "4": 4330,
-        "5": 4331,
-        "6": 4332,
-        "7": 4333,
-        "8": 4334,
-        "9": 4335
-      }
     },
     {
       "components": {

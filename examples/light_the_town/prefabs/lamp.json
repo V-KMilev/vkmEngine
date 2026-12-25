@@ -415,7 +415,7 @@
             0.6,
             0.3
           ],
-          "lightIntensity": 3.0,
+          "lightIntensity": 0.1,
           "lightRadius": 8.0,
           "normalMap": "",
           "radius": 0.05,

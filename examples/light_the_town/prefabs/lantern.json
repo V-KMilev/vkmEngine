@@ -2,8 +2,63 @@
   "entities": [
     {
       "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                0.26,
+                0.0
+              ],
+              "halfExtents": [
+                0.11,
+                0.26,
+                0.11
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
         "Name": {
           "value": "Lantern"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
         },
         "Script": {
           "behaviors": [
@@ -549,7 +604,7 @@
             0.6,
             0.3
           ],
-          "lightIntensity": 3.0,
+          "lightIntensity": 0.1,
           "lightRadius": 8.0,
           "normalMap": "",
           "radius": 0.05,

@@ -3841,14 +3841,56 @@
           "parts": [
             {
               "center": [
-                0.0,
-                0.4235,
-                0.0
+                -0.0797,
+                0.363,
+                0.0711
               ],
               "halfExtents": [
-                0.45,
-                0.4295,
-                0.9
+                0.3458,
+                0.363,
+                0.3459
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            },
+            {
+              "center": [
+                0.0291,
+                0.4263,
+                0.5757
+              ],
+              "halfExtents": [
+                0.2871,
+                0.4263,
+                0.3306
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            },
+            {
+              "center": [
+                -0.0679,
+                0.4263,
+                -0.5049
+              ],
+              "halfExtents": [
+                0.2454,
+                0.4263,
+                0.3061
               ],
               "halfHeight": 0.5,
               "mesh": "",
@@ -4051,14 +4093,56 @@
           "parts": [
             {
               "center": [
-                0.0,
-                0.4235,
-                0.0
+                -0.0797,
+                0.363,
+                0.0711
               ],
               "halfExtents": [
-                0.45,
-                0.4295,
-                0.9
+                0.3458,
+                0.363,
+                0.3459
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            },
+            {
+              "center": [
+                0.0291,
+                0.4263,
+                0.5757
+              ],
+              "halfExtents": [
+                0.2871,
+                0.4263,
+                0.3306
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            },
+            {
+              "center": [
+                -0.0679,
+                0.4263,
+                -0.5049
+              ],
+              "halfExtents": [
+                0.2454,
+                0.4263,
+                0.3061
               ],
               "halfHeight": 0.5,
               "mesh": "",
@@ -13208,6 +13292,46 @@
     {
       "components": {
         "Hierarchy": {
+          "parent": 454
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.4548,
+            1.015
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 547,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4011,
+        "10": 4020,
+        "11": 4021,
+        "2": 4012,
+        "3": 4013,
+        "4": 4014,
+        "5": 4015,
+        "6": 4016,
+        "7": 4017,
+        "8": 4018,
+        "9": 4019
+      }
+    },
+    {
+      "components": {
+        "Hierarchy": {
           "parent": 459
         },
         "Mesh": {
@@ -15670,138 +15794,6 @@
     },
     {
       "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Arm"
-        },
-        "Transform": {
-          "position": [
-            -14.725,
-            2.795,
-            15.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.55,
-            0.03,
-            0.03
-          ]
-        }
-      },
-      "id": 525
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Hook"
-        },
-        "Transform": {
-          "position": [
-            -14.465,
-            2.755,
-            15.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.015,
-            0.05,
-            0.015
-          ]
-        }
-      },
-      "id": 526
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Arm"
-        },
-        "Transform": {
-          "position": [
-            14.725,
-            2.795,
-            13.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.55,
-            0.03,
-            0.03
-          ]
-        }
-      },
-      "id": 527
-    },
-    {
-      "components": {
-        "Mesh": {
-          "castShadows": true,
-          "material": "assets/materials/iron.material",
-          "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": false,
-          "seenBy": "All"
-        },
-        "Name": {
-          "value": "Hook"
-        },
-        "Transform": {
-          "position": [
-            14.465,
-            2.755,
-            13.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.015,
-            0.05,
-            0.015
-          ]
-        }
-      },
-      "id": 528
-    },
-    {
-      "components": {
         "Collider": {
           "enabled": true,
           "isTrigger": false,
@@ -16481,126 +16473,6 @@
         },
         "Transform": {
           "position": [
-            -14.05,
-            1.7998,
-            12.115
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 547,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4011,
-        "10": 4020,
-        "11": 4021,
-        "2": 4012,
-        "3": 4013,
-        "4": 4014,
-        "5": 4015,
-        "6": 4016,
-        "7": 4017,
-        "8": 4018,
-        "9": 4019
-      }
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
-            -14.465,
-            2.1998,
-            15.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 548,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4022,
-        "10": 4031,
-        "11": 4032,
-        "2": 4023,
-        "3": 4024,
-        "4": 4025,
-        "5": 4026,
-        "6": 4027,
-        "7": 4028,
-        "8": 4029,
-        "9": 4030
-      }
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
-            14.465,
-            2.1998,
-            13.1
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 549,
-      "prefab": "prefabs/lantern.json",
-      "slots": {
-        "1": 4033,
-        "10": 4042,
-        "11": 4043,
-        "2": 4034,
-        "3": 4035,
-        "4": 4036,
-        "5": 4037,
-        "6": 4038,
-        "7": 4039,
-        "8": 4040,
-        "9": 4041
-      }
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 0
-        },
-        "Transform": {
-          "position": [
             -2.6,
             0.298,
             5.4
@@ -16713,6 +16585,470 @@
         }
       },
       "id": 553
+    },
+    {
+      "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                1.2175,
+                0.0
+              ],
+              "halfExtents": [
+                0.025,
+                1.2175,
+                0.025
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Hierarchy": {
+          "parent": 0
+        },
+        "Name": {
+          "value": "Lantern Post"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Transform": {
+          "position": [
+            -14.75,
+            0.345,
+            15.1
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 4062
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Post"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.2175,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.435,
+            0.05
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4062
+        }
+      },
+      "id": 4063
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Arm"
+        },
+        "Transform": {
+          "position": [
+            0.15,
+            2.45,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.03,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4062
+        }
+      },
+      "id": 525
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hook"
+        },
+        "Transform": {
+          "position": [
+            0.285,
+            2.41,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.015,
+            0.05,
+            0.015
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4062
+        }
+      },
+      "id": 526
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 4062
+        },
+        "Transform": {
+          "position": [
+            0.285,
+            1.8548,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 548,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4022,
+        "10": 4031,
+        "11": 4032,
+        "2": 4023,
+        "3": 4024,
+        "4": 4025,
+        "5": 4026,
+        "6": 4027,
+        "7": 4028,
+        "8": 4029,
+        "9": 4030
+      }
+    },
+    {
+      "components": {
+        "Collider": {
+          "enabled": true,
+          "isTrigger": false,
+          "parts": [
+            {
+              "center": [
+                0.0,
+                1.2175,
+                0.0
+              ],
+              "halfExtents": [
+                0.025,
+                1.2175,
+                0.025
+              ],
+              "halfHeight": 0.5,
+              "mesh": "",
+              "meshScale": [
+                1.0,
+                1.0,
+                1.0
+              ],
+              "radius": 0.5,
+              "shape": "Box"
+            }
+          ]
+        },
+        "Hierarchy": {
+          "parent": 0
+        },
+        "Name": {
+          "value": "Lantern Post"
+        },
+        "Rigidbody": {
+          "angularDamping": 0.05,
+          "angularVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "canSleep": true,
+          "collidesWith": -1,
+          "freezeRotation": false,
+          "friction": 0.5,
+          "gravityScale": 1.0,
+          "layer": 1,
+          "linearDamping": 0.01,
+          "linearVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mass": 1.0,
+          "motion": "Static",
+          "restitution": 0.2,
+          "surfaceVelocity": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "Transform": {
+          "position": [
+            14.75,
+            0.345,
+            13.1
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 4064
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Post"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            1.2175,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.435,
+            0.05
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4064
+        }
+      },
+      "id": 4065
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Arm"
+        },
+        "Transform": {
+          "position": [
+            -0.15,
+            2.45,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.3,
+            0.03,
+            0.03
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4064
+        }
+      },
+      "id": 527
+    },
+    {
+      "components": {
+        "Mesh": {
+          "castShadows": true,
+          "material": "assets/materials/iron.material",
+          "mesh": "assets/meshes/cube.glb:mesh0",
+          "movable": false,
+          "seenBy": "All"
+        },
+        "Name": {
+          "value": "Hook"
+        },
+        "Transform": {
+          "position": [
+            -0.285,
+            2.41,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.015,
+            0.05,
+            0.015
+          ]
+        },
+        "Hierarchy": {
+          "parent": 4064
+        }
+      },
+      "id": 528
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 4064
+        },
+        "Transform": {
+          "position": [
+            -0.285,
+            1.8548,
+            0.0
+          ],
+          "rotation": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "id": 549,
+      "prefab": "prefabs/lantern.json",
+      "slots": {
+        "1": 4033,
+        "10": 4042,
+        "11": 4043,
+        "2": 4034,
+        "3": 4035,
+        "4": 4036,
+        "5": 4037,
+        "6": 4038,
+        "7": 4039,
+        "8": 4040,
+        "9": 4041
+      }
     }
   ],
   "environment": {

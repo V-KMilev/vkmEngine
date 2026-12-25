@@ -206,7 +206,7 @@ const float burn = (walker->sprinting() ? sprintBurn : 1.0f) + (gust ? wind->cos
 m_left = nearLit ? seconds : std::max(m_left - burn * dt, 0.0f);
 ```
 
-It is seen in the world before it is read on the HUD. The pole's `Fire` holds a `Light` and a `ParticleEmitter` of flames. The flames are soft discs that overlap. Each one stays where it was born and rises, and the faster the pole moves, the more of them it leaves (`ratePerMeter`), so even the swing at a lamp draws one flame. On start the flame keeps what the prefab authored there. Each tick it scales both down as it burns, and reddens the light toward `ember`, so a full flame is the prefab's:
+It is seen in the world before it is read on the HUD. The pole's `Fire` holds a `Light` and a `ParticleEmitter` of flames. The light is the game's one lamp whose shadows are `Live`, so everything the player passes throws one that turns as they walk. The flames are soft discs that overlap. Each one stays where it was born and rises, and the faster the pole moves, the more of them it leaves (`ratePerMeter`), so even the swing at a lamp draws one flame. On start the flame keeps what the prefab authored there. Each tick it scales both down as it burns, and reddens the light toward `ember`, so a full flame is the prefab's:
 
 <!-- snippet: src/flame.cpp -->
 ```cpp
