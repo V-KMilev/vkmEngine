@@ -10,11 +10,11 @@ This page says how the engine runs a game's behaviors, and how it loads, swaps a
 
 `destroy()` waits for the end of a pass because the entity may own the very `ScriptComponent` that the pass is walking. In a pass, entities run in the order of their slots, so the order depends on the world and not on its history. A replayed tick runs only the behaviors of what this end simulates, and starts none: it runs again a tick that ran live, and would drop what an `onStart` asks for once.
 
-`onDestroy` runs when an entity is destroyed, as the system observes the `Scene`. The behaviors are freed when the pass ends, because an entity may be destroyed from a hook of its own. It also runs from `endWorld()`, when a scene is replaced (`WorldEnding`) or the editor restarts the game, and from `endSession()`, at Stop, at a hot reload and at shutdown. Both empty the queues of entities to destroy, because in the next world the same id may name another entity. `endSession()` also drops what the game carries (`FrameContext::carried`), whose types are the module's.
+`onDestroy` runs when an entity is destroyed, as the system observes the `Scene`. The behaviors are freed when the pass ends, because an entity may be destroyed from a hook of its own. It also runs from `endWorld()`, when a scene is replaced (`WorldEnding`) or the editor stops or restarts the game, and from `endSession()`, as the editor opens another project, at a hot reload and at shutdown. Both empty the queues of entities to destroy, because in the next world the same id may name another entity. `endSession()` also drops what the game carries (`FrameContext::carried`), whose types are the module's, and so does the editor's Stop.
 
 Hooks and `subscribe()` listeners run guarded: what they throw goes to `reportError()`, and a hook that throws also disables its behavior. A behavior's calls read the session's `FrameContext` and queue requests through a `BehaviorContext`, which the system binds before `onStart()`. To let behaviors ask for something new, add a call to `BehaviorBase` beside the others.
 
-`loadScene()` and `restartScene()` only ask. `SceneChange` (`core/frame/arrival/scene_change.h`) does the work, and `Engine::run` calls it after the stages of each frame. It reads the new world off the frame and builds it under the loading screen, as much in a frame as the frame's other work leaves room for ([work ahead of need](../core/work-ahead-of-need.md)). Then, in one frame, it ends the old world (`WorldEnding`) and swaps the worlds. A load that fails ends no world.
+`loadScene()` and `restartScene()` only ask. `SceneChange` (`core/frame/arrival/scene_change.h`) does the work, and `Engine::frame` calls it after the frame's stages. It reads the new world off the frame and builds it under the loading screen, as much in a frame as the frame's other work leaves room for ([work ahead of need](../core/work-ahead-of-need.md)). Then, in one frame, it ends the old world (`WorldEnding`) and swaps the worlds. A load that fails ends no world.
 
 ## ScriptComponent
 
@@ -39,7 +39,7 @@ Storage can point to the module's code too, because a `SparseSet<T>` carries the
 - **`Scene::clear` destroys the component sets and does not only empty them**, so the sets that a load makes are the engine's. A component of a type that only the module declares does not outlive a Stop.
 - **`ResourceManager` makes the slot of every asset kind when it is constructed or cleared**, in `vkm_core`, so the assets that an `onStart` adds land in storage that the engine made.
 - **A clip's samples are made in `vkm_core`**, and the editor stops every voice before it unloads a module.
-- **No worker runs the module's code**: a game waits for its batches in `onDestroy`, and a program ends its thread pool before its module goes ([threading](../core/threading.md#the-rules)).
+- **No worker runs the module's code**: a behavior's batch waits for its work as the behavior goes, and a program ends its thread pool before its module goes ([threading](../core/threading.md#the-rules)).
 
 ## Key files
 

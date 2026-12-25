@@ -8,7 +8,7 @@ What a frame does, and what every system is handed, is [The frame, step by step]
 
 These are used everywhere, so a mistake in one of them shows up far away:
 
-- **`Scene` and its components.** Any struct can be a component, and none is registered ([Entities and components](../ecs.md)).
+- **`Scene` and its components.** A component is a plain struct, and none is registered ([Entities and components](../ecs.md)).
 - **`FrameContext`**, which hands every system the services and what the systems before it made ([FrameContext](frame.md#framecontext)).
 - **The two things an authoring program, such as the editor, tells the frame.** `HostView` (`ctx.hostView`) is a view to draw through instead of the scene's camera, and only `VisibilitySystem` reads it. `HostChrome` (`ctx.chrome`) says which input the program's own windows take, and what it wants the frame to show. A system asks what it must not take, and never which program it runs in. When the editor needs something new from the engine, it becomes a field of one of these two.
 - **`NetSession`.** There is always one, also offline. `NetSession::simulates` says whether this computer moves an entity. Offline the answer is always yes, so a game for one player does not notice the session ([Inside networking](../net/inside.md)).

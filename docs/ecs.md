@@ -8,7 +8,7 @@ The world of a game is a scene full of things: a player, a lamp, a hill, a butto
 - **An entity** is one thing in the world. It has no data of its own: an `EntityId` only names it.
 - **A component** is a piece of data on an entity, and it says one thing about it. A `Transform` says where it stands, a `Mesh` says what it looks like, a `Light` makes it shine. An entity holds at most one of each type.
 - **A system** is the code that gives components their meaning. It runs once a tick or once a frame, over every entity that holds the components it works on.
-- **A query** is how code finds entities. It names some components, and gets each entity that holds all of them.
+- **A query** is how code finds entities. It names some components, and gets each entity that has them all.
 - **A hierarchy** is entities with parents and children. A child moves with its parent, and is hidden and destroyed with it.
 
 So a thing in a game is the sum of its components. A crate has a place, a mesh and a body, and a crate that plays a sound has one component more. You add a kind of thing by choosing components, not by writing a class for it.
@@ -21,7 +21,7 @@ bool     alive  = scene.isAlive(entity);
 scene.destroyEntity(entity);              // and every entity below it
 ```
 
-An id stays good for the whole session. When an entity is destroyed, its id never comes to mean another one, so `isAlive` can always be asked. When an undo or the end of a play session brings the entity back, it comes back under the same id. An id means nothing outside the session: a scene file, a prefab and the network each have a name of their own for an entity ([names in a file](io/inside.md#componentserializer)).
+An id is good for as long as its world stands. When an entity is destroyed, its id never comes to mean another one, so `isAlive` can always be asked. When an undo or the end of a play session brings the entity back, it comes back under the same id. An id means nothing outside its world. In the next one, which `loadScene()` or `restartScene()` makes, the same id may name another entity. A scene file, a prefab and the network each have a name of their own for an entity ([names in a file](io/inside.md#componentserializer)).
 
 `destroyEntity` also destroys everything below the entity. To keep a child, [move it out](ecs/hierarchy.md#changing-it) first. In a behavior, use its own `destroy()`, which waits until every behavior has run.
 

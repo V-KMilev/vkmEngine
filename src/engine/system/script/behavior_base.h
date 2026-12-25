@@ -218,7 +218,7 @@ class BehaviorBase {
         virtual void onTriggerExit(EntityId other) {}
 
         /**
-         * @brief Called when the entity is destroyed, and when the session ends.
+         * @brief Called when the entity is destroyed, and when its scene ends: another one loads, the game stops or its module is reloaded.
          */
         virtual void onDestroy() {}
 
@@ -255,6 +255,8 @@ class BehaviorBase {
     protected:
         /**
          * @brief This entity's component of type T, or null when it has none.
+         *
+         * Do not keep the pointer. It may move when a T is added or removed on any entity, as by instantiate().
          *
          * @tparam T The component type.
          * @return The component, or nullptr.
@@ -856,6 +858,8 @@ class BehaviorBase {
         /**
          * @brief Create an entity called @p name, only on this machine: a server tells no client of it (NetLocal).
          *
+         * It has no Transform yet. Give it one, and what else it needs, with scene().add().
+         *
          * What a repeated tick creates is destroyed at the end of that tick, because the tick created it when it ran live. So create what you keep in onStart or onUpdate, which are never repeated.
          *
          * @param name   Cut off where the Name component is full.
@@ -1072,9 +1076,11 @@ class BehaviorBase {
         EntityId findNamed(std::string_view name) const;
 
         /**
-         * @brief Load another scene in place of the current one, at the end of the frame.
+         * @brief Load another scene in place of the current one.
          *
-         * The last call in a frame counts. The game's own pause stays on in the new world (GameClock::setPaused).
+         * The worlds change at the end of this frame, or, behind a loading screen, of a later one, once the new scene is loaded. The old world plays on unseen until then, and the last call counts, a restartScene() in a later frame too. So a game that restarts a level when its player dies must not do so once the level is won.
+         *
+         * The game's own pause stays on in the new world (GameClock::setPaused).
          *
          * @param scenePath The scene's file, from the project's root. Nothing happens for an empty path or for a scene that already failed to load from this world, which is logged once.
          */

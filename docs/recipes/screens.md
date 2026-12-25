@@ -46,12 +46,12 @@ onClick(settings, [this] { openMenu(m_settings); });
 
 ```cpp
 const auto at = screen().toCanvas(worldPosition() + Math::WORLD_UP * 2.0f, get<UICanvas>(m_canvas));
-setHidden(m_label, !at);
+setHidden(m_label, !at);  // nothing while the place is behind the camera
 if (at) get<UIElement>(m_label).position = *at;
 ```
 
-`toCanvas` measures from the top left of the canvas, so make the label with `UIElement::at({0, 0}, ...)`. It gives nothing while the place is behind the camera, and the label is hidden then.
+`toCanvas` measures from the top left of the canvas, so make the label with `UIElement::at({0, 0}, ...)`.
 
 ## Go to the next level, start again, or leave
 
-`loadScene(nextLevel);` with a `std::string` field, `restartScene();` and `quit();`, each at the frame's end.
+`loadScene(nextLevel);` with a `std::string` field, `restartScene();` and `quit();`. While the next level loads, the old one plays on unseen, and the last call counts. So a death must not restart a level that is won.

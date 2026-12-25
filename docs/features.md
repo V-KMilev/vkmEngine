@@ -160,7 +160,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [ECS](ecs.md), [IO](io/using.md), [resources](resource/using.md)
 
-- **Entities and components**: any plain struct is a component; entities have parents and children.
+- **Entities and components**: any struct that can be copied can be a component; entities have parents and children.
 - **Hiding** an entity with everything below it, out of sight and hearing - it still collides and runs.
 - **Equal steps** of the world at the project's tick rate, whatever the frame rate.
 - **Scene files** in JSON, and **prefabs** that each instance can change - no prefab in a prefab.

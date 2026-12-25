@@ -9,7 +9,7 @@ The rules of your game are C++ code that you write and the engine runs. This par
 - **Two clocks run.** Game time drives `onFixedUpdate` and `onUpdate`, and stops when the game is paused. Real time drives `onRealtimeUpdate`, which always runs, for menus.
 - **Fields** are the values a designer tunes, such as a speed or a sound. You list them below the class. The editor then shows them, scenes save them, and copies keep them.
 - **The base class is your way to the engine.** From a behavior you ask for input, components, sounds, physics queries, other behaviors and the network by plain calls, such as `pressed("Jump")`.
-- **Some requests wait.** Destroying an entity waits until every behavior has run. Loading another scene waits for the end of the frame. So a behavior can safely end itself.
+- **Some requests wait.** Destroying an entity waits until every behavior has run. Loading another scene waits at least for the end of the frame. So a behavior can safely end itself.
 - **The gameplay module** is the library your code is built into. The editor, the runtime and the server load the same one, so your game runs the same code in each.
 - **A hot reload** swaps that library while the editor stays open. Behaviors are made again from their fields and start again. Anything else they held is gone.
 

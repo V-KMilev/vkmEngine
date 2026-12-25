@@ -2,11 +2,16 @@
 
 An entity can have a parent, and then it moves, hides and goes with that parent. This page says how to link entities, how to walk them, how to hide a part of the world, and how to find where something stands. Read it when a thing in your game is made of several entities.
 
-Once a frame, after the simulation and before the cull, `HierarchySystem` works out the world matrix of each entity that has a parent or children, and keeps it in the entity's `WorldTransform`. An entity with neither has no `WorldTransform`, as its `Transform` already says where it stands in the world. [When world poses are worked out](#when-world-poses-are-worked-out) says how.
-
 ## Changing it
 
-`HierarchyOperations` (`src/engine/ecs/hierarchy_operations.h`) is the only way to change who is whose parent. `setParent` puts a child under a parent, after its other children or in front of one you name. `removeFromParent` takes it out again, so that it has no parent. An entity with no parent and no children is in no hierarchy, so a parent that loses its last child leaves it too. `Scene::remove` does not compile for a `Hierarchy` or a `WorldTransform`. A chain of parents may be as long as memory allows: every walk over a hierarchy is a loop, never a recursion, so a long chain cannot run out of stack. `setParent` logs a warning and changes nothing when the new parent is below the child. It looks for that only when the child has children of its own, so a chain built leaf by leaf costs no more for its length. A dead entity at either end, or an entity as its own parent, is a mistake in the code: a build with asserts stops there, and any other logs an error and changes nothing.
+```cpp
+HierarchyOperations::setParent(scene(), lantern, cart);  // ecs/hierarchy_operations.h
+get<Transform>(lantern).position = {0.0f, 1.2f, 0.0f};   // its place on the cart
+```
+
+`setParent` puts a child under a parent, after its other children or in front of one you name. `removeFromParent` takes it out again, so that it has no parent.
+
+`setParent` logs a warning and changes nothing when the new parent is below the child. A dead entity at either end, or an entity as its own parent, is a mistake in the code: a build with asserts stops there, and any other logs an error and changes nothing.
 
 `setParent` leaves the child's `Transform` as it is, so the child's place in the world changes: its numbers now count from the new parent. To keep it where it stands, take its `Transform` from the old parent to the new one with `localTransformUnder`:
 
@@ -59,17 +64,25 @@ setHidden(findPart("Lit"), false);
 
 What was hidden comes back as it was. A sound that was playing starts again from its beginning, and a sound that plays on start begins when it is first shown. An emitter starts empty, and fires a burst that came due while it was hidden. A [one-off effect](../particle.md#making-an-effect) that had already fired is gone. `Hidden` is not sent over the network: each computer of a networked game hides what its own game code says.
 
-This is the only way to hide: a mesh, a light, a decal or a canvas has no flag of its own. Once a frame `HierarchySystem` gathers everything hidden into the frame's `HiddenSet` (`FrameProducts::hidden`). In the editor, that set also holds what the author hid with the eye in the hierarchy panel ([editor](../editor/using.md#the-view)). Every system that draws, lights or plays sound asks this one set. Code that runs before the set is gathered, or outside a frame, asks `isHidden(scene, entity)`, which walks up from the entity. `SkySystem` does so when it looks for the sun that is the key light.
+This is the only way to hide: a mesh, a light, a decal or a canvas has no flag of its own. Once a frame `HierarchySystem` gathers everything hidden into the frame's `HiddenSet` (`FrameProducts::hidden`). In the editor, while the world is open to edits, that set also holds what the author hid with the eye in the hierarchy panel ([editor](../editor/using.md#the-view)). Every system that draws, lights or plays sound asks this one set. Code that runs before the set is gathered, or outside a frame, asks `isHidden(scene, entity)`, which walks up from the entity. `SkySystem` does so when it looks for the sun that is the key light.
 
 ## Reading a world pose
 
 There are two answers to where an entity stands, and they differ while something moves:
 
 - **As the scene stands now.** `computeWorldMatrix` walks up the parents and multiplies their matrices. A behavior's `worldPosition(other)` and `worldRotation(other)` answer this way.
-- **As this frame worked it out.** `resolvedWorldMatrix`, `resolvedWorldPosition` and the others in `ecs/component/scene/world_transform.h` read what `HierarchySystem` last wrote. That costs less, but a `Transform` written since shows there only in the next frame.
+- **As this frame worked it out.** `resolvedWorldMatrix`, `resolvedWorldPosition` and the others in `ecs/component/scene/world_transform.h` read what `HierarchySystem` last wrote. That costs less, but in a hierarchy a `Transform` written since shows there only in the next frame.
 
 ## When world poses are worked out
 
-`HierarchySystem` works out a hierarchy one level at a time, from its roots down. The entities of one level are worked out in parallel (`parallelFor`). An entity with no `Transform` counts as the identity, and its children build on that.
+Once a frame, after the simulation and before the cull, `HierarchySystem` works out the world matrix of each entity that has a parent or children, and keeps it in the entity's `WorldTransform`. An entity with neither has no `WorldTransform`, as its `Transform` already says where it stands in the world.
+
+The system works out a hierarchy one level at a time, from its roots down. The entities of one level are worked out in parallel (`parallelFor`). An entity with no `Transform` counts as the identity, and its children build on that.
 
 There is no dirty flag. Every entity in a hierarchy is worked out in every frame. A flag would say a second time whether a matrix is current, and one forgotten write would make it false.
+
+## How the links are kept
+
+`HierarchyOperations` (`src/engine/ecs/hierarchy_operations.h`) is the only way to change who is whose parent: `Scene::remove` does not compile for a `Hierarchy` or a `WorldTransform`. An entity with no parent and no children is in no hierarchy, so a parent that loses its last child leaves it too.
+
+A chain of parents may be as long as memory allows. Every walk over a hierarchy is a loop, never a recursion, so a long chain cannot run out of stack. `setParent` looks for a parent below the child only when the child has children of its own, so a chain built leaf by leaf costs no more for its length.
