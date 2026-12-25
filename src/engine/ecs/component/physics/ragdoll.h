@@ -30,6 +30,8 @@ struct RagdollBone {
  * @brief Lets the physics move a rig, or the animation.
  *
  * While `active` is false the bodies are kinematic and follow the animation.
+ *
+ * It does not touch the entity's own body and controller. docs/physics/using.md, "Ragdolls", says how to let a character fall.
  */
 struct Ragdoll {
     static constexpr int BONE_LAYER = 1 << 1;  ///< A collision layer bit. Neither the owner's collider nor other bones collide with it.

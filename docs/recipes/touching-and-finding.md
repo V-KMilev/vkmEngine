@@ -4,17 +4,17 @@ How to react when things touch, and how to find one entity from another. Each an
 
 ## React to a hit
 
-The thing that moves needs a `Rigidbody`, and both need a `Collider`:
+Both things need a `Collider` and a `Rigidbody`. On one that stays put, set **Motion** to **Static**. A bullet is too fast for this: between two ticks it can pass what it should hit, so [shoot it with `cast`](moving-and-acting.md#shoot-or-see-whether-something-is-in-the-way).
 
 ```cpp
-void Bullet::onCollisionEnter(const Collision& hit) {
+void Boulder::onCollisionEnter(const Collision& hit) {
     if (Health* health = findBehavior<Health>(hit.other)) health->damage(10.0f);
 }
 ```
 
 ## Pick something up
 
-Tick **Is Trigger** on the coin's `Collider`, so that it stops nothing and only notices:
+Give the coin a **Static** `Rigidbody` and tick **Is Trigger** on its `Collider`, so that it only notices:
 
 ```cpp
 void Coin::onTriggerEnter(EntityId other) {

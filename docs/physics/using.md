@@ -14,7 +14,7 @@ The components are plain data under `src/engine/ecs/component/physics/`. The [re
 
 **Mass.** The engine works out how the mass is spread from `mass` and the `Collider` on every tick, so an edit takes effect by itself. A dynamic body turns about its center of mass, wherever its origin is. Its `linearVelocity` is the velocity of its origin, and its `angularVelocity` is its spin about the origin.
 
-**Layers.** A body's `layer` is one bit, and `collidesWith` is a mask of such bits. Two bodies collide only if the layer of each is in the mask of the other. A body on layer 0 collides with nothing, so this turns collision off while its collider is still drawn.
+**Layers.** A body's `layer` is one bit, and `collidesWith` is a mask of such bits. Two bodies collide only if the layer of each is in the mask of the other. A body on layer 0 collides with nothing, so this turns collision off while its collider is still drawn. The bones of a [ragdoll](#ragdolls) are on the second layer, **Layer 2** in the editor, and its character passes through all that is on it, so put nothing else there.
 
 **Material.** The damping, `restitution`, `friction`, `gravityScale`, `freezeRotation` and `canSleep` go to the physics library as they are. The notes on its `Physics::Body` (`modules/vkmPhysics/vkm_physics/body.h`) say exactly what each does.
 
@@ -22,10 +22,11 @@ The components are plain data under `src/engine/ecs/component/physics/`. The [re
 
 **What holds it.** After each tick, `supportNormal` is the direction of the contact that points most upward, and `blockNormal` of the one that is most horizontal. `supportBody` is what pushes the body upward there, or null when nothing touches it. So a character that stands at a wall is held by the floor and blocked by the wall.
 
-**Stacks.** Crates set down on one another with gaps of a few millimeters settle where they come to rest, without dropping into each other first. A stack stands up to a height that grows with its crates' size, and more `subSteps` ([the scene's settings](#the-scenes-settings)) or a heavier crate at the bottom let it stand taller. A taller one may fall over by itself (vkmPhysics' `docs/how-it-works.md`, "What keeps a stack standing"). A body sinks into what it stands on by a little for each of its own weights it carries, so give what a character stands on at least a thirtieth of the character's mass (`Physics::MAX_CONTACT_LOAD`).
+**Stacks.** Crates set down on one another with gaps of a few millimeters settle where they come to rest, without dropping into each other first. A stack of crates that may sleep stands up to a height that grows with their size, and more `subSteps` ([the scene's settings](#the-scenes-settings)) or a heavier crate at the bottom let it stand taller. A taller one may fall over by itself, and so may one of half that height with `canSleep` off (vkmPhysics' `docs/how-it-works.md`, "What keeps a stack standing"). A body sinks into what it stands on by a little for each of its own weights it carries, so give what a character stands on at least a thirtieth of the character's mass (`Physics::MAX_CONTACT_LOAD`).
 
-**What the physics cannot take.** The engine leaves a body out of the tick, and logs it once, when it has:
+**What the physics cannot take.** The engine leaves a body out of the tick when it has one of these. The log names the first such body, and no other while one is left out:
 
+- a mesh or terrain part while it is `Dynamic`,
 - a mass that is not positive,
 - a box less than two centimeters across, or a capsule less than two centimeters thick (`Physics::MIN_SIZE`),
 - gravity stronger than about 2 g, once the body's `gravityScale` is applied,
@@ -47,12 +48,12 @@ To put a body somewhere instead of moving it there, call `teleport` with a place
 
 ### Collider
 
-`Collider` is one or more parts in the entity's frame. Each part is a `Box`, a `Capsule`, a `Mesh` or a `Terrain`.
+A `Collider` does nothing without a `Rigidbody` on the same entity. It is one or more parts in the entity's frame. Each part is a `Box`, a `Capsule`, a `Mesh` or a `Terrain`. The Inspector shows the values of each. Add Part puts a new one last, and where there are several, each has a cross that takes it out.
 
 - **The `Transform`'s scale does not count.** When you scale an entity in the editor, the editor writes the new sizes into the parts. Only a parent scaled to 0 on an axis counts: a dynamic body under it waits, and neither moves nor touches anything, until that axis has a size again.
-- **A mesh part meets boxes and capsules, never another mesh.** So a mesh is for walls and floors: a dynamic body that wears one falls through a floor made of a mesh.
+- **A mesh part meets boxes and capsules, never another mesh.** So a mesh is for walls and floors, and the physics takes no `Dynamic` body that has one. For a body that falls, fill the mesh with boxes: the editor's [Fit to Mesh](../editor/using.md#the-view) does that.
 - **A terrain part** collides with the ground of the entity's terrain, as it is drawn.
-- **A trigger** (`isTrigger`) never notices a static body, or it would report the floor.
+- **A trigger** (`isTrigger`) never notices a static body, or it would report the floor. One made of a mesh is hollow: it notices what touches its surface, not what is wholly inside. Make a zone of boxes and capsules.
 
 ### Joint
 
@@ -60,7 +61,7 @@ To put a body somewhere instead of moving it there, call `teleport` with a place
 
 - **`holdTorque` holds the angle like a muscle.** It is the most torque, in newton-meters, that the joint spends to keep the two bodies at the angle they had when it first moved them. For a ragdoll, that is the pose it had when it became active. A limb held this way sags under a weight that it cannot carry, and does not snap back. `holdHertz` says how fast the torque brings the angle back, as a spring's frequency: a stiffer hold sags less under a load. A ragdoll keeps vkmPhysics' default.
 - **`stiffness` is no spring constant.** It says how much of any drift between the anchors the joint closes: at 1 as fast as a joint can, at 0 not at all, though the two anchors still move together. No value of it makes a joint unstable, and it means the same at any number of sub-steps.
-- **A `Distance` joint is fastened on its body.** Its anchor on a dynamic body that can turn lies inside the box around that body's collider. The physics leaves out a joint that does not, and logs it once.
+- **A `Distance` joint is fastened on its body.** Its anchor on a dynamic body that can turn lies inside the box around that body's collider. The physics leaves out a joint that does not, and the log names the first.
 
 ### Other components
 
@@ -86,9 +87,9 @@ The character needs an enabled capsule collider. Without one it cannot climb a s
 - **Jumps and throws**: while `jumping` is set, the character rises from a jump, a pad or a blast, and is not grounded until it stops rising. A push up no faster than the character itself goes is not flown where its walk runs into a riser, which it climbs, or into anything walkable besides its ground, such as a low edge or a ramp: what the walk runs into may turn all of its speed upward.
 - **In the air**: `airborne` says that the character left the ground for good, by a throw or a fall farther than a step that it could climb (`stepHeight`), until it stands or holds on again. A lower drop, such as off a curb, is walked. As it comes down, a `LandingEvent` (`system/physics/physics_events.h`) says what it landed on and how fast the two came together, for a sound, a camera's dip or a fall's damage. Every end of a network game has both.
 - **Walls**: a surface steeper than `maxSlopeAngle` is a wall. The part of `moveInput` that pushes into it is removed, so the character slides along the wall.
-- **Steps**: the character climbs an edge up to `stepHeight`, met square or aslant or along a wall beside it, if there is room above and ground to walk on behind it. A taller edge is a wall. A stair whose risers are within `stepHeight` is climbed however narrow its treads, up to 60 degrees (measured with a capsule 0.3 m in radius and the default `stepHeight`): a tread need only be deep enough for the capsule to stand on its edge. A steeper one is a ladder, which the game climbs with `climbing`. A climb of the whole `stepHeight` takes `stepClimbTime`, and less at a run: the feet go up and down a step no slower than the walk would up and down the steepest slope it walks. Meanwhile only a push toward the edge goes on, enough to set the foot on it by the climb's end, so a slow walk or one nearly along the edge ends standing on top, not falling back; up there the walk it came with comes back. The step carries the climb, so one that moves under it, a deck under way or a loose crate the walk shoves, is climbed as it goes, and the walk goes on relative to it. A further step is climbed on from there, so a stair is walked, up and down. A climb also ends when the character no longer goes toward the step, when the step is no longer under it up there, as when it was shoved or driven off, or at the first tick that took it no further: one that brought the feet no higher, as when a ceiling is in the way, or up there one that brought it no further onto the step, as when a wall leaves no room to stand.
-- **The view's glide**: an edge, a step and a landing move the feet at once, and a view that moved with them would jerk. So a view goes on where it was headed, as fast, and settles on the character, about as quickly as a climb of a full step (`stepClimbTime`). `glideAfter` is how far off it is, never more than `stepHeight`, and a `FollowCamera` stands off by that much. A jump, a ceiling, a wall and a teleport it takes with the body, and the body, with all that the game reads, is where the tick put it. Only an end that simulates the character has a glide, so a view of another player's character follows its feet.
-- **Coasting**: a shove's or a slide's speed is nobody's to steer, so the character coasts on it (`coastVelocity`). `moveInput` only turns it, as fast as steering turns in the air (`airControl`), and never slows it. The ground's grip slows it, by gravity times the geometric mean of the two bodies' friction, so on ground without friction it goes on, and a slope down speeds it. `coastDrag` slows it besides, in the air too. A wall takes the part going into it, and a step is climbed the way it goes. Off a drop it sails, where a walk steps down. Once it is no faster than `moveInput`, steering takes the character again; holding on to a face ends it at once. Standing up or a jump does not.
+- **Steps**: the character climbs an edge up to `stepHeight`, if there is room above it and ground to walk on behind it. A taller edge is a wall. A stair whose risers are within `stepHeight` is walked up and down, up to 60 degrees, though a run down one near `maxSlopeAngle` or steeper can leave the ground. One steeper than 60 degrees is a ladder, which the game climbs with `climbing`. A climb of the whole `stepHeight` takes `stepClimbTime`, and less at a run ([how a climb goes](inside.md#the-character-controller)).
+- **The view's glide**: an edge, a step and a landing move the feet at once, and a view that moved with them would jerk. So a view goes on where it was headed, as fast, and settles on the character, about as quickly as a climb of a full step (`stepClimbTime`). `glideAfter` is how far off it is, never more than `stepHeight`, and a `FollowCamera` stands off by that much. Only an end that simulates the character has a glide, so a view of another player's character follows its feet.
+- **Coasting**: a shove's or a slide's speed is nobody's to steer, so the character coasts on it (`coastVelocity`). `moveInput` only turns it, as fast as steering turns in the air (`airControl`), and never slows it. The ground's friction slows it, and `coastDrag` slows it besides, in the air too. Once it is no faster than `moveInput`, steering takes the character again ([how a coast goes](inside.md#the-character-controller)).
 - **Shoves**: with `canBeShoved` on, a speed nobody asked for, such as a blast's or a push's, starts a coast. It is off, as most games want: a player's character stays under its player's control, and steering takes a bump back at once. A push that goes on moves the character at the pusher's speed either way. What the ground does is no shove: riding ground that speeds up, or landing on a moving deck.
 - **The moves a game chooses**: `canCrouch` is on, and `canGoProne`, `canSlide` and `canBeShoved` are off, until the game says otherwise. Asking for a move that is off does nothing.
 - **Stance**: `wantedStance` asks for `Standing`, `Crouched` or `Prone`, and `stance` is how the character holds itself. Getting down is at once: the first capsule shortens to `crouchHeight` or `proneHeight`, and the feet stay where they are. Getting up waits for room: the character rises as far as a stance it can take with room above it, so from prone it rises to a crouch under a roof too low to stand under, and stays prone under one too low for a crouch.
@@ -115,7 +116,8 @@ Such a group wakes by itself when:
 - a static body or a platform that touches it is new, is moved by your code, or gets another collider or friction,
 - the ground under it changes: a terrain's heights, or a mesh or terrain collider that gets another mesh, scale or terrain,
 - a joint of it is added, removed or changed, or the hook it hangs from moves,
-- a surface against it starts to run, as a belt that is turned on.
+- a surface against it starts to run, as a belt that is turned on,
+- the scene's gravity changes.
 
 A change your code makes to the sleeping body itself, such as to its mass, to its place by its `Transform`, or to the angle that a joint of it holds (`Joint::heldRotation`), may leave it asleep, and what lay on it too. Call `Rigidbody::wake` with the change, or move the body by `teleport`, which wakes it.
 
@@ -129,6 +131,7 @@ A behavior hears of its own entity's contacts through its hooks, such as `onColl
 - The events of a tick come in the same order on every computer.
 - They are queued, so a listener runs after the tick and never while the bodies move ([events](../core/events.md)).
 - A tick that a client runs again for the network sends no events a second time.
+- A very fast body can pass through a dynamic body or a trigger with no event. The physics looks for what touches where the bodies are as a step begins, so it misses them once the body moves farther in a step than the two are thick. Static and kinematic bodies stop it all the same. Shoot a bullet with `cast` instead ([queries](#queries)), with `hitTriggers` in its filter to meet triggers too.
 
 To see the contacts, play in the editor and turn on **Contacts** under View > Show. After **Eject** they show without that.
 
@@ -160,6 +163,18 @@ A ragdoll lets the physics move a character's bones. `buildRagdoll` (`system/phy
 **While a clip plays**, the bones are hitboxes, whatever their `motion` says (`isPosedByAnimation`). They follow the pose and make no contacts, but queries find them.
 
 **While the ragdoll is active** (`Ragdoll::active`), the physics moves the bones and they pose the character ([animation](../animation/using.md)). The bones start with the pose and the speed that the clip gave them.
+
+**Letting a character fall.** The ragdoll moves the bones alone. The character's own capsule stays where it was, solid and unseen, and its controller still walks it. So a behavior takes both out while the ragdoll is active. In a networked game every end does this, as only `active` is sent:
+
+```cpp
+void Walker::onFixedUpdate(float) {
+    const bool fallen = get<Ragdoll>().active;
+    get<Collider>().enabled = !fallen;
+    get<Rigidbody>().motion = fallen ? Vkm::Physics::Motion::Kinematic : Vkm::Physics::Motion::Dynamic;
+}
+```
+
+A `Dynamic` body whose collider is off would fall forever. A `Kinematic` one stays, and its controller stops.
 
 **What it can carry.** A ragdoll that is let go falls and lies held together. One that hangs by a single bone, such as a hand on a ledge or the neck, may come apart. Some of its joints then carry from several to hundreds of times their body's weight, which is more than the physics promises to hold (vkmPhysics' `docs/how-it-works.md`, "The domain").
 
