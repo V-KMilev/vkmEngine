@@ -16,9 +16,12 @@
 
 #include "convention/gl_bindings.h"
 #include "core/clock.h"
+#include "core/frame_context.h"
 #include "core/graphics.h"
 #include "core/player_settings.h"
 #include "core/render_mode.h"
+#include "core/system.h"
+#include "debug/draw/debug_draw.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/ui/ui_element.h"
@@ -51,6 +54,48 @@ std::function<void()> setting(Screen& screen, Change change) {
         change(settings);
         screen.graphics().set(settings);
     };
+}
+
+constexpr glm::vec3 LINE_FROM{-1.5f, 0.0f, -2.5f};
+constexpr glm::vec3 LINE_TO{4.0f, 0.0f, -12.0f};
+
+// Hands the frame a DebugDraw, as a host with a window does, with a green line along the floor.
+class FloorLine : public System {
+    public:
+        FloorLine()  = default;
+        ~FloorLine() override = default;
+
+        FloorLine(const FloorLine& other) = delete;
+        FloorLine& operator=(const FloorLine& other) = delete;
+
+        FloorLine(FloorLine && other) = delete;
+        FloorLine& operator=(FloorLine && other) = delete;
+
+    public:
+        void update(FrameContext& ctx) override {
+            ctx.debug = &m_draw;
+            m_draw.line(LINE_FROM, LINE_TO, glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+
+    private:
+        DebugDraw m_draw;
+};
+
+// The share of the line from @p a to @p b that is green, a pixel at a time. A pixel beside it counts too, as the line may lie between two.
+float shareGreen(const Picture& frame, const glm::vec2& a, const glm::vec2& b) {
+    const int steps = static_cast<int>(glm::length(b - a));
+    int green = 0;
+    for (int step = 0; step < steps; ++step) {
+        const glm::ivec2 at(glm::mix(a, b, (static_cast<float>(step) + 0.5f) / static_cast<float>(steps)));
+        bool found = false;
+        for (const glm::ivec2& beside : {glm::ivec2(0), glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)}) {
+            const glm::ivec2 pixel = at + beside;
+            const glm::vec3 color  = frame.at(static_cast<uint32_t>(pixel.x), static_cast<uint32_t>(pixel.y));
+            found = found || color.y > 2.0f * color.x;
+        }
+        if (found) ++green;
+    }
+    return static_cast<float>(green) / static_cast<float>(steps);
 }
 
 void writeStrip(const std::filesystem::path& path, bool swap) {
@@ -540,6 +585,30 @@ TEST("half the render scale draws close to the full frame, and the UI at full si
     CHECK(differing(frames[0], frames[1], SAME_LEVELS, hud) < 0.002f);
     CHECK(differing(frames[0], frames[1], SAME_LEVELS, world) > 0.01f);
     CHECK(meanApart(frames[0], frames[1], world) < 4.0f);
+}
+
+TEST("a debug line that lies on the floor is whole at any render scale") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    MaterialAsset dark;
+    dark.albedo    = glm::vec4(0.1f, 0.05f, 0.05f, 1.0f);
+    dark.roughness = 0.9f;
+    addFloor(scene, shapes, r.add(std::move(dark), "test:dark"));
+    addSun(scene);
+    const EntityId eye = addEye(scene, {0.0f, 1.7f, 0.0f}, {0.0f, 0.7f, -8.0f});
+    screen.game().engine().addSystem<FloorLine>(SystemStage::Simulation);
+
+    const std::vector<Picture> frames = screen.shots({
+        setting(screen, [](RenderSettings& s) { s.renderScale = 0.67f; }),
+        setting(screen, [](RenderSettings& s) { s.renderScale = RenderSettings::MIN_RENDER_SCALE; }),
+    });
+
+    REQUIRE(frames.size() == 3u);
+    for (const Picture& frame : frames) {
+        CHECK(shareGreen(frame, pixelOf(scene, eye, LINE_FROM), pixelOf(scene, eye, LINE_TO)) == 1.0f);
+    }
 }
 
 TEST("with no active camera the game's UI is drawn over black, with no sky behind it, and the world again once there is one") {

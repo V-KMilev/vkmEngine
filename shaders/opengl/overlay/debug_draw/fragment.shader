@@ -22,6 +22,10 @@ const float SLOPE_SLACK  = 0.05;    ///< The most a steep surface's slope adds t
 const float GHOST_ALPHA  = 0.35;    ///< A hidden line's dots, against its color.
 const float GHOST_PERIOD = 7.0;     ///< Pixels from one dot to the next, at the thinnest.
 
+float sceneDepthAt(ivec2 texel) {
+    return linearSceneDepth(texelFetch(u_sceneDepth, texel, 0).r, u_camera.invProjection);
+}
+
 void main() {
     vec2  p      = gl_FragCoord.xy - u_targetOrigin;
     vec2  ab     = vB - vA;
@@ -34,9 +38,12 @@ void main() {
         ? 1.0 / mix(1.0 / vDepth.x, 1.0 / vDepth.y, t)
         : mix(vDepth.x, vDepth.y, t);
     ivec2 texel = ivec2(p / u_targetSize * u_camera.viewport);
-    float scene = linearSceneDepth(texelFetch(u_sceneDepth, texel, 0).r, u_camera.invProjection);
-    // Taken before anything branches, as a derivative needs its whole quad. A line in a crease sits behind the surface a pixel off it, by that surface's slope.
-    float slack = scene * DEPTH_SLACK + min(fwidth(scene), scene * SLOPE_SLACK);
+    float scene = sceneDepthAt(texel);
+    // A line in a crease sits behind the surface a texel off it, by that surface's slope. The slope is read from the texels beside this one, because at a low render scale neighboring pixels share a texel and their derivative is 0.
+    ivec2 last  = ivec2(u_camera.viewport) - 1;
+    ivec2 aside = ivec2(texel.x < last.x ? 1 : -1, texel.y < last.y ? 1 : -1);
+    float slope = abs(sceneDepthAt(texel + ivec2(aside.x, 0)) - scene) + abs(sceneDepthAt(texel + ivec2(0, aside.y)) - scene);
+    float slack = scene * DEPTH_SLACK + min(slope, scene * SLOPE_SLACK);
 
     float alpha = vColor.a * vThin * clamp(vHalfWidth + 0.5 - across, 0.0, 1.0);
 
