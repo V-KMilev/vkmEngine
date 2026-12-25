@@ -21,10 +21,11 @@ subscribe([this](const LampLit& e) { countLamp(e.lamp); });
 
 ## Share a value with every player
 
-Give a component a reflect block, name it once in `vkmSetupNetwork`, and change it only on the server. Every player then sees it ([What replicates](../net/using.md#what-replicates)):
+Make [a component of your own](../script/using.md#where-a-value-lives), name it once in `vkmSetupNetwork`, and let the server alone add it and change it. Every player then sees it ([What replicates](../net/using.md#what-replicates)):
 
 ```cpp
 NetSchema::replicate<Health>();                 // in vkmSetupNetwork
+if (isAuthority()) getOrAdd<Health>();          // in onStart
 if (isAuthority()) get<Health>().hp -= damage;  // where it is decided
 ```
 
@@ -43,9 +44,12 @@ Count the event in a component that replicates, and let each computer play the e
 
 ```cpp
 Engine::CountWatch m_heard;                               // a member of the behavior
-if (isAuthority()) ++getOrAdd<Tally>().count;             // where it happens
+if (isAuthority()) getOrAdd<Tally>();                     // in onStart
+if (isAuthority()) ++get<Tally>().count;                  // where it happens
 if (const Tally* tally = tryGet<Tally>(); tally && m_heard.rise(tally->count) > 0)
     playSound(click);                                     // in onUpdate
 ```
+
+The first count that a `CountWatch` sees is never a rise, so the server alone gives the component, before the first event. With a main menu over the same scene, give it in [`onUpdate`](../net/using.md#what-replicates).
 
 [Make it multiplayer](make-it-multiplayer.md) takes a whole game there.

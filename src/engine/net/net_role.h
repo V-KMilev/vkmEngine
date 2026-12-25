@@ -17,7 +17,7 @@ enum class NetRole : uint8_t {
     /**
      * @brief A client whose server has gone or has refused it.
      *
-     * Its world stands still until the game loads a world of its own, which it plays Offline.
+     * Its world stands still until the game joins again or plays Offline, in a world of its own that it loads or in this one after NetSession::close().
      */
     Disconnected
 };

@@ -523,7 +523,7 @@ class BehaviorBase {
         /**
          * @brief Sends events, at once (emit) or later (enqueue).
          *
-         * To listen, use subscribe().
+         * To listen, use subscribe(). A repeated tick sends its events again, so ask isReplaying() before one that must be heard once.
          *
          * @return A sender for the session's event bus.
          */
@@ -770,7 +770,7 @@ class BehaviorBase {
         /**
          * @brief Whether this entity belongs to the player at this machine.
          *
-         * Check it before you change the camera, the cursor or the HUD.
+         * Check it before you use the camera or the cursor for this entity. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`. No player drives the entity of a HUD or a menu, so its behavior asks GameNet::localEntity().
          *
          * @return Never true on a server. Offline, true for every entity unless the game's spawn code gave the player one (NetSession::isMine).
          */
@@ -787,7 +787,7 @@ class BehaviorBase {
         /**
          * @brief Whether the current tick is repeated, after a wrong prediction.
          *
-         * A sound or an animation must not start again then.
+         * Ask before something of your own that must happen once, such as counting a shot or sending an event. The calls that play, wait or make something ask by themselves, and so does net().send().
          *
          * @return Always false offline and on a server.
          */
@@ -836,6 +836,8 @@ class BehaviorBase {
 
         /**
          * @brief The input that drives this entity in the current tick.
+         *
+         * A gun in a player's hands is not what the player drives, so it asks for the player: `command(player)`.
          *
          * @return The command. Nothing is pressed for an entity that this end has no player for.
          */

@@ -8,7 +8,15 @@ Once a frame, after the simulation and before the cull, `HierarchySystem` works 
 
 `HierarchyOperations` (`src/engine/ecs/hierarchy_operations.h`) is the only way to change who is whose parent. `setParent` puts a child under a parent, after its other children or in front of one you name. `removeFromParent` takes it out again, so that it has no parent. An entity with no parent and no children is in no hierarchy, so a parent that loses its last child leaves it too. `Scene::remove` does not compile for a `Hierarchy` or a `WorldTransform`. A chain of parents may be as long as memory allows: every walk over a hierarchy is a loop, never a recursion, so a long chain cannot run out of stack. `setParent` logs a warning and changes nothing when the new parent is below the child. It looks for that only when the child has children of its own, so a chain built leaf by leaf costs no more for its length. A dead entity at either end, or an entity as its own parent, is a mistake in the code: a build with asserts stops there, and any other logs an error and changes nothing.
 
-`setParent` leaves the child's `Transform` as it is, so the child's place in the world changes: its numbers now count from the new parent. To keep it where it stands, take its world matrix first, and then give it the `Transform` that `localTransformUnder` makes of that matrix.
+`setParent` leaves the child's `Transform` as it is, so the child's place in the world changes: its numbers now count from the new parent. To keep it where it stands, take its `Transform` from the old parent to the new one with `localTransformUnder`:
+
+```cpp
+const EntityId shelf = HierarchyOperations::parentOf(scene(), lantern);
+Transform& at = get<Transform>(lantern);
+at = HierarchyOperations::localTransformUnder(scene(), cart, at, shelf);
+HierarchyOperations::setParent(scene(), lantern, cart);
+```
+
 Null in the place of either parent stands for the world, so a child that `removeFromParent` takes out goes the same way.
 
 To bring a point or a direction into an entity's space, or out of it, use `spaceOf`, which gives both ways:
@@ -21,6 +29,7 @@ const glm::vec3 again(deck.toWorld * glm::vec4(onCart, 1.0f));    // and back
 
 Never take the inverse of an entity's world matrix yourself: while the entity is scaled to 0 on an axis, or a parent above it is, there is none. `spaceOf` and `localTransformUnder` count that axis as 1, so what they place stands right once the axis is at 1 again.
 
+The link is not sent over the network: each computer of a networked game sets it ([what does not replicate](../net/using.md#what-does-not-replicate)).
 
 Children keep their order. Every walk visits them in it, and the editor lists them in it. On a UI canvas the last one is drawn on top. Saving and prefabs keep the order too.
 

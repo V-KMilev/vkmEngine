@@ -4,15 +4,18 @@ This page has the rules for a game that several people play together. It says ho
 
 The same programs run a game alone or together, and offline a behavior works as it does on the server. How the session works inside is [Inside networking](inside.md). Paintball is a whole game written this way (`examples/paintball/README.md`).
 
-> The one idea: **one question decides who moves what.** `net().simulates(entity)` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for anything at or below a `NetLocal` or a camera.
+> The one idea: **one question decides who moves what.** `isSimulated()` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for all that the server [never tells of](#what-does-not-replicate), such as a part of a prefab or anything at or below a `NetLocal`. The engine asks it too, before it moves a body or plays an `Animation`.
 
 ## Running one
 
+```sh
+vkm serve [--port N]           # build, cook and host the game, with no window
+vkm run --connect host[:port]  # join a game
+vkm run --players 2            # a server and two games on this computer
+vkm run                        # play alone
 ```
-vkm_server  [project] [--port N]             # host the game, no window
-vkm_runtime [project] --connect host[:port]  # join a game
-vkm_runtime [project]                        # single player
-```
+
+The programs behind these, with their own arguments, are in [The four programs](../app.md#the-four-programs).
 
 `project.json` says how many seats the game has, one for each player, its port, and the longest lag that the session makes up for:
 
@@ -22,7 +25,7 @@ vkm_runtime [project]                        # single player
 
 A player past the last seat is refused (`NetEnd::Full`), and a project with zero seats cannot be hosted. A port on the command line wins over `netPort`. `maxLag` is a round trip in seconds ([lag compensation](#lag-compensation)).
 
-**A server holds every seat's commands of the longest frame**: `maxPlayers` times `NET_COMMAND_RATE` datagrams a second, for `Config::MAX_FRAME_ACCUMULATOR` seconds, and it reads no more than that in one frame. It asks the system for room for them. Linux gives a socket at most `net.core.rmem_max` bytes, so a server for many players needs it raised. Without that, what comes on top in one long frame is lost as if on the way, and the server's log says once, at Info, how much it asked for, what it got and `net.core.rmem_max`.
+On Linux, a server for many players needs `net.core.rmem_max` raised. Without that, some of the players' input is lost in a long frame. Its log says once how much it asked for and what it got ([the connection](inside.md#the-connection)).
 
 **The server only serves: it does not play.** It owns no entity, and every player is a client. To host and play on one computer, `vkm run --players N` starts a server and N players, and a game's menu starts one beside the game ([hosting from the game](#hosting-from-the-game)). The server opens no window and runs no system that only makes the picture. It runs every one that moves the world, so it moves it exactly as its clients do. **The editor never hosts or joins.**
 
@@ -59,6 +62,8 @@ void vkmSetupNetwork(GamePlayers& players) {
 }
 ```
 
+Add the game's own components there too, such as `scene.add(player, Score{})`, as [no prefab holds one](../script/using.md#where-a-value-lives).
+
 When the player leaves, what it drives by then is destroyed. A game that has more to undo, or whose characters stand in the scene and wait for the next player, gives `onSpawn` a second function, which is called in place of that:
 
 ```cpp
@@ -77,7 +82,7 @@ When the player leaves, what it drives by then is destroyed. A game that has mor
 
 The spawn callback gives a player its first entity. `net().letDrive(player, entity)` gives it another during play, on the server and offline. That player's computer then predicts the new one as it did the first. The one before stays in the world, driven by nobody, until the game destroys it or gives it out again.
 
-`player` is the number that the spawn callback was given. The game keeps it on what the player drives, here as a field of its own component `Life`, which need not replicate.
+`player` is the number that the spawn callback was given. `net().playerOf(entity)` gives it for what a player drives.
 
 **A respawn as a new character.** To put the same one back, `teleport` is enough ([a jump is a cut](#predicted-state)). In a behavior of the character, where `Life` is a component of the game's own:
 
@@ -87,11 +92,13 @@ void onFixedUpdate(float) override {
     const PlayerId player = net().playerOf(entity());
     const EntityId next   = instantiateShared(soldier, startPlace(scene(), player));
     if (!next) return;
-    get<Life>(next).player = player;
+    scene().add(next, Life{});
     net().letDrive(player, next);
     destroy();
 }
 ```
+
+The player's camera goes over to the next one and keeps its look. For it to look the way the next one was put, turn it as you point it there: `get<Transform>(camera()).rotation = *get<Rigidbody>().teleportFacing;`.
 
 **A kart that is entered and left.** `Kart` is a component of the game's own that holds the `driver`, the character that got in. It need not replicate. In a behavior of the kart, which adds it in `onStart`:
 
@@ -113,7 +120,7 @@ void onFixedUpdate(float) override {
 
 - **Input made for one entity never reaches the other.** The press that enters the kart does not also leave it. A key that stays down counts for the new entity from the first tick that the player's computer ran on it.
 - **A player whose entity is destroyed drives nothing** until the game gives it another, at once or three seconds later. On that computer `localEntity()` is null and `isMine()` false everywhere in the meantime. The log says so once for each player, at Info, as a game may have forgotten to.
-- **`isMine()` changes during play.** A behavior that points the camera at its entity does it whenever `isMine()` turns true, not once at its start.
+- **`isMine()` changes during play.** A behavior that points the camera at its entity does it in `onUpdate`, whenever `isMine()` turns true, not once at its start. Nothing is repeated there, while what a repeated tick creates, such as a weapon in view, is destroyed at the end of that tick.
 - **An entity has one driver.** A player who drove it until then drives nothing. `letDrive(player, {})` lets a player drive nothing. A player for whom the spawn callback returns what another drives gets no seat, and an error says so.
 - **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab instance or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
 - **When a player leaves, what the player drives by then is destroyed**, here the kart. So a game with karts gives `onSpawn` its second function. It is given what the player drives and decides instead: where that is a kart, it destroys the `driver`, and the kart stays.
@@ -125,12 +132,14 @@ A behavior asks them by a plain call, so a behavior for many players reads like 
 | Ask | When | Offline |
 |-----|------|---------|
 | `isSimulated()` | before writing a transform, a velocity, anything the world can see | always true |
-| `isMine()` | before touching the camera, the pointer, the HUD - anything about *this* player | true for the seated player's entity; for everything where none is seated |
+| `isMine()` | before using the camera or the cursor for this entity, or playing what its own player alone should hear | true for the seated player's entity; for everything where none is seated |
 | `command()` | instead of reading the device inside a fixed update | the local command, where `isMine()` is true |
 | `isReplaying()` | before something of your own that should happen once, such as counting a shot or sending an event, as a corrected client runs a tick again; the calls that play, wait or make something ask for you, and so does `net().send` | always false |
 | `isAuthority()` | before deciding what is shared - a score, a door - or `instantiateShared` | always true |
 
 The first three take another entity too. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`, and `input().pressed(command(player), "Fire")`. Its shot is judged for the player too: `net().rewind(player)`. A tick that is run again leaves the parts out, so let the player's own behavior change what is [predicted](#predicted-state).
+
+**The behavior of a HUD, a menu or a save sits on an entity that no player drives**, so `isMine()` is false for it as soon as a player is seated. It goes by `net().localEntity()`, the entity that the player at this computer drives. That is null on a server, and while the player drives nothing. A server runs such a behavior too, so one that writes the player's file first asks `net().role() != NetRole::Server`. How many play (`net().playerCount()`) only the server knows, so a HUD that shows it reads a component that the server fills and [replicates](#what-replicates).
 
 A server simulates every player and owns none. Offline every character is simulated, but only the seated one takes the keys. So in a scene with four characters one plays and the other three stand still, as a server leaves those that nobody took.
 
@@ -174,11 +183,11 @@ The engine sends `Transform`, `Rigidbody`, `CharacterController` (`grounded`, `j
 NetSchema::replicate<Health>();
 ```
 
-The type's reflect block names it and lists the fields that travel. A list (a `std::vector`, but not of `bool`) travels element by element, up to its first `MAX_LIST_ELEMENTS`. To send less than every field, give the type a codec of its own (`NetSchema::replicate` says how). Two builds whose fields differ refuse each other. A type with a codec is compared by its name alone, so two builds whose codecs differ are not told apart.
+The type's reflect block names it and lists the fields that travel. A list (a `std::vector`, but not of `bool`) travels element by element, up to its first `MAX_LIST_ELEMENTS`, and a string up to as many bytes. To send less than every field, give the type a codec of its own (`NetSchema::replicate` says how). Two builds whose fields differ refuse each other. A type with a codec is compared by its name alone, so two builds whose codecs differ are not told apart.
 
 **An `Animation` plays on the server**, and the clients see where it moves its entity. So start and stop it where `isAuthority()` is true: at a client its `playing` and `time` stand still. Only on what [does not replicate](#what-does-not-replicate) does each end play its own.
 
-**An effect that the server counts.** To play an effect at every end, let the server raise a replicated count, and play the effect when a `CountWatch` (`net/replication/count_watch.h`) sees it rise. Do not play it whenever the value changes: a client's behaviors start before its first snapshot, so they would take the count so far as news. The count can rise by several between two looks, when a frame is slow or packets are lost, and `rise()` says by how many. If each one needs data of its own, keep a list of the latest few beside the count.
+**An effect that the server counts.** To play an effect at every end, let the server raise a replicated count, and play the effect when a `CountWatch` (`net/replication/count_watch.h`) sees it rise. Do not play it whenever the value changes: a client's behaviors start before its first snapshot, so they would take the count so far as news. For the same reason only the server gives the component. It does so in `onStart` and not at the first effect, which would not play then, as the first count that a `CountWatch` sees is no rise. If a main menu lies over the scene that the server plays, give it in `onUpdate` instead, which does not run while the menu pauses the game: that world starts offline, where `isAuthority()` is true, and a join keeps it and its count. The count can rise by several between two looks, when a frame is slow or packets are lost, and `rise()` says by how many. If each one needs data of its own, keep a list of the latest few beside the count.
 
 ## When it shows
 
@@ -199,7 +208,7 @@ NetSchema::replicate<Ammo>(NetSchema::Predicted);
 The player's computer then keeps its own value on what it simulates, takes the server's when the two differ, and runs the ticks since again from there, as it does for movement. A shot takes its round at once, and a reload that the server refused is taken back. For that:
 
 - **Change it in fixed ticks only, from the command and from what is predicted**, so that a tick run again decides alike. What the player cannot foresee, such as a hit taken, is the server's alone.
-- **Give it to the entity at every end**, as a prefab does, so that the first snapshot finds it there. Adding or removing it later is predicted as a change of it is.
+- **Give it to the entity at every end**, as by `getOrAdd<Ammo>()` in `onStart`, so that the first snapshot finds it there. Adding or removing it later is predicted as a change of it is.
 - **It travels field by field**: a predicted type has no codec of its own.
 - **To act by the clock, read `worldTime()`.** In a predicted tick it is the time at which the server runs that tick's command, so a round's edge falls on the same tick at both ends. Keep such a time in a `double`: once the server has run for days, a `float` no longer tells one tick from the next.
 - **To draw at random, as a shot's spread, seed a `Math::Rng` by `worldTick()`**, which in a fixed tick is the same number at both ends. `command().tick` is not: each end counts its own. Give the `Rng` the player's number as its stream (`net().playerOf(entity())`), or two who fire in one tick draw alike.
@@ -215,6 +224,7 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **Anything at or below a `NetLocal`**: what every end works out for itself, such as scenery that moves by the clock. Move it by a behavior's `worldTime()` and every end moves it alike.
 - **What a behavior makes with `spawn`, `instantiate` or `instantiateOn`**, such as a spark or a mark, as they put a `NetLocal` on it. What every player should see is made by [`instantiateShared`](#spawning).
 - **A camera, and anything below it.** Each end turns its own for its own player, as a `FollowCamera` does, so a scene's camera needs no `NetLocal`.
+- **Who is whose parent.** A `Transform` is sent as it counts from the parent, so every end must give the entity the same parent. Replicate a component of your own that names the parent, and let a behavior call `setParent` at every end when that changes ([hierarchy](../ecs/hierarchy.md#changing-it)).
 - **An entity inside a prefab instance**, so anything below its root. Both ends build it from the same file, and then each moves it for itself: a body in it falls and swings there, and its `Animation` plays from that end's own start. So players can see it differently. What all must see alike stands in the scene itself, such as a platform that they ride or a character with a ragdoll.
 
 If you put one of the game's replicated components on such an entity, an error says so once, on every end and in the editor. The server would change the component, and no client would ever hear of it.
@@ -236,7 +246,7 @@ A player aims at what the screen shows, which is a moment already past. On the s
 ```cpp
 {
     const NetSession::Rewind rewound = net().rewind(entity());
-    if (const auto hit = raycast(scene(), origin, Math::computeForward(command().view), range, filter)) { ... }
+    if (const auto hit = cast(origin, Math::computeForward(command().view), range)) { ... }
 }
 ```
 

@@ -10,19 +10,22 @@ Paintball is a small game made this way. `vkm new arena -t paintball` copies it.
 | Before | Ask |
 |---|---|
 | moving something, or changing its speed | `isSimulated()` |
-| using the camera, the cursor or this player's screen | `isMine()` |
+| using the camera or the cursor for the player's character | `isMine()` |
+| showing this player's numbers, on a HUD or in a menu | `net().localEntity()`, null on a server |
 | deciding something that all share: a score, a door, a winner | `isAuthority()` |
 
-3. **Make the player a prefab,** with its `CharacterController` and its behaviors. Put a few empty entities in the scene where players may start. To put a player back at one, call `teleport`, so that every end shows a cut and not a slide, and the player looks the way it stands.
+3. **Make the player a prefab,** with its `CharacterController` and its behaviors. In the scene, put a few empty entities where players may start, such as `Start 1` and `Start 2`, turned the way a player should look from there. To put a player back at one, call `teleport`, so that every end shows a cut and not a slide.
 4. **Say how many can play,** in `project.json`: `"maxPlayers": 4`.
-5. **Say what a player is.** The engine calls `vkmSetupNetwork` in your module, and then the function inside for each player who joins. What it returns is the player's to drive, and is destroyed when the player leaves. `Score` is a component of the game, and `startPlace` a function of its own:
+5. **Say what a player is.** The engine calls `vkmSetupNetwork` in your module, and then the function inside for each player who joins. What it returns is the player's to drive, and is destroyed when the player leaves. `Score` is [a component of your own](../script/using.md#where-a-value-lives), so the player gets it here, by code. `startPlace` is a function of yours, which finds a start with `findNamed(scene, "Start 1")` (`ecs/component/scene/name.h`):
 
 ```cpp
 VKM_MODULE_ENTRY
 void vkmSetupNetwork(GamePlayers& players) {
     NetSchema::replicate<Score>();
     players.onSpawn([&players](Scene& scene, ResourceManager& resources, PlayerId id) {
-        return players.instantiateShared(scene, resources, "prefabs/player.json", startPlace(scene, id));
+        const EntityId player = players.instantiateShared(scene, resources, "prefabs/player.json", startPlace(scene, id));
+        if (player) scene.add(player, Score{});
+        return player;
     });
 }
 ```
