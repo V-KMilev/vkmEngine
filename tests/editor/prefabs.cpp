@@ -181,7 +181,7 @@ TEST("Save as Prefab writes the subtree and makes it an instance, and another of
 
     // A step that names the saved subtrees would undo to values the scene no longer stores, so those steps go.
     CHECK(desk.state.document.commands.undoDepth() == 1);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(!desk.scene().isAlive(stray));
 
     Reopened again(desk, root / Roots::Folder::scenes / "lamps.json");
@@ -367,16 +367,16 @@ TEST("an edit inside an instance is its override, Apply writes it to the prefab 
     REQUIRE(overrides().size() == 1);
     CHECK(overrides()[0].component == "Light");
     CHECK(overrides()[0].field == "intensity");
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(overrides().empty());
     CHECK(desk.scene().get<Light>(lamp).intensity == authored);
-    redo(desk.scene(), desk.state);
+    redo(desk.ec);
     CHECK(overrides().size() == 1);
 
     PrefabOverrides::revertAll(desk.ec, lamp);
     CHECK(overrides().empty());
     CHECK(desk.scene().get<Light>(lamp).intensity == authored);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().get<Light>(lamp).intensity == authored + 5.0f);
 
     REQUIRE(applyToPrefab(desk.ec, lamp));
@@ -495,6 +495,29 @@ TEST("an instance that undo or redo brings back after an Apply is built as the f
     CHECK(scene.get<Light>(placed).color == RED);
     CHECK(scene.get<Joint>(frame).connected == held);
     CHECK(partOf(scene, placed, uid) == held);
+}
+
+TEST("undo brings back what was deleted before an entity was made, though Save as Prefab or an Apply dropped the step that made it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId sign = makeLamp(desk, "Sign");
+
+    deleteEntity(scene, desk.state, sign);
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    undo(desk.ec);
+    CHECK(scene.isAlive(sign));
+    CHECK(scene.isAlive(lamp));
+
+    deleteEntity(scene, desk.state, sign);
+    const EntityId placed = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    turnRed(desk, placed);
+    REQUIRE(applyToPrefab(desk.ec, placed));
+    undo(desk.ec);
+    CHECK(scene.isAlive(sign));
+    CHECK(scene.isAlive(placed));
 }
 
 TEST("an instance that undo brings back stands as it was while its prefab cannot be built") {
@@ -894,12 +917,12 @@ TEST("a duplicated instance is built from its prefab again with its overrides, a
     const Hierarchy* link = scene.tryGet<Hierarchy>(loose);
     CHECK(!(link && link->parent()));
     CHECK(!scene.has<PrefabEntity>(loose));
-    undo(scene, desk.state);
+    undo(desk.ec);
 
     const std::string whole = desk.sceneText();
     deleteEntity(scene, desk.state, copy);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(changes(whole, desk.sceneText()) == "");
 }
 
@@ -922,7 +945,7 @@ TEST("Unpack keeps the entities, and the scene stores them instead of the prefab
     again.scene.forEachEntity([&](EntityId) { ++parts; });
     CHECK(parts == 2);
 
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().has<PrefabInstance>(lamp));
 }
 
@@ -947,9 +970,9 @@ TEST("a joint into an instance holds what it held over Unpack, its undo and its 
         return scene.isAlive(held) && held.slot() == bulb.slot();
     };
     for (int time = 0; time < 2; ++time) {
-        undo(scene, desk.state);
+        undo(desk.ec);
         CHECK(holdsBulb());
-        redo(scene, desk.state);
+        redo(desk.ec);
         CHECK(holdsBulb());
     }
 }
@@ -980,9 +1003,9 @@ TEST("a Joint set to an entity of an instance just placed, both undone and both 
         desk.state.document.commands.endGesture();
     }
 
-    for (int step = 0; step < 3; ++step) undo(scene, desk.state);
+    for (int step = 0; step < 3; ++step) undo(desk.ec);
     REQUIRE(!scene.isAlive(placed));
-    for (int step = 0; step < 3; ++step) redo(scene, desk.state);
+    for (int step = 0; step < 3; ++step) redo(desk.ec);
     CHECK(scene.get<Joint>(frames[0]).connected == placed);
     CHECK(scene.get<Joint>(frames[1]).connected == held[1]);
     CHECK(scene.isAlive(held[1]));
@@ -1013,7 +1036,7 @@ TEST("Stop keeps the history and every id when a prefab changed on disk in play"
     CHECK(entityIds(scene) == atPlay);
     CHECK(desk.state.document.commands.undoDepth() == depth);
     CHECK(!desk.said("Undo history cleared"));
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Light>(lamp).intensity != 4.0f);
 }
 
@@ -1051,7 +1074,7 @@ TEST("an override undone once its entity is gone says so, and not that the prefa
 
     // Gone without the history, as when a rebuilt instance does not have the entity any more.
     scene.destroyEntity(lamp);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(desk.said("this edit was on is gone"));
     CHECK(!desk.said("no longer defines"));
 }

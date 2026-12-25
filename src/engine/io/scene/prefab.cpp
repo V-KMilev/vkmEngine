@@ -301,16 +301,23 @@ nlohmann::json writeEntities(
     const Scene& scene,
     const std::vector<EntityId>& entities,
     const ResourceManager& resources,
-    EntityId whole
+    EntityId whole,
+    std::vector<EntityId>* outside
 ) {
-    // The number is the place in the list, plus 1. Zero means none, and so does an entity outside the list.
+    // The number is the place in the list, plus 1. Zero means none.
     std::unordered_map<uint32_t, size_t> placeOf;
     for (size_t i = 0; i < entities.size(); ++i) placeOf[entities[i].slot()] = i;
-    auto byPlace = [&](EntityId e) -> uint32_t {
+    const auto byPlace = [&](EntityId e) -> uint32_t {
         const auto it = placeOf.find(e.slot());
         return it != placeOf.end() && entities[it->second] == e ? static_cast<uint32_t>(it->second) + 1 : 0u;
     };
-    const EntityNamer name(byPlace);
+    auto byPlaceOrOutside = [&](EntityId e) -> uint32_t {
+        const uint32_t place = byPlace(e);
+        if (place || !outside) return place;
+        outside->push_back(e);
+        return static_cast<uint32_t>(entities.size() + outside->size());
+    };
+    const EntityNamer name(byPlaceOrOutside);
 
     json out = json::array();
     for (const EntityId id : entities) {
@@ -330,7 +337,7 @@ nlohmann::json writeEntities(
             if (!instance->overrides.empty()) entry["overrides"] = overridesToJson(instance->overrides);
         }
         entry["components"] = std::move(components);
-        if (const uint32_t parent = name(HierarchyOperations::parentOf(scene, id))) entry["parent"] = parent;
+        if (const uint32_t parent = byPlace(HierarchyOperations::parentOf(scene, id))) entry["parent"] = parent;
         out.push_back(std::move(entry));
     }
     return out;
@@ -656,14 +663,12 @@ bool refresh(Scene& scene, const Loader& loader, EntityId root) {
         if (const PrefabEntity* stamped = scene.tryGet<PrefabEntity>(id)) held.emplace(stamped->uid, id);
     }
 
-    scene.destroyEntity(root);
+    // Shelved, because the editor's undo may bring back a part that the file no longer has.
+    scene.shelve(root);
     scene.revive(root);
     scene.add(root, Transform{pose});
     scene.add(root, PrefabInstance{instance});
 
-    // An entity that is new in the file takes a slot of its own, because the editor's undo may bring back what had a free one.
-    const uint32_t floor = scene.slotFloor();
-    scene.reserveSlotsBelow(scene.slotExtent());
     const json& entities = read.doc->at("entities");
     std::vector<EntityId> made{root};
     for (size_t i = 1; i < entities.size(); ++i) {
@@ -671,7 +676,6 @@ bool refresh(Scene& scene, const Loader& loader, EntityId root) {
         const bool back = had != held.end() && scene.revive(had->second);
         made.push_back(back ? had->second : scene.createEntity());
     }
-    scene.reserveSlotsBelow(floor);
 
     std::set<std::string> drift;
     buildInstance(scene, loader, instance, read, made, &drift);

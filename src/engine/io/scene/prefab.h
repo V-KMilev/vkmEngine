@@ -32,19 +32,21 @@ namespace Prefab {
     /**
      * @brief Write entities as the list of entities in a document.
      *
-     * Each is numbered by its place, plus 1, and a reference to one outside the list becomes none.
+     * Each is numbered by its place, plus 1. A reference to one outside the list becomes none, unless @p outside takes it.
      *
      * @param scene     The scene that holds the entities.
      * @param entities  Each parent before its children, and without the entities inside an instance.
      * @param resources The graph that holds their assets.
      * @param whole     An instance that is written like a normal entity and not as a reference, or null.
+     * @param outside   Receives the entities outside the list that the components refer to. Their numbers go on after the list's, in this order.
      * @return The entries, in the order of the list.
      */
     nlohmann::json writeEntities(
         const Scene& scene,
         const std::vector<EntityId>& entities,
         const ResourceManager& resources,
-        EntityId whole = {}
+        EntityId whole = {},
+        std::vector<EntityId>* outside = nullptr
     );
 
     /**
@@ -53,7 +55,7 @@ namespace Prefab {
      * @param scene    The scene to build into.
      * @param loader   Turns names into assets.
      * @param entities The entries, in the order of @p made.
-     * @param made     One live entity for each entry, without any of the components in it.
+     * @param made     One live entity for each entry, without any of the components in it. After them come those that writeEntities() found outside, null where a reference becomes none.
      * @param source   Where the entries came from, for the log.
      * @return False, after logging why, when an entry could not be built. The caller then removes what was built.
      */

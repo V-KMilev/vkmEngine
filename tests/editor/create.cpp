@@ -161,8 +161,8 @@ TEST("a camera takes the view's pose and is the game's only when the scene has n
     const EntityId child = createEntity(desk.ec, EntityKind::PointLight, second);
     CHECK(scene.get<Hierarchy>(child).parent() == second);
     CHECK(at(desk, child) == glm::vec3(0.0f));
-    undo(scene, desk.state);
-    redo(scene, desk.state);
+    undo(desk.ec);
+    redo(desk.ec);
     REQUIRE(scene.liveAt(child.slot()));
     CHECK(scene.get<Hierarchy>(scene.liveAt(child.slot())).parent() == second);
 }
@@ -268,7 +268,7 @@ TEST("a Character is seen: a body of its capsule's height stands on its feet, an
     CHECK(std::abs(bounds.max.x * scale.x - capsule.radius) < 1e-4f);
 
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(!scene.isAlive(walker));
     CHECK(!scene.isAlive(body));
 }
@@ -308,7 +308,7 @@ TEST("Drop to Ground rests each selected subtree on what is below it, as one ste
     CHECK_NEAR(at(desk, high).y, 0.5f, 1e-4f);
     CHECK_NEAR(at(desk, over).y, 1.5f, 1e-4f);
     CHECK_NEAR(glm::vec3(HierarchyOperations::computeWorldMatrix(scene, bulb)[3]).y, 0.5f, 1e-4f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(at(desk, high) == highWas);
     CHECK(at(desk, over).y > 20.0f);
 }
@@ -393,7 +393,7 @@ TEST("Drop to Ground rests on a terrain that shows, and falls past a hidden one 
     desk.state.document.selection.select(high);
     dropToGround(desk.ec);
     CHECK_NEAR(at(desk, high).y, 3.5f, 1e-3f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     setHidden(scene, ground, true);
     dropToGround(desk.ec);
     CHECK_NEAR(at(desk, high).y, 1.5f, 1e-3f);

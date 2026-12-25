@@ -87,7 +87,7 @@ void connect(Desk& desk, const Hinge& hinge, EntityId body) {
 void bringBackDoor(Desk& desk, const Hinge& hinge) {
     deleteEntity(desk.scene(), desk.state, hinge.door);
     desk.state.document.commands.endGesture();
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
 }
 
 class Holding : public Command {
@@ -217,13 +217,13 @@ TEST("every door the UI writes the world through is one step, which undo takes b
 
     desk.state.document.commands.markSaved();
     for (size_t step = seen.size() - 1; step > 0; --step) {
-        undo(scene, desk.state);
+        undo(desk.ec);
         CHECK(changes(seen[step - 1], desk.sceneText()) == "");
     }
     CHECK(desk.state.document.commands.isDirty());
     CHECK(!desk.state.document.commands.canUndo());
     for (size_t step = 1; step < seen.size(); ++step) {
-        redo(scene, desk.state);
+        redo(desk.ec);
         CHECK(changes(seen[step], desk.sceneText()) == "");
     }
 }
@@ -263,14 +263,14 @@ TEST("a new edit after an undo drops what was undone") {
     moveTo(desk, cube, 1.0f);
     moveTo(desk, cube, 2.0f);
 
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.state.document.commands.canRedo());
     moveTo(desk, cube, 5.0f);
 
     CHECK(!desk.state.document.commands.canRedo());
-    redo(desk.scene(), desk.state);
+    redo(desk.ec);
     CHECK(desk.scene().get<Transform>(cube).position.x == 5.0f);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().get<Transform>(cube).position.x == 1.0f);
 }
 
@@ -285,18 +285,43 @@ TEST("undo or redo back to where the scene was saved shows it saved, but not pas
 
     moveTo(desk, cube, 2.0f);
     CHECK(desk.state.document.commands.isDirty());
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(!desk.state.document.commands.isDirty());
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.state.document.commands.isDirty());
-    redo(desk.scene(), desk.state);
+    redo(desk.ec);
     CHECK(!desk.state.document.commands.isDirty());
 
     // Creating a material makes no step, so undo alone cannot bring the scene back to its file.
     createNewMaterial(desk.resources(), desk.state);
     moveTo(desk, cube, 3.0f);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.state.document.commands.isDirty());
+}
+
+TEST("steps that are dropped leave an unsaved scene unsaved, and a saved one saved") {
+    const std::filesystem::path root = openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    CommandStack& history = desk.state.document.commands;
+    const EntityId moved = createEntity(desk.ec, EntityKind::Cube);
+    history.endGesture();
+    const EntityId still = createEntity(desk.ec, EntityKind::Cube);
+    history.endGesture();
+    desk.session.saveAs(desk.ec.frame, desk.state, (root / Roots::Folder::scenes / "level.json").string());
+    REQUIRE(!history.isDirty());
+
+    // The newest step is now that of the save again, but the cube stays where it was moved.
+    moveTo(desk, moved, 2.0f);
+    history.forget({moved});
+    CHECK(history.undoDepth() == 1);
+    CHECK(history.isDirty());
+
+    desk.session.save(desk.ec.frame, desk.state);
+    REQUIRE(!history.isDirty());
+    history.forget({still});
+    CHECK(history.undoDepth() == 0);
+    CHECK(!history.isDirty());
 }
 
 TEST("the history keeps the newest steps while they hold no more than its target, and lets the oldest go, saying so once") {
@@ -485,15 +510,15 @@ TEST("a drag is one step, and the next drag of the same field is another") {
     slide(0.9f);
     CHECK(desk.state.document.commands.undoDepth() == 3);
 
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK_NEAR(desk.resources().get(paint).roughness, 0.5f, 1e-6f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Transform>(cube).position.x == 4.0f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Transform>(cube).position.x == 0.0f);
-    redo(scene, desk.state);
-    redo(scene, desk.state);
-    redo(scene, desk.state);
+    redo(desk.ec);
+    redo(desk.ec);
+    redo(desk.ec);
     CHECK(scene.get<Transform>(cube).position.x == 9.0f);
     CHECK_NEAR(desk.resources().get(paint).roughness, 0.9f, 1e-6f);
 }
@@ -520,7 +545,7 @@ TEST("an edit carried to every selected entity is one step") {
 
     for (const EntityId lamp : lamps) CHECK(scene.get<Light>(lamp).intensity == 7.0f);
     CHECK(desk.state.document.commands.undoDepth() == 1);
-    undo(scene, desk.state);
+    undo(desk.ec);
     for (const EntityId lamp : lamps) CHECK(scene.get<Light>(lamp).intensity == was.intensity);
 }
 
@@ -559,11 +584,11 @@ TEST("a scale dragged in the Transform card carries into every selected box's co
     CHECK(desk.state.document.commands.undoDepth() == 1);
     CHECK_NEAR(scene.get<Collider>(boxes[0]).parts[0].halfExtents, glm::vec3(0.5f, 1.5f, 0.5f), 1e-5f);
     CHECK_NEAR(scene.get<Collider>(boxes[1]).parts[0].halfExtents, glm::vec3(1.0f, 1.5f, 0.5f), 1e-5f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Transform>(boxes[1]).scale == glm::vec3(2.0f, 1.0f, 1.0f));
     CHECK(scene.get<Collider>(boxes[0]).parts[0].halfExtents == glm::vec3(0.5f, 0.5f, 0.5f));
     CHECK(scene.get<Collider>(boxes[1]).parts[0].halfExtents == glm::vec3(1.0f, 0.5f, 0.5f));
-    redo(scene, desk.state);
+    redo(desk.ec);
     CHECK_NEAR(scene.get<Collider>(boxes[1]).parts[0].halfExtents, glm::vec3(1.0f, 1.5f, 0.5f), 1e-5f);
 
     // The collider's parts are relative to the entity.
@@ -588,14 +613,14 @@ TEST("a deleted entity undone comes back under its id, and the steps before the 
     deleteEntity(scene, desk.state, cube);
     desk.state.document.commands.endGesture();
 
-    undo(scene, desk.state);
+    undo(desk.ec);
     REQUIRE(scene.isAlive(cube));
     CHECK(scene.get<Transform>(cube).position.x == 2.0f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Transform>(cube).position.x != 2.0f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(!scene.isAlive(cube));
-    redo(scene, desk.state);
+    redo(desk.ec);
     CHECK(scene.isAlive(cube));
 }
 
@@ -615,7 +640,7 @@ TEST("an undone delete in play brings back every component the entity carried, a
     deleteEntity(scene, desk.state, cube);
     desk.state.document.commands.endGesture();
 
-    undo(scene, desk.state);
+    undo(desk.ec);
     REQUIRE(scene.isAlive(cube));
     REQUIRE(scene.has<Tally>(cube));
     CHECK(scene.get<Tally>(cube).count == 7);
@@ -638,7 +663,7 @@ TEST("an undone delete rewrites nothing that names the entity: a Joint holding i
 
     deleteEntity(scene, desk.state, hinge.door);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
 
     CHECK(joined(scene, hinge));
     CHECK(scene.get<Joint>(post).connected == hinge.door);
@@ -667,7 +692,7 @@ TEST("a group of entities under different parents undone puts each back under it
     desk.state.document.selection.add(b);
     groupSelection(scene, desk.state);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
 
     CHECK(scene.get<Hierarchy>(a).parent() == left);
     CHECK(scene.get<Hierarchy>(b).parent() == right);
@@ -746,7 +771,7 @@ TEST("a deleted entity undone after Stop is named again by what held it") {
 
     desk.startPlay();
     desk.stop();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(joined(scene, hinge));
     CHECK(scene.get<UISlider>(hinge.frame).knob == hinge.door);
 }
@@ -767,9 +792,9 @@ TEST("a joint and its other body deleted together come back joined, whichever th
         deleteSelection(scene, desk.state);
         desk.state.document.commands.endGesture();
         for (int time = 0; time < 2; ++time) {
-            undo(scene, desk.state);
+            undo(desk.ec);
             CHECK(joined(scene, hinge));
-            redo(scene, desk.state);
+            redo(desk.ec);
         }
     }
 }
@@ -787,11 +812,11 @@ TEST("a joint and its other body deleted one after the other come back joined, i
         deleteEntity(scene, desk.state, doorFirst ? hinge.frame : hinge.door);
         desk.state.document.commands.endGesture();
         for (int time = 0; time < 2; ++time) {
-            undo(scene, desk.state);
-            undo(scene, desk.state);
+            undo(desk.ec);
+            undo(desk.ec);
             CHECK(joined(scene, hinge));
-            redo(scene, desk.state);
-            redo(scene, desk.state);
+            redo(desk.ec);
+            redo(desk.ec);
         }
     }
 }
@@ -806,14 +831,14 @@ TEST("a Joint an undo or redo writes back holds its other body as it came back s
     connect(desk, hinge, hinge.door);
     bringBackDoor(desk, hinge);
 
-    undo(scene, desk.state);
-    redo(scene, desk.state);
+    undo(desk.ec);
+    redo(desk.ec);
     CHECK(joined(scene, hinge));
-    undo(scene, desk.state);
-    undo(scene, desk.state);
+    undo(desk.ec);
+    undo(desk.ec);
     CHECK(joined(scene, hinge));
-    undo(scene, desk.state);
-    redo(scene, desk.state);
+    undo(desk.ec);
+    redo(desk.ec);
     CHECK(joined(scene, hinge));
 
     const Joint removed = scene.get<Joint>(hinge.frame);
@@ -823,7 +848,7 @@ TEST("a Joint an undo or redo writes back holds its other body as it came back s
     );
     desk.state.document.commands.endGesture();
     bringBackDoor(desk, hinge);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(joined(scene, hinge));
 }
 
@@ -839,11 +864,11 @@ TEST("a Joint set to an entity just made, both undone and both redone, holds it 
     desk.state.document.commands.endGesture();
     connect(desk, hinge, hinge.door);
 
-    undo(scene, desk.state);
-    undo(scene, desk.state);
+    undo(desk.ec);
+    undo(desk.ec);
     REQUIRE(!scene.isAlive(hinge.door));
-    redo(scene, desk.state);
-    redo(scene, desk.state);
+    redo(desk.ec);
+    redo(desk.ec);
     CHECK(joined(scene, hinge));
 }
 
@@ -864,8 +889,22 @@ TEST("in a world the game loads in play, an undone delete brings back the id tha
     REQUIRE(joined(scene, read));
     deleteEntity(scene, desk.state, read.door);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(joined(scene, read));
+}
+
+TEST("an entity deleted in play comes back by undo, whatever the game made since") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const Hinge hinge = makeHinge(desk);
+    desk.startPlay();
+    deleteEntity(scene, desk.state, hinge.door);
+    desk.state.document.commands.endGesture();
+    scene.createEntity();
+    undo(desk.ec);
+    CHECK(joined(scene, hinge));
 }
 
 TEST("a step made before Play writes, after Stop, the entity it named, under the id it had") {
@@ -873,9 +912,8 @@ TEST("a step made before Play writes, after Stop, the entity it named, under the
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    // The door takes a deleted entity's slot, so its id is past the slot's first generation.
-    deleteEntity(scene, desk.state, createEntity(desk.ec, EntityKind::Cube));
-    desk.state.document.commands.endGesture();
+    // The door takes a slot that was used before, so its id is past the slot's first generation.
+    scene.destroyEntity(scene.createEntity());
     const Hinge hinge = makeHinge(desk);
     REQUIRE(hinge.door.generation() > 0);
     connect(desk, hinge, {});
@@ -883,8 +921,8 @@ TEST("a step made before Play writes, after Stop, the entity it named, under the
 
     desk.startPlay();
     desk.stop();
-    undo(scene, desk.state);
-    redo(scene, desk.state);
+    undo(desk.ec);
+    redo(desk.ec);
     CHECK(scene.isAlive(hinge.door));
     CHECK(scene.get<Joint>(hinge.frame).connected == hinge.door);
 }
@@ -903,8 +941,8 @@ TEST("an entity brought back before Play, and again in play, is the same entity 
     bringBackDoor(desk, hinge);
     desk.stop();
 
-    undo(scene, desk.state);
-    redo(scene, desk.state);
+    undo(desk.ec);
+    redo(desk.ec);
     CHECK(joined(scene, hinge));
 }
 

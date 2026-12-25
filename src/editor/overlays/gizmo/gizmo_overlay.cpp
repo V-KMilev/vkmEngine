@@ -9,6 +9,7 @@
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <glm/glm.hpp>
 
 #include "system/terrain/terrain_brush.h"
@@ -129,14 +130,9 @@ void GizmoOverlay::showWorldGizmos(EditorContext& ec, bool shown) const {
 void GizmoOverlay::drawTransformGizmo(EditorContext& ec) {
     EditorState& state = ec.state;
     const EntityId active = state.document.selection.active();
-    const bool canManipulate = gizmoApplies(ec);
-
-    // Before the check below, because a shortcut can change the tool or the selection in the middle of a drag.
-    if (m_drag.isActive() && (!canManipulate || !m_gizmo.isUsing())) {
-        m_drag.finish(ec);
-        m_gizmo.endDrag();
-    }
-    if (!canManipulate) {
+    if (!gizmoApplies(ec)) {
+        // A shortcut can change the tool or the selection in the middle of a drag.
+        if (m_drag.isActive()) m_drag.finish(ec);
         m_gizmo.cancelInteraction();
         return;
     }
@@ -176,6 +172,7 @@ void GizmoOverlay::drawTransformGizmo(EditorContext& ec) {
     const GizmoMode mode = scales ? GizmoMode::Local : state.person.gizmoMode;
     const glm::mat4 model = HierarchyOperations::computeWorldMatrix(scene, active);
     const std::optional<GizmoDrag> drag = m_gizmo.manipulate(viewport, operationFor(tool), mode, model);
+    if (m_drag.isActive() && !m_gizmo.isUsing()) m_drag.finish(ec);
     if (!drag) return;
     m_drag.move(ec, [&](EntityId id, const Transform& start) {
         return dragTransform(scene, id, start, *drag, tool);
@@ -193,9 +190,14 @@ struct PanelRect {
     ImVec2 min;
     ImVec2 max;
     ImVec2 scale;  ///< How many pixels of the panel there are to one of the viewport.
+    float  area;   ///< As laid out, so a label and the button that it fills are equally large, to the bit.
 };
 
-std::optional<PanelRect> panelRectOf(const EditorContext& ec, const UIRect& rect) {
+// None for an entity that is no UI element, or is not laid out.
+std::optional<PanelRect> panelRectOf(const EditorContext& ec, EntityId id) {
+    const UIElement* element = ec.world().tryGet<UIElement>(id);
+    if (!element) return std::nullopt;
+    const UIRect& rect = element->screenRect;
     const HostChrome::ViewportRect vp = ec.frame.chrome.viewportIn(ec.frame.window.get());
     if (vp.width == 0 || vp.height == 0 || rect.size.x <= 0.0f || rect.size.y <= 0.0f) return std::nullopt;
     const ImVec2 scale(ec.viewportSize.x / vp.width, ec.viewportSize.y / vp.height);
@@ -203,18 +205,24 @@ std::optional<PanelRect> panelRectOf(const EditorContext& ec, const UIRect& rect
     return PanelRect{
         ImVec2(origin.x + rect.pos.x * scale.x, origin.y + rect.pos.y * scale.y),
         ImVec2(origin.x + rect.max().x * scale.x, origin.y + rect.max().y * scale.y),
-        scale
+        scale,
+        rect.size.x * rect.size.y
     };
 }
 
-RectHandle rectHandleAt(ImVec2 p, ImVec2 min, ImVec2 max, float slop) {
-    const bool inX = p.x >= min.x - slop && p.x <= max.x + slop;
-    const bool inY = p.y >= min.y - slop && p.y <= max.y + slop;
-    if (!inX || !inY) return RectHandle::None;
-    const bool left   = std::abs(p.x - min.x) <= slop;
-    const bool right  = std::abs(p.x - max.x) <= slop;
-    const bool top    = std::abs(p.y - min.y) <= slop;
-    const bool bottom = std::abs(p.y - max.y) <= slop;
+bool contains(const PanelRect& rect, ImVec2 p, float slop) {
+    return p.x >= rect.min.x - slop && p.x <= rect.max.x + slop
+        && p.y >= rect.min.y - slop && p.y <= rect.max.y + slop;
+}
+
+// The edge or the corner under the pointer, or None.
+RectHandle edgeAt(const PanelRect& rect, ImVec2 p) {
+    const float slop = EditorStyle::px(HANDLE_SLOP);
+    if (!contains(rect, p, slop)) return RectHandle::None;
+    const bool left   = std::abs(p.x - rect.min.x) <= slop;
+    const bool right  = std::abs(p.x - rect.max.x) <= slop;
+    const bool top    = std::abs(p.y - rect.min.y) <= slop;
+    const bool bottom = std::abs(p.y - rect.max.y) <= slop;
     if (top && left)     return RectHandle::TopLeft;
     if (top && right)    return RectHandle::TopRight;
     if (bottom && left)  return RectHandle::BottomLeft;
@@ -223,15 +231,37 @@ RectHandle rectHandleAt(ImVec2 p, ImVec2 min, ImVec2 max, float slop) {
     if (right)  return RectHandle::Right;
     if (top)    return RectHandle::Top;
     if (bottom) return RectHandle::Bottom;
-    const bool inside = p.x > min.x && p.x < max.x && p.y > min.y && p.y < max.y;
-    return inside ? RectHandle::Body : RectHandle::None;
+    return RectHandle::None;
+}
+
+// The element of the game's UI that a click selects, or null. A locked one lets the click through.
+EntityId pointedElement(const EditorContext& ec) {
+    const EntityId element = ec.frame.ui ? ec.frame.ui->pointerTarget : EntityId{};
+    return pickable(ec.world(), element, ec.state.document.lockedInView) ? element : EntityId{};
+}
+
+// The selected element whose body a press is on, or null. One that is not selected gets the press when it is the smaller of the two, because it lies on that body.
+EntityId selectedBodyAt(const EditorContext& ec, ImVec2 pointer, EntityId pointed) {
+    const Selection& selection = ec.state.document.selection;
+    if (selection.contains(pointed)) return pointed;
+    const std::optional<PanelRect> other = panelRectOf(ec, pointed);
+    for (const EntityId id : selection.entities()) {
+        const std::optional<PanelRect> rect = panelRectOf(ec, id);
+        if (!rect || !contains(*rect, pointer, 0.0f)) continue;
+        if (!other || other->area >= rect->area) return id;
+    }
+    return {};
+}
+
+void clickOn(EditorContext& ec, EntityId id) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ec.state.document.selection.click(id, {io.KeyCtrl, io.KeyShift});
 }
 
 void outlineSelectedElements(const EditorContext& ec, ImDrawList* dl) {
     const Selection& selection = ec.state.document.selection;
     for (const EntityId selected : selection.entities()) {
-        const UIElement* shown = ec.world().tryGet<UIElement>(selected);
-        const std::optional<PanelRect> at = shown ? panelRectOf(ec, shown->screenRect) : std::nullopt;
+        const std::optional<PanelRect> at = panelRectOf(ec, selected);
         if (!at) continue;
         const bool lead   = selected == selection.active();
         const ImU32 color = EditorStyle::paletteU32(lead ? DebugPalette::HIGHLIGHT : DebugPalette::SECONDARY);
@@ -288,9 +318,7 @@ EntityId nearestDrawn(
 } // namespace
 
 void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
-    const Scene& scene = ec.world();
-    EditorState& state = ec.state;
-    ImDrawList* dl     = ImGui::GetWindowDrawList();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!ec.input.gameHasViewport()) outlineSelectedElements(ec, dl);
 
     const EntityId id = state.document.selection.active();
@@ -308,10 +336,10 @@ void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
     const EntityId holder = HierarchyOperations::findInSelfOrAncestors<UICanvas>(scene, id);
     const UICanvas* canvas = scene.tryGet<UICanvas>(holder);
     const float scale = canvas ? UICanvas::scaleIn(*canvas, static_cast<float>(vp.height)) : 1.0f;
-    const ImVec2 min   = rect->min;
-    const ImVec2 max   = rect->max;
     const ImVec2 mouse = ImGui::GetMousePos();
-    const float slop = EditorStyle::px(HANDLE_SLOP);
+    // A press on a body may be a click, so it moves nothing before ImGui takes it for a drag.
+    const bool drags = m_rectDrag.handle() != RectHandle::Body
+        || ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
 
     if (m_rectDrag == RectHandle::None) {
         m_rectHover = ec.input.gizmoMayHover() ? rectHandleAt(mouse, min, max, slop) : RectHandle::None;
@@ -322,8 +350,9 @@ void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
             m_rectEntity = id;
         }
     } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (!drags) clickOn(ec, m_rectClicked);
         m_rectDrag = RectHandle::None;
-    } else {
+    } else if (drags) {
         const glm::vec2 delta(
             (mouse.x - m_rectFrom.x) / rect->scale.x / scale,
             (mouse.y - m_rectFrom.y) / rect->scale.y / scale
@@ -340,8 +369,7 @@ void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
 }
 
 void GizmoOverlay::handleViewportPick(EditorContext& ec) {
-    FrameContext& ctx   = ec.frame;
-    EditorState&  state = ec.state;
+    FrameContext& ctx = ec.frame;
 
     if (!ctx.visibility || !ctx.visibility->hasCamera) return;
 
@@ -357,14 +385,9 @@ void GizmoOverlay::handleViewportPick(EditorContext& ec) {
         if (!over || over == state.document.selection.active()) return;
     }
 
-    // A locked element lets the click through to the world.
-    if (ec.input.pointer == PointerOwner::GameUI) {
-        const EntityId element = ctx.ui ? ctx.ui->pointerTarget : EntityId{};
-        if (pickable(ec.world(), element, state.document.lockedInView)) {
-            const ImGuiIO& io = ImGui::GetIO();
-            if (ctx.ui) state.document.selection.click(element, {io.KeyCtrl, io.KeyShift});
-            return;
-        }
+    if (const EntityId element = pointedElement(ec)) {
+        clickOn(ec, element);
+        return;
     }
 
     const ImVec2 mp     = ImGui::GetMousePos();
@@ -380,9 +403,8 @@ void GizmoOverlay::handleViewportPick(EditorContext& ec) {
     EntityId hitEntity = nearestDrawn(ec, ray, invDir, nearestT);
     if (const EntityId marked = nearerMarker(mp, ray, nearestT)) hitEntity = marked;
 
-    if (hitEntity) hitEntity = clickTarget(ec.world(), hitEntity, state.document.selection.active());
-    const ImGuiIO& io = ImGui::GetIO();
-    state.document.selection.click(hitEntity, {io.KeyCtrl, io.KeyShift});
+    if (hitEntity) hitEntity = clickTarget(ec.world(), hitEntity, ec.state.document.selection.active());
+    clickOn(ec, hitEntity);
 }
 
 EntityId GizmoOverlay::nearerMarker(ImVec2 pointer, const Math::Ray& ray, float& nearest) const {

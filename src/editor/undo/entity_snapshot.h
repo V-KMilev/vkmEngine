@@ -34,6 +34,17 @@ struct SubtreeSnapshot {
     static SubtreeSnapshot capture(const Scene& scene, EntityId root);
 
     /**
+     * @brief Take @p root and everything under it out of the scene.
+     *
+     * No entity made since gets one of their slots, so apply() can bring them back.
+     *
+     * @param scene The open world.
+     * @param root  The top entity, which must be alive.
+     * @return The copy.
+     */
+    static SubtreeSnapshot extract(Scene& scene, EntityId root);
+
+    /**
      * @brief Bring the entities back with the ids they had, at the same place in the hierarchy.
      *
      * Nothing comes back when another entity has one of their slots.

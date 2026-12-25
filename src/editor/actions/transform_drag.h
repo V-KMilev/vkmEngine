@@ -26,9 +26,9 @@ class TransformDrag {
 
     public:
         /**
-         * @brief Copy the selection in place as one undo step, for a drag that moves the copies.
+         * @brief Copy the selection in place, for a drag that moves the copies.
          *
-         * Call begin() a frame later.
+         * Call begin() a frame later. The copies and their move are one undo step.
          *
          * @param ec The frame.
          */
@@ -59,7 +59,7 @@ class TransformDrag {
         /**
          * @brief End the drag with one undo step.
          *
-         * A copy that was never moved is taken back.
+         * Call it before the history's gesture ends, because the move of a copy merges into the step that made it. A copy that was never moved is taken back.
          *
          * @param ec The frame.
          */

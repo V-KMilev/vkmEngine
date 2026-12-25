@@ -13,7 +13,8 @@ The editor looks through an eye of its own, which is not an entity. So flying ar
 - **Set as Main Camera**, on the Camera card, says which camera the game starts on.
 - **The eye and the lock** on a row of the Hierarchy hide an entity while you edit, or keep clicks off it. The eye hides everything under the entity too, its lights and sounds with its meshes. Both last until you open another scene or close the editor. They are never saved. To hide an entity in the game, add a `Hidden` to it ([hiding](../ecs/hierarchy.md#hiding)).
 - **These reach the whole selection, as one undo step:** **Duplicate**, **Delete**, **Group**, **Unparent** and **Drop to Ground**, a drag of the gizmo (the handles on the selection), a value edited in the Inspector, a component or a behavior added there, a component removed, and a drag in the Hierarchy. A row that is not selected is dragged alone.
-- **Alt-drag** with the gizmo drags a copy and leaves the original.
+- **Selected UI elements are dragged by the body of any of them,** with every tool but Select, and an edge or a corner of the active one resizes them all. A press that drags nothing is a click, so it selects the element under the pointer alone.
+- **Alt-drag** with the gizmo drags a copy and leaves the original, as one undo step.
 - **The box in the middle of the Scale tool's handles** scales all three axes alike. The other three follow the entity even while the space is World, because a `Transform` scales along its own axes only.
 - **Scaling an entity scales the parts of its collider too,** in the same step, because physics does not read the scale of a `Transform`.
 - **Fit to Mesh and Make Mesh Collider** put the shape where the mesh is drawn, with the place, the turn and the scale of the mesh's node. A mesh part has no turn of its own, so for a node that is turned the editor offers only Fit to Mesh.

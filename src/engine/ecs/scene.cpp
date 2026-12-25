@@ -50,27 +50,36 @@ void Scene::swap(Scene& other) noexcept {
 void Scene::destroyEntity(EntityId id) {
     assertOffPool("Scene::destroyEntity");
     if (!VKM_GUARD(isAlive(id), "Scene::destroyEntity: entity %u is dead", id.slot())) return;
+    destroySubtree(id, &SlotAllocator::free);
+}
 
+void Scene::shelve(EntityId id) {
+    assertOffPool("Scene::shelve");
+    if (!VKM_GUARD(isAlive(id), "Scene::shelve: entity %u is dead", id.slot())) return;
+    destroySubtree(id, &SlotAllocator::shelve);
+}
+
+void Scene::destroySubtree(EntityId id, LetGo letGo) {
     const Hierarchy* node = tryGet<Hierarchy>(id);
     if (!node || !node->firstChild()) {
-        destroyLeaf(id);
+        destroyLeaf(id, letGo);
         return;
     }
     // Children before parents. An observer may have destroyed others of the list, as a ragdoll does with its bones.
     const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(*this, id);
     for (auto it = subtree.rbegin(); it != subtree.rend(); ++it) {
-        if (isAlive(*it)) destroyLeaf(*it);
+        if (isAlive(*it)) destroyLeaf(*it, letGo);
     }
 }
 
-void Scene::destroyLeaf(EntityId id) {
+void Scene::destroyLeaf(EntityId id, LetGo letGo) {
     for (ISceneObserver* observer : m_observers) {
         observer->onEntityDestroyed(id);
     }
     HierarchyOperations::removeFromParent(*this, id);
 
     m_components.forEach([&](ISparseSet& set) { set.removeIfPresent(id.slot()); });
-    m_entityAllocator.free(id.key);
+    (m_entityAllocator.*letGo)(id.key);
 }
 
 EntityCopy Scene::copyEntities(const std::vector<EntityId>& entities) const {

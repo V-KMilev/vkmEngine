@@ -183,7 +183,7 @@ TEST("Stop puts the scene, its materials and its terrains back as Play found the
     CHECK(desk.said("The edits made during play were discarded"));
 
     CHECK(desk.state.document.commands.undoDepth() == depth);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(!desk.scene().liveAt(ground.slot()));
 }
 
@@ -192,10 +192,8 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    // These slots were used before, so each id is past its slot's first generation. One slot is left free.
-    for (int made = 0; made < 3; ++made) {
-        deleteEntity(scene, desk.state, createEntity(desk.ec, EntityKind::Cube));
-    }
+    // The crate takes a slot that was used before, so its id is past the slot's first generation.
+    scene.destroyEntity(scene.createEntity());
     const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
     const EntityId ball  = createEntity(desk.ec, EntityKind::Sphere);
     const EntityId gone  = createEntity(desk.ec, EntityKind::Sphere);
@@ -331,8 +329,8 @@ TEST("in play, undo reaches only what the session did, and Save is refused") {
     desk.startPlay();
     CHECK(!desk.state.document.commands.canUndo());
     moveTo(desk, crate, {2.0f, 0.0f, 0.0f});
-    undo(desk.scene(), desk.state);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
+    undo(desk.ec);
     CHECK(desk.scene().get<Transform>(crate).position.x == 1.0f);
 
     desk.state.project.open = true;
@@ -400,7 +398,7 @@ TEST("in play, an undo whose entity the game destroyed is skipped, and says so")
     moveTo(desk, crate, {2.0f, 0.0f, 0.0f});
     desk.scene().destroyEntity(crate);
 
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.said("'Edit Transform' skipped: its entity is gone"));
     CHECK(countInLog("'Edit Transform' skipped: its entity is gone") == 1);
 }
@@ -481,7 +479,7 @@ TEST("a world the game reads in play leaves the authored one, its assets and its
     CHECK(resources.isAlive(paint));
     CHECK(scene.get<Mesh>(crate).material == paint);
     CHECK(desk.state.document.commands.undoDepth() == depth);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Mesh>(crate).material != paint);
 }
 

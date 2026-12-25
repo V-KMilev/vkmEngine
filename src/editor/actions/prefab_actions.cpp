@@ -260,10 +260,10 @@ bool applyToPrefab(EditorCoreContext& ec, EntityId root) {
     return writePrefab(ec, root, path);
 }
 
-void stepHistory(EditorCoreContext& ec, void (*step)(Scene&, EditorState&)) {
+void stepHistory(EditorCoreContext& ec, void (CommandStack::*step)(Scene&, EditorState&)) {
     Scene& scene = ec.frame.scene;
     const std::set<std::pair<uint32_t, uint64_t>> before = builtInstances(scene);
-    step(scene, ec.state);
+    (ec.state.document.commands.*step)(scene, ec.state);
     std::vector<EntityId> back;
     for (const auto& [slot, fileHash] : builtInstances(scene)) {
         if (before.count({slot, fileHash}) == 0) back.push_back(scene.liveAt(slot));

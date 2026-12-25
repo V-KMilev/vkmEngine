@@ -116,6 +116,8 @@ class CommandStack {
         /**
          * @brief Drop the steps that act on any of @p entities (Command::addresses).
          *
+         * What they did stands. A scene with unsaved changes still counts as unsaved, and a saved one as saved.
+         *
          * @param entities The entities.
          * @param asked    What a step is asked of each. It is dropped when it says yes.
          */

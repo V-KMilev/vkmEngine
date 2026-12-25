@@ -206,7 +206,7 @@ TEST("a dropped model comes into a folder of its own with the files it names, it
     const EntityId placed = desk.state.document.selection.active();
     REQUIRE(placed);
     CHECK(desk.state.document.commands.undoDepth() == 1);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(!desk.scene().isAlive(placed));
 
     const std::string mesh     = "assets/models/tile/tile.obj:mesh0";
@@ -390,10 +390,10 @@ TEST("an asset given to an entity is one step, and a pairing that does not fit i
     CHECK(scene.get<AudioSource>(speaker).clip == fire);
 
     CHECK(desk.state.document.commands.undoDepth() == 4);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(!scene.get<AudioSource>(speaker).clip);
-    undo(scene, desk.state);
-    undo(scene, desk.state);
+    undo(desk.ec);
+    undo(desk.ec);
     CHECK(scene.get<Mesh>(cube).material == was);
 }
 

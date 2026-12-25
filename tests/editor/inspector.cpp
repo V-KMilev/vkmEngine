@@ -317,7 +317,7 @@ TEST("a box the selection holds differently turns on for each at a click, one st
     CHECK(scene.get<Collider>(made[0]).enabled);
     CHECK(scene.get<Collider>(made[1]).enabled);
 
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(!scene.get<Collider>(made[0]).enabled);
     CHECK(scene.get<Collider>(made[1]).enabled);
 }
@@ -562,7 +562,7 @@ TEST("a mesh in its model's own material is offered Edit a Copy alone, which giv
 
     desk.state.document.commands.endGesture();
     CHECK(desk.state.document.commands.undoDepth() == 1u);
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(scene.get<Mesh>(chair).material == own);
 }
 
@@ -741,7 +741,7 @@ TEST("a component with no rows is a chip under the name, whose cross takes it aw
     press(pointer, cross, draw);
     CHECK(!scene.has<NetLocal>(id));
 
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(scene.has<NetLocal>(id));
 }
 
@@ -799,11 +799,11 @@ TEST("Add gives every selected entity that lacks it the component, and each a be
     CHECK(held(locals) == 0);
 
     CHECK(desk.state.document.commands.undoDepth() == 3);
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(held(locals) == 3);
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(held(scripts) == 0);
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(held(bodies) == 1);
 }
 
@@ -854,7 +854,7 @@ TEST("a behavior is a card of its own, whose menu resets, copies and pastes it, 
 
     pick("Reset");
     CHECK(speedOf(walker) == Pace{}.speed);
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(speedOf(walker) == 5.0f);
 
     pick("Copy");
@@ -864,7 +864,7 @@ TEST("a behavior is a card of its own, whose menu resets, copies and pastes it, 
 
     pick("Remove Behavior");
     CHECK(!scene.has<ScriptComponent>(runner));
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     REQUIRE(scene.has<ScriptComponent>(runner));
     CHECK(speedOf(runner) == 5.0f);
 }
@@ -909,9 +909,9 @@ TEST("a behavior's list shows each element under its number, a cross takes one o
     CHECK(stops() == std::vector<float>{1.0f, 3.0f});
     click(add);
     CHECK(stops() == std::vector<float>{1.0f, 3.0f, 0.0f});
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(stops() == std::vector<float>{1.0f, 3.0f});
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(stops() == std::vector<float>{1.0f, 2.0f, 3.0f});
 }
 
@@ -944,7 +944,7 @@ TEST("the cross on a component's list takes that element out as one step, and th
     });
     press(pointer, cross, draw);
     CHECK(ranges() == std::vector<float>{10.0f, 30.0f});
-    EditorActions::undo(scene, desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(ranges() == std::vector<float>{10.0f, 20.0f, 30.0f});
 }
 

@@ -16,6 +16,9 @@ void carryClipboard(EditorState& state, uint64_t from, const Scene& scene) {
     for (auto& [place, parent] : carried->roots) {
         if (!scene.isAlive(parent)) parent = {};
     }
+    for (EntityId& outside : carried->outside) {
+        if (!scene.isAlive(outside)) outside = {};
+    }
     state.shell.entityClipboard = std::move(carried);
 }
 

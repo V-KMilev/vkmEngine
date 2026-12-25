@@ -195,7 +195,7 @@ TEST("a selected row dragged in the Hierarchy takes the whole selection in the t
         document.commands.endGesture();
     };
     const auto undone = [&] {
-        EditorActions::undo(scene, desk.state);
+        EditorActions::undo(desk.ec);
         pointer.frame(draw);
         return below(stack) == std::vector<EntityId>{a, b, c, d};
     };

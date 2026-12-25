@@ -45,7 +45,7 @@ class GizmoOverlay {
         /**
          * @brief Select what a left click in the viewport hits.
          *
-         * An element of the game's UI that blocks clicks comes first, then the nearest visible mesh or marker. A click on empty space clears the selection.
+         * An element of the game's UI that blocks clicks comes first, then the nearest visible mesh or marker. A click on empty space clears the selection. Call it after drawTransformGizmo() and drawUIRectTool(), because a press that one of them took selects nothing here.
          *
          * @param ec Gives what the frame sees, and the selection to change.
          */
@@ -54,7 +54,7 @@ class GizmoOverlay {
         /**
          * @brief Outline each selected UI element, and let a drag move or resize the active one.
          *
-         * Each drag is one undo step.
+         * Each drag is one undo step. A press on a body that is let go without a drag is a click.
          *
          * @param ec Gives the selection and the history.
          */
@@ -68,14 +68,17 @@ class GizmoOverlay {
          *
          * The rectangle's body does not count.
          */
-        bool isGizmoOver() const  { return m_gizmo.isOver() || resizesRect(m_rectHover); }
+        bool isGizmoOver() const  { return m_gizmo.isOver() || m_rectHover != RectHandle::None; }
         bool isGizmoUsing() const { return m_gizmo.isUsing() || m_rectDrag != RectHandle::None; }
 
     private:
-        /// Whether @p handle is an edge or a corner, which resizes the rectangle.
-        static bool resizesRect(RectHandle handle) {
-            return handle != RectHandle::None && handle != RectHandle::Body;
-        }
+        /**
+         * @brief Begin a drag of the selected UI elements, if an edge of the active one or the body of any of them is at @p pointer.
+         *
+         * @param ec      Gives the selection.
+         * @param pointer Where the press is, in screen pixels.
+         */
+        void pressRect(EditorContext& ec, ImVec2 pointer);
 
         /**
          * @brief The entity whose marker the click hits nearer than @p nearest.
@@ -97,6 +100,7 @@ class GizmoOverlay {
         RectHandle m_rectDrag  = RectHandle::None;  ///< The handle held since the press.
         UIElement  m_rectStart{};                   ///< The element when the drag began.
         ImVec2     m_rectFrom{};                    ///< Where the press was, in screen pixels.
+        EntityId   m_rectClicked;                   ///< What a press on a body selects when it is let go without a drag.
         EntityId   m_rectEntity{};
 
         EntityMarkers m_markers;

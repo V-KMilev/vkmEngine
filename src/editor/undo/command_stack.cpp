@@ -148,11 +148,15 @@ void CommandStack::forget(
     std::vector<Step>& toUndo = m_live.undo;
     std::vector<Step>& toRedo = m_live.redo;
     const size_t before = toUndo.size() + toRedo.size();
+    const bool dirty = m_live.dirty();
     toUndo.erase(std::remove_if(toUndo.begin(), toUndo.end(), outlived), toUndo.end());
     toRedo.erase(std::remove_if(toRedo.begin(), toRedo.end(), outlived), toRedo.end());
 
     const size_t dropped = before - (toUndo.size() + toRedo.size());
     if (dropped > 0) {
+        // What the dropped steps did stands, so the scene is as saved or unsaved as it was.
+        m_live.saved   = m_live.top();
+        m_live.changed = dirty;
         LOG_DEBUG(
             "Forgot %zu step(s) addressing %zu entit%s (undo %zu, redo %zu)",
             dropped,

@@ -102,9 +102,9 @@ void build(EditorCoreContext& ec) {
     ec.state.shell.requests.post(VkmRun{{"build", Roots::projectRoot().string()}, {}, {}});
 }
 
-void undo(EditorCoreContext& ec) { EditorActions::stepHistory(ec, EditorActions::undo); }
+void undo(EditorCoreContext& ec) { EditorActions::undo(ec); }
 
-void redo(EditorCoreContext& ec) { EditorActions::stepHistory(ec, EditorActions::redo); }
+void redo(EditorCoreContext& ec) { EditorActions::redo(ec); }
 
 void stop(EditorCoreContext& ec) { ec.state.shell.changes.request(WorldChange::Stop); }
 

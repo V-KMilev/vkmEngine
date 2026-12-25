@@ -426,10 +426,10 @@ TEST("the Hierarchy's eye and lock hold over Stop and over a script reload") {
     Desk&  desk  = bench.desk;
     Scene& scene = desk.scene();
     // These slots were used before, so each id is past its slot's first generation.
-    const EntityId first  = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId second = createEntity(desk.ec, EntityKind::Cube);
-    deleteEntity(scene, desk.state, first);
-    deleteEntity(scene, desk.state, second);
+    const EntityId first  = scene.createEntity();
+    const EntityId second = scene.createEntity();
+    scene.destroyEntity(first);
+    scene.destroyEntity(second);
     const EntityId hidden = createEntity(desk.ec, EntityKind::Cube);
     const EntityId locked = createEntity(desk.ec, EntityKind::Sphere);
     desk.state.document.hiddenInView = {hidden};
@@ -492,7 +492,7 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     desk.stop();
     deleteEntity(scene, desk.state, crate);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.has<ScriptComponent>(crate));
     copy.clear();
 }
@@ -513,7 +513,7 @@ TEST("a deleted entity undone after a script reload in Edit mode is named again 
 
     desk.state.shell.changes.request(WorldChange::ReloadCode);
     desk.state.shell.changes.resolve(desk.ec, module);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.isAlive(door));
     CHECK(scene.get<Joint>(frame).connected == door);
 }
@@ -524,7 +524,7 @@ TEST("the eye and lock let go at Stop of an entity play made, whose id the next 
     Desk&  desk  = bench.desk;
     Scene& scene = desk.scene();
     // Play creates an entity in the free slot, and after Stop the slot gives out the same id again.
-    deleteEntity(scene, desk.state, createEntity(desk.ec, EntityKind::Cube));
+    scene.destroyEntity(scene.createEntity());
     desk.startPlay();
     const EntityId made = createEntity(desk.ec, EntityKind::Cube);
     desk.state.document.hiddenInView = {made};
@@ -536,13 +536,42 @@ TEST("the eye and lock let go at Stop of an entity play made, whose id the next 
     CHECK(desk.state.document.lockedInView.empty());
 }
 
+TEST("a pasted entity refers to what its original refers to, in its own scene and after Stop, and to none of it once that is gone or in another scene") {
+    const fs::path root     = openProject();
+    const std::string level = sceneFile(root, "level.json", 0);
+    const std::string other = sceneFile(root, "other.json", 3);
+    Bench bench;
+    Desk& desk   = bench.desk;
+    Scene& scene = desk.scene();
+    desk.open(level);
+    const EntityId post = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId gate = createEntity(desk.ec, EntityKind::Cube, post);
+    scene.add(gate, Joint{}).connected = post;
+    desk.state.document.selection.select(gate);
+    copySelection(desk.ec);
+    const auto pastedTo = [&] {
+        paste(desk.ec);
+        return scene.get<Joint>(desk.state.document.selection.active()).connected;
+    };
+
+    CHECK(pastedTo() == post);
+    desk.startPlay();
+    desk.stop();
+    CHECK(pastedTo() == post);
+    scene.destroyEntity(post);
+    CHECK(!pastedTo());
+    // The entities of another scene hold the slot that the post had.
+    desk.open(other);
+    CHECK(!pastedTo());
+}
+
 TEST("a copy taken in play under an entity play made pastes at the top level after Stop") {
     openProject();
     Bench bench;
     Desk&  desk  = bench.desk;
     Scene& scene = desk.scene();
     // Play creates an entity in the free slot, and after Stop the slot gives out the same id again.
-    deleteEntity(scene, desk.state, createEntity(desk.ec, EntityKind::Cube));
+    scene.destroyEntity(scene.createEntity());
     desk.startPlay();
     const EntityId holder = createEntity(desk.ec, EntityKind::Cube);
     const EntityId held   = createEntity(desk.ec, EntityKind::Sphere);

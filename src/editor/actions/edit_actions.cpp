@@ -11,6 +11,7 @@
 
 #include "base/math/aabb.h"
 #include "undo/component_edit.h"
+#include "undo/command_stack.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
 #include "undo/composite_command.h"
@@ -22,6 +23,7 @@
 #include "view/view_placement.h"
 #include "undo/prefab_overrides.h"
 #include "actions/copy_parent.h"
+#include "actions/prefab_actions.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/transform.h"
@@ -257,8 +259,7 @@ void deleteRoots(Scene& scene, EditorState& state, const std::vector<EntityId>& 
     auto batch = std::make_unique<CompositeCommand>("Delete");
     for (const EntityId id : roots) {
         warnDeleteInsideInstance(scene, state, id);
-        SubtreeSnapshot snap = SubtreeSnapshot::capture(scene, id);
-        scene.destroyEntity(id);
+        SubtreeSnapshot snap = SubtreeSnapshot::extract(scene, id);
         batch->add(std::make_unique<DestroySubtreeCommand>(std::move(snap), priorSel, "Delete"));
     }
     if (!batch->empty()) state.document.commands.push(std::move(batch));
@@ -380,12 +381,12 @@ void dropToGround(EditorCoreContext& ec) {
     if (floating > 0) state.shell.toasts.push(ToastKind::Warning, "Nothing below to drop onto");
 }
 
-void undo(Scene& scene, EditorState& state) {
-    state.document.commands.undo(scene, state);
+void undo(EditorCoreContext& ec) {
+    stepHistory(ec, &CommandStack::undo);
 }
 
-void redo(Scene& scene, EditorState& state) {
-    state.document.commands.redo(scene, state);
+void redo(EditorCoreContext& ec) {
+    stepHistory(ec, &CommandStack::redo);
 }
 
 } // namespace Vkm::Engine::EditorActions

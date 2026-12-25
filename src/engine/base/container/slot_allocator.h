@@ -13,7 +13,7 @@ namespace Vkm::Engine {
 /**
  * @brief Hands out numbered slots as handles.
  *
- * A slot issues each generation once, so a stale handle never names a newer owner, and a freed one can be brought back.
+ * A slot issues each generation once, so a stale handle never names a newer owner. A freed handle can be brought back while no other has its slot, and a shelved one always.
  */
 class SlotAllocator {
     public:
@@ -55,17 +55,18 @@ class SlotAllocator {
          * @param id A live handle. Any other asserts and changes nothing.
          */
         void free(StorageIndex id) {
-            const bool live = VKM_GUARD(
-                has(id),
-                "SlotAllocator::free: slot %u is not live at generation %u",
-                id.index,
-                id.generation
-            );
-            if (!live) return;
+            if (release(id)) m_freeList.push_back(id.index);
+        }
 
-            m_slots[id.index].release();
-            m_freeList.push_back(id.index);
-            --m_liveCount;
+        /**
+         * @brief Free a handle, and keep its slot for revive().
+         *
+         * allocate() does not issue the slot again before clear().
+         *
+         * @param id A live handle. Any other asserts and changes nothing.
+         */
+        void shelve(StorageIndex id) {
+            if (release(id)) m_slots[id.index].shelve();
         }
 
         /**
@@ -136,7 +137,7 @@ class SlotAllocator {
          * @return @p id, or null when the slot is live or @p id was never issued.
          */
         StorageIndex revive(StorageIndex id) {
-            const bool issued = id && id.index < m_slots.size() && id.generation < m_slots[id.index].unissued;
+            const bool issued = id && id.index < m_slots.size() && m_slots[id.index].issued(id.generation);
             VKM_ASSERT(
                 issued,
                 "SlotAllocator::revive: slot %u never issued generation %u",
@@ -238,33 +239,65 @@ class SlotAllocator {
          * @brief The state of one slot.
          */
         struct SlotState {
-            static constexpr uint32_t ALIVE_BIT = uint32_t(1) << 31;
-            static constexpr uint32_t GEN_MASK  = ~ALIVE_BIT;
+            static constexpr uint32_t FLAG_BIT = uint32_t(1) << 31;
+            static constexpr uint32_t GEN_MASK = ~FLAG_BIT;
 
             uint32_t value    = 0;  ///< Bit 31: whether the slot is live. Bits 0-30: the generation of the handle it holds or last held.
-            uint32_t unissued = 0;  ///< The generation of the next handle. It wraps at 31 bits.
+            uint32_t unissued = 0;  ///< Bit 31: whether the slot, which is not live, is kept for revive(). Bits 0-30: the generation of the next handle, which wraps.
 
-            bool     alive() const      { return value & ALIVE_BIT; }
+            bool     alive() const      { return value & FLAG_BIT; }
+            bool     shelved() const    { return unissued & FLAG_BIT; }
             uint32_t generation() const { return value & GEN_MASK; }
+
+            bool issued(uint32_t generation) const { return generation < (unissued & GEN_MASK); }
 
             /// Occupy the slot under its next generation, and return it.
             uint32_t issue() {
-                const uint32_t generation = unissued;
-                unissued = (unissued + 1) & GEN_MASK;
+                const uint32_t generation = unissued & GEN_MASK;
+                unissued = (generation + 1) & GEN_MASK;
                 occupy(generation);
                 return generation;
             }
 
             /// Occupy the slot under @p generation, which it issued before.
-            void occupy(uint32_t generation) { value = generation | ALIVE_BIT; }
+            void occupy(uint32_t generation) {
+                value = generation | FLAG_BIT;
+                unissued &= GEN_MASK;
+            }
 
             /// Free the slot, which keeps its generation.
-            void release() { value &= GEN_MASK; }
+            void release() {
+                value    &= GEN_MASK;
+                unissued &= GEN_MASK;
+            }
+
+            /// Keep the slot, which is free, for revive().
+            void shelve() { unissued |= FLAG_BIT; }
         };
 
         static_assert(sizeof(SlotState) == 8, "SlotState must be 8 bytes");
 
     private:
+        /**
+         * @brief Free the slot of a handle.
+         *
+         * @param id A live handle. Any other asserts and changes nothing.
+         * @return Whether it was live.
+         */
+        bool release(StorageIndex id) {
+            const bool live = VKM_GUARD(
+                has(id),
+                "SlotAllocator: slot %u is not live at generation %u, so it is not freed",
+                id.index,
+                id.generation
+            );
+            if (!live) return false;
+
+            m_slots[id.index].release();
+            --m_liveCount;
+            return true;
+        }
+
         /**
          * @brief Take the index of a free slot.
          *
@@ -275,7 +308,7 @@ class SlotAllocator {
             while (!m_freeList.empty()) {
                 const uint32_t idx = m_freeList.back();
                 m_freeList.pop_back();
-                if (m_slots[idx].alive()) continue;
+                if (m_slots[idx].alive() || m_slots[idx].shelved()) continue;
                 if (idx < m_floor) {
                     m_reserved.push_back(idx);
                     continue;
@@ -296,7 +329,7 @@ class SlotAllocator {
 
     private:
         std::vector<SlotState> m_slots;
-        std::vector<uint32_t>  m_freeList;       ///< Some may be live, claimed by allocateAt() or revive().
+        std::vector<uint32_t>  m_freeList;       ///< Some may be live, claimed by allocateAt() or revive(), or shelved since.
         std::vector<uint32_t>  m_reserved;       ///< The free slots below the floor. Some may be live, as in m_freeList.
         size_t                 m_liveCount = 0;
         uint32_t               m_floor     = 0;

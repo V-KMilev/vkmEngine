@@ -30,8 +30,7 @@ bool destroyCaptured(Scene& scene, EditorState& state, SubtreeSnapshot& snap, co
         return false;
     }
     // Captured again, because an instance that was built again since may have an entity that a later step names.
-    snap = SubtreeSnapshot::capture(scene, snap.root());
-    scene.destroyEntity(snap.root());
+    snap = SubtreeSnapshot::extract(scene, snap.root());
     return true;
 }
 

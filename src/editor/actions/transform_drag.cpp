@@ -47,6 +47,8 @@ void TransformDrag::finish(EditorCoreContext& ec) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     const char* label = m_dragged.size() > 1 ? "Transform Selection" : "Transform";
+    // Only a step with the label of the one that made the copies merges into it.
+    if (m_copy.made) label = ec.state.document.commands.undoLabel();
     auto batch = std::make_unique<CompositeCommand>(label);
     for (const Dragged& dragged : m_dragged) {
         const Transform* after = scene.tryGet<Transform>(dragged.id);

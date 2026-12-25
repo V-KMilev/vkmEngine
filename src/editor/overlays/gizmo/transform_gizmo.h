@@ -69,20 +69,13 @@ class TransformGizmo {
         bool isUsing() const { return m_drag.has_value(); }
 
         /**
-         * @brief End the current drag.
-         *
-         * Call this when the gizmo is no longer drawn in the middle of a drag, or isUsing() stays true.
-         */
-        void endDrag() { m_drag.reset(); }
-
-        /**
          * @brief Drop the hover and any drag, in a frame that does not call manipulate().
          *
-         * Without this, isOver() goes on reporting the last hover. When the button is let go over a handle, use endDrag(), which keeps the hover.
+         * Without this, isOver() and isUsing() go on reporting the last ones.
          */
         void cancelInteraction() {
             m_hovered = Element::None;
-            endDrag();
+            m_drag.reset();
         }
 
         /**

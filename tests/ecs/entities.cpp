@@ -9,6 +9,7 @@
 
 #include "ecs/scene.h"
 #include "ecs/component/scene/name.h"
+#include "ecs/hierarchy_operations.h"
 
 #include "harness/check.h"
 #include "harness/scratch.h"
@@ -288,6 +289,31 @@ TEST("a destroyed entity revived comes back under its own id, and no other entit
     CHECK(third.slot() == first.slot());
     CHECK(third != first);
     CHECK(third != second);
+}
+
+TEST("a shelved entity and its children come back whatever was made since, and a plain destroy or clear() frees their slots again") {
+    Scene scene;
+    // The highest first, so that the slots below it were free before their entities took them.
+    scene.createEntityAt(3);
+    const EntityId hero  = scene.createEntityAt(1);
+    const EntityId sword = scene.createEntityAt(2);
+    HierarchyOperations::setParent(scene, sword, hero);
+    scene.add(hero, Health{80});
+    scene.shelve(hero);
+    CHECK(!scene.isAlive(hero));
+    CHECK(!scene.isAlive(sword));
+    for (int made = 0; made < 3; ++made) CHECK(scene.createEntity().slot() > 3u);
+
+    REQUIRE(scene.revive(hero));
+    REQUIRE(scene.revive(sword));
+    CHECK(!scene.has<Health>(hero));
+    scene.destroyEntity(hero);
+    CHECK(scene.createEntity().slot() == hero.slot());
+
+    scene.shelve(sword);
+    scene.clear();
+    CHECK(scene.createEntity().slot() == hero.slot());
+    CHECK(scene.createEntity().slot() == sword.slot());
 }
 
 TEST("a scene copied holds every entity under its id and a copy of every component, and its own states") {

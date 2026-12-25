@@ -55,7 +55,7 @@ void copySelection(EditorCoreContext& ec) {
     if (clip->roots.empty()) return;
 
     // Written together, so that a reference from one copied entity to another is kept.
-    nlohmann::json entities = Prefab::writeEntities(scene, listed, ec.frame.resources);
+    nlohmann::json entities = Prefab::writeEntities(scene, listed, ec.frame.resources, {}, &clip->outside);
     for (const auto& [place, parent] : clip->roots) {
         const Transform* pose = scene.tryGet<Transform>(listed[place]);
         if (!pose) continue;
@@ -82,7 +82,12 @@ void paste(EditorCoreContext& ec) {
     const nlohmann::json entities = parseJson(clip->entities);
     std::vector<EntityId> made(entities.size());
     for (EntityId& entity : made) entity = scene.createEntity();
-    if (!Prefab::buildEntities(scene, resources, entities, made, "the clipboard")) {
+    const bool sameWorld = clip->world == scene.epoch();
+    std::vector<EntityId> named = made;
+    for (const EntityId outside : clip->outside) {
+        named.push_back(sameWorld && scene.isAlive(outside) ? outside : EntityId{});
+    }
+    if (!Prefab::buildEntities(scene, resources, entities, named, "the clipboard")) {
         for (auto it = made.rbegin(); it != made.rend(); ++it) {
             if (scene.isAlive(*it)) scene.destroyEntity(*it);
         }
@@ -90,7 +95,6 @@ void paste(EditorCoreContext& ec) {
         return;
     }
 
-    const bool sameWorld = clip->world == scene.epoch();
     auto batch = std::make_unique<CompositeCommand>("Paste");
     std::vector<EntityId> pasted;
     for (const auto& [place, wasUnder] : clip->roots) {

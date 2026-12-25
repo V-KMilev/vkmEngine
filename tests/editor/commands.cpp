@@ -85,7 +85,7 @@ TEST("Unparent takes every picked entity to the top in one step, and is not offe
     CHECK(!HierarchyOperations::parentOf(scene, right));
     CHECK(desk.state.document.commands.undoDepth() == depth + 1);
 
-    EditorActions::undo(desk.scene(), desk.state);
+    EditorActions::undo(desk.ec);
     REQUIRE(HierarchyOperations::parentOf(scene, left) == stack);
     selection.select(stack);
     selection.add(left);

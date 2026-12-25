@@ -20,6 +20,7 @@
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/ui_build.h"
+#include "input/input_ownership.h"
 #include "overlays/gizmo/click_target.h"
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/gizmo/gizmo_snap.h"
@@ -27,8 +28,10 @@
 #include "overlays/gizmo/ui_rect_drag.h"
 #include "overlays/terrain_tool_overlay.h"
 #include "resource/asset/material_asset.h"
+#include "system/ui/ui_system.h"
 #include "ui/style/editor_style.h"
 #include "undo/component_edit.h"
+#include "vkm_platform/input/input_state.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -68,6 +71,68 @@ bool drawnNear(const glm::vec2& at, float reach) {
     }
     return false;
 }
+
+// A menu of the game in the editor's view, under the author's mouse. The UI's own system lays it out and says what the mouse is on.
+struct MenuView : Bench {
+    Scene&                    scene    = desk.scene();
+    Selection&                selected = desk.state.document.selection;
+    UISystem                  ui;
+    Vkm::Platform::InputState mouse;
+    Visibility                seen;
+    Pointer                   pointer;
+    GizmoOverlay              overlay;
+    EntityId                  canvas;
+
+    MenuView() {
+        openProject();
+        frame.chrome.viewport       = {0, 0, 1280, 720};
+        frame.chrome.capturePointer = true;
+        frame.visibility            = &seen;
+        seen.hasCamera              = true;
+        Pointer::aimAt(desk.ec);
+        desk.state.person.tool = EditorTool::Translate;
+        canvas                 = UI::canvas(scene, "Menu");
+        // Its reference pixels are the view's.
+        scene.get<UICanvas>(canvas).referenceHeight = 720.0f;
+    }
+
+    // One frame as the editor runs it.
+    void show(const glm::vec2& at, bool down) {
+        mouse.moveTo(at.x, at.y);
+        frame.input.update(mouse, frame.chrome.capturePointer, frame.chrome.captureKeyboard);
+        ui.update(frame);
+        mouse.endFrame();
+        InputSignals signals;
+        signals.viewportHovered = true;
+        signals.gizmoHovered    = overlay.isGizmoOver();
+        signals.gizmoDragging   = overlay.isGizmoUsing();
+        signals.gameUIHovered   = static_cast<bool>(frame.ui->pointerTarget);
+        desk.ec.input           = resolveInputOwnership(signals);
+        pointer.moveTo(at);
+        pointer.button(down);
+        pointer.frame([&] {
+            overlay.drawUIRectTool(desk.ec);
+            overlay.handleViewportPick(desk.ec);
+        });
+        if (!down) desk.state.document.commands.endGesture();
+    }
+
+    // Press at `from`, and let go `by` further on.
+    void drag(const glm::vec2& from, const glm::vec2& by) {
+        show(from, false);
+        show(from, true);
+        show(from + by * 0.5f, true);
+        show(from + by, true);
+        show(from + by, false);
+    }
+
+    EntityId button(const glm::vec2& at) {
+        return UI::button(scene, canvas, UIElement::at({0.0f, 0.0f}, at, {200.0f, 50.0f}), "");
+    }
+
+    glm::vec2 placeOf(EntityId id) const { return scene.get<UIElement>(id).position; }
+    size_t steps() const { return desk.state.document.commands.undoDepth(); }
+};
 
 } // namespace
 
@@ -538,6 +603,56 @@ TEST("an Alt copy never dragged off its original is taken back whole, the unsave
     CHECK(!desk.state.document.commands.isDirty());
 }
 
+TEST("an Alt-drag is one undo step: undo takes the copy away, and redo puts it back where it was let go") {
+    Game game;
+    EditorHost& editor = EditorHost::on(game);
+    openProject();
+    Pointer pointer;
+    GizmoOverlay overlay;
+
+    EntityId box;
+    glm::vec2 press(0.0f);
+    size_t steps = 0;
+    game.run(12, [&](int frame) {
+        Desk& desk = editor.desk();
+        Pointer::aimAt(desk.ec);
+        if (frame == 1) {
+            desk.ec.cameraController.setViewpoint(EditorViewpoint{{0.0f, 1.0f, 8.0f}});
+            box = placed(desk, EntityKind::Cube, {0.0f, 1.0f, 0.0f});
+            desk.state.document.selection.select(box);
+            desk.state.person.tool = EditorTool::Translate;
+            steps                  = desk.state.document.commands.undoDepth();
+        }
+        // The view frames the box by frame 3.
+        if (frame < 3) return;
+        // The X shaft with Alt held, pressed at frame 4, 60 pixels to the right by 9, released at 10.
+        if (frame == 3) press = onScreen(desk.ec.frame, {0.0f, 1.0f, 0.0f}) + glm::vec2(40.0f, 0.0f);
+        const float along = 60.0f * static_cast<float>(std::clamp(frame - 4, 0, 5)) / 5.0f;
+        const bool held   = frame >= 4 && frame <= 9;
+        pointer.moveTo(press + glm::vec2(along, 0.0f));
+        pointer.key(ImGuiMod_Alt, held);
+        pointer.button(held);
+        pointer.frame([&] { overlay.drawTransformGizmo(desk.ec); });
+        if (!held) desk.state.document.commands.endGesture();
+    }, 0);
+
+    Desk& desk = editor.desk();
+    Scene& scene = desk.scene();
+    const EntityId copy = desk.state.document.selection.active();
+    REQUIRE(copy != box);
+    const glm::vec3 letGo = scene.get<Transform>(copy).position;
+    CHECK(letGo.x > 0.2f);
+    CHECK(scene.get<Transform>(box).position == glm::vec3(0.0f, 1.0f, 0.0f));
+    CHECK(desk.state.document.commands.undoDepth() == steps + 1);
+
+    undo(desk.ec);
+    CHECK(!scene.isAlive(copy));
+    CHECK(scene.isAlive(box));
+    redo(desk.ec);
+    REQUIRE(scene.isAlive(copy));
+    CHECK(scene.get<Transform>(copy).position == letGo);
+}
+
 TEST("a box the gizmo scales takes its collider with it as it goes, and one undo puts both back") {
     Game game;
     EditorHost& editor = EditorHost::on(game);
@@ -579,10 +694,10 @@ TEST("a box the gizmo scales takes its collider with it as it goes, and one undo
     const Collider& scaled = desk.scene().get<Collider>(box);
     CHECK_NEAR(scaled.parts[0].halfExtents, glm::vec3(0.5f * drawn.back().x, 0.5f, 0.5f), 1e-5f);
 
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().get<Transform>(box).scale == glm::vec3(1.0f));
     CHECK(desk.scene().get<Collider>(box).parts[0].halfExtents == glm::vec3(0.5f));
-    redo(desk.scene(), desk.state);
+    redo(desk.ec);
     CHECK_NEAR(desk.scene().get<Collider>(box).parts[0].halfExtents.x, 0.5f * drawn.back().x, 1e-5f);
 }
 
@@ -658,9 +773,9 @@ TEST("a terrain stroke held over many frames is one undo step") {
     CHECK(raised != flat);
     CHECK(*std::max_element(raised.begin(), raised.end()) > 0.0f);
     CHECK(desk.state.document.commands.undoDepth() == 2);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.resources().get(land).heights == flat);
-    redo(desk.scene(), desk.state);
+    redo(desk.ec);
     CHECK(desk.resources().get(land).heights == raised);
 }
 
@@ -705,7 +820,7 @@ TEST("a stroke drawn cornerwise is undone and redone over the ground along it, n
     REQUIRE(raised != flat);
     const auto takesTo = [&](const auto& act, const std::vector<float>& heights) {
         const uint64_t was = desk.resources().get(land).version();
-        act(desk.scene(), desk.state);
+        act(desk.ec);
         CHECK(desk.resources().get(land).heights == heights);
         const auto said = desk.resources().get(land).changedSince(was);
         REQUIRE(said);
@@ -801,7 +916,7 @@ TEST("a drag round the ring facing the view turns the box as far about its axis,
     const glm::quat turn = desk.scene().get<Transform>(box).rotation;
     CHECK_NEAR(turn * glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), 0.05f);
     CHECK_NEAR(turn * glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, 1.0f), 0.05f);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().get<Transform>(box).rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
 }
 
@@ -848,7 +963,7 @@ TEST("the middle of the scale gizmo scales every selected box alike on all axes,
     CHECK_NEAR(grown.x, SNAP * std::round(grown.x / SNAP), 1e-4f);
     CHECK_NEAR(grown, slabScale * by, 1e-4f);
     CHECK_NEAR(scene.get<Transform>(box).scale, glm::vec3(by), 1e-4f);
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.get<Transform>(slab).scale == slabScale);
     CHECK(scene.get<Transform>(box).scale == glm::vec3(1.0f));
 }
@@ -898,7 +1013,7 @@ TEST("a drag of several moves each once: the roots alike, a child under a select
     CHECK(leftMoved > 0.2f);
     CHECK_NEAR(leftMoved, rightMoved, 1e-4f);
     CHECK(desk.scene().get<Transform>(child).position == childLocal);
-    undo(desk.scene(), desk.state);
+    undo(desk.ec);
     CHECK(desk.scene().get<Transform>(left).position == glm::vec3(-2.0f, 1.0f, 0.0f));
     CHECK(desk.scene().get<Transform>(right).position == glm::vec3(2.0f, 1.0f, 0.0f));
 }

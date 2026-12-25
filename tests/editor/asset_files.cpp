@@ -114,7 +114,7 @@ TEST("a file renamed is named so by every file of the project, its asset keeps i
     REQUIRE(wall);
     CHECK(desk.resources().get(wall).albedoTexture == brick);
 
-    EditorActions::undo(desk.scene(), desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(holds(root / yard.brick, png(60)));
     CHECK(!fs::exists(root / stone));
     CHECK(readText(root / yard.wall).find("\"" + yard.brick + "\"") != std::string::npos);
@@ -145,14 +145,14 @@ TEST("a rename that writes the open scene's file is the editor's own change: Sav
     CHECK(!desk.said(outside));
     CHECK(!desk.state.document.commands.isDirty());
 
-    EditorActions::undo(desk.scene(), desk.state);
+    EditorActions::undo(desk.ec);
     REQUIRE(readText(scene).find("\"" + yard.wall + "\"") != std::string::npos);
     desk.session.save(desk.ec.frame, desk.state);
     CHECK(!desk.said(outside));
     CHECK(!desk.state.document.commands.isDirty());
 
     saveAgain(scene, readText(scene) + "\n");
-    EditorActions::redo(desk.scene(), desk.state);
+    EditorActions::redo(desk.ec);
     desk.session.save(desk.ec.frame, desk.state);
     CHECK(desk.said(outside));
 }
@@ -174,7 +174,7 @@ TEST("a rename reaches the files that the open scene names as text, its sky's im
     REQUIRE(EditorActions::moveFile(desk.ec, sign, "assets/fonts/poster.ttf"));
     CHECK(scene.environment().sky.hdrPath == "assets/skies/dusk.hdr");
     CHECK(scene.get<UIText>(shop).font == "assets/fonts/poster.ttf");
-    for (int back = 0; back < 2; ++back) EditorActions::undo(scene, desk.state);
+    for (int back = 0; back < 2; ++back) EditorActions::undo(desk.ec);
     CHECK(scene.environment().sky.hdrPath == noon);
     CHECK(scene.get<UIText>(shop).font == sign);
 }
@@ -193,12 +193,12 @@ TEST("a rename whose undo is refused leaves the history, which goes on with the 
     REQUIRE(history.undoDepth() == 2u);
 
     writeText(root / yard.brick, png(90));
-    EditorActions::undo(desk.scene(), desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(desk.said("is taken"));
     CHECK(holds(root / "assets/textures/stone.png", png(60)));
     CHECK(history.undoDepth() == 1u);
     CHECK(history.redoDepth() == 0u);
-    EditorActions::undo(desk.scene(), desk.state);
+    EditorActions::undo(desk.ec);
     CHECK(!desk.scene().isAlive(crate));
 }
 

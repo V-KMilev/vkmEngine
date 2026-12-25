@@ -76,7 +76,7 @@ std::optional<GizmoDrag> TransformGizmo::manipulate(
     if (!m_drag) {
         hover(handlers, handles, placed, viewport.pointerFree);
     } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        endDrag();
+        m_drag.reset();
     } else {
         glm::mat4 model = placed;
         if ((this->*handlers.drag)(model, handles)) {

@@ -9,6 +9,7 @@
 
 namespace Vkm::Engine {
 
+class CommandStack;
 class Scene;
 struct EditorCoreContext;
 struct EditorState;
@@ -87,9 +88,9 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root);
  * The step holds the instance as it was built before, and the file may have changed since.
  *
  * @param ec   The frame.
- * @param step EditorActions::undo or EditorActions::redo.
+ * @param step CommandStack::undo or CommandStack::redo.
  */
-void stepHistory(EditorCoreContext& ec, void (*step)(Scene&, EditorState&));
+void stepHistory(EditorCoreContext& ec, void (CommandStack::*step)(Scene&, EditorState&));
 
 /**
  * @brief Build an instance of a prefab at the top of the scene and select it, as one undo step.

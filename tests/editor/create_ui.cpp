@@ -73,9 +73,9 @@ TEST("a UI element created with no canvas picked goes on the scene's own that sh
     CHECK(std::string(scene.get<Name>(canvas).value) == "UI Canvas");
     CHECK(desk.state.document.selection.active() == button);
     desk.state.document.commands.endGesture();
-    undo(scene, desk.state);
+    undo(desk.ec);
     CHECK(scene.entityCount() == 0);
-    redo(scene, desk.state);
+    redo(desk.ec);
     REQUIRE(above(button) == canvas);
 
     createEntity(desk.ec, EntityKind::Cube);

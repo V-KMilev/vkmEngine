@@ -104,6 +104,15 @@ class Scene {
         void destroyEntity(EntityId id);
 
         /**
+         * @brief Destroy an entity and everything below it, and keep their slots for revive().
+         *
+         * createEntity() uses none of them before clear().
+         *
+         * @param id The entity. A dead id asserts and changes nothing.
+         */
+        void shelve(EntityId id);
+
+        /**
          * @brief Keep createEntity() from using a slot below @p floor.
          *
          * createEntityAt() still can.
@@ -426,8 +435,12 @@ class Scene {
         };
 
     private:
+        using LetGo = void (SlotAllocator::*)(StorageIndex);  ///< How the slot of a destroyed entity is freed.
+
+        void destroySubtree(EntityId id, LetGo letGo);
+
         /// Destroy one entity that has no children.
-        void destroyLeaf(EntityId id);
+        void destroyLeaf(EntityId id, LetGo letGo);
 
         /// The type that findStorage<T>() returns for a @p Self.
         template<typename T, typename Self>

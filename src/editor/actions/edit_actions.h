@@ -95,20 +95,18 @@ void duplicateSelection(EditorCoreContext& ec, bool inPlace = false);
 void selectAll(const Scene& scene, EditorState& state);
 
 /**
- * @brief Undo the last step, if there is one.
+ * @brief Undo the last step, if there is one (stepHistory).
  *
- * @param scene The scene of the steps.
- * @param state Holds the history.
+ * @param ec The frame.
  */
-void undo(Scene& scene, EditorState& state);
+void undo(EditorCoreContext& ec);
 
 /**
- * @brief Redo the step that was undone last, if there is one.
+ * @brief Redo the step that was undone last, if there is one (stepHistory).
  *
- * @param scene The scene of the steps.
- * @param state Holds the history.
+ * @param ec The frame.
  */
-void redo(Scene& scene, EditorState& state);
+void redo(EditorCoreContext& ec);
 
 /**
  * @brief Move entities in the hierarchy as one undo step.

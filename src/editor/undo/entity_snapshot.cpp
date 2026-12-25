@@ -38,6 +38,12 @@ SubtreeSnapshot SubtreeSnapshot::capture(const Scene& scene, EntityId root) {
     return s;
 }
 
+SubtreeSnapshot SubtreeSnapshot::extract(Scene& scene, EntityId root) {
+    SubtreeSnapshot copy = capture(scene, root);
+    scene.shelve(root);
+    return copy;
+}
+
 bool SubtreeSnapshot::contains(EntityId entity) const {
     return std::find(entities.begin(), entities.end(), entity) != entities.end();
 }
@@ -81,7 +87,7 @@ EntityId SubtreeSnapshot::apply(Scene& scene) const {
 
     for (size_t i = 0; i < entities.size(); ++i) {
         if (scene.revive(entities[i])) continue;
-        for (size_t back = 0; back < i; ++back) scene.destroyEntity(entities[back]);
+        for (size_t back = 0; back < i; ++back) scene.shelve(entities[back]);
         return {};
     }
     scene.addCopy(values, entities);
