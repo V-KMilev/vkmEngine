@@ -11,6 +11,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "vkm_platform/process/file_lock.h"
+
 #include "actions/asset_actions.h"
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
@@ -467,7 +469,7 @@ TEST("an offer closed is no answer: the copy outlives a clean close and a new sc
     CHECK(after.offered() == after.file);
 
     // The next copy is this session's.
-    desk.session.discardRecovery(after.file);
+    desk.session.discardRecovery();
     CHECK(!std::filesystem::exists(after.copy()));
     createEntity(desk.ec, EntityKind::Sphere);
     after.frameOf(60.0f);
@@ -537,7 +539,6 @@ TEST("the scene's own copy is offered before the untitled one's, which waits for
     Editor after(root);
     after.openEntry();
     CHECK(after.offered() == after.file);
-    after.desk.session.discardRecovery(after.file);
     after.openEntry();
     CHECK(after.offered() == std::string());
 }
@@ -937,12 +938,104 @@ TEST("of two crashes' copies of one scene, Discard gives up the newer alone, and
     {
         Editor discarding(root);
         REQUIRE(discarding.offered() == discarding.file);
-        discarding.desk.session.discardRecovery(discarding.file);
+        discarding.desk.session.discardRecovery();
     }
     Editor after(root);
     REQUIRE(after.offered() == after.file);
     after.recover(after.file);
     CHECK(after.desk.scene().entityCount() == 1u);
+}
+
+TEST("a copy whose editor still runs is neither offered to a second editor nor deleted by it, and is offered once the first is gone") {
+    const std::filesystem::path root = openProject();
+    std::filesystem::path copy;
+    {
+        Editor first(root);
+        createEntity(first.desk.ec, EntityKind::Cube);
+        first.frameOf(60.0f);
+        copy = first.copy();
+        REQUIRE(std::filesystem::exists(copy));
+        CHECK(!SceneRecovery::claim(copy).held());
+    }
+    {
+        // As the first editor would hold it.
+        const Vkm::Platform::FileLock claim = SceneRecovery::claim(copy);
+        REQUIRE(claim.held());
+        Editor second(root);
+        CHECK(!second.offered());
+        second.desk.session.discardRecovery();
+        second.recover(second.file);
+        CHECK(second.desk.scene().entityCount() == 0u);
+        createEntity(second.desk.ec, EntityKind::Cube);
+        createEntity(second.desk.ec, EntityKind::Cube);
+        second.frameOf(60.0f);
+        second.desk.session.save(second.desk.ec.frame, second.desk.state);
+        CHECK(!second.desk.state.document.commands.isDirty());
+        CHECK(std::filesystem::exists(copy));
+    }
+    {
+        // Where nobody can lock it either, as on a disk that takes no locks: no file can be locked where a folder is.
+        const std::filesystem::path lock = std::filesystem::path(copy).concat(".lock");
+        std::filesystem::remove(lock);
+        std::filesystem::create_directory(lock);
+        REQUIRE(!SceneRecovery::claim(copy).held());
+        CHECK(Editor(root).offered().has_value());
+        std::filesystem::remove(lock);
+    }
+    Editor after(root);
+    REQUIRE(after.offered() == after.file);
+    after.recover(after.file);
+    CHECK(after.desk.scene().entityCount() == 1u);
+}
+
+TEST("Discard and Recover touch the copy that was offered and no other, also when another editor has taken it since") {
+    const std::filesystem::path root = openProject();
+    std::filesystem::path older;
+    {
+        Editor first(root);
+        createEntity(first.desk.ec, EntityKind::Cube);
+        first.frameOf(60.0f);
+        older = first.copy();
+        std::filesystem::last_write_time(older, std::filesystem::last_write_time(older) - std::chrono::hours(1));
+    }
+    {
+        Editor second(root);
+        createEntity(second.desk.ec, EntityKind::Cube);
+        createEntity(second.desk.ec, EntityKind::Cube);
+        second.frameOf(60.0f);
+    }
+    const std::vector<std::filesystem::path> copies = SceneRecovery::copiesOf(older);
+    REQUIRE(copies.size() == 2u);
+    Editor after(root);
+    REQUIRE(after.offered() == after.file);
+    {
+        const Vkm::Platform::FileLock taken = SceneRecovery::claim(copies.front());
+        REQUIRE(taken.held());
+        after.desk.session.discardRecovery();
+        after.recover(after.file);
+        CHECK(after.desk.scene().entityCount() == 0u);
+    }
+    CHECK(SceneRecovery::copiesOf(older) == copies);
+    after.desk.session.discardRecovery();
+    CHECK(SceneRecovery::copiesOf(older) == std::vector<std::filesystem::path>{older});
+}
+
+TEST("a copy is claimed from the moment that Recover begins to load it, and for as long as its changes are unsaved") {
+    const std::filesystem::path root = openProject();
+    {
+        Editor before(root);
+        createEntity(before.desk.ec, EntityKind::Cube);
+        before.frameOf(60.0f);
+    }
+    Editor after(root);
+    Desk& desk = after.desk;
+    REQUIRE(after.offered() == after.file);
+    desk.session.recover(desk.ec.frame, desk.state, after.file);
+    CHECK(desk.scene().entityCount() == 0u);
+    CHECK(SceneRecovery::claim(after.copy()).heldElsewhere());
+    desk.ec.frame.sceneChange.update(desk.ec.frame);
+    REQUIRE(desk.scene().entityCount() == 1u);
+    CHECK(SceneRecovery::claim(after.copy()).heldElsewhere());
 }
 
 TEST("a scene that does not load is offered its copy, as the project's first world and from File > Open") {

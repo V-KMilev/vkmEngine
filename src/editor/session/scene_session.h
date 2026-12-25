@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "vkm_platform/process/file_lock.h"
+
 #include "ecs/entity.h"
 #include "selection.h"
 #include "session/scene_recovery.h"
@@ -144,21 +146,17 @@ class SceneSession {
          */
         void giveUpChanges(const FrameContext& ctx, EditorState& state);
 
-        /**
-         * @brief Delete the newest copy that a crash left of a scene.
-         *
-         * @param scenePath The scene's file. Empty for a scene without one.
-         */
-        void discardRecovery(const std::string& scenePath) const;
+        /// Delete the copy that was offered (ProjectView::recoveryOffer), unless another editor has taken it since.
+        void discardRecovery() const;
 
         /**
-         * @brief Open the newest copy that a crash left of a scene, with its changes unsaved.
+         * @brief Open the copy that was offered (ProjectView::recoveryOffer), with its changes unsaved, unless another editor has taken it since.
          *
          * An asset that has no file in the project yet gets one. The settings that were edited are one undo step. The copy stays when an asset could not be brought back.
          *
          * @param ctx   The frame.
          * @param state Gets the new Document.
-         * @param path  The scene's file. Empty for a scene without one.
+         * @param path  The file of the scene that was offered. Empty for a scene without one.
          */
         void recover(FrameContext& ctx, EditorState& state, const std::string& path);
 
@@ -213,12 +211,13 @@ class SceneSession {
         /**
          * @brief This session's copy of the open scene.
          *
-         * Any other copy on the disk was left by a crash.
+         * Any other copy on the disk was left by a crash, or another editor holds its claim.
          */
         struct Copy {
-            std::filesystem::path     file;    ///< Empty for none.
-            std::optional<WorldStamp> holds;   ///< The world in it. None while a gesture was open, when not all of it was kept, and for one that writeSettingsCopy() made.
-            SceneRecovery::Source     source;  ///< As it is written beside the copy.
+            std::filesystem::path             file;    ///< Empty for none.
+            std::optional<Platform::FileLock> claim;   ///< SceneRecovery::claim() of the file.
+            std::optional<WorldStamp>         holds;   ///< The world in it. None while a gesture was open, when not all of it was kept, and for one that writeSettingsCopy() made.
+            SceneRecovery::Source             source;  ///< As it is written beside the copy.
         };
 
         /// What loadPath() remembers until the new world is there.
@@ -320,37 +319,35 @@ class SceneSession {
          */
         void restoreView(const Scene& scene, const EditorState& state);
 
-        /// The copies that a crash left of the scene at @p scenePath, the newest first.
-        std::vector<std::filesystem::path> leftOf(const std::string& scenePath) const;
-
         /**
-         * @brief Whether a crash left a copy of a scene with unsaved changes in it.
+         * @brief The newest copy that a crash left of a scene with unsaved changes in it.
          *
          * A copy that holds nothing unsaved is deleted.
          *
          * @param state     Gives the project's settings.
          * @param scenePath The scene's file. Empty for a scene without one.
+         * @return The copy, or empty when there is none.
          */
-        bool hasUnsavedCopy(const EditorState& state, const std::string& scenePath) const;
+        std::filesystem::path unsavedCopy(const EditorState& state, const std::string& scenePath) const;
 
         /**
-         * @brief Offer the newest copy that a crash left of a scene (ProjectView::recoveryOffer), if the scene hasUnsavedCopy().
+         * @brief Offer the unsavedCopy() of a scene (ProjectView::recoveryOffer), if it has one.
          *
          * @param state     Gets the offer.
          * @param scenePath The scene's file. Empty for a scene without one.
          * @return Whether a copy is offered.
          */
-        bool offerRecovery(EditorState& state, const std::string& scenePath) const;
+        bool offerRecovery(EditorState& state, const std::string& scenePath);
 
         /**
          * @brief Offer the copy of a scene that was never saved or, when there is none, of a scene whose file is gone.
          *
          * @param state Gets the offer.
          */
-        void offerSceneWithoutFile(EditorState& state) const;
+        void offerSceneWithoutFile(EditorState& state);
 
         /**
-         * @brief Name each scene that hasUnsavedCopy() and is not offered now, in a toast and in the log.
+         * @brief Name each scene that has an unsavedCopy() and is not offered now, in a toast and in the log.
          *
          * Its copy is offered only once that scene opens. Call this as a project opens, after the offer.
          *
@@ -365,6 +362,8 @@ class SceneSession {
         std::optional<std::string> m_arriving;  ///< The path of the scene that is opening: empty for one without a file, none while nothing is opening.
 
         Copy m_copy;
+
+        std::filesystem::path m_offered;  ///< The copy that was offered last. Recover and Discard touch no other.
 
         float m_recoveryTimer = 0.0f;  ///< Seconds of unsaved changes since the last copy.
 };

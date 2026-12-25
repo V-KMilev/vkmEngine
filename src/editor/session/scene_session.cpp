@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,6 +73,12 @@ void warnOfActiveCameras(const Scene& scene, const std::string& path) {
     );
 }
 
+// Whether a crash left the copy. Where no claim can be made, nobody can tell, and a copy that is offered twice loses nothing.
+bool isLeft(const std::filesystem::path& copy) {
+    std::error_code ec;
+    return std::filesystem::exists(copy, ec) && !SceneRecovery::claim(copy).heldElsewhere();
+}
+
 std::filesystem::path freeCopyPath(const std::filesystem::path& dir, const std::string& scenePath) {
     return SceneRecovery::freePath(SceneRecovery::pathFor(dir, Roots::projectRoot(), scenePath));
 }
@@ -130,19 +137,10 @@ bool SceneSession::writeScene(FrameContext& ctx, EditorState& state, const std::
     return true;
 }
 
-std::vector<std::filesystem::path> SceneSession::leftOf(const std::string& scenePath) const {
-    const std::filesystem::path dir = EditorSettings::recoveryFolder();
-    if (dir.empty()) return {};
-    std::vector<std::filesystem::path> copies = SceneRecovery::copiesOf(
-        SceneRecovery::pathFor(dir, Roots::projectRoot(), scenePath)
-    );
-    copies.erase(std::remove(copies.begin(), copies.end(), m_copy.file), copies.end());
-    return copies;
-}
-
 void SceneSession::dropCopy() {
-    SceneRecovery::discard(std::exchange(m_copy, {}).file);
-    m_recoveryTimer = 0.0f;
+    // The claim ends with this line, before its file is deleted.
+    const std::filesystem::path copy = std::exchange(m_copy, {}).file;
+    SceneRecovery::discard(copy);
 }
 
 void SceneSession::leaveCopy(const FrameContext& ctx, const EditorState& state, bool playing) {
@@ -157,26 +155,30 @@ void SceneSession::giveUpChanges(const FrameContext& ctx, EditorState& state) {
     state.project.saved = ctx.project;
 }
 
-void SceneSession::discardRecovery(const std::string& scenePath) const {
-    const std::vector<std::filesystem::path> copies = leftOf(scenePath);
-    if (!copies.empty()) SceneRecovery::discard(copies.front());
+void SceneSession::discardRecovery() const {
+    if (isLeft(m_offered)) SceneRecovery::discard(m_offered);
 }
 
-bool SceneSession::hasUnsavedCopy(const EditorState& state, const std::string& scenePath) const {
-    for (const std::filesystem::path& copy : leftOf(scenePath)) {
-        if (SceneRecovery::isUnsaved(copy, scenePath, state.project.saved)) return true;
+std::filesystem::path SceneSession::unsavedCopy(const EditorState& state, const std::string& scenePath) const {
+    const std::filesystem::path dir = EditorSettings::recoveryFolder();
+    if (dir.empty()) return {};
+    for (const std::filesystem::path& copy : SceneRecovery::copiesOf(SceneRecovery::pathFor(dir, Roots::projectRoot(), scenePath))) {
+        if (!isLeft(copy)) continue;
+        if (SceneRecovery::isUnsaved(copy, scenePath, state.project.saved)) return copy;
         SceneRecovery::discard(copy);
     }
-    return false;
+    return {};
 }
 
-bool SceneSession::offerRecovery(EditorState& state, const std::string& scenePath) const {
-    if (!hasUnsavedCopy(state, scenePath)) return false;
+bool SceneSession::offerRecovery(EditorState& state, const std::string& scenePath) {
+    std::filesystem::path copy = unsavedCopy(state, scenePath);
+    if (copy.empty()) return false;
+    m_offered                   = std::move(copy);
     state.project.recoveryOffer = scenePath;
     return true;
 }
 
-void SceneSession::offerSceneWithoutFile(EditorState& state) const {
+void SceneSession::offerSceneWithoutFile(EditorState& state) {
     if (offerRecovery(state, {})) return;
     for (const std::string& scene : SceneRecovery::scenesWithCopy(EditorSettings::recoveryFolder())) {
         std::error_code ec;
@@ -188,7 +190,7 @@ void SceneSession::warnOfOtherCopies(EditorState& state) const {
     for (const std::string& scene : SceneRecovery::scenesWithCopy(EditorSettings::recoveryFolder())) {
         std::error_code ec;
         const bool opens = std::filesystem::exists(scene, ec);
-        if (!opens || scene == state.project.recoveryOffer || !hasUnsavedCopy(state, scene)) continue;
+        if (!opens || scene == state.project.recoveryOffer || unsavedCopy(state, scene).empty()) continue;
         const std::string said = "The editor closed without saving " + Roots::toProjectRelative(scene)
             + ": open the scene to recover its changes";
         LOG_WARNING("%s", said.c_str());
@@ -223,14 +225,22 @@ void SceneSession::writeRecoveryCopy(const FrameContext& ctx, const EditorState&
     SceneRecovery::writeSource(copy, source);
     if (!kept.terrains) LOG_WARNING("Could not keep the unsaved terrains beside %s", copy.string().c_str());
     if (!kept.materials) LOG_WARNING("Could not keep the unsaved materials beside %s", copy.string().c_str());
+    // Before the copy itself is there, for another editor to find.
+    std::optional<Platform::FileLock> claim;
+    if (!sameScene) claim = SceneRecovery::claim(copy);
     if (!SceneSerializer::save(ctx.scene, ctx.resources, copy.string())) {
         LOG_WARNING("Could not keep a copy of the unsaved changes at %s", copy.string().c_str());
         return;
     }
     const bool whole = kept.terrains && kept.materials && settled(history, false);
     // A Save As that failed gave the scene another name, and so another copy. The old one is not needed any more.
-    if (!sameScene) SceneRecovery::discard(m_copy.file);
-    m_copy = {copy, whole ? std::optional(now) : std::nullopt, std::move(source)};
+    if (!sameScene) {
+        dropCopy();
+        m_copy.file  = copy;
+        m_copy.claim = std::move(claim);
+    }
+    if (whole) m_copy.holds = now;
+    m_copy.source = std::move(source);
 }
 
 void SceneSession::writeSettingsCopy(const FrameContext& ctx, const EditorState& state) {
@@ -246,6 +256,7 @@ void SceneSession::writeSettingsCopy(const FrameContext& ctx, const EditorState&
     // First, because it makes the folder too.
     SceneRecovery::writeSource(m_copy.file, m_copy.source);
     if (!first) return;
+    m_copy.claim = SceneRecovery::claim(m_copy.file);
     std::error_code ec;
     const std::filesystem::path scene = state.document.path;
     std::filesystem::copy_file(scene.empty() ? EngineDefaults::scene() : scene, m_copy.file, ec);
@@ -254,15 +265,19 @@ void SceneSession::writeSettingsCopy(const FrameContext& ctx, const EditorState&
 
 void SceneSession::recover(FrameContext& ctx, EditorState& state, const std::string& path) {
     // The document keeps the scene's own path.
-    const std::vector<std::filesystem::path> copies = leftOf(path);
-    if (copies.empty()) return;
-    const std::filesystem::path copy = copies.front();
+    if (!isLeft(m_offered)) {
+        state.shell.toasts.push(ToastKind::Warning, "The kept copy is gone, or another editor has it open");
+        return;
+    }
+    const std::filesystem::path copy = m_offered;
+    // From here on, so that another editor does not take the copy while it loads.
+    const auto claim = std::make_shared<Platform::FileLock>(SceneRecovery::claim(copy));
     const SceneRecovery::Source source = SceneRecovery::readSource(copy);
     const std::vector<std::string> changed = SceneRecovery::changedSince(source);
     const uint64_t world = ctx.scene.epoch();
     m_arriving = path;
     placeNewAssets(SceneRecovery::terrainsOf(copy));
-    const auto opened = [this, &state, path, copy, source, changed](FrameContext& frame, bool loaded) {
+    const auto opened = [this, &state, path, copy, claim, source, changed](FrameContext& frame, bool loaded) {
         m_arriving.reset();
         if (!loaded) {
             state.shell.toasts.push(
@@ -286,7 +301,7 @@ void SceneSession::recover(FrameContext& ctx, EditorState& state, const std::str
             state.shell.toasts.push(ToastKind::Error, message, ConsoleView::Log);
             return;
         }
-        m_copy = {copy, WorldStamp::of(frame.scene, state.document.commands, frame.resources), source};
+        m_copy = {copy, std::move(*claim), WorldStamp::of(frame.scene, state.document.commands, frame.resources), source};
         // The copy lacks the settings that this session had unsaved, so the next frame writes them into it.
         m_copy.source.edited = withEdit(state.project.saved, source.saved, source.edited);
         for (const std::string& file : changed) LOG_WARNING("%s changed since the editor that kept the copy last read or saved it", file.c_str());

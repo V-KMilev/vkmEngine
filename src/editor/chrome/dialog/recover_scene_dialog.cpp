@@ -25,7 +25,7 @@ void RecoverSceneDialog::draw(EditorContext& ec) {
         ImGui::TextDisabled("Cancel keeps it, saved or not, and it is offered again.");
         switch (dialogButtons(wantOpen, {"Recover", "Discard"})) {
             case DialogResult::Confirm: ec.state.shell.changes.request(WorldChange::Recover, *offer); break;
-            case DialogResult::Alt:     ec.session.discardRecovery(*offer); break;
+            case DialogResult::Alt:     ec.session.discardRecovery(); break;
             case DialogResult::Cancel:
             case DialogResult::None:    break;
         }
