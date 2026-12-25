@@ -24,13 +24,16 @@ The first build downloads the compiler, CMake and Ninja this engine is built wit
 ```
 vkm, vkm.cmd     the command
 bin/             the editor, runtime, cooker and server
-examples/        projects to learn from; `vkm new -t <name>` copies one
+examples/        projects to learn from; `vkm new mygame -t <name>` copies one
 templates/       what a new project starts from
+docs/            the manual of this release
 CHANGELOG.md     what is new, and what to change in a project made for an older release
 shipping/        the engine a packaged game runs on
 include/ lib/    what your game's code compiles against
 python/          the Python vkm runs on
 shaders/ assets/ the engine's own data
+cooked/          the engine's assets, in the form a game loads
+licenses/        the licenses of the engine and of every library in it
 ```
 
-The manual: https://vkmengine.com/docs/
+The manual is in `docs/`, and at https://vkmengine.com/docs/.

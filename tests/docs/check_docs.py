@@ -602,6 +602,14 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                     broken.append(f'{where}: no heading #{anchor} in {target.relative_to(ROOT)}')
         self.assertEqual(broken, [])
 
+    def test_every_link_of_the_manual_leads_to_what_an_install_carries(self):
+        # An install holds the pages of docs/ without their pictures, the examples, CONTRIBUTING.md, CHANGELOG.md and LICENSE (cmake/install.cmake). Its README.md is another one.
+        readme = ROOT / 'README.md'
+        carried = {ROOT / 'LICENSE', ROOT / 'CHANGELOG.md', *(page.resolve() for page in PAGES if page != readme)}
+        lost = [f'{page.relative_to(ROOT)}:{number}: {target}' for page in PAGES if page != readme
+                for number, target, _ in links(page) if target not in carried]
+        self.assertEqual(lost, [])
+
     def test_every_snippet_a_page_marks_is_in_its_file(self):
         # A snippet's lines are a run of its file's, leading whitespace aside.
         def lines(code):

@@ -157,7 +157,10 @@ if(NOT VKM_SHIPPING)
     endforeach()
     install(DIRECTORY ${CMAKE_SOURCE_DIR}/templates ${CMAKE_SOURCE_DIR}/examples DESTINATION . ${_vkm_skip})
 
-    install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION .)
+    # The manual, which the examples, the templates and the headers name by its path. Its pages link CONTRIBUTING.md and CHANGELOG.md, which `vkm update` names too, and none shows a picture.
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/docs DESTINATION . PATTERN "api" EXCLUDE PATTERN "pictures" EXCLUDE)
+
+    install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/CONTRIBUTING.md ${CMAKE_SOURCE_DIR}/CHANGELOG.md DESTINATION .)
     install(FILES ${CMAKE_SOURCE_DIR}/tools/install/sdk_readme.md DESTINATION . RENAME README.md)
 
     # The command a person runs is at the root. The program behind it, and the files it reads, are in bin/.

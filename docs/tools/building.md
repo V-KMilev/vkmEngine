@@ -90,12 +90,14 @@ A module built with another tree's flags may be refused, or may disagree with th
 `cmake --install build --prefix <sdk>` makes an **SDK**, which is what games are built with:
 
 ```
+<prefix>/README.md  <prefix>/LICENSE   where to begin, and the engine's license
 <prefix>/vkm, vkm.cmd   the command
 <prefix>/bin/           the programs, the shared engine and its compiler's runtime, engine.json, the command's code
 <prefix>/include/       the engine's public headers and the library headers they reach
 <prefix>/lib/cmake/vkmEngine/   what find_package(vkmEngine) loads, and the gameplay-module recipe
 <prefix>/shaders/  <prefix>/assets/  <prefix>/cooked/   the engine's shaders, its own files and their cook
 <prefix>/templates/  <prefix>/examples/   what vkm new copies
+<prefix>/docs/  <prefix>/CONTRIBUTING.md  <prefix>/CHANGELOG.md   the manual, without its pictures and the API's pages, and what is new
 <prefix>/python/        the pinned Python, when VKM_PYTHON names it
 <prefix>/shipping/      the shipping engine, when VKM_SHIPPING_ENGINE names it
 <prefix>/licenses/      the licenses of the engine, its modules and its compiler's runtime (cmake/licenses.cmake)

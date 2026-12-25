@@ -8,7 +8,7 @@ This part is what stands around the engine: the command that builds and runs a g
 - **A project's code becomes a module.** `vkm build` compiles your C++ into one library, and the engine's programs load it. The engine itself is never built again for your game.
 - **Art is cooked.** `vkm cook` turns your art files into the form a game loads. Only what changed is built or cooked again, so a second run starts quickly.
 - **The compiler is pinned.** The engine names one exact version of each compiler and tool, and `vkm` fetches it. So your module always fits the engine, and every computer builds with the same tools.
-- **An SDK is the engine ready to use:** its programs, its headers, the templates and the examples. You make games with it and need no source of the engine.
+- **An SDK is the engine ready to use:** its programs, its headers, the templates, the examples and this manual. You make games with it and need no source of the engine.
 - **The shipping engine** is the one a player's game runs on. It is built for speed and leaves out the checks and drawings that help you while you work.
 - **A test says what works.** Each one is named for a promise, such as a stack of boxes that stands. The tests run the engine the way a game or a user does.
 - **A change to speed is measured.** `vkm bench` plays the packed game from places you chose and fails when a frame takes longer than you allowed.

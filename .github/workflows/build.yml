@@ -281,6 +281,7 @@ jobs:
           work="$RUNNER_TEMP/use-the-sdk"
           mkdir -p "$work" "$RUNNER_TEMP/games"
           cd "$work"
+          ls "$SDK/docs/README.md"
           "$SDK/vkm" --version
           "$SDK/vkm" new game
           "$SDK/vkm" doctor game
