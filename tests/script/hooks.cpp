@@ -24,6 +24,7 @@
 #include "system/script/behaviors.h"
 #include "system/splash/splash_system.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
 #include "harness/projects.h"
@@ -312,21 +313,6 @@ namespace {
 
 std::string at(const char* hook, EntityId id) { return std::string(hook) + " " + std::to_string(id.slot()); }
 
-EntityId addBox(Scene& scene, const glm::vec3& position, const glm::vec3& half, Physics::Motion motion) {
-    const EntityId id = scene.createEntity();
-    Transform transform;
-    transform.position = position;
-    scene.add(id, transform);
-    Rigidbody body;
-    body.motion = motion;
-    scene.add(id, body);
-    Collider collider;
-    collider.parts[0].shape       = ColliderShape::Box;
-    collider.parts[0].halfExtents = half;
-    scene.add(id, collider);
-    return id;
-}
-
 void runFrame(World& world, BehaviorSystem& behaviors) {
     world.clock.beginFrame();
     while (world.clock.consumeFixedStep()) {
@@ -381,10 +367,10 @@ TEST("a behavior starts before its first tick's hooks, then runs fixed, update a
 TEST("a collision is heard by the behaviors of both bodies, and a trigger's by the trigger's") {
     Game game;
     Scene& scene = game.scene();
-    const EntityId floor = addBox(scene, {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, Physics::Motion::Static);
-    const EntityId zone  = addBox(scene, {0.0f, 3.0f, 0.0f}, {2.0f, 0.5f, 2.0f}, Physics::Motion::Static);
+    const EntityId floor = addFloor(scene);
+    const EntityId zone = addBody(scene, {0.0f, 3.0f, 0.0f}, box({2.0f, 0.5f, 2.0f}), Physics::Motion::Static);
     scene.get<Collider>(zone).isTrigger = true;
-    const EntityId crate = addBox(scene, {0.0f, 5.0f, 0.0f}, glm::vec3(0.5f), Physics::Motion::Dynamic);
+    const EntityId crate = addCrate(scene, {0.0f, 5.0f, 0.0f});
     for (const EntityId id : {floor, zone, crate}) addBehavior<HookDiarist>(scene, id);
 
     game.run(120);
@@ -405,8 +391,8 @@ TEST("a collision is heard by the behaviors of both bodies, and a trigger's by t
 TEST("steps asked while the world is held run when it is let go, with onUpdate and the contacts of their ticks") {
     Game game;
     Scene& scene = game.scene();
-    const EntityId floor = addBox(scene, {0.0f, -0.5f, 0.0f}, {20.0f, 0.5f, 20.0f}, Physics::Motion::Static);
-    const EntityId crate = addBox(scene, {0.0f, 1.0f, 0.0f}, glm::vec3(0.5f), Physics::Motion::Dynamic);
+    const EntityId floor = addFloor(scene);
+    const EntityId crate = addCrate(scene, {0.0f, 1.0f, 0.0f});
     addBehavior<HookDiarist>(scene, crate);
     // A program still building holds the world. The clock follows one frame later, so frames 3 to 60 run no tick, and frame 61 runs every step asked for meanwhile.
     struct Renderer : System {

@@ -11,7 +11,6 @@
 #include "base/math/easing.h"
 #include "base/reflect/enum_names.h"
 #include "ecs/component/animation/animation.h"
-#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
@@ -22,6 +21,7 @@
 #include "io/scene/scene_serializer.h"
 #include "resource/resource_manager.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
 
@@ -45,23 +45,6 @@ EntityId addAnimated(Scene& scene, const Animation& animation, const glm::vec3& 
     pose.scale = scale;
     scene.add(id, pose);
     scene.add(id, animation);
-    return id;
-}
-
-EntityId addBox(Scene& scene, const glm::vec3& at, const glm::vec3& halfExtents, Physics::Motion motion) {
-    const EntityId id = scene.createEntity();
-    Transform pose;
-    pose.position = at;
-    scene.add(id, pose);
-    Rigidbody body;
-    body.motion = motion;
-    scene.add(id, body);
-    ColliderPart part;
-    part.shape       = ColliderShape::Box;
-    part.halfExtents = halfExtents;
-    Collider collider;
-    collider.parts = {part};
-    scene.add(id, collider);
     return id;
 }
 
@@ -152,7 +135,7 @@ TEST("every easing curve runs from its first key to its last and bends the way i
 TEST("a clip on a kinematic body carries what stands on it, and leaves it still when the clip ends") {
     Game game;
     Scene& scene = game.scene();
-    const EntityId deck = addBox(scene, {0.0f, 1.0f, 0.0f}, {2.0f, 0.25f, 2.0f}, Physics::Motion::Kinematic);
+    const EntityId deck = addBody(scene, {0.0f, 1.0f, 0.0f}, box({2.0f, 0.25f, 2.0f}), Physics::Motion::Kinematic);
     // At most 1.9 m/s^2, so friction keeps the crate on the deck.
     Animation ferry;
     ferry.position.easing = Math::Easing::EaseInOutSine;
@@ -160,7 +143,7 @@ TEST("a clip on a kinematic body carries what stands on it, and leaves it still 
     ferry.position.addKeyframe(4.0f, {6.0f, 1.0f, 0.0f});
     ferry.looping = false;
     scene.add(deck, ferry);
-    const EntityId crate = addBox(scene, {0.0f, 1.75f, 0.0f}, glm::vec3(0.5f), Physics::Motion::Dynamic);
+    const EntityId crate = addCrate(scene, {0.0f, 1.75f, 0.0f});
 
     glm::vec3 deckSpeed(0.0f);
     game.run(300, [&](int frame) {

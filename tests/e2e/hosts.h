@@ -10,6 +10,7 @@
 #include "vkm_platform/process/child_process.h"
 
 #include "harness/check.h"
+#include "harness/text.h"
 
 namespace Vkm::Test {
 
@@ -51,17 +52,6 @@ inline Ran runProgram(const std::filesystem::path& program, const std::vector<st
     ran.output += process.takeOutput();
     ran.exit = process.exitCode();
     return ran;
-}
-
-/// How many times @p text occurs in @p output.
-inline int countIn(const std::string& output, const std::string& text) {
-    int    count = 0;
-    size_t at    = output.find(text);
-    while (at != std::string::npos) {
-        ++count;
-        at = output.find(text, at + text.size());
-    }
-    return count;
 }
 
 } // namespace Vkm::Test

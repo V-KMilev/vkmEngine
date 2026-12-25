@@ -21,6 +21,7 @@
 
 #include "editor/desk.h"
 #include "harness/check.h"
+#include "harness/text.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -39,16 +40,6 @@ struct Seen {
     float  height() const { return max.y - min.y; }
     ImVec2 center() const { return ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f); }
 };
-
-size_t occurrences(const std::string& text, const std::string& part) {
-    size_t count = 0;
-    size_t at    = text.find(part);
-    while (at != std::string::npos) {
-        ++count;
-        at = text.find(part, at + part.size());
-    }
-    return count;
-}
 
 template <typename Draw>
 void click(Pointer& pointer, const ImVec2& at, Draw&& draw) {
@@ -523,12 +514,12 @@ TEST("a number, a vector's axis, a slider and a color standing for values that d
     };
     pointer.frame(draw);
     // ImGui logs a field's own text too, which it draws transparent under the editor's, so a value the editor shows is in the log twice.
-    CHECK(occurrences(shown, MIXED_DASH) == 4);
-    CHECK(occurrences(shown, "7.25") == 1);
-    CHECK(occurrences(shown, "0.25") == 1);
-    CHECK(occurrences(shown, "2.50") == 1);
-    CHECK(occurrences(shown, "1.50") == 2);
-    CHECK(occurrences(shown, "3.50") == 2);
+    CHECK(countIn(shown, MIXED_DASH) == 4);
+    CHECK(countIn(shown, "7.25") == 1);
+    CHECK(countIn(shown, "0.25") == 1);
+    CHECK(countIn(shown, "2.50") == 1);
+    CHECK(countIn(shown, "1.50") == 2);
+    CHECK(countIn(shown, "3.50") == 2);
     CHECK(shown.find('#') == std::string::npos);
 
     // While it is held, the number shows the value it is dragged from.
@@ -537,8 +528,8 @@ TEST("a number, a vector's axis, a slider and a color standing for values that d
     pointer.button(true);
     pointer.frame(draw);
     pointer.frame(draw);
-    CHECK(occurrences(shown, "7.25") == 2);
-    CHECK(occurrences(shown, MIXED_DASH) == 3);
+    CHECK(countIn(shown, "7.25") == 2);
+    CHECK(countIn(shown, MIXED_DASH) == 3);
     pointer.button(false);
     pointer.frame(draw);
 }
@@ -560,12 +551,12 @@ TEST("a number that rounds to zero shows no minus, whatever is written round it,
         ImGui::LogFinish();
     });
     // Each is in the log twice: as ImGui writes it, drawn transparent, and as the editor shows it.
-    CHECK(occurrences(shown, "at -0.00 m/s2") == 1);
-    CHECK(occurrences(shown, "at 0.00 m/s2") == 1);
-    CHECK(occurrences(shown, "-0.0 EV") == 1);
-    CHECK(occurrences(shown, "+0.0 EV") == 1);
-    CHECK(occurrences(shown, "-0.00") == 2);
-    CHECK(occurrences(shown, "-0.01") == 2);
+    CHECK(countIn(shown, "at -0.00 m/s2") == 1);
+    CHECK(countIn(shown, "at 0.00 m/s2") == 1);
+    CHECK(countIn(shown, "-0.0 EV") == 1);
+    CHECK(countIn(shown, "+0.0 EV") == 1);
+    CHECK(countIn(shown, "-0.00") == 2);
+    CHECK(countIn(shown, "-0.01") == 2);
     CHECK(number == -0.004f);
     CHECK(std::signbit(axes[0]));
 }
@@ -756,11 +747,11 @@ TEST("a row's tooltip takes the place of its widget's own, but not of one a part
     };
 
     // The log also holds the widget's own tooltip, which is built before the row's hides it.
-    CHECK(occurrences(restOn(whole), "The row's tip") == 1);
+    CHECK(countIn(restOn(whole), "The row's tip") == 1);
 
     const std::string overCross = restOn(cross);
-    CHECK(occurrences(overCross, "Remove this key") == 1);
-    CHECK(occurrences(overCross, "The curve row's tip") == 0);
+    CHECK(countIn(overCross, "Remove this key") == 1);
+    CHECK(countIn(overCross, "The curve row's tip") == 0);
 }
 
 TEST("a sentence too long for its line is cut at its end, and no letter of its start is lost") {
@@ -828,14 +819,14 @@ TEST("an entity's field inside a prefab instance says why it is off in its toolt
     };
     const char* why = "an override cannot name an entity";
     words();
-    CHECK(occurrences(words(), why) == 0);
+    CHECK(countIn(words(), why) == 0);
     // A few long frames without movement last longer than the tooltip's delay.
     ImGui::GetIO().DeltaTime = 0.25f;
     pointer.moveTo({field.center().x, field.center().y});
     for (int rest = 0; rest < 3; ++rest) words();
     const std::string rested = words();
-    CHECK(occurrences(rested, why) == 1);
-    CHECK(occurrences(rested, "The row's tip") == 0);
+    CHECK(countIn(rested, why) == 1);
+    CHECK(countIn(rested, "The row's tip") == 0);
 }
 
 TEST("a track slider takes the value under the pointer, kept inside its ends") {

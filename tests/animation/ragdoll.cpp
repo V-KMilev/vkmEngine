@@ -10,6 +10,7 @@
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/ragdoll_build.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
 #include "harness/rig.h"

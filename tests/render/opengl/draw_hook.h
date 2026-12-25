@@ -18,6 +18,8 @@
 
 #include "gl_shader_constants.h"
 
+#include "harness/check.h"
+
 namespace Vkm::Test {
 
 /// The label @p program was made under.
@@ -46,7 +48,7 @@ inline std::vector<GLuint> livePrograms() {
 /**
  * @brief The live programs made from a folder under @p folder, a path below the shaders' root.
  *
- * A program is known by its label up to a '+', its folder's name, unless two folders share that name.
+ * A program is known by its label up to a '+', its folder's name, unless two folders share that name. The test ends where none is known, as a count of their draws would pass or fail for nothing.
  */
 inline std::set<GLuint> programsIn(const std::string& folder) {
     const std::filesystem::path root = Engine::shaderSources().root;
@@ -65,6 +67,7 @@ inline std::set<GLuint> programsIn(const std::string& folder) {
         const auto known = folders.find(label.substr(0, label.find('+')));
         if (known != folders.end() && known->second.rfind(folder, 0) == 0) programs.insert(program);
     }
+    REQUIRE(!programs.empty());
     return programs;
 }
 

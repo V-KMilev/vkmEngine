@@ -26,8 +26,6 @@
 #include "core/system.h"
 #include "ecs/component/audio/ground_sound.h"
 #include "ecs/component/landscape/terrain.h"
-#include "ecs/component/physics/collider.h"
-#include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
@@ -45,6 +43,7 @@
 #include "system/terrain/terrain_plants.h"
 #include "system/terrain/terrain_system.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/fields.h"
 #include "harness/game.h"
@@ -105,21 +104,6 @@ std::vector<uint64_t> revisionsOf(const TerrainFrame& frame) {
     std::vector<uint64_t> revisions;
     for (const TerrainPlantGroup& group : frame.plantGroups) revisions.push_back(group.revision);
     return revisions;
-}
-
-EntityId addCrate(Scene& scene, const glm::vec3& at) {
-    const EntityId id = scene.createEntity();
-    Transform pose;
-    pose.position = at;
-    scene.add(id, pose);
-    scene.add(id, Rigidbody{});
-    ColliderPart part;
-    part.shape       = ColliderShape::Box;
-    part.halfExtents = glm::vec3(0.5f);
-    Collider collider;
-    collider.parts = {part};
-    scene.add(id, collider);
-    return id;
 }
 
 // A terrain a vertex a meter, of layer 0 but the vertex at its middle, of layer 2, and the next along X, of layer 3.

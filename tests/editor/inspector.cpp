@@ -66,6 +66,7 @@
 #include "editor/desk.h"
 #include "harness/check.h"
 #include "harness/projects.h"
+#include "harness/text.h"
 
 namespace EditorInspector {
 
@@ -352,16 +353,6 @@ std::string inspectorText(Desk& desk, InspectorPanel& panel, Pointer& pointer) {
         ImGui::LogFinish();
     });
     return text;
-}
-
-size_t occurrences(const std::string& text, const std::string& part) {
-    size_t count = 0;
-    size_t at    = text.find(part);
-    while (at != std::string::npos) {
-        ++count;
-        at = text.find(part, at + part.size());
-    }
-    return count;
 }
 
 template <typename Dress>
@@ -656,30 +647,30 @@ TEST("values are compared once for a selection, however many, and again when a s
     const std::vector<EntityId> made = lamps(desk, together, [](Light&, size_t) {});
     Pointer pointer;
     InspectorPanel panel;
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
 
     // A write that goes around the history is seen when the history next moves.
     Light& other    = scene.get<Light>(made[0]);
     const Light was = other;
     other.intensity = 40.0f;
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
     auto step = std::make_unique<ComponentEditCommand<Light>>(made[0], was, other, "Edit Light");
     desk.state.document.commands.push(std::move(step));
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 0);
     desk.state.document.commands.endGesture();
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
 
     // In play the world changes outside the history, so the marks stay until another selection is made.
     desk.startPlay();
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
     scene.get<Light>(made[0]).radius = 3.0f;
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
     desk.stop();
 
     const std::vector<glm::vec3> many(300, glm::vec3(0.0f));
     lamps(desk, many, [](Light& light, size_t i) { light.intensity = i == 0 ? 5.0f : 6.0f; });
     REQUIRE(desk.state.document.selection.entities().size() > 300);
-    CHECK(occurrences(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), MIXED_DASH) == 1);
 }
 
 TEST("a card's rarely touched rows wait under More until it is opened, and it opens for every card of the type") {
@@ -738,10 +729,10 @@ TEST("a Joint's card shows under More how fast its hold brings the angle back, w
         more = inspectorId({"Joint", "##more"});
     });
     press(pointer, more, draw);
-    CHECK(occurrences(inspectorText(desk, panel, pointer), "12.5 Hz") == 0);
+    CHECK(countIn(inspectorText(desk, panel, pointer), "12.5 Hz") == 0);
 
     scene.get<Joint>(id).holdTorque = 5.0f;
-    CHECK(occurrences(inspectorText(desk, panel, pointer), "12.5 Hz") >= 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), "12.5 Hz") >= 1);
 }
 
 TEST("a Particle Emitter's Shape is a section folded until opened, its Emission one open") {
@@ -1122,7 +1113,7 @@ TEST("a Ragdoll's card names its bones' layer as a Layer row does, and its Bones
     CHECK(countIn(text, "1 simulated bones on Layer 2, built at scale 1.00") == 1);
     CHECK(countIn(text, "from its bone") == 0);
     press(pointer, bones, draw);
-    CHECK(occurrences(inspectorText(desk, panel, pointer), "from its bone") == 1);
+    CHECK(countIn(inspectorText(desk, panel, pointer), "from its bone") == 1);
 }
 
 TEST("a shut section marks a row in it the selection holds differently, as More does") {
@@ -1643,13 +1634,13 @@ TEST("an enum's values are listed in words, and each read of a UI Stats starts i
         return text;
     };
     const std::string stat = listed(reads[0]);
-    CHECK(occurrences(stat, "0.1% Low") == 1);
-    CHECK(occurrences(stat, "Latency") == 1);
+    CHECK(countIn(stat, "0.1% Low") == 1);
+    CHECK(countIn(stat, "Latency") == 1);
     desk.state.document.selection.select(setting);
     pointer.frame(draw);
     const std::string choices = listed(choice);
-    CHECK(occurrences(choices, "Field Of View") == 1);
-    CHECK(occurrences(choices, "VSync") == 1);
+    CHECK(countIn(choices, "Field Of View") == 1);
+    CHECK(countIn(choices, "VSync") == 1);
 }
 
 TEST("a UI Text picks among the project's fonts alone, and is told when its font is none of them, though it is loaded") {

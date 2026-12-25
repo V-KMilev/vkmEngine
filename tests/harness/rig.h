@@ -12,8 +12,6 @@
 
 #include "core/frame/pose_buffer.h"
 #include "ecs/component/animation/animator.h"
-#include "ecs/component/physics/collider.h"
-#include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
 #include "resource/asset/animation_clip_asset.h"
@@ -111,23 +109,5 @@ inline glm::mat4 boneIn(const Engine::PoseBuffer* poses, Engine::EntityId charac
 }
 
 inline glm::vec3 placeOf(const glm::mat4& m) { return glm::vec3(m[3]); }
-
-/// Adds a static slab, 40 m across, with its top at height 0.
-inline Engine::EntityId addFloor(Engine::Scene& scene) {
-    const Engine::EntityId id = scene.createEntity();
-    Engine::Transform pose;
-    pose.position = {0.0f, -0.5f, 0.0f};
-    scene.add(id, pose);
-    Engine::Rigidbody body;
-    body.motion = Physics::Motion::Static;
-    scene.add(id, body);
-    Engine::ColliderPart slab;
-    slab.shape       = Engine::ColliderShape::Box;
-    slab.halfExtents = {20.0f, 0.5f, 20.0f};
-    Engine::Collider collider;
-    collider.parts = {slab};
-    scene.add(id, collider);
-    return id;
-}
 
 } // namespace Vkm::Test

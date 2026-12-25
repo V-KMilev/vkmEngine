@@ -12,7 +12,6 @@
 
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/physics/buoyancy.h"
-#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
@@ -26,6 +25,7 @@
 #include "resource/resource_manager.h"
 #include "system/water/water_system.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
 #include "harness/scratch.h"
@@ -33,6 +33,7 @@
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+namespace Physics = Vkm::Physics;
 
 namespace {
 
@@ -91,28 +92,6 @@ Water sea(float waves = 1.0f) {
     water.waves = waves;
     water.depth = 0.0f;
     return water;
-}
-
-// A box with a body, @p half its size each way, as dynamic and as heavy as a body starts.
-EntityId addBox(
-    Scene& scene,
-    const glm::vec3& at,
-    const glm::vec3& half = glm::vec3(0.5f),
-    const glm::quat& turn = glm::quat(1.0f, 0.0f, 0.0f, 0.0f)
-) {
-    const EntityId id = scene.createEntity();
-    Transform pose;
-    pose.position = at;
-    pose.rotation = turn;
-    scene.add(id, pose);
-    scene.add(id, Rigidbody{});
-    ColliderPart part;
-    part.shape       = ColliderShape::Box;
-    part.halfExtents = half;
-    Collider collider;
-    collider.parts = {part};
-    scene.add(id, collider);
-    return id;
 }
 
 // Where a box that reaches @p reach below its middle rests on water at @p level: with 1 / buoyancy of it under. That is near, not exact: the lift a tick gives against the pull spread over the step's sub-steps holds the box 9 mm higher where it reaches 0.25 m.
@@ -403,7 +382,7 @@ TEST("a floating body that is tipped over turns back to lie flat, and rocks past
         addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
         const glm::vec3 rest(0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f);
         const glm::quat tipped = glm::angleAxis(TIP, glm::vec3(0.0f, 0.0f, 1.0f));
-        const EntityId raft    = addBox(scene, rest, glm::vec3(0.5f), tipped);
+        const EntityId raft    = addBody(scene, rest, box(glm::vec3(0.5f)), Physics::Motion::Dynamic, tipped);
         scene.add(raft, buoyant);
 
         float lean = TIP;
@@ -425,7 +404,7 @@ TEST("a cube rocked to the balance between two faces is turned toward neither th
         Scene& scene = game.scene();
         addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
         const glm::quat tipped = glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 0.0f, 1.0f));
-        const EntityId cube    = addBox(scene, glm::vec3(0.0f), glm::vec3(0.5f), tipped);
+        const EntityId cube    = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.5f)), Physics::Motion::Dynamic, tipped);
         scene.add(cube, Buoyancy{});
         game.run(1);
         return scene.get<Rigidbody>(cube).angularVelocity.z;
@@ -448,7 +427,7 @@ TEST("a tall floating body rides waves upright for a minute, leaning no more tha
     Scene& scene = game.scene();
     scene.environment().waves.shape.windSpeed = 8.0f;
     addWater(scene, game.resources(), glm::vec3(0.0f), {60.0f, 60.0f}, sea(), 1.0f);
-    const EntityId post = addBox(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, half);
+    const EntityId post = addBody(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, box(half));
     scene.add(post, Buoyancy{});
     float lean  = 0.0f;
     float slope = 0.0f;
@@ -473,7 +452,7 @@ TEST("a floating body tipped short of the balance between two faces turns back: 
         Scene& scene = game.scene();
         addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
         const glm::quat tipped = glm::angleAxis(glm::radians(tip.degrees), tip.axis);
-        const EntityId body = addBox(scene, {0.0f, restingAt(0.0f, tip.half.y, Buoyancy{}), 0.0f}, tip.half, tipped);
+        const EntityId body = addBody(scene, {0.0f, restingAt(0.0f, tip.half.y, Buoyancy{}), 0.0f}, box(tip.half), Physics::Motion::Dynamic, tipped);
         scene.add(body, Buoyancy{});
         game.run(900);
         CHECK(leanFrom(scene.get<Transform>(body).rotation, glm::vec3(0.0f, 1.0f, 0.0f)) < glm::radians(1.0f));
@@ -488,7 +467,7 @@ TEST("a hull whose ends hang past where the water ends floats as it does on open
         Scene& scene = game.scene();
         scene.environment().waves.shape.windSpeed = 8.0f;
         addWater(scene, game.resources(), glm::vec3(0.0f), {across, across}, sea(), 1.0f);
-        const EntityId hull = addBox(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, half);
+        const EntityId hull = addBody(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, box(half));
         scene.add(hull, Buoyancy{});
         std::vector<Transform> poses;
         game.run(300, [&](int) { poses.push_back(scene.get<Transform>(hull)); });
@@ -522,7 +501,7 @@ TEST("a hull on waves as long as it is, or as wide, rises by their mean and lies
             surge.halfLength = 50.0f;
         }
         addWater(scene, game.resources(), glm::vec3(0.0f), {60.0f, 60.0f}, sea(), 1.0f);
-        const EntityId hull = addBox(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, half);
+        const EntityId hull = addBody(scene, {0.0f, restingAt(0.0f, half.y, Buoyancy{}), 0.0f}, box(half));
         scene.add(hull, Buoyancy{});
         game.run(600);
         return scene.get<Transform>(hull);
@@ -549,7 +528,7 @@ TEST("a floating body leans with a swell slower than it rocks, falling behind it
         waves.shape.minWavelength = glm::two_pi<float>() * 9.81f / (half * half);
         waves.shape.maxWavelength = 1.25f * waves.shape.minWavelength;
         addWater(scene, game.resources(), glm::vec3(0.0f), {200.0f, 200.0f}, sea(), 4.0f);
-        const EntityId raft = addBox(scene, {0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f});
+        const EntityId raft = addCrate(scene, {0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f});
         scene.add(raft, buoyant);
 
         double behind = 0.0;
@@ -578,7 +557,7 @@ TEST("floating comes out the same to the bit whether the water system saw the ti
         frame.scene.environment().waves.shape.windSpeed = 12.0f;
         addWater(frame.scene, frame.resources, glm::vec3(0.0f), {60.0f, 60.0f}, sea(), 1.0f);
         const glm::quat leaning = glm::angleAxis(0.2f, glm::normalize(glm::vec3(1.0f, 0.0f, 1.0f)));
-        const EntityId raft     = addBox(frame.scene, glm::vec3(0.0f), glm::vec3(1.0f, 0.2f, 0.6f), leaning);
+        const EntityId raft     = addBody(frame.scene, glm::vec3(0.0f), box({1.0f, 0.2f, 0.6f}), Physics::Motion::Dynamic, leaning);
         frame.scene.add(raft, Buoyancy{});
         WaterSystem first;
         frame.tick(first, 30);
@@ -606,8 +585,8 @@ TEST("a buoyant body floats at its waterline and drifts with the water's flow") 
         {80.0f, 20.0f},
         pond(6.0f, 2.0f)
     );
-    const EntityId raft  = addBox(scene, {-30.0f, 2.0f, 0.0f});
-    const EntityId stone = addBox(scene, {-30.0f, 2.0f, 5.0f});
+    const EntityId raft  = addCrate(scene, {-30.0f, 2.0f, 0.0f});
+    const EntityId stone = addCrate(scene, {-30.0f, 2.0f, 5.0f});
     scene.add(raft, Buoyancy{});
 
     float settled = 0.0f;

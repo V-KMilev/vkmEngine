@@ -1,6 +1,6 @@
 #pragma once
 
-// The worlds that the physics tests build.
+// The bodies and the ground of a test's world.
 
 #include <string>
 #include <utility>

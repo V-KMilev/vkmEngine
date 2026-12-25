@@ -45,6 +45,7 @@ TEST_WITH_INFO_LOG("a writer asked to finish says it waits, and returns once eve
         writer.finish();
         finished = true;
     });
+    WAIT_FOR(countInLog("Waiting until the last screenshots are written") == 1);
     // Time for a finish that does not wait to return; one that waits cannot, however long this is.
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     CHECK(!finished);

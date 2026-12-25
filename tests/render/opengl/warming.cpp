@@ -306,12 +306,9 @@ TEST("every program a pass draws content with or a bake runs is drawn before a w
     }, 0);
     REQUIRE(ended > 0);
 
-    // The overlays and the editor's programs are drawn where they first show.
+    // The overlays are drawn where they first show. The programs of shaders/opengl/editor/ live only in an editor.
     std::set<GLuint> elsewhere = chrome;
-    for (const char* folder : {"overlay/", "editor/"}) {
-        const std::set<GLuint> programs = programsIn(folder);
-        elsewhere.insert(programs.begin(), programs.end());
-    }
+    elsewhere.merge(programsIn("overlay/"));
     std::set<std::string> missed;
     for (const GLuint program : livePrograms()) {
         if (drawn.count(program) == 0 && elsewhere.count(program) == 0) missed.insert(labelOf(program));

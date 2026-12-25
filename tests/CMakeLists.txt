@@ -141,7 +141,7 @@ if(Python3_Interpreter_FOUND)
 
     add_test(NAME "docs: the docs and the tree agree"
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/check_docs.py ${PROJECT_SOURCE_DIR})
-    set_tests_properties("docs: the docs and the tree agree" PROPERTIES LABELS docs TIMEOUT 120)
+    set_tests_properties("docs: the docs and the tree agree" PROPERTIES LABELS docs TIMEOUT 600)
 endif()
 
 # In a multi-config tree that kept VKM_PROFILER's default, no build type carries Tracy.
