@@ -236,6 +236,12 @@ jobs:
           name: sdk-${{ matrix.compiler }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/release
 
+      # A PATH with a variable in it, as many a user has. The step that removes the SDK checks that it is still written so.
+      - name: Give the user a PATH
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Set-ItemProperty HKCU:\Environment -Name Path -Type ExpandString -Value '%USERPROFILE%\bin'
+
       # Serve the archive with a SHA256SUMS beside it, as a release carries it. Then install it with this platform's installer, as a person does.
       - name: Install the SDK
         timeout-minutes: 15
@@ -252,7 +258,10 @@ jobs:
           done
           run_installer() {
             if [ "$RUNNER_OS" = Windows ]; then
-              VKM_VERSION="$version" powershell -NoProfile -ExecutionPolicy Bypass \
+              # A person may run it from either PowerShell.
+              shell=powershell
+              if [ "$VKM_COMPILER" = clang ]; then shell=pwsh; fi
+              VKM_VERSION="$version" "$shell" -NoProfile -ExecutionPolicy Bypass \
                 -File "$GITHUB_WORKSPACE/tools/install/install.ps1"
             else
               HOME="$RUNNER_TEMP/home" VKM_VERSION="$version" sh "$GITHUB_WORKSPACE/tools/install/install.sh"
@@ -343,6 +352,26 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: call "%LOCALAPPDATA%\Programs\vkmEngine\vkm.cmd" --version
+
+      # As Apps & features does.
+      - name: Remove the SDK
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          function CheckPath($expected) {
+            $key  = Get-Item HKCU:\Environment
+            $path = "$($key.GetValueKind('Path')) $($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+            if ($path -ne "ExpandString $expected") { throw "the user's PATH is $path, not $expected" }
+          }
+          $sdk = Join-Path $env:LOCALAPPDATA 'Programs\vkmEngine'
+          CheckPath "$sdk;%USERPROFILE%\bin"
+          # The mark by which Windows PowerShell reads the uninstaller as UTF-8. It names the user's folder.
+          $mark = [IO.File]::ReadAllBytes("$sdk\uninstall.ps1")[0..2] -join ' '
+          if ($mark -ne '239 187 191') { throw "the uninstaller begins with $mark, which is not the mark of UTF-8" }
+          Invoke-Expression (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\vkmEngine).UninstallString
+          CheckPath '%USERPROFILE%\bin'
+          if (Test-Path $sdk) { throw "$sdk is still there" }
 
       - uses: actions/upload-artifact@v7
         if: matrix.compiler == 'gcc'
