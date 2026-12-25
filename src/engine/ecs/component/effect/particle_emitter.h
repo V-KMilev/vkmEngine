@@ -43,18 +43,16 @@ enum class ParticleRender : uint8_t {
     Count
 };
 
-/**
- * @brief Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails, heat haze.
- *
- * ParticleSystem sets `burst` back to 0 once it has fired.
- */
+/// Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails, heat haze.
 struct ParticleEmitter {
-    bool     emitting     = true;
-    float    rate         = 30.0f;
-    float    ratePerMeter = 0.0f;
-    uint32_t maxParticles = 256;
+    static constexpr uint32_t MAX_PARTICLES = 50000;  ///< The most particles that an emitter holds, whatever its rates, its lifetime and its burst ask for.
 
-    uint32_t burst = 0;
+    bool  emitting     = true;
+    float rate         = 30.0f;
+    float ratePerMeter = 0.0f;
+
+    uint32_t burst        = 0;
+    bool     burstOnStart = true;
 
     bool destroyWhenSpent = false;
 
@@ -107,6 +105,9 @@ struct ParticleEmitter {
     float lifeLostOnHit = 0.0f;
 
     SeenBy seenBy = SeenBy::All;
+
+    bool bursting = false;  ///< Set it to fire the burst. The engine clears it once the burst has fired. Not saved.
+    bool started  = false;  ///< Whether burstOnStart has fired it. Not saved.
 };
 
 inline constexpr uint32_t PARTICLE_SHEET_SIDE_MAX = 16384;  ///< The width of the widest texture that the graphics API guarantees. Its square fits a uint32_t.
@@ -183,8 +184,8 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::ParticleEmitter)
     VKM_F(emitting)
     VKM_F(rate, 0.0f, 5000.0f, "Particles a second")
     VKM_F(ratePerMeter, 0.0f, 1000.0f, "Particles a meter it travels, besides the rate: a trail behind a mover")
-    VKM_F(maxParticles, 1.0f, 50000.0f, "Most alive at once")
-    VKM_F(burst, 0.0f, 50000.0f, "Spawned at once on the next update, besides the rates; set again to fire again")
+    VKM_F(burst, 0.0f, ParticleEmitter::MAX_PARTICLES, "Particles born at once, besides the rates")
+    VKM_F(burstOnStart, "Fires the burst by itself as the emitter appears; off, it waits for a behavior to set bursting")
     VKM_F(destroyWhenSpent, "Once spent, the entity and everything under it go")
     VKM_F(shape, "Where particles are born, and which way they leave, in its own frame")
     VKM_F(radius, 0.0f, 100.0f, "The shape's radius")

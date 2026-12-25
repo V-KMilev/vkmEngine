@@ -322,7 +322,8 @@
           "angle": 0.12,
           "blend": "Alpha",
           "bounce": 0.0,
-          "burst": 0,
+          "burst": 8,
+          "burstOnStart": false,
           "collide": false,
           "color": {
             "keys": [
@@ -371,7 +372,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 8.0,
-          "maxParticles": 8,
           "normalMap": "",
           "radius": 0.003,
           "randomFrame": false,

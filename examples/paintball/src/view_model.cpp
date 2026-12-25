@@ -80,8 +80,7 @@ void ViewModel::onUpdate(float dt) {
 
 void ViewModel::fired() {
     m_sinceKick = 0.0f;
-    // A puff is as many particles as its emitter holds.
-    if (ParticleEmitter* puff = tryGet<ParticleEmitter>(m_puff)) puff->burst = puff->maxParticles;
+    if (ParticleEmitter* puff = tryGet<ParticleEmitter>(m_puff)) puff->bursting = true;
 }
 
 glm::vec3 ViewModel::muzzle() const {

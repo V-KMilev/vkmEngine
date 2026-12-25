@@ -48,7 +48,7 @@ setHidden(findPart("Bulb"), true);
 setHidden(findPart("Lit"), false);
 ```
 
-What was hidden comes back as it was. A sound that was playing starts again from its beginning, and a sound that plays on start begins when it is first shown. An emitter starts empty, and fires the burst it holds. `Hidden` is not sent over the network: each computer of a networked game hides what its own game code says.
+What was hidden comes back as it was. A sound that was playing starts again from its beginning, and a sound that plays on start begins when it is first shown. An emitter starts empty, and fires a burst that came due while it was hidden. A [one-off effect](../particle.md#making-an-effect) that had already fired is gone. `Hidden` is not sent over the network: each computer of a networked game hides what its own game code says.
 
 This is the only way to hide: a mesh, a light, a decal or a canvas has no flag of its own. Once a frame `HierarchySystem` gathers everything hidden into the frame's `HiddenSet` (`FrameProducts::hidden`). In the editor, that set also holds what the author hid with the eye in the hierarchy panel ([editor](../editor/using.md#the-view)). Every system that draws, lights or plays sound asks this one set. Code that runs before the set is gathered, or outside a frame, asks `isHidden(scene, entity)`, which walks up from the entity. `SkySystem` does so when it looks for the sun that is the key light.
 

@@ -1,12 +1,16 @@
 // Particle emitters as a game runs them.
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <vector>
 
+#include "core/clock.h"
 #include "core/frame/live_particles.h"
+#include "core/host_chrome.h"
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/scene/hidden.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
@@ -15,6 +19,7 @@
 #include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
+#include "harness/scratch.h"
 #include "harness/watch.h"
 
 using namespace Vkm::Engine;
@@ -37,7 +42,6 @@ EntityId addEmitter(
     emitter.lifetime     = {10.0f, 10.0f};
     emitter.speed        = {1.0f, 1.0f};
     emitter.acceleration = glm::vec3(0.0f);
-    emitter.maxParticles = 1000;
     scene.add(id, emitter);
     return id;
 }
@@ -54,7 +58,7 @@ glm::vec3 birthOf(const Particle& p) { return p.position - p.velocity * p.age; }
 
 } // namespace
 
-TEST("an emitter bears its rate a second, its rate a meter it travels and its bursts, never past its cap") {
+TEST("an emitter bears its rate a second, its rate a meter it travels and its burst") {
     Game game;
     Scene& scene = game.scene();
     const EntityId timed = addEmitter(scene);
@@ -64,9 +68,6 @@ TEST("an emitter bears its rate a second, its rate a meter it travels and its bu
     const EntityId burst = addEmitter(scene, {0.0f, 0.0f, 10.0f});
     scene.get<ParticleEmitter>(burst).emitting = false;
     scene.get<ParticleEmitter>(burst).burst    = 50;
-    const EntityId capped = addEmitter(scene, {0.0f, 0.0f, 15.0f});
-    scene.get<ParticleEmitter>(capped).rate         = 1000.0f;
-    scene.get<ParticleEmitter>(capped).maxParticles = 100;
 
     Watch& seen = watch(game);
     size_t burstAfterOne = 0;
@@ -80,8 +81,55 @@ TEST("an emitter bears its rate a second, its rate a meter it travels and its bu
     CHECK(particlesOf(seen, trailing).size() <= 24);
     CHECK(burstAfterOne == 50);
     CHECK(particlesOf(seen, burst).size() == 50);
-    CHECK(scene.get<ParticleEmitter>(burst).burst == 0);
-    CHECK(particlesOf(seen, capped).size() == 100);
+}
+
+TEST("an emitter holds no more than MAX_PARTICLES, and the log names it the first time that one does not fit") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId flood = addEmitter(scene);
+    scene.add(flood, makeName("Flood"));
+    scene.get<ParticleEmitter>(flood).burst = ParticleEmitter::MAX_PARTICLES;
+
+    Watch& seen = watch(game);
+    size_t most = 0;
+    game.run(6, [&](int frame) {
+        most = std::max(most, particlesOf(seen, flood).size());
+        if (frame != 3) return;
+        // Full to the last one, but none was turned away yet.
+        CHECK(most == ParticleEmitter::MAX_PARTICLES);
+        CHECK(countInLog("Emitter 'Flood'") == 0);
+        scene.get<ParticleEmitter>(flood).rate = 1000.0f;
+    });
+
+    CHECK(most == ParticleEmitter::MAX_PARTICLES);
+    CHECK(countInLog("Emitter 'Flood'") == 1);
+}
+
+TEST("an emitter fires its burst as it appears, unless burstOnStart is off, and each time bursting is set, and its number stays") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId starting = addEmitter(scene);
+    const EntityId waiting  = addEmitter(scene, {0.0f, 0.0f, 5.0f});
+    for (const EntityId id : {starting, waiting}) {
+        ParticleEmitter& emitter = scene.get<ParticleEmitter>(id);
+        emitter.emitting     = false;
+        emitter.burst        = 20;
+        emitter.burstOnStart = id == starting;
+    }
+
+    Watch& seen = watch(game);
+    std::vector<size_t> ofStarting, ofWaiting;
+    game.run(5, [&](int frame) {
+        ofStarting.push_back(particlesOf(seen, starting).size());
+        ofWaiting.push_back(particlesOf(seen, waiting).size());
+        if (frame != 2 && frame != 3) return;
+        for (const EntityId id : {starting, waiting}) scene.get<ParticleEmitter>(id).bursting = true;
+    });
+
+    CHECK(ofStarting == std::vector<size_t>{20, 20, 40, 60, 60});
+    CHECK(ofWaiting == std::vector<size_t>{0, 0, 20, 40, 40});
+    CHECK(scene.get<ParticleEmitter>(starting).burst == 20);
+    CHECK(scene.get<ParticleEmitter>(waiting).burst == 20);
 }
 
 TEST("an emitter on a body that is teleported bears nothing along the way, and nothing at the jump's speed") {
@@ -113,7 +161,7 @@ TEST("an emitter on a body that is teleported bears nothing along the way, and n
     }
 }
 
-TEST("a hidden emitter keeps no particles and holds its burst, which it fires once it is shown") {
+TEST("a hidden emitter keeps no particles, and a burst that came due meanwhile fires once it is shown, that one time") {
     Game game;
     Scene& scene = game.scene();
     const EntityId flame = addEmitter(scene);
@@ -121,36 +169,81 @@ TEST("a hidden emitter keeps no particles and holds its burst, which it fires on
     const EntityId sparks = addEmitter(scene, {0.0f, 0.0f, 5.0f});
     scene.get<ParticleEmitter>(sparks).emitting = false;
     scene.get<ParticleEmitter>(sparks).burst    = 20;
+    const EntityId puff = addEmitter(scene, {0.0f, 0.0f, 10.0f});
+    scene.get<ParticleEmitter>(puff).emitting     = false;
+    scene.get<ParticleEmitter>(puff).burst        = 8;
+    scene.get<ParticleEmitter>(puff).burstOnStart = false;
     const EntityId lamp = scene.createEntity();
     scene.add(lamp, Transform{});
-    HierarchyOperations::setParent(scene, flame, lamp);
-    HierarchyOperations::setParent(scene, sparks, lamp);
+    for (const EntityId part : {flame, sparks, puff}) HierarchyOperations::setParent(scene, part, lamp);
     scene.add(lamp, Hidden{});
 
     Watch& seen = watch(game);
-    size_t hiddenFlame = 1, hiddenSparks = 1, shownSparks = 0, flameShown = 0, again = 1;
-    uint32_t held = 0;
-    game.run(21, [&](int frame) {
+    const auto counts = [&] {
+        return std::vector<size_t>{
+            particlesOf(seen, flame).size(),
+            particlesOf(seen, sparks).size(),
+            particlesOf(seen, puff).size()
+        };
+    };
+    std::vector<size_t> hidden, shown, later, hiddenAgain, shownAgain;
+    game.run(22, [&](int frame) {
+        if (frame == 5) scene.get<ParticleEmitter>(puff).bursting = true;
         if (frame == 10) {
-            hiddenFlame  = particlesOf(seen, flame).size();
-            hiddenSparks = particlesOf(seen, sparks).size();
-            held         = scene.get<ParticleEmitter>(sparks).burst;
+            hidden = counts();
             scene.remove<Hidden>(lamp);
         }
-        if (frame == 11) shownSparks = particlesOf(seen, sparks).size();
+        if (frame == 11) shown = counts();
         if (frame == 20) {
-            flameShown = particlesOf(seen, flame).size();
+            later = counts();
             scene.add(lamp, Hidden{});
         }
-        if (frame == 21) again = particlesOf(seen, flame).size() + particlesOf(seen, sparks).size();
+        if (frame == 21) {
+            hiddenAgain = counts();
+            scene.remove<Hidden>(lamp);
+        }
+        if (frame == 22) shownAgain = counts();
     });
 
-    CHECK(hiddenFlame == 0);
-    CHECK(hiddenSparks == 0);
-    CHECK(held == 20);
-    CHECK(shownSparks == 20);
-    CHECK(flameShown == 5);
-    CHECK(again == 0);
+    CHECK(hidden == std::vector<size_t>{0, 0, 0});
+    CHECK(shown == std::vector<size_t>{0, 20, 8});
+    CHECK(later == std::vector<size_t>{5, 20, 8});
+    CHECK(hiddenAgain == std::vector<size_t>{0, 0, 0});
+    CHECK(shownAgain == std::vector<size_t>{0, 0, 0});
+}
+
+TEST("a preview plays an effect over and over while the world stands still, a burst that waits for code too, and leaves the emitter as it was") {
+    Game game;
+    Scene& scene = game.scene();
+    const EntityId puff = addEmitter(scene);
+    ParticleEmitter& emitter = scene.get<ParticleEmitter>(puff);
+    emitter.emitting     = false;
+    emitter.burst        = 20;
+    emitter.burstOnStart = false;
+    emitter.lifetime     = {0.5f, 0.5f};
+
+    HostChrome& chrome = game.engine().chrome();
+    chrome.authoring             = true;
+    chrome.effectPreview.playing = true;
+    chrome.effectPreview.all     = true;
+    // Every frame then takes the longest step of a preview, a tenth of a second, however short the frame is.
+    game.clock().setHostScale(1e9f);
+
+    Watch& seen   = watch(game);
+    int bursts    = 0;
+    size_t before = 0;
+    game.run(40, [&](int) {
+        const size_t alive = particlesOf(seen, puff).size();
+        CHECK((alive == 0 || alive == 20));
+        bursts += before == 0 && alive == 20;
+        before = alive;
+    }, 0);
+
+    // It lives for half a second and rests for a little more.
+    CHECK(bursts >= 3);
+    CHECK(emitter.burst == 20);
+    CHECK(!emitter.bursting);
+    CHECK(!emitter.started);
 }
 
 TEST("a particle moves under its acceleration and drag, and dies at the end of its life") {
@@ -355,6 +448,8 @@ TEST("a one-off effect goes, with everything under it, once its last particle di
     HierarchyOperations::setParent(scene, spark, puff);
     const EntityId waiting = addEmitter(scene);
     scene.get<ParticleEmitter>(waiting).emitting         = false;
+    scene.get<ParticleEmitter>(waiting).burst            = 10;
+    scene.get<ParticleEmitter>(waiting).burstOnStart     = false;
     scene.get<ParticleEmitter>(waiting).destroyWhenSpent = true;
 
     bool aliveAt20 = false;
@@ -366,4 +461,51 @@ TEST("a one-off effect goes, with everything under it, once its last particle di
     CHECK(!scene.isAlive(puff));
     CHECK(!scene.isAlive(spark));
     CHECK(scene.isAlive(waiting));
+}
+
+TEST("hiding ends a one-off effect that has fired, in a world that stands still too, and one with a burst to come stays for it") {
+    Game game;
+    Scene& scene = game.scene();
+    const auto addPuff = [&] {
+        const EntityId puff = addEmitter(scene);
+        scene.get<ParticleEmitter>(puff).emitting         = false;
+        scene.get<ParticleEmitter>(puff).burst            = 10;
+        scene.get<ParticleEmitter>(puff).destroyWhenSpent = true;
+        return puff;
+    };
+    const EntityId hidden   = addPuff();
+    const EntityId glimpsed = addPuff();
+    const EntityId again    = addPuff();
+    const EntityId flame    = addPuff();
+    scene.get<ParticleEmitter>(flame).emitting = true;
+
+    Watch& seen = watch(game);
+    size_t firedAgain = 0;
+    // The world runs, but for the frame in which glimpsed is hidden.
+    game.run(12, [&](int frame) {
+        if (frame == 3) {
+            CHECK(particlesOf(seen, hidden).size() == 10);
+            for (const EntityId id : {hidden, again, flame}) setHidden(scene, id, true);
+            scene.get<ParticleEmitter>(again).bursting = true;
+        }
+        if (frame == 4) {
+            CHECK(!scene.isAlive(hidden));
+            REQUIRE(scene.isAlive(again));
+            REQUIRE(scene.isAlive(flame));
+            setHidden(scene, again, false);
+            scene.get<ParticleEmitter>(flame).emitting = false;
+        }
+        if (frame == 5) firedAgain = particlesOf(seen, again).size();
+        if (frame == 6) setHidden(scene, glimpsed, true);
+        if (frame == 7) {
+            CHECK(particlesOf(seen, glimpsed).empty());
+            setHidden(scene, glimpsed, false);
+        }
+        if (frame != 6) game.clock().requestStep(1);
+    }, 0);
+
+    CHECK(firedAgain == 10);
+    CHECK(scene.isAlive(again));
+    CHECK(!scene.isAlive(flame));
+    CHECK(!scene.isAlive(glimpsed));
 }

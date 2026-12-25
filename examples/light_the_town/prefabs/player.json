@@ -597,6 +597,7 @@
           "blend": "Additive",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -654,7 +655,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 512,
           "normalMap": "",
           "radius": 0.012,
           "randomFrame": false,
@@ -742,7 +742,8 @@
           "angle": 0.2,
           "blend": "Alpha",
           "bounce": 0.0,
-          "burst": 0,
+          "burst": 18,
+          "burstOnStart": false,
           "collide": false,
           "color": {
             "keys": [
@@ -800,7 +801,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 18,
           "normalMap": "",
           "radius": 0.02,
           "randomFrame": false,

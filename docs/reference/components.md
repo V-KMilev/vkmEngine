@@ -143,8 +143,8 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `emitting` | `bool` | `true` |  |  |
 | `rate` | `float` | `30` | 0 to 5000 | Particles a second |
 | `ratePerMeter` | `float` | `0` | 0 to 1000 | Particles a meter it travels, besides the rate: a trail behind a mover |
-| `maxParticles` | `uint32_t` | `256` | 1 to 50000 | Most alive at once |
-| `burst` | `uint32_t` | `0` | 0 to 50000 | Spawned at once on the next update, besides the rates; set again to fire again |
+| `burst` | `uint32_t` | `0` | 0 to 50000 | Particles born at once, besides the rates |
+| `burstOnStart` | `bool` | `true` |  | Fires the burst by itself as the emitter appears; off, it waits for a behavior to set bursting |
 | `destroyWhenSpent` | `bool` | `false` |  | Once spent, the entity and everything under it go |
 | `shape` | `EmitShape` | `EmitShape::Cone` | Point, Sphere, Hemisphere, Cone, Box, Disc | Where particles are born, and which way they leave, in its own frame |
 | `radius` | `float` | `0` | 0 to 100 | The shape's radius |

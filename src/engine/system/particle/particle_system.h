@@ -67,6 +67,8 @@ class ParticleSystem : public System {
         /**
          * @brief Simulate the particles of @p run for @p dt seconds, make the new ones that are due, and mark the emitter if it is finished.
          *
+         * A hidden emitter loses its particles and makes none. Its pool stays, because that knows whether the emitter has fired.
+         *
          * It writes only @p run, its emitter, its pool and @p struck.
          */
         void runEmitter(FrameContext& ctx, Running& run, QueryParts& struck, float dt) const;
@@ -91,11 +93,13 @@ class ParticleSystem : public System {
         ) const;
 
         /**
-         * @brief Make the burst of @p emitter at @p origin.
+         * @brief Fire the burst of @p emitter at @p origin if it is due, as burstOnStart and `bursting` say.
          *
-         * What does not fit under the emitter's cap is dropped.
+         * In a preview it is due each time the effect starts over, whatever they say.
+         *
+         * @return False when the emitter was full before the burst was whole. The rest of it is dropped.
          */
-        void fireBurst(LiveParticles::Pool& pool, ParticleEmitter& emitter, const Origin& origin) const;
+        bool fireBurst(LiveParticles::Pool& pool, ParticleEmitter& emitter, const Origin& origin) const;
 
         /**
          * @brief Make one particle of @p emitter in @p pool.
@@ -106,7 +110,7 @@ class ParticleSystem : public System {
          * @param emitter The settings that the particle is drawn from.
          * @param origin  Where it starts.
          * @param age     Seconds. Above 0 for one that was due before the end of the step.
-         * @return False when the emitter is full.
+         * @return False when the emitter is full: it holds ParticleEmitter::MAX_PARTICLES.
          */
         bool spawn(
             LiveParticles::Pool& pool,

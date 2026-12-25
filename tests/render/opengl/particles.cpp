@@ -1,4 +1,4 @@
-// Where a particle's card lies in the world.
+// Where a particle's card lies in the world, and the order that cards at one depth blend in.
 
 #include <cstdio>
 #include <vector>
@@ -47,6 +47,28 @@ EntityId streak(Scene& scene, const glm::vec3& from, const glm::vec3& velocity) 
     spark.sizeOverLife.keys.clear();
     scene.add(id, spark);
     return id;
+}
+
+// One card of smoke that stays at @p at, half clear, in a light of its own, so no other changes it.
+void puff(Scene& scene, const glm::vec3& at, const glm::vec3& color) {
+    const EntityId id = scene.createEntity();
+    Transform pose;
+    pose.position = at;
+    scene.add(id, pose);
+    ParticleEmitter smoke;
+    smoke.blend        = ParticleBlend::Alpha;
+    smoke.emission     = 1.0f;
+    smoke.shape        = EmitShape::Point;
+    smoke.rate         = 0.0f;
+    smoke.burst        = 1;
+    smoke.speed        = {0.0f, 0.0f};
+    smoke.lifetime     = {1000.0f, 1000.0f};
+    smoke.acceleration = glm::vec3(0.0f);
+    smoke.size         = {0.2f, 0.2f};
+    smoke.softness     = 0.0f;
+    smoke.color.keys   = {{0.0f, glm::vec4(color, 0.5f)}};
+    smoke.sizeOverLife.keys.clear();
+    scene.add(id, smoke);
 }
 
 } // namespace
@@ -100,4 +122,27 @@ TEST("a stretched particle is drawn from where it is back along its flight, acro
         CHECK(redAt(head + past) < 50.0);
         CHECK(redAt(tail - past) < 50.0);
     }
+}
+
+TEST("two puffs of smoke at one depth keep their order, however many others are drawn with them") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    scene.environment().sky.sunElevation = -30.0f;  // a dark sky, against which they show
+    const glm::vec3 middle(0.0f, 1.6f, 0.0f);
+    const glm::vec3 red(0.3f, 0.0f, 0.0f);
+    puff(scene, middle, red);
+    puff(scene, middle, {0.0f, 0.3f, 0.0f});
+    addEye(scene, middle + glm::vec3(0.0f, 0.0f, 3.0f), middle);
+
+    const std::vector<Picture> frames = screen.shots({[&] {
+        // Low in front of the two. Past sixteen elements std::sort no longer leaves equal ones as they came.
+        for (int i = 0; i < 20; ++i) puff(scene, {-1.0f + 0.1f * static_cast<float>(i), 1.0f, 1.0f}, red);
+    }});
+    REQUIRE(frames.size() == 2u);
+    const Rect seen = Rect::around({WIDTH / 2.0f, HEIGHT / 2.0f}, 3);
+    const glm::vec3 alone   = frames[0].mean(seen);
+    const glm::vec3 crowded = frames[1].mean(seen);
+    std::printf("  alone: red %.0f, green %.0f; among others: red %.0f, green %.0f\n", alone.x, alone.y, crowded.x, crowded.y);
+    REQUIRE(alone.y > 1.2f * alone.x);
+    CHECK_NEAR(crowded, alone, static_cast<float>(SAME_LEVELS));
 }

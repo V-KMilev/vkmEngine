@@ -51,7 +51,7 @@ void Flame::onFixedUpdate(float dt) {
     const bool out = m_left <= 0.0f;
     if (out != wasOut) playSound(out ? fizzle : catches);
     ParticleEmitter* smoke = tryGet<ParticleEmitter>(findPart("Smoke"));
-    if (smoke && out && !wasOut) smoke->burst = smoke->maxParticles;
+    if (smoke && out && !wasOut) smoke->bursting = true;
 
     // Smaller and redder as it burns down, and leaning in a gust.
     const float share = m_left / seconds;

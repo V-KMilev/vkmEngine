@@ -8426,6 +8426,7 @@
           "blend": "Additive",
           "bounce": 0.35,
           "burst": 40,
+          "burstOnStart": true,
           "collide": true,
           "color": {
             "keys": [
@@ -8483,7 +8484,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 8.0,
-          "maxParticles": 64,
           "normalMap": "",
           "radius": 0.05,
           "randomFrame": false,

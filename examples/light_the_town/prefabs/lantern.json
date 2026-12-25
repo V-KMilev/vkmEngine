@@ -347,6 +347,7 @@
           "blend": "Additive",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -404,7 +405,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 32,
           "normalMap": "",
           "radius": 0.02,
           "randomFrame": false,
@@ -493,6 +493,7 @@
           "blend": "Additive",
           "bounce": 0.35,
           "burst": 12,
+          "burstOnStart": true,
           "collide": true,
           "color": {
             "keys": [
@@ -550,7 +551,6 @@
           ],
           "lightIntensity": 3.0,
           "lightRadius": 8.0,
-          "maxParticles": 64,
           "normalMap": "",
           "radius": 0.05,
           "randomFrame": false,

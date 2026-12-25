@@ -566,16 +566,17 @@ TEST("smoke over most of the view draws as it did, at half size, its edges kept 
     thick.blend        = ParticleBlend::Alpha;
     thick.shape        = EmitShape::Box;
     thick.halfExtents  = {4.0f, 1.0f, 1.5f};
-    thick.rate         = 200.0f;
-    thick.maxParticles = 400;
+    thick.rate         = 187.5f;
     thick.lifetime     = {3.0f, 3.0f};
     thick.speed        = {0.1f, 0.2f};
     thick.acceleration = glm::vec3(0.0f);
     thick.size         = {0.8f, 1.2f};
     hold(thick, {0.6f, 0.6f, 0.65f, 0.25f});
-    emitter(scene, {0.0f, 1.5f, -0.5f}, thick);
+    const EntityId smoke = emitter(scene, {0.0f, 1.5f, -0.5f}, thick);
     addEye(scene, {0.0f, 1.5f, 5.0f}, {0.0f, 1.2f, 0.0f});
-    matchesReference(screen, "smoke");
+    // 400 puffs at once: fifty a frame for eight frames, and none for the three until the first of them die.
+    const auto puffs = [&](int frame) { scene.get<ParticleEmitter>(smoke).emitting = frame % 11 < 8; };
+    matchesReference(screen, "smoke", puffs);
 }
 
 TEST("a shore draws as it did: a painted terrain and its plants, the sea's waves and foam, and a running pond") {

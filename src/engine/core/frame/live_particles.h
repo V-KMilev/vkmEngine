@@ -46,7 +46,8 @@ struct LiveParticles {
         glm::vec3 lastOrigin{0.0f};          ///< Where the emitter was the step before.
         bool      placed           = false;  ///< Whether lastOrigin holds anything yet.
         uint8_t   teleports        = 0;      ///< Its body's Rigidbody::teleports then.
-        bool      fired            = false;  ///< Whether it has fired: spawned, or been handed a burst.
+        bool      fired            = false;  ///< Whether it has given off a particle.
+        bool      toldFull         = false;  ///< Whether the log has said that it is full (ParticleEmitter::MAX_PARTICLES).
         uint64_t  seen             = 0;      ///< The last simulation step that found its emitter.
         float     lasts            = 0.0f;   ///< Where no particle is made (ParticleSystem::setUnseen): the seconds until the last one that was due would have died, at the latest.
 

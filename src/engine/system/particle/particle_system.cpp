@@ -1,3 +1,5 @@
+#define VKM_LOG_CATEGORY "PARTICLE"
+
 #include "system/particle/particle_system.h"
 
 #include <algorithm>
@@ -10,6 +12,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "vkm_log/logger.h"
 #include "vkm_physics/part.h"
 #include "vkm_platform/threading/thread_pool.h"
 
@@ -22,6 +25,7 @@
 #include "ecs/scene.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/hierarchy.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/scene/world_transform.h"
 #include "system/physics/query.h"
@@ -225,6 +229,13 @@ void bounce(
     if (counts) p.age += std::max(emitter.lifeLostOnHit, 0.0f) * p.lifetime;
 }
 
+void dropParticles(LiveParticles::Pool& pool) {
+    pool.particles.clear();
+    pool.trails.clear();
+    pool.placed = false;
+    pool.lasts  = 0.0f;
+}
+
 } // namespace
 
 void ParticleSystem::update(FrameContext& ctx) {
@@ -247,11 +258,10 @@ void ParticleSystem::update(FrameContext& ctx) {
     }
     const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
     if (dt <= 0.0f) {
-        // A move while nothing is simulated counts neither for ratePerMeter nor for inheritVelocity.
-        for (auto it = m_live.pools.begin(); it != m_live.pools.end();) {
-            it->second.placed = false;
-            if (isHidden(ctx.hidden, it->second.emitter)) it = m_live.pools.erase(it);
-            else                                         ++it;
+        for (auto& [slot, pool] : m_live.pools) {
+            // A move while nothing is simulated counts neither for ratePerMeter nor for inheritVelocity.
+            pool.placed = false;
+            if (isHidden(ctx.hidden, pool.emitter)) dropParticles(pool);
         }
         return;
     }
@@ -262,8 +272,7 @@ void ParticleSystem::update(FrameContext& ctx) {
     m_running.clear();
     scene.forEach<ParticleEmitter, Transform>(
         [&](EntityId id, ParticleEmitter& emitter, const Transform& transform) {
-            const bool runs = (!previewing || isPreviewed(scene, preview, id)) && !isHidden(ctx.hidden, id);
-            if (!runs) return;
+            if (previewing && !isPreviewed(scene, preview, id)) return;
             LiveParticles::Pool& pool = m_live.pools[id.slot()];
             if (pool.emitter != id) {
                 pool         = LiveParticles::Pool{};
@@ -282,7 +291,7 @@ void ParticleSystem::update(FrameContext& ctx) {
         if (run.spent && scene.isAlive(run.id)) scene.destroyEntity(run.id);
     }
 
-    // The emitters that are gone, hidden or not previewed.
+    // The emitters that are gone or not previewed.
     for (auto it = m_live.pools.begin(); it != m_live.pools.end();) {
         if (it->second.seen != m_step) it = m_live.pools.erase(it);
         else                            ++it;
@@ -298,6 +307,12 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     const EntityId id = run.id;
     ParticleEmitter& emitter = *run.emitter;
     LiveParticles::Pool& pool = *run.pool;
+
+    if (isHidden(ctx.hidden, id)) {
+        dropParticles(pool);
+        run.spent = retire(emitter, pool, dt);
+        return;
+    }
 
     // A teleport is no travel: nothing is born along its way, nor at its speed.
     const EntityId carrier = HierarchyOperations::findInSelfOrAncestors<Rigidbody>(ctx.scene, id);
@@ -315,15 +330,22 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     else          step(ctx, id, emitter, pool, struck, dt);
     pool.lastOrigin = here;
     pool.placed     = true;
-    fireBurst(pool, emitter, origin);
+    bool fits = fireBurst(pool, emitter, origin);
 
     // Each starts where the emitter was when the particle was due, with the age it has by now. What does not fit is dropped.
     const uint32_t due = emitter.emitting ? dueSpawns(pool, emitter, glm::length(moved), dt) : 0u;
-    for (uint32_t i = 0; i < due; ++i) {
+    for (uint32_t i = 0; fits && i < due; ++i) {
         const float share = (static_cast<float>(i) + 1.0f) / static_cast<float>(due);
         Origin along = origin;
         along.position = glm::mix(from, here, share);
-        if (!spawn(pool, emitter, along, (1.0f - share) * dt)) break;
+        fits           = spawn(pool, emitter, along, (1.0f - share) * dt);
+    }
+    if (!fits && !std::exchange(pool.toldFull, true)) {
+        LOG_WARNING(
+            "Emitter %s holds %u particles, the most that one may: no more are born until some die",
+            described(ctx.scene, id).c_str(),
+            ParticleEmitter::MAX_PARTICLES
+        );
     }
 
     run.spent = retire(emitter, pool, dt);
@@ -386,12 +408,25 @@ void ParticleSystem::step(
     pool.trails.resize(trails ? alive * POINTS : 0);
 }
 
-void ParticleSystem::fireBurst(LiveParticles::Pool& pool, ParticleEmitter& emitter, const Origin& origin) const {
-    const uint32_t burst = m_previewing && pool.previewFired ? 0u : emitter.burst;
-    pool.fired        = pool.fired || burst > 0;
-    pool.previewFired = m_previewing;
-    for (uint32_t i = 0; i < burst && spawn(pool, emitter, origin, 0.0f); ++i) {}
-    if (!m_previewing) emitter.burst = 0;
+bool ParticleSystem::fireBurst(
+    LiveParticles::Pool& pool,
+    ParticleEmitter& emitter,
+    const Origin& origin
+) const {
+    if (m_previewing) {
+        // Noted in the pool, because a preview changes nothing in the scene.
+        if (std::exchange(pool.previewFired, true)) return true;
+    } else {
+        if (emitter.burstOnStart && !emitter.started) {
+            emitter.started  = true;
+            emitter.bursting = true;
+        }
+        if (!std::exchange(emitter.bursting, false)) return true;
+    }
+    for (uint32_t i = 0; i < emitter.burst; ++i) {
+        if (!spawn(pool, emitter, origin, 0.0f)) return false;
+    }
+    return true;
 }
 
 bool ParticleSystem::spawn(
@@ -400,7 +435,7 @@ bool ParticleSystem::spawn(
     const Origin& origin,
     float age
 ) const {
-    if (pool.particles.size() >= emitter.maxParticles) return false;
+    if (pool.particles.size() >= ParticleEmitter::MAX_PARTICLES) return false;
 
     if (m_unseen) {
         pool.lasts = std::max(pool.lasts, emitter.lifetime.max - age);
@@ -432,7 +467,7 @@ bool ParticleSystem::spawn(
 }
 
 bool ParticleSystem::retire(const ParticleEmitter& emitter, LiveParticles::Pool& pool, float dt) const {
-    // One that has never fired may still wait for gameplay to set its burst.
+    // One that has never fired may still wait for code to set its `bursting`.
     const bool goesOn = emitter.emitting || emitter.bursting;
     const bool spent  = pool.fired && !goesOn && pool.particles.empty() && pool.lasts <= 0.0f;
     if (!m_previewing) return emitter.destroyWhenSpent && spent;

@@ -9708,6 +9708,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -9765,7 +9766,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -24058,6 +24058,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -24115,7 +24116,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -35756,6 +35756,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -35813,7 +35814,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -49913,6 +49913,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -49970,7 +49971,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -61017,6 +61017,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -61074,7 +61075,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -76541,6 +76541,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -76598,7 +76599,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
@@ -88907,6 +88907,7 @@
           "blend": "Alpha",
           "bounce": 0.0,
           "burst": 0,
+          "burstOnStart": true,
           "collide": false,
           "color": {
             "keys": [
@@ -88964,7 +88965,6 @@
           ],
           "lightIntensity": 0.0,
           "lightRadius": 1.0,
-          "maxParticles": 40,
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,

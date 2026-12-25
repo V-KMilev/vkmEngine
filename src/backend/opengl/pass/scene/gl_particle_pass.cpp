@@ -175,8 +175,9 @@ void GLParticlePass::orderByDepth(
     const glm::vec3 forward = glm::vec3(eye.invView[2]) * -1.0f;
     order.resize(count);
     for (uint32_t i = 0; i < count; ++i) order[i] = { glm::dot(positionOf(i) - eye.position, forward), i };
+    // The index settles a tie, as std::stable_sort would without allocating a buffer each call.
     std::sort(order.begin(), order.end(), [](const DepthOrder& a, const DepthOrder& b) {
-        return a.depth > b.depth;
+        return a.depth != b.depth ? a.depth > b.depth : a.index < b.index;
     });
 }
 
@@ -184,7 +185,7 @@ template <typename KeyOf>
 void GLParticlePass::orderByKey(std::vector<uint32_t>& order, uint32_t count, KeyOf&& keyOf) {
     order.resize(count);
     for (uint32_t i = 0; i < count; ++i) order[i] = i;
-    // The index settles a tie, as std::stable_sort would without allocating a buffer each call.
+    // The index settles a tie, as in orderByDepth().
     std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
         return std::pair(keyOf(a), a) < std::pair(keyOf(b), b);
     });
@@ -369,12 +370,16 @@ void GLParticlePass::execute(GLFrameContext& ctx) {
 }
 
 void GLParticlePass::copyDepth(GLFrameContext& ctx) {
-    // A copy, where they draw: the target's own depth is attached as they draw. One on the viewmodel layer does not fade.
+    // A copy, where they draw: the target's own depth is attached as they draw. One on the viewmodel layer does not fade, but at half size it is tested against the copy, and it is drawn through another projection: all of it, then.
     const RenderView& view = ctx.view;
     m_depthCopy.resize(view.sceneWidth(), view.sceneHeight(), 1, false);
     Math::AABB drawn = Math::AABB::empty();
     for (const Ordered& blend : m_ordered) drawn.expand(blend.seen);
-    m_depthCopy.blitDepthFrom(ctx.sceneHDR, pixelsOf(drawn, view.camera, m_depthCopy, 1));
+    const bool layered = m_halfSize && m_ordered[static_cast<size_t>(ParticleBlend::Alpha)].layered;
+    const GLTarget::PixelBox read = layered
+        ? m_depthCopy.pixels()
+        : pixelsOf(drawn, view.camera, m_depthCopy, 1);
+    m_depthCopy.blitDepthFrom(ctx.sceneHDR, read);
     m_depthCopy.bindTexture(GLTarget::Attachment::Depth, GLBindings::PostTextureSlots::SCENE_DEPTH);
 }
 

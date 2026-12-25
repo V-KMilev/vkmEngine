@@ -1,6 +1,7 @@
 // A viewmodel's meshes and particles are drawn through its own field of view, and its parts shade one another alone.
 
 #include <cmath>
+#include <cstdio>
 #include <utility>
 #include <vector>
 
@@ -75,6 +76,8 @@ TEST("a viewmodel particle is drawn where a viewmodel mesh at its place is, thro
     scene.add(spark, at);
     ParticleEmitter emitter;
     emitter.emitting     = false;
+    emitter.burst        = 1;
+    emitter.burstOnStart = false;
     emitter.lifetime     = {100.0f, 100.0f};
     emitter.speed        = {0.0f, 0.0f};
     emitter.acceleration = glm::vec3(0.0f);
@@ -88,7 +91,7 @@ TEST("a viewmodel particle is drawn where a viewmodel mesh at its place is, thro
     const std::vector<Picture> frames = screen.shots({
         [&] {
             scene.add(mesh, Hidden{});
-            scene.get<ParticleEmitter>(spark).burst = 1;
+            scene.get<ParticleEmitter>(spark).bursting = true;
         },
     });
 
@@ -117,6 +120,54 @@ TEST("a viewmodel particle is drawn where a viewmodel mesh at its place is, thro
     REQUIRE(dotPixels > 0);
     CHECK_NEAR(dot, cube, 1.5f);
     CHECK(glm::length(cube - world) > 5.0f);
+}
+
+TEST("a viewmodel stands whole, where it is now, before smoke of its own thick enough to be drawn at half size") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const Shapes shapes(screen.resources());
+    const EntityId eye = addEye(scene, {0.0f, 1.6f, 5.0f}, {0.0f, 1.6f, 0.0f});
+    scene.get<Camera>(eye).viewmodelFovY = glm::radians(50.0f);
+    MaterialAsset red;
+    red.type   = MaterialType::Unlit;
+    red.albedo = {1.0f, 0.0f, 0.0f, 1.0f};
+    const glm::vec3 left = {-0.1f, 1.6f, 4.5f};
+    const EntityId block = hold(scene, shapes.cube, screen.resources().add(std::move(red), "test:red"), left, glm::vec3(0.1f));
+
+    // Each card covers a tenth of the picture, so together they cover it ten times (GLParticlePass::HALF_RESOLUTION_COVER).
+    ParticleEmitter thick;
+    thick.blend        = ParticleBlend::Alpha;
+    thick.emitting     = false;
+    thick.burst        = 100;
+    thick.shape        = EmitShape::Box;
+    thick.halfExtents  = {0.2f, 0.1f, 0.05f};
+    thick.lifetime     = {1000.0f, 1000.0f};
+    thick.speed        = {0.0f, 0.0f};
+    thick.acceleration = glm::vec3(0.0f);
+    thick.size         = {0.3f, 0.3f};
+    thick.sizeOverLife.keys.clear();
+    thick.color.keys   = {{0.0f, {0.6f, 0.6f, 0.65f, 0.25f}}};
+    thick.seenBy       = SeenBy::Viewmodel;
+
+    const std::vector<Picture> frames = screen.shots({[&] {
+        // As far right of the middle as it was left of it, so that it covers as many pixels.
+        scene.get<Transform>(block).position.x = -left.x;
+        const EntityId smoke = scene.createEntity();
+        Transform behind;
+        behind.position = {0.0f, 1.6f, 4.0f};
+        scene.add(smoke, behind);
+        scene.add(smoke, thick);
+    }});
+
+    REQUIRE(frames.size() == 2u);
+    const auto isRed   = [](const glm::vec3& c) { return c.x > 100.0f && c.y < 60.0f; };
+    const int alone    = centroid(frames[0], isRed).second;
+    const int before   = centroid(frames[1], isRed).second;
+    const glm::vec3 in = frames[1].mean(Rect::around(heldPixelOf(scene, eye, left), 3));
+    std::printf("  %d red pixels alone, %d before the smoke; the smoke where it was %.0f %.0f %.0f\n", alone, before, in.x, in.y, in.z);
+    REQUIRE(alone > 1000);
+    REQUIRE(in.y > 60.0f);
+    CHECK(static_cast<float>(before) > 0.9f * static_cast<float>(alone));
 }
 
 TEST("ambient occlusion darkens where a viewmodel's parts meet, leaves them open where nothing is near, and gives the wall behind none of theirs") {

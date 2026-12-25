@@ -58,8 +58,8 @@ void drawEmission(Rows<ParticleEmitter>& c) {
         c.row<&ParticleEmitter::emitting>();
         c.row<&ParticleEmitter::rate>("%.1f /s");
         c.row<&ParticleEmitter::ratePerMeter>("%.1f /m");
-        c.row<&ParticleEmitter::maxParticles>();
         c.row<&ParticleEmitter::burst>();
+        if (c.value().burst > 0) c.row<&ParticleEmitter::burstOnStart>();
         c.row<&ParticleEmitter::destroyWhenSpent>();
     });
 }

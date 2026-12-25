@@ -641,7 +641,6 @@ void StressArena::buildEmitters() {
         emitter.blend             = sparks ? ParticleBlend::Additive : ParticleBlend::Alpha;
         emitter.rate              = rate;
         emitter.lifetime          = {life, life};
-        emitter.maxParticles      = sparks ? 320 : 200;
         emitter.angle             = glm::radians(sparks ? 28.0f : 22.0f);
         emitter.speed             = sparks ? Math::FloatRange{4.5f, 5.5f} : Math::FloatRange{1.3f, 1.9f};
         emitter.acceleration      = sparks ? glm::vec3(0.0f, -6.0f, 0.0f) : glm::vec3(0.0f, 0.5f, 0.0f);

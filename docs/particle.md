@@ -30,16 +30,19 @@ instantiate(impact, Transform{hit->point});   // impact is a PrefabRef field
 
 It fires on this computer only. An effect that every player should see is [played from a count](recipes/events-and-network.md#play-an-effect-for-every-player) that the server raises.
 
-To fire the burst of an emitter that stays, write `burst` again. The engine sets it back to 0 once it has fired:
+An emitter that stays can fire its burst again and again, as the smoke at a muzzle does with each shot. Turn its `burstOnStart` off, so that it does not also fire as it appears. Then set `bursting` for each burst, and the engine clears it once the burst has fired:
 
 ```cpp
-get<ParticleEmitter>().burst = 40;
+get<ParticleEmitter>().bursting = true;
 ```
+
+How many particles a burst has stays in the prefab, as its `burst`. The editor's preview plays what is selected and all under it, and a burst whether it fires on start or waits for a behavior.
 
 Some things are easy to get wrong:
 
 - **Particles do not follow their emitter.** They live in the world, so moving the emitter leaves them where they are. With `inheritVelocity`, they start with a share of its speed.
-- **`destroyWhenSpent` waits for the end.** It removes the entity, and everything under it, once it neither emits nor holds a burst and its last particle has died. An emitter that still waits to be fired stays.
+- **`destroyWhenSpent` waits for the end.** It removes the entity, and everything under it, once it no longer emits and its last particle has died. Hiding the emitter takes its particles, so that is its end too. One that has given off nothing yet stays, because a behavior may still fire it.
+- **How many particles live at once follows from your numbers:** a rate times the `lifetime`, and the `burst`. An emitter that holds 50,000 (`ParticleEmitter::MAX_PARTICLES`) makes no more until some die, and the log names it once.
 - **A particle that collides never hits its own emitter's entity.** A hit takes `lifeLostOnHit` only when the particle comes in faster than one that is settling on the ground.
 - **Particles cast no shadow, and no reflection or light probe sees them.** So of the choices of `seenBy`, `AllButEye` shows none, and `EyeOnly` is the same as `All`. With `Viewmodel`, they are drawn through [the viewmodel](render/using.md#the-viewmodel)'s lens, so a muzzle flash stays on the barrel.
 - **A particle of `Distortion` reads its `texture` as a normal map,** which says how it bends what is behind it.

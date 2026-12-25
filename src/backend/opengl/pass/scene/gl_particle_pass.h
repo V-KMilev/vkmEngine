@@ -111,14 +111,14 @@ class GLParticlePass : public GLPass {
          */
         void drawHalf(GLFrameContext& ctx);
 
-        /// Copy the scene's depth into m_depthCopy where the particles draw, and bind it to fade against.
+        /// Copy the scene's depth into m_depthCopy where the particles read it, and bind it for them.
         void copyDepth(GLFrameContext& ctx);
 
         /// Draw what bends the scene, over a copy of it as the other particles left it.
         void drawBends(GLFrameContext& ctx);
 
         /**
-         * @brief Fill @p order with @p count indices, far to near from @p eye.
+         * @brief Fill @p order with @p count indices, far to near from @p eye, a tie in the order it came.
          *
          * @tparam PositionOf Callable taking an index and returning a world position.
          * @param order      Receives the sorted indices.
