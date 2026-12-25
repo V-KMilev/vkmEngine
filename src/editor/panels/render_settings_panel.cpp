@@ -15,7 +15,6 @@
 #include "core/system.h"
 #include "editor_state.h"
 #include "ui/style/editor_style.h"
-#include "ui/editor_dialogs.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/rows.h"
@@ -114,6 +113,12 @@ void drawShadows(Rows<RenderSettings>& rows) {
     endComponentCard();
 }
 
+void drawReset(RenderSettings& settings) {
+    ImGui::Spacing();
+    if (ImGui::Button("Reset to Defaults", ImVec2(-1, 0))) settings = RenderSettings{};
+    ImGui::SetItemTooltip("Reset every render setting");
+}
+
 } // namespace
 
 void RenderSettingsPanel::drawPreview(EditorContext& ec, bool playing) {
@@ -154,7 +159,6 @@ void RenderSettingsPanel::drawGrading(EditorContext& ec, Rows<RenderSettings>& r
     FilePicker::Options tables;
     tables.title      = "Pick Grading Table";
     tables.root       = Roots::projectRoot();
-    tables.recursive  = true;
     tables.extensions = {IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end()};
     tables.hint       = "A strip of N squares N texels on a side: 1024 by 32 for 32";
     rows.rowWith<&RenderSettings::gradingLut>([&](std::string& table, const FieldInfo&, MixedParts) {
@@ -198,19 +202,6 @@ void RenderSettingsPanel::drawOutput(EditorContext& ec, Rows<RenderSettings>& ro
         });
     }
     endComponentCard();
-}
-
-void RenderSettingsPanel::drawReset(RenderSettings& settings) {
-    ImGui::Spacing();
-    if (ImGui::Button("Reset to Defaults", ImVec2(-1, 0))) m_confirmReset = true;
-    ImGui::SetItemTooltip("Reset every render setting");
-    if (beginDialog("Reset Render Settings", m_confirmReset)) {
-        ImGui::TextUnformatted("Reset all render settings to their defaults?");
-        if (dialogButtons(m_confirmReset, {"Reset"}) == DialogResult::Confirm) {
-            settings = RenderSettings{};
-        }
-        endDialog();
-    }
 }
 
 void RenderSettingsPanel::draw(EditorContext& ec, bool playing) {

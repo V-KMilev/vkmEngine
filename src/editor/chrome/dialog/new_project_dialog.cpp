@@ -2,6 +2,7 @@
 
 #include <cfloat>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -10,10 +11,30 @@
 #include <imgui.h>
 
 #include "editor_state.h"
+#include "io/project/roots.h"
 #include "session/project/project_controller.h"
 #include "ui/editor_dialogs.h"
+#include "ui/style/editor_style.h"
 
 namespace Vkm::Engine {
+
+namespace {
+
+// Empty while the parent or the name is missing.
+std::filesystem::path projectFolder(const std::string& parent, const std::string& typed) {
+    const std::string name = Roots::fileNameOf(typed);
+    if (parent.empty() || name.empty()) return {};
+    return std::filesystem::path(parent) / name;
+}
+
+// `vkm new` makes a project where nothing is yet, or in an empty folder.
+bool isFree(const std::filesystem::path& folder) {
+    std::error_code ec;
+    if (!std::filesystem::exists(folder, ec)) return true;
+    return std::filesystem::is_directory(folder, ec) && std::filesystem::is_empty(folder, ec);
+}
+
+} // namespace
 
 void NewProjectDialog::draw(EditorState& state) {
     if (const std::optional<NewProject> asked = state.shell.requests.consume<NewProject>()) {
@@ -55,16 +76,15 @@ void NewProjectDialog::draw(EditorState& state) {
         std::filesystem::is_directory(projects, ec) ? projects : projects.parent_path()
     );
 
-    const std::string name   = m_nameBuffer;
-    const std::string parent = m_parentBuffer;
-    const bool named = !name.empty() && name.find_first_of("/\\") == std::string::npos;
-    const std::filesystem::path dest = named && !parent.empty()
-        ? std::filesystem::path(parent) / name : std::filesystem::path{};
-
+    const std::filesystem::path dest = projectFolder(m_parentBuffer, m_nameBuffer);
+    const bool taken = !isFree(dest);
     if (!dest.empty()) pathLine(dest);
+    if (taken) {
+        ImGui::TextColored(EditorStyle::WARNING, "A folder of this name is there, and not empty: choose another name.");
+    }
 
     DialogChoice choice{"Create"};
-    choice.confirmEnabled = named && !parent.empty();
+    choice.confirmEnabled = !dest.empty() && !taken;
     choice.fieldCommitted = entered;
     const DialogResult r = dialogButtons(m_open, choice);
     if (r == DialogResult::Confirm) {

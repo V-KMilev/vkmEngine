@@ -300,6 +300,8 @@ Target targetOf(const std::string& from, const std::string& typed) {
     }
     const std::string to = wanted.generic_string();
     if (to.rfind("..", 0) == 0 || wanted.is_absolute()) return {{}, "A file stays inside the project"};
+    const std::string taken = Roots::pathOf(to).generic_string();
+    if (taken != to) return {{}, "Windows refuses this name, and takes " + taken};
     return {to, {}};
 }
 

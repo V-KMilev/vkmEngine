@@ -49,12 +49,8 @@ class RenderSettingsPanel {
         /// Draw the Output card.
         void drawOutput(EditorContext& ec, Rows<RenderSettings>& rows);
 
-        /// Draw the Reset to Defaults button and the dialog that confirms it.
-        void drawReset(RenderSettings& settings);
-
     private:
-        bool       m_confirmReset = false;  ///< Whether the dialog is open.
-        FilePicker m_gradingPicker;         ///< Picks the file of RenderSettings::gradingLut.
+        FilePicker m_gradingPicker;  ///< Picks the file of RenderSettings::gradingLut.
 };
 
 } // namespace Vkm::Engine

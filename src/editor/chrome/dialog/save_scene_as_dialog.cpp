@@ -8,6 +8,7 @@
 
 #include <imgui.h>
 
+#include "base/free_name.h"
 #include "editor_state.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_file.h"
@@ -20,13 +21,24 @@ namespace Vkm::Engine {
 
 namespace {
 
-// Adds a scene's extension when it is missing: the Open Scene picker lists no other file.
-std::string fileNameOf(const std::string& typed) {
-    const size_t first = typed.find_first_not_of(" \t");
-    if (first == std::string::npos) return {};
-    std::string name = typed.substr(first, typed.find_last_not_of(" \t") - first + 1);
-    if (std::filesystem::path(name).extension() != SCENE_EXTENSION) name += SCENE_EXTENSION;
-    return name;
+constexpr const char* UNTITLED = "scene";  ///< What is offered for a scene that was never saved, without the extension.
+
+// The open scene's own name, in the folder where it lies, with a number when it is taken.
+std::string freeNameFor(const std::string& open) {
+    std::filesystem::path own = Roots::below(open, Roots::scenes());
+    const std::string wanted  = own.empty() ? UNTITLED : own.replace_extension().generic_string();
+    const auto taken = [](const std::string& name) {
+        std::error_code ec;
+        return std::filesystem::exists(Roots::scenes() / (name + SCENE_EXTENSION), ec);
+    };
+    return firstFreeName(wanted, taken) + SCENE_EXTENSION;
+}
+
+// The file that a typed name or path means, from the folder of scenes. It gets a scene's extension when that is missing: the Open Scene picker lists no other file.
+std::filesystem::path sceneOf(const std::string& typed) {
+    std::filesystem::path scene = Roots::pathOf(typed);
+    if (!scene.empty() && scene.extension() != SCENE_EXTENSION) scene += SCENE_EXTENSION;
+    return scene;
 }
 
 } // namespace
@@ -34,7 +46,7 @@ std::string fileNameOf(const std::string& typed) {
 void SaveSceneAsDialog::draw(EditorContext& ec) {
     if (ec.state.shell.requests.consume(Request::SaveSceneAs)) {
         m_open = true;
-        if (!m_name[0]) std::snprintf(m_name, sizeof(m_name), "%s%s", DEFAULT_STEM, SCENE_EXTENSION);
+        std::snprintf(m_name, sizeof(m_name), "%s", freeNameFor(ec.state.document.path).c_str());
     }
     const bool wasOpen = m_open;
     if (beginDialog("Save Scene As", m_open)) {
@@ -48,17 +60,17 @@ void SaveSceneAsDialog::draw(EditorContext& ec) {
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll
         );
 
-        const std::string name = fileNameOf(m_name);
-        const std::filesystem::path file = Roots::scenes() / name;
+        const std::filesystem::path scene = sceneOf(m_name);
+        const std::filesystem::path file  = Roots::scenes() / scene;
         std::error_code existsEc;
-        const bool collides = !name.empty() && std::filesystem::exists(file, existsEc);
-        if (!name.empty()) pathLine(file);
+        const bool collides = !scene.empty() && std::filesystem::exists(file, existsEc);
+        if (!scene.empty()) pathLine(file);
         if (collides) {
             ImGui::TextColored(EditorStyle::WARNING, "A scene of this name is there: Overwrite replaces it.");
         }
 
         DialogChoice choice{collides ? "Overwrite" : "Save"};
-        choice.confirmEnabled = !name.empty();
+        choice.confirmEnabled = !scene.empty();
         choice.fieldCommitted = enterCommit;
         const DialogResult r = dialogButtons(m_open, choice);
         if (r == DialogResult::Confirm) ec.session.saveAs(ec.frame, ec.state, file.string());

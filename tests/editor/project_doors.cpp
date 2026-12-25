@@ -30,9 +30,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// The test's scratch folder may be inside the engine's tree, and a project there counts as the engine's own.
+// Not in the scratch folder, which may be inside the engine's tree, where a project counts as the engine's own. Nothing makes this folder, so every name in it is free.
 fs::path personsProject() {
-    return fs::temp_directory_path() / "games" / "harbor";
+    return fs::temp_directory_path() / scratch().filename() / "harbor";
 }
 
 bool doneAfterUpdate(

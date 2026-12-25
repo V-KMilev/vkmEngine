@@ -11,8 +11,10 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "io/project/roots.h"
 #include "resource/asset/material_asset.h"
 #include "resource/resource_manager.h"
+#include "session/world_changes.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/file_picker.h"
 
@@ -314,6 +316,24 @@ TEST("a picker of a project's folder lists each one, those inside others too, an
     saidBy(pointer, picker, picks, picked);
     REQUIRE(picked);
     CHECK(picks == std::vector<std::string>{"assets/textures/wood"});
+}
+
+TEST("Open Scene lists a scene kept in a folder of scenes/ too, and opens it") {
+    writeText(openProject() / Roots::Folder::scenes / "levels" / "one.json", "{}");
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    const auto frame = [&] { pointer.frame([&] { desk.drawDialogs(); }); };
+    desk.state.shell.requests.post(Request::OpenScene);
+    // The search field takes the keyboard in the frame after the popup appears.
+    frame();
+    frame();
+    ImGui::ActivateItemByID(pickerWindow(true)->GetID("scenes/levels/one.json"));
+    frame();
+    frame();
+    ImGui::ActivateItemByID(idIn("Open Scene", "Open"));
+    frame();
+    CHECK(desk.state.shell.changes.pending() == WorldChange::Open);
 }
 
 TEST("a picker given pictures shows its files as tiles, and asks a picture not shown yet one a frame, round its list") {

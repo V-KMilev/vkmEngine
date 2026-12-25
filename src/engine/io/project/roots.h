@@ -95,6 +95,14 @@ std::filesystem::path projectRoot();
 std::filesystem::path packagedGame();
 
 /**
+ * @brief A typed path whose every part has a name that both Windows and Linux take.
+ *
+ * @param typed A name, or folders and a name.
+ * @return Relative, each part as fileNameOf() has it. The parts that it leaves empty are left out, among them `..` and a root.
+ */
+std::filesystem::path pathOf(const std::string& typed);
+
+/**
  * @brief Where a game keeps its player's files, in the system's folder for settings.
  *
  * The first write creates it.

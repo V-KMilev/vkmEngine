@@ -283,6 +283,46 @@ TEST("Save Scene As is as wide as every dialog wherever the project lies, and na
     CHECK(shown == "scenes/scene.json");
 }
 
+TEST("Save Scene As offers a name that no scene has, after the open scene's own, so Enter writes over none") {
+    const std::filesystem::path root   = openProject();
+    const std::filesystem::path scenes = root / Roots::Folder::scenes;
+    writeText(scenes / "scene.json", "another scene");
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    const auto takeTheOffer = [&] {
+        desk.state.shell.requests.post(Request::SaveSceneAs);
+        for (int i = 0; i < 3; ++i) pointer.frame([&] { desk.drawDialogs(); });
+        pointer.key(ImGuiKey_Enter, true);
+        pointer.frame([&] { desk.drawDialogs(); });
+        pointer.key(ImGuiKey_Enter, false);
+        for (int i = 0; i < 2; ++i) pointer.frame([&] { desk.drawDialogs(); });
+        return std::filesystem::path(desk.state.document.path);
+    };
+    CHECK(takeTheOffer() == scenes / "scene (2).json");
+    CHECK(holds(scenes / "scene.json", "another scene"));
+
+    desk.session.saveAs(desk.ec.frame, desk.state, (scenes / "levels" / "yard.json").string());
+    CHECK(takeTheOffer() == scenes / "levels" / "yard (2).json");
+}
+
+TEST("Save Scene As names a file that both Windows and Linux take, in the folder that is typed with it") {
+    const std::filesystem::path root = openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    desk.state.shell.requests.post(Request::SaveSceneAs);
+    for (int i = 0; i < 3; ++i) pointer.frame([&] { desk.drawDialogs(); });
+    // The field stands selected whole, so what is typed replaces it.
+    ImGui::GetIO().AddInputCharactersUTF8("levels/Level 1: The Yard");
+    pointer.frame([&] { desk.drawDialogs(); });
+    pointer.key(ImGuiKey_Enter, true);
+    pointer.frame([&] { desk.drawDialogs(); });
+    pointer.key(ImGuiKey_Enter, false);
+    for (int i = 0; i < 2; ++i) pointer.frame([&] { desk.drawDialogs(); });
+    CHECK(std::filesystem::exists(root / Roots::Folder::scenes / "levels" / "Level 1 The Yard.json"));
+}
+
 TEST("a path outside the project shows whole, and one too long for its line is cut in its middle") {
     const std::filesystem::path root   = openProject();
     const std::filesystem::path island = root / Roots::Folder::scenes / "levels" / "the_second_island";
@@ -310,6 +350,9 @@ TEST("New Project opens with no name of a canceled one, its name field taking th
     openProject();
     Bench bench;
     Desk& desk = bench.desk;
+    // Nothing makes this folder, so every name in it is free.
+    const std::filesystem::path games = std::filesystem::temp_directory_path() / scratch().filename();
+    desk.state.person.recentProjects = {(games / "harbor").string()};
     Pointer pointer;
     NewProjectDialog dialog;
     const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
@@ -345,6 +388,89 @@ TEST("New Project opens with no name of a canceled one, its name field taking th
     REQUIRE(made);
     REQUIRE(made->words.size() > 1);
     CHECK(std::filesystem::path(made->words[1]).filename() == "game");
+}
+
+TEST("New Project makes a folder of what a folder's name can hold of the one typed, and none of spaces alone") {
+    openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    // Nothing makes this folder, so every name in it is free.
+    const std::filesystem::path games = std::filesystem::temp_directory_path() / scratch().filename();
+    desk.state.person.recentProjects = {(games / "harbor").string()};
+    Pointer pointer;
+    NewProjectDialog dialog;
+    const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
+    const auto press = [&](ImGuiKey key) {
+        pointer.key(key, true);
+        frame();
+        pointer.key(key, false);
+        frame();
+    };
+    const auto create = [&](const char* name) {
+        desk.state.shell.requests.post(NewProject{});
+        // The dialog opens, its field asks for the keyboard, and the field gets it.
+        for (int i = 0; i < 3; ++i) frame();
+        ImGui::GetIO().AddInputCharactersUTF8(name);
+        frame();
+        press(ImGuiKey_Enter);
+        return desk.state.shell.requests.consume<VkmRun>();
+    };
+
+    CHECK(!create("  "));
+    press(ImGuiKey_Escape);
+    const std::optional<VkmRun> made = create("Hidden/Garden? ");
+    REQUIRE(made);
+    REQUIRE(made->words.size() > 1);
+    CHECK(std::filesystem::path(made->words[1]) == games / "HiddenGarden");
+}
+
+TEST("New Project keeps its dialog open over a folder that holds files, which vkm refuses, and makes one in an empty folder") {
+    openProject();
+    const std::filesystem::path games = scratch() / "games";
+    writeText(games / "harbor" / "notes.txt", "");
+    std::filesystem::create_directories(games / "dock");
+    Bench bench;
+    Desk& desk = bench.desk;
+    Pointer pointer;
+    NewProjectDialog dialog;
+    const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
+    const auto type = [&](const char* field, const std::string& text) {
+        ImGuiID id = 0;
+        pointer.frame([&] {
+            dialog.draw(desk.state);
+            if (!ImGui::BeginPopupModal("New Project")) return;
+            id = ImGui::GetID(field);
+            ImGui::EndPopup();
+        });
+        REQUIRE(id != 0);
+        // As a double click on the field does, this selects what it holds.
+        ImGui::ActivateItemByID(id);
+        ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+        frame();
+        ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
+        frame();
+    };
+    const auto create = [&](const std::string& name) {
+        type("##NewProjectName", name);
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiKey_Enter, down);
+            frame();
+        }
+        return desk.state.shell.requests.consume<VkmRun>();
+    };
+
+    desk.state.shell.requests.post(NewProject{});
+    frame();
+    frame();
+    type("##NewProjectParent", games.string());
+    CHECK(!create("harbor"));
+    CHECK(widthOf("New Project") > 0.0f);
+
+    const std::optional<VkmRun> made = create("dock");
+    REQUIRE(made);
+    REQUIRE(made->words.size() > 1);
+    CHECK(std::filesystem::path(made->words[1]) == games / "dock");
+    CHECK(widthOf("New Project") == 0.0f);
 }
 
 TEST("Open Project opens with no path of a canceled one, its path field taking the keys") {

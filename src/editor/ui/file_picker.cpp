@@ -120,15 +120,12 @@ void FilePicker::listWalkedFolder() {
 }
 
 void FilePicker::listUnderRoot() {
-    if (m_options.kind == Kind::Directories) {
-        for (const fs::path& folder : listFolders(m_options.root).value_or(std::vector<fs::path>{})) {
-            m_entries.push_back(fromProject(folder));
-        }
-    } else {
-        const Walk walk = m_options.recursive ? Walk::Tree : Walk::Folder;
-        for (const fs::path& file : listFiles(m_options.root, walk).value_or(std::vector<fs::path>{})) {
-            if (extensionListed(m_options.extensions, file)) m_entries.push_back(fromProject(file));
-        }
+    const bool folders = m_options.kind == Kind::Directories;
+    const auto list    = folders ? listFolders : listFiles;
+    for (const fs::path& path : list(m_options.root, Walk::Tree).value_or(std::vector<fs::path>{})) {
+        if (!folders && !extensionListed(m_options.extensions, path)) continue;
+        const std::string entry = fromProject(path);
+        if (!isMadeByTools(entry)) m_entries.push_back(entry);
     }
     std::sort(m_entries.begin(), m_entries.end());
 }

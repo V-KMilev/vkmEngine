@@ -51,7 +51,7 @@ struct Target {
 /**
  * @brief Where a rename of @p from to the typed text goes.
  *
- * A file name alone keeps the folder, and the extension must stay the same.
+ * A file name alone keeps the folder, the extension must stay the same, and Windows must take every name in it (Roots::pathOf()).
  *
  * @param from  The file's name now.
  * @param typed A name, or a path from the project's root, with or without the extension.

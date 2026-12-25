@@ -710,11 +710,6 @@ TEST("Render Settings' Reset is one step, which undo takes back at once: the pro
         });
         ImGui::ActivateItemByID(reset);
         pointer.frame(draw);
-        pointer.frame(draw);
-        for (const bool down : {true, false}) {
-            pointer.key(ImGuiKey_Enter, down);
-            pointer.frame(draw);
-        }
         CHECK(graphics.settings().exposure == unset);
         CHECK(project.render.exposure == (playing ? 3.0f : unset));
         REQUIRE(history.undoDepth() == 1u);
@@ -1115,6 +1110,45 @@ TEST("a settings window opens with the keyboard on the page it shows, not on its
     CHECK(ImGui::GetCurrentContext()->NavId == camera);
 }
 
+TEST("Preferences' Reset asks first, since undo does not reach it, and resets the page it is on alone") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    desk.state.person.panels.showPreferences = true;
+    Preferences& prefs = desk.state.person.prefs;
+    const KeyBind own{Key::J, KEY_MOD_ALT};
+    prefs.keybinds.duplicate = own;
+    prefs.camera.moveSpeed   = 42.0f;
+    Pointer pointer;
+    PreferencesPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const auto reset = [&](PreferencesPage page, ImGuiKey answer) {
+        panel.show(page);
+        ImGuiID button = 0;
+        pointer.frame([&] {
+            draw();
+            ImGui::Begin(PREFERENCES_WINDOW);
+            button = ImGui::GetID("Reset to Defaults");
+            ImGui::End();
+        });
+        ImGui::ActivateItemByID(button);
+        pointer.frame(draw);
+        pointer.frame(draw);
+        for (const bool down : {true, false}) {
+            pointer.key(answer, down);
+            pointer.frame(draw);
+        }
+    };
+
+    reset(PreferencesPage::KeysAndMouse, ImGuiKey_Escape);
+    CHECK(prefs.keybinds.duplicate == own);
+    reset(PreferencesPage::KeysAndMouse, ImGuiKey_Enter);
+    CHECK(prefs.keybinds.duplicate == EditorKeybinds{}.duplicate);
+    CHECK(prefs.camera.moveSpeed == 42.0f);
+    reset(PreferencesPage::Camera, ImGuiKey_Enter);
+    CHECK(prefs.camera.moveSpeed == CameraSettings{}.moveSpeed);
+}
+
 TEST("the frame cap row keeps to its range, a step past the top too, and shows its whole number") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -1160,6 +1194,72 @@ TEST("the frame cap row keeps to its range, a step past the top too, and shows i
     ImGui::ActivateItemByID(plus);
     pointer.frame(draw);
     CHECK(desk.state.person.prefs.fpsCap == 1000);
+}
+
+TEST("a typed frame cap counts once it is entered, and a step after the row's Reset to Default starts from the default") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    desk.state.person.panels.showPreferences = true;
+    const int& cap = desk.state.person.prefs.fpsCap;
+    Pointer pointer;
+    PreferencesPanel panel;
+    panel.show(PreferencesPage::Display);
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const auto onPage = [&](const std::function<void()>& look) {
+        pointer.frame([&] {
+            draw();
+            ImGui::Begin(PREFERENCES_WINDOW);
+            ImGui::BeginChild("Display");
+            look();
+            ImGui::EndChild();
+            ImGui::End();
+        });
+    };
+    ImGuiID field = 0;
+    ImGuiID plus  = 0;
+    onPage([&] {
+        ImGui::PushID("fpsCap");
+        field = ImGui::GetID("##v");
+        ImGui::PushID("##v");
+        plus = ImGui::GetID("+");
+        ImGui::PopID();
+        ImGui::PopID();
+    });
+
+    ImGui::ActivateItemByID(field);
+    pointer.frame(draw);
+    ImGui::GetIO().AddInputCharactersUTF8("5000");
+    pointer.frame(draw);
+    CHECK(cap == 0);
+    for (const bool down : {true, false}) {
+        pointer.key(ImGuiKey_Enter, down);
+        pointer.frame(draw);
+    }
+    CHECK(cap == 1000);
+
+    // As a right click on its label does.
+    onPage([] {
+        ImGui::PushID("FPS Cap");
+        ImGui::OpenPopupEx(ImGui::GetID("##rowMenu"));
+        ImGui::PopID();
+    });
+    ImGuiID reset = 0;
+    onPage([&] {
+        ImGui::PushID("FPS Cap");
+        if (ImGui::BeginPopup("##rowMenu")) {
+            reset = ImGui::GetID("Reset to Default");
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    });
+    REQUIRE(reset != 0);
+    ImGui::ActivateItemByID(reset);
+    pointer.frame(draw);
+    REQUIRE(cap == 0);
+    ImGui::ActivateItemByID(plus);
+    pointer.frame(draw);
+    CHECK(cap == 30);
 }
 
 TEST("the editor's grid stays off the game's picture while the game holds the view, and comes back ejected and stopped") {

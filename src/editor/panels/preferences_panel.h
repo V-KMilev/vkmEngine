@@ -9,6 +9,7 @@ struct EditorState;
 struct EditorContext;
 struct EditorKeybinds;
 struct KeyBind;
+struct Preferences;
 
 /**
  * @brief The Preferences window.
@@ -67,10 +68,13 @@ class PreferencesPanel {
          */
         void drawKeybindRow(const EditorKeybinds& keybinds, const char* label, KeyBind& bind);
 
+        /// Draw the dialog that asks whether to reset the page shown, because undo does not reach the preferences.
+        void drawReset(Preferences& prefs);
+
     private:
         PreferencesPage m_page = PreferencesPage::Camera;
 
-        int m_fpsLimitEdit = 0;  ///< The text field of the frame rate limit while it is edited.
+        bool m_confirmReset = false;  ///< Whether drawReset's dialog is open.
 
         BindWait<const char*> m_wait;  ///< The label of the row that waits for a key.
 };

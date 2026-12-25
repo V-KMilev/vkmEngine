@@ -71,14 +71,12 @@ void noteMissing(const std::string& path, const char* what) {
 FilePicker::Options pickerOf(
     const char* title,
     const std::filesystem::path& root,
-    bool recursive,
     std::vector<std::string> extensions,
     const char* hint
 ) {
     FilePicker::Options options;
     options.title      = title;
     options.root       = root;
-    options.recursive  = recursive;
     options.extensions = std::move(extensions);
     options.hint       = hint;
     return options;
@@ -88,22 +86,17 @@ std::vector<std::string> imageKinds() { return {IMAGE_EXTENSIONS.begin(), IMAGE_
 
 FilePicker::Options logoPicker(const char* title) {
     const char* hint = "An image in the project, shown on black";
-    return pickerOf(title, Roots::projectRoot(), true, imageKinds(), hint);
+    return pickerOf(title, Roots::projectRoot(), imageKinds(), hint);
 }
 
 FilePicker::Options picturePicker(const char* title) {
     const char* hint = "An image in the project, filling the screen while a scene loads";
-    return pickerOf(title, Roots::projectRoot(), true, imageKinds(), hint);
+    return pickerOf(title, Roots::projectRoot(), imageKinds(), hint);
 }
 
 void notePicture(const std::string& picture) {
     if (picture.empty()) cardNote(Note::Info, "None: the engine's own screen shows.");
     noteMissing(picture, "the engine's own screen shows.");
-}
-
-FilePicker::Options fontPicker(const char* title) {
-    std::vector<std::string> kinds(FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end());
-    return pickerOf(title, Roots::assets(), true, std::move(kinds), "A font file in the project's assets");
 }
 
 template<typename Entry>
@@ -336,7 +329,7 @@ void ProjectSettingsPanel::drawLoading(EditorContext& ec, Project& project) {
     });
     if (ImGui::Button("+  Add Scene")) {
         const char* hint = "A scene that shows a picture of its own while it loads";
-        m_newScene.open(pickerOf("Add Scene", Roots::scenes(), false, {SCENE_EXTENSION}, hint));
+        m_newScene.open(pickerOf("Add Scene", Roots::scenes(), {SCENE_EXTENSION}, hint));
     }
     std::string picked;
     if (!m_newScene.draw(picked)) return;
@@ -377,7 +370,6 @@ void ProjectSettingsPanel::drawIcon(EditorContext& ec, Rows<Project>& rows) {
     const FilePicker::Options icons = pickerOf(
         "Pick Icon",
         Roots::projectRoot(),
-        true,
         {std::string(ICON_EXTENSION)},
         "A PNG in the project: its window wears it, and its executable on Windows"
     );
@@ -411,7 +403,6 @@ void ProjectSettingsPanel::drawProject(EditorContext& ec, Project& project) {
     const FilePicker::Options scenes = pickerOf(
         "Pick Entry Scene",
         Roots::scenes(),
-        false,
         {SCENE_EXTENSION},
         "The scene a runtime boots into."
     );

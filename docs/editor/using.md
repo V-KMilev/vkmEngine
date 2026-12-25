@@ -65,7 +65,7 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 - **What belongs to the scene** is the **World** row at the top of the Hierarchy: the sky, the fog, the acoustics, the waves and the physics. It is saved and undone with the scene.
 - **How the project draws** is **Window > Render Settings**, and the rest of `project.json` is **File > Settings...**. Both change the open project at once, and each edit is a step of undo. **File > Save** writes them with the scene. An edit made in **File > Settings...** while playing stays after Stop, and undo does not reach it then.
-- **How you like the editor** is **Edit > Preferences**: how the camera feels, the snap steps, the keys. They follow you across projects. The shading, the grid and the place you looked from are kept for each project, in your own folder and never in the project's.
+- **How you like the editor** is **Edit > Preferences**: how the camera feels, the snap steps, the keys. They follow you across projects. Undo does not reach them, so **Reset to Defaults** there asks first. The shading, the grid and the place you looked from are kept for each project, in your own folder and never in the project's.
 
 ## Unsaved changes outlive a crash
 

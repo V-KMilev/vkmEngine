@@ -26,8 +26,7 @@ class FilePicker {
 
         struct Options {
             const char*              title      = "Pick asset";  ///< Also the popup's id, so each owner of a picker needs its own.
-            std::filesystem::path    root;                       ///< The folder to list, or the one a walk starts in.
-            bool                     recursive  = false;
+            std::filesystem::path    root;                       ///< Every file under it is listed, or for Directories every folder, but nothing in the folders that the tools make (Roots::PROJECT_FOLDERS). A walk starts in it.
             Kind                     kind       = Kind::Files;
             std::vector<std::string> extensions;                 ///< In lowercase, such as {".png", ".jpg"}. Empty lists every file. Ignored for Directories.
             std::string              hint;                       ///< A line above the list. Empty for none.

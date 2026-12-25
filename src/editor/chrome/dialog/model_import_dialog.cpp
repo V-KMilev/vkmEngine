@@ -15,7 +15,6 @@ void ModelImportDialog::draw(EditorState& state) {
         FilePicker::Options options;
         options.title      = "Import Model";
         options.root       = Roots::assets();
-        options.recursive  = true;
         options.extensions.assign(MODEL_EXTENSIONS.begin(), MODEL_EXTENSIONS.end());
         options.hint       = "glTF / GLB / OBJ / FBX; Ctrl or Shift picks several";
         options.many       = true;

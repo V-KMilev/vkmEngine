@@ -23,7 +23,6 @@ void PlacePrefabDialog::draw(EditorContext& ec) {
             FilePicker::Options options;
             options.title      = "Place Prefab";
             options.root       = Roots::prefabs();
-            options.recursive  = true;
             options.extensions = {SCENE_EXTENSION};
             options.glyph      = EditorIcon::Prefab;
             options.confirm    = "Place";

@@ -7,7 +7,7 @@ namespace Vkm::Engine {
 struct EditorState;
 
 /**
- * @brief The "Open Scene" picker, which lists the scenes in the project's scenes/ folder.
+ * @brief The "Open Scene" picker, which lists every scene under the project's scenes/ folder.
  */
 class OpenSceneDialog {
     public:

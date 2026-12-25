@@ -123,9 +123,6 @@ void PreferencesPanel::draw(EditorContext& ec) {
     m_page = static_cast<PreferencesPage>(page);
     m_wait.endOnControlPress();
 
-    // Doing it in every frame would undo what the user types.
-    if (ImGui::IsWindowAppearing()) m_fpsLimitEdit = state.person.prefs.fpsCap;
-
     SettingsFooter footer;
     switch (m_page) {
         case PreferencesPage::Camera:
@@ -143,14 +140,12 @@ void PreferencesPanel::draw(EditorContext& ec) {
     }
     // No shortcut works while a row waits, so stop waiting when the row is not on the screen.
     if (m_page != PreferencesPage::KeysAndMouse) m_wait.stop();
-    if (!endSettingsWindow(footer)) return;
-
-    if (m_page == PreferencesPage::Camera) {
-        state.person.prefs.camera = CameraSettings{};
-    } else {
-        state.person.prefs.keybinds = EditorKeybinds{};
+    if (endSettingsWindow(footer)) {
+        // A row that waits would take the key that answers the dialog.
         m_wait.stop();
+        m_confirmReset = true;
     }
+    drawReset(state.person.prefs);
 }
 
 void PreferencesPanel::drawCameraPage(EditorState& state) {
@@ -178,15 +173,14 @@ void PreferencesPanel::drawDisplayPage(EditorState& state) {
     rows.row<&Preferences::uiScale>("%.2fx");
     rows.row<&Preferences::windowMode>();
     rows.row<&Preferences::vsync>();
-    // Typed text counts only when the field is left or Enter is pressed. InputInt asserts on EnterReturnsTrue, so this looks for its text field, which has the id of the label.
-    rows.rowWith<&Preferences::fpsCap>([&](int& cap, const FieldInfo& info, MixedParts) {
+    // Typed text counts only when the field is left or Enter is pressed. InputInt asserts on EnterReturnsTrue, so this looks for its text field, which has the id of the label and keeps the text meanwhile.
+    rows.rowWith<&Preferences::fpsCap>([](int& cap, const FieldInfo& info, MixedParts) {
         ImGui::SetNextItemWidth(-1.0f);
-        const ImGuiID field   = ImGui::GetID("##v");
-        const bool    changed = ImGui::InputInt("##v", &m_fpsLimitEdit, 30, 100);
-        m_fpsLimitEdit = std::clamp(m_fpsLimitEdit, static_cast<int>(info.min), static_cast<int>(info.max));
-        const bool taken = (changed && ImGui::GetActiveID() != field) || ImGui::IsItemDeactivatedAfterEdit();
-        if (taken) cap = m_fpsLimitEdit;
-        return taken;
+        const ImGuiID field = ImGui::GetID("##v");
+        int typed = cap;
+        if (!ImGui::InputInt("##v", &typed, 30, 100) || ImGui::GetActiveID() == field) return false;
+        cap = std::clamp(typed, static_cast<int>(info.min), static_cast<int>(info.max));
+        return true;
     });
 }
 
@@ -227,6 +221,21 @@ void PreferencesPanel::drawKeybinds(EditorState& state) {
         }
         drawKeybindRow(state.person.prefs.keybinds, e.label, state.person.prefs.keybinds.*e.field);
     }
+}
+
+void PreferencesPanel::drawReset(Preferences& prefs) {
+    if (!beginDialog("Reset to Defaults", m_confirmReset)) return;
+    const bool keys = m_page == PreferencesPage::KeysAndMouse;
+    ImGui::TextUnformatted(keys ? "Reset every key to its default?" : "Reset the camera's settings to their defaults?");
+    ImGui::TextDisabled("Undo cannot bring yours back.");
+
+    DialogChoice choice{"Reset"};
+    choice.destructive = true;
+    if (dialogButtons(m_confirmReset, choice) == DialogResult::Confirm) {
+        if (keys) prefs.keybinds = EditorKeybinds{};
+        else      prefs.camera = CameraSettings{};
+    }
+    endDialog();
 }
 
 } // namespace Vkm::Engine

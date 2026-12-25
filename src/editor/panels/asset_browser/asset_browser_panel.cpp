@@ -353,7 +353,6 @@ void AssetBrowserPanel::openTextureImport() {
     FilePicker::Options options;
     options.title      = "Import Texture";
     options.root       = Roots::assets();
-    options.recursive  = true;
     options.extensions.assign(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end());
     options.hint       = "PNG / JPG / TGA / BMP, read as color (sRGB); Ctrl or Shift picks several";
     options.many       = true;
@@ -372,7 +371,6 @@ void AssetBrowserPanel::openSoundImport() {
     FilePicker::Options options;
     options.title      = "Import Sound";
     options.root       = Roots::assets();
-    options.recursive  = true;
     options.extensions.assign(AUDIO_EXTENSIONS.begin(), AUDIO_EXTENSIONS.end());
     options.hint       = "WAV / MP3 / FLAC; Ctrl or Shift picks several";
     options.many       = true;
@@ -391,7 +389,6 @@ void AssetBrowserPanel::openFontImport() {
     FilePicker::Options options;
     options.title      = "Import Font";
     options.root       = Roots::assets();
-    options.recursive  = true;
     options.extensions.assign(FONT_EXTENSIONS.begin(), FONT_EXTENSIONS.end());
     options.hint       = "TTF / OTF; Ctrl or Shift picks several";
     options.many       = true;

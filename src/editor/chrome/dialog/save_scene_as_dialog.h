@@ -29,11 +29,8 @@ class SaveSceneAsDialog {
         void draw(EditorContext& ec);
 
     private:
-        static constexpr const char* DEFAULT_STEM = "scene";  ///< The name that the first Save As offers, without its extension.
-
-    private:
         bool m_open      = false;
-        char m_name[256] = {};  ///< The name given last is offered again.
+        char m_name[256] = {};  ///< The name in the field: each time the dialog opens, one that no scene has.
 };
 
 } // namespace Vkm::Engine

@@ -45,7 +45,6 @@ bool pickHdr(std::string& path, FilePicker& picker) {
     FilePicker::Options options;
     options.title      = "Pick Environment HDR";
     options.root       = Roots::projectRoot();
-    options.recursive  = true;
     options.extensions = {std::string(HDR_EXTENSION)};
     return picker.pathRow(path, options);
 }

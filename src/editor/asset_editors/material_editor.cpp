@@ -450,7 +450,6 @@ void MaterialEditor::openTexturePicker(MaterialMapMember member, TextureUsage us
     FilePicker::Options options;
     options.title      = "Pick Texture";
     options.root       = Roots::assets();
-    options.recursive  = true;
     options.extensions.assign(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end());
     options.hint       = std::string("Read as ") + Reflect::enumName(usage);
     options.glyph      = EditorIcon::Texture;

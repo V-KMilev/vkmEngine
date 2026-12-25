@@ -203,7 +203,7 @@ TEST("a rename whose undo is refused leaves the history, which goes on with the 
     CHECK(!desk.scene().isAlive(crate));
 }
 
-TEST("a rename to a taken name or another extension is refused, and moves nothing") {
+TEST("a rename to a taken name, another extension or a name that Windows refuses is refused, and moves nothing") {
     Bench bench;
     Desk& desk = bench.desk;
     const fs::path root = openProject();
@@ -216,6 +216,10 @@ TEST("a rename to a taken name or another extension is refused, and moves nothin
     CHECK(desk.said("is taken"));
     CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, "brick.jpg"));
     CHECK(desk.said("keeps its extension"));
+    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, "wall: north"));
+    CHECK(desk.said("takes assets/textures/wall north.png"));
+    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, "walls: north/brick"));
+    CHECK(desk.said("takes walls north/brick.png"));
     CHECK(holds(root / yard.brick, png(60)));
     CHECK(desk.resources().get(brick).name() == yard.brick);
     CHECK(desk.state.document.commands.undoDepth() == 0u);

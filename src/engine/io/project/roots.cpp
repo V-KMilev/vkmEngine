@@ -120,6 +120,15 @@ void setProjectRoot(const std::filesystem::path& path) {
 
 std::filesystem::path projectRoot() { return projectOverride(); }
 
+std::filesystem::path pathOf(const std::string& typed) {
+    std::filesystem::path path;
+    for (const std::filesystem::path& part : std::filesystem::path(typed)) {
+        const std::string name = fileNameOf(part.string());
+        if (!name.empty()) path /= name;
+    }
+    return path;
+}
+
 std::filesystem::path playerRoot(const std::string& game) {
     return gameFolder(Platform::userConfigDir(), game);
 }
