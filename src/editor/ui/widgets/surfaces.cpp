@@ -148,7 +148,7 @@ void tilePlates(float face) {
     const float bar    = std::round(ImGui::GetTextLineHeight() * 0.5f);
     const float inset  = std::round(face * 0.17f);
     const Sheen sheen  = sheenAcross(at.x, room.x);
-    const int cols     = std::max(1, static_cast<int>((room.x + space.x) / (face + space.x)));
+    const int cols     = tileColumns(face);
     const int rows     = std::max(1, static_cast<int>((room.y + space.y) / (face + line + space.y)));
     const float round  = EditorStyle::px(EditorStyle::RADIUS_POPUP);
     for (int r = 0; r < rows; ++r) {
@@ -227,6 +227,12 @@ void pickedRing(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding) {
     const ImVec2 from(min.x - out, min.y - out);
     const ImVec2 to(max.x + out, max.y + out);
     dl->AddRect(from, to, color, rounding + out, 0, out);
+}
+
+int tileColumns(float face) {
+    // The last tile needs no gap after it.
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    return std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + gap) / (face + gap)));
 }
 
 bool pictureSlot(const char* id, GpuTextureId picture, float side) {

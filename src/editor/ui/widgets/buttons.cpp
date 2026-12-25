@@ -62,6 +62,10 @@ void centerNextItem(float width) {
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, room * 0.5f));
 }
 
+void flowTo(float width) {
+    ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+}
 
 bool segmentedControl(const char* id, const Segment* segments, int count, int* chosen) {
     ImGui::PushID(id);

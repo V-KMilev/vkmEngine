@@ -158,12 +158,6 @@ void AssetBrowserPanel::drawRail(EditorContext& ec) {
 
 namespace {
 
-// Goes on along the line when the next control fits in what is left of it, and on the next line when it does not.
-void flowTo(float width) {
-    ImGui::SameLine();
-    if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
-}
-
 // Why a clip cannot be heard although nothing is wrong with it. With a muted mix it even looks as if it plays.
 const char* silenceOf(const Audio::Device& device) {
     if (!device.isPlaying()) return "No audio device is playing now.";

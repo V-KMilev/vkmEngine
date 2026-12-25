@@ -18,6 +18,8 @@
 #include "session/world_changes.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/file_picker.h"
+#include "ui/style/editor_style.h"
+#include "ui/widgets/surfaces.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -403,6 +405,25 @@ TEST("a picker given pictures shows its files as tiles, and asks a picture not s
     CHECK(shown.size() == 3u);
     CHECK(lastFrame >= 3);
     CHECK(asks["images/a.png"] >= 2);
+}
+
+TEST("a grid as wide as five tiles and the four gaps between them shows five in a row") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+
+    const float face = EditorStyle::px(EditorStyle::TILE);
+    int inFirstRow   = 0;
+    pointer.frame([&] {
+        const float width = 5.0f * face + 4.0f * ImGui::GetStyle().ItemSpacing.x;
+        ImGui::BeginChild("##grid", ImVec2(width, Pointer::HEIGHT * 0.5f));
+        const float top = ImGui::GetCursorScreenPos().y;
+        tileGrid(10, face, [&](int) {
+            ImGui::Dummy(ImVec2(face, face));
+            if (ImGui::GetItemRectMin().y == top) ++inFirstRow;
+        });
+        ImGui::EndChild();
+    });
+    CHECK(inFirstRow == 5);
 }
 
 TEST("an asset slot's list is a tile for none then each asset, a search leaves out none and what it does not find, and a click picks a tile") {

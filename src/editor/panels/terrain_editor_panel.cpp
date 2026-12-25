@@ -109,7 +109,7 @@ ImVec4 albedoTint(const ResourceManager& resources, MaterialHandle handle) {
 float tileEdge(float least, int& columns) {
     const float gap   = ImGui::GetStyle().ItemSpacing.x;
     const float avail = ImGui::GetContentRegionAvail().x;
-    columns = std::max(1, static_cast<int>((avail + gap) / (least + gap)));
+    columns = tileColumns(least);
     return std::floor((avail - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns));
 }
 

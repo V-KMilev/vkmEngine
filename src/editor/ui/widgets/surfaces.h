@@ -66,6 +66,14 @@ struct TileFace {
 bool tile(const char* id, const TileFace& face, float edge, bool on, const char* caption = nullptr);
 
 /**
+ * @brief How many tiles fit side by side in the width left.
+ *
+ * @param face The side of a tile, in screen pixels.
+ * @return At least 1.
+ */
+int tileColumns(float face);
+
+/**
  * @brief Lay out @p count tiles in rows that fill the width left.
  *
  * @param count The number of tiles.
@@ -74,8 +82,7 @@ bool tile(const char* id, const TileFace& face, float edge, bool on, const char*
  */
 template <typename DrawTile>
 void tileGrid(int count, float face, DrawTile&& draw) {
-    const float step = face + ImGui::GetStyle().ItemSpacing.x;
-    const int   cols = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().x / step));
+    const int cols = tileColumns(face);
     ImGuiListClipper clipper;
     clipper.Begin((count + cols - 1) / cols);
     while (clipper.Step()) {

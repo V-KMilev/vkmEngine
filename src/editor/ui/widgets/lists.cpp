@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 
 #include "ui/style/editor_style.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -18,6 +19,8 @@ namespace {
 constexpr size_t SEARCH_FROM       = 8;       ///< A list with more rows than this gets a search field.
 constexpr int    SEARCH_LIST_ROWS  = 16;      ///< How many rows the list shows before it scrolls.
 constexpr float  SEARCH_LIST_WIDTH = 360.0f;  ///< The widest a list grows when its field is narrower, in design pixels.
+
+constexpr float RAIL_GAP = 20.0f;  ///< Between a rail and what stands beside it, in design pixels.
 
 } // namespace
 
@@ -84,7 +87,6 @@ int searchComboRows(const std::vector<ComboRow>& rows) {
 namespace {
 
 // In design pixels.
-constexpr float PICKER_RAIL_WIDTH  = 140.0f;
 constexpr float PICKER_LIST_HEIGHT = 420.0f;
 constexpr float PICKER_CELL_HEIGHT = 34.0f;
 constexpr float PICKER_GLYPH_CHIP  = 26.0f;   ///< The side of the plate behind an item's icon.
@@ -108,26 +110,6 @@ void listShown(SectionedPicker& picker) {
     }
 }
 
-bool pickerSection(const char* label, bool chosen) {
-    const ImVec2 at    = ImGui::GetCursorScreenPos();
-    const float width  = ImGui::GetContentRegionAvail().x;
-    const float height = EditorStyle::px(EditorStyle::LIST_ROW);
-    const bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
-    ImDrawList* dl     = ImGui::GetWindowDrawList();
-    if (chosen || ImGui::IsItemHovered()) {
-        const ImVec4& fill = chosen ? EditorStyle::RAISED : ImGui::GetStyleColorVec4(ImGuiCol_HeaderHovered);
-        const ImVec2  max(at.x + width, at.y + height);
-        dl->AddRectFilled(at, max, ImGui::GetColorU32(fill), EditorStyle::px(EditorStyle::RADIUS_FIELD));
-    }
-    const ImU32 ink = ImGui::GetColorU32(chosen ? EditorStyle::TEXT : EditorStyle::TEXT_LABEL);
-    const ImVec2 textAt(
-        at.x + EditorStyle::px(EditorStyle::PAD),
-        at.y + (height - ImGui::GetTextLineHeight()) * 0.5f
-    );
-    dl->AddText(textAt, ink, label);
-    return clicked;
-}
-
 void pickerHeading(const char* heading, bool& first) {
     if (!first) ImGui::Dummy(ImVec2(0.0f, EditorStyle::px(EditorStyle::TIGHT)));
     first = false;
@@ -138,13 +120,19 @@ void pickerHeading(const char* heading, bool& first) {
     ImGui::PopFont();
 }
 
+float pickerChipWidth(const PickerItem& item) {
+    const float ends = EditorStyle::px(EditorStyle::PAD) * 2.0f + EditorStyle::px(EditorStyle::FIELD_HEIGHT) * 0.25f;
+    const float icon = ImGui::GetFontSize() + EditorStyle::px(EditorStyle::TIGHT);
+    return ends + icon + ImGui::CalcTextSize(item.label.c_str()).x;
+}
+
 bool pickerChip(const PickerItem& item) {
     const ImVec2 at    = ImGui::GetCursorScreenPos();
+    const float width  = pickerChipWidth(item);
     const float height = EditorStyle::px(EditorStyle::FIELD_HEIGHT);
     const float side   = ImGui::GetFontSize();
     const float pad    = EditorStyle::px(EditorStyle::PAD);
     const float textX  = pad + side + EditorStyle::px(EditorStyle::TIGHT);
-    const float width  = textX + ImGui::CalcTextSize(item.label.c_str()).x + pad + height * 0.25f;
     const bool clicked = ImGui::InvisibleButton("##chip", ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
     if (item.tip) ImGui::SetItemTooltip("%s", item.tip);
@@ -223,7 +211,8 @@ void pickerKey(const char* key, const char* does) {
 }
 
 bool drawPickerSearch(SectionedPicker& picker, float width, const char* hint, bool keys) {
-    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    // The search takes the keyboard back after a click on a section, so that the arrows and Enter go on working on the list.
+    if (ImGui::IsWindowAppearing() || !ImGui::IsAnyItemActive()) ImGui::SetKeyboardFocusHere();
     const bool typed  = picker.search[0] != '\0';
     const bool escape = keys && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     const bool moved  = searchField("##search", picker.search, sizeof(picker.search), width, hint);
@@ -234,26 +223,24 @@ bool drawPickerSearch(SectionedPicker& picker, float width, const char* hint, bo
     return moved;
 }
 
-bool drawPickerSections(SectionedPicker& picker, const ImVec2& size, bool searching) {
+bool drawPickerSections(SectionedPicker& picker, float height, bool searching) {
     bool moved = false;
-    ImGui::BeginChild("##sections", size);
-    if (pickerSection("All", searching || picker.section == SectionedPicker::ALL)) {
+    beginRail("##sections", height);
+    if (railRow(EditorIcon::None, "All", searching || picker.section == SectionedPicker::ALL)) {
         picker.section   = SectionedPicker::ALL;
         picker.search[0] = '\0';
         moved            = true;
     }
     for (int section = 0; section < static_cast<int>(picker.sections.size()); ++section) {
         if (!sectionOffers(picker, section)) continue;
-        if (pickerSection(
-            picker.sections[static_cast<size_t>(section)],
-            !searching && picker.section == section
-        )) {
+        const char* name = picker.sections[static_cast<size_t>(section)];
+        if (railRow(EditorIcon::None, name, !searching && picker.section == section)) {
             picker.section   = section;
             picker.search[0] = '\0';
             moved            = true;
         }
     }
-    ImGui::EndChild();
+    endRail();
     return moved;
 }
 
@@ -273,8 +260,8 @@ const PickerItem* drawPickerRecent(const SectionedPicker& picker, bool& first) {
     const PickerItem* picked = nullptr;
     pickerHeading("Recent", first);
     for (size_t k = 0; k < picker.recent.size(); ++k) {
-        if (k > 0) ImGui::SameLine();
         const PickerItem& item = picker.items[static_cast<size_t>(picker.recent[k])];
+        if (k > 0) flowTo(pickerChipWidth(item));
         ImGui::PushID(static_cast<int>(k));
         if (pickerChip(item)) picked = &item;
         ImGui::PopID();
@@ -329,8 +316,7 @@ const PickerItem* drawSectionedPicker(SectionedPicker& picker, const char* hint,
 
     // ImGui's keyboard navigation would move a second highlight through the panes.
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-    const float railWidth = EditorStyle::px(PICKER_RAIL_WIDTH);
-    moved = drawPickerSections(picker, ImVec2(railWidth, height), searching) || moved;
+    moved = drawPickerSections(picker, height, searching) || moved;
     listShown(picker);
     const bool stepped = stepPickerHot(picker, keys, moved);
     const bool entered = ImGui::IsKeyPressed(ImGuiKey_Enter)
@@ -338,8 +324,7 @@ const PickerItem* drawSectionedPicker(SectionedPicker& picker, const char* hint,
     const PickerItem* picked = nullptr;
     if (keys && picker.hot >= 0 && entered) picked = &picker.items[static_cast<size_t>(picker.hot)];
 
-    ImGui::SameLine();
-    const float paneWidth = width - railWidth - ImGui::GetStyle().ItemSpacing.x;
+    const float paneWidth = width - EditorStyle::px(EditorStyle::RAIL_WIDTH) - EditorStyle::px(RAIL_GAP);
     if (const PickerItem* clicked = drawPickerItems(picker, ImVec2(paneWidth, height), searching, stepped)) {
         picked = clicked;
     }
@@ -354,12 +339,6 @@ const PickerItem* drawSectionedPicker(SectionedPicker& picker, const char* hint,
     if (picked) ImGui::CloseCurrentPopup();
     return picked;
 }
-
-namespace {
-
-constexpr float RAIL_GAP = 20.0f;  ///< Between a rail and what stands beside it, in design pixels.
-
-} // namespace
 
 bool rowPill(const char* id, float width, bool selected, float height) {
     const ImGuiStyle& style = ImGui::GetStyle();
@@ -427,11 +406,11 @@ ListRowResult listRow(const ListRow& row) {
     return result;
 }
 
-void beginRail(const char* id) {
+void beginRail(const char* id, float height) {
     // NavFlattened lets a window open with the focus on one of the rail's rows (ImGui::SetItemDefaultFocus).
     ImGui::BeginChild(
         id,
-        ImVec2(EditorStyle::px(EditorStyle::RAIL_WIDTH), 0.0f),
+        ImVec2(EditorStyle::px(EditorStyle::RAIL_WIDTH), height),
         ImGuiChildFlags_NavFlattened
     );
 }
@@ -452,9 +431,10 @@ bool railRow(EditorIcon icon, const char* label, bool selected, const char* coun
     const float  reach = ImGui::GetContentRegionAvail().x;
     const float  side  = ImGui::GetFontSize();
     const float  left  = EditorStyle::px(EditorStyle::PAD);
-    const float  textX = left + side + EditorStyle::px(EditorStyle::TIGHT);
     const float  words = ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x;
 
+    float textX = left;
+    if (icon != EditorIcon::None) textX += side + EditorStyle::px(EditorStyle::TIGHT);
     const bool clicked = rowPill(label, textX + words, selected, EditorStyle::px(EditorStyle::LIST_ROW));
 
     ImDrawList* dl    = ImGui::GetWindowDrawList();

@@ -55,6 +55,13 @@ bool emptyStateAction(const char* label);
  */
 void centerNextItem(float width);
 
+/**
+ * @brief Go on along the line when the next item fits in what is left of it, and on the next line when it does not.
+ *
+ * @param width The next item's width, in screen pixels.
+ */
+void flowTo(float width);
+
 /// One choice of a segmented control.
 struct Segment {
     const char*   label   = "";       ///< Does not need to be unique.

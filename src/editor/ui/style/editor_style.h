@@ -152,7 +152,7 @@ inline constexpr float TILE = 84.0f;  ///< A picker's tiles always have this siz
 
 inline constexpr float TOAST_WIDTH = 420.0f;  ///< Text that needs more than two lines of this width is cut.
 
-inline constexpr float RAIL_WIDTH = 150.0f;  ///< The list at the left of the Assets window and of a settings window.
+inline constexpr float RAIL_WIDTH = 150.0f;  ///< The list at the left of the Assets window, of a settings window, and of what Create and Add Component open.
 
 inline constexpr float SEARCH_WIDTH = 220.0f;  ///< In the toolbar of the Assets window and of the Console.
 

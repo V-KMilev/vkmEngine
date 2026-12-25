@@ -181,9 +181,10 @@ ListRowResult listRow(const ListRow& row);
  *
  * Fill it with railRow.
  *
- * @param id The id of the rail's child window.
+ * @param id     The id of the rail's child window.
+ * @param height In screen pixels, or 0 for the rest of the window's height.
  */
-void beginRail(const char* id);
+void beginRail(const char* id, float height = 0.0f);
 
 /**
  * @brief End the rail.
@@ -195,7 +196,7 @@ void endRail();
 /**
  * @brief Draw one row of a rail: an icon, a name and, when given, a count at the right end.
  *
- * @param icon     The row's icon.
+ * @param icon     The row's icon, or None, which leaves no room for one.
  * @param label    The name, which is also the row's id in the rail.
  * @param selected Whether this row's content is the one shown.
  * @param count    A short text in the hint color, or null for none.

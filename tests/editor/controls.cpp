@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -57,6 +58,60 @@ void click(Pointer& pointer, const ImVec2& at, Draw&& draw) {
     pointer.frame(draw);
     pointer.button(false);
     pointer.frame(draw);
+}
+
+// A sectioned picker in an open popup, with the keyboard navigation on, as in the editor.
+struct OpenPicker {
+    Pointer         pointer;
+    SectionedPicker offer;
+    SectionedPicker picker;
+    std::string     chosen;
+    bool            open = false;
+
+    explicit OpenPicker(SectionedPicker offered) : offer(std::move(offered)) {
+        applyEditorTheme(1.0f);
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        pointer.frame([] { ImGui::OpenPopup("##picker"); });
+        frame();
+        frame();
+    }
+
+    void draw() {
+        if (ImGui::BeginPopup("##picker")) {
+            const auto gather = [&](SectionedPicker& emptied) { emptied = offer; };
+            const PickerItem* picked = sectionedPicker(picker, "Search", "makes it", gather);
+            if (picked) chosen = picked->label;
+            ImGui::EndPopup();
+        }
+        open = ImGui::IsPopupOpen("##picker");
+    }
+
+    void frame() { pointer.frame([&] { draw(); }); }
+
+    void press(ImGuiKey key) {
+        pointer.key(key, true);
+        frame();
+        pointer.key(key, false);
+        frame();
+    }
+};
+
+SectionedPicker lightsAndShapes() {
+    SectionedPicker offer;
+    offer.sections = {"Lights", "Shapes"};
+    offer.items    = {
+        {"Cube", EditorIcon::Cube, 1, 0, {}},
+        {"Sun", EditorIcon::LightDir, 0, 0, {}},
+        {"Cone", EditorIcon::Cone, 1, 0, {}}
+    };
+    return offer;
+}
+
+const ImGuiWindow* childWindow(const char* name) {
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (std::string(window->Name).find(name) != std::string::npos) return window;
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -394,54 +449,53 @@ TEST("Escape empties a long list's search, and the next one closes the list") {
 }
 
 TEST("a sectioned picker lists its sections' items in their order, a search finds them in any, and Down then Enter picks the next found") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    SectionedPicker picker;
-    std::string     chosen;
-    const auto gather = [](SectionedPicker& emptied) {
-        emptied.sections = {"Lights", "Shapes"};
-        emptied.items    = {
-            {"Cube", EditorIcon::Cube, 1, 0, {}},
-            {"Sun", EditorIcon::LightDir, 0, 0, {}},
-            {"Cone", EditorIcon::Cone, 1, 0, {}}
-        };
-    };
-    const auto draw = [&] {
-        if (!ImGui::BeginPopup("##picker")) return;
-        const PickerItem* picked = sectionedPicker(picker, "Search", "makes it", gather);
-        if (picked) chosen = picked->label;
-        ImGui::EndPopup();
-    };
-    pointer.frame([&] {
-        ImGui::OpenPopup("##picker");
-        draw();
-    });
-    pointer.frame(draw);
+    OpenPicker shapes(lightsAndShapes());
     // The first one listed is the hot one.
-    CHECK(picker.shown == std::vector<int>{1, 0, 2});
-    CHECK(picker.hot == 1);
+    CHECK(shapes.picker.shown == std::vector<int>{1, 0, 2});
+    CHECK(shapes.picker.hot == 1);
 
     // The search has the keyboard as the picker opens.
     ImGui::GetIO().AddInputCharactersUTF8("c");
-    pointer.frame(draw);
-    CHECK(picker.shown == std::vector<int>{0, 2});
-    CHECK(picker.hot == 0);
-    pointer.key(ImGuiKey_DownArrow, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_DownArrow, false);
-    pointer.frame(draw);
-    CHECK(picker.hot == 2);
-    pointer.key(ImGuiKey_Enter, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Enter, false);
-    bool open = true;
-    pointer.frame([&] {
-        draw();
-        open = ImGui::IsPopupOpen("##picker");
-    });
-    CHECK(chosen == "Cone");
-    CHECK(!open);
+    shapes.frame();
+    CHECK(shapes.picker.shown == std::vector<int>{0, 2});
+    CHECK(shapes.picker.hot == 0);
+    shapes.press(ImGuiKey_DownArrow);
+    CHECK(shapes.picker.hot == 2);
+    shapes.press(ImGuiKey_Enter);
+    CHECK(shapes.chosen == "Cone");
+    CHECK(!shapes.open);
+}
+
+TEST("a click on a sectioned picker's section lists its items alone, where Down then Enter picks the next one") {
+    OpenPicker shapes(lightsAndShapes());
+    const ImGuiWindow* rail = childWindow("##sections");
+    REQUIRE(rail != nullptr);
+    // The third row, after All and Lights.
+    const float third = rail->Pos.y + EditorStyle::px(EditorStyle::LIST_ROW) * 2.5f;
+    click(shapes.pointer, ImVec2(rail->Rect().GetCenter().x, third), [&] { shapes.draw(); });
+    CHECK(shapes.picker.section == 1);
+    CHECK(shapes.picker.shown == std::vector<int>{0, 2});
+    CHECK(shapes.open);
+
+    shapes.press(ImGuiKey_DownArrow);
+    shapes.press(ImGuiKey_Enter);
+    CHECK(shapes.chosen == "Cone");
+}
+
+TEST("a sectioned picker's recent items go on over a second line when their names are too long for one") {
+    SectionedPicker offer;
+    offer.sections = {"Lights"};
+    offer.items    = {
+        {"Directional Light", EditorIcon::LightDir, 0, 0, {}},
+        {"Reflection Probe", EditorIcon::Probe, 0, 0, {}},
+        {"Irradiance Volume", EditorIcon::Volume, 0, 0, {}}
+    };
+    offer.recent = {0, 1, 2};
+    OpenPicker lights(std::move(offer));
+    const ImGuiWindow* list = childWindow("##items");
+    REQUIRE(list != nullptr);
+    CHECK(list->ContentSize.x > 0.0f);
+    CHECK(list->ContentSize.x <= list->WorkRect.GetWidth());
 }
 
 TEST("a number, a vector's axis, a slider and a color standing for values that differ show a dash in place of theirs, until held") {
