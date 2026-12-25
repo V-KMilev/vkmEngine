@@ -193,8 +193,6 @@ class GLBackend : public RenderBackend {
         /**
          * @brief The world's lightmaps, as the last frame that read the world left them.
          *
-         * For tests.
-         *
          * @return The backend's.
          */
         const GLLightmaps& lightmaps() const { return m_lightmaps; }

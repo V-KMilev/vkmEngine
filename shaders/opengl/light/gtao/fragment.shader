@@ -112,7 +112,7 @@ void main() {
             float st  = (float(t) - 0.5 * noise) / float(STEPS);
             vec2  off = radiusUV * st;
 
-            // Far steps read coarser levels; 3.3 puts the first coarser level at ten pixels.
+            // Far steps read coarser levels: less 3.3, the first begins at fourteen pixels.
             float mip = clamp(log2(length(off * u_camera.viewport)) - 3.3, 0.0, u_maxMip);
 
             cHorizon2 = horizonAt(uv + off, mip, P, onViewmodel, lens, V, low2, cHorizon2);

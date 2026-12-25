@@ -110,7 +110,7 @@ A `UISetting` on a slider, a toggle or a choice ties it to one of the choices th
 | `FieldOfView` | the vertical field of view in degrees, which a camera with `takesPlayerFov` draws at; the active camera's own until the player chooses |
 | `Quality` | the tier, by `GraphicsPreset`'s order from 0, and none while the settings match no tier |
 | `Shadows` | the shadows' resolution, by its place in `RenderSettings::SHADOW_RESOLUTIONS` from 0 |
-| `SoftShadows` | 1 filters the shadows a sun with a size casts, 0 compares once |
+| `SoftShadows` | 1 filters the shadows of what moves under a sun with a size, 0 compares once |
 | `AntiAliasing` | the MSAA samples, by their place in `RenderSettings::MSAA_SAMPLE_COUNTS` from 0, where 0 is none |
 | `TextureFiltering` | the anisotropic samples, 1 or more |
 | `AmbientOcclusion` | 1 on, 0 off |

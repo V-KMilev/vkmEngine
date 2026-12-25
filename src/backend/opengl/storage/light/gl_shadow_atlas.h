@@ -207,7 +207,7 @@ class GLShadowAtlas {
         };
 
     private:
-        /// Makes the point lights' cubes at their first face drawn: a scene with none holds none.
+        /// Makes the point lights' cubes at their first face drawn: in every game, as the stand-ins draw one (GLStandIns).
         void makeCubes();
 
         /// Restricts draws to a rectangle of the bound @p target and clears it to the far plane.

@@ -241,7 +241,7 @@ A light in the scene, placed and turned by the entity's Transform. `#include "ec
 | `shadows` | `LightShadows` | `LightShadows::Live` | None, Live, Baked | Live, drawn each frame; Baked, for one that never moves: fixed meshes' shadows in it are baked |
 | `shadowDistance` | `float` | `DEFAULT_SHADOW_DISTANCE` | 1 to 1000 | How far from the camera a sun's shadows reach |
 | `shadowPriority` | `int` | `0` | -100 to 100 | When the atlas is full, the highest keep their shadows, then the nearest |
-| `sourceRadius` | `float` | `glm::radians(0.5)` | 0 to 2 | Its source's size: the larger, the softer; the sun is 0.27 deg |
+| `sourceRadius` | `float` | `glm::radians(0.5)` | 0 to 2 | Its source's size: a larger one has a wider highlight and softer baked shadows; the sun is 0.27 deg |
 | `flicker` | `float` | `0` | 0 to 1 | How deep it wavers, as a fire does: 0 steady, 1 to dark |
 | `inCaptures` | `bool` | `true` |  | Off for one that never holds still, or nearby probes never settle |
 
@@ -252,7 +252,7 @@ Reflections and indirect light for the inside of a box, such as a room. `#includ
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `halfExtents` | `glm::vec3` | `glm::vec3(5)` | 0.1 to 1000 | Half its box, which should match the room's walls |
-| `falloff` | `float` | `0.2` | 0 to 1 | The share of the box over which it fades to the sky |
+| `falloff` | `float` | `0.2` | 0 to 1 | The share of the box over which it fades into a larger probe around it, or the sky |
 
 ## Net
 

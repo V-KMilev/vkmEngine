@@ -20,5 +20,5 @@ struct ReflectionProbe {
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::ReflectionProbe)
     VKM_F(halfExtents, 0.1f, 1000.0f, "Half its box, which should match the room's walls")
-    VKM_F(falloff, 0.0f, 1.0f, "The share of the box over which it fades to the sky")
+    VKM_F(falloff, 0.0f, 1.0f, "The share of the box over which it fades into a larger probe around it, or the sky")
 VKM_REFLECT_END()

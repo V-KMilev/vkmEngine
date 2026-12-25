@@ -7,7 +7,7 @@ namespace Vkm::Engine {
 /**
  * @brief The render limits a game may count on, whatever the backend.
  *
- * The backend writes them into every shader's prelude; never declare one in a shader. See docs/render/lighting-inside.md, "Limits and the shader prelude".
+ * The backend writes those its shaders read into every shader's prelude; never declare one in a shader. See docs/render/lighting-inside.md, "Limits and the shader prelude".
  */
 namespace Config {
 

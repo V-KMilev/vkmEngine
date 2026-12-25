@@ -14,7 +14,7 @@ What a `Mesh` promises to a game is in [Rendering in a game](using.md#what-a-mes
 
 ### Under the loading cover
 
-The loading screen hides the world while it is being made. A frame under it finds a view and culls only when the backend needs the world for its work (`RenderReadiness::readsWorld`): to send its objects to the graphics card, to place them in the lightmaps, to draw it once so its programs are ready, or to bake it. It never does while another world is on its way in to replace this one.
+The loading screen hides the world while it is being made. A frame under it finds a view and culls only when the backend needs the world for its work (`RenderReadiness::readsWorld`): to send its objects to the graphics card, to place them in the lightmaps, to draw each of its materials and meshes once, or to bake it. It never does while another world is on its way in to replace this one.
 
 Any other frame under it publishes no camera and empty lists (`VisibilitySystem::isRead`). It uses its time to make room for the objects that will come ([work ahead of need](../core/work-ahead-of-need.md)), so the first frame that reads the world does not have to (`VisibilitySystem::reserveColumns`).
 

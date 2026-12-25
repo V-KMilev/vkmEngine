@@ -29,11 +29,13 @@ Four effects are the project's to allow: ambient occlusion, reflections, bloom a
 |---|---|---|
 | `project.json` | The engine's default | A warning in the log |
 | A player's choice, from their file or a game | The game's value | A warning in the log |
-| The game's code | What was drawn with | An assert, and a warning |
+| The game's code | What it was before | An assert, and a warning |
 
 **The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. A game opens fullscreen with vsync until its player chooses otherwise. When `vkm` starts it, it opens in a window (`vkm_runtime --windowed`).
 
 **Debug views** (`RenderMode`) show one part of the picture, such as the lighting alone or the normals. The editor has them in its view, and a run shows one with `vkm_runtime --view "Lighting Only"`, by the name that the editor lists.
+
+**A screenshot.** `graphics().saveScreenshot("shot.png")` writes the next frame that the game draws, its UI too, into a folder that exists, and the game does not wait for the file. With a name in `.rgb` it writes the bare rows of pixels, for a film that another program reads from a pipe. A film that asks for frames faster than they are written slows the game to that pace, and loses none.
 
 **Exposure** is in stops: one more stop doubles the light. The frame is multiplied by 2^`exposure` before the tonemap, so 0 shows it as it is lit. The default is 1, which suits the daylight of the procedural sky.
 
@@ -128,7 +130,7 @@ It lands on what you can see through too. Paint on glass covers the glass as far
 
 `landsOn` says what it lands on, by whether it moves:
 
-- `Scenery`, by default: meshes with `movable` off, and the terrain. A player who stands in a splat's box is not painted.
+- `Scenery`, by default: meshes with `movable` off, and the terrain with its plants. A player who stands in a splat's box is not painted.
 - `Movable`: meshes that may move. Paint on a player, which goes where the player goes as a child of the player's entity.
 - `All`: both.
 
@@ -142,7 +144,7 @@ The scene's fog (`Environment::fog`, `FogSettings`) is lit by every light, and e
 
 - **Height.** It is densest at `height` and below. Above that it thins, the faster the larger `heightFalloff` is.
 - **Direction.** `anisotropy` says how much light it scatters forward. With a high value, you see a bright glow when you look toward a light.
-- **Distance.** It is worked out as far as `maxDistance` from the eye. A point farther away takes the fog up to there. Keep it no larger than the sun's `shadowDistance`: past its shadows, the sun would light the fog where it should be dark.
+- **Distance.** It is worked out as far as `maxDistance` from the eye. A point farther away takes the fog up to there. Outdoors, let it reach as far as the haze should. In a hall or a canyon, keep it within the sun's `shadowDistance`: past its shadows, the sun lights the fog where it should be dark.
 
 ## The viewmodel
 
@@ -155,7 +157,7 @@ They are lit and shadowed where they are, and they shade one another: ambient oc
 
 The body of the same character is the other way round. With `AllButEye` it casts its shadow on the world, and its own eye does not see it. Under the sun it casts none on the viewmodel's meshes, which it would cover with the shadow of arms that the player cannot see. Under a lamp or a spot it does.
 
-A `ParticleEmitter` with `seenBy` set to `Viewmodel` is drawn the same way, so a muzzle flash stays at the barrel. With an orthographic camera, none of this applies.
+A `ParticleEmitter` with `seenBy` set to `Viewmodel` is drawn the same way, so a muzzle flash stays at the barrel. With an orthographic camera neither has a view of its own, so a wall can cover them.
 
 ## Debug drawing
 
@@ -163,7 +165,7 @@ A `ParticleEmitter` with `seenBy` set to `Viewmodel` is drawn the same way, so a
 
 `debugDraw().sphere(center, radius, color)` is a whole call. A `DebugStyle` adds a width, a time that it stays, a depth mode and a category. The header says how long a drawing stands, and which threads may draw. A game that you [ship](../tools/building.md#the-shipping-engine) draws none of it.
 
-**Categories** (`DebugCategory`) are shown and hidden by the program, with `setShown`. `General` is for your own drawings and is on from the start. The others are the engine's: shapes for components, the rays of the acoustics, the contacts of the last tick, the frame rate. The editor has them under View > Show. A game without the editor turns on what it wants.
+**Categories** (`DebugCategory`) are shown and hidden by the program, with `setShown`. `General` is for your own drawings and is on from the start. The others are the engine's: shapes for components, the rays of the acoustics, the contacts of the last tick, the frame rate. The editor shows all but the frame rate, and View > Show turns each of them off and on. A game without the editor turns on what it wants. A frame shows at most `DebugDraw::MAX_LINES` lines, and past that the engine's are left out before yours.
 
 ## Headers
 

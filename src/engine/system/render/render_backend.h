@@ -106,7 +106,7 @@ class RenderBackend : public AssetUploads, public PresentTimer {
         virtual EditorRenderHooks* editorHooks() = 0;
 
         /**
-         * @brief How far the startup programs, the world drawn behind the loading screen, and the bakes under way have come.
+         * @brief How far the startup programs, the uploads, the stand-ins and the bakes under way have come.
          *
          * @return After the last render(); ready when nothing is owed.
          */

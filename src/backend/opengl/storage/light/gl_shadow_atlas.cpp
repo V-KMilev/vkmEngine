@@ -104,7 +104,7 @@ void GLShadowAtlas::init(uint32_t layerRes) {
         m_rawSampler = std::make_unique<Vkm::OpenGL::Sampler>("shadow_raw", Vkm::OpenGL::Sampling{});
     }
 
-    // Made when first drawn into (beginSunLayer), so a scene with no fixed caster under a sun has none.
+    // Made when first drawn into (beginSunLayer), and kept while the resolution stands.
     m_sunLayers.reset();
 
     m_fbo2D.bind();

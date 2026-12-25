@@ -26,8 +26,8 @@ Render draws the world. Many times a second it takes what the scene holds, its s
 
 **The backend draws it, pass by pass.** There are about two dozen, and they do this:
 
-1. **Depth.** The solid meshes are drawn for their distance alone, so each later step knows what is in front.
-2. **Shadows.** The scene is drawn from each light that casts live shadows, again for its distance alone. A point is in shadow when something is nearer to the light.
+1. **Depth.** The solid meshes are drawn for their distance and the way they face, so each later step knows what is in front.
+2. **Shadows.** The scene is drawn from each light that casts live shadows, for its distance alone. A point is in shadow when something is nearer to the light.
 3. **Light.** The sky is drawn, and over it each mesh, with its decals laid on it, lit by the lights that reach it. What you can see through, such as glass, comes last.
 4. **Effects.** Particles and reflections go over that.
 5. **The screen.** Light in the world has a far wider range than a screen can show. The exposure and a curve, the tonemap, bring it into range. Bloom and color grading are added here.

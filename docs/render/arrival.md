@@ -22,7 +22,7 @@ A world comes up in a fixed order of stages (`ArrivalStages`, `core/frame/arriva
 | Warming | The first touch of each material and mesh they are drawn with |
 | Captures | The irradiance volume, the probes and the lightmaps, each baked once as the world stood, and then the textures let go of by their end, all freed |
 
-A stage keeps what it took as a mark: a number by which its source can say how much of the work asked for up to then is left. The mark is the newest load's number, how many assets were ever queued (`GLAssetMirror::queued`) or textures ever let go of (`GLSpentTextures::added`), or the number of the sky's bake or of the stand-ins' round. No source is asked whether it owes nothing now, as a running world may never come to that.
+A stage keeps what it took as a mark: a number by which its source can say how much of the work asked for up to then is left. Such marks are the newest load's number, how many assets were ever queued (`GLAssetMirror::queued`), and the number of the sky's bake. No source is asked whether it owes nothing now, as a running world may never come to that.
 
 `SceneChange` makes the stages of each world that comes, and reads the stages before Uploads after each frame. The backend is lent them (`RenderView::arrival`), and reads the others in the frames it draws (`GLBackend::advance`). A minimized window draws no frames, so it keeps the screen until it is back. Where no loading screen or no renderer draws, a world is ready after its terrains, and on a server, which makes nothing of them to draw, after its loads.
 
@@ -32,7 +32,7 @@ The stages belong to one world (`Scene::epoch`). Where another world takes its p
 
 Tests and development builds stop at a stage that owes the same twice at rest, a tick apart (`ArrivalStages::miscounted`). At rest means that nothing loads, no job wants a piece of the frame's work, no bake is under way or owed, no terrain is being made, and no server owes the first word of its world. That wait ends with the session, when the server is silent or refuses. Such a count would keep the screen up for ever.
 
-The screen's words, its count and its bar come from the same stages (`SceneChange::publish`). The count is what the open stage has left. The bar is the stages passed and the share done of the open one. The counts that `RenderBackend::readiness()` gives are for the editor's chip, and the screen waits for none of them but the startup programs'.
+What the screen shows comes from the same stages (`SceneChange::publish`), a few of them to each of its steps ([The loading screen](../ui/inside.md#the-loading-screen)). The count that the editor's notice and the bench give is what is done of a step, out of all that it was found to owe. The counts that `RenderBackend::readiness()` gives are for the editor's chip, and the screen waits for none of them but the startup programs'.
 
 ## First draws and first touches
 
@@ -47,8 +47,8 @@ The stand-ins (`GLStandIns`) draw every program that a pass draws content with, 
 
 The stand-ins are drawn in slices through every pass but the chrome's, as many items a frame as the budget allows (the `Render/StandIns` job, [Work ahead of need](../core/work-ahead-of-need.md)). The frame's chrome is drawn over them, on black. A slice holds one kind of item: the passes', the water's or the bakes'. Each kind is counted in a meter of its own (`GLStandIns::next`), as a water item makes the water's fields and shore textures, and a bake's item runs the bake's programs. So the frame's work learns the cost of each kind apart, and a slice takes as many of its kind as fit, one at the least.
 
-- **The last items run every bake's programs**, each through its owner, as its bakes run them (`GLLightmapBaker::warm`, `GLIrradianceBaker::warm`, `GLProbeBaker::warm`, `GLSky::warm`). They draw on targets of one texel, in slices of their own whose sun casts nothing, so no capture's sun map is made for them. They run once a run, as no bake's programs depend on the settings.
-- **The stand-ins' mirror uploads through the backend's programs** (`GLAssetPrograms`). So their uploads are the first run of the programs that the world's uploads use.
+- **The last items run every bake's programs**, each through its owner, as its bakes run them (`GLLightmapBaker::warm`, `GLIrradianceBaker::warm`, `GLProbeBaker::warm`, `GLSky::warm`). They draw on targets of one texel or for one probe, in slices of their own whose sun casts nothing, so no capture's sun map is made for them. They run once a run, as no bake's programs depend on the settings.
+- **The stand-ins' mirror uploads through the backend's programs** (`GLAssetPrograms`). So no upload in play is the first to run one of them.
 - **Each slice runs the passes that the settings turn on, and the fog.** So the first use of those is paid there too: the exposure's histogram, the occlusion cull, the upscale and the fog's volume. The exposure forgets what it measured of the stand-ins. The cull's verdicts on them are the next frame's first guess, which its second draw corrects.
 
 The stand-ins draw only where nothing of the world shows: under the loading screen, under the splash while the program checks are quick, and as black in a run's frames before a world first shows. A slow check means that the driver builds the programs cold, and the splash must not stall.
@@ -61,7 +61,7 @@ What their draws make is made in every game. Most of it is kept for the run, suc
 
 Warming is a world's first touch, behind the loading screen. What a world adds past the stand-ins is its own data, which a frame first touches as it draws it: its materials' blocks and maps, and its meshes' ranges of the pool's pages.
 
-So as the stage opens, the world's objects are walked in their draw order (`GLWarming::begin`). An object is listed for each material or mesh that no frame of the world has drawn yet. Slices draw the listed objects in turn, as many as the budget allows (the `Render/Warming` job). An object that adds nothing new is not drawn. Where the objects change before the last slice, what is still owed is listed again from the objects that the world has then (`GLWarming::follow`). What the change adds is not owed. So the frame that first shows the world touches none of its materials and meshes for the first time. The editor's Play warms nothing.
+So as the stage opens, the world's objects are walked (`GLWarming::begin`), and one is listed for each material or mesh that the warming has not drawn yet. Slices draw the listed objects in turn, as many as the budget allows (the `Render/Warming` job). An object that adds nothing new is not drawn. What only the eye sees, such as a player's arms, is walked too while it is in view. Where the objects change before the last slice, what is still owed is listed again from the objects that the world has then (`GLWarming::follow`). What the change adds is not owed. So the frame that first shows the world touches none of its materials and meshes for the first time. The editor's Play warms nothing.
 
 ## The objects
 
@@ -76,7 +76,7 @@ Only a copy's first fill is left to pieces (`GLHeldObjects::isFirstFill`). A cop
 - A mesh or a cut-out's map that goes up in play is in the shadows of the frame that puts it up (`GLAssetMirror::castersRevision()`), whatever else still waits. Under a sun, a fixed one is in every layer in that frame too, as the steps of the sun's window that it covers are drawn again ([Inside the lighting](lighting-inside.md)). Only the objects drawn with that mesh are placed in the lightmaps again.
 - The first warming slice still culls and draws every caster's shadow once.
 
-**The frame's ring** is made large enough for a frame that sends every object and every bone, before the first of them goes up (`GLBackend::makeStreamRoom`). A frame of play in which every object moves sends as much. A ring too small for it would make its buffer again in the middle of the frame, which the player sees as a hitch. A larger ring takes longer to make, so a world of many thousand objects has one long frame, behind the loading screen and not in play. A world that outgrows the ring in play, by what it spawns, has it made half again as large as that frame needs, in that frame.
+**The frame's ring** is made large enough for a frame that sends every object and every bone, before the first of them goes up (`GLBackend::makeStreamRoom`). A frame of play in which every object moves sends as much. A ring too small for it would make its buffer again in the middle of the frame, which the player sees as a hitch. A larger ring takes longer to make, so each of its three regions is made in a frame of its own, behind the loading screen and not in play. A world that outgrows the ring in play, by what it spawns, has that frame's region made half again as large as the frame needs, in that frame, and each other region in the next frame that opens it.
 
 ## What arrives in play
 

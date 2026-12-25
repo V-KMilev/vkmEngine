@@ -14,7 +14,7 @@ Light in a scene comes from two places. **Direct light** comes straight from a `
 - **`flicker`** makes a lamp or a spot waver as a fire does, by the world's clock (`flickerWave`). It never changes `intensity`, so your code reads the steady value and the scene saves it. A sun does not flicker.
 - **`shadows`** is `None`, `Live` or `Baked`. A live shadow is drawn as things move. `Baked` is for a light that never moves ([Baked shadows](#baked-shadows)). Something made of a `Transparent` material shades less the clearer it is, by its opacity and its `transmission`, so clear glass casts no shadow.
 - **`inCaptures`** off leaves the light out of the probes and the volume ([Ambient light](#ambient-light)). Turn it off for a light that never holds still, such as a torch that a character carries. They are made again when a light in them changes, so near such a light they would never be done.
-- **`shadowPriority`** decides which lamps and spots keep their shadow when there are more than fit. The highest win, and then the nearest. Today two lamps fit, and six spots, or two beside a sun. A spot too wide for one shadow map counts as a lamp. The others cast none, so they shine through walls, and the log says so once.
+- **`shadowPriority`** decides which lamps and spots keep their shadow when there are more than fit. The highest win, and then the nearest. Today two lamps fit, and six spots, or two beside a sun. A spot too wide for one shadow map counts as a lamp. The others cast none, so they shine through walls, and the log says so once. A `Baked` one counts too, because what moves takes a live shadow from it: one that does not fit has its baked shadows alone.
 - **`shadowDistance`** is how far from the camera a sun's shadows reach.
 
 One sun is enough. When a scene has more than one directional light, the one with the lowest slot, most often the first one made, is the **key light** (`findKeyLight`), which the sky drives. Of those that cast, only the one with the lowest slot has a shadow.
@@ -30,7 +30,7 @@ One sun is enough. When a scene has more than one directional light, the one wit
 - `sky.intensity` scales the picture of the sky and the ambient light.
 - `sky.sunDiscIntensity` says how bright the drawn sun is, for each unit of `sky.lightIntensity`. The disc is as large as the key light's `sourceRadius`.
 
-When the sun is below the horizon, the sky has a faint glow and a moon.
+When the sun is below the horizon, the sky has a faint glow, a moon and stars.
 
 **An image can be the sky.** Turn `sky.procedural` off and name an image in `sky.hdrPath`, by its path from the project's root. It is read as an equirectangular image: the whole sky unrolled into one picture, twice as wide as high. It gives the picture behind the scene and the ambient light. The key light then stays as you set it.
 
@@ -40,7 +40,7 @@ Two components record the light around them, and the surfaces in their box take 
 
 **What a surface reflects** comes from a `ReflectionProbe` that covers the point. Where several cover it, the one with the smallest box comes first, so a room's probe wins over the yard's. Where none does, the sky is reflected.
 
-The box of a probe (`halfExtents`) is also what its picture is projected onto. So put the faces of the box on the walls of the room, and the reflections line up with them. The probe fades to the sky over `falloff`, a share of the box.
+The box of a probe (`halfExtents`) is also what its picture is projected onto. So put the faces of the box on the walls of the room, and the reflections line up with them. Over `falloff`, a share of the box, the probe fades into what is around it: the larger probe whose box covers the point too, or else the sky.
 
 **The soft light from all around** comes from the `IrradianceVolume` where it covers the point. Elsewhere it comes from what gives the reflection. A scene has one volume: the one with the lowest slot. It fades in over `blendDistance`, in meters from its faces, so you see no edge.
 
@@ -51,18 +51,22 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 **Probes and the volume capture the scene by themselves,** so there is no button for it:
 
 - They do it when they are new, the nearest first. A scene can have more than 32 probes, and then the 32 that are nearest for their size are shown (`GLProbeArray::MAX_PROBES`).
-- They do it again when their place, their box or the fixed world around them has changed and then held still. So a wall that you build or move in the editor, or that a game moves, is taken in without asking.
+- They do it again when their place, their box or the fixed world around them has changed and then held still. So a wall that you build or move in the editor, or that a game builds, is taken in without asking, if its `movable` is off. A new mesh has `movable` on. It is in the picture too, as it stood when the picture was taken, but its changes take no new one.
 - When only the lights, the sky or what shades them from the sun changed, such as a tower that is gone, they are lit again.
 
-**A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame.
+**A capture has the shadows of the sun alone.** A lamp or a spot shines through the walls in it, whatever its `shadows` say. So it also lights the next room, in what that room's probe and the volume see. Keep the lamp's `radius` inside its own room, or turn its `inCaptures` off.
+
+**A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests or a light that reaches it changes. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame.
 
 **To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness. Keep `spacing` under the width of the smallest room, so that each room has probes of its own.
+
+**A thin thing that glows, such as a neon tube, can leave stripes in the volume's light.** A probe of the volume sees the room coarsely (`GLIrradianceBaker::FACE_SIZE`), so one catches the tube and the next misses it. Hang a lamp before the tube to give its light, and set the tube's `Mesh::seenBy` to `EyeOnly`, so that no capture sees it.
 
 ## Baked shadows
 
 A `Baked` light has the shadows of fixed meshes baked into lightmaps, images that lie over the surfaces. So those shadows cost little in each frame, and their edges are as soft as the size of the light makes them (`sourceRadius`). The engine bakes them as the world loads, and again after a change has held still. Nothing is saved, and there is no button. What moves still casts a live shadow, so a character darkens a baked floor.
 
-**The sky is baked too,** for everything that takes baked light: how much of the sky each texel sees. That darkens the ambient light under a roof.
+**The sky is baked too,** for everything that takes baked light, in a scene without a `Baked` light as well: how much of the sky each texel sees. That darkens the ambient light under a roof.
 
 - **What takes baked light** is a fixed mesh (`Mesh::movable` off), a terrain chunk or a plant. Its mesh must have lightmap coordinates (`MeshAsset::lightmapUVs`), which the cook [makes for it](../pipeline/importing.md#lightmap-coordinates), and its material must be opaque. Cut-outs, glass, water and what moves are lit live.
 - **At most four baked lights reach one place** (`GLLightmaps::CHANNELS`). Lamps that never light the same place do not count against each other, so a level can hold many of them. A directional light reaches every place. A light that finds no room stays live, and the log names it once.
@@ -70,7 +74,7 @@ A `Baked` light has the shadows of fixed meshes baked into lightmaps, images tha
 - **The detail is the scene's.** `BakedLightSettings::detail` is how many texels a meter of a surface takes, 8 by default. Twice the detail takes four times the memory. The **Baked Light** card in the Inspector shows how many pages the scene takes, and their memory. A scene that would fill more pages than the lightmaps' array holds (`GLTexturePages::MOST_LAYERS`) is baked at half the detail, halved again as often as it takes, down to `BakedLightSettings::LEAST_DETAIL`, and the log says so. What the least detail still leaves over is lit live, and the log says how many.
 - **One mesh takes one page at the most,** which is 255 meters of a square floor at 8 texels a meter. A larger floor gets a coarser shadow, so make it of several meshes.
 - **A bake is used only while it is true.** A baked light that moves is live until it holds still, and then it is baked again. A fixed mesh that moved is lit live. So is one that draws a level of detail with lightmap coordinates of its own.
-- **A closed room sees no sky.** So it needs a reflection probe or the irradiance volume for its soft light.
+- **A closed room sees no sky.** So its soft light comes from the irradiance volume. A reflection probe alone is not enough: with no volume, its picture shows the walls as the open sky would light them, and the room glows.
 - **What is closer to a surface than a texel does not shade it.** That is an eighth of a meter at the default detail.
 
 ## Headers

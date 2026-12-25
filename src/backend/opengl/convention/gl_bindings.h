@@ -65,7 +65,7 @@ namespace Vkm::Engine {
     X(WaterTextureSlots,      RIPPLES_ABOVE,         0,  WATER_SLOT_RIPPLES_ABOVE,            The ripple fields a level is read down from (u_fields))                     \
     X(CompositeTextureSlots,  SCENE,                 0,  COMPOSITE_SLOT_SCENE,                Final post-chain color (u_hdr))                                             \
     X(CompositeTextureSlots,  BLOOM,                 1,  COMPOSITE_SLOT_BLOOM,                Bloom mip 0 (u_bloom))                                                      \
-    X(CompositeTextureSlots,  GRADING,               13, COMPOSITE_SLOT_GRADING,              The color grading table (sampler3D))                                        \
+    X(CompositeTextureSlots,  GRADING,               13, COMPOSITE_SLOT_GRADING,              The color grading table (u_grading))                                        \
     X(LightmapTextureSlots,   SKY,                   13, LIGHTMAP_SLOT_SKY,                   Baked sky visibility - GRADING unit: unread by the forward pass)            \
     X(UpscaleTextureSlots,    SOURCE,                0,  UPSCALE_SLOT_SOURCE,                 The frame the upscale reads: the composite output then EASU output)         \
     X(BloomTextureSlots,      SOURCE,                0,  BLOOM_SLOT_SOURCE,                   Downsample/upsample source (u_src))                                         \
