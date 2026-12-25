@@ -85,9 +85,15 @@ float meshBase(const ResourceManager& resources, MeshHandle mesh) {
     return asset ? -asset->bounds.min.y : 0.0f;
 }
 
-glm::vec3 placeInView(const Scene& scene, const ResourceManager& resources, const ViewAim& aim, float base) {
+glm::vec3 placeInView(
+    const Scene& scene,
+    const ResourceManager& resources,
+    const ViewAim& aim,
+    float base,
+    const std::vector<EntityId>& ignore
+) {
     if (!aim.known) return glm::vec3(0.0f);
-    return placeAlong(scene, resources, aim.ray, aim.focus, base);
+    return placeAlong(scene, resources, aim.ray, aim.focus, base, ignore);
 }
 
 glm::vec3 placeAlong(
@@ -95,10 +101,11 @@ glm::vec3 placeAlong(
     const ResourceManager& resources,
     const Math::Ray& ray,
     float focus,
-    float base
+    float base,
+    const std::vector<EntityId>& ignore
 ) {
     const glm::vec3 lift = Math::WORLD_UP * base;
-    if (const std::optional<SurfaceHit> hit = firstSurface(scene, resources, ray)) {
+    if (const std::optional<SurfaceHit> hit = firstSurface(scene, resources, ray, ignore)) {
         return ray.origin + ray.direction * hit->t + lift;
     }
     // The ground plane, where the grid is.

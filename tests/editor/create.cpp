@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -56,16 +57,18 @@ void look(Desk& desk, const glm::vec3& from, const glm::vec3& at, float focus = 
     aim.known    = true;
 }
 
-EntityId slab(Desk& desk, float top) {
+EntityId block(Desk& desk, const glm::vec3& center, const glm::vec3& size) {
     const EntityId id = createEntity(desk.ec, EntityKind::Cube);
     {
         EditScope<Transform> pose(desk.ec, id, "Edit Transform");
-        pose->position = {0.0f, top - 0.5f, 0.0f};
-        pose->scale    = {20.0f, 1.0f, 20.0f};
+        pose->position = center;
+        pose->scale    = size;
     }
     desk.state.document.commands.endGesture();
     return id;
 }
+
+EntityId slab(Desk& desk, float top) { return block(desk, {0.0f, top - 0.5f, 0.0f}, {20.0f, 1.0f, 20.0f}); }
 
 glm::vec3 at(Desk& desk, EntityId id) { return desk.scene().get<Transform>(id).position; }
 
@@ -86,7 +89,6 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     look(desk, {0.0f, 10.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
     const EntityId onShelf = createEntity(desk.ec, EntityKind::Cube);
     CHECK_NEAR(at(desk, onShelf), glm::vec3(0.0f, 3.0f, 2.5f), 1e-4f);
-    // Away from the origin, where an entity stands until it is placed.
     look(desk, {0.0f, 10.0f, -10.0f}, {3.0f, 0.0f, 0.0f});
     const EntityId onFloor = createEntity(desk.ec, EntityKind::Cube);
     CHECK_NEAR(at(desk, onFloor), glm::vec3(3.0f, 0.5f, 0.0f), 1e-4f);
@@ -111,6 +113,7 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
 }
 
 TEST("a new lamp or spot hangs where it lights what the view looks at as the default sun does, a spot shining straight down") {
+TEST("a new entity never stands on itself, though it is at the origin until it is placed and the view looks there") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -126,6 +129,12 @@ TEST("a new lamp or spot hangs where it lights what the view looks at as the def
         CHECK(above > 0.0f);
         CHECK_NEAR(at(desk, light), seen + Math::WORLD_UP * above, 1e-4f);
         CHECK_NEAR(scene.get<Light>(light).intensity, SkySettings{}.lightIntensity * above * above, 1e-3f);
+    look(desk, {0.0f, 5.0f, 8.0f}, {0.0f, 0.0f, 0.0f});
+    // A Character's mesh is on an entity under it.
+    for (const auto& [kind, height] : {std::pair(EntityKind::Cube, 0.5f), std::pair(EntityKind::Character, 0.0f)}) {
+        CHECK_NEAR(at(desk, createEntity(desk.ec, kind)), Math::WORLD_UP * height, 1e-4f);
+        desk.state.document.commands.endGesture();
+        undo(desk.ec);
     }
     CHECK_NEAR(Math::computeForward(scene.get<Transform>(spot).rotation), -Math::WORLD_UP, 1e-5f);
 
