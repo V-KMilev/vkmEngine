@@ -27,6 +27,13 @@ struct Beat {
     int count = 1;
 };
 
+// The second build has dropped a value.
+#if VKM_FIXTURE_BUILD == 1
+enum class Gait { Walk, Run, Crawl, Count };
+#else
+enum class Gait { Walk, Run, Count };
+#endif
+
 class Counter : public Behavior<Counter> {
     public:
         void onStart() override {
@@ -45,6 +52,7 @@ class Counter : public Behavior<Counter> {
         float                    speed  = 1.0f;
         std::string              label;
         std::vector<std::string> marks;
+        Gait                     gait   = Gait::Walk;
         int                      starts = 0;
         int                      build  = 0;
         int                      beats  = 0;
@@ -133,10 +141,17 @@ namespace {
 
 } // namespace
 
+#if VKM_FIXTURE_BUILD == 1
+VKM_ENUM_NAMES(::Fixture::Gait, "Walk", "Run", "Crawl")
+#else
+VKM_ENUM_NAMES(::Fixture::Gait, "Walk", "Run")
+#endif
+
 VKM_BEHAVIOR(::Fixture::Counter)
     VKM_F(speed)
     VKM_F(label)
     VKM_F(marks)
+    VKM_F(gait)
     VKM_F(starts)
     VKM_F(build, "Which build last started it")
     VKM_F(beats)

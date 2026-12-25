@@ -5,6 +5,8 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <set>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -78,12 +80,18 @@ void restoreBehaviors(
     for (size_t i = 0; i < held.size(); ++i) ComponentSerializer::load(saved.held[i], *held[i], resources);
 }
 
-void warnMissingBehaviors(Scene& scene, const std::vector<ScriptComponent*>& held) {
+void warnUnread(const SavedBehaviors& saved) {
     SceneSerializer::UnreadKeys unread;
-    forEachScript(scene, held, [&](const ScriptComponent& sc) {
-        for (const UnknownBehavior& unknown : sc.unknown) unread.behaviors.insert(unknown.type);
-    });
+    std::set<std::pair<std::string, std::string>> names;
+    const auto look = [&](const nlohmann::json& script) {
+        ComponentSerializer::unreadBehaviors(script, unread.behaviors, unread.fields, names);
+    };
+    for (const auto& [id, script] : saved.world) look(script);
+    for (const nlohmann::json& script : saved.held) look(script);
     SceneSerializer::warnUnread(unread, "the running scene");
+    for (const auto& [field, name] : names) {
+        LOG_WARNING("Unknown value '%s' of '%s' in 'the running scene' (schema drift; read as the default)", name.c_str(), field.c_str());
+    }
 }
 
 } // namespace
@@ -250,7 +258,7 @@ bool ScriptModule::reload(
         );
         return false;
     }
-    warnMissingBehaviors(scene, held);
+    warnUnread(saved);
     LOG_INFO("Script reload complete (%zu entit(y/ies) restored)", saved.world.size());
     return true;
 }
@@ -273,10 +281,9 @@ bool ScriptModule::retryLoad(
     }
 
     // The types of the behaviors that were kept as text exist now.
-    forEachScript(scene, held, [&](ScriptComponent& sc) {
-        ComponentSerializer::load(ComponentSerializer::save(sc, resources), sc, resources);
-    });
-    warnMissingBehaviors(scene, held);
+    const SavedBehaviors saved = saveBehaviors(scene, resources, held);
+    restoreBehaviors(scene, resources, saved, held);
+    warnUnread(saved);
     return true;
 }
 

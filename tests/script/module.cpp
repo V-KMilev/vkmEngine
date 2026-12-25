@@ -259,6 +259,7 @@ TEST("a reload that finds a broken build keeps the module running, with its beha
 }
 
 TEST("a behavior that the new build lacks is named once, however many entities hold it, and stays as text") {
+TEST("a value that an enum of the new build lacks is named once, however many entities hold it, and reads as the default") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
@@ -266,6 +267,10 @@ TEST("a behavior that the new build lacks is named once, however many entities h
     Game game;
     const EntityId crate = addScripted(game.scene(), "NobodysBehavior", {{"speed", 2.0f}});
     addScripted(game.scene(), "NobodysBehavior", {{"speed", 3.0f}});
+    const EntityId crate  = addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    const EntityId barrel = addScripted(game.scene(), "Counter", {{"gait", "Run"}});
+    addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    REQUIRE(counterOf(game.scene(), crate)["gait"] == "Crawl");
 
     bool reloaded = false;
     game.run(20, [&](int frame) {
@@ -277,6 +282,13 @@ TEST("a behavior that the new build lacks is named once, however many entities h
     REQUIRE(reloaded);
     CHECK(countInLog("'the running scene' names the behavior 'NobodysBehavior'") == 1);
     CHECK(counterOf(game.scene(), crate)["speed"] == 2.0f);
+    CHECK(countInLog("Unknown value 'Crawl' of 'Script.Counter.gait' in 'the running scene'") == 1);
+    CHECK(countInLog("Unknown value") == 1);
+    CHECK(countInLog("Unknown field") == 0);
+    CHECK(counterOf(game.scene(), crate)["gait"] == "Walk");
+    CHECK(counterOf(game.scene(), barrel)["gait"] == "Run");
+}
+
 }
 
 TEST("behaviors held as text while no module is loaded come to life, fields and all, when one is built") {

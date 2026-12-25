@@ -106,14 +106,9 @@ namespace ComponentSerializer {
         const Resolver& resolver
     );
 
-    /**
-     * @brief Write a default @p T whose every list holds one element: every key that save() can write for a @p T.
-     *
-     * @param namer Gives the names of its references, which a default value has none of.
-     * @return The JSON of that value.
-     */
+    /// Every key that save() can write for a @p T (ReflectJson::shapeOf).
     template <typename T>
-    nlohmann::json saveShape(const Namer& namer);
+    nlohmann::json shape();
 
     /**
      * @brief Write a Hierarchy.
@@ -154,16 +149,18 @@ namespace ComponentSerializer {
     void load(const nlohmann::json& json, ScriptComponent& script, const Loader& loader);
 
     /**
-     * @brief Add each behavior whose type is not registered, and each key in the `properties` of the others that no field reads.
+     * @brief Add each behavior whose type is not registered, and of the others each key in `properties` that no field reads and each name that an enum does not have.
      *
      * @param script  As save(const ScriptComponent&, const ResourceManager&) returned it.
      * @param missing Receives the types that are not registered. It receives none while no module is loaded, because the host has reported that.
      * @param fields  Receives the keys, as "Script.<type>.<key>".
+     * @param names   Receives the names, each after its key.
      */
     void unreadBehaviors(
         const nlohmann::json& script,
         std::set<std::string>& missing,
-        std::set<std::string>& fields
+        std::set<std::string>& fields,
+        std::set<std::pair<std::string, std::string>>& names
     );
 
 } // namespace ComponentSerializer

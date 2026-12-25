@@ -76,6 +76,8 @@ One pair of templates saves and loads every reflected component, with no code fo
 
 The templates are handed what a field may name. The `ResourceManager` turns a handle into a name and back. An `EntityNamer` and an `EntityResolver` do the same for an entity, because what an entity is called depends on the file: a scene names it by its slot, and a prefab by its place in the file.
 
+The keys and the enum names that a file has and this build does not read are gathered for the whole file, so that each is said once (`UnreadKeys`, `io/scene/unread_keys.h`). They are found by comparing each component and each behavior with its shape, which has every key that a save can write and the names of every enum (`ReflectJson::shapeOf`).
+
 A field that describes one session, such as `AudioSource::playing` or whether a body sleeps, is not reflected, so it is not saved.
 
 - **`ScriptComponent`** (`"Script"`) stores each behavior by its registered name, with its fields in `properties`. They are walked as the inspector walks them.

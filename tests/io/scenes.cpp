@@ -295,6 +295,29 @@ TEST("a key no field of this build reads is warned of once a file, and the rest 
     CHECK(scene.environment().fog.density == 0.1f);
 }
 
+TEST("a value that an enum of this build does not have is said once a file, with its field and the first entity, and reads as the default") {
+    const std::filesystem::path file = openProject() / "scenes" / "yard.json";
+    // A sound and a mesh name assets, so they are read ahead of the load too.
+    writeText(file, R"({"version": 1, "entities": [
+        {"id": 2, "components": {"Light": {"type": "Area", "intensity": 3}}},
+        {"id": 5, "components": {"Light": {"type": "Area", "shadows": "Soft"}, "AudioSource": {"rolloff": "Cubic"}}},
+        {"id": 7, "components": {"Light": {"type": "Tube"}, "Mesh": {"seenBy": "Cats"}}},
+        {"id": 8, "components": {"Light": {"type": "Spot"}}}]})");
+    Scene scene;
+    ResourceManager resources;
+    REQUIRE(SceneSerializer::load(scene, resources, file.string()));
+    CHECK(countInLog("Unknown value 'Area' of 'Light.type' in '" + file.string() + "', first on entity 2") == 1);
+    CHECK(countInLog("Unknown value 'Tube' of 'Light.type' in '" + file.string() + "', first on entity 7") == 1);
+    CHECK(countInLog("Unknown value 'Soft' of 'Light.shadows'") == 1);
+    CHECK(countInLog("Unknown value 'Cubic' of 'AudioSource.rolloff'") == 1);
+    CHECK(countInLog("Unknown value 'Cats' of 'Mesh.seenBy'") == 1);
+    CHECK(countInLog("Unknown value") == 5);
+    CHECK(countInLog("No enumerator called") == 0);
+    CHECK(scene.get<Light>(scene.liveAt(2)).type == Light{}.type);
+    CHECK(scene.get<Light>(scene.liveAt(2)).intensity == 3.0f);
+    CHECK(scene.get<Light>(scene.liveAt(8)).type == LightType::Spot);
+}
+
 TEST("a value of the wrong type fails the load, naming the entity, the component and what it wanted") {
     Scene scene;
     ResourceManager resources;

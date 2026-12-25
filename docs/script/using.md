@@ -258,5 +258,6 @@ The engine holds no gameplay: **the project brings its code**, built into `game.
 The editor reloads a new build on its own ([editor](../editor/using.md#projects-and-builds)). During play it stops, swaps the module and plays again. Every behavior is made again from its fields, so `onStart` runs again.
 
 - **Nothing that the running game changed survives a reload**: not a member, a component or a static, nor what the game carries ([carried state](#carried-state)). Play begins again from the scene as you made it. Only what the game wrote to [a file of its own](../io/using.md#a-games-own-files) is still there. To come back to one place quickly, give a behavior a field that says where to start.
+- **A field or an enum's value that the new build no longer has is named in the log**, once for all entities. The field's value is gone, and an enum takes its default.
 - **Assets made in `onStart` need no check**: `resources().add` replaces the asset that has the same name.
 - **A reload that fails is reported**, and play stays stopped. The module that ran stays loaded, so you can play the old build. Only when two behaviors of the new build share a name does the old one go too: the scene then keeps its behaviors as text, until a build that loads.
