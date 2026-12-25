@@ -507,7 +507,7 @@ struct FieldsRow {
     Marks            marks = Marks::None;
 };
 
-bool fieldsRow(float* values, int count, float rowWidth, const FieldsRow& row) {
+EditedParts fieldsRow(float* values, int count, float rowWidth, const FieldsRow& row) {
     static constexpr int MOST = 4;
     static constexpr const char* AXES[3]     = {"X", "Y", "Z"};
     static constexpr const char* CHANNELS[4] = {"R", "G", "B", "A"};
@@ -521,7 +521,7 @@ bool fieldsRow(float* values, int count, float rowWidth, const FieldsRow& row) {
     const float gaps  = gap * static_cast<float>(count - 1);
     const float width = (rowWidth - gaps) / static_cast<float>(count);
 
-    bool changed = false;
+    EditedParts edited = false;
     float lefts[MOST];   // The left edge of each field.
     float starts[MOST];  // The x where each field's value starts.
     for (int i = 0; i < count; ++i) {
@@ -529,12 +529,12 @@ bool fieldsRow(float* values, int count, float rowWidth, const FieldsRow& row) {
         ImGui::PushID(i);
         ImGui::SetNextItemWidth(width);
         const NumberDrawn drawn = numberField(&values[i], unlabeled(row.spec), (row.mixed >> i) & 1u);
-        changed  |= drawn.changed;
+        if (drawn.changed) edited.bits |= 1u << i;
         starts[i] = drawn.textStart;
         ImGui::PopID();
         lefts[i] = ImGui::GetItemRectMin().x;
     }
-    if (row.marks == Marks::None) return changed;
+    if (row.marks == Marks::None) return edited;
 
     // All the letters or none: a row with only some looks broken.
     const char* const* letters = row.marks == Marks::Axes ? AXES : CHANNELS;
@@ -554,7 +554,7 @@ bool fieldsRow(float* values, int count, float rowWidth, const FieldsRow& row) {
         }
     }
     ImGui::PopFont();
-    return changed;
+    return edited;
 }
 
 constexpr float COLOR_PICKER_WIDTH = 280.0f;  ///< In design pixels.
@@ -581,7 +581,8 @@ bool colorPicker(float* rgba, int channels) {
 
     // Fields for the exact numbers, which go over 1 for a light brighter than white.
     const float speed = dragSpeed(std::max({rgba[0], rgba[1], rgba[2]}), 0.001f);
-    changed |= fieldsRow(rgba, channels, width, {{"##v", 0.0f, FLT_MAX, speed, "%.3f"}, 0, Marks::Channels});
+    const FieldsRow numbers{{"##v", 0.0f, FLT_MAX, speed, "%.3f"}, mixed, Marks::Channels};
+    edited.bits |= fieldsRow(rgba, channels, width, numbers).bits;
     if (alpha) rgba[3] = std::min(rgba[3], 1.0f);
 
     // A color brighter than 1 has no hex code.
@@ -669,12 +670,12 @@ void openPicker(const ImRect& swatch) {
 
 } // namespace
 
-bool floatFields(float* values, int count, const FieldSpec<float>& spec, MixedParts mixed) {
+EditedParts floatFields(float* values, int count, const FieldSpec<float>& spec, MixedParts mixed) {
     const float row = ImGui::GetContentRegionAvail().x;
     return fieldsRow(values, count, row, {spec, mixed, Marks::None});
 }
 
-bool vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts mixed) {
+EditedParts vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts mixed) {
     const float row = ImGui::GetContentRegionAvail().x;
     return fieldsRow(values, 3, row, {spec, mixed, Marks::Axes});
 }

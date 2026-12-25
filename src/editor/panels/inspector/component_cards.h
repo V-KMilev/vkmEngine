@@ -67,27 +67,14 @@ void cardValueItems(CardContext& card) {
     }
 }
 
-inline void markMovedAxes(const Transform& a, const Transform& b, MixedFields& mixed) {
-    constexpr std::size_t POSITION = RowsDetail::fieldIndex<Transform, &Transform::position>();
-    constexpr std::size_t ROTATION = RowsDetail::fieldIndex<Transform, &Transform::rotation>();
-    constexpr std::size_t SCALE    = RowsDetail::fieldIndex<Transform, &Transform::scale>();
-    for (int axis = 0; axis < 3; ++axis) {
-        const uint8_t bit = static_cast<uint8_t>(1u << axis);
-        if (a.position[axis] != b.position[axis]) mixed[POSITION] |= bit;
-        if (a.scale[axis] != b.scale[axis])       mixed[SCALE]    |= bit;
-    }
-    if (a.rotation != b.rotation) mixed[ROTATION] = RowsDetail::ALL_VALUES;
-}
-
 template <typename T>
-MixedFields mixedFields(const Scene& scene, const std::vector<EntityId>& selection, EntityId active) {
-    MixedFields mixed{};
+FieldParts mixedParts(const Scene& scene, const std::vector<EntityId>& selection, EntityId active) {
+    FieldParts mixed;
     if constexpr (Reflect::IS_REFLECTED<T> && !CARD_OWNS_MORE_THAN_ITSELF<T>) {
         const T& own = scene.get<T>(active);
         for (const EntityId other : selection) {
             if (other == active || !scene.isAlive(other) || !scene.has<T>(other)) continue;
-            if constexpr (std::is_same_v<T, Transform>) markMovedAxes(own, scene.get<T>(other), mixed);
-            else RowsDetail::markDiffering(own, scene.get<T>(other), mixed);
+            RowsDetail::markDiffering(own, scene.get<T>(other), mixed);
         }
     }
     return mixed;
@@ -97,7 +84,7 @@ template <typename T>
 MixedMarks::Card& mixedOf(MixedMarks& marks, std::size_t place, const Scene& scene, EntityId active) {
     MixedMarks::Card& card = marks.cards[place];
     if (card.generation != marks.generation) {
-        card.fields     = mixedFields<T>(scene, marks.selection, active);
+        card.parts      = mixedParts<T>(scene, marks.selection, active);
         card.generation = marks.generation;
     }
     return card;
@@ -112,7 +99,7 @@ std::optional<std::string> drawRowsOf(
     EditScope<T>     live(card.ec, card.id, stepLabel<T, EDIT>());
     Toasts& toasts = card.state().shell.toasts;
     const RowSources slots{card.resources(), card.ec.previews, toasts, &card.scene(), card.id};
-    Rows<T>          rows(*live, std::move(overridden), &slots, mixed ? &mixed->fields : nullptr);
+    Rows<T>          rows(*live, std::move(overridden), &slots, mixed ? mixed->parts : FieldParts{});
     drawCard(rows, card);
     // This card alone is compared again while a gesture edits it.
     if (rows.changed() && mixed) mixed->generation = 0;

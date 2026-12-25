@@ -534,7 +534,8 @@ TEST("an edit carried to every selected entity is one step") {
     Light& active    = scene.get<Light>(lamps.back());
     const Light was  = active;
     active.intensity = 7.0f;
-    const uint64_t row = RowsDetail::shareBit<Light, &Light::intensity>();
+    SharedParts row;
+    row.given.set(RowsDetail::firstPart<Light, &Light::intensity>());
     const ComponentEdit<Light> edit{scene, desk.resources(), lamps.back(), was, active, "Edit Light"};
     desk.state.document.commands.push(editSelectionStep(edit, desk.state.document.selection.entities(), row));
 
@@ -564,13 +565,15 @@ TEST("a scale dragged in the Transform card carries into every selected box's co
     desk.state.document.selection.makeActive(active);
 
     // The Y of its scale from 1 to 3 over ten frames, one step a frame.
+    SharedParts height;
+    height.given.set(RowsDetail::firstPart<Transform, &Transform::scale>() + 1);
     for (int frame = 1; frame <= 10; ++frame) {
         Transform& pose     = scene.get<Transform>(active);
         const Transform was = pose;
         pose.scale.y = 1.0f + 2.0f * frame / 10.0f;
         const ComponentEdit<Transform> edit{scene, desk.resources(), active, was, pose, "Edit Transform"};
         desk.state.document.commands.push(
-            transformSelectionStep(edit, desk.state.document.selection.entities())
+            editSelectionStep(edit, desk.state.document.selection.entities(), height)
         );
     }
     desk.state.document.commands.endGesture();

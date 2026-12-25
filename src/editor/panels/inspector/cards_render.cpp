@@ -175,7 +175,7 @@ void drawCard(Rows<Camera>& c, CardContext& card) {
     bool autoAspect = cam.aspect <= 0.0f;
     if (propCheckbox("Auto Aspect", &autoAspect, "Follow the viewport's width over height")) {
         c.custom<&Camera::aspect>() = autoAspect ? 0.0f : 16.0f / 9.0f;
-        c.edited();
+        c.edited<&Camera::aspect>();
     }
     if (!autoAspect) c.row<&Camera::aspect>("%.3f");
     c.row<&Camera::active>();

@@ -13,7 +13,6 @@
 #include <glm/glm.hpp>
 
 #include "system/terrain/terrain_brush.h"
-#include "undo/component_edit.h"
 #include "actions/edit_actions.h"
 #include "actions/transform_drag.h"
 #include "core/frame_context.h"
@@ -321,51 +320,47 @@ void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!ec.input.gameHasViewport()) outlineSelectedElements(ec, dl);
 
-    const EntityId id = state.document.selection.active();
-    const UIElement* element = scene.isAlive(id) ? scene.tryGet<UIElement>(id) : nullptr;
-    const std::optional<PanelRect> rect = element ? panelRectOf(ec, element->screenRect) : std::nullopt;
-    const bool usable = rect && !ec.input.gameHasViewport() && state.person.tool != EditorTool::Select;
-    if (!usable || (m_rectDrag != RectHandle::None && m_rectEntity != id)) {
+    const EntityId active = ec.state.document.selection.active();
+    const std::optional<PanelRect> rect = panelRectOf(ec, active);
+    const bool usable = rect && !ec.input.gameHasViewport() && ec.state.person.tool != EditorTool::Select;
+    if (!usable || (m_rectDrag.handle() != RectHandle::None && m_rectDrag.element() != active)) {
         m_rectHover = RectHandle::None;
-        m_rectDrag  = RectHandle::None;
+        m_rectDrag.end();
         if (!usable) return;
     }
 
-    // Viewport pixels to one reference pixel of the canvas.
-    const HostChrome::ViewportRect vp = ec.frame.chrome.viewportIn(ec.frame.window.get());
-    const EntityId holder = HierarchyOperations::findInSelfOrAncestors<UICanvas>(scene, id);
-    const UICanvas* canvas = scene.tryGet<UICanvas>(holder);
-    const float scale = canvas ? UICanvas::scaleIn(*canvas, static_cast<float>(vp.height)) : 1.0f;
     const ImVec2 mouse = ImGui::GetMousePos();
     // A press on a body may be a click, so it moves nothing before ImGui takes it for a drag.
     const bool drags = m_rectDrag.handle() != RectHandle::Body
         || ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
 
-    if (m_rectDrag == RectHandle::None) {
-        m_rectHover = ec.input.gizmoMayHover() ? rectHandleAt(mouse, min, max, slop) : RectHandle::None;
-        if (m_rectHover != RectHandle::None && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            m_rectDrag   = m_rectHover;
-            m_rectStart  = *element;
-            m_rectFrom   = mouse;
-            m_rectEntity = id;
-        }
+    if (m_rectDrag.handle() == RectHandle::None) {
+        const bool free = ec.input.gizmoMayHover();
+        m_rectHover = free ? edgeAt(*rect, mouse) : RectHandle::None;
+        if (free && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) pressRect(ec, mouse);
     } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         if (!drags) clickOn(ec, m_rectClicked);
-        m_rectDrag = RectHandle::None;
+        m_rectDrag.end();
     } else if (drags) {
-        const glm::vec2 delta(
-            (mouse.x - m_rectFrom.x) / rect->scale.x / scale,
-            (mouse.y - m_rectFrom.y) / rect->scale.y / scale
+        const glm::vec2 travel(
+            (mouse.x - m_rectFrom.x) / rect->scale.x,
+            (mouse.y - m_rectFrom.y) / rect->scale.y
         );
-        const UIElement dragged = dragRect(m_rectStart, m_rectDrag, delta);
-        if (dragged.position != element->position || dragged.size != element->size) {
-            // The steps of one drag merge into one.
-            EditScope<UIElement> moved(ec, id, "Move UI Element");
-            moved->position = dragged.position;
-            moved->size     = dragged.size;
-        }
+        const HostChrome::ViewportRect vp = ec.frame.chrome.viewportIn(ec.frame.window.get());
+        m_rectDrag.move(ec, travel, static_cast<float>(vp.height));
     }
-    drawRectHandles(dl, min, max, m_rectDrag != RectHandle::None ? m_rectDrag : m_rectHover);
+    const RectHandle held = m_rectDrag.handle();
+    drawRectHandles(dl, rect->min, rect->max, held != RectHandle::None ? held : m_rectHover);
+}
+
+void GizmoOverlay::pressRect(EditorContext& ec, ImVec2 pointer) {
+    const EntityId pointed = pointedElement(ec);
+    const EntityId body    = selectedBodyAt(ec, pointer, pointed);
+    const bool onEdge = m_rectHover != RectHandle::None;
+    if (!onEdge && !body) return;
+    m_rectDrag.begin(ec, onEdge ? m_rectHover : RectHandle::Body);
+    m_rectFrom    = pointer;
+    m_rectClicked = pointed ? pointed : body;
 }
 
 void GizmoOverlay::handleViewportPick(EditorContext& ec) {
@@ -375,15 +370,8 @@ void GizmoOverlay::handleViewportPick(EditorContext& ec) {
 
     if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return;
     if (!ec.input.clickPicks()) return;
-    // This frame's handle, because the ownership was decided from the last frame. A press on the body goes on, so that it can select something inside the rectangle.
-    const bool rectEdge = resizesRect(m_rectHover) || resizesRect(m_rectDrag);
-    if (m_gizmo.isOver() || m_gizmo.isUsing() || rectEdge) return;
-    // A press that has begun to drag the body may select only another UI element that is drawn over it, because selecting anything else would end the drag.
-    if (m_rectDrag == RectHandle::Body) {
-        const bool     onUI = ec.input.pointer == PointerOwner::GameUI && ctx.ui;
-        const EntityId over = onUI ? ctx.ui->pointerTarget : EntityId{};
-        if (!over || over == state.document.selection.active()) return;
-    }
+    // This frame's, because the ownership was decided from the last one.
+    if (isGizmoOver() || isGizmoUsing()) return;
 
     if (const EntityId element = pointedElement(ec)) {
         clickOn(ec, element);

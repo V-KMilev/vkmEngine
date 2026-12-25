@@ -10,11 +10,13 @@
 #include <utility>
 #include <vector>
 
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
 #include "base/reflect/reflect.h"
 #include "ecs/entity.h"
 #include "ui/field_label.h"
+#include "undo/field_parts.h"
 
 #include "ui/value_widgets.h"
 #include "ui/widgets/cards.h"
@@ -23,16 +25,7 @@
 
 namespace Vkm::Engine {
 
-/**
- * @brief Which values of a reflected struct differ across a selection.
- *
- * Entry i stands for field i, and its bit c for the field's c-th value, such as a vector's component.
- */
-using MixedFields = std::array<uint8_t, 64>;
-
 namespace RowsDetail {
-
-inline constexpr uint8_t ALL_VALUES = 0xFF;
 
 /// Whether the member pointer @p ptr is @p Member.
 template <auto Member, typename Ptr>
@@ -60,6 +53,21 @@ constexpr int fieldIndex() {
     return -1;
 }
 
+/// The index of the first part of @p Member, one of T's reflected fields, among T's parts (FieldParts).
+template <typename T, auto Member>
+constexpr std::size_t firstPart() {
+    static_assert(fieldIndex<T, Member>() >= 0, "a member of its struct's reflect block");
+    static_assert(partCount<T>() <= FieldParts().size(), "a bit for each part of T");
+    std::size_t first = 0;
+    bool found = false;
+    const auto pass = [&](const auto& field) {
+        found = found || isMember<Member>(field.ptr);
+        if (!found) first += partCount(field);
+    };
+    std::apply([&](const auto&... field) { (pass(field), ...); }, Reflect::Traits<T>::fields());
+    return first;
+}
+
 /**
  * @brief Whether an edit of a field of type @p Value is copied to the rest of the selection.
  *
@@ -70,18 +78,8 @@ constexpr bool carried() {
     return !Reflect::IsVector<Value>::value && !std::is_same_v<Value, EntityId>;
 }
 
-/// The bit of @p Member in a card's mask of shared edits, or 0 for a field whose edits are not shared (carried).
-template <typename T, auto Member>
-constexpr uint64_t shareBit() {
-    constexpr int INDEX = fieldIndex<T, Member>();
-    static_assert(INDEX >= 0, "a member of its struct's reflect block");
-    static_assert(INDEX < 64, "a card's shared mask holds a bit for each of its struct's first 64 fields");
-    using Value = std::decay_t<decltype(std::declval<T&>().*Member)>;
-    return carried<Value>() ? uint64_t{1} << INDEX : 0;
-}
-
 /**
- * @brief Mark in @p mixed each field of T that differs between @p a and @p b, as a whole.
+ * @brief Mark in @p mixed each part of T that differs between @p a and @p b.
  *
  * Fields whose edits are not shared (carried) are skipped.
  *
@@ -90,19 +88,17 @@ constexpr uint64_t shareBit() {
  * @param mixed Receives the marks. Those already there stay.
  */
 template <typename T>
-void markDiffering(const T& a, const T& b, MixedFields& mixed) {
-    constexpr auto fields = Reflect::Traits<T>::fields();
-    constexpr std::size_t COUNT = std::tuple_size_v<decltype(fields)>;
-    static_assert(COUNT <= std::tuple_size_v<MixedFields>, "a mark for each field");
-    std::size_t index = 0;
+void markDiffering(const T& a, const T& b, FieldParts& mixed) {
+    const auto compare = [&](std::size_t part, const auto& x, const auto& y) {
+        if (!Reflect::same(x, y)) mixed.set(part);
+    };
+    std::size_t first = 0;
     const auto mark = [&](const auto& field) {
         using Value = std::decay_t<decltype(a.*(field.ptr))>;
-        if constexpr (carried<Value>()) {
-            if (!Reflect::same(a.*(field.ptr), b.*(field.ptr))) mixed[index] = ALL_VALUES;
-        }
-        ++index;
+        if constexpr (carried<Value>()) forEachPart(first, compare, a.*(field.ptr), b.*(field.ptr));
+        first += partCount(field);
     };
-    std::apply([&](const auto&... field) { (mark(field), ...); }, fields);
+    std::apply([&](const auto&... field) { (mark(field), ...); }, Reflect::Traits<T>::fields());
 }
 
 /// What a fold of Rows (more, section) counts of its rows before it draws its heading.
@@ -120,7 +116,7 @@ struct Folded {
  *
  * Each row names its member at compile time.
  *
- * An edit made in a row is copied to the rest of the selection (shared). An edit made by the card's own code (edited) changes the active entity alone.
+ * What a row's edit changed goes to the rest of the selection too (shared), and nothing else of its field: the edited numbers of a vector, or the turn of a rotation. An edit made by the card's own code (edited) changes the active entity alone.
  *
  * @tparam T The component. An unreflected one can use value() and edited() only.
  */
@@ -131,13 +127,13 @@ class Rows {
          * @param value      Edited in place.
          * @param overridden The keys of the fields that a prefab instance overrides.
          * @param assets     Lists assets and entities. Null when T refers to neither.
-         * @param mixed      The values that differ across the selection. Null when nothing was compared.
+         * @param mixed      The parts that differ across the selection.
          */
         Rows(
             T& value,
             std::vector<std::string> overridden,
             const RowSources* assets,
-            const MixedFields* mixed = nullptr
+            const FieldParts& mixed = {}
         )
             : m_value(value)
             , m_overridden(std::move(overridden))
@@ -169,15 +165,13 @@ class Rows {
         /**
          * @brief Draw a row for @p Member with the card's own @p widget.
          *
-         * @param widget Draws the control and returns whether it edited the member. Called with the member, its FieldInfo and the parts that differ across the selection.
+         * @param widget Draws the control and returns the parts of the member that it edited (EditedParts), or a bool for the whole. Called with the member, its FieldInfo and the parts that differ across the selection.
          * @return Whether it was edited this frame.
          */
         template <auto Member, typename Widget>
         bool rowWith(Widget&& widget) {
-            constexpr int INDEX = RowsDetail::fieldIndex<T, Member>();
-            static_assert(INDEX >= 0, "a row names a member of its struct's reflect block");
-            const FieldInfo info  = infoOf<Member>();
-            const uint8_t   mixed = mixedValues(INDEX);
+            const FieldInfo  info  = infoOf<Member>();
+            const MixedParts mixed = mixedIn<Member>();
             if (m_folded.counting) {
                 ++m_folded.rows;
                 m_folded.overridden |= isOverridden(info.name);
@@ -188,17 +182,17 @@ class Rows {
             const std::string label = fieldLabel(info.name);
             const RowAsk asked = rowLabel(label.c_str(), info.tip, isOverridden(info.name), mixed != 0);
             ImGui::PushID(info.name);
-            bool changed = widget(m_value.*Member, info, MixedParts{mixed});
+            EditedParts parts = widget(m_value.*Member, info, mixed);
             rowTooltip(info.tip, false, mixed != 0);
             ImGui::PopID();
-            if (asked == RowAsk::Reset) {
+            const bool reset = asked == RowAsk::Reset;
+            if (reset) {
                 m_value.*Member = T{}.*Member;
-                changed = true;
+                parts = true;
             }
             if (asked == RowAsk::Revert) m_revert = info.name;
-            if (changed) m_shared |= RowsDetail::shareBit<T, Member>();
-            if (changed && RowsDetail::shareBit<T, Member>() == 0) m_edited = true;
-            return changed;
+            markEdited<Member>(parts, reset);
+            return static_cast<bool>(parts);
         }
 
         /// Draw row() as a slider across the field's range.
@@ -245,18 +239,21 @@ class Rows {
         /**
          * @brief Draw rows for the reflected struct that @p Member holds.
          *
-         * The struct counts as one field: it is marked, reverted and shared as one.
+         * The struct is reverted as one field.
          *
          * @param rowsOfMember Draws the rows. Called with a Rows over the member.
          * @return Whether any of its rows was edited.
          */
         template <auto Member, typename Fn>
         bool nested(Fn&& rowsOfMember) {
-            constexpr int INDEX = RowsDetail::fieldIndex<T, Member>();
-            static_assert(INDEX >= 0, "a nested struct is a member of its struct's reflect block");
-            const bool changed = rowsOf<INDEX>(m_value.*Member, rowsOfMember);
-            if (changed) m_shared |= RowsDetail::shareBit<T, Member>();
-            return changed;
+            using Inner = std::decay_t<decltype(m_value.*Member)>;
+            constexpr std::size_t FIRST = RowsDetail::firstPart<T, Member>();
+            Rows<Inner> inner(m_value.*Member, {}, m_assets, m_mixed >> FIRST);
+            drawInner<Member>(inner, rowsOfMember);
+            m_shared.given  |= inner.m_shared.given << FIRST;
+            m_shared.turned |= inner.m_shared.turned << FIRST;
+            m_edited        |= inner.m_edited;
+            return inner.changed();
         }
 
         /**
@@ -269,13 +266,13 @@ class Rows {
          */
         template <auto Member, typename Fn>
         bool each(Fn&& rowsOfItem) {
-            constexpr int INDEX = RowsDetail::fieldIndex<T, Member>();
-            static_assert(INDEX >= 0, "a list is a member of its struct's reflect block");
             auto& list    = m_value.*Member;
             bool  changed = false;
             const bool removed = drawEntries(list, [&](std::size_t i) {
                 bool goes = false;
-                changed |= rowsOf<INDEX>(list[i], [&](auto& item) { goes = rowsOfItem(item, i); });
+                Rows<std::decay_t<decltype(list[i])>> inner(list[i], {}, m_assets);
+                drawInner<Member>(inner, [&](auto& item) { goes = rowsOfItem(item, i); });
+                changed |= inner.changed();
                 return goes;
             });
             if (changed || removed) m_edited = true;
@@ -304,21 +301,15 @@ class Rows {
          * The edit is shared as a row's is.
          */
         template <auto Member>
-        void edited() {
-            m_shared |= RowsDetail::shareBit<T, Member>();
-        }
+        void edited() { markEdited<Member>(true, false); }
 
         T& value() { return m_value; }
 
-        /**
-         * @brief The fields whose edits are shared with the selection.
-         *
-         * Bit i stands for reflected field i.
-         */
-        uint64_t shared() const { return m_shared; }
+        /// What of this frame's edits the rest of the selection gets.
+        const SharedParts& shared() const { return m_shared; }
 
         /// Whether a row or the card's own code changed the value this frame.
-        bool changed() const { return m_edited || m_shared != 0; }
+        bool changed() const { return m_edited || m_shared.any(); }
 
         /// The key of the field to revert to the prefab's value, if a row's menu asked.
         const std::optional<std::string>& fieldToRevert() const { return m_revert; }
@@ -346,44 +337,70 @@ class Rows {
             return counted;
         }
 
-        /// Which values of reflected field @p index differ across the selection.
-        uint8_t mixedValues(int index) const {
-            if (m_mixedWhole) return RowsDetail::ALL_VALUES;
-            return m_mixed ? (*m_mixed)[static_cast<std::size_t>(index)] : 0;
+        /**
+         * @brief The parts of @p Member that differ across the selection.
+         *
+         * A member of one part sets every bit, because its widget may show it as several numbers.
+         */
+        template <auto Member>
+        MixedParts mixedIn() const {
+            constexpr std::size_t FIRST = RowsDetail::firstPart<T, Member>();
+            constexpr std::size_t COUNT = partCount<std::decay_t<decltype(m_value.*Member)>>();
+            if (COUNT == 1) return m_mixed[FIRST] ? ~MixedParts{0} : 0;
+            MixedParts differing = 0;
+            for (std::size_t i = 0; i < COUNT; ++i) {
+                if (m_mixed[FIRST + i]) differing |= MixedParts{1} << i;
+            }
+            return differing;
         }
 
         /**
-         * @brief Draw rows for @p value, a part of reflected field @p INDEX.
+         * @brief Mark @p parts of @p Member as edited: for the whole selection, or for this entity alone when the member is not shared (carried).
          *
-         * Overridden, differing or reverted, the field counts as a whole.
-         *
-         * @return Whether any of its rows was edited.
+         * @param reset Whether the edit set the member's default, which the others get of a rotation too, and not the turn.
          */
-        template <int INDEX, typename Inner, typename Fn>
-        bool rowsOf(Inner& value, Fn&& draw) {
-            constexpr auto field = std::get<INDEX>(Reflect::Traits<T>::fields());
-            Rows<Inner> inner(value, {}, m_assets);
-            inner.m_whole      = isOverridden(field.name.data());
-            inner.m_mixedWhole = mixedValues(INDEX) != 0;
-            inner.m_folded     = RowsDetail::Folded{m_folded.counting};
+        template <auto Member>
+        void markEdited(EditedParts parts, bool reset) {
+            using Value = std::decay_t<decltype(m_value.*Member)>;
+            constexpr std::size_t FIRST = RowsDetail::firstPart<T, Member>();
+            if constexpr (std::is_same_v<Value, glm::quat>) {
+                if (parts) (reset ? m_shared.given : m_shared.turned).set(FIRST);
+            } else if constexpr (RowsDetail::carried<Value>()) {
+                static_assert(partCount<Value>() <= 32, "a widget has a bit for each part of its value");
+                for (std::size_t i = 0; i < partCount<Value>(); ++i) {
+                    if (parts.bits >> i & 1u) m_shared.given.set(FIRST + i);
+                }
+            } else if (parts) {
+                m_edited = true;
+            }
+        }
+
+        /**
+         * @brief Draw @p inner, the rows of a value inside @p Member.
+         *
+         * Overridden or reverted, the member counts as a whole.
+         */
+        template <auto Member, typename Inner, typename Fn>
+        void drawInner(Rows<Inner>& inner, Fn&& draw) {
+            const char* name = infoOf<Member>().name;
+            inner.m_whole  = isOverridden(name);
+            inner.m_folded = RowsDetail::Folded{m_folded.counting};
             draw(inner);
             m_folded.rows       += inner.m_folded.rows;
             m_folded.overridden |= inner.m_folded.overridden;
             m_folded.mixed      |= inner.m_folded.mixed;
-            if (inner.fieldToRevert()) m_revert = std::string(field.name);
-            return inner.changed();
+            if (inner.fieldToRevert()) m_revert = name;
         }
 
     private:
         T&                         m_value;
         std::vector<std::string>   m_overridden;
-        const RowSources*          m_assets     = nullptr;
-        const MixedFields*         m_mixed      = nullptr;
-        uint64_t                   m_shared     = 0;
-        bool                       m_edited     = false;
-        bool                       m_whole      = false;  ///< Marks every row as overridden: the value is a part of an overridden field.
-        bool                       m_mixedWhole = false;  ///< Marks every row as differing: the value is a part of a field that differs across the selection.
-        RowsDetail::Folded         m_folded;              ///< Filled while a fold (more, section) counts its rows.
+        const RowSources*          m_assets = nullptr;
+        FieldParts                 m_mixed;           ///< The parts that differ across the selection.
+        SharedParts                m_shared;          ///< What was edited this frame for the whole selection.
+        bool                       m_edited = false;  ///< Whether this entity alone was edited this frame.
+        bool                       m_whole  = false;  ///< Marks every row as overridden: the value is a part of an overridden field.
+        RowsDetail::Folded         m_folded;          ///< Filled while a fold (more, section) counts its rows.
         std::optional<std::string> m_revert;
 };
 

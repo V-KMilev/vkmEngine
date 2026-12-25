@@ -3,9 +3,9 @@
 #include <imgui.h>
 
 #include "actions/transform_drag.h"
+#include "actions/ui_rect_drag.h"
 #include "ecs/entity.h"
 #include "overlays/gizmo/transform_gizmo.h"
-#include "overlays/gizmo/ui_rect_drag.h"
 #include "overlays/gizmo/entity_markers.h"
 
 namespace Vkm::Engine {
@@ -52,7 +52,7 @@ class GizmoOverlay {
         void handleViewportPick(EditorContext& ec);
 
         /**
-         * @brief Outline each selected UI element, and let a drag move or resize the active one.
+         * @brief Outline each selected UI element, and let a drag move them all alike, by the body of any of them, or resize them, by an edge of the active one.
          *
          * Each drag is one undo step. A press on a body that is let go without a drag is a click.
          *
@@ -69,7 +69,7 @@ class GizmoOverlay {
          * The rectangle's body does not count.
          */
         bool isGizmoOver() const  { return m_gizmo.isOver() || m_rectHover != RectHandle::None; }
-        bool isGizmoUsing() const { return m_gizmo.isUsing() || m_rectDrag != RectHandle::None; }
+        bool isGizmoUsing() const { return m_gizmo.isUsing() || m_rectDrag.handle() != RectHandle::None; }
 
     private:
         /**
@@ -96,12 +96,10 @@ class GizmoOverlay {
         TransformGizmo m_gizmo;
         TransformDrag  m_drag;  ///< The drag that the gizmo makes.
 
-        RectHandle m_rectHover = RectHandle::None;  ///< The handle under the pointer.
-        RectHandle m_rectDrag  = RectHandle::None;  ///< The handle held since the press.
-        UIElement  m_rectStart{};                   ///< The element when the drag began.
+        RectHandle m_rectHover = RectHandle::None;  ///< The edge or the corner of the active UI element under the pointer, never its body.
+        UIRectDrag m_rectDrag;                      ///< The drag of the handle held since the press.
         ImVec2     m_rectFrom{};                    ///< Where the press was, in screen pixels.
         EntityId   m_rectClicked;                   ///< What a press on a body selects when it is let go without a drag.
-        EntityId   m_rectEntity{};
 
         EntityMarkers m_markers;
 };

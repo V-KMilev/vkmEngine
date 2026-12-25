@@ -48,9 +48,10 @@ struct RowSources {
 bool editFloat(const FieldInfo& info, float& value, const RowLook& look);
 bool editInt(const FieldInfo& info, int& value, const RowLook& look);
 bool editU32(const FieldInfo& info, uint32_t& value, MixedParts mixed);
-bool editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& look);
-bool editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look);
-bool editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look);
+EditedParts editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& look);
+EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look);
+EditedParts editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look);
+/// Its two ends are marked and edited together: given alone to another entity, one could pass the other there.
 bool editRange(const FieldInfo& info, Math::FloatRange& value, const RowLook& look);
 bool editCurve(const FieldInfo& info, Math::Curve& value, MixedParts mixed);
 bool editGradient(const FieldInfo& info, Math::Gradient& value, MixedParts mixed);
@@ -83,10 +84,10 @@ bool pickEntity(const Scene& scene, EntityId self, EntityId& target);
  * @param value  Edited in place.
  * @param look   How to show the value.
  * @param assets Lists assets and entities. Null when @p M is neither an asset handle nor an entity.
- * @return Whether it was edited this frame.
+ * @return The parts that were edited this frame.
  */
 template <typename M>
-bool editWidget(const FieldInfo& info, M& value, const RowLook& look, const RowSources* assets) {
+EditedParts editWidget(const FieldInfo& info, M& value, const RowLook& look, const RowSources* assets) {
     if constexpr (std::is_same_v<M, bool>) {
         return checkbox("##v", &value, look.mixed);
     } else if constexpr (std::is_same_v<M, float>) {
@@ -141,7 +142,7 @@ bool editValue(const FieldInfo& info, M& value, const char* format = nullptr) {
     drawPropertyLabel(label.c_str());
     if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
     ImGui::PushID(info.name);
-    const bool changed = editWidget(info, value, RowLook{format}, nullptr);
+    const bool changed = static_cast<bool>(editWidget(info, value, RowLook{format}, nullptr));
     if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
     ImGui::PopID();
     return changed;

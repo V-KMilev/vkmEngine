@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <iterator>
 #include <memory>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -21,6 +19,7 @@
 #include "undo/composite_command.h"
 #include "undo/component_commands.h"
 #include "undo/command_stack.h"
+#include "undo/field_parts.h"
 #include "undo/prefab_overrides.h"
 #include "editor_core_context.h"
 #include "editor_state.h"
@@ -147,22 +146,24 @@ void copyField(V& to, const V& from) {
 }
 
 /**
- * @brief Copy the fields of @p from that @p mask names into @p into.
+ * @brief Give the T of another entity what an edit shares with it.
  *
- * @param into Gets the fields.
- * @param from Gives them.
- * @param mask Bit i stands for reflected field i.
+ * @param into   The value of the other entity.
+ * @param edit   The edit.
+ * @param shared What of the edit it gets.
  * @return The result, @p into itself when T is not reflected.
  */
 template <typename T>
-T withFields(T into, const T& from, uint64_t mask) {
+T withShared(T into, const ComponentEdit<T>& edit, const SharedParts& shared) {
     if constexpr (Reflect::IS_REFLECTED<T>) {
-        size_t index = 0;
-        const auto take = [&](const auto& field) {
-            if (mask & (uint64_t{1} << index)) copyField(into.*(field.ptr), from.*(field.ptr));
-            ++index;
+        const auto give = [&](std::size_t part, auto& to, const auto& before, const auto& after) {
+            if (shared.given[part]) copyField(to, after);
+            if constexpr (std::is_same_v<std::decay_t<decltype(to)>, glm::quat>) {
+                const bool turns = shared.turned[part] && after != before;
+                if (turns) to = glm::normalize(after * glm::inverse(before) * to);
+            }
         };
-        std::apply([&](const auto&... field) { (take(field), ...); }, Reflect::Traits<T>::fields());
+        forEachPart(0, give, into, edit.before, edit.after);
     }
     return into;
 }
@@ -172,76 +173,36 @@ T withFields(T into, const T& from, uint64_t mask) {
  *
  * @param edit      The edit of one selected entity.
  * @param selection The selected entities, including the edited one.
- * @param shared    The fields that the others get, bit i for reflected field i. Never a list or a field that names an entity.
+ * @param shared    What of it the others get. Never a list or a field that names an entity.
  * @return The step for all.
  */
 template <typename T>
 std::unique_ptr<Command> editSelectionStep(
     const ComponentEdit<T>& edit,
     const std::vector<EntityId>& selection,
-    uint64_t shared
+    const SharedParts& shared
 ) {
+    const auto stepOf = [](const ComponentEdit<T>& made) {
+        if constexpr (std::is_same_v<T, Transform>) return transformStep(made);
+        else return editStep(made);
+    };
     Scene& scene = edit.scene;
     std::vector<EntityId> others;
     for (const EntityId other : selection) {
         if (other != edit.entity && scene.isAlive(other) && scene.has<T>(other)) others.push_back(other);
     }
-    if (others.empty()) return editStep(edit);
+    if (others.empty()) return stepOf(edit);
 
     auto step = std::make_unique<CompositeCommand>(edit.label);
-    step->add(editStep(edit));
-    if (shared == 0) return step;
+    step->add(stepOf(edit));
+    if (!shared.any()) return step;
     for (const EntityId other : others) {
         T& value    = scene.get<T>(other);
         const T was = value;
-        value = withFields(value, edit.after, shared);
+        value = withShared(value, edit, shared);
         settleEdit(value, edit.resources);
-        step->add(editStep(editOf(edit, other, was, value)));
+        step->add(stepOf(editOf(edit, other, was, value)));
     }
-    return step;
-}
-
-/**
- * @brief Apply an edit of a Transform to @p other: position and scale only on the axes that changed, and the same turn.
- *
- * @param other  The Transform to change.
- * @param before The edited entity's Transform before.
- * @param after  The edited entity's Transform after.
- * @return The result.
- */
-inline Transform withMovedAxes(Transform other, const Transform& before, const Transform& after) {
-    for (int axis = 0; axis < 3; ++axis) {
-        if (after.position[axis] != before.position[axis]) other.position[axis] = after.position[axis];
-        if (after.scale[axis] != before.scale[axis])       other.scale[axis]    = after.scale[axis];
-    }
-    if (after.rotation != before.rotation) {
-        other.rotation = glm::normalize(after.rotation * glm::inverse(before.rotation) * other.rotation);
-    }
-    return other;
-}
-
-/**
- * @brief Apply an edit of a Transform to every other selected entity (withMovedAxes), and make one undo step for all.
- *
- * @param edit      The edit of one selected entity.
- * @param selection The selected entities, including the edited one.
- * @return The step for all.
- */
-inline std::unique_ptr<Command> transformSelectionStep(
-    const ComponentEdit<Transform>& edit,
-    const std::vector<EntityId>& selection
-) {
-    Scene& scene = edit.scene;
-    auto step    = std::make_unique<CompositeCommand>(edit.label);
-    for (const EntityId other : selection) {
-        if (other == edit.entity || !scene.isAlive(other) || !scene.has<Transform>(other)) continue;
-        Transform& moved    = scene.get<Transform>(other);
-        const Transform was = moved;
-        moved = withMovedAxes(moved, edit.before, edit.after);
-        step->add(transformStep(editOf(edit, other, was, moved)));
-    }
-    if (step->empty()) return transformStep(edit);
-    step->add(transformStep(edit));
     return step;
 }
 
@@ -279,7 +240,10 @@ class EditScope {
             ResourceManager& resources = m_ec.frame.resources;
             settleEdit(m_live, resources);
             const ComponentEdit<T> edit{m_ec.frame.scene, resources, m_id, m_before, m_live, m_label};
-            m_ec.state.document.commands.push(m_carried ? carriedStep(edit) : editStep(edit));
+            const std::vector<EntityId>& selection = m_ec.state.document.selection.entities();
+            m_ec.state.document.commands.push(
+                m_carried ? editSelectionStep(edit, selection, m_shared) : editStep(edit)
+            );
         }
 
         EditScope(const EditScope& other) = delete;
@@ -298,18 +262,11 @@ class EditScope {
         /**
          * @brief Apply the edit to every other selected entity that has a T too.
          *
-         * Bit i of @p shared stands for reflected field i. A Transform ignores it and takes the axes that changed.
+         * @param shared What of it the others get.
          */
-        void carryToSelection(uint64_t shared) noexcept {
+        void carryToSelection(const SharedParts& shared) noexcept {
             m_carried = true;
             m_shared  = shared;
-        }
-
-    private:
-        std::unique_ptr<Command> carriedStep(const ComponentEdit<T>& edit) const {
-            const std::vector<EntityId>& selection = m_ec.state.document.selection.entities();
-            if constexpr (std::is_same_v<T, Transform>) return transformSelectionStep(edit, selection);
-            else return editSelectionStep(edit, selection, m_shared);
         }
 
     private:
@@ -318,9 +275,9 @@ class EditScope {
         const char*        m_label;
         T&                 m_live;
         T                  m_before;
+        SharedParts        m_shared;  ///< What carryToSelection gives.
         bool               m_discarded = false;
         bool               m_carried   = false;
-        uint64_t           m_shared    = 0;
 };
 
 } // namespace Vkm::Engine

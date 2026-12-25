@@ -79,3 +79,4 @@ The rules that every command keeps:
 - `src/editor/session/scene_session.h`, `play_session.h`, `play_snapshot.h` - the sessions
 - `src/editor/undo/component_edit.h` - `EditScope`, `editStep`
 - `src/editor/actions/transform_drag.h` - `TransformDrag`, the gizmo's drag and its one step
+- `src/editor/actions/ui_rect_drag.h` - `UIRectDrag`, the drag of the selected UI elements' rectangles

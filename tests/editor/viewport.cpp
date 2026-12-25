@@ -10,6 +10,7 @@
 
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
+#include "actions/ui_rect_drag.h"
 #include "core/frame/ui_draw_data.h"
 #include "core/frame/visibility.h"
 #include "ecs/component/effect/decal.h"
@@ -25,7 +26,6 @@
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/gizmo/gizmo_snap.h"
 #include "overlays/gizmo/shown_kinds.h"
-#include "overlays/gizmo/ui_rect_drag.h"
 #include "overlays/terrain_tool_overlay.h"
 #include "resource/asset/material_asset.h"
 #include "system/ui/ui_system.h"
@@ -1062,6 +1062,114 @@ TEST("a UI element's rect resizes from the side held, its body moves it to whole
     stretched.relativeSize = {1.0f, 0.0f};
     stretched.size.x       = -40.0f;
     CHECK(dragRect(stretched, RectHandle::Left, {10.0f, 0.0f}).size.x == -50.0f);
+}
+
+TEST("a drag of a UI element's rectangle moves every selected one alike, a child with its parent, and an edge resizes each, one step a drag") {
+    MenuView view;
+    // One canvas is laid out for the view's height, and one for twice that, which is drawn at half its size.
+    const EntityId half = UI::canvas(view.scene, "Half");
+    view.scene.get<UICanvas>(half).referenceHeight = 1440.0f;
+    const UIElement corner = UIElement::at({0.0f, 0.0f}, {0.0f, 0.0f}, {200.0f, 50.0f});
+    const EntityId button  = view.button({400.0f, 300.0f});
+    const EntityId label   = UI::text(view.scene, button, corner, "");
+    const EntityId other   = UI::text(view.scene, half, corner, "");
+    for (const EntityId id : {view.canvas, label, other, button}) view.selected.add(id);
+    const auto sizeOf = [&](EntityId id) { return view.scene.get<UIElement>(id).size; };
+
+    // Held by its body.
+    view.drag({500.0f, 325.0f}, {30.0f, 40.0f});
+    CHECK(view.placeOf(button) == glm::vec2(430.0f, 340.0f));
+    CHECK(view.placeOf(other) == glm::vec2(60.0f, 80.0f));
+    CHECK(view.placeOf(label) == glm::vec2(0.0f));
+    CHECK(view.steps() == 1);
+
+    // Held by its right edge.
+    view.drag({630.0f, 365.0f}, {20.0f, 0.0f});
+    CHECK(sizeOf(button) == glm::vec2(220.0f, 50.0f));
+    CHECK(sizeOf(label) == glm::vec2(220.0f, 50.0f));
+    CHECK(sizeOf(other) == glm::vec2(240.0f, 50.0f));
+    CHECK(view.steps() == 2);
+
+    EditorActions::undo(view.desk.ec);
+    EditorActions::undo(view.desk.ec);
+    CHECK(view.placeOf(button) == glm::vec2(400.0f, 300.0f));
+    CHECK(view.placeOf(other) == glm::vec2(0.0f));
+    for (const EntityId id : {button, label, other}) CHECK(sizeOf(id) == glm::vec2(200.0f, 50.0f));
+}
+
+TEST("a press on any selected UI element drags them all, and one that drags nothing is a click on that element") {
+    MenuView view;
+    const EntityId play   = view.button({100.0f, 100.0f});
+    const EntityId levels = view.button({100.0f, 200.0f});
+    const EntityId quit   = view.button({100.0f, 300.0f});
+    const UIElement foot  = UIElement::at({0.0f, 0.0f}, {100.0f, 400.0f}, {200.0f, 50.0f});
+    const EntityId note   = UI::text(view.scene, view.canvas, foot, "");
+    view.selected.add(play);
+    view.selected.add(levels);
+
+    view.drag({180.0f, 130.0f}, {30.0f, 40.0f});
+    CHECK(view.placeOf(play) == glm::vec2(130.0f, 140.0f));
+    CHECK(view.placeOf(levels) == glm::vec2(130.0f, 240.0f));
+    CHECK(view.placeOf(quit) == glm::vec2(100.0f, 300.0f));
+    CHECK(view.selected.entities() == std::vector<EntityId>{play, levels});
+    CHECK(view.selected.active() == levels);
+    CHECK(view.steps() == 1);
+
+    // The hand shakes a little.
+    const glm::vec2 shake(3.0f, -2.0f);
+    view.pointer.key(ImGuiMod_Ctrl, true);
+    view.drag({180.0f, 260.0f}, shake);
+    CHECK(view.selected.entities() == std::vector<EntityId>{play});
+    view.drag({180.0f, 260.0f}, shake);
+    CHECK(view.selected.entities() == std::vector<EntityId>{play, levels});
+    view.pointer.key(ImGuiMod_Ctrl, false);
+    view.drag({180.0f, 160.0f}, shake);
+    CHECK(view.selected.entities() == std::vector<EntityId>{play});
+    // Nothing there stops the mouse.
+    view.selected.add(note);
+    view.drag({180.0f, 425.0f}, shake);
+    CHECK(view.selected.entities() == std::vector<EntityId>{note});
+    CHECK(view.placeOf(play) == glm::vec2(130.0f, 140.0f));
+    CHECK(view.steps() == 1);
+}
+
+TEST("a selected text is dragged by its body whatever it stands on, and a click still selects a button on a selected shade") {
+    MenuView view;
+    UIElement whole;
+    whole.relativeSize = {1.0f, 1.0f};
+    whole.size         = {0.0f, 0.0f};
+    const EntityId shade   = UI::panel(view.scene, view.canvas, whole, glm::vec4(0.5f));
+    const EntityId play    = view.button({100.0f, 200.0f});
+    const EntityId caption = UI::text(view.scene, play, whole, "Play");
+    const UIElement head   = UIElement::at({0.0f, 0.0f}, {100.0f, 50.0f}, {400.0f, 80.0f});
+    const EntityId title   = UI::text(view.scene, view.canvas, head, "Title");
+    const glm::vec2 by(30.0f, 40.0f);
+    view.selected.add(title);
+    view.selected.add(caption);
+
+    // What stops the mouse is the button that its caption fills, and the shade under the title.
+    view.drag({200.0f, 225.0f}, by);
+    CHECK(view.placeOf(title) == head.position + by);
+    CHECK(view.placeOf(caption) == by);
+    view.drag({330.0f, 130.0f}, -by);
+    CHECK(view.placeOf(title) == head.position);
+    CHECK(view.placeOf(caption) == glm::vec2(0.0f));
+    CHECK(view.placeOf(shade) == glm::vec2(0.0f));
+    CHECK(view.steps() == 2);
+    view.drag({200.0f, 225.0f}, glm::vec2(0.0f));
+    CHECK(view.selected.entities() == std::vector<EntityId>{play});
+
+    view.selected.select(shade);
+    view.drag({200.0f, 225.0f}, by);
+    CHECK(view.selected.entities() == std::vector<EntityId>{play});
+    CHECK(view.steps() == 2);
+
+    // A locked one lets the press through.
+    view.selected.select(shade);
+    view.desk.state.document.lockedInView = {play};
+    view.drag({200.0f, 225.0f}, by);
+    CHECK(view.placeOf(shade) == by);
+    CHECK(view.steps() == 3);
 }
 
 TEST("a snapped drag travels in whole steps from where it began, and a scale never snaps to zero") {

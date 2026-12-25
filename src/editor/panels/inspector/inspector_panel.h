@@ -10,6 +10,7 @@
 
 #include "panels/inspector/cards.h"
 #include "ui/widgets/lists.h"
+#include "undo/field_parts.h"
 #include "world_stamp.h"
 
 namespace Vkm::Engine {
@@ -30,8 +31,8 @@ inline constexpr std::size_t INSPECTOR_CARDS =
 struct MixedMarks {
     /// The marks of one card.
     struct Card {
-        uint64_t    generation = 0;
-        MixedFields fields{};
+        uint64_t   generation = 0;
+        FieldParts parts;
     };
 
     std::vector<EntityId>             selection;       ///< The entities that were compared.

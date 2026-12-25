@@ -25,6 +25,19 @@ inline constexpr const char* MIXED_DASH = "\xe2\x80\x94";  ///< An em dash, show
 using MixedParts = uint32_t;
 
 /**
+ * @brief Which parts of a widget's value were edited this frame, in the bits of MixedParts.
+ *
+ * A widget that edits its value as one returns a bool, which stands for every part.
+ */
+struct EditedParts {
+    uint32_t bits = 0;
+
+    EditedParts(bool all) : bits(all ? ~uint32_t{0} : 0) {}
+
+    explicit operator bool() const { return bits != 0; }
+};
+
+/**
  * @brief Draw a field that holds only the dash of a differing value.
  *
  * It is ImGui's last item.
@@ -59,9 +72,9 @@ struct FieldSpec {
  * @param values The three numbers, edited in place.
  * @param spec   For every field.
  * @param mixed  Bit i marks axis i as differing.
- * @return Whether any axis was edited this frame.
+ * @return The axes that were edited this frame.
  */
-bool vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts mixed = 0);
+EditedParts vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts mixed = 0);
 
 /**
  * @brief Draw a swatch and the color's hex code.
@@ -85,9 +98,9 @@ bool colorField(const char* id, float* rgba, int channels, MixedParts mixed = 0)
  * @param count  4 at most.
  * @param spec   For every field.
  * @param mixed  Bit i marks field i as differing.
- * @return Whether any of them was edited this frame.
+ * @return The fields that were edited this frame.
  */
-bool floatFields(float* values, int count, const FieldSpec<float>& spec, MixedParts mixed = 0);
+EditedParts floatFields(float* values, int count, const FieldSpec<float>& spec, MixedParts mixed = 0);
 
 /**
  * @brief Draw a property's label in the label column, and make the next item fill the rest of the row.

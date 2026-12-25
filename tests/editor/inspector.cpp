@@ -34,6 +34,9 @@
 #include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/component/ui/ui_button.h"
+#include "ecs/component/ui/ui_canvas.h"
+#include "ecs/component/ui/ui_element.h"
 #include "ecs/component/ui/ui_setting.h"
 #include "ecs/component/ui/ui_stats.h"
 #include "ecs/component/ui/ui_text.h"
@@ -212,9 +215,55 @@ ImGuiID inspectorId(std::initializer_list<const char*> path) {
     return id;
 }
 
+// The field of number @p index in a row of several.
+ImGuiID numberId(std::initializer_list<const char*> row, int index) {
+    for (const char* part : row) ImGui::PushID(part);
+    ImGui::PushID(index);
+    const ImGuiID id = ImGui::GetID("##v");
+    ImGui::PopID();
+    for (size_t i = 0; i < row.size(); ++i) ImGui::PopID();
+    return id;
+}
+
 void press(Pointer& pointer, ImGuiID id, const std::function<void()>& draw) {
     ImGui::ActivateItemByID(id);
     pointer.frame(draw);
+}
+
+// Types a number over the field's own, as after a double click on it, and gives it by Enter.
+void type(Pointer& pointer, ImGuiID field, const char* number, const std::function<void()>& draw) {
+    ImGui::ActivateItemByID(field);
+    ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+    pointer.frame(draw);
+    ImGui::GetIO().AddInputCharactersUTF8(number);
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Enter, true);
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Enter, false);
+    pointer.frame(draw);
+}
+
+// Resets a row by its menu, as after a right click on its label.
+void resetRow(Pointer& pointer, const char* card, const char* label, const std::function<void()>& draw) {
+    const auto inRow = [&](const auto& then) {
+        pointer.frame([&] {
+            draw();
+            ImGui::PushID(card);
+            ImGui::PushID(label);
+            then();
+            ImGui::PopID();
+            ImGui::PopID();
+        });
+    };
+    inRow([] { ImGui::OpenPopupEx(ImGui::GetID("##rowMenu")); });
+    ImGuiID reset = 0;
+    inRow([&] {
+        if (!ImGui::BeginPopup("##rowMenu")) return;
+        reset = ImGui::GetID("Reset to Default");
+        ImGui::EndPopup();
+    });
+    REQUIRE(reset != 0);
+    press(pointer, reset, draw);
 }
 
 bool tipShows(Desk& desk, const std::string& tip) {
@@ -281,7 +330,7 @@ std::vector<EntityId> lamps(Desk& desk, const std::vector<glm::vec3>& places, Dr
 
 } // namespace
 
-TEST("a value the rest of the selection holds differently shows a dash in its place, a Transform's by axis, never a list's") {
+TEST("a value the rest of the selection holds differently shows a dash in its place, a vector's by number, never a list's") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -295,18 +344,169 @@ TEST("a value the rest of the selection holds differently shows a dash in its pl
         Collider collider;
         collider.parts[0].center = {0.0f, i == 0 ? 0.625f : 1.875f, 0.0f};
         scene.add(made[i], collider);
+        UIElement element;
+        element.position = {611.5f, i == 0 ? 8.5f : 22.5f};
+        scene.add(made[i], element);
     }
     Pointer pointer;
     InspectorPanel panel;
 
     // ImGui logs a field's own text too, which it draws transparent under the editor's, so a value the editor shows is in the log twice.
     const std::string shown = inspectorText(desk, panel, pointer);
-    CHECK(occurrences(shown, MIXED_DASH) == 2);
-    CHECK(occurrences(shown, "7.25") == 1);
-    CHECK(occurrences(shown, "9.50") == 1);
-    CHECK(occurrences(shown, "3.25") == 2);
-    CHECK(occurrences(shown, "4.75") == 2);
-    CHECK(occurrences(shown, "1.88") == 2);
+    CHECK(countIn(shown, MIXED_DASH) == 3);
+    CHECK(countIn(shown, "7.25") == 1);
+    CHECK(countIn(shown, "9.50") == 1);
+    CHECK(countIn(shown, "3.25") == 2);
+    CHECK(countIn(shown, "4.75") == 2);
+    CHECK(countIn(shown, "1.88") == 2);
+    CHECK(countIn(shown, "611.5") == 2);
+    CHECK(countIn(shown, "22.5") == 1);
+}
+
+TEST("a number typed in a row of several reaches the rest of the selection alone, so each keeps its others, in one step") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const std::vector<glm::vec2> column = {{10.0f, 20.0f}, {12.0f, 60.0f}, {17.0f, 100.0f}};
+    std::vector<EntityId> buttons;
+    for (size_t i = 0; i < column.size(); ++i) {
+        buttons.push_back(scene.createEntity());
+        UIElement element;
+        element.position = column[i];
+        scene.add(buttons.back(), element);
+        UIButton button;
+        button.shape.borderWidth = static_cast<float>(i);
+        scene.add(buttons.back(), button);
+        ParticleEmitter sparks;
+        sparks.size = {0.1f, 1.0f + static_cast<float>(i)};
+        scene.add(buttons.back(), sparks);
+        desk.state.document.selection.add(buttons.back());
+    }
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    // The X of a position, the rounding in a button's shape, and the low end of a range, which takes its high end along.
+    ImGuiID across   = 0;
+    ImGuiID rounding = 0;
+    ImGuiID least    = 0;
+    pointer.frame([&] {
+        draw();
+        across   = numberId({"UI Element", "position"}, 0);
+        rounding = inspectorId({"UI Button", "cornerRadius", "##v"});
+        least    = inspectorId({"Particle Emitter", "size", "##min"});
+    });
+    type(pointer, across, "40", draw);
+    type(pointer, rounding, "6", draw);
+    type(pointer, least, "0.5", draw);
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        CHECK(scene.get<UIElement>(buttons[i]).position == glm::vec2(40.0f, column[i].y));
+        CHECK(scene.get<UIButton>(buttons[i]).shape.cornerRadius == 6.0f);
+        CHECK(scene.get<UIButton>(buttons[i]).shape.borderWidth == static_cast<float>(i));
+        CHECK(scene.get<ParticleEmitter>(buttons[i]).size.min == 0.5f);
+        CHECK(scene.get<ParticleEmitter>(buttons[i]).size.max == 3.0f);
+    }
+
+    for (int step = 0; step < 3; ++step) EditorActions::undo(desk.ec);
+    CHECK(!desk.state.document.commands.canUndo());
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        CHECK(scene.get<UIElement>(buttons[i]).position == column[i]);
+    }
+}
+
+TEST("a position's axis typed as the active one already has it lines the rest of the selection up with it") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const std::vector<glm::vec3> places = {{1.0f, 5.0f, -2.0f}, {4.0f, 3.0f, -6.0f}};
+    const std::vector<EntityId> made = lamps(desk, places, [](Light&, size_t) {});
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID up = 0;
+    pointer.frame([&] {
+        draw();
+        up = numberId({"Transform", "position"}, 1);
+    });
+    type(pointer, up, "3", draw);
+    CHECK(scene.get<Transform>(made[0]).position == glm::vec3(1.0f, 3.0f, -2.0f));
+    CHECK(scene.get<Transform>(made[1]).position == places[1]);
+}
+
+TEST("an angle typed for several turns each alike, and Reset to Default on their rotation sets each, one step each, in a Bone Socket's offset too") {
+    for (const bool socket : {false, true}) {
+        const char* card = socket ? "Bone Socket" : "Transform";
+        Bench bench;
+        Desk& desk = bench.desk;
+        openProject();
+        Scene& scene = desk.scene();
+        const std::vector<glm::vec3> places = {{0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
+        const std::vector<EntityId> made = lamps(desk, places, [](Light&, size_t) {});
+        for (const EntityId id : made) scene.add(id, BoneSocket{});
+        const auto rotationOf = [&](EntityId id) -> glm::quat& {
+            return socket ? scene.get<BoneSocket>(id).offset.rotation : scene.get<Transform>(id).rotation;
+        };
+        const auto about = [](float degrees) {
+            return glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f));
+        };
+        // Whether the first and the second stand turned by these angles about Y.
+        const auto turned = [&](float first, float second) {
+            const auto stands = [&](EntityId id, float degrees) {
+                return glm::abs(glm::dot(rotationOf(id), about(degrees))) > 1.0f - 1e-5f;
+            };
+            return stands(made[0], first) && stands(made[1], second);
+        };
+        rotationOf(made[0]) = about(90.0f);
+        rotationOf(made[1]) = about(30.0f);
+        Pointer pointer;
+        InspectorPanel panel;
+        const auto draw = [&] { panel.draw(desk.ec); };
+
+        ImGuiID yaw = 0;
+        pointer.frame([&] {
+            draw();
+            yaw = numberId({card, "rotation"}, 1);
+        });
+        type(pointer, yaw, "40", draw);
+        desk.state.document.commands.endGesture();
+        CHECK(turned(100.0f, 40.0f));
+        resetRow(pointer, card, "Rotation", draw);
+        desk.state.document.commands.endGesture();
+        CHECK(turned(0.0f, 0.0f));
+
+        EditorActions::undo(desk.ec);
+        CHECK(turned(100.0f, 40.0f));
+        EditorActions::undo(desk.ec);
+        CHECK(turned(90.0f, 30.0f));
+        CHECK(!desk.state.document.commands.canUndo());
+    }
+}
+
+TEST("Auto Aspect ticked on one of several cameras selected is ticked for all") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    std::vector<EntityId> cameras;
+    for (const float aspect : {1.0f, 2.0f}) {
+        cameras.push_back(scene.createEntity());
+        scene.add(cameras.back(), Camera{}).aspect = aspect;
+        desk.state.document.selection.add(cameras.back());
+    }
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID automatic = 0;
+    pointer.frame([&] {
+        draw();
+        automatic = inspectorId({"Camera", "Auto Aspect", "##v"});
+    });
+    press(pointer, automatic, draw);
+    for (const EntityId camera : cameras) CHECK(scene.get<Camera>(camera).aspect == 0.0f);
 }
 
 TEST("a box the selection holds differently turns on for each at a click, one step") {

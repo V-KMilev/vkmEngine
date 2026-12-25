@@ -94,14 +94,14 @@ bool editU32(const FieldInfo& info, uint32_t& value, MixedParts mixed) {
     return true;
 }
 
-bool editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& look) {
+EditedParts editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& look) {
     const char* format = look.format ? look.format : "%.2f";
     const float speed  = dragSpeedOf(info, std::max(std::abs(value.x), std::abs(value.y)), format);
     const FieldSpec<float> spec{"##v", lowOf(info), highOf(info), speed, format};
     return floatFields(glm::value_ptr(value), 2, spec, look.mixed);
 }
 
-bool editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
+EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
     if (look.shown == Shown::Color || namesAColor(info.name)) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 3, look.mixed);
@@ -112,7 +112,7 @@ bool editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
     return vec3Fields(glm::value_ptr(value), {"##v", lowOf(info), highOf(info), speed, format}, look.mixed);
 }
 
-bool editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look) {
+EditedParts editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look) {
     if (look.shown == Shown::Color || namesAColor(info.name)) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 4, look.mixed);
@@ -140,14 +140,14 @@ bool editRange(const FieldInfo& info, Math::FloatRange& value, const RowLook& lo
     const float least   = bounded ? lowOf(bounds) : -FLT_MAX;
     const float most    = bounded ? highOf(bounds) : FLT_MAX;
     // ImGui takes equal limits to mean no limits, so an end with no room to move is read only.
-    const auto end = [&](const char* id, int which, float& at, float from, float to) {
+    const auto end = [&](const char* id, float& at, float from, float to) {
         const ImGuiSliderFlags flags = PROP_CLAMP | (from == to ? ImGuiSliderFlags_ReadOnly : 0);
         ImGui::SetNextItemWidth(width);
-        return dragFloat(&at, {id, from, to, speed, fmt, nullptr, flags}, (look.mixed >> which) & 1u);
+        return dragFloat(&at, {id, from, to, speed, fmt, nullptr, flags}, look.mixed != 0);
     };
-    bool changed = end("##min", 0, staged.min, least, std::min(most, staged.max));
+    bool changed = end("##min", staged.min, least, std::min(most, staged.max));
     ImGui::SameLine(0.0f, gap);
-    changed |= end("##max", 1, staged.max, std::max(least, staged.min), most);
+    changed |= end("##max", staged.max, std::max(least, staged.min), most);
     if (!changed) return false;
     value = angle ? Math::FloatRange{glm::radians(staged.min), glm::radians(staged.max)} : staged;
     return true;
@@ -185,7 +185,7 @@ void rowTooltip(const char* tip, bool overridden, bool mixed) {
 bool drawVec3Control(const char* label, const char* tip, float* values, float speed) {
     const RowAsk asked = rowLabel(label, tip, false, false);
     ImGui::PushID(label);
-    bool changed = vec3Fields(values, {"##v", 0.0f, 0.0f, speed, "%.2f"});
+    bool changed = static_cast<bool>(vec3Fields(values, {"##v", 0.0f, 0.0f, speed, "%.2f"}));
     ImGui::PopID();
     if (asked == RowAsk::Reset) {
         for (int i = 0; i < 3; ++i) values[i] = 0.0f;
