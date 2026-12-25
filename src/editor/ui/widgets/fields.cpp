@@ -524,6 +524,8 @@ EditedParts fieldsRow(float* values, int count, float rowWidth, const FieldsRow&
     EditedParts edited = false;
     float lefts[MOST];   // The left edge of each field.
     float starts[MOST];  // The x where each field's value starts.
+    // One item to ImGui, so that a tooltip shows over every field.
+    ImGui::BeginGroup();
     for (int i = 0; i < count; ++i) {
         if (i > 0) ImGui::SameLine(0.0f, gap);
         ImGui::PushID(i);
@@ -534,6 +536,7 @@ EditedParts fieldsRow(float* values, int count, float rowWidth, const FieldsRow&
         ImGui::PopID();
         lefts[i] = ImGui::GetItemRectMin().x;
     }
+    ImGui::EndGroup();
     if (row.marks == Marks::None) return edited;
 
     // All the letters or none: a row with only some looks broken.
@@ -559,15 +562,37 @@ EditedParts fieldsRow(float* values, int count, float rowWidth, const FieldsRow&
 
 constexpr float COLOR_PICKER_WIDTH = 280.0f;  ///< In design pixels.
 
-int hexByte(float channel) {
-    return static_cast<int>(std::clamp(channel, 0.0f, 1.0f) * 255.0f + 0.5f);
+// The parts of a color's edit (EditedParts). A pick, a hex code or a drop gives red, green and blue together, because one alone would be another color.
+constexpr uint32_t RGB_PARTS  = 0b0111;
+constexpr uint32_t ALPHA_PART = 0b1000;
+
+// A channel as the screen shows it. The sRGB curve goes on past 1, so that a light keeps its strength while its hue is edited.
+float shownOf(float stored, ColorOf of) {
+    if (of == ColorOf::Screen) return stored;
+    const double light = stored;
+    const double shown = light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1.0 / 2.4) - 0.055;
+    return static_cast<float>(shown);
+}
+
+float storedOf(float shown, ColorOf of) {
+    if (of == ColorOf::Screen) return shown;
+    const double seen  = shown;
+    const double light = seen <= 0.04045 ? seen / 12.92 : std::pow((seen + 0.055) / 1.055, 2.4);
+    return static_cast<float>(light);
 }
 
 bool hasHex(const float* rgb) {
     return std::min({rgb[0], rgb[1], rgb[2]}) >= 0.0f && std::max({rgb[0], rgb[1], rgb[2]}) <= 1.0f;
 }
 
-bool colorPicker(float* rgba, int channels) {
+void writeHex(char (&text)[16], const float* rgb, ColorOf of) {
+    const auto byteOf = [&](int i) {
+        return static_cast<int>(std::clamp(shownOf(rgb[i], of), 0.0f, 1.0f) * 255.0f + 0.5f);
+    };
+    std::snprintf(text, sizeof(text), "#%02X%02X%02X", byteOf(0), byteOf(1), byteOf(2));
+}
+
+EditedParts colorPicker(float* rgba, int channels, ColorOf of, MixedParts mixed) {
     const bool alpha = channels == 4;
     const float width = EditorStyle::px(COLOR_PICKER_WIDTH);
     ImGuiColorEditFlags flags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoSidePreview
@@ -576,8 +601,21 @@ bool colorPicker(float* rgba, int channels) {
     flags |= alpha
         ? ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf
         : ImGuiColorEditFlags_NoAlpha;
+    const float shown[3] = {shownOf(rgba[0], of), shownOf(rgba[1], of), shownOf(rgba[2], of)};
+    float picked[4] = {shown[0], shown[1], shown[2], alpha ? rgba[3] : 1.0f};
     ImGui::SetNextItemWidth(width);
-    bool changed = ImGui::ColorPicker4("##square", rgba, flags);
+    ImGui::ColorPicker4("##square", picked, flags);
+    EditedParts edited = false;
+    // A channel that was not picked keeps its number, which the curve and back would round.
+    for (int i = 0; i < 3; ++i) {
+        if (picked[i] == shown[i]) continue;
+        rgba[i] = storedOf(picked[i], of);
+        edited.bits |= RGB_PARTS;
+    }
+    if (alpha && picked[3] != rgba[3]) {
+        rgba[3] = picked[3];
+        edited.bits |= ALPHA_PART;
+    }
 
     // Fields for the exact numbers, which go over 1 for a light brighter than white.
     const float speed = dragSpeed(std::max({rgba[0], rgba[1], rgba[2]}), 0.001f);
@@ -587,16 +625,7 @@ bool colorPicker(float* rgba, int channels) {
 
     // A color brighter than 1 has no hex code.
     char hex[16] = "";
-    if (hasHex(rgba)) {
-        std::snprintf(
-            hex,
-            sizeof(hex),
-            "#%02X%02X%02X",
-            hexByte(rgba[0]),
-            hexByte(rgba[1]),
-            hexByte(rgba[2])
-        );
-    }
+    if (hasHex(rgba)) writeHex(hex, rgba, of);
     ImGui::SetNextItemWidth(width);
     if (ImGui::InputTextWithHint(
         "##hex",
@@ -610,42 +639,56 @@ bool colorPicker(float* rgba, int channels) {
         unsigned int green = 0;
         unsigned int blue  = 0;
         if (std::strlen(digits) == 6 && std::sscanf(digits, "%02X%02X%02X", &red, &green, &blue) == 3) {
-            rgba[0] = static_cast<float>(red) / 255.0f;
-            rgba[1] = static_cast<float>(green) / 255.0f;
-            rgba[2] = static_cast<float>(blue) / 255.0f;
-            changed = true;
+            rgba[0] = storedOf(static_cast<float>(red) / 255.0f, of);
+            rgba[1] = storedOf(static_cast<float>(green) / 255.0f, of);
+            rgba[2] = storedOf(static_cast<float>(blue) / 255.0f, of);
+            edited.bits |= RGB_PARTS;
         }
     }
-    return changed;
+    return edited;
 }
 
-// ImGui's own color drag would carry the swatch's scaled color.
-void offerColor(const float* rgba, int channels, const ImVec4& swatch, ImGuiColorEditFlags look) {
+constexpr const char* COLOR_DRAG = "VKM_COLOR";  ///< The ImGui payload type of a ColorDrag.
+
+// A color dragged from one swatch to another. ImGui's own would carry the swatch's scaled color, and not say what its numbers stand for.
+struct ColorDrag {
+    float   rgba[4];
+    int     channels;
+    ColorOf of;
+};
+
+void offerColor(const ColorDrag& color, const ImVec4& swatch, ImGuiColorEditFlags look) {
     if (!ImGui::BeginDragDropSource()) return;
-    const char*  type   = channels == 4 ? IMGUI_PAYLOAD_TYPE_COLOR_4F : IMGUI_PAYLOAD_TYPE_COLOR_3F;
-    const float  height = ImGui::GetFrameHeight();
-    ImGui::SetDragDropPayload(type, rgba, sizeof(float) * static_cast<size_t>(channels), ImGuiCond_Once);
+    const float height = ImGui::GetFrameHeight();
+    ImGui::SetDragDropPayload(COLOR_DRAG, &color, sizeof(color), ImGuiCond_Once);
     ImGui::ColorButton("##carried", swatch, look, ImVec2(height, height));
     ImGui::EndDragDropSource();
 }
 
-bool acceptColor(float* rgba, int channels) {
-    if (!ImGui::BeginDragDropTarget()) return false;
-    bool changed = false;
-    if (const ImGuiPayload* drop = ImGui::AcceptDragDropPayload(IMGUI_PAYLOAD_TYPE_COLOR_4F)) {
-        std::memcpy(rgba, drop->Data, sizeof(float) * static_cast<size_t>(channels));
-        changed = true;
-    } else if (const ImGuiPayload* dropped = ImGui::AcceptDragDropPayload(IMGUI_PAYLOAD_TYPE_COLOR_3F)) {
-        std::memcpy(rgba, dropped->Data, sizeof(float) * 3);
-        changed = true;
+EditedParts acceptColor(float* rgba, int channels, ColorOf of) {
+    EditedParts dropped = false;
+    if (!ImGui::BeginDragDropTarget()) return dropped;
+    const ImGuiPayload* drop = ImGui::AcceptDragDropPayload(COLOR_DRAG);
+    if (drop) {
+        ColorDrag given;
+        std::memcpy(&given, drop->Data, sizeof(given));
+        // One of the other kind is taken as its swatch shows it, so that a light brighter than 1 keeps its hue.
+        const ImVec4 swatch  = swatchColor(given.rgba, 1.0f, given.of);
+        const float  seen[3] = {swatch.x, swatch.y, swatch.z};
+        for (int i = 0; i < 3; ++i) rgba[i] = given.of == of ? given.rgba[i] : storedOf(seen[i], of);
+        dropped.bits = RGB_PARTS;
+        if (channels == 4 && given.channels == 4) {
+            rgba[3] = given.rgba[3];
+            dropped.bits |= ALPHA_PART;
+        }
     }
     ImGui::EndDragDropTarget();
-    return changed;
+    return dropped;
 }
 
-void drawHex(const float* rgba, const ImRect& swatch, float hexWidth) {
+void drawHex(const float* rgba, ColorOf of, const ImRect& swatch, float hexWidth) {
     char text[16];
-    std::snprintf(text, sizeof(text), "#%02X%02X%02X", hexByte(rgba[0]), hexByte(rgba[1]), hexByte(rgba[2]));
+    writeHex(text, rgba, of);
     const float height = ImGui::GetFrameHeight();
     EditorStyle::pushCaptionFont();
     const ImVec2 words = ImGui::CalcTextSize(text);
@@ -680,7 +723,13 @@ EditedParts vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts m
     return fieldsRow(values, 3, row, {spec, mixed, Marks::Axes});
 }
 
-bool colorField(const char* id, float* rgba, int channels, MixedParts mixedParts) {
+ImVec4 swatchColor(const float* rgb, float alpha, ColorOf of) {
+    const float brightest = std::max({rgb[0], rgb[1], rgb[2], 1.0f});
+    const auto  at        = [&](int i) { return shownOf(rgb[i] / brightest, of); };
+    return ImVec4(at(0), at(1), at(2), alpha);
+}
+
+EditedParts colorField(const char* id, float* rgba, int channels, ColorOf of, MixedParts mixedParts) {
     VKM_ASSERT(channels == 3 || channels == 4, "a color of %d channels, not 3 or 4", channels);
     const bool alpha = channels == 4;
     const bool mixed = mixedParts != 0;
@@ -695,48 +744,45 @@ bool colorField(const char* id, float* rgba, int channels, MixedParts mixedParts
     const float height = ImGui::GetFrameHeight();
     const ImVec2 size(std::max(ImGui::CalcItemWidth() - hexWidth, height), height);
 
-    // A color brighter than 1 is scaled down, so that the swatch shows its hue and not white.
-    const float brightest = std::max({rgba[0], rgba[1], rgba[2], 1.0f});
-    const ImVec4 swatch(
-        rgba[0] / brightest,
-        rgba[1] / brightest,
-        rgba[2] / brightest,
-        alpha ? rgba[3] : 1.0f
-    );
+    const ImVec4 swatch = swatchColor(rgba, alpha ? rgba[3] : 1.0f, of);
     const ImGuiColorEditFlags look = ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop
         | (alpha ? ImGuiColorEditFlags_AlphaPreviewHalf : ImGuiColorEditFlags_NoAlpha);
+    // One item to ImGui, so that a tooltip shows over the hex code too.
+    ImGui::BeginGroup();
     const bool clicked = mixed
         ? mixedField("##swatch", size)
         : ImGui::ColorButton("##swatch", swatch, look, size);
     const ImRect shown(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    if (hex) {
-        // Reserves the hex code's room on the line. The swatch stays ImGui's last item.
-        ImGui::SameLine(0.0f, 0.0f);
-        ImGui::ItemSize(ImVec2(hexWidth, size.y));
+    if (!mixed) {
+        offerColor({{rgba[0], rgba[1], rgba[2], alpha ? rgba[3] : 1.0f}, channels, of}, swatch, look);
     }
-
-    if (!mixed) offerColor(rgba, channels, swatch, look);
-    bool changed = acceptColor(rgba, channels);
-    if (hex && hasHex(rgba)) drawHex(rgba, shown, hexWidth);
+    EditedParts edited = acceptColor(rgba, channels, of);
+    if (hex) {
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::Dummy(ImVec2(hexWidth, height));
+        if (hasHex(rgba)) drawHex(rgba, of, shown, hexWidth);
+    }
+    ImGui::EndGroup();
     if (clicked) openPicker(shown);
     if (ImGui::BeginPopup("##picker")) {
-        changed |= colorPicker(rgba, channels);
+        edited.bits |= colorPicker(rgba, channels, of, mixedParts).bits;
         ImGui::EndPopup();
     }
     ImGui::PopID();
-    return changed;
+    return edited;
 }
 
-void drawPropertyLabel(const char* label, const ImVec4& ink) {
+void drawPropertyLabel(const char* label, const char* tip, const ImVec4& ink) {
     ImGui::AlignTextToFramePadding();
 
     // Measured from where the row starts, so that an indented label does not run under its widget.
     const float startX = ImGui::GetCursorPosX();
     const float colW   = EditorStyle::labelWidth();
     const float maxW   = colW - ImGui::GetStyle().ItemSpacing.x;
+    const bool  fits   = ImGui::CalcTextSize(label).x <= maxW;
 
     ImGui::PushStyleColor(ImGuiCol_Text, ink);
-    if (ImGui::CalcTextSize(label).x <= maxW) {
+    if (fits) {
         ImGui::TextUnformatted(label);
     } else {
         // Half a UTF-8 sequence would show as a box.
@@ -750,9 +796,13 @@ void drawPropertyLabel(const char* label, const ImVec4& ink) {
         }
         const std::string clipped = std::string(text.substr(0, kept)) + "..";
         ImGui::TextUnformatted(clipped.c_str());
-        ImGui::SetItemTooltip("%s", label);
     }
     ImGui::PopStyleColor();
+    if ((!fits || tip) && ImGui::BeginItemTooltip()) {
+        if (!fits) ImGui::TextUnformatted(label);
+        if (tip) ImGui::TextUnformatted(tip);
+        ImGui::EndTooltip();
+    }
 
     ImGui::SameLine(startX + colW);
     ImGui::SetNextItemWidth(-1);

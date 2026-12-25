@@ -352,7 +352,7 @@ void MaterialEditor::drawBase(EditorContext& ec, Rows<MaterialAsset>& rows) {
     if (beginComponentCard("Base", EditorIcon::None, true)) {
         rows.rowWith<&MaterialAsset::albedo>([&](glm::vec4& albedo, const FieldInfo&, MixedParts) {
             const bool mapped = mapAtLeft(ec, mat, &MaterialAsset::albedoTexture);
-            return colorField("##v", glm::value_ptr(albedo), 4) || mapped;
+            return colorField("##v", glm::value_ptr(albedo), 4, ColorOf::Light) || mapped;
         });
         rows.rowWith<&MaterialAsset::metallic>([&](float& metallic, const FieldInfo& info, MixedParts) {
             const bool mapped = mapAtLeft(ec, mat, &MaterialAsset::metallicTexture);
@@ -375,7 +375,7 @@ void MaterialEditor::drawBase(EditorContext& ec, Rows<MaterialAsset>& rows) {
         });
         rows.rowWith<&MaterialAsset::emission>([&](glm::vec3& emission, const FieldInfo&, MixedParts) {
             const bool mapped = mapAtLeft(ec, mat, &MaterialAsset::emissionTexture);
-            return colorField("##v", glm::value_ptr(emission), 3) || mapped;
+            return colorField("##v", glm::value_ptr(emission), 3, ColorOf::Light) || mapped;
         });
         // The strength multiplies the color, so it does nothing while that is black.
         if (mat.emission.x > 0.0f || mat.emission.y > 0.0f || mat.emission.z > 0.0f) {

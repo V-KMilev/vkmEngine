@@ -173,7 +173,7 @@ TEST("an item centered in its row stands in the middle of what is left of it fro
     CHECK(item.min.x == from);
 }
 
-TEST("a color shows its hex beside its swatch while it is inside 0 to 1, and none past 1") {
+TEST("a color shows the hex that the screen has for it beside its swatch while it is inside 0 to 1, and none past 1") {
     Pointer pointer;
     applyEditorTheme(1.0f);
 
@@ -183,18 +183,150 @@ TEST("a color shows its hex beside its swatch while it is inside 0 to 1, and non
     pointer.frame([&] {
         ImGui::LogToBuffer();
         ImGui::SetNextItemWidth(240.0f);
-        colorField("##lamp", lamp, 3);
+        colorField("##lamp", lamp, 3, ColorOf::Light);
         ImGui::SetNextItemWidth(240.0f);
-        colorField("##glow", glow, 3);
+        colorField("##panel", lamp, 3, ColorOf::Screen);
+        ImGui::SetNextItemWidth(240.0f);
+        colorField("##glow", glow, 3, ColorOf::Light);
         shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
         ImGui::LogFinish();
     });
+    CHECK(shown.find("#FFE7C5") != std::string::npos);
     CHECK(shown.find("#FFCC8F") != std::string::npos);
-    // The glow's hex would read #FFFF80, with its red of 4 clipped to 1.
-    CHECK(std::count(shown.begin(), shown.end(), '#') == 1);
+    // The glow has none, though its red of 4 could be clipped to 1.
+    CHECK(std::count(shown.begin(), shown.end(), '#') == 2);
 }
 
-TEST("a long list opens sixteen rows tall under its search") {
+TEST("a hex code typed for a light is stored as the light that shows it and one for the UI as it is, and a color that is only shown keeps its numbers") {
+    const auto typed = [](std::vector<float> color, ColorOf of) {
+        Pointer pointer;
+        applyEditorTheme(1.0f);
+        const std::vector<float> was = color;
+        Seen swatch;
+        const auto draw = [&] {
+            ImGui::SetNextItemWidth(240.0f);
+            colorField("##color", color.data(), static_cast<int>(color.size()), of);
+            swatch.look();
+        };
+        pointer.frame(draw);
+        click(pointer, swatch.center(), draw);
+        pointer.frame(draw);
+        CHECK(color == was);
+
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        CHECK(g.OpenPopupStack.Size == 1);
+        if (g.OpenPopupStack.Size != 1) return color;
+        ImGui::ActivateItemByID(g.OpenPopupStack[0].Window->GetID("##hex"));
+        g.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+        pointer.frame(draw);
+        ImGui::GetIO().AddInputCharactersUTF8("#808000");
+        pointer.frame(draw);
+        return color;
+    };
+    const std::vector<float> lamp = typed({0.9f, 0.7f, 0.3f}, ColorOf::Light);
+    CHECK_NEAR(lamp[0], 0.21586f, 1e-5f);
+    CHECK_NEAR(lamp[1], 0.21586f, 1e-5f);
+    CHECK(lamp[2] == 0.0f);
+
+    const std::vector<float> panel = typed({0.18f, 0.2f, 0.26f, 0.95f}, ColorOf::Screen);
+    CHECK_NEAR(panel[0], 0.50196f, 1e-5f);
+    CHECK_NEAR(panel[1], 0.50196f, 1e-5f);
+    CHECK(panel[2] == 0.0f);
+    CHECK(panel[3] == 0.95f);
+}
+
+TEST("a color's edit gives a selection what was edited: a hex code its red, green and blue, and a number typed in the picker that one alone") {
+    struct Edit {
+        float    panel[4] = {0.18f, 0.2f, 0.26f, 0.95f};
+        uint32_t given    = 0;
+    };
+    const auto typed = [](const auto& fieldIn, const char* text) {
+        Pointer pointer;
+        applyEditorTheme(1.0f);
+        Edit edit;
+        Seen swatch;
+        const auto draw = [&] {
+            ImGui::SetNextItemWidth(240.0f);
+            // The colors of the selection differ in every channel.
+            edit.given |= colorField("##color", edit.panel, 4, ColorOf::Screen, 0b1111u).bits;
+            swatch.look();
+        };
+        pointer.frame(draw);
+        click(pointer, swatch.center(), draw);
+        pointer.frame(draw);
+
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        CHECK(g.OpenPopupStack.Size == 1);
+        if (g.OpenPopupStack.Size != 1) return edit;
+        ImGui::ActivateItemByID(fieldIn(*g.OpenPopupStack[0].Window));
+        g.NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+        pointer.frame(draw);
+        CHECK(edit.given == 0u);
+        ImGui::GetIO().AddInputCharactersUTF8(text);
+        pointer.frame(draw);
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiKey_Enter, down);
+            pointer.frame(draw);
+        }
+        return edit;
+    };
+    const auto hex    = [](ImGuiWindow& picker) { return picker.GetID("##hex"); };
+    const auto number = [](int channel) {
+        return [channel](ImGuiWindow& picker) { return ImHashStr("##v", 0, picker.GetID(channel)); };
+    };
+
+    CHECK(typed(hex, "#808000").given == 0b0111u);
+    const Edit clear = typed(number(3), "0.5");
+    CHECK(clear.given == 0b1000u);
+    CHECK(clear.panel[3] == 0.5f);
+    CHECK(typed(number(0), "0.75").given == 0b0001u);
+    // The number that it has already lines the others up with it.
+    CHECK(typed(number(3), "0.95").given == 0b1000u);
+}
+
+TEST("a color dragged from a light's swatch to one of the UI's looks the same there, and to another light's it is the same") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+
+    float lamp[3]  = {2.0f, 1.6f, 1.12f};
+    float spot[3]  = {0.0f, 0.0f, 0.0f};
+    float panel[4] = {0.0f, 0.0f, 0.0f, 0.5f};
+    Seen  from;
+    Seen  light;
+    Seen  screen;
+    const auto draw = [&] {
+        const auto field = [](const char* id, float* color, int channels, ColorOf of, Seen& swatch) {
+            ImGui::SetNextItemWidth(240.0f);
+            colorField(id, color, channels, of);
+            swatch.look();
+        };
+        field("##lamp", lamp, 3, ColorOf::Light, from);
+        field("##spot", spot, 3, ColorOf::Light, light);
+        field("##panel", panel, 4, ColorOf::Screen, screen);
+    };
+    const auto dragTo = [&](const Seen& target) {
+        pointer.moveTo({from.center().x, from.center().y});
+        pointer.frame(draw);
+        pointer.button(true);
+        pointer.frame(draw);
+        for (int i = 0; i < 2; ++i) {
+            pointer.moveTo({target.center().x + static_cast<float>(i), target.center().y});
+            pointer.frame(draw);
+        }
+        pointer.button(false);
+        pointer.frame(draw);
+    };
+    pointer.frame(draw);
+    dragTo(light);
+    dragTo(screen);
+    CHECK(std::equal(std::begin(spot), std::end(spot), std::begin(lamp)));
+    CHECK(panel[0] == 1.0f);
+    CHECK_NEAR(panel[1], 0.90633f, 1e-5f);
+    CHECK_NEAR(panel[2], 0.77357f, 1e-5f);
+    CHECK(panel[3] == 0.5f);
+}
+
+TEST("a long list opens sixteen rows tall under its search, and says so when the search finds nothing") {
     Pointer pointer;
     applyEditorTheme(1.0f);
 
@@ -331,7 +463,7 @@ TEST("a number, a vector's axis, a slider and a color standing for values that d
         sliderFloat(&share, {"##share", 0.0f, 1.0f, 0.0f, "%.2f"}, 1u);
         vec3Fields(axes, {"##v", 0.0f, 0.0f, 0.1f, "%.2f"}, 0b010u);
         ImGui::SetNextItemWidth(240.0f);
-        colorField("##lamp", lamp, 3, 1u);
+        colorField("##lamp", lamp, 3, ColorOf::Light, 1u);
         shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
         ImGui::LogFinish();
     };
@@ -343,7 +475,7 @@ TEST("a number, a vector's axis, a slider and a color standing for values that d
     CHECK(occurrences(shown, "2.50") == 1);
     CHECK(occurrences(shown, "1.50") == 2);
     CHECK(occurrences(shown, "3.50") == 2);
-    CHECK(shown.find("#FFCC8F") == std::string::npos);
+    CHECK(shown.find('#') == std::string::npos);
 
     // While it is held, the number shows the value it is dragged from.
     pointer.moveTo({field.center().x, field.center().y});
@@ -542,7 +674,7 @@ TEST("a row's tooltip takes the place of its widget's own, but not of one a part
         ImGui::Button("whole");
         ImGui::SetItemTooltip("The widget's own");
         whole.look();
-        rowTooltip("The row's tip", false, false);
+        rowTooltip("The row's tip", false);
 
         // A curve's rows: a group whose key row has a remove cross.
         ImGui::BeginGroup();
@@ -550,7 +682,7 @@ TEST("a row's tooltip takes the place of its widget's own, but not of one a part
         removeButton("remove", "Remove this key");
         cross.look();
         ImGui::EndGroup();
-        rowTooltip("The curve row's tip", false, false);
+        rowTooltip("The curve row's tip", false);
     };
     pointer.frame(draw);
     // A few long frames without movement last longer than the tooltip's delay.
@@ -600,7 +732,7 @@ TEST("an entity's field inside a prefab instance says why it is off in its toolt
     Seen field;
     const auto draw = [&] {
         pickEntity(scene, root, target);
-        rowTooltip("The row's tip", false, false);
+        rowTooltip("The row's tip", false);
         field.look();
     };
     const auto words = [&] {

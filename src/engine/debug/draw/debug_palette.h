@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/color_space.hpp>
 
 #include "debug/draw/debug_category.h"
 
@@ -69,10 +71,17 @@ constexpr Color of(DebugCategory category) {
 
 inline constexpr Color QUIET_AUDIO = of(DebugCategory::Audio).faded(0.36f);  ///< For sounds that are heard quietly or not at all.
 
-/// The color that a light is drawn in: its own, a little darker.
-inline Color ofLight(const glm::vec3& color) {
-    const glm::vec3 c = glm::clamp(color, 0.0f, 1.0f) * 220.0f;
-    return {static_cast<uint8_t>(c.x), static_cast<uint8_t>(c.y), static_cast<uint8_t>(c.z), 200};
+/**
+ * @brief The color that a light is drawn in, the same as its swatch in the editor.
+ *
+ * One brighter than 1 is scaled down, so that it shows its hue and not white.
+ *
+ * @param light The light's color, which is linear.
+ */
+inline Color ofLight(const glm::vec3& light) {
+    const float brightest = std::max({light.x, light.y, light.z, 1.0f});
+    const glm::u8vec3 shown(glm::round(glm::convertLinearToSRGB(light / brightest) * 255.0f));
+    return {shown.x, shown.y, shown.z, 200};
 }
 
 } // namespace DebugPalette

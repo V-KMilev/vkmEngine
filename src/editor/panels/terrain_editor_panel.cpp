@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include <glm/gtc/type_ptr.hpp>
 
 #include "undo/asset_commands.h"
 #include "base/reflect/enum_names.h"
@@ -102,7 +103,7 @@ GpuTextureId albedoPicture(PreviewCache& previews, ResourceManager& resources, M
 ImVec4 albedoTint(const ResourceManager& resources, MaterialHandle handle) {
     const MaterialAsset* material = resources.tryGet(handle);
     if (!material) return NO_MATERIAL_TINT;
-    return ImVec4(material->albedo.x, material->albedo.y, material->albedo.z, 1.0f);
+    return swatchColor(glm::value_ptr(material->albedo), 1.0f, ColorOf::Light);
 }
 
 float tileEdge(float least, int& columns) {

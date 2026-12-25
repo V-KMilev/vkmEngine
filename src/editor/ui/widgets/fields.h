@@ -76,20 +76,38 @@ struct FieldSpec {
  */
 EditedParts vec3Fields(float* values, const FieldSpec<float>& spec, MixedParts mixed = 0);
 
+/// What the numbers of a color stand for.
+enum class ColorOf : uint8_t {
+    Light,   ///< Linear light, as a lamp or a material has it. The frame is encoded for the screen (sRGB) after it is lit.
+    Screen,  ///< What the screen shows, as the game's UI has it.
+};
+
+/**
+ * @brief The color on the screen of a swatch of @p rgb.
+ *
+ * One brighter than 1 is scaled down, so that it shows its hue and not white.
+ *
+ * @param rgb   Its three numbers.
+ * @param alpha Taken as it is.
+ * @param of    What the numbers stand for.
+ */
+ImVec4 swatchColor(const float* rgb, float alpha, ColorOf of);
+
 /**
  * @brief Draw a swatch and the color's hex code.
  *
- * A click on the swatch opens a picker.
+ * A click on the swatch opens a picker. Everything shows and takes the color as the screen has it, except the picker's R, G and B, which are the numbers of @p rgba.
  *
  * A color brighter than 1 has no hex code.
  *
  * @param id       The ImGui id.
  * @param rgba     Edited in place. An edit keeps every channel at 0 or more, and alpha at 1 or less.
  * @param channels 3, or 4 with alpha.
- * @param mixed    Not 0 when the selection's colors differ.
- * @return Whether it changed this frame.
+ * @param of       What the numbers of @p rgba stand for.
+ * @param mixed    Bit i marks channel i as differing.
+ * @return The channels that were edited this frame. A pick, a hex code and a drop give red, green and blue together.
  */
-bool colorField(const char* id, float* rgba, int channels, MixedParts mixed = 0);
+EditedParts colorField(const char* id, float* rgba, int channels, ColorOf of, MixedParts mixed = 0);
 
 /**
  * @brief Draw a row of equal fields for numbers that are not X, Y and Z.
@@ -105,13 +123,20 @@ EditedParts floatFields(float* values, int count, const FieldSpec<float>& spec, 
 /**
  * @brief Draw a property's label in the label column, and make the next item fill the rest of the row.
  *
+ * The tooltip of a label that is too long for the column begins with the whole of it.
+ *
  * @param label The text.
+ * @param tip   The label's tooltip, or null.
  * @param ink   Pass another color to mark the row.
  */
-void drawPropertyLabel(const char* label, const ImVec4& ink = EditorStyle::TEXT_LABEL);
+void drawPropertyLabel(
+    const char* label,
+    const char* tip = nullptr,
+    const ImVec4& ink = EditorStyle::TEXT_LABEL
+);
 
 /**
- * @brief Draw a property row: a label, and a control that fills the rest of the row.
+ * @brief Draw a property row: a label, a control that fills the rest of the row, and the tooltip over both.
  *
  * @tparam Widget A callable taking nothing and returning bool.
  * @param label   Also the control's id scope, so the control can be "##v" in every row.
@@ -121,7 +146,7 @@ void drawPropertyLabel(const char* label, const ImVec4& ink = EditorStyle::TEXT_
  */
 template <typename Widget>
 inline bool propRow(const char* label, const char* tooltip, Widget&& widget) {
-    drawPropertyLabel(label);
+    drawPropertyLabel(label, tooltip);
     ImGui::PushID(label);
     const bool changed = widget();
     if (tooltip) ImGui::SetItemTooltip("%s", tooltip);

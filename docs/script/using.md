@@ -42,7 +42,7 @@ VKM_BEHAVIOR(::Game::Crate)
 VKM_REFLECT_END()
 ```
 
-A row takes the field alone, the field and a tip, or the field, a range and a tip. The inspector keeps the value in the range and shows the tip over the row, so the tip is the field's description and the class needs no comment for it. A `glm::vec3` or `glm::vec4` whose name ends in `color` gets a color picker. A field without a row is runtime state: it is not saved, shown or copied. A behavior with nothing to tune still needs the block, without rows.
+A row takes the field alone, the field and a tip, or the field, a range and a tip. The inspector keeps the value in the range and shows the tip over the row, so the tip is the field's description and the class needs no comment for it. A field whose name ends in `color` gets a color picker: a `glm::vec3` holds light, as a lamp's color does, and a `glm::vec4` a color of the UI ([colors](../ui/using.md#the-component-model)). A field without a row is runtime state: it is not saved, shown or copied. A behavior with nothing to tune still needs the block, without rows.
 
 **Registering it.** The block registers the behavior, so `src/module.cpp` names none of them. A behavior whose header no `.cpp` includes is not compiled, and so not registered.
 

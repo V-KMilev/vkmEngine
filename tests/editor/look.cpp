@@ -11,9 +11,12 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include "chrome/dock_islands.h"
 #include "chrome/dock_layout.h"
+#include "debug/draw/debug_palette.h"
 #include "system/loading/loading_system.h"
 #include "ui/editor_dialogs.h"
 #include "ui/style/editor_fonts.h"
@@ -170,6 +173,21 @@ TEST("the count on a rail's row is read as easily on the row that is selected") 
             ink = ImGui::ColorConvertU32ToFloat4(ImGui::GetWindowDrawList()->VtxBuffer.back().col);
         });
         CHECK(contrast(ink, selected ? pill : panel) >= READABLE);
+    }
+}
+
+TEST("a light is drawn in the view in the color of its swatch, one brighter than white too") {
+    const std::vector<glm::vec3> lights = {
+        glm::vec3(1.0f),
+        {1.0f, 0.6f, 0.3f},
+        {0.2f, 0.0f, 0.002f},
+        {4.0f, 1.0f, 0.5f},
+    };
+    for (const glm::vec3& light : lights) {
+        const ImVec4 swatch = swatchColor(glm::value_ptr(light), 1.0f, ColorOf::Light);
+        DebugPalette::Color drawn = DebugPalette::ofLight(light);
+        drawn.a = 255;
+        CHECK(EditorStyle::paletteU32(drawn) == ImGui::ColorConvertFloat4ToU32(swatch));
     }
 }
 

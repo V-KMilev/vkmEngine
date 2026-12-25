@@ -37,6 +37,7 @@
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_element.h"
+#include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_setting.h"
 #include "ecs/component/ui/ui_stats.h"
 #include "ecs/component/ui/ui_text.h"
@@ -55,6 +56,7 @@
 #include "system/script/behaviors.h"
 #include "ui/asset/asset_drag.h"
 #include "ui/euler_cache.h"
+#include "ui/style/editor_style.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
 #include "ui/field_label.h"
@@ -70,6 +72,13 @@ namespace EditorInspector {
 class Facing : public Vkm::Engine::Behavior<Facing> {
     public:
         glm::quat turn = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+};
+
+class Lantern : public Vkm::Engine::Behavior<Lantern> {
+    public:
+        Vkm::Engine::LightType                            shape = Vkm::Engine::LightType::Point;
+        Vkm::Engine::AssetRef<Vkm::Engine::MaterialAsset> glass;
+        float                                             brightnessWhileNobodyIsNear = 1.0f;
 };
 
 class Pace : public Vkm::Engine::Behavior<Pace> {
@@ -92,6 +101,12 @@ class Brush : public Vkm::Engine::Behavior<Brush> {
 
 VKM_BEHAVIOR(::EditorInspector::Facing)
     VKM_F(turn, "Which way it faces")
+VKM_REFLECT_END()
+
+VKM_BEHAVIOR(::EditorInspector::Lantern)
+    VKM_F(shape, "How the light leaves it")
+    VKM_F(glass, "What the light goes through")
+    VKM_F(brightnessWhileNobodyIsNear, "Its share until somebody comes")
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::EditorInspector::Pace)
@@ -266,28 +281,66 @@ void resetRow(Pointer& pointer, const char* card, const char* label, const std::
     press(pointer, reset, draw);
 }
 
+bool tipShowsAt(
+    Pointer& pointer,
+    const glm::vec2& at,
+    const std::string& tip,
+    const std::function<void()>& draw
+) {
+    // A few long frames without movement last longer than the tooltip's delay.
+    ImGui::GetIO().DeltaTime = 0.25f;
+    pointer.moveTo(at);
+    bool tipped = false;
+    for (int rest = 0; rest < 3 && !tipped; ++rest) {
+        pointer.frame([&] {
+            ImGui::LogToBuffer();
+            draw();
+            const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            tipped = text.find(tip) != std::string::npos;
+            ImGui::LogFinish();
+        });
+    }
+    return tipped;
+}
+
+// Whether the tip shows over a label of the Inspector.
 bool tipShows(Desk& desk, const std::string& tip) {
     Pointer pointer;
     InspectorPanel panel;
-    pointer.frame([&] { panel.draw(desk.ec); });
-    // A few long frames without movement last longer than the tooltip's delay.
-    ImGui::GetIO().DeltaTime = 0.25f;
-    bool tipped = false;
-    for (float y = 0.0f; y < Pointer::HEIGHT && !tipped; y += 4.0f) {
-        for (float x = 12.0f; x < 100.0f && !tipped; x += 24.0f) {
-            pointer.moveTo({x, y});
-            for (int rest = 0; rest < 3 && !tipped; ++rest) {
-                pointer.frame([&] {
-                    ImGui::LogToBuffer();
-                    panel.draw(desk.ec);
-                    const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-                    tipped = text.find(tip) != std::string::npos;
-                    ImGui::LogFinish();
-                });
-            }
+    const auto draw = [&] { panel.draw(desk.ec); };
+    pointer.frame(draw);
+    for (float y = 0.0f; y < Pointer::HEIGHT; y += 4.0f) {
+        for (float x = 12.0f; x < 100.0f; x += 24.0f) {
+            if (tipShowsAt(pointer, {x, y}, tip, draw)) return true;
         }
     }
-    return tipped;
+    return false;
+}
+
+// At how many of six places across the fields of an emitter's row its tip shows.
+template <auto Member>
+int placesWithTip(Pointer& pointer) {
+    ParticleEmitter emitter;
+    glm::vec2 from(0.0f);
+    float across = 0.0f;
+    const auto draw = [&] {
+        // About as wide as the Inspector, where a hex code takes a good part of its row.
+        ImGui::BeginChild("##card", ImVec2(320.0f, 0.0f));
+        const float  label = EditorStyle::labelWidth();
+        const ImVec2 at    = ImGui::GetCursorScreenPos();
+        from   = {at.x + label, at.y + ImGui::GetFrameHeight() * 0.5f};
+        across = ImGui::GetContentRegionAvail().x - label;
+        Rows<ParticleEmitter> rows(emitter, {}, nullptr);
+        rows.row<Member>();
+        ImGui::EndChild();
+    };
+    pointer.frame(draw);
+    int places = 0;
+    for (int i = 0; i < 6; ++i) {
+        const float along = across * (static_cast<float>(i) + 0.5f) / 6.0f;
+        places += tipShowsAt(pointer, {from.x + along, from.y}, Rows<ParticleEmitter>::infoOf<Member>().tip, draw);
+    }
+    return places;
 }
 
 std::string inspectorText(Desk& desk, InspectorPanel& panel, Pointer& pointer) {
@@ -413,6 +466,52 @@ TEST("a number typed in a row of several reaches the rest of the selection alone
     for (size_t i = 0; i < buttons.size(); ++i) {
         CHECK(scene.get<UIElement>(buttons[i]).position == column[i]);
     }
+}
+
+TEST("an alpha typed for several pictures leaves each its own hue, and a hex code each its own alpha, one step each") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const std::vector<glm::vec4> tints = {{1.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f, 0.8f}, {0.0f, 0.0f, 1.0f, 0.6f}};
+    std::vector<EntityId> pictures;
+    for (const glm::vec4& tint : tints) {
+        pictures.push_back(scene.createEntity());
+        scene.add(pictures.back(), UIElement{});
+        scene.add(pictures.back(), UIImage{}).color = tint;
+        desk.state.document.selection.add(pictures.back());
+    }
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID swatch = 0;
+    pointer.frame([&] {
+        draw();
+        swatch = inspectorId({"UI Image", "color", "##v", "##swatch"});
+    });
+    press(pointer, swatch, draw);
+    pointer.frame(draw);
+    pointer.frame(draw);
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    REQUIRE(g.OpenPopupStack.Size == 1);
+    ImGuiWindow& picker = *g.OpenPopupStack[0].Window;
+
+    type(pointer, ImHashStr("##v", 0, picker.GetID(3)), "0.25", draw);
+    desk.state.document.commands.endGesture();
+    for (size_t i = 0; i < pictures.size(); ++i) {
+        CHECK(scene.get<UIImage>(pictures[i]).color == glm::vec4(glm::vec3(tints[i]), 0.25f));
+    }
+    EditorActions::undo(desk.ec);
+
+    type(pointer, picker.GetID("##hex"), "#FFFF00", draw);
+    desk.state.document.commands.endGesture();
+    for (size_t i = 0; i < pictures.size(); ++i) {
+        CHECK(scene.get<UIImage>(pictures[i]).color == glm::vec4(1.0f, 1.0f, 0.0f, tints[i].w));
+    }
+    EditorActions::undo(desk.ec);
+    for (size_t i = 0; i < pictures.size(); ++i) CHECK(scene.get<UIImage>(pictures[i]).color == tints[i]);
+    CHECK(!desk.state.document.commands.canUndo());
 }
 
 TEST("a position's axis typed as the active one already has it lines the rest of the selection up with it") {
@@ -1319,6 +1418,28 @@ TEST("a behavior's rotation shows its field's tip over its label, as its other f
     addBehavior<Facing>(scene, id);
     desk.state.document.selection.select(id);
     CHECK(tipShows(desk, "Which way it faces"));
+}
+
+TEST("a row of several numbers shows its tip over every one of them, a range over both its ends and a color over its hex code") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+    CHECK(placesWithTip<&ParticleEmitter::acceleration>(pointer) == 6);
+    CHECK(placesWithTip<&ParticleEmitter::speed>(pointer) == 6);
+    CHECK(placesWithTip<&ParticleEmitter::lightColor>(pointer) == 6);
+}
+
+TEST("a behavior's enum and its asset show their tips over their labels, and a label that the column cuts is whole above its tip") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId id = scene.createEntity();
+    addBehavior<EditorInspector::Lantern>(scene, id);
+    desk.state.document.selection.select(id);
+    CHECK(tipShows(desk, "How the light leaves it"));
+    CHECK(tipShows(desk, "What the light goes through"));
+    CHECK(tipShows(desk, "Brightness While Nobody Is Near"));
+    CHECK(tipShows(desk, "Its share until somebody comes"));
 }
 
 TEST("a bone socket's offset rows show the offset field's tip") {

@@ -35,6 +35,8 @@ float shownStep(const char* format) {
 
 constexpr float WHOLE_STEP = 0.1f;  ///< A whole number takes ten pixels of drag.
 
+constexpr const char* DIFFERS = "Differs across the selection";  ///< In the tooltip of a row's label and of its widget.
+
 float dragSpeedOf(const FieldInfo& info, float magnitude, const char* format) {
     float speed = dragSpeed(magnitude, shownStep(format));
     if (info.max > info.min) speed = std::min(speed, (info.max - info.min) / 100.0f);
@@ -104,7 +106,7 @@ EditedParts editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& loo
 EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
     if (look.shown == Shown::Color || namesAColor(info.name)) {
         ImGui::SetNextItemWidth(-1.0f);
-        return colorField("##v", glm::value_ptr(value), 3, look.mixed);
+        return colorField("##v", glm::value_ptr(value), 3, ColorOf::Light, look.mixed);
     }
     const char* format = look.format ? look.format : "%.2f";
     const float most   = std::max({std::abs(value.x), std::abs(value.y), std::abs(value.z)});
@@ -115,7 +117,7 @@ EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& loo
 EditedParts editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look) {
     if (look.shown == Shown::Color || namesAColor(info.name)) {
         ImGui::SetNextItemWidth(-1.0f);
-        return colorField("##v", glm::value_ptr(value), 4, look.mixed);
+        return colorField("##v", glm::value_ptr(value), 4, ColorOf::Screen, look.mixed);
     }
     const char* format = look.format ? look.format : "%.2f";
     const float first  = std::max(std::abs(value.x), std::abs(value.y));
@@ -145,17 +147,24 @@ bool editRange(const FieldInfo& info, Math::FloatRange& value, const RowLook& lo
         ImGui::SetNextItemWidth(width);
         return dragFloat(&at, {id, from, to, speed, fmt, nullptr, flags}, look.mixed != 0);
     };
+    // One item to ImGui, so that a tooltip shows over both ends.
+    ImGui::BeginGroup();
     bool changed = end("##min", staged.min, least, std::min(most, staged.max));
     ImGui::SameLine(0.0f, gap);
     changed |= end("##max", staged.max, std::max(least, staged.min), most);
+    ImGui::EndGroup();
     if (!changed) return false;
     value = angle ? Math::FloatRange{glm::radians(staged.min), glm::radians(staged.max)} : staged;
     return true;
 }
 
 RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed) {
-    drawPropertyLabel(label, overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_LABEL);
-    rowTooltip(tip, overridden, mixed);
+    drawPropertyLabel(label, tip, overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_LABEL);
+    if ((overridden || mixed) && ImGui::BeginItemTooltip()) {
+        if (overridden) ImGui::TextUnformatted("Overridden by this instance");
+        if (mixed) ImGui::TextUnformatted(DIFFERS);
+        ImGui::EndTooltip();
+    }
     RowAsk asked = RowAsk::None;
     ImGui::PushID(label);
     if (ImGui::BeginPopupContextItem("##rowMenu")) {
@@ -167,8 +176,8 @@ RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed)
     return asked;
 }
 
-void rowTooltip(const char* tip, bool overridden, bool mixed) {
-    if (!tip && !overridden && !mixed) return;
+void rowTooltip(const char* tip, bool mixed) {
+    if (!tip && !mixed) return;
     if (!ImGui::IsItemHovered()) return;
     // ImGui times the hover delay of one item only, the last that asked. Asking here would restart it each frame, and the tooltip of a part, such as a curve's key row, would never show.
     const ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -177,8 +186,7 @@ void rowTooltip(const char* tip, bool overridden, bool mixed) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
     if (!ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None)) return;
     if (tip) ImGui::TextUnformatted(tip);
-    if (overridden) ImGui::TextUnformatted("Overridden by this instance");
-    if (mixed) ImGui::TextUnformatted("Differs across the selection");
+    if (mixed) ImGui::TextUnformatted(DIFFERS);
     ImGui::EndTooltip();
 }
 
@@ -186,6 +194,7 @@ bool drawVec3Control(const char* label, const char* tip, float* values, float sp
     const RowAsk asked = rowLabel(label, tip, false, false);
     ImGui::PushID(label);
     bool changed = static_cast<bool>(vec3Fields(values, {"##v", 0.0f, 0.0f, speed, "%.2f"}));
+    rowTooltip(tip, false);
     ImGui::PopID();
     if (asked == RowAsk::Reset) {
         for (int i = 0; i < 3; ++i) values[i] = 0.0f;
@@ -331,7 +340,7 @@ bool gradientWidget(Math::Gradient& gradient, const char* tooltip, bool mixed) {
         );
         const auto colorAt = [&](float t) {
             const glm::vec4 c = gradient.at(t);
-            return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w));
+            return ImGui::ColorConvertFloat4ToU32(swatchColor(glm::value_ptr(c), c.w, ColorOf::Light));
         };
         for (int i = 0; i + 1 < PREVIEW_SAMPLES; ++i) {
             const float t0 = static_cast<float>(i) / static_cast<float>(PREVIEW_SAMPLES - 1);
@@ -351,11 +360,9 @@ bool gradientWidget(Math::Gradient& gradient, const char* tooltip, bool mixed) {
     }
     previewTooltip(tooltip);
 
-    const auto color = [&](Math::GradientKey& key) { return colorField(
-        "##color",
-        glm::value_ptr(key.color),
-        4
-    ); };
+    const auto color = [&](Math::GradientKey& key) {
+        return static_cast<bool>(colorField("##color", glm::value_ptr(key.color), 4, ColorOf::Light));
+    };
     const auto makeKey = [&](float t) { return Math::GradientKey{t, gradient.at(t)}; };
     const bool changed = keyRows(gradient.keys, color, makeKey);
     ImGui::EndGroup();

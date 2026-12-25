@@ -78,7 +78,7 @@ bool pickEntity(const Scene& scene, EntityId self, EntityId& target);
 /**
  * @brief Draw the widget that edits a value of type @p M.
  *
- * A vec3 or a vec4 is edited as a color when the field's name ends in "color", or with Shown::Color. An angle is stored in radians and shown in degrees.
+ * A vec3 or a vec4 is edited as a color when the field's name ends in "color", or with Shown::Color: a vec3 as light and a vec4 as one of the game's UI (ColorOf). An angle is stored in radians and shown in degrees.
  *
  * @param info   The field's name, range and tooltip. The range also limits a typed value.
  * @param value  Edited in place.
@@ -139,8 +139,7 @@ EditedParts editWidget(const FieldInfo& info, M& value, const RowLook& look, con
 template <typename M>
 bool editValue(const FieldInfo& info, M& value, const char* format = nullptr) {
     const std::string label = fieldLabel(info.name);
-    drawPropertyLabel(label.c_str());
-    if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
+    drawPropertyLabel(label.c_str(), info.tip);
     ImGui::PushID(info.name);
     const bool changed = static_cast<bool>(editWidget(info, value, RowLook{format}, nullptr));
     if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
@@ -165,21 +164,20 @@ enum class RowAsk { None, Reset, Revert };
 RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed);
 
 /**
- * @brief Draw the tooltip for the item just drawn in a card's row.
+ * @brief Draw the tooltip for the widget just drawn in a card's row.
  *
  * It replaces one that the whole widget set, but not one that a part of it set.
  *
- * @param tip        The field's tooltip, or null.
- * @param overridden Whether a prefab instance overrides the field.
- * @param mixed      Whether the field differs across the selection.
+ * @param tip   The field's tooltip, or null.
+ * @param mixed Whether the field differs across the selection.
  */
-void rowTooltip(const char* tip, bool overridden, bool mixed);
+void rowTooltip(const char* tip, bool mixed);
 
 /**
  * @brief Draw a row of three numbers, X, Y and Z, for a value that no reflected field holds directly, such as a rotation as Euler angles.
  *
  * @param label  The row's label.
- * @param tip    The label's tooltip, or null.
+ * @param tip    The row's tooltip, or null.
  * @param values Edited in place, with no limits. Reset to Default sets them to zero.
  * @param speed  How far one pixel of drag moves a number.
  * @return True on a frame that edits any of the three.

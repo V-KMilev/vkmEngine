@@ -183,7 +183,7 @@ class Rows {
             const RowAsk asked = rowLabel(label.c_str(), info.tip, isOverridden(info.name), mixed != 0);
             ImGui::PushID(info.name);
             EditedParts parts = widget(m_value.*Member, info, mixed);
-            rowTooltip(info.tip, false, mixed != 0);
+            rowTooltip(info.tip, mixed != 0);
             ImGui::PopID();
             const bool reset = asked == RowAsk::Reset;
             if (reset) {
