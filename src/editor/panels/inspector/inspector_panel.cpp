@@ -13,7 +13,6 @@
 #include "undo/component_edit.h"
 #include "undo/component_commands.h"
 #include "undo/prefab_overrides.h"
-#include "core/clock.h"
 #include "core/frame_context.h"
 #include "io/scene/asset_refs.h"
 #include "ecs/component/prefab/prefab_entity.h"

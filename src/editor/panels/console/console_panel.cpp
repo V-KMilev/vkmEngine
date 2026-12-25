@@ -103,14 +103,18 @@ void ConsolePanel::drawBuild(BuildController& build) {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    const char* cmd = build.command().c_str();
+    const auto runLine = [&](const ImVec4& color, const char* state) {
+        const float room = ImGui::GetContentRegionAvail().x;
+        ImGui::TextColored(color, "%s", elidedLine((build.command() + state).c_str(), room).c_str());
+    };
+    const ImVec4 quiet = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     switch (status) {
         case Status::Idle:      ImGui::TextDisabled("Nothing run yet"); break;
-        case Status::Running:   ImGui::TextDisabled("%s ...", cmd); break;
-        case Status::Stopping:  ImGui::TextDisabled("%s - stopping ...", cmd); break;
-        case Status::Succeeded: ImGui::TextColored(EditorStyle::SUCCESS, "%s - done", cmd); break;
-        case Status::Failed:    ImGui::TextColored(EditorStyle::DANGER, "%s - failed", cmd); break;
-        case Status::Stopped:   ImGui::TextColored(EditorStyle::WARNING, "%s - stopped", cmd); break;
+        case Status::Running:   runLine(quiet, " ..."); break;
+        case Status::Stopping:  runLine(quiet, " - stopping ..."); break;
+        case Status::Succeeded: runLine(EditorStyle::SUCCESS, " - done"); break;
+        case Status::Failed:    runLine(EditorStyle::DANGER, " - failed"); break;
+        case Status::Stopped:   runLine(EditorStyle::WARNING, " - stopped"); break;
     }
 
     ImGui::Separator();
@@ -202,8 +206,9 @@ void ConsolePanel::drawLogBar() {
     filterLines();
 
     const float side    = ImGui::GetFrameHeight();
-    const float spacing = ImGui::GetStyle().ItemSpacing.x;
-    alignRight(side * 2.0f + spacing);
+    const float buttons = side * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+    flowTo(buttons);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttons);
     ImGui::BeginDisabled(m_visible.empty());
     if (iconButton("copyShown", EditorIcon::Copy, "Copy the lines shown", side)) {
         std::string all;
@@ -220,7 +225,6 @@ void ConsolePanel::drawLevelChips() {
     // Errors includes the fatal lines.
     const auto& counts = m_tail.counts();
     const auto chip = [&](const char* name, Log::Level from, Log::Level to, const char* tip) {
-        ImGui::SameLine();
         size_t shown = 0;
         for (size_t level = static_cast<size_t>(from); level <= static_cast<size_t>(to); ++level) {
             shown += counts[level];
@@ -228,6 +232,7 @@ void ConsolePanel::drawLevelChips() {
         const size_t first = static_cast<size_t>(from);
         char label[48];
         std::snprintf(label, sizeof(label), "%s %zu###level%zu", name, shown, first);
+        flowTo(ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f);
         if (toggleChip(label, &m_shown[static_cast<size_t>(to)], colorOf(to))) {
             for (size_t level = first; level < static_cast<size_t>(to); ++level) {
                 m_shown[level] = m_shown[static_cast<size_t>(to)];

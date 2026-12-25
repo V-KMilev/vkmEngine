@@ -13,6 +13,8 @@
 #include "vkm_log/log_file.h"
 
 #include "debug/error/engine_error_log.h"
+#include "editor_state.h"
+#include "io/project/roots.h"
 #include "panels/console/console_panel.h"
 #include "panels/console/log_tail.h"
 #include "session/project/build_controller.h"
@@ -189,4 +191,55 @@ TEST("in a narrow Console an error's message has most of the width, however long
         if (table->Columns[column].Flags & ImGuiTableColumnFlags_WidthStretch) message = table->Columns[column].WidthGiven;
     }
     CHECK(message > 0.5f * WIDTH);
+}
+
+TEST("in a narrow Console the bar over the log goes on in a second row, and nothing of it is past the panel's edge") {
+    Pointer pointer;
+    ConsolePanel console;
+    BuildController build;
+    EngineErrorLog errors;
+    float past = 0.0f;
+    pointer.frame([&] {
+        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
+        console.draw(errors, build);
+        const ImGuiWindow* view = ImGui::GetCurrentWindow();
+        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
+        ImGui::EndChild();
+    });
+    CHECK(past <= 1.0f);
+}
+
+TEST("in a narrow Console the line of a run begins with its command and ends with how the run went, however long the command") {
+    REQUIRE(!Roots::vkmTool().empty());
+    EditorState state;
+    BuildController build;
+    state.shell.requests.post(VkmRun{{"--help", "/home/someone/games/a long way down/from the root of the disk/harbor"}, {}, {}});
+    build.update(state, {});
+    const auto ended = [&] {
+        build.update(state, {});
+        return build.status() != BuildController::Status::Running;
+    };
+    WAIT_FOR(ended());
+    REQUIRE(build.status() == BuildController::Status::Succeeded);
+
+    Pointer pointer;
+    ConsolePanel console;
+    EngineErrorLog errors;
+    console.show(ConsoleView::Build);
+    std::string said;
+    float past = 0.0f;
+    pointer.frame([&] {
+        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
+        ImGui::LogToBuffer();
+        console.draw(errors, build);
+        said = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const ImGuiWindow* view = ImGui::GetCurrentWindow();
+        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
+        ImGui::EndChild();
+    });
+    // ImGui rounds the width of a text up to a whole pixel.
+    CHECK(past <= 1.0f);
+    CHECK(said.find("vkm --help") != std::string::npos);
+    CHECK(said.find(" - done") != std::string::npos);
 }

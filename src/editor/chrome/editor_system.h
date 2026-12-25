@@ -43,6 +43,7 @@ class EditorRenderHooks;
 class Scene;
 class RenderSystem;
 class ScriptModule;
+struct ErrorReport;
 
 /**
  * @brief The System that is the editor.
@@ -131,7 +132,7 @@ class EditorSystem : public System {
         void serviceFrame(EditorContext& ec);
 
         /**
-         * @brief Set the window's title to the project's name and the scene's file, with a mark while there are unsaved changes.
+         * @brief Give the window its title (windowTitle) when that has changed.
          *
          * @param ctx The frame, for its window and for the project as it is edited now.
          */
@@ -360,9 +361,7 @@ class EditorSystem : public System {
 
         float           m_appliedUiScale = 1.0f;  ///< The display's scale times the user's UI Scale, when the theme was last applied.
 
-        std::string         m_titleProject;  ///< This and the next two are as syncWindowTitle last wrote them.
-        std::string         m_titlePath;
-        std::optional<bool> m_titleDirty;    ///< Empty until the title is first written.
+        std::string m_title;  ///< The window's title, as syncWindowTitle last wrote it.
 
         float m_fittedWidth = 0.0f;  ///< The dockspace's width when fitSides last ran.
         float m_fittedScale = 0.0f;  ///< The design scale when fitSides last ran.
@@ -396,6 +395,18 @@ class EditorSystem : public System {
         ViewportToolbar    m_viewportToolbar;
         StartScreen        m_startScreen;  ///< Drawn while no project is open.
 };
+
+/**
+ * @brief The title of the editor's window.
+ *
+ * @param state  Holds the scene's path and what is unsaved.
+ * @param edited The session's project (FrameContext::project).
+ * @return The project's name, the scene's file and the engine's name, with a mark while there are unsaved changes. The engine's name alone while no project is open.
+ */
+std::string windowTitle(const EditorState& state, const Project& edited);
+
+/// What the toast of an error says: what failed, a file of the project named from the project's root, and what happened.
+std::string errorToast(const ErrorReport& error);
 
 /**
  * @brief Set ImGui's input flags for the frame, before its NewFrame.

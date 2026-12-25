@@ -8,6 +8,8 @@
 
 #include <imgui.h>
 
+#include "vkm_platform/time/frame_pacer.h"
+
 #include "activity.h"
 #include "core/clock.h"
 #include "core/frame_context.h"
@@ -18,6 +20,7 @@
 #include "entity_labels.h"
 #include "overlays/viewport_toolbar.h"
 #include "panels/console/console_panel.h"
+#include "terrain_tool.h"
 #include "ui/editor_context.h"
 #include "ui/number_text.h"
 #include "ui/style/editor_icons.h"
@@ -32,8 +35,8 @@ float height() {
 
 namespace {
 
-constexpr int   PATH_LEVELS = 6;       ///< How many entities the path shows, from the active one up.
-constexpr float SLOW_RATE   = 30.0f;   ///< Below this many frames a second, the rate is in the warning color.
+constexpr int   PATH_LEVELS = 6;       ///< The most entities the path shows, from the active one up.
+constexpr float SLOW_RATE   = 30.0f;   ///< Below this many frames a second, the rate is in the warning color, unless a cap holds it there.
 constexpr float WORK_BAR    = 80.0f;   ///< The width of a progress bar, in design pixels.
 constexpr float LIST_BAR    = 160.0f;  ///< The same, in the list of all jobs.
 
@@ -51,9 +54,16 @@ bool step(const char* id, const char* name, bool here) {
     return hit;
 }
 
+// With the spaces around it.
+float separatorWidth() {
+    return ImGui::GetTextLineHeight() + 2.0f * EditorStyle::px(EditorStyle::TIGHT);
+}
+
 void stepSeparator() {
+    const float gap  = EditorStyle::px(EditorStyle::TIGHT);
     const float side = ImGui::GetTextLineHeight();
-    const ImVec2 at  = ImGui::GetCursorScreenPos();
+    ImGui::SameLine(0.0f, gap);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::Dummy(ImVec2(side, ImGui::GetFrameHeight()));
     const ImVec2 center(at.x + side * 0.5f, at.y + ImGui::GetFrameHeight() * 0.5f);
     drawEditorIcon(
@@ -63,9 +73,36 @@ void stepSeparator() {
         side * 0.30f,
         ImGui::GetColorU32(EditorStyle::TEXT_SECONDARY)
     );
+    ImGui::SameLine(0.0f, gap);
 }
 
-void drawSelectionPath(EditorContext& ec) {
+struct SelectionPath {
+    EntityId entities[PATH_LEVELS] = {};     ///< Those that are shown, from the active one up.
+    int      count                 = 0;
+    bool     deeper                = false;  ///< Whether others are above them, which "..." stands for.
+    float    nameWidth             = 0.0f;   ///< The most that a name may take. Only the active one's can be wider.
+};
+
+// The active entity always shows, and those above it as far as the room goes.
+SelectionPath measurePath(const Scene& scene, EntityId active, float room) {
+    const float separator = separatorWidth();
+    const float dots      = separator + ImGui::CalcTextSize("...").x;
+    SelectionPath path;
+    HierarchyOperations::forSelfAndAncestors(scene, active, [&](EntityId at) {
+        // The dots for what is above it have to fit too.
+        const float most = room - separator - (HierarchyOperations::parentOf(scene, at) ? dots : 0.0f);
+        const float wide = ImGui::CalcTextSize(entityName(scene, at)).x;
+        if (at == active) path.nameWidth = most;
+        path.deeper = path.count == PATH_LEVELS || (at != active && wide > most);
+        if (path.deeper) return false;
+        path.entities[path.count++] = at;
+        room -= separator + wide;
+        return true;
+    });
+    return path;
+}
+
+void drawSelectionPath(EditorContext& ec, float room) {
     const Scene& scene    = ec.world();
     Selection& selection  = ec.state.document.selection;
     const EntityId active = selection.active();
@@ -75,46 +112,41 @@ void drawSelectionPath(EditorContext& ec) {
         return;
     }
 
-    const float gap = EditorStyle::px(EditorStyle::TIGHT);
     if (step("##world", "World", !entity)) selection.selectWorld();
-    if (!entity) return;
+    if (selection.world()) return;
 
-    EntityId path[PATH_LEVELS] = {};
-    int levels = 0;
-    bool deeper = false;
-    HierarchyOperations::forSelfAndAncestors(scene, active, [&](EntityId at) {
-        if (levels == PATH_LEVELS) {
-            deeper = true;
-            return false;
-        }
-        path[levels++] = at;
-        return true;
-    });
-    if (deeper) {
-        ImGui::SameLine(0.0f, gap);
+    const float pad = EditorStyle::px(EditorStyle::PAD);
+    const size_t others = selection.entities().size() - 1;
+    char more[24] = {};
+    room -= ImGui::CalcTextSize("World").x;
+    if (others > 0) {
+        std::snprintf(more, sizeof(more), "+%zu", others);
+        room -= pad + ImGui::CalcTextSize(more).x;
+    }
+
+    const SelectionPath path = measurePath(scene, active, room);
+    if (path.deeper) {
         stepSeparator();
-        ImGui::SameLine(0.0f, gap);
         ImGui::TextDisabled("...");
     }
-    for (int i = levels - 1; i >= 0; --i) {
-        ImGui::SameLine(0.0f, gap);
+    for (int i = path.count - 1; i >= 0; --i) {
         stepSeparator();
-        ImGui::SameLine(0.0f, gap);
         ImGui::PushID(i);
-        if (step("##step", entityName(scene, path[i]).buf, i == 0)) selection.select(path[i]);
+        const std::string name = elidedLine(entityName(scene, path.entities[i]), path.nameWidth);
+        if (step("##step", name.c_str(), i == 0)) selection.select(path.entities[i]);
         ImGui::PopID();
     }
 
-    const size_t others = selection.entities().size() - 1;
     if (others > 0) {
-        ImGui::SameLine(0.0f, EditorStyle::px(EditorStyle::PAD));
-        ImGui::TextDisabled("+%zu", others);
+        ImGui::SameLine(0.0f, pad);
+        ImGui::TextDisabled("%s", more);
         ImGui::SetItemTooltip("%zu more selected", others);
     }
 }
 
 const char* hintOf(const EditorContext& ec) {
-    if (ec.input.gameHasViewport()) return nullptr;
+    // A terrain brush says in the view what it does (TerrainToolOverlay::showNotice).
+    if (ec.input.gameHasViewport() || terrainToolApplies(ec)) return nullptr;
     return ViewportToolbar::hint(ec.state.person.tool);
 }
 
@@ -243,12 +275,12 @@ void workChip(const WorkWords& chip, const Activity& activity) {
 struct RightSide {
     size_t    errors          = 0;
     size_t    warnings        = 0;
-    float     rate            = 0.0f;  ///< In frames a second.
+    bool      slow            = false;  ///< Whether the rate is in the warning color.
     char      errorText[24]   = {};
     char      warningText[24] = {};
     char      rateText[24]    = {};
     WorkWords work;
-    float     width           = 0.0f;  ///< Of all of it, with the spaces between.
+    float     width           = 0.0f;   ///< Of all of it, with the spaces between.
 };
 
 RightSide measureRight(
@@ -257,13 +289,16 @@ RightSide measureRight(
     const Activity& activity,
     float spacing
 ) {
+    const float rate = ec.frame.clock.frameRate();
+    const int   cap  = ec.frame.pacer.rate();
     RightSide right;
     right.errors   = ec.frame.errors.entries().size();
     right.warnings = console.warnings();
-    right.rate     = ec.frame.clock.frameRate();
+    // A cap this low is meant, such as the editor's own while another window has the focus.
+    right.slow = rate < SLOW_RATE && (cap == 0 || static_cast<float>(cap) > SLOW_RATE);
     std::snprintf(right.errorText, sizeof(right.errorText), "%zu", right.errors);
     std::snprintf(right.warningText, sizeof(right.warningText), "%zu", right.warnings);
-    std::snprintf(right.rateText, sizeof(right.rateText), "%.0f FPS", right.rate);
+    std::snprintf(right.rateText, sizeof(right.rateText), "%.0f FPS", rate);
     right.width = ImGui::CalcTextSize(right.rateText).x;
     if (right.errors > 0)   right.width += problemWidth(right.errorText) + spacing;
     if (right.warnings > 0) right.width += problemWidth(right.warningText) + spacing;
@@ -287,7 +322,7 @@ void drawRight(const RightSide& right, EditorState& state, const Activity& activ
         workChip(right.work, activity);
         ImGui::SameLine();
     }
-    const ImVec4 rateInk = right.rate < SLOW_RATE ? EditorStyle::WARNING : EditorStyle::TEXT_SECONDARY;
+    const ImVec4 rateInk = right.slow ? EditorStyle::WARNING : EditorStyle::TEXT_SECONDARY;
     ImGui::TextColored(rateInk, "%s", right.rateText);
 }
 
@@ -301,7 +336,7 @@ void drawLeft(EditorContext& ec, float rightStart) {
         const char* what = name.empty() ? "the project" : name.c_str();
         ImGui::TextColored(EditorStyle::TEXT_LABEL, "Opening %s", what);
     } else {
-        drawSelectionPath(ec);
+        drawSelectionPath(ec, rightStart - spacing - ImGui::GetCursorPosX());
     }
     ImGui::SameLine();
     const float pathEnd = ImGui::GetCursorPosX();
@@ -332,7 +367,7 @@ void draw(EditorContext& ec, ConsolePanel& console, const Activity& activity) {
     if (ImGui::BeginChild("##Status", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar)) {
         const float inset   = EditorStyle::px(EditorStyle::TITLE_INSET);
         const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        // Measured first, so that the middle knows how much room it has.
+        // Measured first, so that the rest knows how much room it has.
         const RightSide right  = measureRight(ec, console, activity, spacing);
         const float rightStart = ImGui::GetWindowWidth() - inset - right.width;
         drawLeft(ec, rightStart);

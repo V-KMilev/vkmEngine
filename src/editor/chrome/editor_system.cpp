@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -279,6 +280,18 @@ void drawPanel(
 
 } // namespace
 
+std::string windowTitle(const EditorState& state, const Project& edited) {
+    if (!state.project.open) return VKM_ENGINE_NAME;
+    const std::string& path   = state.document.path;
+    const std::string scene   = path.empty() ? "untitled" : std::filesystem::path(path).filename().string();
+    const std::string project = edited.name.empty() ? std::string() : edited.name + " - ";
+    return project + scene + (unsaved(state, edited) ? " *" : "") + " - " + VKM_ENGINE_NAME;
+}
+
+std::string errorToast(const ErrorReport& error) {
+    return Roots::toProjectRelative(error.source) + ": " + error.message;
+}
+
 void setImGuiInput(const InputOwnership& input, const Platform::Window& window) {
     ImGuiConfigFlags& flags = ImGui::GetIO().ConfigFlags;
     setFlag(flags, ImGuiConfigFlags_NoMouse, input.pointer == PointerOwner::Captured);
@@ -351,12 +364,7 @@ void EditorSystem::serviceFrame(EditorContext& ec) {
         m_lastErrorTotal = total;
         const auto& recent = ctx.errors.entries();
         if (!recent.empty()) {
-            const auto& e = recent.back();
-            m_state.shell.toasts.push(
-                ToastKind::Error,
-                "[" + e.category + "] " + e.source,
-                ConsoleView::Errors
-            );
+            m_state.shell.toasts.push(ToastKind::Error, errorToast(recent.back()), ConsoleView::Errors);
         }
     }
 
@@ -374,17 +382,10 @@ void EditorSystem::serviceFrame(EditorContext& ec) {
 }
 
 void EditorSystem::syncWindowTitle(FrameContext& ctx) {
-    const std::string& project = ctx.project.name;
-    const std::string& path    = m_state.document.path;
-    const bool dirty = unsaved(m_state, ctx.project);
-    if (project == m_titleProject && path == m_titlePath && m_titleDirty == dirty) return;
-    m_titleProject = project;
-    m_titlePath    = path;
-    m_titleDirty   = dirty;
-
-    const std::string fname  = path.empty() ? "untitled" : std::filesystem::path(path).filename().string();
-    const std::string prefix = project.empty() ? std::string() : project + " - ";
-    ctx.window->setTitle(prefix + fname + (dirty ? " *" : "") + " - " + VKM_ENGINE_NAME);
+    std::string title = windowTitle(m_state, ctx.project);
+    if (title == m_title) return;
+    ctx.window->setTitle(title);
+    m_title = std::move(title);
 }
 
 void EditorSystem::resolveInput(EditorContext& ec) {
@@ -820,6 +821,7 @@ void EditorSystem::drawToasts(EditorContext& ec) {
 void EditorSystem::drawRunWindow() {
     if (m_build.status() == BuildController::Status::Idle) return;
     const ImVec2 size(EditorStyle::px(RUN_WINDOW.x), EditorStyle::px(RUN_WINDOW.y));
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
     if (beginTitledWindow("Build##start", nullptr, ImGuiWindowFlags_NoCollapse)) m_console.drawBuild(m_build);
     ImGui::End();

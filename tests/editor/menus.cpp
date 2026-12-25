@@ -397,9 +397,13 @@ TEST("Help > Keys & Mouse opens Preferences on its page: the fixed controls, the
              "Left Alt + Left mouse drag",
              "Middle mouse drag",
              "Alt + drag a gizmo handle",
+             "Ctrl + drag a gizmo handle",
+             "Shift with a terrain brush",
+             "Ctrl + C in the Console",
              "Double-click an asset",
              "Drop a file on the editor",
              "Revert to Prefab, Remove Component",
+             "Ctrl + click a number",
              "Ctrl + F in a panel",
              "Rename the Hierarchy's active row, or the loaded tile under the pointer",
              "Arrows in the Hierarchy"

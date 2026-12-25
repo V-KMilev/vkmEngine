@@ -14,7 +14,6 @@
 #include "core/player_settings.h"
 #include "core/system.h"
 #include "editor_state.h"
-#include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/rows.h"

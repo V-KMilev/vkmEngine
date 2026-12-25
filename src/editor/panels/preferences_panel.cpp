@@ -40,10 +40,15 @@ static_assert(std::size(PAGES) == static_cast<size_t>(PreferencesPage::Count), "
 constexpr const char* FIXED[][2] = {
     {"Left click",                 "Select; Shift adds, Ctrl toggles"},
     {"Alt + drag a gizmo handle",  "Copy the selection and move the copy"},
+    {"Ctrl + drag a gizmo handle", "Snap to the steps of Grid snap"},
+    {"Shift with a terrain brush", "Raise lowers, Lower raises, Plants thins them"},
+    {"Ctrl + click with Flatten",  "Take the height to level to"},
     {"Double-click an asset",      "Open it in its editor"},
     {"Drop a file on the editor",  "Import it into the project"},
     {"Right-click a card header",  "Reset, Copy, Paste Values, Revert to Prefab, Remove Component"},
+    {"Ctrl + click a number",      "Type it, in a slider too"},
     {"Ctrl + F in a panel",        "Its search; Escape empties it"},
+    {"Ctrl + C in the Console",    "Copy the selected line; Up and Down step the lines"},
 };  ///< The controls that the user cannot change, without those of the view's camera.
 
 void drawFixedControls(const CameraControllerSystem& view) {

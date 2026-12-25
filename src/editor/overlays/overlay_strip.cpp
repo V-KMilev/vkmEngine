@@ -1,5 +1,7 @@
 #include "overlays/overlay_strip.h"
 
+#include <imgui.h>
+
 namespace Vkm::Engine::OverlayStrip {
 
 bool beginColumn(const char* id, Edge edge) {

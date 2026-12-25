@@ -17,7 +17,6 @@
 
 #include "undo/component_commands.h"
 #include "undo/component_edit.h"
-#include "undo/prefab_overrides.h"
 #include "actions/component_actions.h"
 #include "ecs/scene.h"
 #include "actions/prefab_actions.h"
@@ -43,7 +42,6 @@
 #include "asset_labels.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/asset/asset_drag.h"
-#include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <imgui.h>
-
 #include "ui/style/editor_style.h"
 
 /// The strips that float over the viewport: their sizes and their frame.
@@ -23,19 +21,8 @@ inline float inset()    { return EditorStyle::px(EditorStyle::GUTTER); }
 /// The radius of a strip's corners, in screen pixels.
 inline float rounding() { return EditorStyle::px(EditorStyle::RADIUS_STRIP); }
 
-/**
- * @brief What a strip adds to its buttons on each axis: the padding and the border, on both sides.
- *
- * ImGui's style holds the border scaled already, so it does not go through px().
- *
- * @return In screen pixels.
- */
-inline float chrome() {
-    return pad() * 2.0f + ImGui::GetStyle().ChildBorderSize * 2.0f;
-}
-
-/// The outer width of a column, in screen pixels.
-inline float columnWidth() { return button() + chrome(); }
+/// The outer width of a column, in screen pixels, with the border inside the padding.
+inline float columnWidth() { return button() + pad() * 2.0f; }
 
 /// The edge of the view that a column is placed along.
 enum class Edge { Left, Right };

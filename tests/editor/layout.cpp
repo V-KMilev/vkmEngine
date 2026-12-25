@@ -227,6 +227,8 @@ TEST("the tool strip and the view bar stand as two columns alike, at the view's 
     CHECK(view->Size.x == tools->Size.x);
     CHECK(view->ContentSize.x == OverlayStrip::button());
     CHECK(tools->ContentSize.x == view->ContentSize.x);
+    // A button has as much room at its right as at its left.
+    CHECK(tools->WorkRect.GetWidth() == OverlayStrip::button());
     CHECK(tools->Pos.x == OverlayStrip::inset());
     CHECK(Pointer::WIDTH - (view->Pos.x + view->Size.x) == tools->Pos.x);
     CHECK(view->Pos.y == tools->Pos.y);
