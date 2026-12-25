@@ -149,7 +149,7 @@ struct Player {
 };
 ```
 
-It holds the causes, and every end works out the rest: the best of the others, the hits a player has left, the feed of who put whom out. Nothing that can be worked out is sent. `Shots` counts a player's balls and keeps the latest four, as the server judged them, so every end can fly each one. `Round` (`src/match.h`) is the round's phase, when it ends, and who won it, which no end could work out once a player has left. `Pickup` (`src/pod_box.h`) is when the pod box is ready again, and `Moves` (`src/runner.h`) when a player may slide again and when they have got down or up.
+It holds the causes, and every end works out the rest: the best of the others, the hits a player has left, the feed of who put whom out. Nothing that can be worked out is sent. `Shots` counts a player's balls and keeps the latest four as they left, so every end can fly each one, and the latest four strikes on a player, as the server judged them. `Round` (`src/match.h`) is the round's phase, when it ends, and who won it, which no end could work out once a player has left. `Pickup` (`src/pod_box.h`) is when the pod box is ready again, and `Moves` (`src/runner.h`) when a player may slide again and when they have got down or up.
 
 More in [what replicates](../../docs/net/using.md#what-replicates).
 
@@ -268,7 +268,7 @@ const bool ready = steady() && ammo->reloadEnds == 0.0 && now >= ammo->nextShot;
 if (pressed("Fire") && ready && ammo->hopper > 0) {
     --ammo->hopper;
     ammo->nextShot = now + 1.0 / rate;
-    fire(now);
+    fire();
 } else if (pressed("Fire") && ready) {
     if (isMine()) playSound(dry);
     startReload(*ammo, now);
@@ -279,63 +279,59 @@ More in [predicted state](../../docs/net/using.md#predicted-state).
 
 ## The server's judgment
 
-A shot is the server's to judge, but the shooter aimed at what their screen showed, a moment behind the server. So for the judgment the server puts every other player back where the shooter saw them, and puts them back again when `rewound` goes at the closing brace. At the shooter's own end and offline, `Rewind` does nothing:
+A press sends a ball off, and what it hits is settled as it flies: it strikes what is in its way when it gets there. So a runner is led, and whoever is behind cover by then is not hit. The Marker only fires it, at its player's own end and at the server, and each of the two flies a `Ball` (`src/ball.h`) of its own from there:
 
 <!-- snippet: src/marker.cpp -->
 ```cpp
-// A tick that is run again takes its round again, and has shown its shot.
+// A tick that is run again takes its round again, and its ball is in the air already.
 if (isReplaying()) return;
-Shot fired;
-{
-    const NetSession::Rewind rewound = net().rewind(entity());
-    Runner* runner = findBehavior<Runner>(entity());
-    fired = judge(runner ? runner->eyeAtTick() : worldPosition(findPart(EYE)), aim(now) * speed);
-}
-if (isAuthority()) count(fired);
+Runner* runner = findBehavior<Runner>(entity());
+const Shot fired{runner ? runner->eyeAtTick() : worldPosition(findPart(EYE)), aim() * speed};
+fly(fired, isAuthority() ? count(fired) : 0);
 // Its player sees and hears a press at once, at their own end.
 if (!isMine()) return;
 ```
 
-A player's machine replays its recent ticks when the server corrects it. A replayed shot takes its round again and stops there: it was judged, seen and heard in the live tick.
+A player's machine replays its recent ticks when the server corrects it. A replayed shot takes its round again and stops there: its ball left in the live tick.
 
-The ball flies an arc, so `judge` follows it in eight straight casts, one after the other, to the first thing it strikes, and keeps where it landed. On something that moves, a player, it keeps the point in that thing's own frame, so every end lays the paint where it struck them, wherever they have run since:
-
-<!-- snippet: src/marker.cpp -->
-```cpp
-for (int segment = 0; segment < ARC_SEGMENTS; ++segment) {
-    const float start = lost * static_cast<float>(segment) / ARC_SEGMENTS;
-    const float end   = lost * static_cast<float>(segment + 1) / ARC_SEGMENTS;
-    const glm::vec3 chord = fired.at(end, gravity) - fired.at(start, gravity);
-    const std::optional<RayHit> struck = cast(fired.at(start, gravity), chord, glm::length(chord));
-    if (!struck) continue;
-```
-
-The spread must fly the same arc at both ends, or the shooter would see a ball land where the server's did not. So it is drawn from the tick and the player's paint, which both ends know, and widened by what both ends predict, the speed, the air, the stance and the aim:
+The spread must fly the same arc at both ends, or the shooter would see a ball land where the server's did not. So it is drawn from the world's tick (`worldTick`) and the player's number (`playerOf`), which both ends know, and widened by what both ends predict, the speed, the air, the stance and the aim:
 
 <!-- snippet: src/marker.cpp -->
 ```cpp
-Math::Rng   draw(tick, static_cast<uint64_t>(get<Player>().paint));
+Math::Rng   draw(worldTick(), net().playerOf(entity()));
 const float turn = draw.nextFloat(0.0f, glm::two_pi<float>());
 const float off  = glm::radians(cone) * std::sqrt(draw.nextFloat());
 ```
 
-A ball on a player who is out, or back in and protected, does not count, and lays no paint, by a zero normal. Every end that judges a shot says so, so the shooter's own end shows none either:
+In each tick the `Ball` casts one more stretch of its arc, the one that the next frames draw, so what it strikes is known before it is shown there. A strike is the server's to judge, but the shooter aimed at what their screen showed, a moment behind the server. So for each cast the server moves every other player to where the shooter saw them in that tick, and back as `rewound` ends at the closing brace. At the shooter's own end and offline, `Rewind` does nothing, as the others stand there where the shooter sees them:
 
-<!-- snippet: src/marker.cpp -->
+<!-- snippet: src/ball.cpp -->
 ```cpp
-const bool paints  = !has<Player>(struck->entity) || (match && match->counts(struck->entity));
-if (paints) fired.normal = glm::mat3(toFrame) * struck->normal;
+const NetSession::Rewind rewound = net().rewind(m_shooter);
+const std::optional<RayHit> hit  = raycast(scene(), from, way, glm::length(way), filter);
+if (!hit) return;
 ```
 
-Then the server counts it. The verdict is the shot's, as the shooter saw it, but its effect waits for the ball, so one that paints a player is kept with the time it gets there. The shot goes first in the player's `Shots`, and the oldest past `KEPT` drops off:
+The strike keeps its point in the frame of what the ball struck, so every end lays the paint where it struck a player, wherever they have run since. A ball on a player who is out, or back in and protected, does not count, and lays no paint, by a zero normal. Both ends that judge say so, so the shooter's own end shows none either:
 
-<!-- snippet: src/marker.cpp -->
+<!-- snippet: src/ball.cpp -->
 ```cpp
-const bool paints = fired.normal != glm::vec3(0.0f);
-if (paints && has<Player>(fired.struck)) m_landing.push_back({fired.struck, worldTime() + fired.flight});
+const bool paints  = !has<Player>(m_strike->struck) || (match && match->counts(m_strike->struck));
+if (!paints) m_strike->normal = glm::vec3(0.0f);
 ```
 
-Each tick the server lands the balls that have got there, so a player sees the ball come before it counts. `Match` counts each one, unless another ball put its player out first. The last of `hitsToOut` puts the player out, and is a point for the shooter:
+Then the server counts it. A strike on a player goes first in the shooter's `Shots`, and the oldest past `KEPT` drops off. One on the scenery is not sent, as every end finds it by itself:
+
+<!-- snippet: src/ball.cpp -->
+```cpp
+if (Match* match = findInScene<Match>()) match->paint(m_strike->struck, m_shooter);
+if (get<Rigidbody>(m_strike->struck).motion == Vkm::Physics::Motion::Dynamic) {
+    Shots::keep(get<Shots>(m_shooter).strikes, *m_strike);
+}
+events().emit(*m_strike);
+```
+
+`Match` counts a hit on a player in play. The last of `hitsToOut` puts the player out, and is a point for the shooter:
 
 <!-- snippet: src/match.cpp -->
 ```cpp
@@ -349,28 +345,36 @@ struck.state     = PlayerState::Out;
 struck.stateEnds = worldTime() + outSeconds;
 ```
 
-Where shots are judged, the Marker also sends a `Struck` event with the ball's time of flight, which the practice range listens for.
+The server also emits the `Strike` as an event. Offline this end does, and the practice range listens for it.
 
 More in [lag compensation](../../docs/net/using.md#lag-compensation), [queries](../../docs/physics/using.md#queries) and [events](../../docs/physics/using.md#events).
 
 ## Showing a shot
 
-The shooter's end flew its own ball at the press. Every other end that draws flies each ball as the server's count of `Shots` rises. A `CountWatch` says by how many, and never for the first count it sees, so a player who joins mid-round is not shown every shot before them:
+The shooter's end and the server flew the ball at the press. Every other end flies each ball as the server's count of `Shots` rises. A `CountWatch` says by how many, and never for the first count it sees, so a player who joins mid-round is not shown every shot before them:
 
 <!-- snippet: src/marker.cpp -->
 ```cpp
-const size_t fired = shots ? std::min<size_t>(m_shots.rise(shots->count), shots->latest.size()) : 0;
-for (size_t back = fired; back > 0 && !isMine() && net().role() != NetRole::Server; --back) {
+const uint32_t fired = shots ? std::min(m_shots.rise(shots->count), static_cast<uint32_t>(shots->latest.size())) : 0;
+for (uint32_t back = fired; back > 0 && !isSimulated(); --back) {
     playSound(shot, 1.0f, SHOT_SPREAD);
-    fly(shots->latest[back - 1], player->paint);
+    fly(shots->latest[back - 1], shots->count - back + 1);
 }
 ```
 
-A ball is `prefabs/ball.json`, a short trail of particles that `Ball` (`src/ball.h`) moves along the arc. It is shown leaving the marker this end draws, the one in view at the shooter's end and the one in the hands elsewhere, and comes onto the true arc, which starts at the eye, within `settle` seconds. It whooshes for a player it passes close by. Where it lands it lays `prefabs/splat.json`, a white paint `Decal`, a burst and a sound, tinted the shooter's paint. It is an effect, so each end builds its own (`instantiateOn`, not shared), which on a player rides with them, lays only on what moves, and goes as they come back in:
+It is the same `Ball` at every end. But these ends, which do not simulate the shooter (`isSimulated`), show the players a little elsewhere than the shooter's did, so there the ball casts against the scenery alone, and hears of a strike on a player from the server's `Shots`, by its number. They show the ball a tick later than they could, so that the word is there before the ball. Each frame draws a ball where the clock is between two ticks, so its steps are as even as the frames:
 
 <!-- snippet: src/ball.cpp -->
 ```cpp
-const EntityId splatted = instantiateOn(splat, m_shot.struck, point, glm::mat3(frame) * m_shot.normal);
+const float behind = clock().fixedStep() * (isSimulated(m_shooter) ? 1.0f : 2.0f);
+const float age    = std::max(0.0f, m_judged - behind + clock().secondsPastTick());
+```
+
+A ball is `prefabs/ball.json`, a short trail of particles that `Ball` moves along the arc. It is shown leaving the marker this end draws, the one in view at the shooter's end and the one in the hands elsewhere, and comes onto the true arc, which starts at the eye, within `settle` seconds. It whooshes for a player it passes close by. Where it lands it lays `prefabs/splat.json`, a white paint `Decal`, a burst and a sound, tinted the shooter's paint. It is an effect, so each end builds its own (`instantiateOn`, not shared), which on a player rides with them, lays only on what moves, and goes as they come back in:
+
+<!-- snippet: src/ball.cpp -->
+```cpp
+const EntityId splatted = instantiateOn(splat, m_strike->struck, point, glm::mat3(frame) * m_strike->normal);
 keepNewest(splatted, SPLATS);
 
 if (Decal* stain = tryGet<Decal>(findPartWith<Decal>(splatted))) stain->color = glm::vec3(m_paint);
@@ -425,16 +429,17 @@ More in [events](../../docs/physics/using.md#events).
 
 ## The practice range
 
-`Range` (`src/range.h`) runs offline, where shots are judged at this end. Each target is a board on hinges whose `Animation` swings it up, holds it and lets it fall. A run raises them in turn, the first a slot in, as the run starts in the spawn bunker. A ball judged to strike a standing board knocks it down when it gets there, by the `Struck` event's time of flight, so the board falls as the ball lands:
+`Range` (`src/range.h`) runs offline, where this end emits each `Strike`. Each target is a board on hinges whose `Animation` swings it up, holds it and lets it fall. A run raises them in turn, the first a slot in, as the run starts in the spawn bunker. A ball that strikes a standing board, as its `Strike` says, knocks it down:
 
 <!-- snippet: src/range.cpp -->
 ```cpp
-if (!m_running || target == m_targets.end() || target->strikesAt) return;
-if (!standing(get<Animation>(target->board))) return;
-target->strikesAt = worldTime() + ball.flight;
+if (!m_running || std::find(m_boards.begin(), m_boards.end(), ball.struck) == m_boards.end()) return;
+Animation& swing = get<Animation>(ball.struck);
+if (!standing(swing)) return;
+swing.time = fallStart(swing);
 ```
 
-Knocking one down sets its `Animation::time` to the start of the fall. The best run is kept in the player's own file (`readOwnFile`, `writeOwnFile`), a reflected record that a missing or damaged file reads as none.
+The end of the swing is the fall, so knocking one down sets its `Animation::time` to where that starts. The best run is kept in the player's own file (`readOwnFile`, `writeOwnFile`), a reflected record that a missing or damaged file reads as none.
 
 More in [keyframe tracks](../../docs/animation/using.md#keyframe-tracks) and [a game's own files](../../docs/io/using.md#a-games-own-files).
 

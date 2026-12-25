@@ -30,36 +30,26 @@ bool standing(const Animation& swing) {
 void Range::onStart() {
     m_practice = readOwnFile<Practice>(playerFile(PRACTICE));
     HierarchyOperations::forEachChild(scene(), entity(), [this](EntityId target) {
-        if (const EntityId board = findPartWith<Animation>(target)) m_targets.push_back({board, {}});
+        if (const EntityId board = findPartWith<Animation>(target)) m_boards.push_back(board);
     });
-    // A ball judged to strike a standing board knocks it down when it gets there.
-    subscribe([this](const Struck& ball) {
-        const auto target = std::find_if(m_targets.begin(), m_targets.end(), [&](const Target& one) {
-            return one.board == ball.struck;
-        });
-        if (!m_running || target == m_targets.end() || target->strikesAt) return;
-        if (!standing(get<Animation>(target->board))) return;
-        target->strikesAt = worldTime() + ball.flight;
+    // A ball that strikes a standing board knocks it down.
+    subscribe([this](const Strike& ball) {
+        if (!m_running || std::find(m_boards.begin(), m_boards.end(), ball.struck) == m_boards.end()) return;
+        Animation& swing = get<Animation>(ball.struck);
+        if (!standing(swing)) return;
+        swing.time = fallStart(swing);
+        ++m_hits;
+        playSoundAt(knock, worldPosition(ball.struck));
     });
 }
 
 void Range::onFixedUpdate(float) {
-    const double now = worldTime();
-    for (Target& target : m_targets) {
-        if (!target.strikesAt || now < *target.strikesAt) continue;
-        target.strikesAt.reset();
-        // One that fell by itself before the ball got there is a miss.
-        Animation& swing = get<Animation>(target.board);
-        if (!standing(swing)) continue;
-        swing.time = fallStart(swing);
-        if (m_running) ++m_hits;
-        playSoundAt(knock, worldPosition(target.board));
-    }
     if (!m_running) return;
+    const double now = worldTime();
     // A slot each, the first a slot in: a run starts in the spawn bunker, which no target is seen from.
-    const float slot = runSeconds / static_cast<float>(m_targets.size() + 1);
-    while (m_raised < m_targets.size() && now >= m_started + slot * static_cast<float>(m_raised + 1)) {
-        const EntityId board = m_targets[m_raised++].board;
+    const float slot = runSeconds / static_cast<float>(m_boards.size() + 1);
+    while (m_raised < m_boards.size() && now >= m_started + slot * static_cast<float>(m_raised + 1)) {
+        const EntityId board = m_boards[m_raised++];
         Animation& swing     = get<Animation>(board);
         swing.time    = 0.0f;
         swing.playing = true;
@@ -73,11 +63,10 @@ void Range::onFixedUpdate(float) {
 }
 
 void Range::start() {
-    if (m_targets.empty()) return;
-    for (Target& target : m_targets) {
-        Animation& swing = get<Animation>(target.board);
+    if (m_boards.empty()) return;
+    for (const EntityId board : m_boards) {
+        Animation& swing = get<Animation>(board);
         if (standing(swing)) swing.time = fallStart(swing);
-        target.strikesAt.reset();
     }
     m_raised  = 0;
     m_started = worldTime();

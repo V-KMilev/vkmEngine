@@ -242,6 +242,8 @@ A player aims at what the screen shows, which is a moment already past. On the s
 
 Ask inside the braces and act outside them: at the closing brace everyone is put back. Offline and on a client it does nothing. Only the players' own entities are moved, not their bones or anything else.
 
+**A shot that takes time to get there is asked for in every tick it flies**, a stretch of its way at a time, each under a rewind of its own. A rewind goes by the command that its tick runs, so the others stand where the shooter sees them by then: who leads a runner on their screen hits them, and who is behind cover by then is not hit. The same flight at the shooter's own end finds the same strike, so it shows at once. Paintball's `Ball` flies so (`examples/paintball/src/ball.cpp`).
+
 **`maxLag` in `project.json` is how long a round trip the session makes up for.** Up to it a shot is judged where the shooter saw the target, and a player's own character is corrected. A player with a longer one plays on: the shots are judged at the oldest poses kept, the character is no longer corrected, and the log says so once. A longer `maxLag` lets a slow player hit others longer after they took cover.
 
 ## The handshake

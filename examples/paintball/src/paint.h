@@ -95,15 +95,10 @@ struct Ammo {
     double nextShot   = 0.0;
 };
 
-/// One ball, as the server judged it: how it left, how long it flew and where it landed.
+/// One ball, as it left: the arc it flies.
 struct Shot {
-    glm::vec3        from     = {0.0f, 0.0f, 0.0f};
-    glm::vec3        velocity = {0.0f, 0.0f, 0.0f};
-    float            flight   = 0.0f;
-    glm::vec3        landed   = {0.0f, 0.0f, 0.0f};
-    glm::vec3        normal   = {0.0f, 0.0f, 0.0f};
-    Engine::EntityId struck;
-    bool             onMover  = false;
+    glm::vec3 from     = {0.0f, 0.0f, 0.0f};
+    glm::vec3 velocity = {0.0f, 0.0f, 0.0f};
 
     /// Where the ball is @p seconds after it left, falling by @p gravity.
     glm::vec3 at(float seconds, const glm::vec3& gravity) const {
@@ -111,18 +106,33 @@ struct Shot {
     }
 };
 
-/// The balls a player's marker fired, as the server counts them.
-struct Shots {
-    static constexpr size_t KEPT = 4;  ///< The latest shots `latest` holds. An end that looks after more than these shows only these.
-
-    uint32_t          count = 0;
-    std::vector<Shot> latest;
+/**
+ * @brief What a ball struck, when, and where on it, in the frame of what it struck.
+ *
+ * Also an event: the server emits it as a ball strikes anything, and offline this end does.
+ */
+struct Strike {
+    uint32_t         ball    = 0;
+    Engine::EntityId struck;
+    float            seconds = 0.0f;
+    glm::vec3        point   = {0.0f, 0.0f, 0.0f};
+    glm::vec3        normal  = {0.0f, 0.0f, 0.0f};
 };
 
-/// Sent where a ball is judged, the server or offline, as it leaves to strike anything.
-struct Struck {
-    Engine::EntityId struck;
-    float            flight = 0.0f;  ///< Seconds until the ball gets there.
+/// The balls a player's marker fired, and what they struck that moves, as the server says.
+struct Shots {
+    static constexpr size_t KEPT = 4;  ///< The latest each list holds. An end that looks after more than these shows only these.
+
+    uint32_t            count = 0;
+    std::vector<Shot>   latest;
+    std::vector<Strike> strikes;
+
+    /// Put @p one first in @p list, which is one of these two, and drop the oldest past KEPT.
+    template<typename T>
+    static void keep(std::vector<T>& list, const T& one) {
+        list.insert(list.begin(), one);
+        if (list.size() > KEPT) list.pop_back();
+    }
 };
 
 /// The part of a player the player sees from, and where a ball starts.
@@ -222,16 +232,20 @@ VKM_REFLECT_END()
 VKM_REFLECT_BEGIN(::Paintball::Shot)
     VKM_F(from, "Where it left: the shooter's eye")
     VKM_F(velocity, "How it left, m/s")
-    VKM_F(flight, "Seconds it flew")
-    VKM_F(landed, "Where it struck: in the world, or in the frame of what it struck when that moves")
-    VKM_F(normal, "Out of the face it struck, in the same frame; zero for no paint")
-    VKM_F(struck, "What it struck, where this end holds it")
-    VKM_F(onMover, "Whether it struck something that moves, held here or not")
+VKM_REFLECT_END()
+
+VKM_REFLECT_BEGIN(::Paintball::Strike)
+    VKM_F(ball, "Which of its shooter's balls it was, from 1")
+    VKM_F(struck, "What it struck")
+    VKM_F(seconds, "When, in seconds after it left")
+    VKM_F(point, "Where on it")
+    VKM_F(normal, "Out of the face it struck; zero for no paint")
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Paintball::Shots)
     VKM_F(count, "Balls fired")
     VKM_F(latest, "The latest balls, newest first")
+    VKM_F(strikes, "The latest strikes on what moves, newest first")
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Paintball::AskPaint)

@@ -115,6 +115,7 @@
           "behaviors": [
             {
               "properties": {
+                "flightSeconds": 1.4,
                 "settle": 0.1,
                 "splat": "prefabs/splat.json",
                 "thwack": "assets/audio/hit.flac",

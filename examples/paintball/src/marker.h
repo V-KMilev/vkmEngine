@@ -14,7 +14,7 @@ namespace Engine = Vkm::Engine;
 /**
  * @brief A player's paint marker: a hopper and pods, reloads, and balls that fly an arc.
  *
- * Its player's own end and the server both run the trigger and the Ammo, so a shot leaves at once. The server judges each ball along its arc where its player saw the others (NetSession::Rewind) and counts it in the player's Shots; every other end flies it from there. A hit takes effect as the ball gets there.
+ * Its player's own end and the server both run the trigger and the Ammo, so a shot leaves at once. Each of the two flies its Ball from the press, and the server counts it in the player's Shots, which every other end flies it from.
  */
 class Marker : public Engine::Behavior<Marker> {
     public:
@@ -44,7 +44,6 @@ class Marker : public Engine::Behavior<Marker> {
         int                                      hopperHolds    = 30;
         int                                      podsHold       = 300;
         float                                    reloadTime     = 1.6f;
-        float                                    range          = 120.0f;
         Engine::PrefabRef                        ball;
         Engine::AssetRef<Engine::AudioClipAsset> shot;
         Engine::AssetRef<Engine::AudioClipAsset> dry;
@@ -53,18 +52,10 @@ class Marker : public Engine::Behavior<Marker> {
 
     private:
         void      startReload(Ammo& ammo, double now);
-        void      fire(double now);
-        glm::vec3 aim(double now);
-        Shot      judge(const glm::vec3& from, const glm::vec3& velocity);
-        void      count(const Shot& fired);
-        void      land(double now);
-        void      fly(const Shot& fired, PaintColor paint);
-
-        /// A ball judged to strike a player, and when it gets there.
-        struct Landing {
-            Engine::EntityId victim;
-            double           at = 0.0;
-        };
+        void      fire();
+        glm::vec3 aim();
+        uint32_t  count(const Shot& fired);
+        void      fly(const Shot& fired, uint32_t number);
 
         Engine::EntityId              m_jersey;
         Engine::EntityId              m_balls;              ///< The still ones in the loader in its hands.
@@ -73,7 +64,6 @@ class Marker : public Engine::Behavior<Marker> {
         Engine::CountWatch            m_hits;
         double                        m_reloadHeard = 0.0;  ///< The end of the last reload this end heard start.
         uint32_t                      m_taken       = 0;    ///< The hits whose paint the body wears.
-        std::vector<Landing>          m_landing;            ///< On the server, balls on their way to a player.
 };
 
 } // namespace Paintball
@@ -91,7 +81,6 @@ VKM_BEHAVIOR(::Paintball::Marker)
     VKM_F(hopperHolds, 1.0f, 200.0f, "Balls the hopper holds")
     VKM_F(podsHold, 0.0f, 2000.0f, "Balls the pods hold, for the reloads")
     VKM_F(reloadTime, 0.0f, 10.0f, "Seconds a reload takes")
-    VKM_F(range, 1.0f, 500.0f, "How far along its arc a ball is followed before it is lost, meters")
     VKM_F(ball, "A ball in flight, tinted the shooter's paint")
     VKM_F(shot, "The marker firing")
     VKM_F(dry, "The trigger pulled on an empty hopper")

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <vector>
 
 #include "system/script/behavior_api.h"
@@ -18,7 +17,7 @@ struct Practice {
 /**
  * @brief The practice range: a run of `runSeconds` raises each target below this entity in turn, in the order they stand, and counts those a ball knocks down.
  *
- * A target is a board whose Animation swings it up, holds it and lets it fall; the last of its rotation's segments is the fall. The best run is kept on the player's machine. It runs where shots are judged, which is offline.
+ * A target is a board whose Animation swings it up, holds it and lets it fall; the last of its rotation's segments is the fall. The best run is kept on the player's machine. It runs offline, where this end emits each Strike.
  */
 class Range : public Engine::Behavior<Range> {
     public:
@@ -34,7 +33,7 @@ class Range : public Engine::Behavior<Range> {
         int hits() const { return m_hits; }
 
         /// The targets a run raises.
-        int targets() const { return static_cast<int>(m_targets.size()); }
+        int targets() const { return static_cast<int>(m_boards.size()); }
 
         /// Seconds left in the run; 0 when none runs.
         float secondsLeft() const;
@@ -48,17 +47,12 @@ class Range : public Engine::Behavior<Range> {
         Engine::AssetRef<Engine::AudioClipAsset> knock;
 
     private:
-        struct Target {
-            Engine::EntityId      board;
-            std::optional<double> strikesAt;  ///< The world time a ball on its way gets there.
-        };
-
-        std::vector<Target> m_targets;
-        size_t              m_raised  = 0;  ///< Targets raised in this run.
-        double              m_started = 0.0;
-        Practice            m_practice;
-        int                 m_hits    = 0;
-        bool                m_running = false;
+        std::vector<Engine::EntityId> m_boards;       ///< In the order they rise.
+        size_t                        m_raised  = 0;  ///< Targets raised in this run.
+        double                        m_started = 0.0;
+        Practice                      m_practice;
+        int                           m_hits    = 0;
+        bool                          m_running = false;
 };
 
 } // namespace Paintball

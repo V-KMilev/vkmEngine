@@ -145,7 +145,6 @@
                     0.03
                   ]
                 },
-                "range": 120.0,
                 "rate": 8.0,
                 "reload": "assets/audio/reload.flac",
                 "reloadTime": 1.6,
