@@ -256,7 +256,7 @@ void AssetFolder::open() {
     m_savedRows   = m_rows;
     m_savedFailed = m_failed;
     m_savedTable  = table;
-    m_unsaved     = false;
+    m_table       = Table::Saved;
     ++m_revision;
     ++m_namesRevision;
 }
@@ -441,7 +441,7 @@ uint64_t AssetFolder::namesRevision() const {
 
 void AssetFolder::rowsChanged() {
     ++m_revision;
-    m_unsaved = true;
+    m_table = Table::Changed;
 }
 
 void AssetFolder::namesChanged() {
@@ -461,7 +461,7 @@ std::optional<FileStamp> AssetFolder::stampNow(const std::string& input) {
     if (!now) return std::nullopt;
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     m_stamps[input] = *now;
-    m_unsaved       = true;
+    m_table         = Table::Changed;
     return now;
 }
 
@@ -538,6 +538,7 @@ void AssetFolder::fail(TableRow row) {
     RowKey key{row.name, row.use};
     if (m_rows.erase(key) > 0) namesChanged();
     m_failed[std::move(key)] = std::move(row);
+    m_table = Table::Changed;
 }
 
 bool AssetFolder::failsStill(const std::string& name, const std::string& use) {
@@ -658,17 +659,14 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
         return true;
     };
     rows.erase(std::remove_if(rows.begin(), rows.end(), uncopied), rows.end());
-    if (rows.empty()) return true;
-    addRows(std::move(rows), stamps);
-    // When the save fails, the rows still serve this session.
-    save();
+    if (!rows.empty()) addRows(std::move(rows), stamps);
     return true;
 }
 
 void AssetFolder::saveChanges() {
     {
         const std::shared_lock<std::shared_mutex> lock(m_lock);
-        if (!m_unsaved) return;
+        if (m_table != Table::Changed) return;
     }
     save();
 }
@@ -680,6 +678,10 @@ bool AssetFolder::save() {
         return false;
     }
     const std::lock_guard<std::mutex> saving(m_saving);
+    {
+        const std::shared_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) return true;
+    }
     const std::optional<Platform::FileLock> claim = claimTable(claimFile());
     mergeSaved();
     std::map<RowKey, TableRow>                 rows;
@@ -687,7 +689,7 @@ bool AssetFolder::save() {
     std::unordered_map<std::string, FileStamp> taken;
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        m_unsaved = false;
+        m_table = Table::Saved;
     }
     {
         // Copied under a shared lock and written out after it, because a frame reads this folder and may not wait for a large table.
@@ -697,7 +699,11 @@ bool AssetFolder::save() {
         taken  = m_stamps;
     }
     nlohmann::json doc = tableJson(rows, failed, taken);
-    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) return false;
+    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) {
+        const std::unique_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) m_table = Table::Refused;
+        return false;
+    }
     const std::optional<uint64_t> table = hashOf(tableFile());
 
     // Swapped, so that the old rows are freed after the lock.

@@ -46,7 +46,9 @@ A cooked file that does not read costs its asset. Where a cook is installed the 
 
 **Two processes may cook into one folder,** such as the editor and a game run from it. A cooked file is put in place whole, under a key of its inputs, so both make the same file. Each holds its own table and writes it whole, so a save first takes the rows the other saved since, except the ones it changed itself (`AssetFolder::save`). A process holds `cooked/table.lock` while it reads and writes the table, so no save comes between. It holds it too while it puts a cooked file in place, and leaves one that the other process put there first (`AssetFolder::putCooked`), because Windows lets nobody open a file while it is replaced.
 
-**A copy of an engine's file is made whole or not at all** (`AssetFolder::copyFileFrom`), its cooked files too. A file from an earlier copy that was stopped half way holds the start of the engine's file and no more. It is copied again, and any other file of that name is the project's own and stays.
+**A copy of an engine's file is made whole or not at all** (`AssetFolder::copyFileFrom`), its cooked files too. A file that holds the start of the engine's file and then nothing but zeros is what a copy that was stopped or a power cut left. It is copied again, and any other file of that name is the project's own and stays.
+
+**The table is written as a whole, so no cook saves it.** A project's first look cooks thousands of files, and a save after each would take far longer than the cooks. So a cook leaves its rows in memory, and whoever asked for it saves them together (`AssetFolder::saveChanges`): the editor at the end of each look, and `vkm_cook` at its end. A save that fails is tried again with the next change, and once more as the project closes (`AssetFolder::save`). A program that is killed before it saves loses the rows and no cooked file, so the next cook reads those sources again and finds their cooked files made.
 
 **What a cook could not make is remembered.** The row leaves the table, and the folder keeps the key that its files made for the rest of the session (`AssetFolder::fail`). It is cooked again once one of those files changes, appears or goes away (`AssetFolder::failsStill`), or at the next request when only the disk refused it. The table also keeps the name of each file whose cook left a part out (`isIncomplete`), because the rows of its other parts do not say so. The cook of a folder cooks such a file again in every run until it is whole.
 
@@ -58,7 +60,7 @@ To add a kind of asset, follow [the recipe](../recipes/add-an-asset-kind.md): th
 
 A scene loads in two halves (`SceneLoad`, `io/scene/scene_load.h`). It loads into the assets that are already there, which a change of level keeps, so what both worlds use is not read or uploaded again.
 
-**Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case.
+**Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case. A changed mesh that a terrain has as a plant is cooked here too, because the build looks up its levels.
 
 **On the frame, the scene is built a step at a time** (`SceneSerializer::SceneBuild`). A step is an entity, an instance, or the components of one entry. `SceneChange` runs the steps as the last work of a frame under the loading screen, so they take what the rest of the frame leaves ([work ahead of need](../core/work-ahead-of-need.md)).
 

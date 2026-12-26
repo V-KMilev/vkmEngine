@@ -63,6 +63,7 @@ TEST("a name that is not UTF-8 is said, and all that does not need it cooks") {
         return node.name == "ch\xEF\xBF\xBDne";
     }));
     // The next session reads the saved table.
+    folder.saveChanges();
     folder.open();
     std::vector<std::string> cooked;
     for (const TableRow& row : folder.rows()) cooked.push_back(row.name);
@@ -71,19 +72,32 @@ TEST("a name that is not UTF-8 is said, and all that does not need it cooks") {
         "assets/crate.gltf:mesh0",
         "assets/wall.material",
     });
+
+#if !defined(_WIN32)
+    CHECK(countInLog("its name is not UTF-8") == 2);
+    CHECK(countInLog("'caf\xEF\xBF\xBD.material' in") == 1);
     CHECK(listFiles(root / "assets", Walk::Tree) == std::vector<fs::path>{
         root / "assets/crate.gltf",
         root / "assets/wall.material",
     });
+    CHECK(listFolders(root / "assets", Walk::Tree) == std::vector<fs::path>{});
+
     // A model cannot do without its buffer, and what cooks after it is still saved.
     json split = gltf.doc;
     split["buffers"] = {{{"byteLength", gltf.bin.size()}, {"uri", "caf%E9.bin"}}};
     writeText(root / "assets/split.gltf", split.dump());
+    writeText(root / "assets/caf\xe9.bin", gltf.bin);
     CHECK(!Cook::cookFile(folder, "assets/split.gltf"));
+    CHECK(countInLog("it reads 'caf\xEF\xBF\xBD.bin', whose name is not UTF-8") == 1);
     writeText(root / "assets/floor.material", material);
     CHECK(Cook::cookFile(folder, "assets/floor.material"));
+    folder.saveChanges();
+    folder.open();
     CHECK(folder.contains("assets/floor.material"));
+
+    fs::rename(root / "assets/caf\xe9.bin", root / "assets/cafe.bin");
     split["buffers"][0]["uri"] = "cafe.bin";
     writeText(root / "assets/split.gltf", split.dump());
     CHECK(Cook::cookFile(folder, "assets/split.gltf"));
+#endif
 }

@@ -208,7 +208,12 @@ TEST("an unwrap holds up no cook and no load of its mesh, and leaves no trace wh
     });
     CHECK(loaded(BOX).bounds.max.y == 2.0f);
 
-    REQUIRE(unwrapped(BOX));
+    // The table is written once for all the meshes that a world asks for, and not after each.
+    const std::string table = readText(folder.tableFile());
+    REQUIRE(Cook::cookUnwrapped(folder, BOX, [] { return true; }));
+    CHECK(readText(folder.tableFile()) == table);
+    folder.saveChanges();
+    CHECK(readText(folder.tableFile()) != table);
     CHECK(hasRow(BOX, LIGHTMAP_USE));
     // It is cooked already, so nothing is unwrapped.
     int again = 0;

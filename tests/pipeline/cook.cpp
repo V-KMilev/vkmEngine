@@ -204,6 +204,9 @@ std::string boxesGltf(int count) {
 TEST("a load cooks the art that is new or changed and nothing else, and a host that cooks none reads what was cooked") {
     CookedProject project;
     AssetFolder& folder = AssetFolder::project();
+    // The table is written as a whole, so no single cook writes it.
+    CHECK(!fs::exists(folder.tableFile()));
+    folder.saveChanges();
     CHECK(fs::exists(folder.tableFile()));
     for (const auto& [type, name, use] : project.items) {
         std::printf("  %s\n", name.c_str());
@@ -243,6 +246,7 @@ TEST("a load cooks the art that is new or changed and nothing else, and a host t
     project.loadAll(changed);
     CHECK(touched(marks).empty());
     CHECK(filesUnder(cooked) == cookedFiles + 1);
+    folder.saveChanges();
     CHECK(folder.removeUnnamedCooked() == 1u);
     CHECK(touched(marks) == std::vector<std::string>{replaced.filename().string()});
 
@@ -440,6 +444,7 @@ TEST("art saved broken is served to nobody, in this session or the next, and is 
     saveAgain(wall, [&] { writeText(wall, "no picture"); });
     saveAgain(bot, [&] { writeText(bot, model.substr(0, model.size() / 2)); });
     AssetFolder& folder = AssetFolder::project();
+    folder.saveChanges();
     for (int session = 1; session <= 2; ++session) {
         for (const Broken& asset : assets) {
             std::printf("  session %d: %s\n", session, asset.name);
@@ -449,6 +454,7 @@ TEST("art saved broken is served to nobody, in this session or the next, and is 
             CHECK(countInLog(asset.said) == said + 1);
         }
         // The next session reads the saved table.
+        folder.saveChanges();
         folder.open();
         for (const Broken& asset : assets) CHECK(!folder.contains(asset.name));
     }

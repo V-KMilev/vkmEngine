@@ -48,6 +48,7 @@ void loadAgain(const std::string& name) {
     ResourceManager resources;
     REQUIRE(loadTexture(name, {}, resources));
     REQUIRE(awaitAsyncLoads(resources));
+    AssetFolder::project().saveChanges();
 }
 
 TableRow colorRow(const std::string& name) {
@@ -135,6 +136,23 @@ TEST("while a large table is saved, whoever reads the folder goes on") {
     CHECK(least < 0.1);
 }
 
+TEST("a table that cannot be written is tried once for each change, and once more as the folder is closed, with nothing changed since") {
+    openCookingProject();
+    AssetFolder& folder = AssetFolder::project();
+    REQUIRE(folder.save());
+    const TableRow chime{"assets/chime.wav", {}, AssetType::AudioClip, 21, {}};
+    folder.addRows({chime}, {});
+    // A folder in its place, so it cannot be replaced.
+    fs::remove(folder.tableFile());
+    fs::create_directories(folder.tableFile());
+    for (int look = 0; look < 3; ++look) folder.saveChanges();
+    CHECK(countInLog("Asset table") == 1);
+    fs::remove(folder.tableFile());
+    CHECK(folder.save());
+    openAsRuntime();
+    CHECK(folder.contains("assets/chime.wav"));
+}
+
 TEST("a cook writes only into the cooked folder, and its table reads back as written") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/rock.png", 2, 2, 4, shaded(100));
@@ -174,6 +192,7 @@ TEST("a cook writes only into the cooked folder, and its table reads back as wri
     CHECK(beside == std::vector<std::string>{"assets/box.obj", "assets/chime.wav", "assets/rock.png"});
 
     // The settings file is not there, so it has no stamp.
+    folder.saveChanges();
     const json table = parseJson(readText(folder.tableFile()));
     CHECK(table.value("version", 0) == 1);
     const json& stamps = table.at("stamps");
@@ -333,6 +352,7 @@ TEST("the cooked files that no row names are deleted, but none that another proc
     AssetFolder theirs(Roots::projectRoot(), Roots::cooked());
     theirs.open();
     REQUIRE(Cook::cookAsset(theirs, AssetType::Texture, "assets/sand.png", {}));
+    theirs.saveChanges();
     const fs::path sand   = theirs.cookedFile(theirs.find("assets/sand.png", "Color")->cooked);
     const fs::path coming = folder.cookedFile(0x0fedcba987654321ULL);
     writeText(coming, "coming");

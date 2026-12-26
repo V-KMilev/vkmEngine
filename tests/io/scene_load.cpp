@@ -255,6 +255,18 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     REQUIRE(Prefab::save(part, boulder, "prefabs/boulder.json", authored));
     const EntityId instance = Prefab::instantiate(scene, authored, "prefabs/boulder.json");
     REQUIRE(instance);
+    // A terrain with a plant that nothing has cooked yet.
+    const std::string bush = "assets/bush.obj:mesh0";
+    writeText(root / "assets/bush.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 2.0f, 1.0f})));
+    TerrainPlantPart stem;
+    stem.mesh     = authored.add(MeshAsset{}, bush);
+    stem.material = rock.material;
+    TerrainFoliage bushes;
+    bushes.parts.push_back(stem);
+    TerrainAsset ground = flat(TerrainAsset::MIN_RESOLUTION, 20.0f);
+    ground.foliage.push_back(std::move(bushes));
+    REQUIRE(TerrainFile::write(root / "assets/ground.terrain", ground, authored));
+    addGround(scene, authored.add(std::move(ground), "assets/ground.terrain"));
     const std::filesystem::path file = root / Roots::Folder::scenes / "quarry.json";
     REQUIRE(SceneSerializer::save(scene, authored, file.string()));
     const std::string written  = readText(file);
@@ -267,6 +279,7 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     WAIT_FOR(load.ready());
     CHECK(load.fingerprint() == fingerprint);
     CHECK(drainErrorReports().empty());
+    CHECK(AssetFolder::project().contains(bush));
 
     // The build must use only what the load holds. The prefab's file stays, because a host that cooks looks whether it has changed.
     std::filesystem::remove(file);

@@ -149,6 +149,35 @@ TEST("a look cooks a loaded model again once the buffer it names is back, and re
     CHECK(at.height(mesh) == 3.0f);
 }
 
+TEST("the first look deletes what a killed program left half written among the project's files, and no file of the person's own") {
+    Looks at;
+    const auto left = [&](const char* name) {
+        const fs::path file = at.root / name;
+        writeText(file, "half");
+        fs::last_write_time(file, fs::last_write_time(file) - std::chrono::hours(1));
+        return file;
+    };
+    const std::vector<fs::path> gone = {
+        left("project.json.vkm-0a1b2c3d.0.tmp"),
+        left("assets/crate/crate.bin.vkm-0a1b2c3d.7.tmp"),
+        left("scenes/level.json.vkm-0a1b2c3d.12.tmp"),
+        left("prefabs/lamp.json.vkm-0a1b2c3d.3.tmp"),
+    };
+    std::vector<fs::path> kept = {
+        left("assets/notes.tmp"),
+        left("assets/rock.png.2.tmp"),
+        left("assets/level.json.backup.2.tmp"),
+        left("assets/notes.20251226.1.tmp"),
+        left("assets/crate/crate.bin.vkm-0a1b2c3d.7"),
+    };
+    // Written since this program began, so another one may still be at it.
+    kept.push_back(at.root / "assets/coming.png.vkm-0a1b2c3d.1.tmp");
+    writeText(kept.back(), "half");
+    at.look();
+    for (const fs::path& file : gone) CHECK(!fs::exists(file));
+    for (const fs::path& file : kept) CHECK(fs::exists(file));
+}
+
 TEST("a look unwraps what the open world holds fixed beside the other cooks, and the next one reads it again with its charts, not as a file that changed") {
     Looks at;
     const AssetFolder& folder = AssetFolder::project();
@@ -182,6 +211,7 @@ TEST("a look unwraps what the open world holds fixed beside the other cooks, and
     CHECK(!at.desk.said("changed on disk"));
     at.look();
     CHECK(at.cook().unwrapsLeft() == 0u);
+    CHECK(readText(folder.tableFile()).find(LIGHTMAP_USE) != std::string::npos);
 }
 
 TEST("a look cooks a file of motion alone once its settings name a rig, and once that rig is there") {

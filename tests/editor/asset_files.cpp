@@ -116,6 +116,8 @@ TEST("a file renamed or moved is followed by all that names it, the open scene t
         CHECK(scene.environment().sky.hdrPath == moved);
         CHECK(desk.resources().get(brick).name() == moved);
         CHECK(desk.resources().findByName<TextureAsset>(moved) == brick);
+        // The next look saves the table.
+        AssetFolder::project().saveChanges();
         AssetFolder::project().open();
         CHECK(AssetFolder::project().find(moved, "Color").has_value());
         CHECK(!AssetFolder::project().find(yard.brick, "Color").has_value());

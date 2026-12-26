@@ -372,9 +372,7 @@ Outcome move(
     outcome.unwritten.insert(outcome.unwritten.end(), namers.unread.begin(), namers.unread.end());
     outcome.code = namers.code;
 
-    AssetFolder& folder = AssetFolder::project();
-    folder.moveFile(from, to);
-    folder.save();
+    AssetFolder::project().moveFile(from, to);
     eachLoaded(resources, from, [&](auto handle) {
         resources.rename(handle, renamed(resources.get(handle).name(), from, to));
     });
@@ -398,8 +396,7 @@ Outcome remove(const std::string& file, const Project& project, ResourceManager&
     }
     Platform::removeFile(Roots::resolveProjectPath(AssetName::settingsOf(file)), ec);
 
-    AssetFolder& folder = AssetFolder::project();
-    if (folder.dropFile(file)) folder.save();
+    AssetFolder::project().dropFile(file);
     eachLoaded(resources, file, [&](auto handle) { resources.remove(handle); });
     LOG_INFO("Deleted %s", file.c_str());
     return outcome;

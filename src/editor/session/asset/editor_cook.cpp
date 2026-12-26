@@ -146,6 +146,9 @@ EditorCook::~EditorCook() {
     }
     m_wake.notify_all();
     if (m_thread.joinable()) m_thread.join();
+    if (m_unwrapping.valid()) m_unwrapping.wait();
+    // For what was unwrapped since the last look, and for a save that failed.
+    AssetFolder::project().save();
 }
 
 void EditorCook::post(std::string what, Job job) {
@@ -254,11 +257,14 @@ EditorCook::Found EditorCook::lookAt(const std::vector<Watched>& loaded) {
     if (found.files) cookUnserved(folder, *found.files, served);
     dropGone(folder, served);
     folder.saveChanges();
+    // For what was cooked of it since the last look, as a tile asked for it.
+    AssetFolder::engine().saveChanges();
     return found;
 }
 
 void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& loaded, Found& found) {
     for (const Watched& asset : loaded) {
+        if (m_ending) return;
         // A file that is gone leaves its asset loaded.
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
@@ -281,6 +287,7 @@ void EditorCook::cookUnserved(
     const std::set<std::string>& served
 ) {
     for (const std::string& file : files) {
+        if (m_ending) return;
         if (served.count(file) == 0 && cookedUnasked(file)) Cook::cookFile(folder, file);
     }
 }

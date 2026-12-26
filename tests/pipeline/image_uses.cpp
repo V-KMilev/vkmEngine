@@ -86,11 +86,11 @@ TEST("an image is a texture of its own for each way that it is read, and each fo
     REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/mask.png", CUT_OUT));
     saveAgain(mask, [&] { writeImage(mask, 8, 8, 4, texels(50)); });
     REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/mask.png", COLOR));
-    folder.open();
     for (int session = 0; session < 2; ++session) {
         CHECK(folder.isCurrent(rowOf("assets/mask.png", COLOR)));
         CHECK(!folder.isCurrent(rowOf("assets/mask.png", CUT_OUT)));
         CHECK(!folder.isCurrent(rowOf("assets/mask.png", DATA)));
+        folder.saveChanges();
         folder.open();
     }
 

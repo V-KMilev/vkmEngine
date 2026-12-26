@@ -106,6 +106,7 @@ TEST("vkm package carries the cooked files its scenes and prefabs reach, their t
     AssetFolder& folder = AssetFolder::project();
     folder.open();
     REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/art/stone.png", {}));
+    folder.saveChanges();
     const std::optional<TableRow> stone = folder.find("assets/art/stone.png", "Color");
     REQUIRE(stone);
     const std::filesystem::path stoneCooked = folder.cookedFile(stone->cooked).lexically_relative(root);

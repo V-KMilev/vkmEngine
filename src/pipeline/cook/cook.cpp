@@ -566,10 +566,8 @@ bool cookAsset(AssetFolder& folder, AssetType type, const std::string& name, con
     });
     if (image) folder.addRows(std::move(cook.rows), cook.stamps);
     else       putFile(cook, file);
-    if (!made) giveUp(cook, type, name, spelled);
-    // After giveUp(), which drops the old row of an asset that was not made.
-    folder.save();
     if (made) return true;
+    giveUp(cook, type, name, spelled);
     LOG_ERROR("%s '%s' was not made from its file", Reflect::enumName(type), name.c_str());
     return false;
 }
@@ -581,7 +579,6 @@ bool cookFile(AssetFolder& folder, const std::string& file) {
     run(cook, file, [&] { return cookFileLocked(cook, file); });
     if (folder.root() != cook.root) return false;
     putFile(cook, file);
-    folder.save();
     return cook.complete;
 }
 
@@ -615,7 +612,6 @@ bool cookUnwrapped(AssetFolder& folder, const std::string& name, const UnwrapPro
     if (ended || folder.root() != cook.root) return false;
     folder.addRows(std::move(cook.rows), cook.stamps);
     if (!cook.complete) giveUp(cook, AssetType::Mesh, name, LIGHTMAP_USE);
-    folder.save();
     return cook.complete;
 }
 

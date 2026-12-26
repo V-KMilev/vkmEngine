@@ -61,6 +61,8 @@ void markUsed(const Loader& loader, const Handle<Asset>& handle);
 template<typename Asset>
 void prefetch(WorldReads& reads, const std::string& name);
 
+void prefetchPlantMesh(const std::string& mesh);
+
 void loadPlantMesh(const Loader& loader, const std::string& mesh);
 
 void markPlantMeshUsed(const Loader& loader, const MeshHandle& mesh);
@@ -224,7 +226,10 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
     static void prefetchNamed(WorldReads& reads, const Body& body) {
         for (const std::string& layer : body.names.layers) prefetch<MaterialAsset>(reads, layer);
         for (const auto& parts : body.names.plants) {
-            for (const auto& part : parts) prefetch<MaterialAsset>(reads, part.second);
+            for (const auto& [mesh, material] : parts) {
+                prefetchPlantMesh(mesh);
+                prefetch<MaterialAsset>(reads, material);
+            }
         }
     }
 };
@@ -506,6 +511,11 @@ void completeUse(const Loader& loader, const Handle<Asset>& handle) {
         }
     }
     CookedKind<Asset>::markNamedUsed(loader, resources.get(handle));
+}
+
+// loadPlantMesh() asks for the mesh's row on the frame, so a changed file is cooked here, off it.
+void prefetchPlantMesh(const std::string& mesh) {
+    if (!mesh.empty()) currentRow(AssetFolder::project(), AssetType::Mesh, mesh, {});
 }
 
 void loadPlantMesh(const Loader& loader, const std::string& mesh) {
