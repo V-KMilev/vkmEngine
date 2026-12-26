@@ -79,7 +79,7 @@ void forEachPart(Scene& scene, const QueryFilter& filter, Within&& within, Fn&& 
             position = pose.position;
             rotation = pose.rotation;
         }
-        if (!within(position, boundingRadiusOf(scene, id, collider))) continue;
+        if (!within(position, boundingRadiusOf(scene, id, collider)) || hasFallen(scene, id)) continue;
         const Physics::Pose pose{position, glm::mat3_cast(rotation)};
         for (const ColliderPart& part : collider.parts) fn(id, physicsPartOf(scene, id, part), pose);
     }

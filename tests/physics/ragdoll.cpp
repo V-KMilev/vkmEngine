@@ -13,6 +13,7 @@
 #include "vkm_physics/joint.h"
 #include "vkm_physics/part.h"
 
+#include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -238,6 +239,46 @@ TEST("a ray hits a character's bone where its clip holds it, and one that ignore
     REQUIRE(hit.has_value());
     CHECK(hit->entity == scene.get<Ragdoll>(walker).bones[1].body);
     CHECK(!passed.has_value());
+}
+
+TEST("a character whose ragdoll falls is met at its bones alone, and stands solid again once the ragdoll stops") {
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene);
+    const SkeletonHandle rig = addPerson(game.resources());
+    const EntityId person    = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
+    Collider shape;
+    shape.parts             = {capsule(0.3f, 0.6f)};
+    shape.parts[0].center.y = 0.9f;
+    scene.add(person, shape);
+    Rigidbody body;
+    body.mass = 70.0f;
+    scene.add(person, body);
+    scene.add(person, CharacterController{});
+    REQUIRE(buildRagdoll(scene, person, game.resources().get(rig)) == 20);
+
+    // A ray at its chest, and a ball thrown along it: as it stands, once it lies, and as it stands again.
+    constexpr int FALLS  = 100;
+    constexpr int STANDS = 400;
+    const glm::vec3 from(-3.0f, 1.5f, 0.0f);
+    std::vector<bool> seen, stopped;
+    EntityId ball;
+    game.run(500, [&](int frame) {
+        if (frame == 30 || frame == 300 || frame == STANDS + 5) {
+            seen.push_back(raycast(scene, from, {1.0f, 0.0f, 0.0f}, 6.0f).has_value());
+            ball = addBody(scene, from, capsule(0.1f, 0.0f));
+            bodyOf(scene, ball).gravityScale   = 0.0f;
+            bodyOf(scene, ball).linearVelocity = {12.0f, 0.0f, 0.0f};
+        }
+        if (frame == 90 || frame == 360 || frame == STANDS + 65) {
+            stopped.push_back(positionOf(scene, ball).x < 0.0f);
+            scene.destroyEntity(ball);
+        }
+        if (frame == FALLS)  scene.get<Ragdoll>(person).active = true;
+        if (frame == STANDS) scene.get<Ragdoll>(person).active = false;
+    });
+    CHECK(seen == std::vector<bool>({true, false, true}));
+    CHECK(stopped == seen);
 }
 
 TEST("a ragdoll is weighed as a person is, by de Leva's segments, each split by volume among its bones and a hand too short for a body carried by its forearm, and let go it falls and lies held together") {

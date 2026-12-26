@@ -158,7 +158,7 @@ Physics::Body stepBodyOf(
     const Scene& scene,
     EntityId id,
     const Rigidbody& rb,
-    bool posed,
+    bool inactive,
     const glm::vec3& position,
     const glm::quat& rotation,
     std::vector<Physics::Part>& parts
@@ -168,7 +168,7 @@ Physics::Body stepBodyOf(
     body.position        = position;
     body.rotation        = rotation;
     body.surfaceVelocity = rotation * rb.surfaceVelocity;
-    if (posed) body.motion = Physics::Motion::Kinematic;
+    if (inactive) body.motion = Physics::Motion::Kinematic;
     if (const CharacterController* character = scene.tryGet<CharacterController>(id)) {
         // Contacts must not topple it, and it hears of them while it stands still.
         body.freezeRotation = true;
@@ -199,7 +199,7 @@ Physics::Body stepBodyOf(
     }
     body.partCount = static_cast<uint32_t>(parts.size()) - body.firstPart;
     body.trigger   = collider && collider->isTrigger;
-    body.collides  = collider && collider->enabled && !posed;
+    body.collides  = collider && collider->enabled && !inactive;
     return body;
 }
 
@@ -297,7 +297,7 @@ bool PhysicsSystem::gatherBodies(
     m_rigidbodies.clear();
     m_parents.clear();
 
-    markPosedByAnimation(scene, m_posedBone);
+    markInactive(scene, m_inactive);
     const uint32_t rbCount = static_cast<uint32_t>(rbStorage->size());
     for (uint32_t i = 0; i < rbCount; ++i) {
         gatherBody(scene, net, params, tick, scene.liveAt(rbStorage->keyAt(i)), rbStorage->dataAt(i));
@@ -318,8 +318,8 @@ void PhysicsSystem::gatherBody(
     const Transform* local = scene.tryGet<Transform>(id);
     if (!local) return;
 
-    const bool posed = id.slot() < m_posedBone.size() && m_posedBone[id.slot()];
-    const Physics::Motion motion = posed ? Physics::Motion::Kinematic : rb.motion;
+    const bool inactive = id.slot() < m_inactive.size() && m_inactive[id.slot()];
+    const Physics::Motion motion = inactive ? Physics::Motion::Kinematic : rb.motion;
     rb.couldMove |= motion != Physics::Motion::Static;
     // No pose can be put back under a parent scaled to nearly nothing, so the body waits until the parent has a size again.
     const EntityId parent = HierarchyOperations::parentOf(scene, id);

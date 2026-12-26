@@ -39,7 +39,7 @@ class DrawnAhead {
         /**
          * @brief Move each body that this end simulates to where it is @p ahead seconds after its last tick, and each entity of @p animated into its pose.
          *
-         * A body below one of @p animated is drawn under it there. A kinematic body or a posed bone below what the server moves (NetSession::isInterpolated) stays under it as its tick left it. Where the tick placed each bone socket is remembered for putBack().
+         * A body below one of @p animated is drawn under it there. A kinematic body, or one that a ragdoll takes out of the physics, below what the server moves (NetSession::isInterpolated) stays under it as its tick left it. Where the tick placed each bone socket is remembered for putBack().
          *
          * @param scene    The scene that is about to be drawn.
          * @param net      Says which bodies this end simulates.
@@ -85,7 +85,7 @@ class DrawnAhead {
             uint32_t         depth       = 0;      ///< How many entities are above it.
             const Rigidbody* rb          = nullptr;
             BodyPose         pose;                 ///< In the world, as its tick left it.
-            bool             callerMoves = false;  ///< Whether its own velocity carries it: a kinematic body, or a bone that an inactive ragdoll poses.
+            bool             callerMoves = false;  ///< Whether its own velocity carries it: a kinematic body, or one that a ragdoll takes out of the physics.
             bool             moved       = false;  ///< Whether carry() moved it from `tick` to `drawn`.
             Transform        tick;
             Transform        drawn;
@@ -116,7 +116,7 @@ class DrawnAhead {
         std::vector<Animated> m_animated;
         std::vector<Placed>   m_sockets;
         uint64_t              m_epoch = 0;  ///< The Scene::epoch() when carry() ran.
-        std::vector<bool>     m_posed;      ///< By entity slot, whether the animation poses the body.
+        std::vector<bool>     m_inactive;   ///< By entity slot (markInactive).
 };
 
 } // namespace Vkm::Engine

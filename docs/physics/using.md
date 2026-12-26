@@ -175,17 +175,7 @@ A ragdoll lets the physics move a character's bones. `buildRagdoll` (`system/phy
 
 **While the ragdoll is active** (`Ragdoll::active`), the physics moves the bones and they pose the character ([animation](../animation/using.md)). The bones start with the pose and the speed that the clip gave them.
 
-**Letting a character fall.** The ragdoll moves the bones alone. The character's own capsule stays where it was, solid and unseen, and its controller still walks it. So a behavior takes both out while the ragdoll is active. In a networked game every end does this, as only `active` is sent:
-
-```cpp
-void Walker::onFixedUpdate(float) {
-    const bool fallen = get<Ragdoll>().active;
-    get<Collider>().enabled = !fallen;
-    get<Rigidbody>().motion = fallen ? Vkm::Physics::Motion::Kinematic : Vkm::Physics::Motion::Dynamic;
-}
-```
-
-A `Dynamic` body whose collider is off would fall forever. A `Kinematic` one stays, and its controller stops.
+**Letting a character fall** takes `get<Ragdoll>().active = true;`. The bones then stand for the character (`hasFallen`). Its own capsule stays where it was, but touches nothing and is found by no query, and its controller stops. With `active` false again it stands and walks from there, or from where `teleport` has put it. In a networked game the server sets it and every end is told ([`isAuthority`](../net/using.md#the-five-questions)).
 
 **What it can carry.** A ragdoll that is let go falls and lies held together. One that hangs by a single bone, such as a hand on a ledge or the neck, may come apart. Some of its joints then carry from several to hundreds of times their body's weight, which is more than the physics promises to hold (vkmPhysics' `docs/how-it-works.md`, "The domain").
 

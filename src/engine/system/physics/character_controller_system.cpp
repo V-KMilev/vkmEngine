@@ -20,6 +20,7 @@
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
+#include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
@@ -786,7 +787,7 @@ void CharacterControllerSystem::steer(
         cc.glide = {};
         return;
     }
-    if (rb.motion != Physics::Motion::Dynamic) {
+    if (rb.motion != Physics::Motion::Dynamic || hasFallen(scene, id)) {
         // A jump pressed meanwhile must not happen once the character moves again.
         CharacterController::stop(cc);
         return;
