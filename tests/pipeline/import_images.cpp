@@ -17,6 +17,7 @@
 #include "io/asset/material_file.h"
 #include "io/project/roots.h"
 #include "resource/asset/material_asset.h"
+#include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
 
@@ -191,46 +192,7 @@ TEST("an .hdr stored flat decodes whole: every texel of every row as the file ho
     CHECK(wrong == 0);
 }
 
-TEST("a folder of color, normal and roughness maps becomes one material, each map read as it means") {
-    const auto root = openCookingProject();
-    for (const char* name : {"brick_Color.png", "brick_Normal.png", "brick_Roughness.png", "brick_AO.png"}) {
-        writeImage(root / "assets/brick" / name, 4, 2, 3, texels(3));
-    }
-    writeText(root / "assets/brick/notes.txt", "not a map");
-    ResourceManager resources;
-    const MaterialHandle brick = loadMaterialFromFolder("assets/brick", resources);
-    REQUIRE(brick);
-    REQUIRE(awaitAsyncLoads(resources));
-    const MaterialAsset& m = resources.get(brick);
-    CHECK(m.name() == "assets/brick.material");
-
-    const auto map = [&](TextureHandle handle) {
-        return resources.isAlive(handle) ? resources.get(handle).name() : std::string();
-    };
-    CHECK(map(m.albedoTexture) == "assets/brick/brick_Color.png");
-    CHECK(map(m.normalTexture) == "assets/brick/brick_Normal.png");
-    CHECK(map(m.roughnessTexture) == "assets/brick/brick_Roughness.png");
-    CHECK(map(m.aoTexture) == "assets/brick/brick_AO.png");
-    // "normal" contains "orm", the name of a packed occlusion, roughness and metal map.
-    CHECK(!m.aoMetallicRoughnessTexture);
-    CHECK(!m.metallicTexture);
-    CHECK(!m.emissionTexture);
-    CHECK(resources.get(m.albedoTexture).usage() == TextureUsage::Color);
-    CHECK(resources.get(m.normalTexture).usage() == TextureUsage::Normal);
-    CHECK(resources.get(m.roughnessTexture).usage() == TextureUsage::Data);
-    // A factor of 1 leaves the map alone to decide. Without a metal map the material is not metal.
-    CHECK(m.roughness == 1.0f);
-    CHECK(m.metallic == 0.0f);
-
-    CHECK(loadMaterialFromFolder("assets/brick", resources) == brick);
-    CHECK(loadMaterialFromFolder((root / "assets/brick").string(), resources) == brick);
-    CHECK(resources.countOfType<MaterialAsset>() == 1);
-    CHECK(resources.countOfType<TextureAsset>() == 4);
-    CHECK(!loadMaterialFromFolder("assets/none", resources));
-    CHECK(countInLog("Material folder not found: 'assets/none'") == 1);
-}
-
-TEST("the last word in a name says which map an image is, in each style that such sets are named in, and the log names the images left out") {
+TEST("a folder of images becomes a material for each set of them, each map found by the last word of its name, and the log names the images left out") {
     struct Image {
         const char*       name;
         MaterialMapMember map = nullptr;  ///< Null for an image that is left out.
@@ -290,12 +252,14 @@ TEST("the last word in a name says which map an image is, in each style that suc
         }
         writeText(root / set.folder / "notes.txt", "not a map");
         ResourceManager resources;
-        const MaterialHandle made = loadMaterialFromFolder(set.folder, resources);
+        const std::vector<MaterialHandle> built = loadMaterialsFromFolder(set.folder, resources);
         for (const Image& image : set.images) {
             CHECK(countInLog(std::string(image.name) + " (" + image.why) == (image.map ? 0 : 1));
         }
         CHECK(countInLog("No image in '" + set.folder + "' is named for a map") == (taken ? 0 : 1));
         CHECK(resources.countOfType<MaterialAsset>() == (taken ? 1u : 0u));
+        if (built.empty()) continue;
+        const MaterialHandle made = built.front();
 
         REQUIRE(awaitAsyncLoads(resources));
         const MaterialAsset& material = resources.get(made);
@@ -312,6 +276,37 @@ TEST("the last word in a name says which map an image is, in each style that suc
         const bool metal = material.metallicTexture || material.aoMetallicRoughnessTexture;
         CHECK(material.roughness == 1.0f);
         CHECK(material.metallic == (metal ? 1.0f : 0.0f));
+        CHECK(loadMaterialsFromFolder((root / set.folder).string(), resources) == built);
     }
+    // Two sets in one folder. What only one of them has, the other goes without.
+    for (const char* name : {"lamp_diff.png", "lamp_ao.png", "Lamp_Glass_diff.png", "Lamp_Glass_nor_gl.png"}) {
+        writeImage(root / "assets/lamps" / name, 4, 2, 3, texels(3));
+    }
+    ResourceManager resources;
+    const std::vector<MaterialHandle> lamps = loadMaterialsFromFolder("assets/lamps", resources);
+    REQUIRE(lamps.size() == 2u);
+    REQUIRE(awaitAsyncLoads(resources));
+    const auto mapOf = [&](MaterialHandle material, MaterialMapMember map) {
+        const TextureAsset* texture = resources.tryGet(resources.get(material).*map);
+        return texture ? texture->name() : std::string();
+    };
+    CHECK(resources.get(lamps[0]).name() == "assets/lamps/lamp.material");
+    CHECK(mapOf(lamps[0], &MaterialAsset::albedoTexture) == "assets/lamps/lamp_diff.png");
+    CHECK(mapOf(lamps[0], &MaterialAsset::aoTexture) == "assets/lamps/lamp_ao.png");
+    CHECK(mapOf(lamps[0], &MaterialAsset::normalTexture).empty());
+    CHECK(resources.get(lamps[1]).name() == "assets/lamps/lamp_glass.material");
+    CHECK(mapOf(lamps[1], &MaterialAsset::albedoTexture) == "assets/lamps/Lamp_Glass_diff.png");
+    CHECK(mapOf(lamps[1], &MaterialAsset::aoTexture).empty());
+    CHECK(mapOf(lamps[1], &MaterialAsset::normalTexture) == "assets/lamps/Lamp_Glass_nor_gl.png");
+
+    // The lamp's material was saved in an earlier session, and nothing has loaded it in this one.
+    writeText(root / "assets/lamps/lamp.material", R"({"roughness": 0.25})");
+    ResourceManager later;
+    const std::vector<MaterialHandle> saved = loadMaterialsFromFolder("assets/lamps", later);
+    REQUIRE(saved.size() == 2u);
+    CHECK(later.get(saved[0]).roughness == 0.25f);
+    CHECK(later.get(saved[0]).isAsRead());
+
+    CHECK(loadMaterialsFromFolder("assets/none", resources).empty());
     CHECK(countInLog("Material folder not found: 'assets/none'") == 1);
 }

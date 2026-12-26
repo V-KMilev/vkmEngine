@@ -148,7 +148,7 @@ class AssetBrowserPanel {
         /// Import the files that were picked (FileImport::importFiles).
         void serviceImport(EditorContext& ec);
 
-        /// Open the picker for a folder of maps that a material is built from.
+        /// Open the picker for a folder of maps that materials are built from.
         void openMaterialFolder();
 
         /**

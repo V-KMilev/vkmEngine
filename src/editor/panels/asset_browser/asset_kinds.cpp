@@ -220,7 +220,7 @@ constexpr BrowserKind kind(
 const BrowserKind BROWSER_KINDS[] = {
     kind<MaterialAsset>(
         "Materials",
-        {"No materials yet", "New makes a blank one; From Folder builds one from a folder of maps."},
+        {"No materials yet", "New makes a blank one; From Folder builds one from each set of maps in a folder."},
         {"New", "Create a blank material and open it in a window of its own", Verb::NewMaterial},
         {"Assign to selected entity", "(select a mesh entity to assign)"}
     ),

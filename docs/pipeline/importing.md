@@ -41,20 +41,20 @@ The numbers follow the file's own order. So when you export the model again and 
 - **An animation moves the bones of a rig.** One that moves the nodes of a model without a skin is not read. The model comes in without it, and the editor says that a part is missing.
 - **A file with animations and no mesh** is bound to a rig of another file. When exactly one of the loaded rigs has any of the bones it moves, the import writes that rig into the file's settings. Otherwise name the rig there yourself. The import keeps a rig that is named.
 
-**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder. The last of these words in an image's name says which map it is, in capitals or not:
+**A folder of images becomes a material** with **From Folder...** among the materials of the Assets window, which lists every folder under `assets/`. The `.material` lies beside the folder, and those of a folder with several sets lie in it. One that is there already is opened as it is. The last of these words in an image's name says which map it is, in capitals or not:
 
 | Map | Words |
 |---|---|
-| Albedo | `color`, `albedo`, `diffuse`, `diff` |
+| Albedo | `color`, `basecolor`, `base_color`, `albedo`, `diffuse`, `diff` |
 | Normal | `normal`, `norm`, `nor` |
 | Metallic | `metallic`, `metalness`, `metal` |
 | Roughness | `roughness`, `rough` |
 | Occlusion, roughness and metallic in one | `orm`, `arm`, `occlusionroughnessmetallic`, `occlusion_roughness_metallic` |
 | Roughness and metallic in one, as in glTF | `metallicroughness`, `metallic_roughness` |
-| Occlusion | `ao`, `occlusion` |
+| Occlusion | `ao`, `occlusion`, `ambientocclusion`, `ambient_occlusion` |
 | Emission | `emission`, `emissive`, `emit`, `glow` |
 
-A word of two or three letters has to stand alone, as in `wall_ao.png`. Give each set a folder of its own. Of two in one folder that name their maps alike, such as `lamp` and `lamp_glass`, the one with the shorter name is taken, but a map that only the other has comes from that one. Where they name a map by different words, the word that stands first in the table is taken, whichever set it is of. The log names each image that was left out, and why: a displacement, for example, because no material reads one, or a normal map for DirectX (`dx`), because its green points the other way.
+A word of two or three letters has to stand alone, as in `wall_ao.png`. What stands before the word is the name of the set. Two images for the same map whose sets have different names, such as `lamp_diff.png` and `lamp_glass_diff.png`, make the folder one of several sets: each becomes a material of its own (`lamp.material` and `lamp_glass.material`), and no map of one goes into the other. In any other folder all the images are one set, whatever stands before the words. An image with the name of a set alone, such as `metal01.png` beside `metal01_metalness.png`, is a picture of the whole and no map. Of two images of a set for one map, the word that stands first in the table is taken. The log names each image that was left out, and why: a displacement, for example, because no material reads one, or a normal map for DirectX (`dx`), because its green points the other way.
 
 ## The files beside the art
 

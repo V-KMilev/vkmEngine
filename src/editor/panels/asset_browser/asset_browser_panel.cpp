@@ -191,7 +191,7 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
             constexpr const char* FROM_FOLDER = "From Folder...";
             flowTo(pillSize(FROM_FOLDER).x);
             if (ImGui::Button(FROM_FOLDER)) openMaterialFolder();
-            ImGui::SetItemTooltip("Build a material from a folder of maps named the usual way, and open it");
+            ImGui::SetItemTooltip("Build a material from each set of maps in a folder, named the usual way, and open the first");
         }
         constexpr const char* UNUSED = "Unused";
         flowTo(pillSize(UNUSED).x);
@@ -393,12 +393,15 @@ void AssetBrowserPanel::serviceMaterialFolder(EditorContext& ec) {
     std::string folder;
     if (!m_folderPicker.draw(folder)) return;
 
-    const MaterialHandle built = loadMaterialFromFolder(folder, ec.frame.resources);
-    if (!built) {
+    const std::vector<MaterialHandle> built = loadMaterialsFromFolder(folder, ec.frame.resources);
+    if (built.empty()) {
         ec.state.shell.toasts.push(ToastKind::Error, "Could not build a material from " + folder + ": the Console says why");
         return;
     }
-    ec.state.shell.openAssetEditor(AssetType::Material, built.key);
+    if (built.size() > 1) {
+        ec.state.shell.toasts.push(ToastKind::Done, "Built " + std::to_string(built.size()) + " materials, one from each set of maps in " + folder);
+    }
+    ec.state.shell.openAssetEditor(AssetType::Material, built.front().key);
 }
 
 void AssetBrowserPanel::drawRenameModal(EditorContext& ec) {
