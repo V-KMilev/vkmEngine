@@ -12,7 +12,6 @@
 #include <vector>
 
 #include <imgui.h>
-#include <glm/glm.hpp>
 
 #include "panels/asset_browser/asset_kinds.h"
 #include "system/render/editor_render_hooks.h"
@@ -42,7 +41,6 @@
 #include "io/project/roots.h"
 #include "ui/editor_dialogs.h"
 #include "asset_labels.h"
-#include "view/view_placement.h"
 
 namespace Vkm::Engine {
 
@@ -332,9 +330,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         ImGui::EndPopup();
     }
     if (faceHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        const ViewAim&  aim = ec.state.shell.viewAim;
-        const glm::vec3 at  = ViewPlacement::placeInView(ec.world(), ec.frame.resources, aim, 0.0f);
-        EditorActions::placePrefab(ec, prefab.path, at);
+        EditorActions::placePrefab(ec, prefab.path, ec.state.shell.viewAim);
     }
     clippedLine(prefab.caption.c_str(), face, false);
     ImGui::SetItemTooltip("%s", prefab.path.c_str());

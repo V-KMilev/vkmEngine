@@ -359,33 +359,23 @@ EntityId assetEntity(Scene& scene, ResourceManager& resources, AssetType type, S
     }
 }
 
-// LAMP_HEIGHT, or halfway up to a ceiling that is too low for it.
-float lampHeight(const Scene& scene, const ResourceManager& resources, const ViewAim& aim, float bulb) {
-    // The ray starts in front of the surface by the bulb's size. From the surface itself it could meet that surface, or run inside a wall.
-    const glm::vec3 seen = ViewPlacement::placeInView(scene, resources, aim, 0.0f);
-    const Math::Ray up{seen - aim.ray.direction * bulb, Math::WORLD_UP};
-    const auto ceiling = ViewPlacement::firstSurface(scene, resources, up);
-    if (!ceiling) return Light::LAMP_HEIGHT;
-    const float headroom = up.origin.y + ceiling->t - seen.y;
-    return headroom > Light::LAMP_HEIGHT + bulb ? Light::LAMP_HEIGHT : 0.5f * headroom;
+bool placeAtView(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim) {
+    const Mesh* mesh = scene.tryGet<Mesh>(entity);
+    const float base = mesh ? ViewPlacement::meshBase(resources, mesh->mesh) : 0.0f;
+    return ViewPlacement::place(scene, resources, entity, aim, base);
 }
 
-float heightAboveSurface(
-    const Scene& scene,
-    const ResourceManager& resources,
-    const ViewAim& aim,
-    EntityId entity
-) {
-    if (const Mesh* mesh = scene.tryGet<Mesh>(entity)) return ViewPlacement::meshBase(resources, mesh->mesh);
-
-    // A surface seen from below is a ceiling, and a lamp above it would light another room.
-    const Light* lamp = scene.tryGet<Light>(entity);
-    const bool hangs  = lamp && lamp->type != LightType::Directional && aim.ray.direction.y < 0.0f;
-    return hangs ? lampHeight(scene, resources, aim, lamp->sourceRadius) : 0.0f;
-}
-
-// Light falls off with the square of the distance, so a lamp that hangs lower needs less to light what is under it alike.
-void dimForHeight(Light& lamp, float height) {
+// LAMP_HEIGHT above the surface that the lamp is at, or halfway up to a ceiling that is too low for it.
+void hangLamp(Scene& scene, const ResourceManager& resources, EntityId entity) {
+    Light& lamp = scene.get<Light>(entity);
+    glm::vec3& position = scene.get<Transform>(entity).position;
+    // The ray starts above the surface by the bulb's size. From the surface itself it could meet that surface.
+    const float bulb   = lamp.sourceRadius;
+    const auto ceiling = ViewPlacement::firstSurface(scene, resources, {position + Math::WORLD_UP * bulb, Math::WORLD_UP});
+    const bool low     = ceiling && ceiling->t <= Light::LAMP_HEIGHT;
+    const float height = low ? 0.5f * (bulb + ceiling->t) : Light::LAMP_HEIGHT;
+    position.y += height;
+    // Light falls off with the square of the distance, so a lamp that hangs lower needs less to light what is under it alike.
     const float share = height / Light::LAMP_HEIGHT;
     lamp.intensity *= share * share;
 }
@@ -410,11 +400,12 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
             placed->position = state.shell.viewAim.ray.origin;
             placed->rotation = state.shell.viewAim.rotation;
         } else {
-            const ViewAim& aim = state.shell.viewAim;
-            const float height = heightAboveSurface(scene, resources, aim, entity);
-            const std::vector<EntityId> own = HierarchyOperations::collectSubtree(scene, entity);
-            placed->position = ViewPlacement::placeInView(scene, resources, aim, height, own);
-            if (Light* lamp = scene.tryGet<Light>(entity); lamp && height > 0.0f) dimForHeight(*lamp, height);
+            const ViewAim& aim   = state.shell.viewAim;
+            const bool atSurface = placeAtView(scene, resources, entity, aim);
+            const Light* light   = scene.tryGet<Light>(entity);
+            const bool isLamp    = light && light->type != LightType::Directional;
+            // A surface seen from below is a ceiling, and a lamp above it would light another room.
+            if (isLamp && atSurface && aim.ray.direction.y < 0.0f) hangLamp(scene, resources, entity);
         }
     }
 
@@ -442,12 +433,13 @@ bool makesEntity(AssetType type) {
     return type == AssetType::Mesh || type == AssetType::AudioClip || type == AssetType::Terrain;
 }
 
-EntityId createFromAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const glm::vec3& at) {
+EntityId placeAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const ViewAim& aim) {
     Scene& scene = ec.frame.scene;
-    const EntityId entity = assetEntity(scene, ec.frame.resources, type, key);
+    ResourceManager& resources = ec.frame.resources;
+    const EntityId entity = assetEntity(scene, resources, type, key);
     if (!entity) return {};
     // A terrain stays at the origin, as one made with Create does.
-    if (type != AssetType::Terrain) scene.get<Transform>(entity).position = at;
+    if (type != AssetType::Terrain) placeAtView(scene, resources, entity, aim);
     recordCreated(scene, ec.state, entity);
     ec.state.document.selection.select(entity);
     return entity;

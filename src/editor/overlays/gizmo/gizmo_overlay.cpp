@@ -299,15 +299,15 @@ EntityId nearestDrawn(
     EntityId hit{};
     const Visibility& visibility = *ec.frame.visibility;
     for (const uint32_t object : visibility.objects.visible) {
-        float t;
-        if (!Math::rayIntersectsAABB(ray.origin, invDir, visibility.objects.bounds[object], t)) continue;
+        MeshHit at;
+        if (!Math::rayIntersectsAABB(ray.origin, invDir, visibility.objects.bounds[object], at.t)) continue;
 
         const EntityId owner = visibility.entities[object];
         if (!pickable(ec.world(), owner, ec.state.document.lockedInView)) continue;
         const MeshAsset* mesh = ec.frame.resources.tryGet(visibility.objects.draws[object].mesh);
-        if (mesh && !rayHitsDrawnMesh(ray, visibility.objects.models[object], *mesh, t)) continue;
-        if (t < nearest) {
-            nearest = t;
+        if (mesh && !rayHitsDrawnMesh(ray, visibility.objects.models[object], *mesh, at)) continue;
+        if (at.t < nearest) {
+            nearest = at.t;
             hit     = owner;
         }
     }

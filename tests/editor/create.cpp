@@ -73,12 +73,20 @@ glm::vec3 at(Desk& desk, EntityId id) { return desk.scene().get<Transform>(id).p
 
 } // namespace
 
-TEST("a new entity stands on the first surface the view looks at, else on the ground near it, else ahead") {
+TEST("a new entity stands on the first surface the view looks at, in front of a wall and under a ceiling, else on the ground near it, else ahead") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
+    const auto placeOf = [&](EntityKind kind) {
+        const glm::vec3 place = at(desk, createEntity(desk.ec, kind));
         desk.state.document.commands.endGesture();
         undo(desk.ec);
+        return place;
+    };
+    look(desk, {0.0f, 5.0f, 8.0f}, {0.0f, 0.0f, 0.0f});
+    // In an empty scene it is at the origin until it is placed, where the view looks. A Character's mesh is on an entity under it.
+    CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(0.0f, 0.5f, 0.0f), 1e-4f);
+    CHECK_NEAR(placeOf(EntityKind::Character), glm::vec3(0.0f), 1e-4f);
 
     slab(desk, 0.0f);
     const EntityId shelf = createEntity(desk.ec, EntityKind::Cube);
@@ -114,17 +122,24 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     );
 }
 
-TEST("a new entity never stands on itself, though it is at the origin until it is placed and the view looks there") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    look(desk, {0.0f, 5.0f, 8.0f}, {0.0f, 0.0f, 0.0f});
-    // A Character's mesh is on an entity under it.
-    for (const auto& [kind, height] : {std::pair(EntityKind::Cube, 0.5f), std::pair(EntityKind::Character, 0.0f)}) {
-        CHECK_NEAR(at(desk, createEntity(desk.ec, kind)), Math::WORLD_UP * height, 1e-4f);
-        desk.state.document.commands.endGesture();
-        undo(desk.ec);
-    }
+    // A wall whose face is at x = 200, looked at high up and just above the ground.
+    block(desk, {200.5f, 5.0f, 0.0f}, {1.0f, 10.0f, 10.0f});
+    look(desk, {190.0f, 6.0f, 0.0f}, {200.0f, 6.0f, 0.0f});
+    CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(199.5f, 6.5f, 0.0f), 1e-4f);
+    CHECK_NEAR(placeOf(EntityKind::Character), glm::vec3(199.7f, 6.0f, 0.0f), 1e-4f);
+    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const float bulb    = desk.scene().get<Light>(lamp).sourceRadius;
+    CHECK_NEAR(at(desk, lamp), glm::vec3(200.0f - bulb, 6.0f, 0.0f), 1e-4f);
+    look(desk, {190.0f, 3.0f, 0.0f}, {200.0f, 0.3f, 0.0f});
+    CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(199.5f, 0.5f, 0.0f), 1e-4f);
+
+    // A ceiling whose underside is at y = 4.5, and a cube looked at as the first one of a new scene is.
+    block(desk, {220.0f, 5.0f, 0.0f}, {10.0f, 1.0f, 10.0f});
+    look(desk, {218.0f, 1.0f, 0.0f}, {220.0f, 4.5f, 0.0f});
+    CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(220.0f, 4.0f, 0.0f), 1e-4f);
+    block(desk, {240.0f, 0.0f, 0.0f}, glm::vec3(1.0f));
+    look(desk, {240.0f, 2.0f, 6.0f}, {240.0f, 0.0f, 0.0f});
+    CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(240.0f, 0.5f, 1.0f), 1e-4f);
 }
 
 TEST("a camera takes the view's pose and is the game's only when the scene has none, and ground and sea stay at the origin") {
@@ -212,12 +227,11 @@ TEST("a mesh placed from its tile wears the material its model file gave it, and
     MeshAsset bare = engineShape(EngineShapes::CUBE);
     bare.material.clear();
     const MeshHandle shape = resources.add(std::move(bare), "test:bare");
-    const glm::vec3  here(0.0f);
 
-    const EntityId placed = createFromAsset(desk.ec, AssetType::Mesh, dressed.key, here);
+    const EntityId placed = placeAsset(desk.ec, AssetType::Mesh, dressed.key, {});
     REQUIRE(placed);
     CHECK(scene.get<Mesh>(placed).material == cloth);
-    const EntityId plain = createFromAsset(desk.ec, AssetType::Mesh, shape.key, here);
+    const EntityId plain = placeAsset(desk.ec, AssetType::Mesh, shape.key, {});
     REQUIRE(plain);
     CHECK(scene.get<Mesh>(plain).material == resources.findByName<MaterialAsset>(EngineDefaults::MATERIAL));
 }
@@ -305,6 +319,37 @@ TEST("Drop to Ground rests what is selected on the surface that shows below it o
     setHidden(scene, ground, true);
     dropToGround(desk.ec);
     CHECK_NEAR(at(desk, over).y, 1.5f, 1e-3f);
+
+    // What stands on it, a mirrored thing too, is no ground.
+    for (const float side : {1.0f, -1.0f}) {
+        const EntityId under = block(desk, {30.0f * side, 2.5f, 9.0f}, glm::vec3(1.0f));
+        const EntityId on    = block(desk, {30.0f * side, 3.5f, 9.0f}, {side, 1.0f, 1.0f});
+        desk.state.document.selection.select(under);
+        desk.state.document.selection.add(on);
+        dropToGround(desk.ec);
+        CHECK_NEAR(at(desk, under).y, 0.5f, 1e-4f);
+        CHECK_NEAR(at(desk, on).y, 1.5f, 1e-4f);
+    }
+
+    // A level that is one mesh, whose beam lies on the crate, still has its floor below: 5 m up, under a beam at 8.
+    const EntityId level = block(desk, {60.0f, 0.0f, 0.0f}, glm::vec3(1.0f));
+    const EntityId crate = block(desk, {60.0f, 7.5f, 0.0f}, glm::vec3(1.0f));
+    const MeshAsset& cube = desk.resources().get(scene.get<Mesh>(level).mesh);
+    MeshAsset both;
+    for (const float center : {4.5f, 8.5f}) {
+        const auto first = static_cast<uint32_t>(both.vertices.size());
+        for (Vertex vertex : cube.vertices) {
+            vertex.position.y += center;
+            both.vertices.push_back(vertex);
+        }
+        for (const uint32_t index : cube.indices) both.indices.push_back(first + index);
+    }
+    both.computeAndSetBounds();
+    const MeshHandle room = desk.resources().add(std::move(both), "test:room");
+    scene.get<Mesh>(level).mesh = room;
+    desk.state.document.selection.select(crate);
+    dropToGround(desk.ec);
+    CHECK_NEAR(at(desk, crate).y, 5.5f, 1e-4f);
 }
 
 TEST("the first Create of a shape takes its file into the project, so that a scene of shapes opens again whole") {

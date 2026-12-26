@@ -5,13 +5,11 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
-#include <glm/glm.hpp>
 
 #include "base/math/ray.h"
 #include "core/frame_context.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "resource/resource_manager.h"
 #include "core/frame/visibility.h"
 
 #include "actions/asset_actions.h"
@@ -27,22 +25,9 @@ namespace Vkm::Engine::EditorActions {
 
 namespace {
 
-float dropBase(const ResourceManager& resources, const AssetDrag& drag) {
-    return drag.type == AssetType::Mesh ? ViewPlacement::meshBase(resources, MeshHandle{drag.key}) : 0.0f;
-}
-
-// At the top of the scene, and never inside an instance that it lands on.
-void dropPrefab(EditorContext& ec, const std::string& prefab, const Math::Ray& ray) {
-    if (!ImGui::AcceptDragDropPayload(PREFAB_DRAG)) return;
-    const float focus  = ec.state.shell.viewAim.focus;
-    const glm::vec3 at = ViewPlacement::placeAlong(ec.world(), ec.frame.resources, ray, focus, 0.0f);
-    placePrefab(ec, prefab, at);
-}
-
-void dropAsset(EditorContext& ec, const AssetDrag& drag, const Math::Ray& ray) {
+void dropAsset(EditorContext& ec, const AssetDrag& drag, const ViewAim& aim) {
     const Scene& scene = ec.world();
-    const ResourceManager& resources = ec.frame.resources;
-    const auto surface = ViewPlacement::firstSurface(scene, resources, ray);
+    const auto surface = ViewPlacement::firstSurface(scene, ec.frame.resources, aim.ray);
     const EntityId hit = surface ? surface->entity : EntityId{};
     // The entity that takes the asset may be above the one that is hit. A mesh that is dropped on another becomes a new entity and does not replace it.
     EntityId target{};
@@ -57,10 +42,7 @@ void dropAsset(EditorContext& ec, const AssetDrag& drag, const Math::Ray& ray) {
         assignAsset(ec, target, drag.type, drag.key);
         ec.state.document.selection.select(target);
     } else if (makesEntity(drag.type) && ImGui::AcceptDragDropPayload(ASSET_DRAG)) {
-        const float base   = dropBase(resources, drag);
-        const float focus  = ec.state.shell.viewAim.focus;
-        const glm::vec3 at = ViewPlacement::placeAlong(scene, resources, ray, focus, base);
-        createFromAsset(ec, drag.type, drag.key, at);
+        placeAsset(ec, drag.type, drag.key, aim);
     }
 }
 
@@ -73,6 +55,7 @@ void acceptViewportDrop(EditorContext& ec) {
 
     const Visibility* seen = ec.frame.visibility;
     if (seen && seen->hasCamera) {
+        const ViewAim& view = ec.state.shell.viewAim;
         const Math::Ray ray = viewportRay(
             seen->camera.invView,
             seen->camera.invProjection,
@@ -80,11 +63,12 @@ void acceptViewportDrop(EditorContext& ec) {
             min,
             ec.viewportSize
         );
+        const ViewAim underCursor{ray, view.rotation, view.focus, true};
         // Looked at first, so that a drag that could do nothing here is not accepted.
         if (const std::optional<std::string> prefab = peekPrefabDrag()) {
-            dropPrefab(ec, *prefab, ray);
+            if (ImGui::AcceptDragDropPayload(PREFAB_DRAG)) placePrefab(ec, *prefab, underCursor);
         } else if (const std::optional<AssetDrag> drag = peekAssetDrag()) {
-            dropAsset(ec, *drag, ray);
+            dropAsset(ec, *drag, underCursor);
         }
     }
     ImGui::EndDragDropTarget();
@@ -102,19 +86,15 @@ void acceptAssetOn(EditorCoreContext& ec, EntityId entity) {
 }
 
 void acceptAssetCreate(EditorCoreContext& ec) {
-    const Scene& scene = ec.world();
-    ResourceManager& resources = ec.frame.resources;
     const ViewAim& aim = ec.state.shell.viewAim;
     if (const std::optional<std::string> prefab = peekPrefabDrag()) {
-        if (!ImGui::AcceptDragDropPayload(PREFAB_DRAG)) return;
-        placePrefab(ec, *prefab, ViewPlacement::placeInView(scene, resources, aim, 0.0f));
+        if (ImGui::AcceptDragDropPayload(PREFAB_DRAG)) placePrefab(ec, *prefab, aim);
         return;
     }
     // Looked at first, so that a drag that makes no entity is not accepted.
     const std::optional<AssetDrag> drag = peekAssetDrag();
     if (!drag || !EditorActions::makesEntity(drag->type) || !ImGui::AcceptDragDropPayload(ASSET_DRAG)) return;
-    const glm::vec3 at = ViewPlacement::placeInView(scene, resources, aim, dropBase(resources, *drag));
-    EditorActions::createFromAsset(ec, drag->type, drag->key, at);
+    placeAsset(ec, drag->type, drag->key, aim);
 }
 
 } // namespace Vkm::Engine::EditorActions

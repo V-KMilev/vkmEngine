@@ -2,8 +2,6 @@
 
 #include <string>
 
-#include <glm/glm.hpp>
-
 #include "actions/prefab_actions.h"
 #include "core/frame_context.h"
 #include "editor_state.h"
@@ -12,7 +10,6 @@
 #include "session/asset/editor_cook.h"
 #include "ui/editor_context.h"
 #include "ui/style/editor_icons.h"
-#include "view/view_placement.h"
 
 namespace Vkm::Engine {
 
@@ -39,12 +36,7 @@ void PlacePrefabDialog::draw(EditorContext& ec) {
 
     std::string picked;
     const auto  pictureOf = [&](const std::string& path) { return picture(ec, path); };
-    if (m_picker.draw(picked, pictureOf)) {
-        const Scene& scene = ec.world();
-        ResourceManager& resources = ec.frame.resources;
-        const glm::vec3 at = ViewPlacement::placeInView(scene, resources, state.shell.viewAim, 0.0f);
-        EditorActions::placePrefab(ec, picked, at);
-    }
+    if (m_picker.draw(picked, pictureOf)) EditorActions::placePrefab(ec, picked, state.shell.viewAim);
 }
 
 GpuTextureId PlacePrefabDialog::picture(EditorContext& ec, const std::string& path) {

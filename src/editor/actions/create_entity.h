@@ -3,8 +3,6 @@
 #include <array>
 #include <cstddef>
 
-#include <glm/glm.hpp>
-
 #include "base/container/storage_index.h"
 #include "ecs/entity.h"
 #include "editor_icon.h"
@@ -13,6 +11,7 @@
 namespace Vkm::Engine {
 
 struct EditorCoreContext;
+struct ViewAim;
 
 namespace EditorActions {
 
@@ -62,7 +61,7 @@ const std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)>& entityK
 EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = {});
 
 /**
- * @brief Whether createFromAsset() makes an entity from an asset of @p type.
+ * @brief Whether placeAsset() makes an entity from an asset of @p type.
  *
  * @param type The asset's kind.
  * @return True for a mesh, a sound and a terrain.
@@ -70,15 +69,15 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = 
 bool makesEntity(AssetType type);
 
 /**
- * @brief Make an entity from an asset and select it, as one undo step.
+ * @brief Make an entity from an asset where @p aim looks and select it, as one undo step.
  *
  * @param ec   The frame.
  * @param type The asset's kind.
  * @param key  The asset handle's key.
- * @param at   The entity's position in the world. A terrain stays at the origin.
+ * @param aim  Where it goes (ViewPlacement::place). A terrain stays at the origin.
  * @return The new entity, or null when makesEntity() refuses the kind or the asset is not loaded.
  */
-EntityId createFromAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const glm::vec3& at);
+EntityId placeAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const ViewAim& aim);
 
 } // namespace EditorActions
 
