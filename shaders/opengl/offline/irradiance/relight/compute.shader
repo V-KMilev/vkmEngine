@@ -149,23 +149,18 @@ vec3 indirectIrradiance(vec3 p, vec3 n) {
     return u_iblIntensity * (u_hasIBL == 1 ? textureLod(u_irradiance, n, 0.0).rgb : vec3(FLAT_AMBIENT));
 }
 
-/// The radiance that the probe at @p probe sees along @p dir, through @p face, from @p texel, and whether it sees a back.
-vec3 radiance(uvec4 texel, vec3 probe, vec3 dir, int face, out bool back) {
-    back = false;
-    if (surfelIsSky(texel)) {
-        if (u_hasIBL == 1) {
-            // At the level whose texel is a surfel's, as level 0 would point-sample a sun that a surfel covers many texels of.
-            const float level = log2(float(textureSize(u_envCube, 0).x) / float(u_faceSize));
-            return textureLod(u_envCube, dir, max(level, 0.0)).rgb;
-        }
-        return vec3(0.0);
-    }
+/// The radiance that the sky gives a probe along @p dir.
+vec3 skyRadiance(vec3 dir) {
+    if (u_hasIBL == 0) return vec3(0.0);
+    // At the level whose texel is a surfel's, as level 0 would point-sample a sun that a surfel covers many texels of.
+    const float level = log2(float(textureSize(u_envCube, 0).x) / float(u_faceSize));
+    return textureLod(u_envCube, dir, max(level, 0.0)).rgb * u_iblIntensity;
+}
 
-    Surfel s = unpackSurfel(texel);
-    if (s.distance < 0.0) {
-        back = true;
-        return vec3(0.0);
-    }
+/// The radiance that the probe at @p probe sees along @p dir, through @p face, from @p s.
+vec3 radiance(Surfel s, vec3 probe, vec3 dir, int face) {
+    if (s.distance <  0.0) return s.emission;
+    if (s.distance == 0.0) return s.emission + skyRadiance(dir);
     Patch seen = patchAlong(probe, dir, face, s.distance, s.normal);
     vec3  E    = directIrradiance(seen) / PI + indirectIrradiance(seen.middle, s.normal) * s.ao;
     return s.emission + s.bounce * E;
@@ -207,14 +202,13 @@ void main() {
         float w = cornerArea(x0, y0) - cornerArea(x0, y1) - cornerArea(x1, y0) + cornerArea(x1, y1);
         vec3  d = normalize(u_faceToWorld[face] * vec3(x0 + 0.5 * step, y0 + 0.5 * step, -1.0));
 
-        bool  isBack;
-        uvec4 texel = texelFetch(u_surfels, tile + ivec2(face * size + i, j), 0);
-        vec3  L     = radiance(texel, at, d, face, isBack);
+        Surfel s = unpackSurfel(texelFetch(u_surfels, tile + ivec2(face * size + i, j), 0));
+        vec3   L = radiance(s, at, d, face);
         sh0  += L * (SH_Y0 * w);
         sh1  += L * (SH_Y1 * d.y * w);
         sh2  += L * (SH_Y1 * d.z * w);
         sh3  += L * (SH_Y1 * d.x * w);
-        back += vec2(isBack ? w : 0.0, w);
+        back += vec2(s.distance < 0.0 ? w : 0.0, w);
     }
 
     s_sh0[tid]  = sh0;

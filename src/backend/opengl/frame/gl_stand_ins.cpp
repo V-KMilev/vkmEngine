@@ -81,7 +81,7 @@ constexpr std::array ITEMS{
     Item{bit(SEA), WIND},                 // the grids, the swell and the ripples
     Item{bit(SHORE) | bit(STATIC_WHOLE) | bit(POSED_WHOLE), NO_LISTS},  // the shore's programs and textures
     Item{bit(STATIC_WHOLE), NO_LISTS, GLStandIns::LIGHTMAPS},  // the receivers' raster, the dilate and the shadow
-    Item{bit(STATIC_WHOLE) | bit(STATIC_LAYERED), NO_LISTS, GLStandIns::VOLUME},  // both surfels, the relight and the fill
+    Item{bit(STATIC_WHOLE) | bit(STATIC_LAYERED), NO_LISTS, GLStandIns::VOLUME},  // both surfels, the fold, the relight and the fill
     Item{0, NO_LISTS, GLStandIns::PROBE},  // the sky's measure
     Item{0, NO_LISTS, GLStandIns::SKY},    // both paintings, the irradiance and the prefilter
 };  ///< Each comment names the programs the item draws first. The bakes' items are last. The lights are in every slice.

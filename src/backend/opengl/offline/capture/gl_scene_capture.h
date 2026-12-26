@@ -100,11 +100,21 @@ class GLSceneCapture {
         );
 
         /**
+         * @brief The view that captureSurfels() draws a face through.
+         *
+         * The six faces are a cube turned a little off the world's axes, so that no wall of a room lies along the texels' rows. A thing thinner than a texel beside such a wall would fill a whole row or none of it. More of a turn blurs the light of a lamp close to a wall.
+         *
+         * @param face     Cube face index (0..5).
+         * @param position World-space center the face looks out from.
+         */
+        static glm::mat4 surfelView(int face, const glm::vec3& position);
+
+        /**
          * @brief Draws what the six faces around @p position see as surfels, to be lit later.
          *
-         * The nearest surface through each texel, packed as shaders/opengl/offline/irradiance/surfel.glsl says, into the RGBA32UI target the caller attached. Culling is off, so a probe inside a solid sees a back face. No sky and no clear: the caller clears the probe's tile to zero, which reads as the sky.
+         * The nearest surface through each texel, packed as shaders/opengl/offline/irradiance/surfel.glsl says, into the RGBA32UI target the caller attached. Culling is off, so a probe inside a solid sees a back face. No sky and no clear: the caller clears its target to zero, which reads as the sky.
          *
-         * @param position World-space center the six faces look out from.
+         * @param position World-space center the six faces look out from, through surfelView().
          * @param attach   Sets the face's viewport, once per face.
          */
         void captureSurfels(const glm::vec3& position, const AttachFace& attach);

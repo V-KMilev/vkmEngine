@@ -85,7 +85,7 @@ namespace Vkm::Engine {
     X(OverlayTextureSlots,    SPLASH_SHAPE,          2,  SPLASH_SLOT_SHAPE,                   How far inside the splash logo each texel is (u_shape))                     \
     X(OverlayTextureSlots,    SPLASH_GLOW,           3,  SPLASH_SLOT_GLOW,                    The splash logo blurred near and wide past its edge (u_glow))               \
     X(OverlayTextureSlots,    LOADING_PICTURE,       0,  LOADING_SLOT_PICTURE,                The loading screen picture: the engine mark or a game picture (u_picture))  \
-    X(IrradianceRelightSlots, SURFELS,               0,  RELIGHT_SLOT_SURFELS,                What the irradiance probes see as surfaces to light (u_surfels))            \
+    X(IrradianceRelightSlots, SURFELS,               0,  RELIGHT_SLOT_SURFELS,                What the irradiance probes see: u_rays for the fold and u_surfels to light) \
     X(LightmapBakeSlots,      POSITION,              0,  LIGHTMAP_BAKE_SLOT_POSITION,         Where each lightmap texel lies - w = 0 where nothing does)                  \
     X(LightmapBakeSlots,      NORMAL,                1,  LIGHTMAP_BAKE_SLOT_NORMAL,           The way each lightmap texel faces)                                          \
     X(LightmapBakeSlots,      DEPTH,                 2,  LIGHTMAP_BAKE_SLOT_DEPTH,            The maps of a fixed light - a layer a view (sampler2DArray))                \
@@ -152,6 +152,7 @@ namespace Vkm::Engine {
     X(ComputeGroups,          DECALS,                64, GROUP_DECALS,                        Invocations sharing the cells of one decal)                                 \
     X(ComputeGroups,          CULL,                  64, GROUP_CULL,                          Instances the GPU occlusion cull sorts per group)                           \
     X(ComputeGroups,          FILL,                  64, GROUP_FILL,                          Refused irradiance probes filled per group)                                 \
+    X(ComputeGroups,          FOLD,                  8,  GROUP_FOLD,                          Surfels of an irradiance probe made per group and axis)                     \
     X(ComputeGroups,          RIPPLE_FFT,            256, GROUP_RIPPLE_FFT,                   A butterfly each across a ripple field line: half its texels)               \
     X(ComputeGroups,          SWELL_FFT,             32, GROUP_SWELL_FFT,                     A butterfly each across a line of a swell cascade: half its texels)
 

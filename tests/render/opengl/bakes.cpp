@@ -500,7 +500,7 @@ TEST("a world's draws read its objects' places in the lightmaps, not those the l
     CHECK(bound != "lightmap_drawn_places");
 }
 
-TEST("a wall lights a ball in a volume alike wherever along it a lamp hangs or a spot's beam falls") {
+TEST("a ball in a volume is lit alike wherever along a wall a lamp hangs, a spot's beam falls or a thin tube glows") {
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
@@ -530,21 +530,38 @@ TEST("a wall lights a ball in a volume alike wherever along it a lamp hangs or a
     beam.intensity      = 1000.0f;
     beam.innerConeAngle = glm::radians(10.0f);
     beam.outerConeAngle = glm::radians(15.0f);
+    Light dark = lamp;
+    dark.intensity = 0.0f;
     struct Row {
         const char* what;
         Light       light;
-        float       off;  ///< Meters off the wall.
+        float       off;     ///< Meters off the wall.
+        bool        isTube;  ///< Whether a glowing tube hangs there.
     };
-    const Row rows[] = {{"a lamp close to the wall", lamp, 0.05f}, {"a spot's narrow beam", beam, 1.0f}};
+    const Row rows[] = {
+        {"a lamp close to the wall", lamp, 0.05f, false},
+        {"a spot's narrow beam", beam, 1.0f, false},
+        {"a glowing tube", dark, 0.05f, true},
+    };
 
     constexpr int PLACES = 9;
     const EntityId light = addLamp(scene, glm::vec3(0.0f), glm::vec3(1.0f), 0.0f, 1.0f);
+    MaterialAsset gas;
+    gas.emission = glm::vec3(60.0f);
+    const MaterialHandle glowing = r.add(std::move(gas), "test:gas");
+    EntityId tube;
     std::vector<std::function<void()>> places;
     for (const Row& row : rows) {
         for (int i = 0; i < PLACES; ++i) {
             places.push_back([&, row, i] {
+                const glm::vec3 at{0.08f * float(i) - 0.32f, 0.0f, row.off - 4.0f};
                 scene.get<Light>(light)              = row.light;
-                scene.get<Transform>(light).position = {0.08f * float(i) - 0.32f, 0.0f, row.off - 4.0f};
+                scene.get<Transform>(light).position = at;
+                if (!row.isTube) return;
+                // Made anew, as a fixed mesh that moves is found only after some frames.
+                if (scene.isAlive(tube)) scene.destroyEntity(tube);
+                tube = place(scene, shapes.cube, glowing, at, {0.1f, 2.0f, 0.1f});
+                scene.get<Mesh>(tube).movable = false;
             });
         }
     }

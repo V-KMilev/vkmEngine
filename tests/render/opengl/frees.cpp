@@ -56,7 +56,7 @@ constexpr int MOST = 3000;  // The most frames a test plays; it only stops a han
 
 // Textures by their labels: what each effect draws into, what only a bake draws with, and what only water or fog does.
 constexpr const char* EFFECTS[] = {"gtao_depth", "reflection_chain", "bloom_chain"};
-constexpr const char* BAKING[]  = {"irradiance_capture_depth", "capture_shadow", "probe_env", "probe_depth"};
+constexpr const char* BAKING[]  = {"capture_shadow", "lamp_cubes", "probe_env", "probe_depth"};
 constexpr const char* WEATHER[] = {"water_ripples", "water_ripple_rows", "water_shore", "fog_scatter"};
 
 constexpr const char* SUN_LAYERS = "shadow_sun_layers";

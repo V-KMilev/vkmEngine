@@ -157,7 +157,7 @@ TEST("a volume whose grid is made finer has its targets made one a piece, its sc
         Room room;
         TextureNames textures;
         std::vector<std::string> made;  // The volume's targets made in a frame, for each frame that made one.
-        constexpr size_t TARGETS = 3;
+        constexpr size_t TARGETS = 2;
         arrival.playOver([&] { room = plainRoom(arrival.screen); }, [&] {
             finer(arrival.screen, room);
             slow.setSlow(true);
@@ -173,7 +173,7 @@ TEST("a volume whose grid is made finer has its targets made one a piece, its sc
         });
         std::string grids = "irradiance_sh";
         for (int i = 1; i < 2 * GLIrradianceVolume::SH_COEFFS; ++i) grids += " irradiance_sh";
-        CHECK(made == std::vector<std::string>({grids, "irradiance_surfels", "irradiance_capture_depth"}));
+        CHECK(made == std::vector<std::string>({grids, "irradiance_surfels"}));
         REQUIRE(!held.later.rgb.empty());
     }
 

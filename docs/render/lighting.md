@@ -60,7 +60,7 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 
 **To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness. Keep `spacing` under the width of the smallest room, so that each room has probes of its own.
 
-**A thin thing that glows, such as a neon tube, can leave stripes in the volume's light.** A probe of the volume sees the room coarsely (`GLIrradianceBaker::FACE_SIZE`), so one catches the tube and the next misses it. Hang a lamp before the tube to give its light, and set the tube's `Mesh::seenBy` to `EyeOnly`, so that no capture sees it.
+**What glows lights a volume,** as a lamp does: a wide panel, and a thin neon tube too. That light is soft and casts no shadow. For a shadow, hang a lamp before the tube, and set the tube's `Mesh::seenBy` to `EyeOnly`, so that no capture counts its light a second time.
 
 ## Baked shadows
 

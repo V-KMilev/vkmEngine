@@ -147,6 +147,11 @@ void GLSceneCapture::captureFace(
     drawLit({m_programs, *m_mirror}, seen, lit, LitRuns{});
 }
 
+glm::mat4 GLSceneCapture::surfelView(int face, const glm::vec3& position) {
+    const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(15.0f), glm::vec3(1.0f));
+    return Vkm::OpenGL::cubeFaceView(face, glm::vec3(0.0f)) * turn * glm::translate(glm::mat4(1.0f), -position);
+}
+
 void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace& attach) {
     const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, Camera::MAX_FAR);
 
@@ -160,7 +165,7 @@ void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace&
 
     for (int face = 0; face < 6; ++face) {
         attach(face);
-        const glm::mat4 view = Vkm::OpenGL::cubeFaceView(face, position);
+        const glm::mat4 view = surfelView(face, position);
         m_camera->update(CameraData::from(view, proj, position), glm::vec2(m_faceSize));
 
         const GLMaterial* boundMaterial = nullptr;
