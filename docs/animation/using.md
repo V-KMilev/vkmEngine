@@ -24,7 +24,7 @@ bob.position.addKeyframe(4.0f, {0, 0, 0});
 
 **It starts by itself.** With `playOnStart` on, it starts on the first tick, so nothing moves in the editor before Play. It starts only once, so one that does not loop stays at its end. To start it later, turn `playOnStart` off and set `playing` from a behavior. An `Animator` works the same way.
 
-**In a game for several players** the server plays it, and the others see where the thing is. On a part of a prefab instance each computer plays it from its own start, so a platform that players ride stands in the scene itself ([what replicates](../net/using.md#what-replicates)). A prop whose loop jumps back needs a `Kinematic` `Rigidbody`, or the others see it slide back.
+**In a game for several players** the server plays it, and the others see where the thing is ([what replicates](../net/using.md#what-replicates)). On a part of a prefab that was made in play each computer plays it from its own start, so a platform that players ride stands in the scene, also in a prefab there.
 
 ## Skeletal clips
 

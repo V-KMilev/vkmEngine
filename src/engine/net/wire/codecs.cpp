@@ -37,7 +37,7 @@ struct NetTypes {
 };
 
 // In their order on the wire.
-using EngineNetTypes = NetTypes<Transform, Rigidbody, CharacterController, Ragdoll, NetSpawn>;
+using EngineNetTypes = NetTypes<Transform, Rigidbody, CharacterController, Ragdoll, NetSpawn, NetJumps>;
 
 bool isUnitScale(const glm::vec3& scale) {
     return glm::all(glm::epsilonEqual(scale, glm::vec3(1.0f), glm::epsilon<float>()));
@@ -143,6 +143,14 @@ void netEncode(const Ragdoll& value, Network::BitWriter& out) {
 
 void netDecode(Ragdoll& value, Network::BitReader& in) {
     value.active = in.readBool();
+}
+
+void netEncode(const NetJumps& value, Network::BitWriter& out) {
+    out.writeU8(value.count);
+}
+
+void netDecode(NetJumps& value, Network::BitReader& in) {
+    value.count = in.readU8();
 }
 
 bool isSayable(const NetSpawn& spawn) {

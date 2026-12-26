@@ -12,6 +12,7 @@
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/net/net_spawn.h"
 #include "net/wire/schema.h"
 
@@ -71,6 +72,10 @@ void netEncodePosture(const CharacterController& value, Network::BitWriter& out)
  */
 void netEncode(const Ragdoll& value, Network::BitWriter& out);
 void netDecode(Ragdoll& value, Network::BitReader& in);
+
+/// How a NetJumps is written and read: its count.
+void netEncode(const NetJumps& value, Network::BitWriter& out);
+void netDecode(NetJumps& value, Network::BitReader& in);
 
 /**
  * @brief Whether a spawn can be sent, and can be trusted when it arrives: its path is isProjectJsonPath(), its pose is finite with a rotation that is not zero and a scale within NET_MAX_SCALE, and a client can make each slot it names.

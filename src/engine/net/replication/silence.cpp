@@ -7,9 +7,9 @@
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/name.h"
+#include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "ecs/prefab_instances.h"
 #include "net/wire/codecs.h"
 #include "net/wire/schema.h"
 
@@ -29,11 +29,10 @@ bool isFixedMesh(const Scene& scene, EntityId entity) {
 }
 
 NetSilence classify(const Scene& scene, EntityId entity, bool posed) {
-    if (runsAtEachEnd(scene, entity))            return NetSilence::Local;
-    if (Prefab::isInsideInstance(scene, entity)) return NetSilence::InsidePrefabInstance;
-    if (posed)                                   return NetSilence::PosedByAnimation;
-    if (isFixedBody(scene, entity))              return NetSilence::StaticBody;
-    if (isFixedMesh(scene, entity))              return NetSilence::FixedMesh;
+    if (runsAtEachEnd(scene, entity)) return NetSilence::Local;
+    if (posed)                        return NetSilence::PosedByAnimation;
+    if (isFixedBody(scene, entity))   return NetSilence::StaticBody;
+    if (isFixedMesh(scene, entity))   return NetSilence::FixedMesh;
     return NetSilence::None;
 }
 
@@ -54,9 +53,14 @@ bool runsAtEachEnd(const Scene& scene, EntityId entity) {
     bool own = false;
     HierarchyOperations::forSelfAndAncestors(scene, entity, [&](EntityId at) {
         own = scene.has<NetLocal>(at) || scene.has<Camera>(at);
+        own = scene.has<NetLocal>(at) || scene.has<Camera>(at) || scene.has<CharacterEye>(at) || scene.has<UICanvas>(at);
         return !own;
     });
     return own;
+}
+
+void runPartsAtEachEnd(Scene& scene, EntityId root) {
+    HierarchyOperations::forEachChild(scene, root, [&](EntityId part) { scene.getOrAdd<NetLocal>(part); });
 }
 
 bool movesAtEachEnd(const Scene& scene, EntityId entity) {
@@ -91,12 +95,6 @@ NetSilence NetSilenceMap::of(EntityId entity) const {
 // No default case, so that the compiler warns about a new reason.
 NetSilenceText explain(NetSilence reason) {
     switch (reason) {
-        case NetSilence::InsidePrefabInstance:
-            return {
-                "inside a prefab instance",
-                "Both ends build the subtree from the same prefab file. The root replicates, "
-                    "and each end moves what moves below it for itself."
-            };
         case NetSilence::PosedByAnimation:
             return {
                 "the animation places it",
@@ -126,6 +124,9 @@ NetSilenceText explain(NetSilence reason) {
                     "client never draws it from a snapshot. What a behavior creates with spawn, "
                     "instantiate or instantiateOn is NetLocal; what it creates with instantiateShared or "
                     "scene().createEntity() is not."
+                    "player, or a character's eye, which follows its stance, or a screen (UICanvas): every "
+                    "end works it out for itself, so the server never describes it and a client never draws "
+                    "it from a snapshot. What a behavior creates with spawn, "
             };
         case NetSilence::None:
             return {};

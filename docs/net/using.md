@@ -4,7 +4,7 @@ This page has the rules for a game that several people play together. It says ho
 
 The same programs run a game alone or together, and offline a behavior works as it does on the server. How the session works inside is [Inside networking](inside.md). Paintball is a whole game written this way (`examples/paintball/README.md`).
 
-> The one idea: **one question decides who moves what.** `isSimulated()` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for all that the server [never tells of](#what-does-not-replicate), such as a part of a prefab or anything at or below a `NetLocal`. The engine asks it too, before it moves a body or plays an `Animation`.
+> The one idea: **one question decides who moves what.** `isSimulated()` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for all that the server [never tells of](#what-does-not-replicate), such as anything at or below a `NetLocal`. The engine asks it too, before it moves a body or plays an `Animation`.
 
 ## Running one
 
@@ -124,7 +124,7 @@ void onFixedUpdate(float) override {
 - **A player whose entity is destroyed drives nothing** until the game gives it another, at once or three seconds later. On that computer `localEntity()` is null and `isMine()` false everywhere in the meantime. The log says so once for each player, at Info, as a game may have forgotten to.
 - **`isMine()` changes during play.** A behavior that points the camera at its entity does it in `onUpdate`, whenever `isMine()` turns true, not once at its start. Nothing is repeated there, while what a repeated tick creates, such as a weapon in view, is destroyed at the end of that tick.
 - **An entity has one driver.** A player who drove it until then drives nothing. `letDrive(player, {})` lets a player drive nothing. A player for whom the spawn callback returns what another drives gets no seat, and an error says so.
-- **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab instance or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
+- **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab that was made in play or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
 - **When a player leaves, what the player drives by then is destroyed**, here the kart. So a game with karts gives `onSpawn` its second function. It is given what the player drives and decides instead: where that is a kart, it destroys the `driver`, and the kart stays.
 
 ## The five questions
@@ -179,7 +179,7 @@ On the server each message arrives once, in the order its player sent it, as a `
 
 ## What replicates
 
-The engine sends `Transform`, `Rigidbody`, `CharacterController` (`grounded`, `jumping`, `airborne`, `stance` and `coastVelocity` only), `Ragdoll` (`active` only) and `NetSpawn` (`registerEngineNetTypes`). A project adds its own types in `vkmSetupNetwork`, and only there:
+The engine sends `Transform`, `Rigidbody`, `CharacterController` (`grounded`, `jumping`, `airborne`, `stance` and `coastVelocity` only), `Ragdoll` (`active` only), `NetSpawn` and `NetJumps` (`registerEngineNetTypes`). A project adds its own types in `vkmSetupNetwork`, and only there:
 
 ```cpp
 NetSchema::replicate<Health>();
@@ -215,7 +215,7 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **To act by the clock, read `worldTime()`.** In a predicted tick it is the time at which the server runs that tick's command, so a round's edge falls on the same tick at both ends. Keep such a time in a `double`: once the server has run for days, a `float` no longer tells one tick from the next.
 - **To draw at random, as a shot's spread, seed a `Math::Rng` by `worldTick()`**, which in a fixed tick is the same number at both ends. `command().tick` is not: each end counts its own. Give the `Rng` the player's number as its stream (`net().playerOf(entity())`), or two who fire in one tick draw alike.
 
-**A jump is a cut.** To put a body elsewhere, as at a respawn, call `teleport` where `isAuthority()` is true. Every end then draws it there at once, the player who drives it too, and that player's look turns the way the body was put to face. A `Transform` written without it slides across, as a correction does.
+**A jump is a cut.** To put an entity elsewhere, as at a respawn, call `teleport` where `isAuthority()` is true. Every end then draws it there at once, the player who drives it too, and that player's look turns the way the body was put to face. An `Animation` that starts, or whose loop jumps back, is drawn so too. A `Transform` written without it slides across, as a correction does.
 
 ## What does not replicate
 
@@ -225,9 +225,9 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **A static body**, and **a fixed mesh without a body**. Both ends read them from the same scene file. A body that your code makes `Static` during play is still sent, so every end has it where the server stopped it.
 - **Anything at or below a `NetLocal`**: what every end works out for itself, such as scenery that moves by the clock. Move it by a behavior's `worldTime()` and every end moves it alike.
 - **What a behavior makes with `spawn`, `instantiate` or `instantiateOn`**, such as a spark or a mark, as they put a `NetLocal` on it. What every player should see is made by [`instantiateShared`](#spawning).
-- **A camera, and anything below it.** Each end turns its own for its own player, as a `FollowCamera` does, so a scene's camera needs no `NetLocal`.
+- **A camera or a `UICanvas`, and anything below it.** Each end has its own view and its own screens for its own player, so neither needs a `NetLocal`.
 - **Who is whose parent.** A `Transform` is sent as it counts from the parent, so every end must give the entity the same parent. Replicate a component of your own that names the parent, and let a behavior call `setParent` at every end when that changes ([hierarchy](../ecs/hierarchy.md#changing-it)).
-- **An entity inside a prefab instance**, so anything below its root. Both ends build it from the same file, and then each moves it for itself: a body in it falls and swings there, and its `Animation` plays from that end's own start. So players can see it differently. What all must see alike stands in the scene itself, such as a platform that they ride or a character with a ragdoll.
+- **What `instantiateShared` makes below the root**, as it puts a `NetLocal` on each part there. Every end builds the parts from the same file, and then moves them for itself: a body among them falls and swings there, and its `Animation` plays from that end's own start. So players can see them differently. What all must see alike stands in the scene, where the parts of a prefab are told of as everything else is, or is the root of a prefab of its own.
 
 If you put one of the game's replicated components on such an entity, an error says so once, on every end and in the editor. The server would change the component, and no client would ever hear of it.
 
@@ -252,7 +252,7 @@ A player aims at what the screen shows, which is a moment already past. On the s
 }
 ```
 
-Ask inside the braces and act outside them: at the closing brace everyone is put back. Offline and on a client it does nothing. Only the players' own entities are moved, not their bones or anything else.
+Ask inside the braces and act outside them: at the closing brace everyone is put back. Offline and on a client it does nothing. Only the players' own entities are moved, not their bones or anything else, but for one case. **A shooter who rides moving ground is put back with it**, as their screen shows both where they were then. This holds for who stands on the ground: a shooter who is a child of what moves, as in a seat, is not put back with it. So work out inside the braces where the shot starts, or it starts beside the shooter by as far as the ground has gone since.
 
 **A shot that takes time to get there is asked for in every tick it flies**, a stretch of its way at a time, each under a rewind of its own. A rewind goes by the command that its tick runs, so the others stand where the shooter sees them by then: who leads a runner on their screen hits them, and who is behind cover by then is not hit. The same flight at the shooter's own end finds the same strike, so it shows at once. Paintball's `Ball` flies so (`examples/paintball/src/ball.cpp`).
 

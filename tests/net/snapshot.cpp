@@ -333,6 +333,17 @@ TEST("with more moving than a snapshot holds, none waits longer than all of them
     }
 }
 
+TEST("who joins a world larger than a snapshot hears first of what its own file does not have, such as the other players") {
+    registerEngineNetTypes();
+    Telling telling;
+    telling.budget.bytes = 256;
+    for (int i = 0; i < 100; ++i) telling.told.seed(addAt(telling.world, 1.0f));
+    const EntityId made = addAt(telling.world, 2.0f);
+    telling.tell();
+    REQUIRE(telling.last.entitiesDeferred > 0);
+    CHECK(telling.told.describedIn(made) == 1);
+}
+
 TEST("a client has the server's world in the end, and what its components name, though far more changes than a snapshot holds, the time stands now and then, packets are lost and answers come late") {
     registerEngineNetTypes();
     NetSchema::replicate<Aim>();

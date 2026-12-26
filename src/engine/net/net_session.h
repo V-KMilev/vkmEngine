@@ -52,7 +52,7 @@ class NetSession {
         using DespawnPlayer = std::function<void(Scene&, ResourceManager&, PlayerId, EntityId)>;
 
         /**
-         * @brief Puts every other player's root entity back where a shooter saw it, for one scope.
+         * @brief Puts every other player's root entity back where a shooter saw it, for one scope, and a shooter on moving ground back with that ground.
          *
          * Only read there: each Transform it moved is put back exactly at the end. Offline and on a client it does nothing.
          */
@@ -65,7 +65,7 @@ class NetSession {
                  *
                  * @param session The session whose players are rewound.
                  * @param scene   The world to rewind.
-                 * @param shooter Stays where it is itself.
+                 * @param shooter Read its place inside the scope: it stays where it is, unless moving ground carries it.
                  */
                 Rewind(NetSession& session, Scene& scene, EntityId shooter);
                 ~Rewind();
@@ -506,8 +506,13 @@ class NetSession {
          */
         const std::vector<InputCommand>& replayCommands() const;
 
-        /// Take one of replayCommands() for a tick that runs again, until endTick(), in place of beginTick(), which would send it a second time.
-        void beginReplayTick(const InputCommand& command);
+        /**
+         * @brief Take one of replayCommands() for a tick that runs again, until endTick(), in place of beginTick(), which would send it a second time.
+         *
+         * @param scene   What carries the player's character goes back to where it was drawn in that tick.
+         * @param command The next of replayCommands().
+         */
+        void beginReplayTick(Scene& scene, const InputCommand& command);
 
         /// Finish the replay, and empty replayCommands().
         void endReplay(Scene& scene);
@@ -519,8 +524,9 @@ class NetSession {
          *
          * @param tick    The tick about to run.
          * @param command What the local player did in it.
+         * @param before  How many ticks it falls before the frame (Clock::ticksToFrame).
          */
-        void beginTick(uint32_t tick, const InputCommand& command);
+        void beginTick(uint32_t tick, const InputCommand& command, float before);
 
         /**
          * @brief Record where the tick that just ran left the players, to compare it with what the other end says later.

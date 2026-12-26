@@ -395,8 +395,7 @@ uint32_t NetSession::slotOf(const Scene& scene, EntityId entity) const {
     const uint32_t slot = m_impl->names.slotOf(scene, entity);
     if (slot != 0 || m_impl->client() || !scene.isAlive(entity)) return slot;
     // Not netSilence(), as a server tells of a shared prefab's root also when that is a static body.
-    const bool own = runsAtEachEnd(scene, entity) || Prefab::isInsideInstance(scene, entity);
-    return own ? 0 : entity.slot();
+    return runsAtEachEnd(scene, entity) ? 0 : entity.slot();
 }
 
 bool NetSession::sendMessage(const uint8_t* bytes, size_t size) {
@@ -446,7 +445,7 @@ const std::vector<InputCommand>& NetSession::replayCommands() const {
     return m_impl->client() ? m_impl->client()->replayCommands() : NO_REPLAY;
 }
 
-void NetSession::beginTick(uint32_t tick, const InputCommand& command) {
+void NetSession::beginTick(uint32_t tick, const InputCommand& command, float before) {
     m_impl->currentCommand = command;
     m_impl->tickOpen       = true;
 
@@ -454,16 +453,16 @@ void NetSession::beginTick(uint32_t tick, const InputCommand& command) {
         // The server runs the tick on the command as the wire carries it.
         m_impl->currentCommand = asSent(command, m_impl->game.actionCount);
         m_impl->client()->ageLeases();
-        m_impl->client()->beginTick(command);
+        m_impl->client()->beginTick(command, before);
     } else if (m_impl->server()) {
         m_impl->server()->beginTick(tick);
     }
 }
 
-void NetSession::beginReplayTick(const InputCommand& command) {
+void NetSession::beginReplayTick(Scene& scene, const InputCommand& command) {
     m_impl->currentCommand = asSent(command, m_impl->game.actionCount);
     m_impl->tickOpen       = true;
-    if (m_impl->client()) m_impl->client()->beginReplayTick();
+    if (m_impl->client()) m_impl->client()->beginReplayTick(scene, command.tick);
 }
 
 void NetSession::endReplay(Scene& scene) {
@@ -726,6 +725,7 @@ EntityId NetSession::instantiateShared(
         LOG_ERROR("Could not build '%s'", prefab.c_str());
         return EntityId{};
     }
+    runPartsAtEachEnd(scene, root);
     // Kept for its player's camera, as the game may turn the body to that player's old look before the camera follows it.
     if (Rigidbody* body = scene.tryGet<Rigidbody>(root)) body->teleportFacing = at.rotation;
     if (!m_impl->server()) return root;

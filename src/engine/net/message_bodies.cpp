@@ -57,6 +57,7 @@ void SnapshotHeader::write(Network::BitWriter& out) const {
     out.writeU8(worldGeneration);
     out.writeU8(driveGeneration);
     out.writeBits(slot, SlotAllocator::CLAIMED_INDEX_BITS);
+    out.writeBits(ground, SlotAllocator::CLAIMED_INDEX_BITS);
     out.writeU32(serverTick);
     out.writeU32(confirmedTick);
     out.writeU32(heard);
@@ -67,6 +68,7 @@ void SnapshotHeader::read(Network::BitReader& in) {
     worldGeneration = in.readU8();
     driveGeneration = in.readU8();
     slot            = in.readBits(SlotAllocator::CLAIMED_INDEX_BITS);
+    ground          = in.readBits(SlotAllocator::CLAIMED_INDEX_BITS);
     serverTick      = in.readU32();
     confirmedTick   = in.readU32();
     heard           = in.readU32();

@@ -410,38 +410,48 @@ TEST("a player that the game spawns looks the way it was put to face from its fi
     CHECK_NEAR(yawOf(scene.get<Transform>(eye).rotation), yaw, 1e-5f);
 }
 
-TEST("a body the server puts elsewhere with markTeleport is drawn there at once by a client that does not own it, also when every other snapshot is lost") {
-    Match match;
+TEST("a body, and a thing that is none, is drawn at once where the server teleports it, by a client that does not own it, also when every other snapshot is lost") {
+    EntityId lamp;
+    Match match([&](Scene& scene) {
+        lamp = scene.createEntity();
+        scene.add(lamp, Transform{}).position = {0.0f, 1.0f, 9.0f};
+    });
     // The snapshots that this end hears name every second tick.
     Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
         return up || index < 60 || index % 2 == 0;
     });
     const float speed = 3.0f;
-    std::vector<float> drawn;
+    const EntityId moved[] = {match.crates[2], lamp};
+    std::vector<float> drawn[2];
     match.play(150, [&](int frame) {
         Scene& server = match.server.scene();
-        const EntityId crate = match.crates[2];
-        if (frame == 30) bodyOf(server, crate).motion = Physics::Motion::Kinematic;
-        if (frame > 30) server.get<Transform>(crate).position.x += speed / TICK_RATE;
-        if (frame == 90) {
-            server.get<Transform>(crate).position.x += JUMP;
-            Rigidbody::markTeleport(bodyOf(server, crate));
-        }
         Scene& client = match.client.scene();
-        if (frame > 70) drawn.push_back(positionOf(client, client.liveAt(crate.slot())).x);
+        if (frame == 30) bodyOf(server, moved[0]).motion = Physics::Motion::Kinematic;
+        for (size_t i = 0; i < 2; ++i) {
+            Transform& at = server.get<Transform>(moved[i]);
+            if (frame > 30) at.position.x += speed / TICK_RATE;
+            if (frame == 90) {
+                Transform to = at;
+                to.position.x += JUMP;
+                teleport(server, moved[i], to);
+            }
+            if (frame > 70) drawn[i].push_back(positionOf(client, client.liveAt(moved[i].slot())).x);
+        }
     }, &relay);
 
-    // Two samples apart, past what the crate moves between them.
+    // Two samples apart, past what they move between them.
     const float walked = 2.0f * speed / TICK_RATE + Quantize::POSITION_STEP;
-    int cuts = 0;
-    float most = 0.0f;
-    for (size_t i = 1; i < drawn.size(); ++i) {
-        const float step = drawn[i] - drawn[i - 1];
-        if (step > walked) ++cuts;
-        most = std::max(most, step);
+    for (const std::vector<float>& path : drawn) {
+        int cuts = 0;
+        float most = 0.0f;
+        for (size_t i = 1; i < path.size(); ++i) {
+            const float step = path[i] - path[i - 1];
+            if (step > walked) ++cuts;
+            most = std::max(most, step);
+        }
+        CHECK(cuts == 1);
+        CHECK(most > JUMP);
     }
-    CHECK(cuts == 1);
-    CHECK(most > JUMP);
 }
 
 TEST("hosting from the game is refused on a server, which goes on serving, and in a project whose port is 0") {

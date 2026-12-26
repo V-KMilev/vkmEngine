@@ -15,24 +15,30 @@ struct NetType;
  * @brief Why an entity is not described on the wire, or None when it is.
  */
 enum class NetSilence : uint8_t {
-    None,                  ///< It is on the wire.
-
-    /// Both ends build the subtree from the same prefab file, so only the root is described, and each end moves the rest for itself.
-    InsidePrefabInstance,
-    PosedByAnimation,      ///< Both ends work that out alike (isPosedByAnimation).
-    StaticBody,            ///< It never could move (Rigidbody::couldMove), so both ends have it exactly as the scene file says. A quantized copy would be off.
-    FixedMesh,             ///< It has a Mesh with Mesh::movable off and no Rigidbody, so it never moves.
-    Local,                 ///< Each end runs it for itself (runsAtEachEnd).
+    None,              ///< It is on the wire.
+    PosedByAnimation,  ///< Both ends work that out alike (isPosedByAnimation).
+    StaticBody,        ///< It never could move (Rigidbody::couldMove), so both ends have it exactly as the scene file says. A quantized copy would be off.
+    FixedMesh,         ///< It has a Mesh with Mesh::movable off and no Rigidbody, so it never moves.
+    Local,             ///< Each end runs it for itself (runsAtEachEnd).
 };
 
 /**
  * @brief Whether each end runs an entity for itself, because it or one above it has a NetLocal or a Camera.
+ * @brief Whether each end runs an entity for itself, because it or one above it has a NetLocal, a Camera, a CharacterEye or a UICanvas.
  *
  * @param scene  The world that holds the entity.
  * @param entity The entity asked about.
  * @return True when no end tells another about it.
  */
 bool runsAtEachEnd(const Scene& scene, EntityId entity);
+
+/**
+ * @brief Make each end run what a prefab that all share has below its root (NetLocal), as only the root is told of.
+ *
+ * @param scene The world that holds the instance.
+ * @param root  The root of what NetSession::instantiateShared built, at the server or at a client.
+ */
+void runPartsAtEachEnd(Scene& scene, EntityId root);
 
 /**
  * @brief Whether each end moves an entity for itself, because the server never says where it is.

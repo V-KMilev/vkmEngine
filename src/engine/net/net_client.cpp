@@ -12,8 +12,10 @@
 #include <utility>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "vkm_log/logger.h"
+#include "vkm_physics/geometry/rotation.h"
 
 #include "base/container/slot_allocator.h"
 #include "base/fnv1a.h"
@@ -25,10 +27,12 @@
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/prefab_instances.h"
 #include "io/scene/prefab.h"
 #include "net/latency/command_packet.h"
+#include "net/latency/ground.h"
 #include "net/message_bodies.h"
 #include "net/net_game.h"
 #include "net/replication/names.h"
@@ -64,6 +68,27 @@ uint32_t simulatedTypes() {
         if (moves || types[type].predicted) mask |= 1u << type;
     }
     return mask;
+}
+
+bool hasJumped(const Scene& scene, const NetStateCopy::Body& before) {
+    const Rigidbody* body = scene.tryGet<Rigidbody>(before.entity);
+    return body && before.body && body->teleports != before.body->teleports;
+}
+
+// Move a body as it moves along with ground that goes by @p along in this tick, and went by @p alongLast in the one before.
+void carry(Scene& scene, EntityId entity, const glm::dmat4& along, const glm::dmat4& alongLast, float step) {
+    Transform* at = scene.tryGet<Transform>(entity);
+    if (!at) return;
+    const HierarchyOperations::Space parent = HierarchyOperations::bodySpaceOf(scene, HierarchyOperations::parentOf(scene, entity));
+    const glm::dvec3 place(glm::dmat4(parent.toWorld) * glm::dvec4(at->position, 1.0));
+    const glm::dvec3 to(along * glm::dvec4(place, 1.0));
+    if (Rigidbody* body = scene.tryGet<Rigidbody>(entity)) {
+        const glm::dvec3 last = place - glm::dvec3(body->linearVelocity * step);
+        const glm::dvec3 from(alongLast * glm::dvec4(last, 1.0));
+        body->linearVelocity = glm::vec3(to - from) / step;
+        body->tickVelocity   = body->linearVelocity;
+    }
+    at->position = glm::vec3(glm::dmat4(parent.fromWorld) * glm::dvec4(to, 1.0));
 }
 
 NetEnd endingOf(NetRefusal reason) {
@@ -155,22 +180,29 @@ void NetClient::Prediction::drop(size_t count) {
     outcomes.erase(outcomes.begin(), outcomes.begin() + static_cast<std::ptrdiff_t>(count));
 }
 
-void NetClient::beginTick(const InputCommand& command) {
+void NetClient::beginTick(const InputCommand& command, float before) {
     // Also with nothing to drive, so that the server's queue is as long as it should be once there is something.
     if (!isPlaying()) return;
     m_prediction.commands.push_back(command);
-    m_prediction.outcomes.emplace_back();
+    m_prediction.outcomes.emplace_back().drawn = m_interpolation.renderTick() - static_cast<double>(before);
     if (m_prediction.commands.size() > m_game.history()) m_prediction.drop(1);
+}
+
+NetClient::Outcome* NetClient::outcomeOf(uint32_t tick) {
+    const std::vector<InputCommand>& commands = m_prediction.commands;
+    // An earlier tick wraps round to an index past the end.
+    const size_t index = commands.empty() ? 0u : tick - commands.front().tick;
+    return index < m_prediction.outcomes.size() ? &m_prediction.outcomes[index] : nullptr;
 }
 
 void NetClient::endTick(const Scene& scene, uint32_t tick) {
     const Transform* at = scene.tryGet<Transform>(m_localEntity);
-    if (!at || m_prediction.commands.empty()) return;
-    const size_t index = tick - m_prediction.commands.front().tick;
-    if (index >= m_prediction.outcomes.size()) return;
+    Outcome* outcome    = outcomeOf(tick);
+    if (!at || !outcome) return;
     const CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity);
-    const auto controller = walk ? std::optional(*walk) : std::nullopt;
-    m_prediction.outcomes[index] = {at->position, predictedState(scene), controller};
+    outcome->position   = at->position;
+    outcome->state      = predictedState(scene);
+    outcome->controller = walk ? std::optional(*walk) : std::nullopt;
 }
 
 uint64_t NetClient::predictedState(const Scene& scene) {
@@ -273,11 +305,13 @@ void NetClient::reconcile(Scene& scene, uint32_t confirmedTick) {
 
     // The next answer can be for the same tick, and is compared with this one.
     Outcome& answered = m_prediction.outcomes[static_cast<size_t>(found - commands.begin())];
-    // On ground that rises or sinks, how high it stands is this end's own.
-    float& height = scene.get<Transform>(m_localEntity).position.y;
-    if (std::fabs(height - answered.position.y) <= groundTravel(scene, answered)) height = answered.position.y;
-    Outcome told{scene.get<Transform>(m_localEntity).position, predictedState(scene), std::nullopt};
-    if (CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity)) {
+    const uint64_t state = predictedState(scene);
+    glm::vec3& at = scene.get<Transform>(m_localEntity).position;
+    CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity);
+    // On ground that rises or sinks, how high it stands is this end's own, as the ground turns here at another moment than there.
+    if (state == answered.state && std::fabs(at.y - answered.position.y) <= groundTravel(scene, answered)) at.y = answered.position.y;
+    Outcome told{answered.drawn, at, state, std::nullopt};
+    if (walk) {
         if (answered.controller) *walk = answeredController(*walk, *answered.controller);
         // The physics step runs the walk before the controller does, so a replay starts from the answer's.
         if (const Rigidbody* body = scene.tryGet<Rigidbody>(m_localEntity)) {
@@ -288,7 +322,8 @@ void NetClient::reconcile(Scene& scene, uint32_t confirmedTick) {
     const Outcome predicted = std::exchange(answered, told);
     m_prediction.error = predicted.state != 0 ? glm::length(told.position - predicted.position) : 0.0f;
 
-    if (m_prediction.error <= rounding() && told.state == predicted.state) {
+    // Who is carried trails the ground by a tick of its speed, which differs by as much as the two ends' grounds differ in speed.
+    if (m_prediction.error <= rounding() + m_prediction.carriedOn && told.state == predicted.state) {
         m_prediction.saved.restore(scene);
     } else {
         // endReplay() sets the drawn offsets, once the replay has run.
@@ -312,6 +347,69 @@ std::optional<double> NetClient::serverTickOf(uint32_t tick) const {
     return static_cast<double>(static_cast<int64_t>(m_prediction.ranServerTick) + since);
 }
 
+void NetClient::readFromGround(Scene& scene, const SnapshotHeader& header) {
+    const Transform* own = scene.tryGet<Transform>(m_localEntity);
+    if (!own) return;
+    const CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity);
+    const std::vector<NetStateCopy::Body>& saved = m_prediction.saved.bodies();
+    const bool jumped = !saved.empty() && hasJumped(scene, saved.front());
+    const glm::vec3 before = m_prediction.carried;
+    Outcome* answered = outcomeOf(header.confirmedTick);
+
+    // In the air it is as far from where the server has it as when it left the ground.
+    glm::dmat4 along     = glm::translate(glm::dmat4(1.0), glm::dvec3(before));
+    glm::dmat4 alongLast = along;
+    const bool flies     = walk && !walk->grounded && header.ground != 0;
+    if (!flies || jumped) {
+        const EntityId under = newest(scene, header.ground);
+        const double drawn   = answered ? answered->drawn : m_interpolation.renderTick();
+        const double said    = static_cast<double>(header.serverTick);
+        m_prediction.ground  = predicts(under) ? EntityId{} : under;
+        along                = carriedAlong(groundAt(scene, said), groundAt(scene, drawn));
+        alongLast            = carriedAlong(groundAt(scene, said - 1.0), groundAt(scene, drawn - 1.0));
+        m_prediction.carried = glm::vec3(along * glm::dvec4(own->position, 1.0)) - own->position;
+    }
+    m_prediction.carriedOn = glm::distance(m_prediction.carried, before);
+    for (const Lease& lease : m_prediction.leases) {
+        const Rigidbody* body = scene.tryGet<Rigidbody>(lease.entity);
+        // It is where the server had it in the answered tick, so the ticks since have to run for it too.
+        if (lease.isNew && answered && body && !body->sleeping) answered->state = 0;
+    }
+    if (along == glm::dmat4(1.0) && alongLast == along) return;
+
+    const float step = 1.0f / static_cast<float>(m_game.tickRate);
+    carry(scene, m_localEntity, along, alongLast, step);
+    for (const Lease& lease : m_prediction.leases) carry(scene, lease.entity, along, alongLast, step);
+}
+
+glm::mat4 NetClient::groundAt(const Scene& scene, double tick) const {
+    return groundPose(scene, m_prediction.ground, [&](EntityId part, Transform& at) {
+        m_interpolation.poseAt(m_names.slotOf(scene, part), tick, at);
+    });
+}
+
+void NetClient::placeGround(Scene& scene, double tick) {
+    const EntityId ground = m_prediction.ground;
+    Rigidbody* body = scene.tryGet<Rigidbody>(ground);
+    if (!body || predicts(ground)) return;
+
+    HierarchyOperations::forSelfAndAncestors(scene, ground, [&](EntityId part) {
+        Transform* at = scene.tryGet<Transform>(part);
+        if (at) m_interpolation.poseAt(m_names.slotOf(scene, part), tick, *at);
+        return true;
+    });
+    const glm::mat4 from = groundAt(scene, tick - 1.0);
+    const glm::mat4 to   = groundAt(scene, tick);
+    const float rate     = static_cast<float>(m_game.tickRate);
+    body->linearVelocity  = glm::vec3(to[3] - from[3]) * rate;
+    body->angularVelocity = Physics::rotationBetween(glm::quat_cast(from), glm::quat_cast(to)) * rate;
+
+    // Who else stands on it goes back with it, or the player would meet them where they never stood.
+    scene.forEach<CharacterController, Transform>([&](EntityId rider, const CharacterController& walk, Transform& at) {
+        if (walk.groundEntity == ground && !predicts(rider)) m_interpolation.poseAt(m_names.slotOf(scene, rider), tick, at);
+    });
+}
+
 float NetClient::groundTravel(const Scene& scene, const Outcome& answered) const {
     const Rigidbody* body = scene.tryGet<Rigidbody>(m_localEntity);
     const CharacterController* walk = scene.tryGet<CharacterController>(m_localEntity);
@@ -331,22 +429,27 @@ float NetClient::groundTravel(const Scene& scene, const Outcome& answered) const
 }
 
 float NetClient::rounding() const {
-    // Half a step of the answer, half of where a replay started, and half a step of the speed over the ticks since, along each axis.
+    // Half a step of the answer, half of where a replay started, as much for the two places of the ground that carries it, and half a step of the speed over the ticks since, along each axis.
     const float seconds = static_cast<float>(m_prediction.commands.size()) / static_cast<float>(m_game.tickRate);
-    return glm::root_three<float>() * (Quantize::POSITION_STEP + 0.5f * Quantize::VELOCITY_STEP * seconds);
+    const float places  = m_prediction.ground ? 2.0f : 1.0f;
+    return glm::root_three<float>() * (places * Quantize::POSITION_STEP + 0.5f * Quantize::VELOCITY_STEP * seconds);
+}
+
+void NetClient::beginReplayTick(Scene& scene, uint32_t tick) {
+    m_prediction.replaying = true;
+    if (const Outcome* first = outcomeOf(tick)) placeGround(scene, first->drawn);
 }
 
 void NetClient::endReplay(Scene& scene) {
-    m_prediction.replaying = false;
+    if (std::exchange(m_prediction.replaying, false)) placeGround(scene, m_interpolation.renderTick());
     m_prediction.replay.clear();
     if (!std::exchange(m_prediction.corrected, false)) return;
 
     // Each body eases from where the player last saw it to where the replay put it, unless the server made it jump.
     for (const NetStateCopy::Body& saved : m_prediction.saved.bodies()) {
-        const Transform* at   = scene.tryGet<Transform>(saved.entity);
-        const Rigidbody* body = scene.tryGet<Rigidbody>(saved.entity);
+        const Transform* at = scene.tryGet<Transform>(saved.entity);
         if (!at) continue;
-        const bool jumped    = saved.body && body && body->teleports != saved.body->teleports;
+        const bool jumped    = hasJumped(scene, saved);
         const glm::vec3 seen = saved.transform.position + drawOffsetFor(saved.entity);
         correctDraw(scene, saved.entity, jumped ? at->position : seen);
         // Nor does a view it carries glide on from the place it left.
@@ -431,6 +534,9 @@ void NetClient::interpolate(Scene& scene, float deltaTime) {
         return predicts(entity) ? EntityId{} : entity;
     };
     m_interpolation.pose(scene, EntityResolver(drawn));
+    placeGround(scene, now);
+    const std::vector<Outcome>& outcomes = m_prediction.outcomes;
+    m_interpolation.dropBefore(outcomes.empty() ? now : std::min(now, outcomes.front().drawn));
 
     for (const DrawnFrom& body : m_prediction.returned) correctDraw(scene, body.entity, body.drawn);
     m_prediction.returned.clear();
@@ -719,6 +825,7 @@ void NetClient::onSnapshot(Scene& scene, ResourceManager& resources, Network::Bi
     if (described) {
         m_prediction.answered.clear();
         m_prediction.answered.add(scene, m_localEntity);
+        readFromGround(scene, header);
     }
     easeLeased(scene, takenFrom);
     // So that they are there by its tick.
@@ -759,9 +866,15 @@ bool NetClient::drive(Scene& scene, uint32_t slot, uint8_t generation) {
     const auto isOwn = [this](const Lease& lease) { return lease.entity == m_localEntity; };
     leases.erase(std::remove_if(leases.begin(), leases.end(), isOwn), leases.end());
 
+    m_prediction.ground  = {};
+    m_prediction.carried = glm::vec3(0.0f);
+
     // The server runs the ticks since the snapshot on the new entity without this input too.
     for (InputCommand& command : m_prediction.commands) command.clearInput();
-    m_prediction.outcomes.assign(m_prediction.commands.size(), Outcome{});
+    for (Outcome& outcome : m_prediction.outcomes) {
+        outcome.state = 0;
+        outcome.controller.reset();
+    }
     return true;
 }
 
@@ -800,7 +913,7 @@ void NetClient::recordPoses(const Scene& scene) {
     const Waiting& said = m_waiting.back();
     for (const NetSnapshotOutline::Described& body : said.outline.described) {
         const Transform* here = scene.tryGet<Transform>(newest(scene, body.slot));
-        m_interpolation.record(body.slot, said.tick, body.at, body.teleports, here);
+        m_interpolation.record(body.slot, said.tick, body.at, body.jumps, here);
     }
 }
 
@@ -825,7 +938,11 @@ bool NetClient::readPredicted(Scene& scene, bool switched) {
 }
 
 void NetClient::easeLeased(const Scene& scene, const std::vector<DrawnFrom>& takenFrom) {
-    for (const DrawnFrom& taken : takenFrom) correctDraw(scene, taken.entity, taken.drawn);
+    for (const DrawnFrom& taken : takenFrom) {
+        correctDraw(scene, taken.entity, taken.drawn);
+        // The replay moves it on, so endReplay() eases it again.
+        m_prediction.saved.add(scene, taken.entity);
+    }
     for (Lease& lease : m_prediction.leases) lease.isNew = false;
 }
 
@@ -919,6 +1036,7 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
         // Prefab::preload has reported it. The root stays, as the server still has an entity at this slot.
         scene.remove<PrefabInstance>(root);
     }
+    runPartsAtEachEnd(scene, root);
 
     // This end wrote these bytes, so a slot in them is one of its own.
     auto bySlot = [&](uint32_t slot) { return scene.liveAt(slot); };

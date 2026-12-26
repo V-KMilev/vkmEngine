@@ -157,9 +157,10 @@ class Clock {
         /**
          * @brief How far past the last tick this frame falls, 0..1 of a step.
          */
-        float fixedAlpha() const {
-            return m_fixedStep > 0.0f ? glm::clamp(m_accumulator / m_fixedStep, 0.0f, 1.0f) : 0.0f;
-        }
+        float fixedAlpha() const { return glm::clamp(ticksToFrame(), 0.0f, 1.0f); }
+
+        /// How many ticks this frame falls past the running one, or past the last between ticks: more than one while others of the frame are still to run.
+        float ticksToFrame() const { return m_fixedStep > 0.0f ? m_accumulator / m_fixedStep : 0.0f; }
 
         /**
          * @brief How far past the last tick this frame draws the world, in seconds.

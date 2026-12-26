@@ -41,17 +41,17 @@ class NetInterpolation {
          *
          * What it leaves out is as it was last said.
          *
-         * @param slot      The server's slot of the entity.
-         * @param tick      The server tick the snapshot names.
-         * @param at        Where the snapshot puts it.
-         * @param teleports Its body's Rigidbody::teleports. A change is drawn as a cut.
-         * @param here      Where this end has the entity, or null when it is not made yet. Read for its first pose.
+         * @param slot  The server's slot of the entity.
+         * @param tick  The server tick the snapshot names.
+         * @param at    Where the snapshot puts it.
+         * @param jumps How often it was put somewhere else at once. A change is drawn as a cut.
+         * @param here  Where this end has the entity, or null when it is not made yet. Read for its first pose.
          */
         void record(
             uint32_t slot,
             uint32_t tick,
             const std::optional<Transform>& at,
-            std::optional<uint8_t> teleports,
+            std::optional<uint8_t> jumps,
             const Transform* here
         );
 
@@ -98,6 +98,18 @@ class NetInterpolation {
          */
         void pose(Scene& scene, const EntityResolver& drawn);
 
+        /**
+         * @brief Find where the server had an entity at @p tick, which dropBefore() must have kept.
+         *
+         * @param slot The server's slot of the entity.
+         * @param tick The moment, in the server's ticks.
+         * @param at   Its position and rotation are written, unless the server has never moved the entity.
+         */
+        void poseAt(uint32_t slot, double tick, Transform& at) const;
+
+        /// Forget every pose that no moment at @p tick or later is made of.
+        void dropBefore(double tick);
+
         void clear() { *this = NetInterpolation{m_tickRate}; }
 
         size_t tracked() const { return m_tracks.size(); }
@@ -136,9 +148,9 @@ class NetInterpolation {
         /// Where the server said that the entities of one slot were.
         struct Track {
             SampleTrack history;
-            uint32_t    run       = 0;      ///< Of the next sample (SampleTrack::Sample::run). Each jump and each new entity begins another.
-            uint8_t     teleports = 0;      ///< As last said.
-            bool        hasMoved  = false;  ///< Whether the server has said another pose than the first one here.
+            uint32_t    run      = 0;      ///< Of the next sample (SampleTrack::Sample::run). Each jump and each new entity begins another.
+            uint8_t     jumps    = 0;      ///< As last said.
+            bool        hasMoved = false;  ///< Whether the server has said another pose than the first one here.
         };
 
         /// Whether the entity at @p slot is a bone of an inactive ragdoll, which the animation poses, as last marked.

@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include "core/frame/body_pose.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
@@ -35,6 +36,7 @@ void teleport(Scene& scene, EntityId id, const Transform& to) {
     }
     // After the mark, which forgets the last one.
     if (self) self->teleportFacing = to.rotation;
+    else ++scene.getOrAdd<NetJumps>(id).count;
 }
 
 } // namespace Vkm::Engine

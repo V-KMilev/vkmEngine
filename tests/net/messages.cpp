@@ -18,6 +18,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "io/scene/entity_mapping.h"
 #include "net/net_events.h"
+#include "net/replication/silence.h"
 #include "system/script/behavior.h"
 #include "system/script/behaviors.h"
 #include "system/script/game_handles.h"
@@ -232,6 +233,7 @@ TEST("offline a message names what a client could name to a server: the world's 
         const EntityId part  = scene.createEntity();
         const EntityId local = scene.createEntity();
         HierarchyOperations::setParent(scene, part, made);
+        runPartsAtEachEnd(scene, made);
         scene.add(local, NetLocal{});
         for (const EntityId on : {loaded, made, part, local}) {
             PlayCard card;

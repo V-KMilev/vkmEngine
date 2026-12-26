@@ -76,7 +76,7 @@ class NetServer {
         /// Take the command that each player's entity runs in this tick.
         void beginTick(uint32_t tick);
 
-        /// Remember where every player is at the end of @p tick, for rewind().
+        /// Remember where every player and its ground are at the end of @p tick, for rewind().
         void endTick(const Scene& scene, uint32_t tick);
 
         /// Send each player who has the Welcome a snapshot of this tick, or the scene to load when it does not have this world yet.
@@ -101,7 +101,7 @@ class NetServer {
         bool letDrive(PlayerId player, EntityId entity);
 
         /**
-         * @brief Put every player but @p shooter where @p shooter saw them.
+         * @brief Put every player but @p shooter where @p shooter saw them, and moving ground that carries @p shooter, with the shooter on it.
          *
          * @param scene   The world to rewind.
          * @param shooter When no player drives it, nobody is moved.
@@ -245,6 +245,9 @@ class NetServer {
          * Its input so far was for the one before.
          */
         void drive(Seat& seat, EntityId entity);
+
+        /// Note what carries the character of @p seat at the end of @p tick (Seat::ground).
+        void followGround(const Scene& scene, Seat& seat, uint32_t tick);
 
         /// The seat that drives @p entity, or null when none does.
         Seat* driverOf(EntityId entity) const;

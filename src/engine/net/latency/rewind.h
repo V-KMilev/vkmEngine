@@ -12,13 +12,13 @@
 namespace Vkm::Engine {
 
 /**
- * @brief Remembers where every player was, so that the server can judge a shot at the moment its shooter saw.
+ * @brief Remembers where every player was, and what carries them, so that the server can judge a shot at the moment its shooter saw.
  *
  * Anything else is judged against the present.
  */
 class NetRewind {
     public:
-        /// Remember @p ticks ticks of every player.
+        /// Remember @p ticks ticks of each.
         explicit NetRewind(uint32_t ticks) : m_ticks(ticks) {}
         ~NetRewind() = default;
 
@@ -41,27 +41,22 @@ class NetRewind {
         /**
          * @brief Find where an entity was at a moment, which may fall between two ticks.
          *
-         * @param entity   The player asked about.
+         * @param entity   The one asked about.
          * @param tick     In the server's ticks. For a moment outside the history the nearest pose kept is given.
-         * @param position Filled with where it was.
-         * @param rotation Filled with how it was turned.
-         * @return False when nothing is remembered for that entity.
+         * @param position Filled with where it was. Left as it is when nothing is remembered for that entity.
+         * @param rotation Filled with how it was turned, or left as it is.
          */
-        bool poseAt(EntityId entity, double tick, glm::vec3& position, glm::quat& rotation) const;
+        void poseAt(EntityId entity, double tick, glm::vec3& position, glm::quat& rotation) const;
 
-        /**
-         * @brief Forget an entity, as another player may take its slot.
-         *
-         * @param entity The departed player's entity.
-         */
-        void forget(EntityId entity);
+        /// Forget whoever was not remembered at @p tick, the newest.
+        void dropGone(uint32_t tick);
 
         void clear() { m_tracks.clear(); }
 
     private:
         uint32_t m_ticks;
 
-        std::unordered_map<uint32_t, SampleTrack> m_tracks;
+        std::unordered_map<uint64_t, SampleTrack> m_tracks;  ///< By the whole id, as a slot is used again.
 };
 
 } // namespace Vkm::Engine

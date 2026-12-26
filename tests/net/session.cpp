@@ -30,6 +30,7 @@
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/camera.h"
+#include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "io/project/project.h"
@@ -380,13 +381,11 @@ TEST("whenever a server goes quiet its client has its world, after short lives o
     CHECK(rounds > 20);
 }
 
-TEST("a project's component naming an entity travels, naming the client's entity for the server's") {
-    NetSchema::replicate<Leash>();
-    Match match;
-    Scene& server = match.server.scene();
+TEST("a NetLocal entity, a static body, a camera and a screen stay off the wire") {
     Match match;
     Scene& server = match.server.scene();
     // Part of the world that each end loads, so the server names them by their slots.
+    std::vector<EntityId> local, still, eyes, screens;
     for (Game* game : {&match.server, &match.client}) {
         Scene& scene = game->scene();
         const EntityId spinner = addCrate(scene, {8.0f, 3.0f, 0.0f});
@@ -394,14 +393,17 @@ TEST("a project's component naming an entity travels, naming the client's entity
         scene.add(spinner, NetLocal{});
         local.push_back(spinner);
         still.push_back(addBody(scene, {-8.0f, 1.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static));
-        game->engine().net().setWorld(1, scene);
+        screens.push_back(scene.createEntity());
+        scene.add(screens.back(), UICanvas{});
+        scene.add(screens.back(), Transform{}).position.y = 5.0f;
+        eyes.push_back(addEye(*game));
     }
 
     const glm::quat turned = Math::fromYawPitch(glm::radians(60.0f), glm::radians(-10.0f));
     match.play(60, [&](int frame) {
         Scene& client = match.client.scene();
         if (frame == 20) {
-            server.get<Transform>(local[0]).position.y = 9.0f;
+            for (const EntityId one : {local[0], still[0], eyes[0], screens[0]}) server.get<Transform>(one).position.y = 9.0f;
             client.get<Transform>(eyes[1]).rotation = turned;
         }
         if (frame < 60) return;
@@ -409,7 +411,9 @@ TEST("a project's component naming an entity travels, naming the client's entity
         CHECK(positionOf(client, local[1]).y == 3.0f);
         CHECK(positionOf(client, still[1]).y == 1.0f);
         CHECK(positionOf(client, eyes[1]).y == 5.0f);
+        CHECK(positionOf(client, screens[1]).y == 5.0f);
         CHECK(client.get<Transform>(eyes[1]).rotation == turned);
+        for (const EntityId one : {local[1], still[1], eyes[1], screens[1]}) CHECK(match.clientNet().simulates(client, one));
         CHECK(!match.clientNet().simulates(client, sameSlot(client, match.crates[0])));
     });
 }
@@ -588,6 +592,39 @@ TEST("a client predicts the bodies its character pushes") {
 
     CHECK(leased);
     CHECK(ahead > 0.0f);
+}
+
+TEST("a ball that rolls as a player first touches it is drawn rolling on, and does not jump ahead by the lag") {
+    const float speed = 3.0f, radius = 0.3f;
+    const int lag = 5;  // In frames, each way.
+    EntityId ball;
+    Match match([&](Scene& scene) { ball = addBody(scene, {8.0f, radius, 0.0f}, capsule(radius, 0.0f)); });
+    Relay relay(match.port, {}, 2 * 2 * lag);
+    bool  leased = false;
+    float drawn  = 0.0f, most = 0.0f;
+    match.play(360, [&](int frame) {
+        Scene& server = match.server.scene();
+        Scene& client = match.client.scene();
+        if (frame == 120) {
+            Rigidbody& body = bodyOf(server, ball);
+            server.get<Transform>(ball).position = {-0.5f, radius, 0.0f};
+            body.linearVelocity  = {speed, 0.0f, 0.0f};
+            body.angularVelocity = {0.0f, 0.0f, -speed / radius};
+            body.angularDamping  = 0.0f;
+        }
+        if (frame == 140) match.hold(Key::D);
+        const EntityId copy = sameSlot(client, ball);
+        const float moved   = positionOf(client, copy).x - std::exchange(drawn, positionOf(client, copy).x);
+        if (frame <= 160) return;
+        leased = leased || match.clientNet().simulates(client, copy);
+        most   = std::max(most, moved);
+    }, &relay);
+
+    std::printf("  at most %.3f m in a frame\n", most);
+    CHECK(leased);
+    // What it rolls while a command and its answer are on their way fades over many frames.
+    const float step = speed / static_cast<float>(TICK_RATE);
+    CHECK(most < step + 0.2f * 2.0f * static_cast<float>(lag) * step);
 }
 
 TEST("what the client does not own is drawn between two server poses, behind the server by its delay, also when every other snapshot is lost") {

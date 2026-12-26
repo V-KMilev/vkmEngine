@@ -169,7 +169,7 @@ void Engine::replayTicks() {
     m_parts->debug.setMuted(true);
     for (const InputCommand& command : m_frame.net.replayCommands()) {
         PROFILE_SCOPE("Replay");
-        m_frame.net.beginReplayTick(command);
+        m_frame.net.beginReplayTick(m_frame.scene, command);
         for (auto& stage : m_systemsByStage) {
             for (auto& system : stage) {
                 if (system->isReplayed()) system->fixedUpdate(m_frame);
@@ -200,7 +200,7 @@ void Engine::runTicks() {
         ticked = true;
         m_parts->debug.beginTick();
         m_frame.input.beginTick(m_frame.clock.tick());
-        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command());
+        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command(), m_frame.clock.ticksToFrame());
         runStages(&System::fixedUpdate);
 
         // Kept, so that it can be compared with the server's answer.
