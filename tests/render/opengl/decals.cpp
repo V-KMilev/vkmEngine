@@ -311,10 +311,16 @@ TEST("a decal gives the surface under it all that its material says") {
     dent.normalTexture = texture(r, "test:tilt", 4, TextureUsage::Normal, [](uint32_t, uint32_t) {
         return glm::vec4(0.85f, 0.5f, 0.0f, 0.0f);
     });
-    const MaterialHandle tilt = r.add(std::move(dent), "test:dent");
+    dent.normalScale = 1.4f;
+    // The floor as that decal leaves it, in a material of its own.
+    MaterialAsset dented = dent;
+    dented.albedo = {0.5f, 0.5f, 0.5f, 1.0f};
+    const MaterialHandle tilt     = r.add(std::move(dent), "test:dent");
+    const MaterialHandle tiltMesh = r.add(std::move(dented), "test:dented");
     const glm::vec3 toward(-4.0f, 0.0f, 0.0f);
     const glm::vec3 away(4.0f, 0.0f, 0.0f);
-    for (const glm::vec3& at : {toward, away}) stain(scene, tilt, at, glm::vec3(1.0f));
+    const EntityId towardLamp = stain(scene, tilt, toward, glm::vec3(1.0f));
+    stain(scene, tilt, away, glm::vec3(1.0f));
 
     // Red across the first quarter of the map, and blue across the rest; its material repeats and shifts it, on a mesh alone.
     constexpr uint32_t TEXELS = 64;
@@ -331,7 +337,11 @@ TEST("a decal gives the surface under it all that its material says") {
     constexpr float WIDE = 2.0f;
     for (const glm::vec3& at : {onFloor, onSheet}) stain(scene, quartered, at, glm::vec3(1.0f), LandsOn::All, {WIDE, WIDE, 0.4f});
 
-    const std::vector<Picture> frames = screen.shots({[&] { scene.get<Decal>(paint).material = rough; }});
+    const std::vector<Picture> frames = screen.shots({[&] {
+        scene.get<Decal>(paint).material = rough;
+        scene.destroyEntity(towardLamp);
+        place(scene, shapes.cube, tiltMesh, toward, {2.0f, 0.01f, 2.0f});
+    }});
     REQUIRE(frames.size() == 2u);
     const glm::vec3 shine = seenAt(frames[0], scene, eye, glm::vec3(0.0f));
     const glm::vec3 dull  = seenAt(frames[1], scene, eye, glm::vec3(0.0f));
@@ -344,6 +354,9 @@ TEST("a decal gives the surface under it all that its material says") {
     sayColor("turned toward the lamp", lit);
     sayColor("turned away", dark);
     CHECK(luminance(lit) > 2.0f * luminance(dark));
+    const glm::vec3 onMesh = seenAt(frames[1], scene, eye, toward);
+    sayColor("a mesh of that map", onMesh);
+    CHECK_NEAR(luminance(onMesh), luminance(lit), 0.03f * luminance(lit));
     // Its red covers nothing, as its albedo's alpha is 0: the floor's gray shows.
     CHECK(!reddish(lit));
 

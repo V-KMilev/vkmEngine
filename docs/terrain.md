@@ -24,7 +24,7 @@ The ground is saved in a `.terrain` file of the project. The editor's Save write
 
 It is cooked and loaded like every other asset ([io](io/using.md#assets)). A terrain with a fault is neither drawn nor solid, and the log says why: more plant layers than `TerrainAsset::MAX_FOLIAGE`, or heights that do not fit its grid.
 
-**Give the four layers' materials maps of one size,** 1024 or 2048 texels a side. The ground draws from arrays of its own, where the largest map of any layer sets the size of all four. Those arrays take 43 MiB of video memory at 1024 texels, 171 at 2048 and 683 at 4096, beside the maps themselves.
+**A layer looks as its material does on a mesh,** its bumps as strong too (`normalScale`). Give the four layers' materials maps of one size, 1024 or 2048 texels a side. The ground draws from arrays of its own, where the largest map of any layer sets the size of all four. Those arrays take 43 MiB of video memory at 1024 texels, 171 at 2048 and 683 at 4096, beside the maps themselves.
 
 **The ground at a point.** `strongestLayerAt` names the layer with the largest share at a point, blended between the grid's points as the picture blends them. `terrainLayerAt` (`ecs/component/landscape/terrain.h`) asks the same of a point in the world, on the terrain of an entity. With a character's `CharacterController::groundEntity`, it says whether it stands on grass or on gravel. `Terrain::groundSounds` names what each layer sounds like underfoot ([Footsteps](audio/using.md#footsteps)).
 

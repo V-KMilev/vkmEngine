@@ -1,6 +1,7 @@
 /** A billboard particle: a soft round sprite or a frame of the emitter's texture, tinted by its color. An additive one gives off its color, an alpha one gives off its emission's share of its color and is lit as a ball for the rest, and a distortion one bends the scene behind it. */
 
 #include "camera.glsl"
+#include "normal_map.glsl"
 #include "shade.glsl"
 
 layout(binding = PARTICLE_SLOT_NORMAL) uniform sampler2DArray u_normalMap;  ///< Read while u_normalMapped.
@@ -72,11 +73,11 @@ void main() {
         float reach    = length(facing);
         vec2  c        = reach > 1e-6 ? facing / reach * min(r, 1.0) : vec2(0.0);
         float toEye    = sqrt(max(1.0 - dot(c, c), 0.0));
-        // A normal map's folds in place of the ball, turned with the card: x and y stored, z rebuilt.
+        // A normal map's folds in place of the ball, turned with the card.
         if (u_normalMapped == 1) {
-            vec2 folds = sheetRead(u_normalMap, u_normalMapLayer).rg * 2.0 - 1.0;
-            c     = card * folds;
-            toEye = sqrt(max(1.0 - dot(folds, folds), 0.0));
+            vec3 folds = mapNormal(sheetRead(u_normalMap, u_normalMapLayer).rg, 1.0);
+            c     = card * folds.xy;
+            toEye = folds.z;
         }
         vec3  n        = normalize(camRight * c.x + camUp * c.y + camBack * toEye);
         float wrap     = 0.5 + 0.5 * dot(n, vLightDir);

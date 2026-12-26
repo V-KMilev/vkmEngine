@@ -132,7 +132,7 @@ A `Decal` (`src/engine/ecs/component/effect/decal.h`) lays a material on the sur
 It lays its material's color, surface and normal map on the surface before the surface is lit, so it is lit and shadowed as that surface is, by baked shadows too:
 
 - **Color.** The material's albedo, and its albedo map's alpha as the decal's shape. The material's opacity is the share of its color that covers: at 0 the surface keeps its own color, as under a dent or a wet mark.
-- **Surface.** Its roughness, metallic and occlusion, and its normal map, over the whole shape. So wet paint shines on a dry wall, and a dent catches the light. Its occlusion multiplies the surface's. Without a normal map it keeps the surface's own bumps, as thin paint does; with one, its shape takes their place.
+- **Surface.** Its roughness, metallic and occlusion, and its normal map, over the whole shape. So wet paint shines on a dry wall, and a dent catches the light. Its occlusion multiplies the surface's. Without a normal map it keeps the surface's own bumps, as thin paint does; with one, its shape takes their place, as strong as on a mesh of that material (`normalScale`).
 
 A decal reads its material's albedo map, its normal map, and its combined roughness and metallic map, the engine's or glTF's. It reads no occlusion map and no separate roughness or metallic map: their values stand alone. It lays no emission, clear coat, sheen, subsurface or transmission, so a decal does not glow.
 

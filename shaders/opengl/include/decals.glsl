@@ -1,5 +1,7 @@
 /** The view's decals as GLDecalBins holds them: their records, from the first drawn, their materials, and for each cell of a grid over those in sight a bit for each decal whose box reaches it. A gap, which lands on nothing, lays nothing. The prepass's surfaces take the decals from one draw of every box (scene/decal); the alpha-masked and transparent ones lay them per fragment from the cells, in the forward programs built with DECAL_CELLS. Both compute a decal's layer here, alike. Define DECAL_CELLS_WRITE before including it to bin, DECAL_BOXES to draw the boxes; with neither, layDecals lays them on a forward fragment, which needs camera.glsl and surface.glsl first. */
 
+#include "normal_map.glsl"
+
 struct Decal {
     vec4  toBox[3];   ///< World to its unit cube: a point p lies at dot(row, vec4(p, 1)).
     vec4  tint;       ///< Its color, and its strength in w.
@@ -120,11 +122,9 @@ bool decalLayer(out DecalLayer layer, uint decal, uint landsOn, vec3 P, vec3 Ng,
     layer.surfaceShare = shape;
     // A normal map's shape lies on the geometric normal in the box's frame.
     if ((maps & DECAL_MAP_NORMAL) != 0u) {
-        const vec3  T  = normalize(d.toBox[0].xyz - Ng * dot(Ng, d.toBox[0].xyz));
-        const vec3  B  = normalize(d.toBox[1].xyz - Ng * dot(Ng, d.toBox[1].xyz));
-        const vec2  xy = (surfaceTexel.xy * 2.0 - 1.0) * m.surface.w;
-        const float z  = sqrt(max(0.0, 1.0 - dot(xy, xy)));
-        layer.normal      = normalize(T * xy.x + B * xy.y + Ng * z);
+        const vec3 T = normalize(d.toBox[0].xyz - Ng * dot(Ng, d.toBox[0].xyz));
+        const vec3 B = normalize(d.toBox[1].xyz - Ng * dot(Ng, d.toBox[1].xyz));
+        layer.normal      = normalize(mat3(T, B, Ng) * mapNormal(surfaceTexel.xy, m.surface.w));
         layer.normalShare = shape;
     }
     return true;
