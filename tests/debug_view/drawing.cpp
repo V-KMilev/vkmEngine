@@ -79,7 +79,7 @@ struct Drawn {
 
 } // namespace
 
-TEST("a category of the scene's components is drawn only while it is shown, and never the camera the frame looks through") {
+TEST("a category of the scene's components is drawn while it is shown, else for the focus alone, and never the camera the frame looks through") {
     Drawn seen;
     const EntityId lamp = seen.at(glm::vec3(0.0f));
     seen.frame.scene.add(lamp, generateLight(LightType::Point));
@@ -96,6 +96,17 @@ TEST("a category of the scene's components is drawn only while it is shown, and 
     off.active = false;
     seen.frame.scene.add(seen.at({5.0f, 0.0f, 0.0f}), off);
     CHECK(seen.lines() > 0u);
+
+    seen.draw.setShown(DebugCategory::Cameras, false);
+    seen.frame.scene.add(seen.at({50.0f, 0.0f, 0.0f}), generateLight(LightType::Point));
+    seen.draw.setShown(DebugCategory::Selection, true);
+    CHECK(seen.lines() == 0u);
+    DebugFocus focus;
+    focus.entities = {lamp};
+    seen.draw.setFocus(focus);
+    CHECK(seen.lines() > 0u);
+    // Around the lamp in the focus, and nothing of the other.
+    CHECK(glm::distance(seen.drawn.center(), glm::vec3(0.0f)) < 1e-3f);
 }
 
 TEST("a mesh collider is drawn by the edges of its shape, where the collider stands") {

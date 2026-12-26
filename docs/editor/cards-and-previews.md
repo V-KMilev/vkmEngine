@@ -50,7 +50,7 @@ A marker is what a click picks where there is no mesh. A light, a camera, a prob
 
 The shapes in the world, such as colliders, the boxes of decals, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)), and `DebugViewSystem` draws them from the scene. A collider made of a mesh is drawn by the edges where its surface ends or turns sharply (`MeshEdges`), because all its triangles would be too many to read. A line that the editor gives `DebugDraw` shows one frame late.
 
-Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). The project's file for this person lists the kinds that are off in the editor's view, and the kinds that are on while the game has the view (`GizmoVisibility`). So a new kind shows from the start, and never over the game.
+Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). The project's file for this person lists the kinds that are off in the editor's view, and the kinds that are on while the game has the view (`GizmoVisibility`). So a new kind shows from the start, and never over the game. In the editor's view, what is selected shows its marker and its shapes though their kind is off: the shapes are then lines of the category `Selection`.
 
 ## Shader hot reload
 
