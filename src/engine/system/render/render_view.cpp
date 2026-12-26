@@ -29,6 +29,7 @@
 #include "ecs/component/light/reflection_probe.h"
 #include "ecs/settings/environment.h"
 #include "core/frame/water/water_data.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/frame_context.h"
 #include "core/frame/hidden_set.h"
 #include "core/frame/pose_buffer.h"
@@ -509,6 +510,8 @@ void RenderView::build(const Scene& scene, const FrameProducts& products, DecalT
     buildIrradianceVolume(*this, scene);
     const WaterData* water = scene.findState<WaterData>();
     lists.waves = water ? water->waves() : WaveFrame{};
+    const WeatherData* over = scene.findState<WeatherData>();
+    weather = over ? *over : WeatherData{};
 
     // A buffer holding no slices posed nothing, so it is passed on as null.
     const PoseBuffer* poses = products.poses;

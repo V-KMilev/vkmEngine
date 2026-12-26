@@ -37,6 +37,7 @@
 #include "core/frame/hidden_set.h"
 #include "base/math/aabb.h"
 #include "core/frame/water/water_data.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/frame/pose_buffer.h"
 #include "io/project/render_settings.h"
 #include "core/frame/terrain_frame.h"
@@ -258,6 +259,7 @@ void VisibilitySystem::update(FrameContext& ctx) {
     RenderObjects& objects = m_result.objects;
     objects.visible.clear();
     objects.scene.clear();
+    objects.swaying.clear();
     objects.viewmodels.clear();
     objects.viewmodelCasters.clear();
     objects.changed.clear();
@@ -369,7 +371,7 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     const FollowCamera* follow = scene.tryGet<FollowCamera>(m_result.cameraEntity);
     if (follow && follow->tooNear) cull.figure = follow->carrier;
 
-    // No material is read: a material edited changes nothing here.
+    // The materials are no source, or one that a game colors anew in each frame would let nothing rest: a sway changed in play waits until its object is worked out again.
     const ResourceManager& resources = ctx.resources;
     cull.sources = {
         scene.epoch(),
@@ -581,10 +583,13 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
 
     const bool throughAnEye = cull.sources.throughAnEye;
     const bool viewmodel    = throughAnEye && mesh.seenBy == SeenBy::Viewmodel;
+    const bool sways        = !skinned && !isWater && !viewmodel;
+    const float sway = sways ? cull.frame.resources.get(mesh.material).sway : 0.0f;
+    out.bounds = Wind::roomToSway(out.bounds, out.model, sway);
     // A fixed object is cached between frames. Water with waves is not fixed, as a picture held of it would freeze them.
     const bool fixed = !mesh.movable && !skinned && !waves && !viewmodel;
     const auto named = water ? static_cast<uint16_t>(cull.waters->indexOf(slot) + 1u) : uint16_t{0};
-    out.draw      = ObjectDraw{mesh.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed, mesh.color};
+    out.draw      = ObjectDraw{mesh.mesh, mesh.material, slice ? slice->count : 0u, named, sway, viewmodel, fixed, mesh.color};
     out.skinFirst = slice ? slice->first : 0u;
     out.entity    = entity;
     out.base      = mesh.mesh;
@@ -599,9 +604,13 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
     const bool casts    = mesh.castShadows && !waves;
     const Listing mover = out.facts.notTheEye ? Listing::EyeBody : Listing::Caster;
     if (viewmodel)              out.listing = casts ? Listing::ViewmodelCaster : Listing::Viewmodel;
-    else if (!eyeOnly && casts) out.listing = fixed ? Listing::FixedCaster : mover;
+    else if (!eyeOnly && casts) out.listing = fixed ? fixedCaster(sway) : mover;
     else if (!eyeOnly)          out.listing = Listing::Drawn;
     return out;
+}
+
+VisibilitySystem::Listing VisibilitySystem::fixedCaster(float sway) {
+    return sway > 0.0f ? Listing::SwayingCaster : Listing::FixedCaster;
 }
 
 bool VisibilitySystem::stillHasComponents(const Cull& cull, uint32_t i, const MeshFacts& cached) {
@@ -749,11 +758,12 @@ void VisibilitySystem::writePlants(const Cull& cull, size_t g) {
         now.bounds        = Math::transform(placement.model, plant.bounds);
         now.draw.mesh     = plant.meshAt(distance);
         now.draw.material = plant.material;
+        now.draw.sway     = plant.sway;
         now.draw.fixed    = true;
         now.entity        = placement.entity;
         now.base          = plant.mesh;
         now.key           = objectKey(placement.entity, p);
-        now.listing       = plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn;
+        now.listing       = plant.castShadows && placement.castShadows ? fixedCaster(plant.sway) : Listing::Drawn;
 
         const bool otherLevels = setLevels(m_result.objects.levels[p], plant);
         const float seen = seenNearness(now.bounds, plant.maxDistance, context);
@@ -805,7 +815,7 @@ void VisibilitySystem::seePlants(const Cull& cull, size_t g) {
             objects.keys[p]      = objectKey(placement.entity, p);
             m_result.entities[p] = placement.entity;
         }
-        ObjectState state{plant.castShadows && placement.castShadows ? Listing::FixedCaster : Listing::Drawn};
+        ObjectState state{plant.castShadows && placement.castShadows ? fixedCaster(plant.sway) : Listing::Drawn};
         float seen = 0.0f;
         if (allWhole) seen = Culling::WHOLE;
         else if (inView) seen = seenNearness(objects.bounds[p], plant.maxDistance, context);
@@ -899,7 +909,9 @@ bool VisibilitySystem::gatherLists(uint32_t total) {
                 if (std::memcmp(&state, quiet, sizeof(state)) == 0) continue;
                 const auto i = static_cast<uint32_t>(at + k);
                 if (state.visible) objects.visible.push_back(i);
-                if (state.listing == Listing::FixedCaster) objects.scene.push_back(i);
+                const bool sways = state.listing == Listing::SwayingCaster;
+                if (sways || state.listing == Listing::FixedCaster) objects.scene.push_back(i);
+                if (sways && objects.windy) objects.swaying.push_back(i);
                 if (state.listing == Listing::Caster || state.listing == Listing::EyeBody) m_movers.push_back(i);
                 if (state.listing == Listing::Drawn) m_shadowless.push_back(i);
                 const bool held = state.listing == Listing::Viewmodel || state.listing == Listing::ViewmodelCaster;
@@ -923,6 +935,7 @@ bool VisibilitySystem::gatherLists(uint32_t total) {
     }
     const auto shadesThem = [&](uint32_t i) { return m_objects[i].listing == Listing::Caster; };
     std::copy_if(m_movers.begin(), m_movers.end(), std::back_inserter(objects.viewmodelCasters), shadesThem);
+    objects.viewmodelCasters.insert(objects.viewmodelCasters.end(), objects.swaying.begin(), objects.swaying.end());
     return warned;
 }
 

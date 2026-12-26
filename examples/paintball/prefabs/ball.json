@@ -110,7 +110,8 @@
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Script": {
           "behaviors": [

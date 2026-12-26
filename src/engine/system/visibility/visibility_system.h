@@ -47,6 +47,7 @@ class VisibilitySystem : public System {
             Caster,           ///< A shadow caster that is not fixed: the second run, and `viewmodelCasters`.
             EyeBody,          ///< The same, but unseen by the eye: the second run alone.
             FixedCaster,      ///< A fixed shadow caster: the first run.
+            SwayingCaster,    ///< The same, but one a wind bends: `swaying` as well while a wind blows.
             Viewmodel,        ///< Part of a viewmodel, casting no shadow: `viewmodels` once the camera sees it.
             ViewmodelCaster,  ///< The same, but casting one: `viewmodelCasters` as well.
         };
@@ -236,6 +237,9 @@ class VisibilitySystem : public System {
          * None when it draws nothing.
          */
         static std::optional<ObjectColumns> workOut(const Cull& cull, uint32_t i);
+
+        /// The listing of a fixed caster whose material sways by @p sway.
+        static Listing fixedCaster(float sway);
 
         /// Whether cached fixed mesh @p i's entity still has the components that @p cached was worked out from.
         static bool stillHasComponents(const Cull& cull, uint32_t i, const MeshFacts& cached);

@@ -154,8 +154,8 @@ std::string prefixOf(uint64_t serial) {
 }
 
 // A key of what TerrainPlantLayers::of reads: the terrain, as two may share a version. While it holds, so do the layers.
-uint64_t layerInputsOf(const TerrainAsset& terrain, uint64_t meshes) {
-    const std::array<uint64_t, 3> read = {terrain.uid(), terrain.version(), meshes};
+uint64_t layerInputsOf(const TerrainAsset& terrain, uint64_t meshes, uint64_t materials) {
+    const std::array<uint64_t, 4> read = {terrain.uid(), terrain.version(), meshes, materials};
     return fnv1a64Words(read.data(), read.size());
 }
 
@@ -390,7 +390,7 @@ void TerrainSystem::queueChunks(Ground& ground, const GridRegion& region) {
 }
 
 bool TerrainSystem::followLayers(const ResourceManager& resources, Made& made, const TerrainAsset& terrain) {
-    const uint64_t inputs = layerInputsOf(terrain, m_meshesMoved);
+    const uint64_t inputs = layerInputsOf(terrain, m_meshesMoved, resources.revision<MaterialAsset>());
     if (inputs == made.layersFrom) return false;
     made.layersFrom = inputs;
     auto layers = std::make_shared<const TerrainPlantLayers>(TerrainPlantLayers::of(terrain, resources));

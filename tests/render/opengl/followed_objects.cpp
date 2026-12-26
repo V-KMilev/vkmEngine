@@ -25,6 +25,7 @@
 #include "core/frame/host_view.h"
 #include "core/frame/pose_buffer.h"
 #include "core/frame/render_objects.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/frame_work.h"
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
@@ -166,7 +167,7 @@ class Followed : Gpu {
             }
             const EntityId id = m_live[pick(m_live.size())];
             Mesh& mesh = scene().get<Mesh>(id);
-            switch (pick(20)) {
+            switch (pick(21)) {
                 case 0:
                     spawn();
                     break;
@@ -243,6 +244,12 @@ class Followed : Gpu {
                 case 19:
                     mesh.color = 0.25f * glm::vec3(static_cast<float>(1 + pick(8)), 4.0f, 4.0f);
                     break;
+                case 20: {
+                    // A wind comes up, or dies down.
+                    glm::vec2& wind = scene().state<WeatherData>().wind.velocity;
+                    wind.x = wind.x > 0.0f ? 0.0f : 8.0f;
+                    break;
+                }
             }
         }
 
@@ -406,6 +413,7 @@ class Followed : Gpu {
             MaterialAsset made;
             made.type          = MaterialType::AlphaMask;
             made.albedoTexture = map;
+            made.sway          = 0.3f;
             return m_frame.resources.add(std::move(made), name);
         }
 

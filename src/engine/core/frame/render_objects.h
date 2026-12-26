@@ -26,6 +26,8 @@ struct ObjectDraw {
 
     uint16_t water = 0;  ///< 1 + its Water's place in RenderObjects::waters, 0 for none. A posed mesh is never water.
 
+    float sway = 0.0f;  ///< Its material's (MaterialAsset::sway), so how far the wind bends it. 0 for water, a viewmodel and a skinned mesh.
+
     bool viewmodel = false;  ///< Drawn through CameraData::viewmodelViewProjection.
 
     bool fixed = false;  ///< A mesh the cull can keep: not movable (Mesh::movable), not skinned, not moved by waves and not a viewmodel. While RenderObjects::fixedSerial holds, only its level of detail changes.
@@ -37,7 +39,7 @@ struct ObjectDraw {
 
     bool operator==(const ObjectDraw& other) const {
         return mesh == other.mesh && material == other.material && skinCount == other.skinCount
-            && water == other.water && viewmodel == other.viewmodel && fixed == other.fixed && color == other.color;
+            && water == other.water && sway == other.sway && viewmodel == other.viewmodel && fixed == other.fixed && color == other.color;
     }
 
     bool operator!=(const ObjectDraw& other) const { return !(*this == other); }
@@ -91,9 +93,13 @@ struct RenderObjects {
     uint32_t fixedCasterCount = 0;  ///< How many of `scene` are fixed and cast a shadow: its first run.
     uint32_t casterCount      = 0;  ///< How many of `scene` cast a shadow: its first two runs.
 
+    bool windy = false;  ///< Whether a wind blows in this frame and bends what sways (ObjectDraw::sway).
+
+    std::vector<uint32_t> swaying;  ///< The fixed casters that a wind bends in this frame, in object order; empty in still air. What is baked finds them in the first run of `scene` as ever, and a shadow that is kept from frame to frame leaves them out.
+
     std::vector<uint32_t> viewmodels;  ///< Those of `visible` that are parts of a viewmodel.
 
-    std::vector<uint32_t> viewmodelCasters;  ///< What casts on them under the sun and is not fixed; empty while they are. First the parts of a viewmodel, in view or not, which cast on nothing else and are not in `scene`. Then the second run of `scene`, without the body that the eye does not see (SeenBy::AllButEye).
+    std::vector<uint32_t> viewmodelCasters;  ///< What casts on them under the sun and is not fixed; empty while they are. First the parts of a viewmodel, in view or not, which cast on nothing else and are not in `scene`. Then the second run of `scene`, without the body that the eye does not see (SeenBy::AllButEye), and `swaying`.
 
     std::vector<uint32_t> changed;  ///< The objects whose columns differ from the last frame's, or that are gone or cast otherwise, in object order; empty while allChanged (docs/render/visibility.md, "What it produces").
 
@@ -107,6 +113,9 @@ struct RenderObjects {
 
     /// Whether `changed` says all that differs from frame @p seen, so a copy kept as of that frame takes the changed objects alone.
     bool followsOn(uint64_t seen) const { return !allChanged && serial == seen + 1; }
+
+    /// Whether the wind bends object @p object in this frame, so that its shadow is drawn anew.
+    bool swaysNow(uint32_t object) const { return windy && draws[object].sway > 0.0f; }
 
     /// The mesh fixed object @p object draws @p distance meters from the eye at MeshAsset::REFERENCE_P11, as the eye picks it.
     const MeshHandle& meshAt(uint32_t object, float distance) const {

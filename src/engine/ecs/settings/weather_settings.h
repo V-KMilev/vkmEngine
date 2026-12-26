@@ -1,0 +1,55 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+#include "base/reflect/reflect.h"
+
+namespace Vkm::Engine {
+
+/**
+ * @brief The weather that is asked for, to which the scene's own glides (WeatherSystem).
+ *
+ * Its defaults are still air.
+ */
+struct WeatherSettings {
+    float windSpeed     = 0.0f;
+    float windDirection = 0.0f;
+    float gusts         = 0.5f;
+
+    float changeSeconds = 20.0f;
+
+    /**
+     * @brief The wind's velocity between its gusts.
+     *
+     * @return World X and Z, in meters a second.
+     */
+    glm::vec2 windVelocity() const;
+
+    /**
+     * @brief The weather on the way from one to another.
+     *
+     * @param from  The weather at a share of 0.
+     * @param to    The weather at a share of 1. The result takes its changeSeconds.
+     * @param share How far on the way, 0 to 1.
+     * @return Their mix. The wind turns through its velocity, so it dies down between two opposite winds.
+     */
+    static WeatherSettings mix(const WeatherSettings& from, const WeatherSettings& to, float share);
+
+    bool operator==(const WeatherSettings& other) const;
+    bool operator!=(const WeatherSettings& other) const { return !(*this == other); }
+};
+
+} // namespace Vkm::Engine
+
+VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
+    VKM_F(windSpeed, 0.0f, 40.0f, "Between the gusts: 3 stirs leaves, 8 moves branches, 20 is a gale")
+    VKM_F(windDirection, -360.0f, 360.0f, "Degrees round from +Z toward +X: the way the wind blows")
+    VKM_F(gusts, 0.0f, 1.0f, "How far the wind swells and drops: 0 blows evenly")
+    VKM_F(changeSeconds, 0.0f, 600.0f, "How long the weather takes to become this one")
+VKM_REFLECT_END()
+
+namespace Vkm::Engine {
+
+inline bool WeatherSettings::operator==(const WeatherSettings& other) const { return Reflect::same(*this, other); }
+
+} // namespace Vkm::Engine

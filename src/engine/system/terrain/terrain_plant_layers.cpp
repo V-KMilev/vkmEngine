@@ -5,6 +5,7 @@
 #include <type_traits>
 
 #include "base/fnv1a.h"
+#include "core/frame/weather/wind.h"
 #include "resource/resource_manager.h"
 
 namespace Vkm::Engine {
@@ -29,6 +30,7 @@ TerrainPlantLayers::Part partOf(
     drawn.material = part.material;
     drawn.local    = part.local;
     drawn.bounds   = mesh.bounds;
+    if (const MaterialAsset* material = resources.tryGet(part.material)) drawn.sway = material->sway;
     size_t found = 0;
     for (size_t level = 0; level < std::min(mesh.levels.size(), PLANT_LEVELS); ++level) {
         const MeshAsset* coarser = resources.tryGet(mesh.levels[level]);
@@ -64,6 +66,7 @@ TerrainPlantLayers TerrainPlantLayers::of(const TerrainAsset& terrain, const Res
             mix(made.key, drawn.mesh);
             mix(made.key, drawn.material);
             mix(made.key, drawn.local);
+            mix(made.key, drawn.sway);
             for (const MeshHandle& level : drawn.levels) {
                 mix(made.key, level);
                 mix(made.key, level ? resources.get(level).version() : 0);
@@ -97,10 +100,12 @@ void TerrainPlantLayers::write(
             draw.model       = plant.local * part.local;
             draw.bounds      = Math::transform(draw.model, part.bounds);
             draw.maxDistance = layer.maxDistance;
+            draw.sway        = part.sway;
             draw.castShadows = layer.castShadows;
             draw.levels      = part.levels;
             const float diagonal = glm::distance(draw.bounds.min, draw.bounds.max);
             for (size_t level = 0; level < PLANT_LEVELS; ++level) draw.levelFrom[level] = diagonal * part.diagonals[level];
+            draw.bounds = Wind::roomToSway(draw.bounds, draw.model, draw.sway);
 
             if (group.count == 0) {
                 group.bounds           = draw.bounds;

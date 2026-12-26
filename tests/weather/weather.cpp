@@ -1,0 +1,169 @@
+// The scene's weather: how it changes, and the wind that the CPU's side reads of it.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+#include <glm/glm.hpp>
+
+#include "base/event/event_bus.h"
+#include "core/clock.h"
+#include "core/frame/weather/weather_data.h"
+#include "core/host_chrome.h"
+#include "ecs/scene.h"
+#include "ecs/settings/environment.h"
+#include "ecs/settings/weather_settings.h"
+#include "system/weather/weather_course.h"
+
+#include "harness/check.h"
+#include "harness/game.h"
+#include "harness/scratch.h"
+#include "harness/world.h"
+
+using namespace Vkm::Engine;
+using namespace Vkm::Test;
+
+namespace {
+
+WeatherSettings windy(float speed, float direction, float changeSeconds) {
+    WeatherSettings weather;
+    weather.windSpeed     = speed;
+    weather.windDirection = direction;
+    weather.changeSeconds = changeSeconds;
+    return weather;
+}
+
+} // namespace
+
+TEST("a scene begins in the weather it asks for, glides to another over its seconds, turns back from where it is, and while the world stands still is there at once") {
+    constexpr int A_SECOND = 60;
+    Game game;
+    WeatherSettings& asked = game.scene().environment().weather;
+    asked = windy(4.0f, 0.0f, 2.0f);
+    const auto now = [&] { return game.scene().state<WeatherData>().now.windSpeed; };
+
+    float begun = 0.0f, midway = 0.0f, there = 0.0f, turned = 0.0f;
+    float step  = 0.0f;  // The most it changed in one tick.
+    float last  = 4.0f;
+    game.run(5 * A_SECOND, [&](int frame) {
+        step = std::max(step, std::abs(now() - last));
+        last = now();
+        if (frame == 1) {
+            begun = now();
+            asked = windy(12.0f, 0.0f, 2.0f);
+        }
+        if (frame == 1 + A_SECOND) midway = now();
+        if (frame == 1 + 2 * A_SECOND + 1) there = now();
+        if (frame == 3 * A_SECOND) asked = windy(4.0f, 0.0f, 2.0f);
+        if (frame == 4 * A_SECOND) asked = windy(12.0f, 0.0f, 2.0f);
+        if (frame == 4 * A_SECOND + 1) turned = now();
+    });
+    CHECK(begun == 4.0f);
+    CHECK_NEAR(midway, 8.0f, 0.25f);
+    CHECK(there == 12.0f);
+    CHECK_NEAR(turned, 8.0f, 0.25f);
+    // The glide is steepest halfway, at one and a half times its mean.
+    CHECK(step < 1.1f * 1.5f * 8.0f / (2 * A_SECOND));
+
+    Game still;
+    still.scene().environment().weather = windy(4.0f, 0.0f, 20.0f);
+    float jumped = 0.0f;
+    still.run(3, [&](int frame) {
+        if (frame == 1) still.scene().environment().weather = windy(12.0f, 0.0f, 20.0f);
+        if (frame == 2) jumped = still.scene().state<WeatherData>().now.windSpeed;
+    }, 0);
+    CHECK(jumped == 12.0f);
+
+    // A world that waits for a mesh in the middle of play glides on.
+    World waits;
+    WeatherSystem system;
+    WeatherSettings& wanted = waits.scene.environment().weather;
+    wanted = windy(4.0f, 0.0f, 20.0f);
+    system.update(waits);
+    waits.clock.setWorldWaiting(true);
+    wanted = windy(12.0f, 0.0f, 20.0f);
+    system.update(waits);
+    CHECK(waits.scene.state<WeatherData>().now.windSpeed == 4.0f);
+}
+
+TEST("a weather asked for past its ranges is the nearest one in them, and its wind may be turned on without end") {
+    World world;
+    WeatherSystem system;
+    WeatherSettings& asked = world.scene.environment().weather;
+    asked.rain          = 3.0f;
+    asked.clouds        = -1.0f;
+    asked.windSpeed     = 5.0f;
+    asked.windDirection = 725.0f;
+    asked.fogColor      = {4.0f, -2.0f, 0.5f};
+    system.update(world);
+    CHECK(asked.rain == 1.0f);
+    CHECK(asked.clouds == 0.0f);
+    CHECK(asked.fogColor == glm::vec3(1.0f, 0.0f, 0.5f));
+    CHECK_NEAR(asked.windDirection, 5.0f, 1e-3f);
+    CHECK(world.scene.state<WeatherData>().now.rain == 1.0f);
+    CHECK(world.scene.state<WeatherForecast>().changes == 1u);
+    system.update(world);
+    CHECK(world.scene.state<WeatherForecast>().changes == 1u);
+}
+
+TEST("a value of the weather that is no number is what it is by default, and the log names it once, however often it is set") {
+    World world;
+    WeatherSystem system;
+    WeatherSettings& asked = world.scene.environment().weather;
+    constexpr float NO_NUMBER = std::numeric_limits<float>::quiet_NaN();
+    for (int frame = 0; frame < 3; ++frame) {
+        asked.set(WeatherPreset::Rain);
+        asked.windDirection = NO_NUMBER;
+        asked.fogColor.y    = NO_NUMBER;
+        system.update(world);
+    }
+    WeatherSettings meant;
+    meant.set(WeatherPreset::Rain);
+    CHECK(asked == meant);
+    CHECK(world.scene.state<WeatherData>().now == meant);
+    CHECK(world.scene.state<WeatherForecast>().changes == 1u);
+    CHECK(countInLog("no number") == 1u);
+}
+
+TEST("the air has moved by as much as the wind blew, whenever it is asked, through a change that turns the wind round") {
+    WeatherCourse course;
+    course.from   = windy(6.0f, 30.0f, 0.0f);
+    course.to     = windy(15.0f, 200.0f, 7.0f);
+    course.start  = 100.0;
+    course.travel = {5.0, -3.0};
+
+    // The middle of each step stands for all of it.
+    constexpr double STEP = 0.001;
+    glm::dvec2 blown = course.travel;
+    double apart = 0.0;
+    for (int i = 0; i < 12000; ++i) {
+        const double begins = course.start + i * STEP;
+        apart = std::max(apart, glm::distance(course.at(begins).wind.travel, blown));
+        blown += STEP * glm::dvec2(course.at(begins + 0.5 * STEP).wind.velocity);
+    }
+    CHECK(apart < 1e-3);
+    CHECK(course.at(99.0).now == course.at(100.0).now);
+    CHECK(course.at(107.0).now == course.to);
+}
+
+TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {
+    Wind wind;
+    wind.velocity = {3.0f, -8.0f};
+    wind.gusts    = 0.5f;
+    Wind later = wind;
+    later.travel = {4000.0, -1500.0};
+
+    const float speed = glm::length(wind.velocity);
+    float least = speed, most = speed, apart = 0.0f;
+    for (int i = 0; i < 4000; ++i) {
+        const glm::vec2 point(static_cast<float>(i % 63) * 1.7f, static_cast<float>(i / 63) * 1.9f);
+        const glm::vec2 here = wind.at(point);
+        least = std::min(least, glm::length(here));
+        most  = std::max(most, glm::length(here));
+        apart = std::max(apart, glm::distance(here, later.at(point + glm::vec2(later.travel))));
+    }
+    CHECK(least >= 0.5f * speed);
+    CHECK(most <= 1.5f * speed);
+    CHECK(most - least > 0.7f * speed);
+    CHECK(apart < 0.02f);
+}

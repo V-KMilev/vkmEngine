@@ -38,6 +38,7 @@
 #include "core/frame/water/swell.h"
 #include "core/frame/water/wave_spectrum.h"
 #include "core/frame/water/wave_surface.h"
+#include "core/frame/weather/wind.h"
 #include "io/project/render_settings.h"
 #include "resource/asset/material_asset.h"
 #include "system/render/data/decal_data.h"
@@ -92,6 +93,13 @@ void writeWater(std::ostream& out) {
         << "const float SHORE_NOTHING           = " << number(GLWater::SHORE_NOTHING) << ";\n";
 }
 
+void writeWeather(std::ostream& out) {
+    out << "const int   GUST_WAVES              = " << Wind::GUST_WAVES << ";\n"
+        << "const float WIND_STRONG             = " << number(Wind::STRONG) << ";\n"
+        << "const float WIND_MOST               = " << number(Wind::MOST) << ";\n"
+        << "const float WIND_FLUTTER            = " << number(Wind::FLUTTER) << ";\n";
+}
+
 void writePasses(std::ostream& out) {
     out << "const int   EXPOSURE_BINS           = " << Exposure::BINS << ";\n"
         << "const int   EXPOSURE_STRIDE         = " << Exposure::STRIDE << ";\n"
@@ -119,6 +127,9 @@ void writeDraws(std::ostream& out) {
         << "const uint  DECAL_MAP_NORMAL        = " << GLDecalBins::MAP_NORMAL << "u;\n"
         << "const uint  DECAL_MAP_SURFACE       = " << GLDecalBins::MAP_SURFACE << "u;\n"
         << "const uint  DECAL_MAP_COMING        = " << GLDecalBins::MAP_COMING << "u;\n"
+        << "const uint  INSTANCE_SWAY_SHIFT     = " << INSTANCE_SWAY_SHIFT << "u;\n"
+        << "const uint  INSTANCE_SWAY_MASK      = " << INSTANCE_SWAY_MASK << "u;\n"
+        << "const float INSTANCE_SWAY_ONE       = " << number(INSTANCE_SWAY_ONE) << ";\n"
         << "const uint  INSTANCE_WATER_SHIFT    = " << INSTANCE_WATER_SHIFT << "u;\n"
         << "const uint  INSTANCE_OBJECT_BITS    = " << INSTANCE_OBJECT_BITS << "u;\n"
         << "const uint  INSTANCE_OBJECT_MASK    = " << INSTANCE_OBJECT_MASK << "u;\n"
@@ -227,6 +238,7 @@ std::string shaderConstants() {
     std::ostringstream out;
     writeLimits(out);
     writeWater(out);
+    writeWeather(out);
     writePasses(out);
     writeDraws(out);
     writeSky(out);

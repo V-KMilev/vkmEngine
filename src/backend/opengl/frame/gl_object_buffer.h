@@ -14,9 +14,12 @@ namespace Vkm::Engine {
 
 struct RenderObjects;
 
-inline constexpr uint32_t INSTANCE_FLAG_VIEWMODEL = 1u;  ///< Bit of InstanceLook::flags: drawn through the viewmodel projection.
-inline constexpr uint32_t INSTANCE_FLAG_FIXED     = 2u;  ///< Bit of InstanceLook::flags: it never moves (ObjectDraw::fixed), so a decal of LandsOn::Scenery lands on it, and a box-mapped material counts from the world's origin.
-inline constexpr uint32_t INSTANCE_WATER_SHIFT = 16u;    ///< ObjectDraw::water lies in the bits of InstanceLook::flags from here up.
+inline constexpr uint32_t INSTANCE_FLAG_VIEWMODEL = 1u;       ///< Bit of InstanceLook::flags: drawn through the viewmodel projection.
+inline constexpr uint32_t INSTANCE_FLAG_FIXED     = 2u;       ///< Bit of InstanceLook::flags: it never moves (ObjectDraw::fixed), so a decal of LandsOn::Scenery lands on it, and a box-mapped material counts from the world's origin.
+inline constexpr uint32_t INSTANCE_SWAY_SHIFT     = 2u;       ///< ObjectDraw::sway lies in the bits of InstanceLook::flags from here up, up to its water, in parts of INSTANCE_SWAY_ONE.
+inline constexpr uint32_t INSTANCE_SWAY_MASK      = 0x3FFFu;  ///< Its bits, once shifted down.
+inline constexpr float    INSTANCE_SWAY_ONE       = 8000.0f;  ///< A sway of 1. The bits reach a sway of 2, the most a material's slider gives.
+inline constexpr uint32_t INSTANCE_WATER_SHIFT    = 16u;      ///< ObjectDraw::water lies in the bits of InstanceLook::flags from here up.
 
 /// How an object is drawn beside its mesh and material, as shaders/opengl/include/objects.glsl reads it.
 struct InstanceLook {

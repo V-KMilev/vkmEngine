@@ -14,6 +14,7 @@
 #include "ecs/component/landscape/water.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/wave_settings.h"
+#include "ecs/settings/weather_settings.h"
 #include "core/frame/water/wave_frame.h"
 #include "io/asset/engine_assets.h"
 

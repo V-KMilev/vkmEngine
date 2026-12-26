@@ -60,6 +60,11 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Waves** of an ocean, ripples, foam on crests and shores, calm water where you want it, and a surge that your code sends - water with waves lies level and casts no shadow.
 - **Flow** along a mesh, for rivers.
 - **The height of the water** for your code, the same on a server, and bodies that **float**.
+## Weather
+
+[Weather](weather.md)
+
+- **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.
 
 ## Terrain
 

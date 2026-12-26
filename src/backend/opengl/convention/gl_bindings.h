@@ -16,6 +16,7 @@ namespace Vkm::Engine {
  */
 #define VKM_GL_BINDINGS(X)                                                                                                                                                \
     X(UBOBindingPoints,       MATERIAL,              0,  UBO_MATERIAL,                        Per-material PBR properties)                                                \
+    X(UBOBindingPoints,       WEATHER,               1,  UBO_WEATHER,                         The scene weather: its wind (WeatherBlock))                                 \
     X(UBOBindingPoints,       CAMERA,                2,  UBO_CAMERA,                          CameraBlock: matrices + position + viewport + planes)                       \
     X(UBOBindingPoints,       SHADOW,                3,  UBO_SHADOW,                          Shadow casters (cascades / spot / cube))                                    \
     X(UBOBindingPoints,       PROBES,                4,  UBO_PROBES,                          Reflection-probe boxes + layers (ProbeBlock))                               \

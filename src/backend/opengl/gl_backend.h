@@ -30,6 +30,7 @@
 #include "asset/gl_spent_textures.h"
 #include "storage/light/gl_atmosphere.h"
 #include "frame/gl_camera.h"
+#include "frame/gl_weather.h"
 #include "frame/gl_gpu_timer.h"
 #include "frame/gl_frame_times.h"
 #include "frame/gl_frame_reader.h"
@@ -644,6 +645,7 @@ class GLBackend : public RenderBackend {
         GLTarget m_scratch{GLTarget::Layout::Color};  ///< GLFrameContext::scratch, allocated by its first user.
 
         GLCamera      m_camera;
+        GLWeather     m_weather;
         GLLights      m_lights;
 
         GLShadowAtlas m_shadowAtlas;

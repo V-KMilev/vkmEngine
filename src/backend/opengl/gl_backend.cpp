@@ -353,6 +353,7 @@ void GLBackend::settle(const RenderView& view) {
 
 void GLBackend::beginFrame(const RenderView& view, const ResourceManager& resources) {
     m_times.begin({view.surfaceWidth, view.surfaceHeight});
+    m_weather.bindStill();
 
     m_lightmaps.beginFrame(view.loadingCovers(), m_stream, m_spent);
 
@@ -580,6 +581,8 @@ void GLBackend::drawWorld(
     ctx.probeCount = draw != GLFrameContext::Draw::StandIns ? m_probes.bind(view) : 0;
 
     runPasses(ctx, draw == GLFrameContext::Draw::Eye ? PASS_COUNT : PASS_COUNT - CHROME_PASSES);
+    // What runs after the passes bakes, and an editor's previews show no weather.
+    m_weather.bindStill();
     plotFrame(view, ctx);
 }
 
@@ -619,6 +622,7 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
     const bool forCapture = false;
+    m_weather.update(view.weather, view.worldSeconds);
     m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
 }

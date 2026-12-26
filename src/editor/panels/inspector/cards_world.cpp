@@ -114,6 +114,21 @@ void drawFogCard(CardContext& card, const Environment& env) {
     });
 }
 
+void drawWeatherCard(CardContext& card, const Environment& env) {
+    worldCard(card, {"Weather", EditorIcon::Fog, "Edit Weather"}, env, [&](Rows<Environment>& c) {
+        c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+            weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
+            weather.row<&WeatherSettings::windDirection>("%.0f deg");
+            weather.row<&WeatherSettings::gusts>();
+        });
+        c.more([&] {
+            c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+                weather.row<&WeatherSettings::changeSeconds>("%.0f s");
+            });
+        });
+    });
+}
+
 void drawAcousticsCard(CardContext& card, const Environment& env) {
     worldCard(card, {"Acoustics", EditorIcon::Listener, "Edit Acoustics"}, env, [&](Rows<Environment>& c) {
         c.nested<&Environment::acoustics>([&](Rows<AcousticsSettings>& acoustics) {
@@ -189,6 +204,7 @@ void drawWorldCards(CardContext& card) {
     drawEnvironmentCard(card, env);
     drawProceduralSkyCard(card, env);
     drawFogCard(card, env);
+    drawWeatherCard(card, env);
     drawAcousticsCard(card, env);
     drawWavesCard(card, env);
     drawBakedLightCard(card, env);

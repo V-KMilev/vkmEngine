@@ -24,12 +24,12 @@ Any other frame under it publishes no camera and empty lists (`VisibilitySystem:
 
 **A column** is a `PagedArray`. It grows a page at a time and never moves what it holds. It has the plants of the terrains first, then the terrains' chunks, and then the meshes, from `Visibility::meshFirst` on.
 
-**The lists** are six:
+**The lists** are seven:
 
 - **`visible`** is what the camera sees, in the order of the indices.
 - **`scene`** is every object that is drawn, but for those that only the eye sees. The camera does not cull it: a shadow needs what stands outside the view but inside the light's, and a capture sees behind the camera. It has three parts: the fixed objects that cast shadows, the others that cast one, and those that cast none (`fixedCasterCount`, `casterCount`).
 - **`viewmodels`** is those of `visible` that are parts of a viewmodel.
-- **`viewmodelCasters`** is what casts a shadow on them under the sun and is not fixed. First come the casters among a viewmodel's own parts, in view or not. They cast on nothing else, so `scene` has none of them. Then come the others of `scene` that cast and are not fixed, without the body that the eye does not see (`SeenBy::AllButEye`). It is empty while `viewmodels` is.
+- **`viewmodelCasters`** is what casts a shadow on them under the sun and is not fixed. First come the casters among a viewmodel's own parts, in view or not. They cast on nothing else, so `scene` has none of them. Then come the others of `scene` that cast and are not fixed, without the body that the eye does not see (`SeenBy::AllButEye`), and `swaying`. It is empty while `viewmodels` is.
 - **`changed`** is the objects whose columns differ from the last frame's, or that are gone or cast otherwise. With `allChanged`, every object may differ.
 - **`remade`** is those of `changed` that differ in more than their place, their pose and their color, and every fixed one among them. An object that only moves is not in it, and neither is one that flashes red.
 
@@ -66,7 +66,7 @@ Every mesh is worked out in parallel (`visibility_system.cpp`). Then one thread 
 - **A mesh is visible** when its box is in the camera's view (`Math::frustumIntersectsAABB`) and is not too small on the screen (`Culling::sizeOverCull`). `Camera::zFar` is how far anything is drawn.
 - **A mesh casts a shadow** when `Mesh::castShadows` is set. Water with waves never does, and neither does one with `SeenBy::EyeOnly`. A viewmodel casts on itself alone.
 - **`Mesh::seenBy` counts only through a camera of the scene.** The editor's free view sees every mesh. A viewmodel, the weapon in the player's own hands, is culled against the view of its own projection.
-- **The box of a mesh** is its posed one when it is skinned ([Posed bounds](#posed-bounds)). It is larger for water with waves, by as far as they move it.
+- **The box of a mesh** is its posed one when it is skinned ([Posed bounds](#posed-bounds)). It is larger for water with waves, by as far as they move it, and for what sways, by as far as the hardest wind bends it (`Wind::roomToSway`).
 
 **Level of detail.** A level is picked for every mesh and not only for the visible ones, because the shadow pass draws the same level. It is published as `ObjectDraw::mesh`, so the renderer never reads `MeshAsset::levels`. A level starts at its own `MeshAsset::drawnFrom`, times the scale of the object. The levels a fixed object picks among are published too, a terrain's chunks and plants as well (`RenderObjects::levels`): what is kept from frame to frame, as the sun's layers, picks its own level by them (`RenderObjects::meshAt`). Other levels for it are a change, as another level drawn is.
 

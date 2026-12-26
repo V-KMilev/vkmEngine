@@ -29,7 +29,7 @@ In the editor, **Create > Water** makes a still pool. **Create > Sea** makes a s
 
 ## Waves
 
-The scene's waves are its `WaveSettings` (`Environment::waves`), in the editor's World settings. You set the wind, how far it has blown over open water, and the depth (`WaveShape`). Waves longer than `minWavelength` are the swell, and shorter ones are ripples. `choppiness` makes the crests sharper. Away from `calmCenter`, the waves get lower past `calmRadius` and are gone at `stillRadius`.
+The scene's waves are its `WaveSettings` (`Environment::waves`), in the editor's **World** row. You set the wind, how far it has blown over open water, and the depth (`WaveShape`). Waves longer than `minWavelength` are the swell, and shorter ones are ripples. `choppiness` makes the crests sharper. Away from `calmCenter`, the waves get lower past `calmRadius` and are gone at `stillRadius`. The [weather's wind](weather/using.md#the-wind) raises no waves.
 
 To send a surge, fill one of the `WaveSettings::MAX_SURGES` entries of `scene().environment().waves.surges` (`WaveSurge`), and move its `center` in each tick. One with a height of 0 is not there. Surges are never saved. The network sends neither them nor a change of the wind, so in a network game every end sets them itself, by `worldTime()`.
 

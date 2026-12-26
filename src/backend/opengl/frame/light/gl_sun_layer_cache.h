@@ -166,9 +166,10 @@ class GLSunLayerCache {
         uint32_t m_turn = 0;              ///< The layer whose turn it is to catch up with the sun.
 
         // The fixed casters as the last fit saw them.
-        std::optional<uint64_t> m_serial;               ///< RenderObjects::serial of that fit; none before the first.
-        uint64_t                m_castersRevision = 0;  ///< GLAssetMirror::castersRevision().
-        std::vector<Shown>      m_shown;                ///< By object index.
+        std::optional<uint64_t> m_serial;                   ///< RenderObjects::serial of that fit; none before the first.
+        uint64_t                m_castersRevision = 0;      ///< GLAssetMirror::castersRevision().
+        bool                    m_windy           = false;  ///< Whether some fixed casters swayed (RenderObjects::swaying), which the layers then leave out.
+        std::vector<Shown>      m_shown;                    ///< By object index.
 
         Math::AABB m_fixedBox = Math::AABB::empty();  ///< Around every fixed caster there was: the depth the layers span, so it only grows.
 

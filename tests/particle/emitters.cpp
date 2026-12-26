@@ -14,6 +14,7 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "system/physics/teleport.h"
 
 #include "harness/bodies.h"
@@ -324,6 +325,34 @@ TEST("a particle moves under its acceleration and drag, and dies at the end of i
     CHECK_NEAR(particlesOf(seen, dragged)[0].velocity, glm::vec3(0.0f, 4.0f * std::exp(-1.0f), 0.0f), 0.02f);
     CHECK(briefAt29 == 1);
     CHECK(particlesOf(seen, brief).empty());
+}
+
+TEST("a particle that the air drags comes to the wind's speed, by its emitter's share of the wind, and one without drag flies as in still air") {
+    Game game;
+    Scene& scene = game.scene();
+    scene.environment().weather.windSpeed     = 6.0f;
+    scene.environment().weather.windDirection = 90.0f;
+    scene.environment().weather.gusts         = 0.0f;
+    const auto fire = [&](float x, float drag, float share) {
+        const EntityId id = addEmitter(scene, {x, 0.0f, 0.0f});
+        ParticleEmitter& emitter = scene.get<ParticleEmitter>(id);
+        emitter.emitting = false;
+        emitter.burst    = 1;
+        emitter.speed    = {0.0f, 0.0f};
+        emitter.drag     = drag;
+        emitter.wind     = share;
+        return id;
+    };
+    const EntityId smoke  = fire(0.0f, 1.0f, 1.0f);
+    const EntityId indoor = fire(5.0f, 1.0f, 0.0f);
+    const EntityId spark  = fire(10.0f, 0.0f, 1.0f);
+    Watch& seen = watch(game);
+    game.run(61);
+    for (const EntityId id : {smoke, indoor, spark}) REQUIRE(particlesOf(seen, id).size() == 1);
+    // One second old, so the air has taken all but exp(-1) of the difference.
+    CHECK_NEAR(particlesOf(seen, smoke)[0].velocity, glm::vec3(6.0f * (1.0f - std::exp(-1.0f)), 0.0f, 0.0f), 0.03f);
+    CHECK(particlesOf(seen, indoor)[0].velocity == glm::vec3(0.0f));
+    CHECK(particlesOf(seen, spark)[0].velocity == glm::vec3(0.0f));
 }
 
 TEST("each emission shape bears its particles inside it or on its surface, leaving the way it says") {

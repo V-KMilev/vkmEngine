@@ -157,6 +157,13 @@ constexpr Feature FEATURES[] = {
             rows.row<&MaterialAsset::sheenRoughness>();
         },
     },
+    {
+        "Sway",
+        "The wind bends it: grass, leaves, branches and trunks",
+        [](const MaterialAsset& m) { return m.sway > 0.0f; },
+        [](MaterialAsset& m) { m.sway = 0.0f; },
+        [](Rows<MaterialAsset>& rows) { rows.slider<&MaterialAsset::sway>("%.3f"); },
+    },
 };
 
 std::string slotDetail(const ResourceManager& resources, const AssetRef<TextureAsset>& slot) {

@@ -6,7 +6,7 @@ This is vkmEngine, a game engine. It gives a game its window, picture, sound, ph
  YOUR PROJECT              LOADED                       EVERY FRAME
                                                         +------------------------------------------------+
  scenes, prefabs --------> io --------> the world ----> |  input       what the player presses           |
- art ------> pipeline ---> resource --> its assets ---> |  script, animation, physics, water             |
+ art ------> pipeline ---> resource --> its assets ---> |  weather, script, animation, physics, water    |
  C++ code ---------------> script ----> behaviors ----> |              the world moves on, in equal steps|
                                                         |  ecs, terrain, ui, audio, particle             |
  other players <---------> net <----------------------> |              made ready for the eye and the ear|

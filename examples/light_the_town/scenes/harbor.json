@@ -9331,7 +9331,8 @@
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -16759,6 +16760,12 @@
         "windSpeed": 5.5
       },
       "stillRadius": 0.0
+    },
+    "weather": {
+      "changeSeconds": 20.0,
+      "gusts": 0.5,
+      "windDirection": 0.0,
+      "windSpeed": 0.0
     }
   },
   "physics": {

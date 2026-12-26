@@ -39,6 +39,7 @@
     1.0,
     1.0
   ],
+  "sway": 0.04,
   "textures": {
     "albedo": "assets/models/island_tree_02/island_tree_02_branches_diff_1k.jpg",
     "aoMetallicRoughness": "assets/models/island_tree_02/island_tree_02_branches_arm_1k.jpg",

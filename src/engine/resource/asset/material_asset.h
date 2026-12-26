@@ -103,6 +103,8 @@ struct MaterialAsset : public Resource {
 
     float boxMapping = 0.0f;
 
+    float sway = 0.0f;
+
 #define VKM_MATERIAL_MAP_MEMBER(key, member, slot, usage) AssetRef<TextureAsset> member;
     VKM_MATERIAL_MAPS(VKM_MATERIAL_MAP_MEMBER)
 #undef VKM_MATERIAL_MAP_MEMBER
@@ -153,4 +155,5 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::MaterialAsset)
     VKM_F(uvScale, -10000.0f, 10000.0f, "Repeats of the maps across the UVs, per axis; the texture must wrap")
     VKM_F(uvOffset, -10000.0f, 10000.0f, "How far the maps slide, in repeats")
     VKM_F(boxMapping, 0.0f, 1000.0f, "Meters one repeat spans off the object's drawn box, counted from the world's origin where it never moves; 0 reads the UVs")
+    VKM_F(sway, 0.0f, 2.0f, "How far the wind bends what stands on its own foot: 0 not at all, 0.04 a tree, 0.8 grass. Every part of one plant takes the same")
 VKM_REFLECT_END()

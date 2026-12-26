@@ -577,11 +577,12 @@ class ViewHash {
         }
 
         void add(const ObjectDraw& d) {
-            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 7, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 8, "a field added is one the hash takes");
             add(d.mesh);
             add(d.material);
             add(d.skinCount);
             add(d.water);
+            add(d.sway);
             add(d.viewmodel);
             add(d.fixed);
             add(d.color);
@@ -610,6 +611,8 @@ class ViewHash {
             add(o.fades);
             add(o.visible);
             add(o.scene);
+            add(o.windy);
+            add(o.swaying);
             add(o.changed);
             add(o.remade);
             add(o.fixedCasterCount);

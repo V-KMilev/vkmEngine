@@ -84,6 +84,9 @@ void drawMotion(Rows<ParticleEmitter>& c) {
         c.row<&ParticleEmitter::follow>();
         c.row<&ParticleEmitter::acceleration>();
         c.row<&ParticleEmitter::drag>("%.2f /s");
+        ImGui::BeginDisabled(e.drag <= 0.0f);
+        c.row<&ParticleEmitter::wind>();
+        ImGui::EndDisabled();
         c.row<&ParticleEmitter::turbulence>();
         if (e.turbulence > 0.0f) c.row<&ParticleEmitter::turbulenceScale>("%.2f m");
     });

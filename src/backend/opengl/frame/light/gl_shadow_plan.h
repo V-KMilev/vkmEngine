@@ -26,7 +26,7 @@ struct LightData;
 /// Which casters a 2D tile draws.
 enum class TileCasters : uint8_t {
     Scene,      ///< All of the scene's: a spot's map.
-    Movers,     ///< Those that move, under the sun: a cascade's tile.
+    Movers,     ///< Those that move or sway, under the sun: a cascade's tile.
     Viewmodel,  ///< What casts on a viewmodel, under the sun (RenderObjects::viewmodelCasters).
 };
 
@@ -244,6 +244,7 @@ class GLShadowPlan {
             const uint32_t* first          = nullptr;          ///< The casters to test, a range of a list.
             const uint32_t* end            = nullptr;
             bool            movingOnly     = false;            ///< Only the moving casters; the fixed survivors are the last cull's.
+            bool            swaying        = false;            ///< RenderObjects::swaying too, which no list of movers holds.
             glm::mat4       viewProjection = glm::mat4(1.0f);  ///< The tile's or face's matrix.
             uint32_t        edge           = 0;                ///< The tile's or face's edge, in texels: a caster spanning fewer than MIN_CASTER_TEXELS of them is culled.
             bool            everySize      = false;            ///< Culls no caster for its size: the viewmodel's tile, which is seen from close by.
@@ -478,10 +479,11 @@ class GLShadowPlan {
         std::vector<uint8_t>               m_recull;          ///< Per cull task: whether its batch is culled again this frame, or reused from the last.
         std::vector<uint8_t>               m_movingOnly;      ///< Per 2D job culled again: whether only its moving casters are (fixedSurvivors stand).
 
-        uint64_t m_changes         = 1;  ///< The plans that found an object or a caster's copy changed (noteChanges()). A batch culled since the last of them stands.
-        uint64_t m_serial          = 0;  ///< RenderObjects::serial of the last plan.
-        size_t   m_casterCount     = 0;  ///< The last plan's casters, the viewmodel's among them.
-        uint64_t m_castersRevision = 0;  ///< GLAssetMirror::castersRevision() of the last plan.
+        uint64_t m_changes         = 1;      ///< The plans that found an object or a caster's copy changed (noteChanges()). A batch culled since the last of them stands.
+        uint64_t m_serial          = 0;      ///< RenderObjects::serial of the last plan.
+        size_t   m_casterCount     = 0;      ///< The last plan's casters, the viewmodel's among them.
+        bool     m_windy           = false;  ///< Whether a wind blew (RenderObjects::windy).
+        uint64_t m_castersRevision = 0;      ///< GLAssetMirror::castersRevision() of the last plan.
 
         // The forked cull: what it reads, its task body, and the batch finishCull() waits for.
         const RenderView*    m_cullView   = nullptr;

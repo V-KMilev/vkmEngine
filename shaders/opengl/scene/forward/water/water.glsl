@@ -2,6 +2,7 @@
 
 #include "bspline.glsl"
 #include "waves.glsl"
+#include "weather.glsl"
 
 layout(binding = WATER_SLOT_RIPPLES) uniform sampler2DArray u_ripples;  ///< The ripple fields, repeating, a layer each, the longest in 0.
 /// Meters from each point of a square of sea to whatever breaks the water; u_shore is the square (shoreUV), its w how far it looks round a point, 0 for none.
@@ -170,7 +171,7 @@ struct WaterPoint {
     float lingering;  ///< The foam a crest left there.
 };
 
-/// The light on @p body's water at @p at, and its @p foam, 0..1. Its ripples fade with its waves past the calm radius; with no waves nothing squeezes it.
+/// The light on @p body's water at @p at, and its @p foam, 0..1. Its ripples fade with its waves past the calm radius; with no waves nothing squeezes it. As far as it takes waves, the weather's wind makes its ripples up to twice as steep and has more of its crests foam.
 WaterShade waterShade(WaterBody body, WaterPoint at, out float foam) {
     const float waves = body.shares.x;
     const vec3  along = at.tangent - at.normal * dot(at.normal, at.tangent);
@@ -178,7 +179,8 @@ WaterShade waterShade(WaterBody body, WaterPoint at, out float foam) {
     vec4  fields[RIPPLE_FIELDS];
     float spanned;
     readRipples(at.rest, run * body.shares.z, fields, spanned);
-    const float shown = body.shares.y * (waves > 0.0 ? wavesFade(at.rest) : 1.0);
+    const float wind  = waves * u_weather.air.z;
+    const float shown = body.shares.y * (waves > 0.0 ? wavesFade(at.rest) : 1.0) * (1.0 + wind);
     for (int f = 0; f < RIPPLE_FIELDS; ++f) fields[f] *= shown;
     const vec4 ripples = fields[0] + fields[1] + fields[2];
 
@@ -202,7 +204,7 @@ WaterShade waterShade(WaterBody body, WaterPoint at, out float foam) {
     const float tear  = rippleTear(fields);
     const float fresh = shade.pressed + tear;
     const float aged  = at.lingering + FOAM_AGED_TEAR * tear;
-    const float ready = body.shares.w;
+    const float ready = body.shares.w > 0.0 ? mix(body.shares.w, 1.0, wind) : 0.0;
     foam = max(crestFoam(fresh, fwidth(fresh), ready), FOAM_THIN * crestFoam(aged, fwidth(aged), ready));
     // A waterline, at the shore's level alone: water near whatever breaks it, torn by the ripples and washed out and back by the waves.
     if (u_shore.w > 0.0 && body.shore.x > 0.0) {

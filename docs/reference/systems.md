@@ -20,6 +20,7 @@ A system runs on each tick of the simulation, on each frame that is drawn, or bo
 | `SplashSystem` | frame |  | those that draw | Shows the engine's ident at startup, then the game's logos (Project::splash), over black. | `src/engine/system/splash/splash_system.h` |
 | `LoadingSystem` | frame |  | those that draw | Shows the loading screen from the frame a scene is asked for until the world is ready, then fades it out. | `src/engine/system/loading/loading_system.h` |
 | `AsyncLoaderSystem` | frame |  | all | Finalizes the asset loads that the AsyncLoadQueue has completed, once a frame. | `src/engine/system/async_loader/async_loader_system.h` |
+| `WeatherSystem` | tick and frame | yes | all | Works out the scene's weather as Scene::state<WeatherData>: it glides to what Environment::weather asks for. | `src/engine/system/weather/weather_system.h` |
 | `WaterSystem` | tick and frame | yes | all | Builds the scene's water and its waves as Scene::state<WaterData>, and makes bodies float. | `src/engine/system/water/water_system.h` |
 | `BehaviorSystem` | tick and frame | yes | all | Runs the behaviors in every ScriptComponent, from onStart to onDestroy. | `src/engine/system/script/behavior_system.h` |
 | `AnimationSystem` | tick |  | all | Plays every Animation on what this end simulates (NetSession::simulates): it writes the pose into the entity's local Transform. | `src/engine/system/animation/animation_system.h` |

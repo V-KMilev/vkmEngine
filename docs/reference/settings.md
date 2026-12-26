@@ -48,8 +48,10 @@ How the sky looks and lights the scene at night. `#include "ecs/settings/night_s
 | `moonlightIntensity` | `float` | `0.12` | 0 to 2 | How much the moon lights the world |
 
 ### FogSettings
+### WeatherSettings
 
 Fog that the scene's lights shine through. `#include "ecs/settings/fog_settings.h"`.
+The weather that is asked for, to which the scene's own glides (WeatherSystem). `#include "ecs/settings/weather_settings.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
@@ -60,6 +62,10 @@ Fog that the scene's lights shine through. `#include "ecs/settings/fog_settings.
 | `anisotropy` | `float` | `0.7` | -0.95 to 0.95 | How much it scatters forward, toward the light |
 | `albedo` | `glm::vec3` | `{0.8, 0.85, 1}` |  | The tint of the light it scatters |
 | `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
+| `windDirection` | `float` | `0` | -360 to 360 | Degrees round from +Z toward +X: the way the wind blows |
+| `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |
+| `changeSeconds` | `float` | `20` | 0 to 600 | How long the weather takes to become this one |
+
 
 ### AcousticsSettings
 

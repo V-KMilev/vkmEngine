@@ -396,7 +396,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.8,
-          "turbulenceScale": 1.5
+          "turbulenceScale": 1.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -526,11 +527,12 @@
             "max": 0.0,
             "min": 0.0
           },
-          "stretch": 0.04,
+          "stretch": 0.004,
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 1.0,
-          "turbulenceScale": 0.8
+          "turbulenceScale": 0.8,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -673,7 +675,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [

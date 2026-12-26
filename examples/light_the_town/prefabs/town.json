@@ -9958,7 +9958,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -24253,7 +24254,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -35739,7 +35741,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -49602,7 +49605,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -60621,7 +60625,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -76162,7 +76167,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -88623,7 +88629,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.25,
-          "turbulenceScale": 0.5
+          "turbulenceScale": 0.5,
+          "wind": 1.0
         },
         "Transform": {
           "position": [

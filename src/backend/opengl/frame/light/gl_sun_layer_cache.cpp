@@ -86,6 +86,8 @@ void GLSunLayerCache::fit(
 void GLSunLayerCache::followCasters(const RenderObjects& objects, const GLAssetMirror& mirror) {
     const bool follows = m_serial && (objects.serial == *m_serial || objects.followsOn(*m_serial));
     const bool copies  = mirror.castersRevision() != m_castersRevision;
+    const bool windy   = !objects.swaying.empty();
+    const bool turned  = std::exchange(m_windy, windy) != windy;
     m_serial          = objects.serial;
     m_castersRevision = mirror.castersRevision();
 
@@ -102,7 +104,7 @@ void GLSunLayerCache::followCasters(const RenderObjects& objects, const GLAssetM
         Shown& shown = m_shown[object];
         Shown now;
         while (caster != last && *caster < object) ++caster;
-        const bool casts = caster != last && *caster == object;
+        const bool casts = caster != last && *caster == object && !objects.swaysNow(object);
         Math::AABB shape = Math::AABB::empty();  // around each level, in its own space
         if (casts) {
             // A layer draws the level its texel picks, so every level counts.
@@ -135,7 +137,7 @@ void GLSunLayerCache::followCasters(const RenderObjects& objects, const GLAssetM
         caster = objects.scene.data();
         for (const uint32_t object : objects.remade) note(object, false);
     }
-    if (!follows || copies) {
+    if (!follows || copies || turned) {
         caster = objects.scene.data();
         for (uint32_t object = 0; object < count; ++object) note(object, follows);
     }

@@ -33,6 +33,11 @@ bool objectIsViewmodel(uint object) {
     return (b_looks[object].flags & INSTANCE_FLAG_VIEWMODEL) != 0u;
 }
 
+/// How far the wind bends @p object (MaterialAsset::sway).
+float objectSway(uint object) {
+    return float((b_looks[object].flags >> INSTANCE_SWAY_SHIFT) & INSTANCE_SWAY_MASK) / INSTANCE_SWAY_ONE;
+}
+
 /// Whether @p object never moves (ObjectDraw::fixed).
 bool objectStays(uint object) {
     return (b_looks[object].flags & INSTANCE_FLAG_FIXED) != 0u;

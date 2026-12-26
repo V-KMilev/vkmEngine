@@ -754,7 +754,7 @@ TEST("a terrain's tiles whose plants are drawn otherwise, or stand elsewhere, ar
     addEye(game.scene());
     TerrainWatch& seen = watchTerrains(game);
 
-    // Settled, its part's mesh is swapped, then its seed moved, every tile's each time.
+    // Settled, its part's material is told to sway, its mesh is swapped, then its seed moved, every tile's each time.
     std::vector<std::vector<glm::mat4>> stood;  // Where its plants stood each time it settled.
     bool all = true;
     const int ran = game.runUntil(FRAMES_AT_MOST, [&](int) {
@@ -762,11 +762,20 @@ TEST("a terrain's tiles whose plants are drawn otherwise, or stand elsewhere, ar
         const std::vector<TerrainPlantDraw> plants = listedPlants(*seen.frame().terrain);
         stood.push_back(standing(plants));
         if (stood.size() == 2) {
+            for (const TerrainPlantDraw& plant : plants) all = all && plant.sway == 0.5f;
+        }
+        if (stood.size() == 3) {
             for (const TerrainPlantDraw& plant : plants) all = all && plant.mesh == other;
         }
-        if (stood.size() == 3) return true;
+        if (stood.size() == 4) return true;
+        if (stood.size() == 1) {
+            const MaterialHandle green = resources.findByName<MaterialAsset>("test:green");
+            resources.edit(green).sway = 0.5f;
+            resources.commit(green);
+            return false;
+        }
         TerrainAsset& edited = resources.edit(field);
-        if (stood.size() == 1) edited.foliage[0].parts[0].mesh = other;
+        if (stood.size() == 2) edited.foliage[0].parts[0].mesh = other;
         else edited.foliage[0].seed += 1;
         resources.commit(field);
         return false;
@@ -774,8 +783,8 @@ TEST("a terrain's tiles whose plants are drawn otherwise, or stand elsewhere, ar
     REQUIRE(ran > 0);
     CHECK(all);
     // Another seed stands every plant elsewhere, as many as before.
-    const std::vector<glm::mat4>& before = stood[1];
-    const std::vector<glm::mat4>& after  = stood[2];
+    const std::vector<glm::mat4>& before = stood[2];
+    const std::vector<glm::mat4>& after  = stood[3];
     const auto earlier = [](const glm::mat4& a, const glm::mat4& b) {
         return std::lexicographical_compare(&a[0][0], &a[0][0] + 16, &b[0][0], &b[0][0] + 16);
     };

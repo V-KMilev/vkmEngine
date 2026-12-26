@@ -37941,6 +37941,12 @@
         "windSpeed": 8.0
       },
       "stillRadius": 0.0
+    },
+    "weather": {
+      "changeSeconds": 20.0,
+      "gusts": 0.5,
+      "windDirection": 0.0,
+      "windSpeed": 0.0
     }
   },
   "physics": {

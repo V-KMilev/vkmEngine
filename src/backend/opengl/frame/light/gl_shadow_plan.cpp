@@ -216,14 +216,15 @@ void GLShadowPlan::collectSurvivors(
     // The fixed ones first, as the scene lists them.
     scratch.survivors.clear();
     if (job.movingOnly) scratch.survivors = batch.fixedSurvivors;
-    for (const uint32_t* at = job.first; at != job.end; ++at) {
-        const uint32_t object = *at;
+    const auto test = [&](uint32_t object) {
         const Math::AABB& box = objects.bounds[object];
-        if (!Math::frustumIntersectsAABB(frustum, box)) continue;
-        if (!job.everySize && tooSmall(box)) continue;
-        if (job.layer && !job.layer->draws(box)) continue;
+        if (!Math::frustumIntersectsAABB(frustum, box)) return;
+        if (!job.everySize && tooSmall(box)) return;
+        if (job.layer && (objects.swaysNow(object) || !job.layer->draws(box))) return;
         scratch.survivors.push_back(object);
-    }
+    };
+    std::for_each(job.first, job.end, test);
+    if (job.swaying) std::for_each(objects.swaying.begin(), objects.swaying.end(), test);
     if (job.movingOnly || job.layer) return;
     batch.culledFixedSerial = objects.fixedSerial;
     batch.fixedPlaces       = FNV1A_OFFSET_BASIS;
@@ -254,7 +255,7 @@ void GLShadowPlan::signSurvivors(
         if (look.shape && look.shape->isSkinned()) kind = draw.skinCount > 0 ? Kind::Posed : Kind::Skinned;
         scratch.grouped.push_back({groupOf(kind, look.cut ? draw.material.id() : 0, mesh.id()), object});
 
-        sign = sign && kind != Kind::Posed;
+        sign = sign && kind != Kind::Posed && !objects.swaysNow(object);
         if (!sign) continue;
         signature = fnv1a64Words(&look.drawn, 1, signature);
         // Where the fixed ones stand was hashed as they were collected.
@@ -307,7 +308,8 @@ void GLShadowPlan::cullCasters(const RenderView& view, const GLAssetMirror& mirr
     m_batchesCube.resize(m_jobsCube.size() * 6);
     m_layerBatches.resize(m_sunLayers.jobs().size());
 
-    m_data.moverCount = objects.casterCount > objects.fixedCasterCount ? m_data.csmCount : 0;
+    const bool moves = objects.casterCount > objects.fixedCasterCount || !objects.swaying.empty();
+    m_data.moverCount = moves ? m_data.csmCount : 0;
 
     noteChanges(objects, mirror);
     markRecull(objects);
@@ -322,11 +324,13 @@ void GLShadowPlan::cullCasters(const RenderView& view, const GLAssetMirror& mirr
 void GLShadowPlan::noteChanges(const RenderObjects& objects, const GLAssetMirror& mirror) {
     // A caster gone from the end is in no list: the count alone tells.
     const size_t casters = objects.casterCount + objects.viewmodelCasters.size();
-    const bool unchanged = objects.followsOn(m_serial) && objects.changed.empty() && casters == m_casterCount;
+    const bool unchanged = objects.followsOn(m_serial) && objects.changed.empty() && casters == m_casterCount
+        && objects.windy == m_windy;
     const bool sameFrame = objects.serial == m_serial;
     if (!(sameFrame || unchanged) || mirror.castersRevision() != m_castersRevision) ++m_changes;
     m_serial          = objects.serial;
     m_casterCount     = casters;
+    m_windy           = objects.windy;
     m_castersRevision = mirror.castersRevision();
 }
 
@@ -406,6 +410,7 @@ void GLShadowPlan::cullTask(size_t task) {
             cull.end       = cull.first + objects.viewmodelCasters.size();
             cull.everySize = true;
         }
+        cull.swaying        = job.casters == TileCasters::Movers;
         cull.viewProjection = job.lightVP;
         cull.edge           = edgeOf(task);
         cull.underSun       = job.underSun();

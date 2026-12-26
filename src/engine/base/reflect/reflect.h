@@ -42,7 +42,7 @@ template<typename T, typename M>
 struct Field {
     std::string_view name;
     M T::*           ptr;
-    float            min = 0.0f;     ///< The editor keeps an edit of the field, dragged or typed, and what it reads from its own settings files between min and max. When the two are equal, there are no limits.
+    float            min = 0.0f;     ///< The editor keeps an edit of the field, dragged or typed, between min and max, and so does clampToRanges(). When the two are equal, there are no limits.
     float            max = 0.0f;
     const char*      tip = nullptr;  ///< The text that explains the field, shown as its tooltip.
     bool             color = namesAColor(name);  ///< Three or four numbers that are edited as a color.
@@ -173,6 +173,37 @@ template<typename T>
 void copyFields(T& into, const T& from) {
     const auto copy = [&](const auto&... field) { ((into.*(field.ptr) = from.*(field.ptr)), ...); };
     std::apply(copy, Traits<T>::fields());
+}
+
+/// Whether T is a vector or a matrix of glm, which has a length of its own.
+template<typename T, typename = void>
+inline constexpr bool IS_MATH_VECTOR = false;
+
+template<typename T>
+inline constexpr bool IS_MATH_VECTOR<T, std::void_t<decltype(T::length())>> = true;
+
+template<typename T>
+void clampToRanges(T& value);
+
+/// Bring every number of one field, @p member, between @p lo and @p hi, unless these are equal, and a struct in it into its own ranges.
+template<typename M>
+void clampField(M& member, float lo, float hi) {
+    if constexpr (IS_REFLECTED<M>) {
+        clampToRanges(member);
+    } else if constexpr (IsVector<M>::value) {
+        for (auto& element : member) clampField(element, lo, hi);
+    } else if constexpr (IS_MATH_VECTOR<M>) {
+        for (int i = 0; i < M::length(); ++i) clampField(member[i], lo, hi);
+    } else if constexpr (std::is_arithmetic_v<M> && !std::is_same_v<M, bool>) {
+        if (lo < hi) member = static_cast<M>(std::clamp(static_cast<float>(member), lo, hi));
+    }
+}
+
+/// Bring every number that @p value holds between its field's min and max, at any depth of structs and lists.
+template<typename T>
+void clampToRanges(T& value) {
+    const auto all = [&](const auto&... field) { (clampField(value.*(field.ptr), field.min, field.max), ...); };
+    std::apply(all, Traits<T>::fields());
 }
 
 } // namespace Vkm::Engine::Reflect

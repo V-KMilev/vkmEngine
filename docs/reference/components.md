@@ -158,7 +158,8 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `inheritVelocity` | `float` | `0` | 0 to 1 | The share of the emitter's own velocity it is born with |
 | `follow` | `float` | `0` | 0 to 1 | How much of the emitter's way the living ones go along: near 1 for the flame of a torch in a hand |
 | `acceleration` | `glm::vec3` | `{0, -2, 0}` | -100 to 100 | A world-space push on each, as gravity |
-| `drag` | `float` | `0` | 0 to 50 | It keeps exp(-drag) of its velocity a second |
+| `drag` | `float` | `0` | 0 to 50 | It keeps exp(-drag) of its velocity through the air a second. The wind carries only what has some |
+| `wind` | `float` | `1` | 0 to 1 | How much of the scene's wind blows here: 1 in the open, 0 indoors. The drag carries them along with it |
 | `turbulence` | `float` | `0` | 0 to 200 | How hard the swirls push |
 | `turbulenceScale` | `float` | `1` | 0.01 to 100 | How far the swirls span |
 | `size` | `FloatRange` | `{0.25, 0.25}` | 0 to 50 | Half a card's width at birth, picked between the two |

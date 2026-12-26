@@ -238,3 +238,30 @@ TEST("as the eye walks past fixed casters whose levels it picks anew, no place o
     CHECK(right);
     CHECK(stale == 0u);
 }
+
+TEST("a wind that rises takes the casters that sway out of the sun's layers, blowing on it draws nothing there, and once it dies they are back") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    const std::vector<uint32_t> plants = {MIDDLE, MIDDLE + 1};
+    for (const uint32_t plant : plants) world.objects.draws[plant].sway = 0.5f;
+    Walk walk(stage, world);
+    walk.lit.standAt({0.0f, 2.0f, 4.0f});
+    REQUIRE(walk.draw());
+    REQUIRE(castersOf(walk.plan).count(MIDDLE) == 1u);
+
+    world.objects.windy   = true;
+    world.objects.swaying = plants;
+    world.next();
+    CHECK(walk.draw());
+    CHECK(drawn(walk.plan) > 0u);
+    CHECK(drawn(walk.plan) < LAYER_TEXELS / 2);
+    world.next();
+    CHECK(walk.draw());
+    CHECK(drawn(walk.plan) == 0u);
+
+    world.objects.windy = false;
+    world.objects.swaying.clear();
+    world.next();
+    CHECK(walk.draw());
+    CHECK(castersOf(walk.plan).count(MIDDLE) == 1u);
+}
