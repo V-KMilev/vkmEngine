@@ -81,6 +81,7 @@
 #include "pass/scene/gl_resolve_pass.h"
 #include "pass/scene/gl_shadow_pass.h"
 #include "pass/scene/gl_skybox_pass.h"
+#include "pass/scene/gl_under_glass_pass.h"
 #include "pass/scene/gl_water_pass.h"
 
 namespace Vkm::Platform {
@@ -271,7 +272,7 @@ class GLBackend : public RenderBackend {
             GLPass&     pass;
         };
 
-        static constexpr size_t PASS_COUNT    = 24;
+        static constexpr size_t PASS_COUNT    = 26;
         static constexpr size_t CHROME_PASSES = 3;  ///< The last passes: the UI, the splash and the loading screen.
 
         /// What a frame draws, decided before it draws (kindOf()).
@@ -723,10 +724,12 @@ class GLBackend : public RenderBackend {
         GLAtmospherePass m_atmospherePass;
         GLWaterPass      m_waterPass;
         GLSkyboxPass     m_skyboxPass{m_skyProgram};
-        GLForwardPass    m_forwardPass{m_forwardPrograms};
+        GLForwardPass    m_forwardPass{GLForwardPass::Buckets::Solid, m_forwardPrograms};
+        GLForwardPass    m_transparentPass{GLForwardPass::Buckets::Transparent, m_forwardPrograms};
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
+        GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;
         GLExposurePass   m_exposurePass;  ///< Auto-exposure: a pass measures; the stops are read as a frame begins.

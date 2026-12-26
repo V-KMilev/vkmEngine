@@ -564,9 +564,11 @@ class ViewHash {
         }
 
         void add(const ParticleLists& l) {
-            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 2, "a list added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 4, "a list added is one the hash takes");
             add(l.billboards);
             add(l.strips);
+            add(l.boxes);
+            add(l.viewmodel);
         }
 
         void add(const Math::AABB& box) {

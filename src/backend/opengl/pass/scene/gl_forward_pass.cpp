@@ -62,12 +62,15 @@ LitDrawing litDrawing(GLFrameContext& ctx, GLForwardPrograms& programs) {
 
 } // namespace
 
-GLForwardPass::GLForwardPass(GLForwardPrograms& programs)
-    : m_programs(programs) {}
+GLForwardPass::GLForwardPass(Buckets buckets, GLForwardPrograms& programs)
+    : m_buckets(buckets)
+    , m_programs(programs) {}
 
 GLForwardPass::~GLForwardPass() = default;
 
 void GLForwardPass::execute(GLFrameContext& ctx) {
+    if (m_buckets == Buckets::Transparent && ctx.transparent.empty()) return;
+
     // The backend binds the camera and the lights. While `ssr` is on, every bucket writes the reflection inputs; the transparent one only dims them.
     ctx.sceneRender.bindForwardPass();
     Vkm::OpenGL::setFaceCulling(true);
@@ -85,10 +88,13 @@ void GLForwardPass::execute(GLFrameContext& ctx) {
     ctx.skinPalette.bind();
 
     const LitInputs lit = frameInputs(ctx);
+    if (m_buckets == Buckets::Transparent) {
+        drawTransparent(ctx, lit);
+        return;
+    }
     drawOpaque(ctx, lit);
     if (!ctx.alphaMask.empty()) drawCutouts(ctx, lit);
     if (ctx.view.display.mode == RenderMode::Wireframe) drawWireframe(ctx, lit);
-    if (!ctx.transparent.empty()) drawTransparent(ctx, lit);
 }
 
 void GLForwardPass::drawOpaque(GLFrameContext& ctx, LitInputs lit) {
@@ -135,7 +141,6 @@ void GLForwardPass::drawTransparent(GLFrameContext& ctx, LitInputs lit) {
     // Blended, depth-tested against the opaque scene but not written, so transparent surfaces never occlude each other in the depth buffer.
     Vkm::OpenGL::setBlending(true);
     Vkm::OpenGL::setBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    Vkm::OpenGL::setDepthWrite(false);
 
     // A transparent surface does not reflect through the reflection pass; it dims what the surface behind it reflects, by its own opacity.
     protectReflectRoughness();
@@ -165,7 +170,6 @@ void GLForwardPass::drawWireframe(GLFrameContext& ctx, LitInputs lit) {
     baked.grids = true;
     baked.shown = ctx.occlusion;
     drawLit(litDrawing(ctx, m_programs), ctx.opaqueBatch, lit, baked);
-    // Still the alpha-masked batch: the transparent one is built after this.
     if (!ctx.alphaMask.empty()) drawLit(litDrawing(ctx, m_programs), m_batcher, lit, runs);
 
     Vkm::OpenGL::setPolygonOffset(GL_LINE, false);

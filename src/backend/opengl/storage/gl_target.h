@@ -92,7 +92,7 @@ class GLTarget {
         void release();
 
         /**
-         * @brief Binds for drawing into color 0.
+         * @brief Binds for drawing into color 0, or into the depth alone where no color is carried.
          */
         void bind();
 

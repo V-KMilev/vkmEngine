@@ -63,20 +63,22 @@ RenderSystem::update(FrameContext)
 | 8 | FogCompute | Compute: the froxel fog volume ([Fog](#fog)) |
 | 9 | Atmosphere | Compute, procedural sky only: sky-view table and aerial perspective |
 | 10 | Skybox | The background, before geometry so transparents blend over it |
-| 11 | Forward | The PBR programs: opaque, alpha-mask, then transparents, farthest first by the middle of each one's box; each surface with its decals laid; the reflection inputs |
-| 12 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
-| 13 | ResolveColor | MSAA only: color, reflection inputs and depth |
-| 14 | Particles | Cards and strips, depth-tested, soft against the scene |
-| 15 | Reflections | Screen-space reflections over the probe or sky's |
-| 16 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
-| 17 | Bloom | Compute: bright-pass and mip chain |
-| 18 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
-| 19 | Upscale | A scene smaller than the window, upscaled and sharpened |
-| 20 | Grid | The editor's grid and axes |
-| 21 | DebugLines | The debug lines over the tonemapped frame |
-| 22 | UI | The screen-space UI |
-| 23 | Splash | The startup logo over black |
-| 24 | Loading | The loading screen, in the host's viewport |
+| 11 | Forward | The PBR programs: opaque, then alpha-mask; each surface with its decals laid; the reflection inputs |
+| 12 | UnderGlass | With particles behind a see-through surface only: the depth of the nearest one at each pixel, and the particles farther than it |
+| 13 | Transparent | The PBR programs: what can be seen through, farthest first by the middle of each one's box |
+| 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
+| 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
+| 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
+| 17 | Reflections | Screen-space reflections over the probe or sky's |
+| 18 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
+| 19 | Bloom | Compute: bright-pass and mip chain |
+| 20 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
+| 21 | Upscale | A scene smaller than the window, upscaled and sharpened |
+| 22 | Grid | The editor's grid and axes |
+| 23 | DebugLines | The debug lines over the tonemapped frame |
+| 24 | UI | The screen-space UI |
+| 25 | Splash | The startup logo over black |
+| 26 | Loading | The loading screen, in the host's viewport |
 
 **The forward programs.** One fragment file, `shaders/opengl/scene/forward/pbr`, is built from modules by their job: `shading.glsl`, `lobes.glsl`, `direct_light.glsl`, `environment_light.glsl` and `output.glsl`. `GLForwardPrograms` builds a fixed set of variants of it. Within one variant, the material switches features at run time.
 

@@ -44,14 +44,14 @@ Some things are easy to get wrong:
 
 - **Particles neither follow their emitter nor take its scale.** `inheritVelocity` gives them its speed, and `follow` takes them along, as in a torch that is carried. A larger effect needs a larger `size` and `speed`.
 - **`destroyWhenSpent` waits for the end.** It removes the entity, and everything under it, once it no longer emits and its last particle has died. Hiding the emitter takes its particles, so that is its end too. One that has given off nothing yet stays, because a behavior may still fire it.
-- **How many particles live at once follows from your numbers:** a rate times the `lifetime`, and the `burst`. An emitter that holds 50,000 (`ParticleEmitter::MAX_PARTICLES`) makes no more until some die, and the log names it once.
+- **How many particles live at once follows from your numbers:** a rate times the `lifetime`, and the `burst`. An emitter with 50,000 (`ParticleEmitter::MAX_PARTICLES`) makes no more until some die, and the log says so.
 - **A particle that collides never hits its own emitter's entity.** A hit takes `lifeLostOnHit` only when the particle comes in faster than one that is settling on the ground.
 - **Particles cast no shadow, and no reflection or light probe sees them.** So of the choices of `seenBy`, `AllButEye` shows none, and `EyeOnly` is the same as `All`. With `Viewmodel`, they are drawn through [the viewmodel](render/using.md#the-viewmodel)'s lens, so a muzzle flash stays on the barrel.
 - **A particle of `Distortion` reads its `texture` as a normal map,** which says how it bends what is behind.
 
 ## Light and looks
 
-- **Order.** Additive particles are drawn first, then alpha ones, then distortion ones, which bend all that was drawn before them. Within one blend, trails are drawn after the rest. All of them are drawn after every see-through surface, so smoke behind a window shows in front of the glass.
+- **Order.** Additive particles are drawn first, then alpha ones, then distortion ones, which bend all that was drawn before them. Within one blend, trails are drawn after the rest. What lies behind a see-through surface, such as smoke behind a window, is seen through it, and a cloud that a pane cuts is parted at the pane. Of several surfaces in a row only the nearest counts: smoke between two panes lies under both.
 - **Thick smoke** is drawn at half the resolution and laid over the picture, without bleeding onto what stands in front of it.
 - **A particle fades where it comes near a surface,** over its `softness`'s share of its size. Lower it for a flame on the ground, which would lose its foot.
 - **`lightIntensity` lets an effect light the scene,** as a fireball's flash does. All live particles of the emitter share one point light in their middle. Each adds its part by its alpha, so the light fades and dies with them. This light casts no shadow, and no baked light or probe sees it. For a fire that probes should see, add a `Light` that flickers.

@@ -8,7 +8,6 @@
 #include "vkm_opengl/target/frame_buffer.h"
 
 #include "frame/draw/gl_instance_batcher.h"
-#include "frame/draw/gl_occlusion_cull.h"
 
 namespace Vkm::OpenGL {
     class Texture;
@@ -35,6 +34,7 @@ class GLFogVolume;
 class GLIrradianceVolume;
 class GLSkinPalette;
 class GLObjectBuffer;
+class GLOcclusionCull;
 class GLSpentTextures;
 class GLWater;
 struct SkyParams;
@@ -86,7 +86,7 @@ struct GLFrameContext {
 
     const std::vector<uint32_t>* listed = nullptr;  ///< The objects the frame draws, as indices into RenderView::objects: the camera's, or a slice of the scene's.
 
-    GLOcclusionCull* occlusion = nullptr;  ///< The GPU occlusion cull of opaqueBatch, or null when it is off. Draw the batch through drawOpaque().
+    GLOcclusionCull* occlusion = nullptr;  ///< The GPU occlusion cull of opaqueBatch, or null when it is off.
 
     GLTarget* scene   = nullptr;  ///< The lit scene's color as the passes so far left it: sceneHDR, until the reflection pass puts its own in its place.
     GLTarget* scratch = nullptr;  ///< A color target free between its uses, sized by each user.
@@ -102,6 +102,8 @@ struct GLFrameContext {
     // Pass products: null until the pass that makes them has run this frame.
 
     const GLTarget* ao = nullptr;  ///< GTAO factor + octahedral bent normal, from the GTAO pass's target.
+
+    const GLTarget* seeThroughDepth = nullptr;  ///< The depth of the nearest see-through surface, once the particles behind one were drawn before it (GLUnderGlassPass); null for a frame without such.
 
     const Vkm::OpenGL::Texture* bloom = nullptr;  ///< The bloom pass's chain, its mip 0 holding the light past the threshold.
 
@@ -119,24 +121,5 @@ struct GLFrameContext {
     /// Which of an object's meshes the buckets draw: Level for a warming slice, whose objects the cull did not all write.
     MeshOf meshes() const { return draw == Draw::Warming ? MeshOf::Level : MeshOf::Eye; }
 };
-
-/**
- * @brief Submit one of @p ctx's opaqueBatch draws: from @p set of the cull while one runs, else whole.
- *
- * @param ctx  The frame.
- * @param draw One of opaqueBatch's draws.
- * @param set  Which of the cull's lists; the forward pass's by default.
- */
-inline void drawOpaque(
-    const GLFrameContext& ctx,
-    const InstanceDraw& draw,
-    GLOcclusionCull::Set set = GLOcclusionCull::Set::Shown
-) {
-    if (ctx.occlusion) {
-        ctx.occlusion->draw(draw, set);
-    } else {
-        ctx.opaqueBatch.draw(draw);
-    }
-}
 
 } // namespace Vkm::Engine

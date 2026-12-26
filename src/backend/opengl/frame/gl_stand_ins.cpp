@@ -75,7 +75,7 @@ constexpr std::array ITEMS{
     Item{bit(POSED_PLAIN), NO_LISTS},     // plainSkinned
     Item{bit(POSED_CUT) | bit(POSED_CUT_WHOLE), NO_LISTS},  // the posed masked shadow; skinned and plainSkinned, alpha to coverage
     Item{bit(STATIC_WHOLE) | bit(STATIC_PLAIN) | bit(POSED_WHOLE) | bit(POSED_PLAIN), OUTLINES},  // both outline programs, through walls and not
-    Item{0, PARTICLES},                   // billboard and strip; at half size, the half depth and the composite
+    Item{bit(CLEAR_WHOLE) | bit(POSED_CLEAR_WHOLE), PARTICLES},  // both prepass programs under glass; billboard and strip, there and over it; at half size, the half depth and the composite
     Item{bit(POND) - 1u, DECAL},          // the decal: its boxes' draw, the binning the cut-out and see-through surfaces ask, and the four programs laying it from the cells
     Item{bit(POND), NO_LISTS},            // water's forward and prepass programs, its fields
     Item{bit(SEA), WIND},                 // the grids, the swell and the ripples
@@ -210,6 +210,7 @@ void layParticles(const CameraData& eye, RenderView::SceneLists& out) {
     for (ParticleLists& blend : out.particles) {
         blend.billboards.assign(1, particle);
         blend.strips.assign(1, strip);
+        blend.boxes.assign(1, ParticleData::boundsOf(particle));
     }
 }
 

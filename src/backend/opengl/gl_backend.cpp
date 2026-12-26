@@ -127,6 +127,8 @@ GLBackend::GLBackend()
         {"Atmosphere",   m_atmospherePass},
         {"Skybox",       m_skyboxPass},
         {"Forward",      m_forwardPass},
+        {"UnderGlass",   m_underGlassPass},
+        {"Transparent",  m_transparentPass},
         {"Outline",      m_outlinePass},
         {"ResolveColor", m_resolveColorPass},
         {"Particles",    m_particlePass},

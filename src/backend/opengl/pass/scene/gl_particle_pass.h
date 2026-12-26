@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "vkm_opengl/buffer/buffer.h"
 #include "vkm_opengl/shader/shader.h"
 #include "vkm_platform/threading/thread_pool.h"
 
@@ -11,7 +12,6 @@
 #include "storage/gl_target.h"
 #include "frame/gl_camera.h"
 
-#include "base/math/aabb.h"
 #include "ecs/component/effect/particle_emitter.h"
 #include "core/frame/camera_data.h"
 #include "system/render/data/particle_data.h"
@@ -22,10 +22,17 @@ namespace Vkm::Engine {
 /**
  * @brief Draws the frame's particles: billboards and strips, each blend in turn.
  *
- * prepare() sorts and bounds the particles on the pool while the earlier passes draw, and execute() waits for that work.
+ * prepare() sorts the particles on the pool while the earlier passes draw, and the frame's first draw waits for that work. Where some lie behind a see-through surface, they are drawn in two parts, one before the surface and one after it (GLUnderGlassPass).
  */
 class GLParticlePass : public GLPass {
     public:
+        /// Which of the particles' fragments a draw shows, by the nearest see-through surface at each (GLFrameContext::seeThroughDepth).
+        enum class Shown {
+            All,     ///< Every one: no surface was laid.
+            Behind,  ///< Those farther than the surface, which is drawn over them.
+            Before,  ///< The rest.
+        };
+
         static constexpr float HALF_RESOLUTION_COVER = 3.0f;  ///< How many times over the alpha billboards in view, each as a square of its width, must cover the scene to draw at half resolution.
 
         static constexpr float FULL_RESOLUTION_COVER = 2.0f;  ///< Cover under which they draw at full size again, below HALF_RESOLUTION_COVER so the size does not flip frame to frame.
@@ -46,7 +53,7 @@ class GLParticlePass : public GLPass {
 
     public:
         /**
-         * @brief Start sorting and bounding @p view's particles on the pool, for execute() to wait for.
+         * @brief Start sorting @p view's particles on the pool, for the frame's first draw to wait for.
          *
          * With no particle, nothing goes to the pool.
          *
@@ -54,6 +61,9 @@ class GLParticlePass : public GLPass {
          * @param choosesSize Whether this draw chooses the alpha particles' size. The stand-ins leave the eye's choice alone.
          */
         void prepare(const RenderView& view, bool choosesSize);
+
+        /// Draw into the scene what lies behind the nearest see-through surface, before the surfaces are drawn; execute() then draws the rest.
+        void drawBehind(GLFrameContext& ctx);
 
         void execute(GLFrameContext& ctx) override;
 
@@ -74,15 +84,14 @@ class GLParticlePass : public GLPass {
             float    normalMap = 0.0f;  ///< ParticleData::uvNext.w.
         };
 
-        /// One blend's particles in the order they draw, and what bounds them.
+        /// One blend's particles in the order they draw.
         struct Ordered {
-            std::vector<ParticleData>  billboards;                     ///< In draw order.
-            std::vector<Run>           runs;                           ///< Every billboard, in draw order.
-            std::vector<ParticleStrip> strips;                         ///< In draw order.
-            std::vector<DepthOrder>    byDepth;                        ///< The sort's keys.
-            std::vector<uint32_t>      byKey;                          ///< The sort's indices.
-            Math::AABB                 seen    = Math::AABB::empty();  ///< Round those drawn through the eye's projection.
-            bool                       layered = false;                ///< Whether some are on the viewmodel layer, drawn through another projection.
+            std::vector<ParticleData>  billboards;  ///< In draw order.
+            std::vector<Run>           runs;        ///< Every billboard, in draw order.
+            std::vector<ParticleStrip> strips;      ///< In draw order.
+            std::vector<DepthOrder>    byDepth;     ///< The sort's keys.
+            std::vector<uint32_t>      byKey;       ///< The sort's indices.
+            Vkm::OpenGL::BufferSpan    instances;   ///< The billboards in the frame's stream, once upload() ran.
         };
 
         /// The batch's task, which orders the blend whose index it is given.
@@ -93,7 +102,7 @@ class GLParticlePass : public GLPass {
         };
 
     private:
-        /// Order and bound @p blend's particles into m_ordered, on any worker.
+        /// Order @p blend's particles into m_ordered, on any worker.
         void prepareBlend(ParticleBlend blend);
 
         /**
@@ -105,17 +114,32 @@ class GLParticlePass : public GLPass {
         void chooseSize(const RenderView& view, const std::vector<ParticleData>& alpha);
 
         /**
-         * @brief Draw the alpha particles: at half resolution and then over the scene while chooseSize says so, and for the stand-ins; else at full size.
+         * @brief Draw the frame's particles, each blend in turn.
          *
-         * @param ctx The frame, with the programs, lights and shadows bound, and m_depthCopy holding the scene's depth.
+         * The frame's first draw copies the depth and sends the particles up, for the second to read again.
+         *
+         * @param ctx   The frame.
+         * @param scene What they are drawn into: the scene as the passes so far left it.
+         * @param shown Which of their fragments.
          */
-        void drawHalf(GLFrameContext& ctx);
+        void draw(GLFrameContext& ctx, GLTarget& scene, Shown shown);
 
-        /// Copy the scene's depth into m_depthCopy where the particles read it, and bind it for them.
-        void copyDepth(GLFrameContext& ctx);
+        /**
+         * @brief Draw the alpha particles at full size, or at half resolution and then over the scene while chooseSize says so; the stand-ins, both ways.
+         *
+         * @param ctx   The frame, with the programs, lights and shadows bound, and m_depthCopy holding the scene's depth.
+         * @param scene As draw() takes it.
+         */
+        void drawAlpha(GLFrameContext& ctx, GLTarget& scene);
 
-        /// Draw what bends the scene, over a copy of it as the other particles left it.
-        void drawBends(GLFrameContext& ctx);
+        /// Copy @p scene's depth into m_depthCopy where the particles read it.
+        void copyDepth(GLFrameContext& ctx, const GLTarget& scene);
+
+        /// Send the billboards and the strips' points up.
+        void upload(GLFrameContext& ctx);
+
+        /// Draw what bends @p scene, over a copy of it as the other particles left it.
+        void drawBends(GLFrameContext& ctx, GLTarget& scene);
 
         /**
          * @brief Fill @p order with @p count indices, far to near from @p eye, a tie in the order it came.
@@ -197,7 +221,7 @@ class GLParticlePass : public GLPass {
         );
 
         /**
-         * @brief Upload the billboards of @p ordered to the instance SSBO and draw them, an instanced quad call a run.
+         * @brief Draw the billboards of @p ordered, an instanced quad call a run.
          *
          * @param ctx     The frame: its attribute-less VAO and the textures.
          * @param ordered One blend's billboards and their runs.
@@ -208,7 +232,7 @@ class GLParticlePass : public GLPass {
          * @brief Draw @p strips, a triangle strip each, a multi-draw for each run of one texture.
          *
          * @param ctx    The frame: its camera and the textures.
-         * @param strips The strips of one blend, in draw order; their points were uploaded as the pass began.
+         * @param strips The strips of one blend, in draw order.
          */
         void drawStrips(GLFrameContext& ctx, const std::vector<ParticleStrip>& strips);
 
@@ -225,6 +249,8 @@ class GLParticlePass : public GLPass {
         Vkm::OpenGL::Shader m_strip;   ///< Trails (shaders/opengl/scene/particle/strip).
 
         std::array<Ordered, RenderView::SceneLists::PARTICLE_BLENDS> m_ordered;  ///< Indexed by ParticleBlend, written by the batch.
+
+        Vkm::OpenGL::BufferSpan m_stripPoints;  ///< Every strip's points in the frame's stream.
 
         std::vector<uint32_t> m_firsts;  ///< A strip run's first vertices, for one multi-draw.
         std::vector<uint32_t> m_counts;  ///< And its vertex counts.

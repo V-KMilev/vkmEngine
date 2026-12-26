@@ -76,6 +76,7 @@ namespace Vkm::Engine {
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
+    X(ParticleTextureSlots,   SEE_THROUGH,           2,  PARTICLE_SLOT_SEE_THROUGH,           The depth of the nearest see-through surface - a free material unit)        \
     X(ParticleTextureSlots,   HALF_COLOR,            0,  PARTICLE_SLOT_HALF_COLOR,            The particles drawn at half resolution - SPRITE unit: unread then)          \
     X(ParticleTextureSlots,   HALF_DEPTH,            1,  PARTICLE_SLOT_HALF_DEPTH,            The depth they were drawn over - NORMAL unit: unread then)                  \
     X(OverlayTextureSlots,    UI_ATLAS,              0,  UI_SLOT_ATLAS,                       The UI font atlas or the empty one a run without text reads (u_tex))        \
