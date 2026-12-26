@@ -57,11 +57,10 @@ class AssetBrowserPanel {
     private:
         /// A prefab of the project, with what its tile shows.
         struct PrefabTile {
-            std::string                     path;             ///< Its file, relative to the project's root.
-            std::string                     caption;          ///< The name of its file without the extension.
-            std::filesystem::file_time_type written;          ///< As of the listing. A prefab that was written since is read again.
+            std::string                     path;     ///< Its file, relative to the project's root.
+            std::string                     caption;  ///< The name of its file without the extension.
+            std::filesystem::file_time_type written;  ///< As of the listing. A prefab that was written since is read again.
             PrefabFigure                    figure;
-            bool                            figured = false;  ///< Whether `figure` was built.
         };
 
         /// How many assets of a kind match the search.
@@ -112,9 +111,9 @@ class AssetBrowserPanel {
          * Dragging it or double-clicking it places an instance.
          *
          * @param ec     The editor context.
-         * @param prefab Its figure is built here when that is needed and @p mayBuild is true.
+         * @param prefab Its figure is brought up to date here (refreshFigure), if @p mayBuild is true.
          * @param face   The side of the tile's picture, in screen pixels.
-         * @return Whether a figure was built.
+         * @return What refreshFigure() returned.
          */
         bool drawPrefabTile(EditorContext& ec, PrefabTile& prefab, float face, bool mayBuild);
 

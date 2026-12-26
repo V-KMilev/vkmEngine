@@ -9,6 +9,7 @@
 #include "editor_state.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_file.h"
+#include "session/asset/editor_cook.h"
 #include "ui/editor_context.h"
 #include "ui/style/editor_icons.h"
 #include "view/view_placement.h"
@@ -48,12 +49,9 @@ void PlacePrefabDialog::draw(EditorContext& ec) {
 
 GpuTextureId PlacePrefabDialog::picture(EditorContext& ec, const std::string& path) {
     ResourceManager& resources = ec.frame.resources;
-    auto figure = m_figures.find(path);
-    // Loading a world drops the assets that world does not use.
-    if (figure == m_figures.end() || !figureStands(resources, figure->second)) {
-        figure = m_figures.insert_or_assign(path, prefabFigure(resources, path)).first;
-    }
-    return prefabPicture(ec.previews, resources, path, figure->second);
+    PrefabFigure& figure = m_figures[path];
+    refreshFigure(figure, *ec.state.project.cook, resources, path);
+    return prefabPicture(ec.previews, resources, path, figure);
 }
 
 } // namespace Vkm::Engine

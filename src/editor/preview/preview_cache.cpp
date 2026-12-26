@@ -426,6 +426,7 @@ void PreviewCache::follow(uint64_t graph) {
     for (auto& [key, keeping] : m_keeping) keeping = {};
     m_inMemory.clear();
     m_disk.forget();
+    KeptPictures::removeUnread();
     m_answer.reset();
     m_hooks.releaseAllPreviews();
 }

@@ -1,3 +1,5 @@
+#define VKM_LOG_CATEGORY "EDITOR"
+
 #include "preview/kept_pictures.h"
 
 #include <algorithm>
@@ -8,8 +10,10 @@
 #include <iterator>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include <nlohmann/json.hpp>
@@ -20,6 +24,7 @@
 #include "stb_image_write.h"
 #include "stb_image.h"
 
+#include "vkm_log/logger.h"
 #include "vkm_platform/threading/thread_pool.h"
 
 #include "base/fnv1a.h"
@@ -29,6 +34,7 @@
 #include "io/asset/cooked/asset_cook.h"
 #include "io/json/json_file.h"
 #include "io/asset/material_file.h"
+#include "io/list_files.h"
 #include "io/project/roots.h"
 #include "io/whole_file_write.h"
 #include "resource/asset/material_asset.h"
@@ -37,6 +43,10 @@
 namespace Vkm::Engine {
 
 namespace {
+
+constexpr const char* PICTURE_EXTENSION = ".png";
+constexpr const char* MAKING_EXTENSION  = ".json";
+constexpr size_t      NAME_DIGITS       = 16;  ///< Of the hash in hexadecimal that is the name of both files.
 
 std::string makingText(const PictureMaking& making, const std::vector<uint8_t>& png) {
     nlohmann::json sources = nlohmann::json::array();
@@ -103,6 +113,25 @@ std::vector<uint8_t> readFile(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return {};
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// Without the extension.
+std::string pictureName(AssetType type, const std::string& name) {
+    const auto kind = static_cast<uint8_t>(type);
+    char hash[NAME_DIGITS + 1];
+    std::snprintf(
+        hash,
+        sizeof(hash),
+        "%016llx",
+        static_cast<unsigned long long>(fnv1a64(name, fnv1a64Bytes(&kind, sizeof(kind))))
+    );
+    return hash;
+}
+
+bool isNamedAsPicture(const std::filesystem::path& file) {
+    const std::string name = file.stem().string();
+    const bool hash = name.size() == NAME_DIGITS && name.find_first_not_of("0123456789abcdef") == std::string::npos;
+    return hash && (file.extension() == PICTURE_EXTENSION || file.extension() == MAKING_EXTENSION);
 }
 
 bool writeBytes(const std::filesystem::path& path, const void* bytes, size_t size) {
@@ -235,20 +264,31 @@ void KeptPictures::forget() {
     m_shared->answers.clear();
 }
 
+void KeptPictures::removeUnread() {
+    Platform::addTask([pictures = folder(), project = AssetFolder::project().root()] {
+        const AssetFolder& library = AssetFolder::project();
+        std::set<std::string> read;
+        for (const TableRow& row : library.rows()) read.insert(pictureName(row.kind, row.name));
+        // Another project may be open by now, whose assets are not those of these pictures.
+        if (read.empty() || library.root() != project) return;
+        WholeFileWrite::removeLeftovers(pictures, Walk::Folder);
+        const std::optional<std::vector<std::filesystem::path>> files = listFiles(pictures, Walk::Folder);
+        if (!files) return;
+        for (const std::filesystem::path& file : *files) {
+            if (!isNamedAsPicture(file) || read.count(file.stem().string()) > 0) continue;
+            std::error_code ec;
+            std::filesystem::remove(file, ec);
+            if (ec) LOG_WARNING("Could not delete '%s', a picture of an asset that is gone: %s", file.string().c_str(), ec.message().c_str());
+        }
+    });
+}
+
 std::filesystem::path KeptPictures::pathOf(AssetType type, const std::string& name) {
-    const auto kind = static_cast<uint8_t>(type);
-    char file[24];
-    std::snprintf(
-        file,
-        sizeof(file),
-        "%016llx.png",
-        static_cast<unsigned long long>(fnv1a64(name, fnv1a64Bytes(&kind, sizeof(kind))))
-    );
-    return folder() / file;
+    return folder() / (pictureName(type, name) + PICTURE_EXTENSION);
 }
 
 std::filesystem::path KeptPictures::makingPathOf(const std::filesystem::path& picture) {
-    return std::filesystem::path(picture).replace_extension(".json");
+    return std::filesystem::path(picture).replace_extension(MAKING_EXTENSION);
 }
 
 std::filesystem::path KeptPictures::folder() {

@@ -262,7 +262,7 @@ class PreviewCache {
         void evictOther(AssetType type, StorageIndex asset);
 
         /**
-         * @brief Release every picture when the asset graph has been replaced.
+         * @brief Release every picture when the asset graph has been replaced, and delete the kept ones that nothing reads (KeptPictures::removeUnread).
          *
          * @param graph The ResourceManager::epoch now.
          */
