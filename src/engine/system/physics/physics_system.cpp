@@ -35,7 +35,6 @@
 #include "input/input_command.h"
 #include "net/net_session.h"
 #include "base/math/axes.h"
-#include "base/math/rotation.h"
 #include "vkm_platform/threading/thread_pool.h"
 #include "core/frame/body_pose.h"
 #include "system/physics/physics_events.h"
@@ -408,10 +407,10 @@ void PhysicsSystem::gatherJoint(Scene& scene, EntityId self, Joint& joint) {
     handed.bodyB = bodyIndexOf(joint.connected.slot());
     if (handed.bodyB == Physics::NO_BODY) {
         // An entity without a body holds the joint at its point in the world, and so does a body that waits. The point is the one it has with a size, as one collapsed onto this body would pull it on and on.
-        if (!scene.has<Transform>(joint.connected)) return;
-        const glm::mat4 world = HierarchyOperations::bodySpaceOf(scene, joint.connected).toWorld;
-        handed.fixedPosition = glm::vec3(world[3]);
-        handed.fixedRotation = Math::worldRotationOf(world);
+        const Transform* at = scene.tryGet<Transform>(joint.connected);
+        if (!at) return;
+        handed.fixedPosition = glm::vec3(HierarchyOperations::bodySpaceOf(scene, joint.connected).toWorld[3]);
+        handed.fixedRotation = worldPoseOf(scene, joint.connected, *at).rotation;
     }
 
     if (const Physics::Unfit why = Physics::unfit(handed, m_bodies, m_parts); why != Physics::Unfit::None) {

@@ -12,7 +12,7 @@
 #include <imgui.h>
 
 #include "actions/component_actions.h"
-#include "base/math/rotation.h"
+#include "core/frame/body_pose.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/scene/name.h"
@@ -51,8 +51,9 @@ glm::mat4 meshPoseInCollider(const Scene& scene, EntityId collider, EntityId mes
         }
         return true;
     });
+    const Transform* at    = scene.tryGet<Transform>(collider);
     const glm::mat4 drawn  = HierarchyOperations::computeWorldMatrix(scene, collider);
-    const glm::mat3 stands = glm::mat3_cast(Math::worldRotationOf(drawn));
+    const glm::mat3 stands = glm::mat3_cast(worldPoseOf(scene, collider, at ? *at : Transform{}).rotation);
     return glm::mat4(glm::transpose(stands) * glm::mat3(drawn)) * below;
 }
 

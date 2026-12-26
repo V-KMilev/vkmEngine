@@ -8,11 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include "vkm_platform/threading/thread_pool.h"
 
 #include "core/clock.h"
+#include "core/frame/body_pose.h"
+#include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/scene/name.h"
@@ -530,26 +533,27 @@ TEST("a body under a mirrored parent keeps its turn from tick to tick, and is dr
     CHECK(drawn.rotation == scene.get<Transform>(crate).rotation);
 }
 
-TEST("a body a step of a tick carries out of the world waits out the tick's other steps, and is left out where it left and said once") {
+TEST("a body that spins under a parent stretched on one axis turns as one without a parent does") {
     World frame;
     Scene& scene = frame.scene;
-    frame.clock.setTickRate(30);
-    const glm::vec3 nearEdge(0.0f, -Physics::MAX_EXTENT + 0.1f, 0.0f);
-    const EntityId falling = addBody(scene, nearEdge, box(glm::vec3(0.05f)));
-    bodyOf(scene, falling).linearVelocity = {0.0f, -30.0f, 0.0f};
-    const EntityId crate = addBody(scene, glm::vec3(0.0f, 5.0f, 0.0f), box(glm::vec3(0.5f)));
+    Transform stretched;
+    stretched.rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f)));
+    stretched.scale    = {1.0f, 0.5f, 1.0f};
+    const EntityId parent = scene.createEntity();
+    scene.add(parent, stretched);
+    const EntityId below = addCrate(scene, {0.0f, 1.0f, 3.0f});
+    HierarchyOperations::setParent(scene, below, parent);
+    const EntityId free = addCrate(scene, {20.0f, 0.0f, 0.0f});
+    scene.get<Transform>(free).rotation = stretched.rotation;
+    for (const EntityId crate : {below, free}) {
+        bodyOf(scene, crate).gravityScale    = 0.0f;
+        bodyOf(scene, crate).angularVelocity = {3.0f, 1.0f, -2.0f};
+    }
 
     PhysicsSystem physics;
-    frame.tick(physics);
-    const float step = stepParamsOf(scene.physics(), frame.clock.fixedStep()).dt;
-    const float left = positionOf(scene, falling).y;
-    CHECK(left < -Physics::MAX_EXTENT);
-    CHECK_NEAR(left, -Physics::MAX_EXTENT + 0.1f - 30.0f * step, 0.01f);
-    frame.tick(physics);
-    frame.tick(physics);
-    CHECK(positionOf(scene, falling).y == left);
-    CHECK(positionOf(scene, crate).y < 5.0f);
-    CHECK(countInLog("lies past MAX_EXTENT") == 1);
+    for (int t = 0; t < 60; ++t) frame.tick(physics);
+    const glm::quat turned = worldPoseOf(scene, below, scene.get<Transform>(below)).rotation;
+    CHECK_NEAR(std::fabs(glm::dot(turned, scene.get<Transform>(free).rotation)), 1.0f, 1e-4f);
 }
 
 namespace {

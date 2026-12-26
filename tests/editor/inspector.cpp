@@ -13,6 +13,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "core/frame/body_pose.h"
 #include "core/input_map.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
@@ -561,6 +562,32 @@ TEST("Fit to Mesh and Make Mesh Collider put the shape where a child node draws 
     CHECK(parts[0].shape == ColliderShape::Mesh);
     CHECK_NEAR(parts[0].center, glm::vec3(1.0f, 0.5f, 0.0f), 1e-5f);
     CHECK_NEAR(parts[0].meshScale, glm::vec3(4.0f, 1.0f, -2.0f), 1e-5f);
+
+    // Under a parent stretched on one axis the crate is drawn skewed, and its body stands without the skew.
+    const EntityId room = scene.createEntity();
+    scene.add(room, Transform{{}, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {1.0f, 1.0f, 3.0f}});
+    HierarchyOperations::setParent(scene, crate, room);
+    scene.get<Transform>(crate).rotation = glm::angleAxis(0.35f, glm::vec3(0.0f, 1.0f, 0.0f));
+    pressButton("Fit to Mesh");
+    const BodyPose  body  = worldPoseOf(scene, crate, scene.get<Transform>(crate));
+    const glm::mat4 drawn = HierarchyOperations::computeWorldMatrix(scene, shell);
+    glm::vec3 first(1e9f), last(-1e9f);
+    for (int corner = 0; corner < 8; ++corner) {
+        const glm::vec3 at    = glm::vec3(corner & 1 ? 0.5f : -0.5f, corner & 2 ? 0.5f : -0.5f, corner & 4 ? 0.5f : -0.5f);
+        const glm::vec3 local = glm::inverse(body.rotation) * (glm::vec3(drawn * glm::vec4(at, 1.0f)) - body.position);
+        first = glm::min(first, local);
+        last  = glm::max(last, local);
+    }
+    glm::vec3 low(1e9f), high(-1e9f);
+    for (const ColliderPart& part : scene.get<Collider>(crate).parts) {
+        low  = glm::min(low, part.center - part.halfExtents);
+        high = glm::max(high, part.center + part.halfExtents);
+    }
+    // Along X the slanted ends come to a point, where the boxes stop before it.
+    CHECK_NEAR(glm::vec2(low.y, low.z), glm::vec2(first.y, first.z), 1e-3f);
+    CHECK_NEAR(glm::vec2(high.y, high.z), glm::vec2(last.y, last.z), 1e-3f);
+    CHECK(low.x >= first.x);
+    CHECK(high.x <= last.x);
 }
 
 TEST("a collider lists its parts in a fold that starts shut, a cross takes a part out and Add Part puts a new one last and opens the fold, each one step") {

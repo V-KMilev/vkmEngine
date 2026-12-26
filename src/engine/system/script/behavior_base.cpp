@@ -20,6 +20,7 @@
 #include "base/math/rotation.h"
 #include "base/pool_thread.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame/body_pose.h"
 #include "core/frame/water/water_data.h"
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/effect/decal.h"
@@ -140,9 +141,8 @@ glm::vec3 BehaviorBase::worldPosition(EntityId other) const {
 }
 
 glm::quat BehaviorBase::worldRotation(EntityId other) const {
-    const Scene& world = frame().scene;
-    if (!world.tryGet<Transform>(other)) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    return Math::worldRotationOf(HierarchyOperations::computeWorldMatrix(world, other));
+    const Transform* at = frame().scene.tryGet<Transform>(other);
+    return at ? worldPoseOf(frame().scene, other, *at).rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
 EntityId BehaviorBase::findPart(EntityId root, std::string_view name) const {
