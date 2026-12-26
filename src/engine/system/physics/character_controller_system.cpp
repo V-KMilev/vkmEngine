@@ -36,8 +36,9 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr float CLIMB_SIDE_SHARE = 0.5f;  ///< The share of moveInput's speed along a climbed face that is kept.
-constexpr float CLIMB_LEAP_SHARE = 0.5f;  ///< A leap off a face goes away from it at this share of jumpSpeed.
+constexpr float CLIMB_SIDE_SHARE = 0.5f;        ///< The share of moveInput's speed along a climbed face that is kept.
+constexpr float CLIMB_LEAP_SHARE = 0.5f;        ///< A leap off a face goes away from it at this share of jumpSpeed.
+constexpr float STEEPEST_STAIR   = 1.7320508f;  ///< The rise over the run of a stair of 60 degrees, the steepest that is walked.
 
 // A character that was Grounded stays so over a crest, down a slope or down a step, as long as findGround() finds ground.
 enum class Footing : uint8_t {
@@ -305,7 +306,7 @@ struct Body {
 Body measureBody(Scene& scene, EntityId id, CharacterController& cc, const Rigidbody& rb, Collider* shape) {
     if (shape) fitCapsule(cc, *shape);
 
-    const float slopeLimit = std::cos(glm::radians(glm::clamp(cc.maxSlopeAngle, 0.0f, 90.0f)));
+    const float slopeLimit = cc.slopeLimit();
     const std::optional<Capsule> capsule = shape && shape->enabled ? capsuleOf(*shape) : std::nullopt;
     const Transform* local = scene.tryGet<Transform>(id);
 
@@ -405,6 +406,11 @@ float stepRate(const CharacterController& cc, const Probe& probe, const glm::vec
     return glm::max(cc.stepHeight / cc.stepClimbTime, rise);
 }
 
+// How fast they go down one: as fast as up, and no slower than @p level sinks down the steepest stair, or a run down it would leave the ground.
+float stepDownRate(const CharacterController& cc, const Probe& probe, const glm::vec3& level) {
+    return glm::max(stepRate(cc, probe, level), glm::length(glm::vec2(level.x, level.z)) * STEEPEST_STAIR);
+}
+
 // Whether a climb has brought the feet up to its step's top, as deep as a body rests in what holds it.
 bool upThere(const CharacterController& cc, const Probe& probe) {
     return probe.feet.y >= cc.stepTargetY - Physics::MAX_SINK;
@@ -470,6 +476,12 @@ std::optional<glm::vec3> rolledOnto(const CharacterController& cc, const Rigidbo
     return std::nullopt;
 }
 
+// Whether two faces that are each too steep to stand on hold it between them, as over a gap or where a slope meets a wall: what they push it aside cancels. One that its round foot has all but slipped past holds nothing.
+bool isAstride(const Rigidbody& rb, const Probe& probe) {
+    const glm::vec3 held = deflectAlongBlock(rb.supportNormal, rb.blockNormal, probe.slopeLimit);
+    return rb.supportNormal.y * probe.radius > Physics::MAX_SINK && held.y >= probe.slopeLimit * glm::length(held);
+}
+
 Stride standOn(Scene& scene, CharacterController& cc, const Rigidbody& rb, const Body& body, float dt) {
     Stride stride;
     stride.from      = footingOf(cc);
@@ -477,10 +489,11 @@ Stride standOn(Scene& scene, CharacterController& cc, const Rigidbody& rb, const
     stride.lastCarry = cc.groundVelocity;
     stride.dt        = dt;
 
-    stride.touching = rb.supportBody && glm::dot(rb.supportNormal, Math::WORLD_UP) >= body.probe.slopeLimit;
+    const bool walkable = glm::dot(rb.supportNormal, Math::WORLD_UP) >= body.probe.slopeLimit;
+    stride.touching = rb.supportBody && (walkable || isAstride(rb, body.probe));
     stride.rolledOn = rolledOnto(cc, rb, stride, body.probe.slopeLimit);
     // The ground's normal is a face's, as an edge has none of its own to walk along. Level ground has no edge to look past.
-    glm::vec3 normal = stride.rolledOn.value_or(rb.supportNormal);
+    glm::vec3 normal = stride.rolledOn.value_or(walkable ? rb.supportNormal : Math::WORLD_UP);
     if (stride.touching && body.probed && Math::leveled(normal) != glm::vec3(0.0f)) {
         const glm::vec3 point = body.probe.feet + (Math::WORLD_UP - normal) * body.probe.radius;
         const float lifted    = stride.rolledOn ? glm::max(rb.linearVelocity.y, 0.0f) * dt : 0.0f;
@@ -504,7 +517,7 @@ Stride standOn(Scene& scene, CharacterController& cc, const Rigidbody& rb, const
     // It stays grounded when there is ground within a step below. A coast, which nobody walks, only as far down as a step goes in a tick, as over a crest or down a slope.
     if (stride.from == Footing::Grounded && stride.footing == Footing::Airborne && body.probed) {
         const glm::vec3 over  = rb.linearVelocity - cc.groundVelocity;
-        const float     depth = cc.coasting() ? glm::min(stepRate(cc, body.probe, over) * stride.dt, cc.stepHeight) : cc.stepHeight;
+        const float     depth = cc.coasting() ? glm::min(stepDownRate(cc, body.probe, over) * stride.dt, cc.stepHeight) : cc.stepHeight;
         if (const std::optional<Ground> ground = findGround(body.probe, depth)) {
             stride.footing  = Footing::Grounded;
             stride.grounded = true;
@@ -645,7 +658,7 @@ glm::vec3 steerWalk(CharacterController& cc, const Rigidbody& rb, const Body& bo
 
     // Keep a grounded character on its ground: that gives the rise alone, so a slope takes nothing off the walk, and it goes down to it no faster than down a step.
     if (stride.footing == Footing::Grounded) {
-        const float down = stride.snapGap ? glm::min(*stride.snapGap / stride.dt, stepRate(cc, body.probe, target)) : 0.0f;
+        const float down = stride.snapGap ? glm::min(*stride.snapGap / stride.dt, stepDownRate(cc, body.probe, target)) : 0.0f;
         velocity.y = riseAlong({velocity.x, 0.0f, velocity.z}, cc.groundNormal) - down;
     }
 

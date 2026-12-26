@@ -3,6 +3,7 @@
 #include "system/physics/physics_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <tuple>
@@ -60,10 +61,6 @@ class PoolWorkers final : public Physics::Workers {
             Platform::parallelFor(count, 1, [&](size_t index) { job.run(job.state, index); });
         }
 };
-
-float horizontalLengthSq(const glm::vec3& normal) {
-    return normal.x * normal.x + normal.z * normal.z;
-}
 
 Physics::Joint physicsJointOf(const Joint& joint) {
     Physics::Joint handed;
@@ -176,11 +173,17 @@ Physics::Body stepBodyOf(
         // The controller steers a character that is held to a face. A walk keeps of gravity only the part into its ground, or a slope it stands on would drag it down.
         if (character->climbing) {
             body.gravityScale = 0.0f;
-        } else if (character->grounded && !character->stepping && !character->coasting()) {
+        } else if (!character->grounded) {
+            // Off the ground it grips nothing, or walls that it is wedged between would hold it up.
+            body.friction = 0.0f;
+        } else if (!character->stepping && !character->coasting()) {
             const glm::vec3  pull   = scene.physics().gravity * rb.gravityScale;
             const glm::vec3& normal = character->groundNormal;
             body.acceleration = normal * glm::dot(pull, normal) - pull;
         }
+        // A wall grips it neither, or its walk along one wall would drag it into the next.
+        const bool atWall = glm::dot(rb.blockNormal, Math::WORLD_UP) < character->slopeLimit();
+        if (atWall && !character->climbing && !character->coasting()) body.friction = 0.0f;
         // Its feet stay where they stand while it walks, and walk with those of the characters it stands on, so the two do not rub. A stack holds each character once at most.
         body.surfaceVelocity = -character->walkVelocity;
         const CharacterController* under = character;
@@ -477,6 +480,13 @@ void PhysicsSystem::writeback(Scene& scene, bool replaying) {
 }
 
 void PhysicsSystem::findSupport() {
+    // A level face blocks nothing, and neither does a loose body that lies on top, as it goes along. Of two alike the later one blocks, as the first one is the support, so over a gap each edge has its own.
+    const auto blocksMore = [&](const glm::vec3& normal, uint32_t by, const glm::vec3& block) {
+        const float upright = std::fabs(normal.y);
+        if (upright == 1.0f || upright > std::fabs(block.y)) return false;
+        return m_bodies[by].motion != Physics::Motion::Dynamic || -normal.y <= glm::length(glm::vec2(normal.x, normal.z));
+    };
+
     // A surface pushes A along -normal and B along +normal. Triggers have no manifolds.
     m_support.assign(m_bodies.size(), Support{});
     for (const Physics::ContactManifold& manifold : m_stepper.manifolds()) {
@@ -495,10 +505,8 @@ void PhysicsSystem::findSupport() {
                 b.body   = manifold.bodyA;
             }
 
-            // The two normals differ only in sign.
-            const float horizontal = horizontalLengthSq(normal);
-            if (horizontal > horizontalLengthSq(a.block)) a.block = -normal;
-            if (horizontal > horizontalLengthSq(b.block)) b.block = normal;
+            if (blocksMore(-normal, manifold.bodyB, a.block)) a.block = -normal;
+            if (blocksMore(normal, manifold.bodyA, b.block)) b.block = normal;
         }
     }
 }

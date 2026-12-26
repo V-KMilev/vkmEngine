@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -101,6 +102,9 @@ struct CharacterController {
     }
 
     bool coasting() const { return coastVelocity != glm::vec3(0.0f); }
+
+    /// The least upward part that the normal of a surface it can walk on has: cos(maxSlopeAngle).
+    float slopeLimit() const { return std::cos(glm::radians(glm::clamp(maxSlopeAngle, 0.0f, 90.0f))); }
 
     /// The walkVelocity that a tick leaves with the body moving at @p velocity.
     glm::vec3 walkOf(const glm::vec3& velocity) const {

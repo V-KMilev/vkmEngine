@@ -58,7 +58,7 @@ struct Rigidbody {
     EntityId  supportBody{};                       ///< In the last tick, the body whose contact normal points up the most, triggers aside. Null when nothing touched it.
     glm::vec3 supportNormal = {0.0f, 1.0f, 0.0f};  ///< The normal of that contact, pointing into this body. World up when nothing touched it.
 
-    glm::vec3 blockNormal = {0.0f, 1.0f, 0.0f};  ///< The most level normal among the contacts, which is of what blocks its way. World up when nothing touched it.
+    glm::vec3 blockNormal = {0.0f, 1.0f, 0.0f};  ///< The most level normal among the contacts, but for a loose body that lies on it: of what blocks its way. World up when nothing does.
 
     /**
      * @brief Wake a body and count its rest from zero.
