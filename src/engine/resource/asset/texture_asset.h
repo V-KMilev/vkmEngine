@@ -28,7 +28,7 @@ enum class TextureAlpha : uint8_t {
  */
 struct TextureUse {
     TextureUsage usage = TextureUsage::Color;
-    std::string  pairedNormal;                   ///< For a metallic-roughness map, the name of the same material's normal map, whose detail the mip levels keep. Empty for none.
+    std::string  pairedNormal;                   ///< For a map that packs roughness in green, the name of the same material's normal map, whose detail the mip levels keep. Empty for none.
     TextureAlpha alpha = TextureAlpha::Blended;  ///< CutOut only for a color image that a material of type AlphaMask compares with its cutoff.
 
     bool operator==(const TextureUse& other) const {

@@ -53,8 +53,10 @@ MaterialType typeOf(const nlohmann::json& document) {
 
 TextureUse mapUse(const TexField& field, MaterialType type, std::string normal) {
     TextureUse use{field.usage, {}};
-    // The cook adds the small bumps that the normal map's mips lose to the roughness (Cook::bakeTexture).
-    if (field.member == &MaterialAsset::metallicRoughnessTexture) use.pairedNormal = std::move(normal);
+    // The cook adds the small bumps that the normal map's mips lose to the roughness, which both packed maps hold in green (Cook::bakeTexture).
+    const bool packed = field.member == &MaterialAsset::metallicRoughnessTexture
+        || field.member == &MaterialAsset::aoMetallicRoughnessTexture;
+    if (packed) use.pairedNormal = std::move(normal);
     // The cook keeps the share of texels that pass the alpha test the same at a distance.
     if (field.member == &MaterialAsset::albedoTexture && type == MaterialType::AlphaMask) {
         use.alpha = TextureAlpha::CutOut;

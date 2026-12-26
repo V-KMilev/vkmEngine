@@ -22,7 +22,7 @@ namespace Vkm::Engine {
  *
  * Albedo's alpha is what AlphaMask cuts and Transparent blends on, and normals are in tangent space. metallicRoughness is packed as in glTF, roughness in green and metalness in blue, and aoMetallicRoughness adds occlusion in red. Each other Data map is read from its red channel.
  *
- * materialMapUse adds what two of them need beyond their TextureUsage.
+ * materialMapUse adds what the albedo and the two packed maps need beyond their TextureUsage.
  */
 #define VKM_MATERIAL_MAPS(X)                                                          \
     X(albedo,              albedoTexture,              ALBEDO,                Color)  \

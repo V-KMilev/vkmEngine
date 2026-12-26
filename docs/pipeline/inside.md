@@ -56,7 +56,7 @@ The layouts of the cooked files (`.vkmc`) are in `asset_cook.cpp`. The writer an
 - **A color** is filtered as linear light and weighted by its alpha.
 - **A cut-out** keeps the share of its texels that pass the alpha test in every level, so that leaves do not thin out.
 - **A normal map** is filtered as a direction.
-- **A metallic-roughness map** gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
+- **A metallic-roughness map,** and the combined one with occlusion, gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
 - **Half floats** are averaged, because a sharper filter makes negative values around bright light.
 
 R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.

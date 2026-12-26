@@ -110,6 +110,7 @@ TEST("an image is read as what uses it needs: a material by its slot and its typ
     const fs::path root = openCookingProject();
     writeImage(root / "assets/bumps.png", 8, 8, 3, std::vector<uint8_t>(192, 128));
     writeImage(root / "assets/rough.png", 8, 8, 3, std::vector<uint8_t>(192, 90));
+    writeImage(root / "assets/combined.png", 8, 8, 3, std::vector<uint8_t>(192, 70));
     writeImage(root / "assets/paint.png", 8, 8, 4, texels());
     // One texel in three stands, so a cut-out's levels differ from a blended image's.
     std::vector<uint8_t> leaves = texels();
@@ -118,6 +119,10 @@ TEST("an image is read as what uses it needs: a material by its slot and its typ
     writeText(
         root / "assets/rusty.material",
         R"({"textures": {"albedo": "assets/paint.png", "normal": "assets/bumps.png", "metallicRoughness": "assets/rough.png"}})"
+    );
+    writeText(
+        root / "assets/wall.material",
+        R"({"textures": {"normal": "assets/bumps.png", "aoMetallicRoughness": "assets/combined.png"}})"
     );
     writeText(root / "assets/hedge.material", R"({"type": "AlphaMask", "textures": {"albedo": "assets/leaves.png"}})");
     writeText(root / "assets/veil.material", R"({"type": "Transparent", "textures": {"albedo": "assets/leaves.png"}})");
@@ -131,6 +136,7 @@ TEST("an image is read as what uses it needs: a material by its slot and its typ
     };
     const Map maps[] = {
         {"assets/rusty.material", &MaterialAsset::metallicRoughnessTexture, "assets/rough.png", paired},
+        {"assets/wall.material", &MaterialAsset::aoMetallicRoughnessTexture, "assets/combined.png", paired},
         {"assets/rusty.material", &MaterialAsset::normalTexture, "assets/bumps.png", NORMAL},
         {"assets/rusty.material", &MaterialAsset::albedoTexture, "assets/paint.png", COLOR},
         {"assets/hedge.material", &MaterialAsset::albedoTexture, "assets/leaves.png", CUT_OUT},
