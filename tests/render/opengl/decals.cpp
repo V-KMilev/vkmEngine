@@ -119,7 +119,7 @@ void say(const char* where, const glm::vec3& decal, const glm::vec3& floor) {
 
 } // namespace
 
-TEST("a decal is lit as the floor beside it: by an irradiance volume over a probe's box and the sky, and by the probe in its box and the sky out of it once the volume is gone") {
+TEST("a decal is lit as the floor beside it, whatever lights that floor") {
     // No sun: a decal painted the floor's color looks like the floor beside it, unless it reads its light at another point. Above, out of the frame, a red panel is all the probe and the volume see; the sky is blue. The volume fades in over one cell up from the floor. The floor reads it a little above itself and takes part of it; a point on the floor itself takes none.
     Screen screen;
     Scene& scene = screen.scene();
@@ -133,7 +133,7 @@ TEST("a decal is lit as the floor beside it: by an irradiance volume over a prob
     place(scene, shapes.cube, r.add(std::move(glow), "test:glow"), {0.0f, 4.0f, 0.0f}, {16.0f, 0.2f, 16.0f});
 
     const glm::vec3 boxed(-3.0f, 0.0f, 0.0f);
-    const glm::vec3 open(3.0f, 0.0f, 0.0f);
+    const glm::vec3 unboxed(3.0f, 0.0f, 0.0f);
     const EntityId probe = scene.createEntity();
     Transform low;
     low.position = boxed + glm::vec3(0.0f, 0.5f, 0.0f);
@@ -152,63 +152,47 @@ TEST("a decal is lit as the floor beside it: by an irradiance volume over a prob
     grid.spacing       = 4.0f;
     grid.blendDistance = grid.spacing;
     scene.add(volume, grid);
-
-    stain(scene, plaster, boxed, glm::vec3(1.0f));
-    stain(scene, plaster, open, glm::vec3(1.0f));
     const EntityId eye = addEye(scene, {0.0f, 3.4f, 4.5f}, {0.0f, 0.0f, 0.5f});
 
-    const std::vector<Picture> frames = screen.shots({[&] { scene.destroyEntity(volume); }});
-    REQUIRE(frames.size() == 2u);
-    const glm::vec3 aside(0.0f, 0.0f, 1.75f);
-    std::vector<glm::vec3> decals[2];
-    std::vector<glm::vec3> floors[2];
-    for (const Picture& frame : frames) {
-        for (int at = 0; at < 2; ++at) {
-            const glm::vec3 spot = at == 0 ? boxed : open;
-            decals[at].push_back(frame.mean(Rect::around(pixelOf(scene, eye, spot), 3)));
-            floors[at].push_back(frame.mean(Rect::around(pixelOf(scene, eye, spot + aside), 3)));
-        }
-    }
-    const char* SIGHTS[] = {"volume over both", "volume gone"};
-    for (size_t shot = 0; shot < frames.size(); ++shot) {
-        say((std::string(SIGHTS[shot]) + ", in the box").c_str(), decals[0][shot], floors[0][shot]);
-        say((std::string(SIGHTS[shot]) + ", out of it").c_str(), decals[1][shot], floors[1][shot]);
-    }
-    // The probe's light against the sky's, with the volume and without.
-    for (size_t shot = 0; shot < frames.size(); ++shot) {
-        CHECK(nearer(decals[0][shot], floors[0][shot], floors[1][shot]));
-        CHECK(nearer(decals[1][shot], floors[1][shot], floors[0][shot]));
-    }
-    // The volume's light against none, out of the probe's box; in it the probe sees the same red panel.
-    CHECK(nearer(decals[1][0], floors[1][0], floors[1][1]));
-    CHECK(nearer(decals[1][1], floors[1][1], floors[1][0]));
-}
+    // Far off, a fixed floor under the sky alone, half of it under a fixed roof: its bake leaves it a share of the sky there.
+    const glm::vec3 away(100.0f, 0.0f, 0.0f);
+    const glm::vec3 roofed = away + boxed;
+    const glm::vec3 open   = away + unboxed;
+    for (const EntityId fixed : {
+        place(scene, shapes.cube, plaster, away - glm::vec3(0.0f, 0.5f, 0.0f), {40.0f, 1.0f, 40.0f}),
+        place(scene, shapes.cube, plaster, away + glm::vec3(-5.0f, 1.7f, 0.0f), {10.0f, 0.4f, 14.0f}),
+    }) scene.get<Mesh>(fixed).movable = false;
+    const EntityId eyeAway = addEye(scene, away + glm::vec3(0.0f, 1.0f, 8.0f), away);
+    scene.get<Camera>(eyeAway).active = false;
+    for (const glm::vec3& at : {boxed, unboxed, roofed, open}) stain(scene, plaster, at, glm::vec3(1.0f));
 
-TEST("a decal on a fixed floor under a fixed roof takes the sky the roof shuts out of the floor, as the floor beside it does") {
-    // Sky alone: the bake leaves the floor under the roof a share of the sky. A decal lit by the open sky there would look like the floor out in the open.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    const MaterialHandle plaster = material(r, "test:floor", glm::vec3(0.5f), 1.0f);
-    scene.get<Mesh>(addFloor(scene, shapes, plaster)).movable = false;
-    const EntityId roof = place(scene, shapes.cube, plaster, {-5.0f, 1.7f, 0.0f}, {10.0f, 0.4f, 14.0f});
-    scene.get<Mesh>(roof).movable = false;
-    const glm::vec3 under(-3.0f, 0.0f, 0.0f);
-    const glm::vec3 open(3.0f, 0.0f, 0.0f);
-    stain(scene, plaster, under, glm::vec3(1.0f));
-    stain(scene, plaster, open, glm::vec3(1.0f));
-    const EntityId eye = addEye(scene, {0.0f, 1.0f, 8.0f}, glm::vec3(0.0f));
-
-    const Picture frame = screen.shot();
-    const glm::vec3 aside(0.0f, 0.0f, 1.75f);
-    const auto seen = [&](const glm::vec3& at) {
-        return frame.mean(Rect::around(pixelOf(scene, eye, at), 3));
+    const std::vector<Picture> frames = screen.shots({
+        [&] { scene.destroyEntity(volume); },
+        [&] {
+            scene.get<Camera>(eye).active     = false;
+            scene.get<Camera>(eyeAway).active = true;
+        },
+    });
+    REQUIRE(frames.size() == 3u);
+    const EntityId eyes[] = {eye, eye, eyeAway};
+    const auto seen = [&](size_t shot, const glm::vec3& at) {
+        return frames[shot].mean(Rect::around(pixelOf(scene, eyes[shot], at), 3));
     };
-    say("under the roof", seen(under), seen(under + aside));
-    say("in the open", seen(open), seen(open + aside));
-    CHECK(nearer(seen(under), seen(under + aside), seen(open + aside)));
-    CHECK(nearer(seen(open), seen(open + aside), seen(under + aside)));
+    const glm::vec3 aside(0.0f, 0.0f, 1.75f);
+    // The decal at @p at looks like the floor beside it, and not like the floor by the decal at @p other, which is lit otherwise.
+    const auto asBeside = [&](const char* where, size_t shot, const glm::vec3& at, const glm::vec3& other) {
+        say(where, seen(shot, at), seen(shot, at + aside));
+        CHECK(nearer(seen(shot, at), seen(shot, at + aside), seen(shot, other + aside)));
+    };
+    asBeside("volume over both, in the probe's box", 0, boxed, unboxed);
+    asBeside("volume over both, out of it", 0, unboxed, boxed);
+    asBeside("volume gone, in the probe's box", 1, boxed, unboxed);
+    asBeside("volume gone, out of it", 1, unboxed, boxed);
+    asBeside("under the roof", 2, roofed, open);
+    asBeside("in the open", 2, open, roofed);
+    // The volume's light against none, out of the probe's box; in it the probe sees the same red panel.
+    CHECK(nearer(seen(0, unboxed), seen(0, unboxed + aside), seen(1, unboxed + aside)));
+    CHECK(nearer(seen(1, unboxed), seen(1, unboxed + aside), seen(0, unboxed + aside)));
 }
 
 TEST("a decal lands on an alpha-masked surface and on a see-through one where their maps are solid, and the holes in them stay holes") {
@@ -305,19 +289,47 @@ TEST("paint behind a tinted pane takes the pane's tint, as what lies behind glas
     CHECK(through.z > 2.0f * std::max(bare.z, 1.0f));
 }
 
-TEST("a glossy decal shines with a lamp's highlight where the rough floor under it does not") {
-    // The lamp mirrors into the eye at the decal: a smooth decal shows its highlight, a rough one with the floor's roughness does not.
+TEST("a decal gives the surface under it all that its material says") {
+    // At night, one lamp, which the middle of the floor mirrors into the eye.
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
     const Shapes shapes(r);
     scene.environment().sky.sunElevation = -30.0f;
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.3f), 1.0f));
-    addLamp(scene, {0.0f, 2.0f, -4.0f}, glm::vec3(1.0f), 20.0f, 10.0f);
+    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f), 1.0f));
+    addLamp(scene, {0.0f, 4.0f, -4.0f}, glm::vec3(1.0f), 40.0f, 20.0f);
+    const EntityId eye = addEye(scene, {0.0f, 4.0f, 4.0f}, glm::vec3(0.0f));
+
     const MaterialHandle glossy = material(r, "test:glossy", glm::vec3(0.3f), 0.2f);
     const MaterialHandle rough  = material(r, "test:rough", glm::vec3(0.3f), 1.0f);
-    const EntityId paint = stain(scene, glossy, glm::vec3(0.0f), glm::vec3(1.0f));
-    const EntityId eye   = addEye(scene, {0.0f, 2.0f, 4.0f}, glm::vec3(0.0f));
+    const EntityId paint = stain(scene, glossy, glm::vec3(0.0f), glm::vec3(1.0f), LandsOn::All, {1.0f, 1.0f, 0.4f});
+
+    // One map tilted along the box's X, on either side of the lamp: toward it on one side, away from it on the other.
+    MaterialAsset dent;
+    dent.albedo        = {1.0f, 0.05f, 0.05f, 0.0f};
+    dent.roughness     = 0.6f;
+    dent.normalTexture = texture(r, "test:tilt", 4, TextureUsage::Normal, [](uint32_t, uint32_t) {
+        return glm::vec4(0.85f, 0.5f, 0.0f, 0.0f);
+    });
+    const MaterialHandle tilt = r.add(std::move(dent), "test:dent");
+    const glm::vec3 toward(-4.0f, 0.0f, 0.0f);
+    const glm::vec3 away(4.0f, 0.0f, 0.0f);
+    for (const glm::vec3& at : {toward, away}) stain(scene, tilt, at, glm::vec3(1.0f));
+
+    // Red across the first quarter of the map, and blue across the rest; its material repeats and shifts it, on a mesh alone.
+    constexpr uint32_t TEXELS = 64;
+    MaterialAsset repeated;
+    repeated.uvScale       = {4.0f, 4.0f};
+    repeated.uvOffset      = {0.5f, 0.0f};
+    repeated.albedoTexture = texture(r, "test:quarter", TEXELS, TextureUsage::Color, [](uint32_t x, uint32_t) {
+        return x < TEXELS / 4 ? glm::vec4(1.0f, 0.05f, 0.05f, 1.0f) : glm::vec4(0.05f, 0.05f, 1.0f, 1.0f);
+    });
+    const MaterialHandle quartered = r.add(std::move(repeated), "test:repeated");
+    const glm::vec3 onFloor(0.0f, 0.0f, -2.0f);
+    const glm::vec3 onSheet(0.0f, 1.0f, 2.0f);
+    addSheet(scene, r, shapes, onSheet, {2.0f, 1.2f});
+    constexpr float WIDE = 2.0f;
+    for (const glm::vec3& at : {onFloor, onSheet}) stain(scene, quartered, at, glm::vec3(1.0f), LandsOn::All, {WIDE, WIDE, 0.4f});
 
     const std::vector<Picture> frames = screen.shots({[&] { scene.get<Decal>(paint).material = rough; }});
     REQUIRE(frames.size() == 2u);
@@ -326,38 +338,26 @@ TEST("a glossy decal shines with a lamp's highlight where the rough floor under 
     sayColor("the glossy decal", shine);
     sayColor("the rough one", dull);
     CHECK(luminance(shine) > 1.5f * luminance(dull));
-}
 
-TEST("a decal's normal map turns the surface under it toward a lamp, or away, and a color of no opacity leaves the floor's") {
-    // One map tilted along the box's X, on either side of a lamp: toward it on one side, away from it on the other.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    scene.environment().sky.sunElevation = -30.0f;
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addLamp(scene, {0.0f, 0.5f, 0.0f}, glm::vec3(1.0f), 10.0f, 6.0f);
-    MaterialAsset dent;
-    dent.albedo        = {1.0f, 0.05f, 0.05f, 0.0f};
-    dent.roughness     = 0.6f;
-    dent.normalTexture = texture(r, "test:tilt", 4, TextureUsage::Normal, [](uint32_t, uint32_t) {
-        return glm::vec4(0.85f, 0.5f, 0.0f, 0.0f);
-    });
-    const MaterialHandle tilt = r.add(std::move(dent), "test:dent");
-    const glm::vec3 toward(-1.5f, 0.0f, 0.0f);
-    const glm::vec3 away(1.5f, 0.0f, 0.0f);
-    stain(scene, tilt, toward, glm::vec3(1.0f));
-    stain(scene, tilt, away, glm::vec3(1.0f));
-    const EntityId eye = addEye(scene, {0.0f, 4.0f, 4.0f}, glm::vec3(0.0f));
-
-    const Picture frame  = screen.shot();
-    const glm::vec3 lit  = seenAt(frame, scene, eye, toward);
-    const glm::vec3 dark = seenAt(frame, scene, eye, away);
+    const glm::vec3 lit  = seenAt(frames[0], scene, eye, toward);
+    const glm::vec3 dark = seenAt(frames[0], scene, eye, away);
     sayColor("turned toward the lamp", lit);
     sayColor("turned away", dark);
     CHECK(luminance(lit) > 2.0f * luminance(dark));
     // Its red covers nothing, as its albedo's alpha is 0: the floor's gray shows.
     CHECK(!reddish(lit));
+
+    for (const glm::vec3& at : {onFloor, onSheet}) {
+        // The middles of the box's quarters, from the first.
+        std::array<glm::length_t, 4> quarters{};
+        for (size_t quarter = 0; quarter < quarters.size(); ++quarter) {
+            const float across = (static_cast<float>(quarter) + 0.5f) / static_cast<float>(quarters.size()) - 0.5f;
+            const glm::vec3 seen = seenAt(frames[0], scene, eye, at + glm::vec3(across * WIDE, 0.0f, 0.0f));
+            sayColor(at == onFloor ? "a quarter on the floor" : "a quarter on the sheet", seen);
+            quarters[quarter] = strongest(seen);
+        }
+        CHECK(quarters == std::array<glm::length_t, 4>({0, 2, 2, 2}));
+    }
 }
 
 TEST("a later decal lies over an earlier one, whatever their materials, and keeps its place when one before both is removed") {
@@ -469,45 +469,8 @@ TEST("a decal lands from inside its box, as round an eye standing in paint") {
     CHECK(sheet.z > 2.0f * sheet.x);
 }
 
-TEST("a decal lands on scenery by default, on what moves alone when told to, and on both when told to") {
-    // The floor is scenery; a box that may move stands in the decal's box.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    scene.get<Mesh>(addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)))).movable = false;
-    addSun(scene);
-    place(scene, shapes.cube, material(r, "test:box", glm::vec3(0.5f)), {0.0f, 0.3f, 0.0f}, glm::vec3(0.6f));
-    const EntityId paint = stain(scene, material(r, "test:paint", glm::vec3(1.0f)), glm::vec3(0.0f), {1.0f, 0.05f, 0.05f}, LandsOn::Scenery, {2.5f, 2.5f, 2.0f});
-    const EntityId eye = addEye(scene, {0.0f, 4.0f, 3.0f}, glm::vec3(0.0f));
-
-    const auto landOn = [&](LandsOn lands) { return [&scene, paint, lands] { scene.get<Decal>(paint).landsOn = lands; }; };
-    const std::vector<Picture> frames = screen.shots({landOn(LandsOn::Movable), landOn(LandsOn::All)});
-    REQUIRE(frames.size() == 3u);
-    const glm::vec3 boxTop(0.0f, 0.6f, 0.0f);
-    const glm::vec3 floor(-0.9f, 0.0f, 0.6f);
-    const char* SIGHTS[] = {"scenery", "what moves", "all"};
-    bool boxPainted[3]   = {};
-    bool floorPainted[3] = {};
-    for (size_t shot = 0; shot < frames.size(); ++shot) {
-        const glm::vec3 box    = seenAt(frames[shot], scene, eye, boxTop);
-        const glm::vec3 ground = seenAt(frames[shot], scene, eye, floor);
-        std::printf("  on %s:\n", SIGHTS[shot]);
-        sayColor("  the box", box);
-        sayColor("  the floor", ground);
-        boxPainted[shot]   = reddish(box);
-        floorPainted[shot] = reddish(ground);
-    }
-    CHECK(!boxPainted[0]);
-    CHECK(floorPainted[0]);
-    CHECK(boxPainted[1]);
-    CHECK(!floorPainted[1]);
-    CHECK(boxPainted[2]);
-    CHECK(floorPainted[2]);
-}
-
-TEST("a decal lands on a wall and a ceiling that face straight across a level eye, as on any other") {
-    // Seen so, one axis of the normal is exactly 0 in the G-buffer, whose signs say what decals land on.
+TEST("a decal lands on scenery, on what moves, or on both, as it is told to") {
+    // A fixed wall and a ceiling that may move, facing straight across a level eye. Seen so, one axis of the normal is exactly 0 in the G-buffer, whose signs say what decals land on. One decal reaches both from their corner.
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
@@ -516,24 +479,28 @@ TEST("a decal lands on a wall and a ceiling that face straight across a level ey
     scene.get<Mesh>(place(scene, shapes.cube, gray, {2.5f, 0.0f, -4.0f}, {1.0f, 6.0f, 8.0f})).movable = false;
     place(scene, shapes.cube, gray, {0.0f, 2.5f, -4.0f}, {8.0f, 1.0f, 8.0f});
     addSun(scene);
-    const MaterialHandle paint = material(r, "test:paint", glm::vec3(1.0f));
-    const glm::vec3 wall(2.0f, 0.0f, -4.0f);
-    const glm::vec3 ceiling(0.0f, 2.0f, -4.0f);
-    const auto facing = [&](const glm::vec3& at, const glm::vec3& along, const glm::vec3& up, LandsOn lands) {
-        const EntityId id = stain(scene, paint, at, {1.0f, 0.05f, 0.05f}, lands);
-        scene.get<Transform>(id).rotation = glm::quatLookAt(along, up);
-    };
-    facing(wall, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, LandsOn::Scenery);
-    facing(ceiling, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, LandsOn::Movable);
+    const EntityId paint = stain(scene, material(r, "test:paint", glm::vec3(1.0f)), {2.0f, 2.0f, -4.0f}, {1.0f, 0.05f, 0.05f}, LandsOn::Scenery, {2.5f, 2.5f, 3.0f});
+    scene.get<Transform>(paint).rotation = glm::quatLookAt(glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f)), glm::vec3(0.0f, 0.0f, -1.0f));
     const EntityId eye = addEye(scene, glm::vec3(0.0f), {0.0f, 0.0f, -1.0f});
 
-    const Picture frame = screen.shot();
-    const glm::vec3 onWall    = seenAt(frame, scene, eye, wall);
-    const glm::vec3 onCeiling = seenAt(frame, scene, eye, ceiling);
-    sayColor("on the wall", onWall);
-    sayColor("on the ceiling", onCeiling);
-    CHECK(reddish(onWall));
-    CHECK(reddish(onCeiling));
+    const auto landOn = [&](LandsOn lands) { return [&scene, paint, lands] { scene.get<Decal>(paint).landsOn = lands; }; };
+    const std::vector<Picture> frames = screen.shots({landOn(LandsOn::Movable), landOn(LandsOn::All)});
+    struct Landing {
+        const char* on;
+        bool        wall;
+        bool        ceiling;
+    };
+    const std::array<Landing, 3> landings = {{{"scenery", true, false}, {"what moves", false, true}, {"both", true, true}}};
+    REQUIRE(frames.size() == landings.size());
+    for (size_t shot = 0; shot < frames.size(); ++shot) {
+        const glm::vec3 wall    = seenAt(frames[shot], scene, eye, {2.0f, 1.0f, -4.0f});
+        const glm::vec3 ceiling = seenAt(frames[shot], scene, eye, {1.0f, 2.0f, -4.0f});
+        std::printf("  on %s:\n", landings[shot].on);
+        sayColor("  the wall", wall);
+        sayColor("  the ceiling", ceiling);
+        CHECK(reddish(wall) == landings[shot].wall);
+        CHECK(reddish(ceiling) == landings[shot].ceiling);
+    }
 }
 
 TEST("a frame's decals land past the first words of each cell's bits: the first, one in the second word, and one in the second summary's, on the floor and on a sheet") {
@@ -652,43 +619,6 @@ TEST("a decal looks the same on a see-through surface as on an opaque one, its c
         const float decalDoes = glm::length(onOpaque - bare);
         CHECK(glm::length(onOpaque - onClear) < 0.1f * decalDoes);
         CHECK(std::abs(spreadOpaque - spreadClear) < 1.0f);
-    }
-}
-
-TEST("a decal's map fills its box once, however its material repeats and shifts it on a mesh, on the floor and on a sheet") {
-    // Red across the first quarter of the map, and blue across the rest.
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.5f)));
-    addSun(scene);
-    constexpr uint32_t TEXELS = 64;
-    MaterialAsset repeated;
-    repeated.uvScale       = {4.0f, 4.0f};
-    repeated.uvOffset      = {0.5f, 0.0f};
-    repeated.albedoTexture = texture(r, "test:quarter", TEXELS, TextureUsage::Color, [](uint32_t x, uint32_t) {
-        return x < TEXELS / 4 ? glm::vec4(1.0f, 0.05f, 0.05f, 1.0f) : glm::vec4(0.05f, 0.05f, 1.0f, 1.0f);
-    });
-    const MaterialHandle paint = r.add(std::move(repeated), "test:repeated");
-    const glm::vec3 onFloor(0.0f);
-    const glm::vec3 onSheet(0.0f, 1.0f, 2.0f);
-    addSheet(scene, r, shapes, onSheet, {2.0f, 1.2f});
-    constexpr float WIDE = 2.0f;
-    for (const glm::vec3& at : {onFloor, onSheet}) stain(scene, paint, at, glm::vec3(1.0f), LandsOn::All, {WIDE, WIDE, 0.4f});
-    const EntityId eye = addEye(scene, {0.0f, 5.0f, 4.0f}, glm::vec3(0.0f));
-
-    const Picture frame = screen.shot();
-    for (const glm::vec3& at : {onFloor, onSheet}) {
-        // The middles of the box's quarters, from the first.
-        std::array<glm::length_t, 4> quarters{};
-        for (size_t quarter = 0; quarter < quarters.size(); ++quarter) {
-            const float across = (static_cast<float>(quarter) + 0.5f) / static_cast<float>(quarters.size()) - 0.5f;
-            const glm::vec3 seen = seenAt(frame, scene, eye, at + glm::vec3(across * WIDE, 0.0f, 0.0f));
-            sayColor(at == onFloor ? "a quarter on the floor" : "a quarter on the sheet", seen);
-            quarters[quarter] = strongest(seen);
-        }
-        CHECK(quarters == std::array<glm::length_t, 4>({0, 2, 2, 2}));
     }
 }
 

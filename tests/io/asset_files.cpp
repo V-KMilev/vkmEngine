@@ -54,7 +54,7 @@ TerrainAsset flatGround() {
 
 } // namespace
 
-TEST("a material file and a terrain file load through the table, each cooked to its own kind, bringing what they name") {
+TEST("a material and a terrain load with what they name, and a shipped game loads them from their cooked files") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/red.png", 1, 1, 4, {255, 0, 0, 255});
     writeText(root / "assets/paint.material", R"({"roughness": 0.25, "textures": {"albedo": "assets/red.png"}})");
@@ -87,8 +87,12 @@ TEST("a material file and a terrain file load through the table, each cooked to 
         CHECK(resources.get(read).foliage[0].parts[0].material == paint);
         CHECK(static_cast<bool>(resources.findByName<MeshAsset>(LOD::levelName(bush, 1))));
         CHECK(resources.get(paint).albedoTexture == resources.findByName<TextureAsset>("assets/red.png"));
+        CHECK(!resources.get(paint).normalTexture);
         CHECK(resources.get(paint).roughness == 0.25f);
         CHECK(countInLog("unresolved") == 0);
+        CHECK(countInLog("Material 'assets/paint.material': its 'water'") == 1);
+        CHECK(countInLog("Material 'assets/paint.material': its 'textures.glow'") == 1);
+        CHECK(countInLog("schema drift") == 2);
         REQUIRE(awaitAsyncLoads(resources));
     }
 
@@ -116,41 +120,7 @@ TEST("a material file and a terrain file load through the table, each cooked to 
     REQUIRE(awaitAsyncLoads(game));
 }
 
-TEST("a terrain file of another version, or that is no terrain file, is refused, and this build's reads back whole") {
-    openProject();
-    ResourceManager resources;
-    TerrainAsset ground = flatGround();
-    ground.weights[5] = 200;
-    const fs::path file = scratch() / "ground.terrain";
-    REQUIRE(TerrainFile::write(file, ground, resources));
-
-    const TerrainFile::Body body = TerrainFile::readBody(file);
-    REQUIRE(body.error.empty());
-    const TerrainFile::Decoded read = TerrainFile::decode(body.bytes.data(), body.bytes.size());
-    REQUIRE(read.error.empty());
-    CHECK(read.terrain.resolution == ground.resolution);
-    CHECK(read.terrain.size == ground.size);
-    CHECK(read.terrain.heights == ground.heights);
-    CHECK(read.terrain.weights == ground.weights);
-
-    // The version follows the magic number.
-    const std::string bytes = readText(file);
-    for (const uint32_t version : {TerrainFile::VERSION + 1, TerrainFile::VERSION - 1}) {
-        std::string other = bytes;
-        std::memcpy(other.data() + sizeof(TerrainFile::MAGIC), &version, sizeof(version));
-        writeText(file, other);
-        CHECK(!TerrainFile::readBody(file).error.empty());
-    }
-    std::string notTerrain = bytes;
-    notTerrain[0] = 'X';
-    writeText(file, notTerrain);
-    CHECK(!TerrainFile::readBody(file).error.empty());
-    for (size_t cut = 0; cut < body.bytes.size(); cut += body.bytes.size() / 50 + 1) {
-        CHECK(!TerrainFile::decode(body.bytes.data(), cut).error.empty());
-    }
-}
-
-TEST("a terrain file keeps its heights, paint, layers and plants, and one of a size no terrain has is refused") {
+TEST("a terrain file keeps its heights, paint, layers and plants, and a damaged one is refused") {
     ResourceManager resources;
     const MaterialHandle grass = resources.add(MaterialAsset{}, "test:grass");
     const MaterialHandle rock  = resources.add(MaterialAsset{}, "test:rock");
@@ -165,10 +135,11 @@ TEST("a terrain file keeps its heights, paint, layers and plants, and one of a s
     terrain.layers[0]   = grass;
     terrain.layers[2]   = rock;
     terrain.layerTiling = {3.0f, 4.0f, 5.0f, 6.0f};
+    constexpr uint8_t PARTS = 12;
     TerrainFoliage plants;
-    plants.parts.push_back(
-        {bush, leaf, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f, 0.0f))}
-    );
+    for (int p = 0; p < PARTS; ++p) {
+        plants.parts.push_back({bush, leaf, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.5f * static_cast<float>(p), 0.0f))});
+    }
     plants.density.assign(65 * 65, 0);
     for (size_t v = 0; v < plants.density.size(); v += 3) plants.density[v] = 200;
     plants.perSquareMeter = 2.5f;
@@ -198,10 +169,12 @@ TEST("a terrain file keeps its heights, paint, layers and plants, and one of a s
     CHECK(read.layerTiling == terrain.layerTiling);
     REQUIRE(read.foliage.size() == 1);
     const TerrainFoliage& kept = read.foliage[0];
-    REQUIRE(kept.parts.size() == 1);
-    CHECK(kept.parts[0].mesh == bush);
-    CHECK(kept.parts[0].material == leaf);
-    CHECK(kept.parts[0].local == plants.parts[0].local);
+    REQUIRE(kept.parts.size() == PARTS);
+    for (size_t p = 0; p < PARTS; ++p) {
+        CHECK(kept.parts[p].mesh == bush);
+        CHECK(kept.parts[p].material == leaf);
+        CHECK(kept.parts[p].local == plants.parts[p].local);
+    }
     CHECK(kept.density == plants.density);
     CHECK(kept.perSquareMeter == 2.5f);
     CHECK(kept.minScale == 0.5f);
@@ -222,57 +195,37 @@ TEST("a terrain file keeps its heights, paint, layers and plants, and one of a s
         CHECK(TerrainFile::decode(bound.data(), bound.size()).error.empty());
     }
     // Cut short, or with a byte too many, it is refused too.
-    CHECK(!TerrainFile::decode(body.bytes.data(), body.bytes.size() - 1).error.empty());
-    body.bytes.push_back(0);
-    CHECK(!TerrainFile::decode(body.bytes.data(), body.bytes.size()).error.empty());
-}
-
-TEST("a plant of a dozen parts reads back whole, and a file that says more parts than it holds is refused") {
-    constexpr uint32_t PARTS = 12;
-    ResourceManager resources;
-    const MeshHandle bush = resources.add(engineShape(EngineShapes::CUBE), "test:bush");
-    TerrainAsset terrain  = flat(33, 10.0f);
-    TerrainFoliage plants;
-    for (uint32_t p = 0; p < PARTS; ++p) {
-        const glm::mat4 local = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, static_cast<float>(p), 0.0f));
-        plants.parts.push_back({bush, {}, local});
+    for (size_t cut = 0; cut < body.bytes.size(); cut += body.bytes.size() / 50 + 1) {
+        CHECK(!TerrainFile::decode(body.bytes.data(), cut).error.empty());
     }
-    plants.density.assign(33 * 33, 0);
-    terrain.foliage.push_back(plants);
+    CHECK(!TerrainFile::decode(body.bytes.data(), body.bytes.size() - 1).error.empty());
+    std::vector<uint8_t> longer = body.bytes;
+    longer.push_back(0);
+    CHECK(!TerrainFile::decode(longer.data(), longer.size()).error.empty());
 
-    std::vector<uint8_t> bytes = TerrainFile::encode(terrain, resources);
-    const TerrainFile::Decoded whole = TerrainFile::decode(bytes.data(), bytes.size());
-    REQUIRE(whole.error.empty());
-    REQUIRE(whole.terrain.foliage.size() == 1);
-    CHECK(whole.terrain.foliage[0].parts.size() == PARTS);
-    CHECK(whole.terrain.foliage[0].parts.back().local == plants.parts.back().local);
-
-    // The count stands right before the first part's mesh name.
+    // The count of a plant's parts stands right before the first one's mesh name.
     const std::string name    = "test:bush";
     std::vector<uint8_t> said = {PARTS, 0, 0, 0, static_cast<uint8_t>(name.size()), 0, 0, 0};
     for (const char c : name) said.push_back(static_cast<uint8_t>(c));
-    const auto count = std::search(bytes.begin(), bytes.end(), said.begin(), said.end());
-    REQUIRE(count != bytes.end());
+    const auto count = std::search(body.bytes.begin(), body.bytes.end(), said.begin(), said.end());
+    REQUIRE(count != body.bytes.end());
     std::fill(count, count + 4, uint8_t{0xff});
-    const std::string why = TerrainFile::decode(bytes.data(), bytes.size()).error;
+    const std::string why = TerrainFile::decode(body.bytes.data(), body.bytes.size()).error;
     CHECK(why.find("more parts than its file holds") != std::string::npos);
+
+    // Another version, which follows the magic number, and another magic number.
+    const std::string bytes = readText(path);
+    for (const uint32_t version : {TerrainFile::VERSION + 1, TerrainFile::VERSION - 1}) {
+        std::string other = bytes;
+        std::memcpy(other.data() + sizeof(TerrainFile::MAGIC), &version, sizeof(version));
+        writeText(path, other);
+        CHECK(!TerrainFile::readBody(path).error.empty());
+    }
+    writeText(path, "X" + bytes.substr(1));
+    CHECK(!TerrainFile::readBody(path).error.empty());
 }
 
-TEST("a material file's key no field of this build has is warned of, and the rest reads") {
-    const fs::path root = openCookingProject();
-    writeText(root / "assets/pool.material", R"({"roughness": 0.25, "water": "Body", "textures": {"albedo": "", "glow": ""}})");
-
-    ResourceManager resources;
-    REQUIRE(loadAsset(AssetType::Material, "assets/pool.material", resources));
-    CHECK(countInLog("Material 'assets/pool.material': its 'water'") == 1);
-    CHECK(countInLog("Material 'assets/pool.material': its 'textures.glow'") == 1);
-    CHECK(countInLog("schema drift") == 2);
-    const MaterialAsset& pool = resources.get(resources.findByName<MaterialAsset>("assets/pool.material"));
-    CHECK(pool.roughness == 0.25f);
-    CHECK(!pool.albedoTexture);
-}
-
-TEST("a material whose map resolves to nothing keeps the map's name, so the file Save writes still names it") {
+TEST("a material keeps the name of a map that was not found when it is saved, until another map is set") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/wall.material", R"({"textures": {"normal": "assets/not-there.png"}})");
     ResourceManager resources;
@@ -282,26 +235,16 @@ TEST("a material whose map resolves to nothing keeps the map's name, so the file
     CHECK(drainErrorReports().size() == 1u);
 
     // What a Save writes over the file.
-    const json document    = materialToJson(resources.get(wall), resources);
-    const std::string kept = document.value("textures", json::object()).value("normal", std::string{});
-    CHECK(kept == "assets/not-there.png");
-    REQUIRE(writeMaterialFile(root / "assets/wall.material", document));
-    json reread;
-    REQUIRE(readMaterialFile(root / "assets/wall.material", reread));
-    CHECK(reread.value("textures", json::object()).value("normal", std::string{}) == "assets/not-there.png");
-}
-
-TEST("a map that code sets drops the name that was not found, so a save after it is cleared names no texture") {
-    ResourceManager resources;
-    const json document = {{"textures", {{"normal", "assets/not-there.png"}}}};
-    MaterialAsset wall  = materialFromJson(document, "wall", {}, resources);
     const auto saved = [&] {
-        return materialToJson(wall, resources).value("textures", json::object()).value("normal", std::string{});
+        REQUIRE(writeMaterialFile(root / "assets/wall.material", materialToJson(resources.get(wall), resources)));
+        json document;
+        REQUIRE(readMaterialFile(root / "assets/wall.material", document));
+        return document.value("textures", json::object()).value("normal", std::string{});
     };
-    REQUIRE(saved() == "assets/not-there.png");
-    wall.normalTexture = resources.add(TextureAsset{}, "assets/there.png");
+    CHECK(saved() == "assets/not-there.png");
+    resources.edit(wall).normalTexture = resources.add(TextureAsset{}, "assets/there.png");
     CHECK(saved() == "assets/there.png");
-    wall.normalTexture = {};
+    resources.edit(wall).normalTexture = {};
     CHECK(saved().empty());
 }
 

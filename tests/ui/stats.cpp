@@ -53,7 +53,7 @@ EntityId addStats(Scene& scene, EntityId canvas, UIStats stats = {}) {
 
 } // namespace
 
-TEST("each read shows its label first, then what the last whole second held") {
+TEST("each read shows its label and what the last whole second held, and one that nothing measured is left out") {
     StatsWindow window;
     Frame frame;
     frame.times.worked       = 0.004;
@@ -69,7 +69,7 @@ TEST("each read shows its label first, then what the last whole second held") {
         window.add(frame);
     }
 
-    const std::string line = "FPS 125  1% LOW 32 FPS  0.1% LOW 32 FPS  FRAME 8.0 MS  CPU 4.0 MS  "
+    std::string line = "FPS 125  1% LOW 32 FPS  0.1% LOW 32 FPS  FRAME 8.0 MS  CPU 4.0 MS  "
         "GPU 5.0 MS  LATENCY 12 MS  PING 32 MS  LOSS 2.0%";
     CHECK(textOf(window, EVERY_READ, false) == line);
     const std::string stacked = "FPS 125\n1% LOW 32 FPS\n0.1% LOW 32 FPS\nFRAME 8.0 MS\nCPU 4.0 MS\n"
@@ -77,32 +77,35 @@ TEST("each read shows its label first, then what the last whole second held") {
     CHECK(textOf(window, EVERY_READ, true) == stacked);
     CHECK(textOf(window, {Read::Ping, Read::FrameRate}, false) == "PING 32 MS  FPS 125");
     CHECK(textOf(window, {}, false).empty());
-}
 
-TEST("a time shows a tenth under ten and wholes from ten on, and the text changes only when a whole second closes") {
-    StatsWindow window;
-    Frame frame;
-    frame.seconds      = 0.25;
-    frame.times.worked = 0.00996;
-    for (int i = 0; i < 4; ++i) window.add(frame);
-    CHECK(textOf(window, {Read::Cpu}, false) == "CPU 10 MS");
-
-    frame.times.worked = 0.00994;
-    for (int i = 0; i < 3; ++i) window.add(frame);
-    CHECK(textOf(window, {Read::Cpu}, false) == "CPU 10 MS");
-    window.add(frame);
-    CHECK(textOf(window, {Read::Cpu}, false) == "CPU 9.9 MS");
-}
-
-TEST("a read that nothing measured is left out, and a frame that lasts no time is not counted") {
-    StatsWindow window;
-    Frame frame;
-    window.add(frame);
-    frame.seconds = 0.125;
-    for (int i = 0; i < 8; ++i) window.add(frame);
-    CHECK(textOf(window, EVERY_READ, false) == "FPS 8  1% LOW 8 FPS  0.1% LOW 8 FPS  FRAME 125 MS");
-    const std::vector<Read> unmeasured = {Read::Cpu, Read::Gpu, Read::Latency, Read::Ping, Read::Loss};
-    CHECK(textOf(window, unmeasured, true).empty());
+    // A frame that lasts no time is not counted.
+    window.add({});
+    // Seconds of four frames, with the packets counted since the connection began. The last is of a new connection.
+    struct Second {
+        double      worked;
+        uint64_t    taken;
+        uint64_t    missed;
+        const char* shows;  ///< After the reads that are the same in each.
+    };
+    const Second seconds[] = {
+        {0.0,     198, 2,  "  LOSS 0.0%"},
+        {0.00996, 288, 12, "  CPU 10 MS  LOSS 10%"},
+        {0.00994, 288, 12, "  CPU 9.9 MS"},
+        {0.00994, 48,  2,  "  CPU 9.9 MS  LOSS 4.0%"},
+    };
+    for (const Second& second : seconds) {
+        Frame quarter;
+        quarter.seconds            = 0.25;
+        quarter.times.worked       = second.worked;
+        quarter.link.packetsTaken  = second.taken;
+        quarter.link.packetsMissed = second.missed;
+        for (int i = 0; i < 4; ++i) {
+            CHECK(textOf(window, EVERY_READ, false) == line);
+            window.add(quarter);
+        }
+        line = std::string("FPS 4  1% LOW 4 FPS  0.1% LOW 4 FPS  FRAME 250 MS") + second.shows;
+    }
+    CHECK(textOf(window, EVERY_READ, false) == line);
 }
 
 TEST("the lows are the frame rates of the slowest 1% and 0.1% of the latest frames, and a hitch leaves them once LOW_FRAMES frames follow it") {
@@ -150,23 +153,6 @@ TEST("the stats allocate nothing as a second closes and as they are written, onc
     const uint64_t before = allocations();
     aSecond();
     CHECK(allocations() == before);
-}
-
-TEST("loss is the share of the server's packets missed in the last second, none with none sent, counted anew for a new connection") {
-    StatsWindow window;
-    const std::vector<Read> loss = {Read::Loss};
-    const auto aSecond = [&](uint64_t taken, uint64_t missed) {
-        Frame frame;
-        frame.seconds            = StatsWindow::SECONDS;
-        frame.link.packetsTaken  = taken;
-        frame.link.packetsMissed = missed;
-        window.add(frame);
-        return textOf(window, loss, false);
-    };
-    CHECK(aSecond(100, 0) == "LOSS 0.0%");
-    CHECK(aSecond(190, 10) == "LOSS 10%");
-    CHECK(aSecond(190, 10).empty());
-    CHECK(aSecond(48, 2) == "LOSS 4.0%");
 }
 
 TEST("stats show once the frames of a second have passed while the player shows them, and hide with all below them while not") {

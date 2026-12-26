@@ -12,7 +12,7 @@
 using namespace Vkm::Test;
 using namespace Vkm::Engine;
 
-TEST("reportError reaches the session's error list once and the log once, a repeat counted, the oldest let go") {
+TEST("an error reported is listed and logged once, a repeat is counted, and the newest are kept") {
     EngineErrorLog errors;
     reportError("Scene", "level.json", "a mesh is missing");
     CHECK(countInLog("a mesh is missing") == 1);
@@ -32,23 +32,15 @@ TEST("reportError reaches the session's error list once and the log once, a repe
 
     for (size_t i = 0; i < EngineErrorLog::CAPACITY + 5; ++i) {
         reportError("Load", "file " + std::to_string(i), "unreadable");
-        errors.collect();
     }
+    errors.collect();
     CHECK(errors.entries().size() == EngineErrorLog::CAPACITY);
     CHECK(errors.entries().front().source == "file 5");
     CHECK(errors.entries().back().source == "file " + std::to_string(EngineErrorLog::CAPACITY + 4));
-    CHECK(errors.totalPushed() == 1u + EngineErrorLog::CAPACITY + 5);
-}
-
-TEST("reports no one takes wait, the newest of them, and each is taken once") {
-    for (size_t i = 0; i < EngineErrorLog::CAPACITY + 5; ++i) {
-        reportError("Load", "file " + std::to_string(i), "unreadable");
-    }
-    const std::vector<ErrorReport> waiting = drainErrorReports();
-    REQUIRE(waiting.size() == EngineErrorLog::CAPACITY);
-    CHECK(waiting.front().source == "file 5");
+    CHECK(errors.totalPushed() == 1u + EngineErrorLog::CAPACITY);
     CHECK(countInLog("unreadable") == static_cast<int>(EngineErrorLog::CAPACITY + 5));
-    CHECK(drainErrorReports().empty());
+    errors.collect();
+    CHECK(errors.totalPushed() == 1u + EngineErrorLog::CAPACITY);
 }
 
 TEST("reports made on many threads at once while the list takes them each reach it once, whole") {

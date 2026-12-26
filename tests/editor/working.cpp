@@ -10,6 +10,7 @@
 #include "actions/editor_commands.h"
 #include "input/editor_keybinds.h"
 #include "resource/resource_manager.h"
+#include "ui/editor_keys.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -27,7 +28,7 @@ bool can(const Desk& desk, EditorCommand command) { return canRun(desk.ec, comma
 
 } // namespace
 
-TEST("while a world opens nothing acts on the one it replaces: saving, playing, undoing and deleting wait, and the panels still answer") {
+TEST("while a world opens, no command and no key acts on the one it replaces, and the panels still answer") {
     openProject();
     Bench bench;
     Desk& desk = bench.desk;
@@ -36,6 +37,16 @@ TEST("while a world opens nothing acts on the one it replaces: saving, playing, 
     desk.state.document.selection.select(made);
     REQUIRE(can(desk, C::Save));
     REQUIRE(can(desk, C::Undo));
+    REQUIRE(can(desk, C::Build));
+    Pointer pointer;
+    const auto builds = [&] {
+        for (const bool down : {true, false}) {
+            pointer.key(ImGuiMod_Ctrl, down);
+            pointer.key(ImGuiKey_B, down);
+            pointer.frame([&] { runEditorKeys(desk.ec, isPressed); });
+        }
+        return desk.state.shell.requests.consume<VkmRun>().has_value();
+    };
 
     desk.ec.opening = true;
     for (const EditorCommand command : {C::Save, C::NewScene, C::OpenScene, C::PlayStop, C::Undo, C::DeleteEntity,
@@ -46,8 +57,10 @@ TEST("while a world opens nothing acts on the one it replaces: saving, playing, 
     CHECK(can(desk, C::ShowConsole));
     CHECK(can(desk, C::OpenPreferences));
     CHECK(can(desk, C::ToggleHierarchy));
+    CHECK(!builds());
 
     desk.ec.opening = false;
+    CHECK(builds());
     CHECK(can(desk, C::Save));
     CHECK(can(desk, C::DeleteEntity));
 }

@@ -242,6 +242,7 @@ size_t GLStandIns::roundItems() const {
 }
 
 uint64_t GLStandIns::roundFor(const RenderSettings& settings) const {
+    if (!m_drawn) return 0;
     const bool alike = m_rounds > 0 && shapeOf(settings) == shapeOf(m_settings);
     if (!alike) return m_rounds + 1;
     return underWay() ? m_rounds : 0;

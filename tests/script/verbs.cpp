@@ -77,32 +77,6 @@ class SceneBeacon : public Behavior<SceneBeacon> {
 
 class NeverCarried : public Behavior<NeverCarried> {};
 
-class BeaconSeeker : public Behavior<BeaconSeeker> {
-    public:
-        void onStart() override {
-            if (const SceneBeacon* first = findInScene<SceneBeacon>()) firstFound = first->number;
-            forEachBehavior<SceneBeacon>(
-                [&](EntityId, SceneBeacon& beacon) { order.push_back(beacon.number); }
-            );
-            const SceneBeacon* onFar = findBehavior<SceneBeacon>(far);
-            farNumber           = onFar ? onFar->number : -1;
-            noneHere            = findBehavior<SceneBeacon>() == nullptr;
-            selfFound           = findBehavior<BeaconSeeker>() == this;
-            absentFound         = findInScene<NeverCarried>() != nullptr;
-            gate                = findNamed("Gate");
-        }
-
-    public:
-        EntityId         far;
-        int              firstFound  = -1;
-        int              farNumber   = -1;
-        bool             noneHere    = false;
-        bool             selfFound   = false;
-        bool             absentFound = true;
-        EntityId         gate;
-        std::vector<int> order;
-};
-
 // Asks each tick for two parts that a chest has, one that it lacks, a part of that one, and an entity that the scene lacks.
 class PartFinder : public Behavior<PartFinder> {
     public:
@@ -120,6 +94,34 @@ class PartFinder : public Behavior<PartFinder> {
         EntityId hinge;
         EntityId pin;
         EntityId key;
+};
+
+// Looks for beacons and a gate, and goes through every PartFinder for each beacon.
+class BeaconSeeker : public Behavior<BeaconSeeker> {
+    public:
+        void onStart() override {
+            if (const SceneBeacon* first = findInScene<SceneBeacon>()) firstFound = first->number;
+            forEachBehavior<SceneBeacon>([&](EntityId beacon, SceneBeacon&) {
+                forEachBehavior<PartFinder>([&](EntityId finder, PartFinder&) { walked.push_back(finder); });
+                walked.push_back(beacon);
+            });
+            const SceneBeacon* onFar = findBehavior<SceneBeacon>(far);
+            farNumber   = onFar ? onFar->number : -1;
+            noneHere    = findBehavior<SceneBeacon>() == nullptr;
+            selfFound   = findBehavior<BeaconSeeker>() == this;
+            absentFound = findInScene<NeverCarried>() != nullptr;
+            gate        = findNamed("Gate");
+        }
+
+    public:
+        EntityId              far;
+        int                   firstFound  = -1;
+        int                   farNumber   = -1;
+        bool                  noneHere    = false;
+        bool                  selfFound   = false;
+        bool                  absentFound = true;
+        EntityId              gate;
+        std::vector<EntityId> walked;  ///< The PartFinders, then the beacon that they were gone through for.
 };
 
 // Notes the nearest light at or below its entity, and every one there as it switches it off.
@@ -180,31 +182,17 @@ class SparkMaker : public Behavior<SparkMaker> {
             if (++ticks != 2) return;
             made = spawn("Spark", entity());
             addBehavior<VerbClerk>(made);
-            Transform at;
-            at.position = {4.0f, 5.0f, 6.0f};
-            built       = instantiate(ember, at);
-        }
-
-    public:
-        PrefabRef ember;
-        EntityId  made;
-        EntityId  built;
-
-    private:
-        int ticks = 0;
-};
-
-class Splatter : public Behavior<Splatter> {
-    public:
-        void onFixedUpdate(float) override {
-            if (++ticks == 2) riding = instantiate(ember, at, onto);
+            built = instantiate(ember, at);
+            under = instantiate(ember, at, parent);
         }
 
     public:
         PrefabRef ember;
         Transform at;
-        EntityId  onto;
-        EntityId  riding;
+        EntityId  parent;
+        EntityId  made;
+        EntityId  built;  ///< With no parent.
+        EntityId  under;  ///< Under `parent`.
 
     private:
         int ticks = 0;
@@ -248,37 +236,43 @@ class HitMarker : public Behavior<HitMarker> {
         int ticks = 0;
 };
 
-// Marks the ground where its player stands at each press of Jump, in the tick, as a predicted shot would.
-class JumpMarker : public Behavior<JumpMarker> {
+// Does at each press of Jump, in the tick, what a predicted shot would: it marks the ground, makes a spark and a shell, plays its sound twice and starts two timers.
+class Marksman : public Behavior<Marksman> {
     public:
         void onFixedUpdate(float) override {
+            if (!isReplaying()) {
+                ++liveTicks;
+                if (flare && diedAt < 0 && !scene().isAlive(flare)) diedAt = liveTicks;
+            }
             if (!pressed("Jump")) return;
             if (isReplaying()) ++replayedPresses;
-            if (instantiateOn(mark, {}, worldPosition(), Math::WORLD_UP)) ++made;
-        }
+            else               pressedAt = liveTicks;
 
-    public:
-        PrefabRef mark;
-        int       made            = 0;
-        int       replayedPresses = 0;
-};
-
-// Makes a spark and a shell at each press of Jump, in the tick, sets both up at once, and keeps the newest shell.
-class JumpEjector : public Behavior<JumpEjector> {
-    public:
-        void onFixedUpdate(float) override {
-            if (!pressed("Jump")) return;
-            if (isReplaying()) ++replayedPresses;
+            if (instantiateOn(mark, {}, worldPosition(), Math::WORLD_UP)) ++marked;
             const EntityId spark = spawn("Spark", entity());
             addBehavior<VerbClerk>(spark);
             const EntityId ejected = instantiate(shell, {});
             get<Transform>(ejected).position = worldPosition();
             keepNewest(ejected, 1);
+
+            playSound(bang);
+            events().emit(PlaySoundEvent::at(bang, worldPosition()));
+
+            after(0.5f, [this] { ++called; });
+            destroyAfter(flare, 0.5f);
         }
 
     public:
-        PrefabRef shell;
-        int       replayedPresses = 0;
+        PrefabRef                mark;
+        PrefabRef                shell;
+        AssetRef<AudioClipAsset> bang;
+        EntityId                 flare;
+        int                      marked          = 0;
+        int                      called          = 0;
+        int                      liveTicks       = 0;
+        int                      pressedAt       = -1;
+        int                      diedAt          = -1;
+        int                      replayedPresses = 0;
 };
 
 // Makes one of its prefab a tick until it has made `count`, and keeps the newest `most`.
@@ -429,29 +423,6 @@ class TickTimer : public Behavior<TickTimer> {
         int ticks = 0;
 };
 
-class JumpTimer : public Behavior<JumpTimer> {
-    public:
-        void onFixedUpdate(float) override {
-            if (!isReplaying()) {
-                ++liveTicks;
-                if (flare && diedAt < 0 && !scene().isAlive(flare)) diedAt = liveTicks;
-            }
-            if (!pressed("Jump")) return;
-            if (isReplaying()) ++replayedPresses;
-            else               pressedAt = liveTicks;
-            after(0.5f, [this] { ++shots; });
-            destroyAfter(flare, 0.5f);
-        }
-
-    public:
-        EntityId flare;
-        int      shots           = 0;
-        int      liveTicks       = 0;
-        int      pressedAt       = -1;
-        int      diedAt          = -1;
-        int      replayedPresses = 0;
-};
-
 // Added to a client's character between frames. Says whether it started inside a replay, and counts its after() call.
 class LateComer : public Behavior<LateComer> {
     public:
@@ -475,12 +446,13 @@ class CourierMaker : public Behavior<CourierMaker> {
         void onFixedUpdate(float) override {
             if (++ticks != 2) return;
             const EntityId made = spawn("Courier");
-            addBehavior<Courier>(made);
+            added = addBehavior<Courier>(made).here();
             found = findBehavior<Courier>(made)->here();
             forEachBehavior<Courier>([&](EntityId, Courier& courier) { walked = courier.here(); });
         }
 
     public:
+        bool added  = false;
         bool found  = false;
         bool walked = false;
 
@@ -510,16 +482,20 @@ class Thudder : public Behavior<Thudder> {
 class Dancer : public Behavior<Dancer> {
     public:
         void onFixedUpdate(float) override {
-            took    = playAnimation(dance, 0.3f, AnimationEnd::Hold, lasting);
-            refused = !playAnimation(missing);
+            plays       = playAnimation(dance, 0.3f, AnimationEnd::Hold, lasting);
+            overlays    = overlayPose(pose, 0.0f);
+            overlayGone = overlayPose(gone);
         }
 
     public:
-        AssetRef<AnimationClipAsset> dance;
-        AssetRef<AnimationClipAsset> missing;
-        float                        lasting = 0.0f;
-        bool                         took    = false;
-        bool                         refused = false;
+        AnimationClipHandle dance;
+        AnimationClipHandle pose;
+        AnimationClipHandle gone;
+        float               lasting     = 0.0f;
+        bool                plays       = false;
+        bool                playsGone   = true;
+        bool                overlays    = false;
+        bool                overlayGone = true;
 };
 
 class Strider : public Behavior<Strider> {
@@ -530,20 +506,6 @@ class Strider : public Behavior<Strider> {
         float  speed  = 0.0f;
         Stance stance = Stance::Standing;
         bool   took   = false;
-};
-
-class Rifleman : public Behavior<Rifleman> {
-    public:
-        void onFixedUpdate(float) override {
-            took    = overlayPose(pose, 0.0f);
-            refused = !overlayPose(missing);
-        }
-
-    public:
-        AnimationClipHandle          pose;
-        AssetRef<AnimationClipAsset> missing;
-        bool                         took    = false;
-        bool                         refused = false;
 };
 
 class Blinker : public Behavior<Blinker> {
@@ -600,43 +562,6 @@ class Gun : public Behavior<Gun> {
         std::vector<EntityId> near;
 };
 
-class JumpClicker : public Behavior<JumpClicker> {
-    public:
-        void onFixedUpdate(float) override {
-            if (!pressed("Jump")) return;
-            if (isReplaying()) ++replayedPresses;
-            playSound(click);
-        }
-
-    public:
-        AssetRef<AudioClipAsset> click;
-        int                      replayedPresses = 0;
-};
-
-class JumpChimer : public Behavior<JumpChimer> {
-    public:
-        void onFixedUpdate(float) override {
-            if (!pressed("Jump")) return;
-            if (chime) events().emit(PlaySoundEvent::at(chime, worldPosition()));
-        }
-
-    public:
-        AssetRef<AudioClipAsset> chime;
-};
-
-class Counted : public Behavior<Counted> {
-    public:
-        size_t worldSize() { return scene().entityCount(); }
-};
-
-class Attacher : public Behavior<Attacher> {
-    public:
-        void onStart() override { heard = addBehavior<Counted>(scene().createEntity()).worldSize(); }
-
-    public:
-        size_t heard = 0;
-};
-
 } // namespace ScriptVerbs
 
 VKM_BEHAVIOR(::ScriptVerbs::VerbClerk)
@@ -649,10 +574,10 @@ VKM_REFLECT_END()
 VKM_BEHAVIOR(::ScriptVerbs::NeverCarried)
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::ScriptVerbs::BeaconSeeker)
+VKM_BEHAVIOR(::ScriptVerbs::PartFinder)
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::ScriptVerbs::PartFinder)
+VKM_BEHAVIOR(::ScriptVerbs::BeaconSeeker)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::LampPost)
@@ -671,10 +596,6 @@ VKM_BEHAVIOR(::ScriptVerbs::SparkMaker)
     VKM_F(ember)
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::ScriptVerbs::Splatter)
-    VKM_F(ember)
-VKM_REFLECT_END()
-
 VKM_BEHAVIOR(::ScriptVerbs::Hanger)
     VKM_F(charm)
 VKM_REFLECT_END()
@@ -683,12 +604,7 @@ VKM_BEHAVIOR(::ScriptVerbs::HitMarker)
     VKM_F(mark)
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::ScriptVerbs::JumpMarker)
-    VKM_F(mark)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::JumpEjector)
-    VKM_F(shell)
+VKM_BEHAVIOR(::ScriptVerbs::Marksman)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::MarkKeeper)
@@ -722,9 +638,6 @@ VKM_REFLECT_END()
 VKM_BEHAVIOR(::ScriptVerbs::TickTimer)
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::ScriptVerbs::JumpTimer)
-VKM_REFLECT_END()
-
 VKM_BEHAVIOR(::ScriptVerbs::LateComer)
 VKM_REFLECT_END()
 
@@ -734,14 +647,9 @@ VKM_BEHAVIOR(::ScriptVerbs::Thudder)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Dancer)
-    VKM_F(dance)
-    VKM_F(missing)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Strider)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::Rifleman)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Blinker)
@@ -751,20 +659,6 @@ VKM_BEHAVIOR(::ScriptVerbs::Prober)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Gun)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::JumpClicker)
-    VKM_F(click)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::JumpChimer)
-    VKM_F(chime)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::Counted)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ScriptVerbs::Attacher)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptVerbs::Courier)
@@ -826,6 +720,12 @@ LandsOn landsOnOf(const Scene& scene, EntityId root, std::string_view name) {
     return decal ? decal->landsOn : LandsOn::Count;
 }
 
+void addClip(ResourceManager& resources, const std::string& name) {
+    AudioClipAsset clip;
+    REQUIRE(Vkm::Audio::Clip::make(22050, 1, std::vector<int16_t>(64, 0), clip) == "");
+    resources.add(std::move(clip), name);
+}
+
 // How many instances of @p prefab the scene holds.
 int instancesOf(Scene& scene, const PrefabRef& prefab) {
     int found = 0;
@@ -835,7 +735,7 @@ int instancesOf(Scene& scene, const PrefabRef& prefab) {
 
 } // namespace
 
-TEST("findInScene, forEachBehavior and findNamed answer lowest slot first, and findBehavior looks on one entity") {
+TEST("a behavior finds others by name, by behavior and among its parts, lowest slot first, and a name that is not there is said once a session") {
     Game game;
     Scene& scene = game.scene();
     const EntityId seeker = scene.createEntity();
@@ -849,34 +749,32 @@ TEST("findInScene, forEachBehavior and findNamed answer lowest slot first, and f
     BeaconSeeker& seeking = addBehavior<BeaconSeeker>(scene, seeker);
     seeking.far = high;
 
-    game.run(1);
-
-    CHECK(seeking.firstFound == 1);
-    CHECK(seeking.order == std::vector<int>{1, 2});
-    CHECK(seeking.farNumber == 2);
-    CHECK(seeking.noneHere);
-    CHECK(seeking.selfFound);
-    CHECK(!seeking.absentFound);
-    CHECK(seeking.gate == low);
-}
-
-TEST("findPart and findNamed warn once a session of a name that is not there, however many ask for it, and never of a part of that one") {
-    Game game;
-    Scene& scene = game.scene();
     struct Chest {
+        EntityId          root;
+        EntityId          bulb;
         EntityId          lid;
         EntityId          knob;
-        const PartFinder* finder;
+        const PartFinder* finder = nullptr;
     };
-    std::vector<Chest> chests;
-    for (const char* name : {"Chest", "Other chest"}) {
-        const EntityId chest = named(scene, name);
-        const EntityId lid   = named(scene, "Lid");
-        const EntityId knob  = named(scene, "Knob");
-        HierarchyOperations::setParent(scene, lid, chest);
-        HierarchyOperations::setParent(scene, knob, lid);
-        chests.push_back({lid, knob, &addBehavior<PartFinder>(scene, chest)});
-    }
+    const auto addChest = [&](const char* name) {
+        const auto partOf = [&](EntityId parent, const char* part) {
+            const EntityId id = named(scene, part);
+            HierarchyOperations::setParent(scene, id, parent);
+            return id;
+        };
+        Chest chest;
+        chest.root   = named(scene, name);
+        chest.bulb   = partOf(partOf(chest.root, "Arm"), "Bulb");
+        chest.lid    = partOf(chest.root, "Lid");
+        chest.knob   = partOf(chest.lid, "Knob");
+        chest.finder = &addBehavior<PartFinder>(scene, chest.root);
+        for (const EntityId id : {chest.bulb, chest.lid, chest.knob}) scene.add(id, generateLight(LightType::Point));
+        return chest;
+    };
+    const Chest chest = addChest("Chest");
+    const Chest other = addChest("Other chest");
+    const LampPost& lamp = addBehavior<LampPost>(scene, chest.root);
+    const float shining = scene.get<Light>(other.lid).intensity;
     const std::string noHinge = "PartFinder finds nothing called 'Hinge' at or below 'Chest'";
     const std::string noKey   = "PartFinder finds nothing called 'Key' in the scene";
 
@@ -887,44 +785,32 @@ TEST("findPart and findNamed warn once a session of a name that is not there, ho
         game.engine().carried().clear();  // As the end of a session does
     });
 
-    for (const Chest& chest : chests) {
-        CHECK(chest.finder->lid == chest.lid);
-        CHECK(chest.finder->knob == chest.knob);
-        CHECK(!chest.finder->hinge);
-        CHECK(!chest.finder->pin);
-        CHECK(!chest.finder->key);
+    CHECK(seeking.firstFound == 1);
+    CHECK(seeking.walked == std::vector<EntityId>{chest.root, other.root, low, chest.root, other.root, high});
+    CHECK(seeking.farNumber == 2);
+    CHECK(seeking.noneHere);
+    CHECK(seeking.selfFound);
+    CHECK(!seeking.absentFound);
+    CHECK(seeking.gate == low);
+
+    for (const Chest& one : {chest, other}) {
+        CHECK(one.finder->lid == one.lid);
+        CHECK(one.finder->knob == one.knob);
+        CHECK(!one.finder->hinge);
+        CHECK(!one.finder->pin);
+        CHECK(!one.finder->key);
     }
     CHECK(countInLog(noHinge) == 2);
     CHECK(countInLog(noKey) == 2);
     CHECK(countInLog("finds nothing called") == 4);
-}
 
-TEST("findPartWith finds the nearest part that has the component, and forEachPartWith reaches every one, a parent before its children") {
-    Game game;
-    Scene& scene = game.scene();
-    const auto partOf = [&](EntityId parent, const char* name) {
-        const EntityId id = named(scene, name);
-        HierarchyOperations::setParent(scene, id, parent);
-        return id;
-    };
-    const EntityId post = named(scene, "Post");
-    const EntityId bulb = partOf(partOf(post, "Arm"), "Bulb");
-    const EntityId sign = partOf(post, "Sign");
-    const EntityId glow = partOf(sign, "Glow");
-    const EntityId moon = named(scene, "Moon");
-    for (const EntityId id : {bulb, sign, glow, moon}) scene.add(id, generateLight(LightType::Point));
-    const float shining  = scene.get<Light>(moon).intensity;
-    const LampPost& lamp = addBehavior<LampPost>(scene, post);
-
-    game.run(1);
-
-    CHECK(lamp.nearest == sign);
-    CHECK(lamp.lights == std::vector<EntityId>{sign, bulb, glow});
+    CHECK(lamp.nearest == chest.lid);
+    CHECK(lamp.lights == std::vector<EntityId>{chest.lid, chest.bulb, chest.knob});
     for (const EntityId id : lamp.lights) CHECK(scene.get<Light>(id).intensity == 0.0f);
-    CHECK(scene.get<Light>(moon).intensity == shining);
+    CHECK(scene.get<Light>(other.lid).intensity == shining);
 }
 
-TEST("destroy and spawn wait for the hook pass to end, and instantiate builds a prefab where it is told") {
+TEST("what a behavior destroys goes once the tick's hooks have run, and what it makes is there at once, under the parent that it names") {
     openProject();
     const PrefabRef ember = saveEmber();
     Game game;
@@ -933,12 +819,26 @@ TEST("destroy and spawn wait for the hook pass to end, and instantiate builds a 
     const EntityId doomed  = named(scene, "SelfDestroyer");
     const EntityId part    = named(scene, "SelfDestroyer's part");
     const EntityId witness = named(scene, "DoomWitness");
+    // Turned and away from the origin, so a place read as the world's would be elsewhere.
+    const EntityId cart = named(scene, "Cart");
+    scene.get<Transform>(cart).position = {10.0f, 0.0f, 0.0f};
+    scene.get<Transform>(cart).rotation = glm::angleAxis(glm::radians(90.0f), Math::WORLD_UP);
     HierarchyOperations::setParent(scene, part, doomed);
     SparkMaker& making = addBehavior<SparkMaker>(scene, maker);
-    making.ember = ember;
+    making.ember       = ember;
+    making.at.position = {1.0f, 2.0f, 3.0f};
+    making.at.rotation = glm::angleAxis(glm::radians(30.0f), Math::WORLD_UP);
+    making.parent      = cart;
     addBehavior<SelfDestroyer>(scene, doomed);
     addBehavior<VerbClerk>(scene, doomed);
     const DoomWitness& watching = addBehavior<DoomWitness>(scene, witness);
+    Hanger& spawning      = addBehavior<Hanger>(scene, scene.createEntity());
+    Hanger& instantiating = addBehavior<Hanger>(scene, scene.createEntity());
+    const EntityId gone = scene.createEntity();
+    scene.destroyEntity(gone);
+    spawning.on         = gone;
+    instantiating.on    = gone;
+    instantiating.charm = ember;
 
     game.run(3, [&](int frame) { journal().push_back("frame " + std::to_string(frame)); });
 
@@ -956,61 +856,29 @@ TEST("destroy and spawn wait for the hook pass to end, and instantiate builds a 
     CHECK(find(at("start", making.made)) > find(at("destroy", doomed)));
     CHECK(find(at("start", making.made)) < find("frame 2"));
 
-    REQUIRE(scene.isAlive(making.built));
-    CHECK(std::string(scene.get<Name>(making.built).value) == "Ember");
-    CHECK(scene.get<Transform>(making.built).position == glm::vec3(4.0f, 5.0f, 6.0f));
-    int glows = 0;
-    HierarchyOperations::forEachChild(scene, making.built, [&](EntityId child) {
-        glows += std::string(scene.get<Name>(child).value) == "Ember glow";
-    });
-    CHECK(glows == 1);
-}
-
-TEST("instantiate under a parent stands the prefab where it is told under it, as any child, and it moves with the parent from there") {
-    openProject();
-    Game game;
-    Scene& scene = game.scene();
-    // Turned and away from the origin, so a place read as the world's would be elsewhere.
-    const EntityId cart = named(scene, "Cart");
-    scene.get<Transform>(cart).position = {10.0f, 0.0f, 0.0f};
-    scene.get<Transform>(cart).rotation = glm::angleAxis(glm::radians(90.0f), Math::WORLD_UP);
-    Splatter& splatting = addBehavior<Splatter>(scene, named(scene, "Splatter"));
-    splatting.ember       = saveEmber();
-    splatting.at.position = {1.0f, 2.0f, 3.0f};
-    splatting.at.rotation = glm::angleAxis(glm::radians(30.0f), Math::WORLD_UP);
-    splatting.onto        = cart;
-
-    game.run(2);
-
-    REQUIRE(scene.isAlive(splatting.riding));
-    CHECK(HierarchyOperations::parentOf(scene, splatting.riding) == cart);
-    CHECK(scene.get<Transform>(splatting.riding).position == splatting.at.position);
-    CHECK(scene.get<Transform>(splatting.riding).rotation == splatting.at.rotation);
-    const auto inWorld = [&] { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, splatting.riding)[3]); };
+    // A prefab stands at the same place under its parent as in the world without one.
+    for (const EntityId built : {making.built, making.under}) {
+        REQUIRE(scene.isAlive(built));
+        CHECK(std::string(scene.get<Name>(built).value) == "Ember");
+        CHECK(HierarchyOperations::parentOf(scene, built) == (built == making.under ? cart : EntityId{}));
+        CHECK(scene.get<Transform>(built).position == making.at.position);
+        CHECK(scene.get<Transform>(built).rotation == making.at.rotation);
+        int glows = 0;
+        HierarchyOperations::forEachChild(scene, built, [&](EntityId child) {
+            glows += std::string(scene.get<Name>(child).value) == "Ember glow";
+        });
+        CHECK(glows == 1);
+    }
+    const auto inWorld = [&] { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, making.under)[3]); };
     CHECK_NEAR(inWorld(), glm::vec3(13.0f, 2.0f, -1.0f), 1e-4f);
-
     scene.get<Transform>(cart).position.z += 5.0f;
     CHECK_NEAR(inWorld(), glm::vec3(13.0f, 2.0f, 4.0f), 1e-4f);
-}
 
-TEST("spawn and instantiate under a parent that is gone make nothing, and the error names the parent and what was to be made") {
-    openProject();
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId gone = scene.createEntity();
-    scene.destroyEntity(gone);
-    Hanger& spawning      = addBehavior<Hanger>(scene, scene.createEntity());
-    Hanger& instantiating = addBehavior<Hanger>(scene, scene.createEntity());
-    spawning.on         = gone;
-    instantiating.on    = gone;
-    instantiating.charm = saveEmber();
-    const size_t before = scene.entityCount();
-
-    game.run(3);
-
-    CHECK(scene.entityCount() == before);
+    // Under a parent that is gone nothing is made, and the behavior is turned off with an error.
     CHECK(spawning.ticks == 1);
     CHECK(instantiating.ticks == 1);
+    CHECK(!findNamed(scene, "Flame"));
+    CHECK(instancesOf(scene, ember) == 2);
     const std::vector<EngineErrorLog::Entry>& errors = game.engine().errors().entries();
     REQUIRE(errors.size() == 2u);
     const std::string parent = "entity " + std::to_string(gone.slot()) + ", which is destroyed, cannot be the parent of ";
@@ -1018,12 +886,14 @@ TEST("spawn and instantiate under a parent that is gone make nothing, and the er
     CHECK(errors[1].message.find(parent + "'prefabs/ember.json'") == 0u);
 }
 
-TEST("instantiateOn stands a prefab where it hit, its forward into the surface and turned at random about it, on a wall and a floor alike") {
+TEST("instantiateOn stands a prefab where it hit, facing into the surface, and it rides what moves") {
     openProject();
     Game game;
     Scene& scene = game.scene();
     const EntityId floor = addFloor(scene);
     const EntityId wall = addBody(scene, {5.0f, 2.0f, 0.0f}, box({0.5f, 2.0f, 4.0f}), Physics::Motion::Static);
+    const glm::quat turned = glm::angleAxis(glm::radians(90.0f), Math::WORLD_UP);
+    const EntityId cart = addBody(scene, {10.0f, 1.0f, 0.0f}, box(glm::vec3(1.0f)), Physics::Motion::Kinematic, turned);
     HitMarker& marking = addBehavior<HitMarker>(scene, named(scene, "HitMarker"));
     marking.mark = saveMark();
     // Normals of other lengths than one, as a game may pass them.
@@ -1032,16 +902,25 @@ TEST("instantiateOn stands a prefab where it hit, its forward into the surface a
         marking.hits.push_back({wall, {4.5f, 1.0f, along}, {-2.0f, 0.0f, 0.0f}});
         marking.hits.push_back({floor, {along, 0.0f, 1.0f}, {0.0f, 0.5f, 0.0f}});
     }
+    marking.hits.push_back({cart, {9.0f, 1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}});
+    const EntityId gone = scene.createEntity();
+    scene.destroyEntity(gone);
+    marking.hits.push_back({gone, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}});
 
     game.run(2);
 
     REQUIRE(marking.made.size() == marking.hits.size());
     std::vector<glm::vec3> ups;
-    for (size_t i = 0; i < marking.hits.size(); ++i) {
+    for (size_t i = 0; i + 1 < marking.hits.size(); ++i) {
         const HitMarker::Hit& hit = marking.hits[i];
-        REQUIRE(scene.isAlive(marking.made[i]));
-        CHECK(!HierarchyOperations::parentOf(scene, marking.made[i]));
-        const glm::mat4 world = HierarchyOperations::computeWorldMatrix(scene, marking.made[i]);
+        const EntityId made = marking.made[i];
+        const bool rides = hit.struck == cart;
+        REQUIRE(scene.isAlive(made));
+        CHECK(HierarchyOperations::parentOf(scene, made) == (rides ? cart : EntityId{}));
+        // On what moves, its decals for the scenery land on what moves alone, so the ground beneath stays clean.
+        CHECK(landsOnOf(scene, made, "Paint") == (rides ? LandsOn::Movable : LandsOn::Scenery));
+        CHECK(landsOnOf(scene, made, "Sheen") == LandsOn::All);
+        const glm::mat4 world = HierarchyOperations::computeWorldMatrix(scene, made);
         const glm::quat turn  = Math::worldRotationOf(world);
         CHECK_NEAR(glm::vec3(world[3]), hit.point, 1e-4f);
         CHECK_NEAR(Math::computeForward(turn), -glm::normalize(hit.normal), 1e-4f);
@@ -1049,133 +928,95 @@ TEST("instantiateOn stands a prefab where it hit, its forward into the surface a
     }
     // The four on the wall share their normal, and not all their turn about it.
     CHECK((glm::distance(ups[0], ups[2]) > 1e-3f || glm::distance(ups[0], ups[4]) > 1e-3f));
-}
 
-TEST("instantiateOn rides a body that moves, and its decals on Scenery land on what moves, so the ground beneath stays clean, and on one that stands still they stay as the prefab says") {
-    openProject();
-    Game game;
-    Scene& scene = game.scene();
-    const glm::quat turned = glm::angleAxis(glm::radians(90.0f), Math::WORLD_UP);
-    const EntityId cart = addBody(scene, {10.0f, 1.0f, 0.0f}, box(glm::vec3(1.0f)), Physics::Motion::Kinematic, turned);
-    const EntityId wall = addBody(scene, {-5.0f, 1.0f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Static);
-    HitMarker& marking = addBehavior<HitMarker>(scene, named(scene, "HitMarker"));
-    marking.mark = saveMark();
-    marking.hits = {{cart, {9.0f, 1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}}, {wall, {-4.5f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}}};
+    // The last hit was on an entity that this end does not hold.
+    CHECK(!marking.made.back());
+    CHECK(instancesOf(scene, marking.mark) == static_cast<int>(marking.hits.size()) - 1);
 
-    game.run(2);
-
-    REQUIRE(marking.made.size() == 2u);
-    const EntityId worn  = marking.made[0];
-    const EntityId stuck = marking.made[1];
-    REQUIRE(scene.isAlive(worn));
-    REQUIRE(scene.isAlive(stuck));
-    CHECK(HierarchyOperations::parentOf(scene, worn) == cart);
-    CHECK(!HierarchyOperations::parentOf(scene, stuck));
-    CHECK(landsOnOf(scene, worn, "Paint") == LandsOn::Movable);
-    CHECK(landsOnOf(scene, worn, "Sheen") == LandsOn::All);
-    CHECK(landsOnOf(scene, stuck, "Paint") == LandsOn::Scenery);
-    CHECK(landsOnOf(scene, stuck, "Sheen") == LandsOn::All);
-
-    // It stood where it hit, facing in, and goes where the cart goes.
-    const glm::mat4 stood = HierarchyOperations::computeWorldMatrix(scene, worn);
-    CHECK_NEAR(glm::vec3(stood[3]), glm::vec3(9.0f, 1.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(Math::computeForward(Math::worldRotationOf(stood)), glm::vec3(1.0f, 0.0f, 0.0f), 1e-4f);
+    const EntityId worn = marking.made[marking.made.size() - 2];
     scene.get<Transform>(cart).position.z += 5.0f;
     CHECK_NEAR(glm::vec3(HierarchyOperations::computeWorldMatrix(scene, worn)[3]), glm::vec3(9.0f, 1.0f, 5.0f), 1e-4f);
 }
 
-TEST("instantiateOn makes nothing on an entity this end does not hold") {
+TEST("keepNewest keeps the newest of each prefab, counted anew in each scene") {
     openProject();
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId gone = scene.createEntity();
-    scene.destroyEntity(gone);
-    HitMarker& marking = addBehavior<HitMarker>(scene, named(scene, "HitMarker"));
-    marking.mark = saveMark();
-    marking.hits = {{gone, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}};
-
-    game.run(2);
-
-    REQUIRE(marking.made.size() == 1u);
-    CHECK(!marking.made[0]);
-    CHECK(instancesOf(scene, marking.mark) == 0);
-}
-
-TEST("keepNewest keeps the newest of each prefab apart, and one destroyed another way keeps its place until as many more are kept") {
-    openProject();
-    Game game;
-    Scene& scene = game.scene();
-    MarkKeeper& marks  = addBehavior<MarkKeeper>(scene, named(scene, "Marks"));
-    MarkKeeper& embers = addBehavior<MarkKeeper>(scene, named(scene, "Embers"));
-    marks.prefab   = saveMark();
-    marks.most     = 3;
-    marks.count    = 6;
-    embers.prefab  = saveEmber();
-    embers.most    = 2;
-    embers.count   = 6;
-
-    std::vector<int> standing;
-    game.run(6, [&](int frame) {
-        // The second mark goes another way once three are kept.
-        if (frame == 3) scene.destroyEntity(marks.made[1]);
-        standing.push_back(instancesOf(scene, marks.prefab));
-        if (frame == 4) {
-            CHECK(!scene.isAlive(marks.made[0]));
-            CHECK(scene.isAlive(marks.made[2]));
-            CHECK(scene.isAlive(marks.made[3]));
-        }
-    });
-
-    // The fourth put out the first, as the second still held its place, and the fifth put out none.
-    CHECK(standing == std::vector<int>{1, 2, 2, 2, 3, 3});
-    for (size_t i = 0; i < 6; ++i) CHECK(scene.isAlive(marks.made[i]) == (i >= 3));
-    for (size_t i = 0; i < 6; ++i) CHECK(scene.isAlive(embers.made[i]) == (i >= 4));
-}
-
-TEST("keepNewest starts over in a new scene: what the last scene kept never destroys an entity of the next") {
-    openProject();
-    const PrefabRef mark = saveMark();
+    const PrefabRef mark  = saveMark();
+    const PrefabRef ember = saveEmber();
+    const auto addKeeper = [](Scene& scene, const char* name, const PrefabRef& prefab, int most, int count) -> MarkKeeper& {
+        MarkKeeper& keeping = addBehavior<MarkKeeper>(scene, named(scene, name));
+        keeping.prefab = prefab;
+        keeping.most   = most;
+        keeping.count  = count;
+        return keeping;
+    };
     {
         World author;
         for (int i = 0; i < 16; ++i) named(author.scene, "Bystander");
-        MarkKeeper& keeping = addBehavior<MarkKeeper>(author.scene, named(author.scene, "Keeper"));
-        keeping.prefab  = mark;
-        keeping.most    = 2;
-        keeping.count   = 1;
+        addKeeper(author.scene, "Marks", mark, 3, 6);
+        addKeeper(author.scene, "Embers", ember, 2, 6);
         REQUIRE(
             SceneSerializer::save(author.scene, author.resources, (Roots::scenes() / "kept.json").string())
         );
     }
     Game game;
     Scene& scene = game.scene();
-    MarkKeeper& keeping = addBehavior<MarkKeeper>(scene, named(scene, "Keeper"));
-    keeping.prefab  = mark;
-    keeping.most    = 2;
-    keeping.count   = 2;
+    const MarkKeeper& first = addKeeper(scene, "Keeper", mark, 2, 2);
     addBehavior<SceneTraveler>(scene, named(scene, "SceneTraveler")).next = "scenes/kept.json";
+    const auto keeperCalled = [&](const char* name) {
+        const EntityId holder = findNamed(scene, name);
+        REQUIRE(holder);
+        return static_cast<const MarkKeeper*>(scene.get<ScriptComponent>(holder).behaviors[0].get());
+    };
 
     std::vector<EntityId> before;
-    game.run(6, [&](int frame) { if (frame == 2) before = keeping.made; });
+    std::vector<int> standing;
+    game.run(9, [&](int frame) {
+        if (frame == 2) before = first.made;
+        // The second scene's first tick is the fourth.
+        if (frame <= 3) return;
+        const std::vector<EntityId>& marks = keeperCalled("Marks")->made;
+        // The second mark goes another way once three are kept.
+        if (frame == 6) scene.destroyEntity(marks[1]);
+        standing.push_back(instancesOf(scene, mark));
+        if (frame == 7) {
+            CHECK(!scene.isAlive(marks[0]));
+            CHECK(scene.isAlive(marks[2]));
+            CHECK(scene.isAlive(marks[3]));
+        }
+        if (frame < 9) return;
+        const std::vector<EntityId>& embers = keeperCalled("Embers")->made;
+        REQUIRE(marks.size() == 6u);
+        REQUIRE(embers.size() == 6u);
+        for (size_t i = 0; i < 6; ++i) CHECK(scene.isAlive(marks[i]) == (i >= 3));
+        for (size_t i = 0; i < 6; ++i) CHECK(scene.isAlive(embers[i]) == (i >= 4));
+    });
 
+    // The fourth put out the first, as the second still held its place, and the fifth put out none.
+    CHECK(standing == std::vector<int>{1, 2, 2, 2, 3, 3});
+
+    // The ids that the first scene kept name bystanders of the second, so a list that outlived its scene would destroy them.
     REQUIRE(before.size() == 2u);
-    REQUIRE(findNamed(scene, "Bystander"));
-    // The ids the last scene kept name entities of this one, so a list that outlived its scene would destroy them.
-    REQUIRE(scene.isAlive(before[0]));
-    CHECK(scene.isAlive(before[1]));
-    CHECK(instancesOf(scene, mark) == 1);
+    for (const EntityId id : before) CHECK(scene.isAlive(id));
     int bystanders = 0;
     scene.forEach<Name>([&](EntityId, Name& name) { bystanders += std::string(name.value) == "Bystander"; });
     CHECK(bystanders == 16);
 }
 
-TEST("a replayed tick makes no mark through instantiateOn: each is made once, by the live tick") {
+TEST("what a behavior does in a tick happens once, however often a client replays that tick") {
     openProject();
-    const PrefabRef mark = saveMark();
     Match match;
-    Scene& client = match.client.scene();
-    JumpMarker& marking = addBehavior<JumpMarker>(client, match.walkers[0]);
-    marking.mark = mark;
+    Scene& client    = match.client.scene();
+    Marksman& marksman = addBehavior<Marksman>(client, match.walkers[0]);
+    addClip(match.client.resources(), "test:bang");
+    marksman.mark  = saveMark();
+    marksman.shell = saveEmber();
+    marksman.bang  = match.client.resources().findByName<AudioClipAsset>("test:bang");
+    // A device that mixes nothing out, so every voice stays and the highest count is the number of sounds.
+    REQUIRE(match.client.systems().audio.device().openOffline(22050, 2));
+    size_t voices = 0;
     match.play(150, [&](int frame) {
+        voices = std::max(voices, match.client.systems().audio.device().voiceCount());
+        if (frame == 40) marksman.flare = client.createEntity();
         // Each snapshot corrects the client, which then replays the ticks since, the press among them.
         Scene& server = match.server.scene();
         if (frame >= 70 && frame < 110) server.get<Transform>(match.walkers[0]).position.z += 0.02f;
@@ -1183,34 +1024,22 @@ TEST("a replayed tick makes no mark through instantiateOn: each is made once, by
         if (frame == 81) match.hold(Key::Space, false);
     });
 
-    REQUIRE(marking.replayedPresses > 0);
-    CHECK(marking.made == 1);
-    CHECK(instancesOf(client, mark) == 1);
-}
-
-TEST("what a replayed tick spawns or instantiates can be set up as ever, and goes at its end: the live tick's stays alone") {
-    openProject();
-    Match match;
-    Scene& client = match.client.scene();
-    JumpEjector& ejecting = addBehavior<JumpEjector>(client, match.walkers[0]);
-    ejecting.shell = saveEmber();
-    match.play(150, [&](int frame) {
-        // Each snapshot corrects the client, which then replays the ticks since, the press among them.
-        Scene& server = match.server.scene();
-        if (frame >= 70 && frame < 110) server.get<Transform>(match.walkers[0]).position.z += 0.02f;
-        if (frame == 80) match.hold(Key::Space);
-        if (frame == 81) match.hold(Key::Space, false);
-    });
-
-    REQUIRE(ejecting.replayedPresses > 0);
+    REQUIRE(marksman.pressedAt > 0);
+    REQUIRE(marksman.replayedPresses > 0);
     CHECK(match.client.engine().errors().entries().empty());
-    CHECK(instancesOf(client, ejecting.shell) == 1);
+    CHECK(marksman.marked == 1);
+    CHECK(instancesOf(client, marksman.mark) == 1);
+    CHECK(instancesOf(client, marksman.shell) == 1);
     int sparks = 0;
     client.forEach<Name>([&](EntityId, const Name& name) { sparks += std::string(name.value) == "Spark"; });
     CHECK(sparks == 1);
-    // A behavior on one that goes never starts.
+    // A behavior on a spark that goes with its replay never starts.
     const auto begun = [](const std::string& line) { return line.rfind("start ", 0) == 0; };
     CHECK(std::count_if(journal().begin(), journal().end(), begun) == 1);
+    // One through playSound, and one as an event of the game's.
+    CHECK(voices == 2u);
+    CHECK(marksman.called == 1);
+    CHECK(marksman.diedAt - marksman.pressedAt == 30);
 }
 
 TEST("loadScene replaces the world once the frame's hooks have run, and restartScene starts that scene over") {
@@ -1275,25 +1104,6 @@ TEST("after and destroyAfter wait out their time in ticks, and a call goes with 
     CHECK(doomedAt == 30);
 }
 
-TEST("a replayed tick asks no after() and restarts no destroyAfter: each is asked once, by the live tick") {
-    Match match;
-    Scene& client    = match.client.scene();
-    JumpTimer& timer = addBehavior<JumpTimer>(client, match.walkers[0]);
-    match.play(150, [&](int frame) {
-        if (frame == 40) timer.flare = client.createEntity();
-        // Each snapshot corrects the client, which then replays the ticks since, the press among them.
-        Scene& server = match.server.scene();
-        if (frame >= 70 && frame < 110) server.get<Transform>(match.walkers[0]).position.z += 0.02f;
-        if (frame == 80) match.hold(Key::Space);
-        if (frame == 81) match.hold(Key::Space, false);
-    });
-
-    REQUIRE(timer.pressedAt > 0);
-    REQUIRE(timer.replayedPresses > 0);
-    CHECK(timer.shots == 1);
-    CHECK(timer.diedAt - timer.pressedAt == 30);
-}
-
 TEST("a behavior added between frames starts on a live tick and not in the replay before it, so what its onStart asks happens") {
     Match match;
     Scene& client = match.client.scene();
@@ -1317,14 +1127,26 @@ TEST("a behavior added between frames starts on a live tick and not in the repla
     CHECK(late->called == 1);
 }
 
-TEST("subscribe hears the event its lambda takes, until its behavior goes") {
+TEST("a behavior hears the events that it subscribes to, and its own controls alone, until it goes") {
     Game game;
     Scene& scene = game.scene();
     const EntityId ear = named(scene, "Ear");
     addBehavior<PingListener>(scene, ear);
+    FormReader& form = addBehavior<FormReader>(scene, scene.createEntity());
+    form.button = scene.createEntity();
+    form.slider = scene.createEntity();
+    form.field  = scene.createEntity();
+    const EntityId other = scene.createEntity();
 
     int beforeEnd = 0;
     game.run(5, [&](int frame) {
+        if (frame == 1) {
+            for (const EntityId button : {form.button, other}) game.events().emit(UIClickEvent{button});
+            game.events().emit(UIValueEvent{form.slider, 0.25f});
+            game.events().emit(UIValueEvent{other, 0.75f});
+            game.events().emit(UISubmitEvent{form.field, "Ada"});
+            game.events().emit(UISubmitEvent{other, "Bob"});
+        }
         if (frame == 2) game.events().emit(Ping{5});
         if (frame == 3) scene.destroyEntity(ear);
         if (frame == 4) {
@@ -1334,25 +1156,6 @@ TEST("subscribe hears the event its lambda takes, until its behavior goes") {
     });
 
     CHECK(beforeEnd == 5);
-}
-
-TEST("onClick, onChange and onSubmit hear the control that they are given and no other, with its value or its text") {
-    Game game;
-    Scene& scene     = game.scene();
-    FormReader& form = addBehavior<FormReader>(scene, scene.createEntity());
-    form.button = scene.createEntity();
-    form.slider = scene.createEntity();
-    form.field  = scene.createEntity();
-    const EntityId other = scene.createEntity();
-
-    game.run(1, [&](int) {
-        for (const EntityId button : {form.button, other}) game.events().emit(UIClickEvent{button});
-        game.events().emit(UIValueEvent{form.slider, 0.25f});
-        game.events().emit(UIValueEvent{other, 0.75f});
-        game.events().emit(UISubmitEvent{form.field, "Ada"});
-        game.events().emit(UISubmitEvent{other, "Bob"});
-    });
-
     CHECK(form.clicks == 1);
     CHECK(form.values == std::vector<float>{0.25f});
     CHECK(form.texts == std::vector<std::string>{"Ada"});
@@ -1404,7 +1207,7 @@ TEST("a behavior asks of another entity what it asks of its own: who simulates i
     }, 1);
 }
 
-TEST("setCamera changes to the camera that it is given, however many are active") {
+TEST("setCamera changes to the camera that it is given, and to nothing without one, which is reported") {
     Game game;
     Scene& scene = game.scene();
     const auto eye = [&](const char* name) {
@@ -1417,24 +1220,14 @@ TEST("setCamera changes to the camera that it is given, however many are active"
     const EntityId third  = eye("Third");
     Director& directing   = addBehavior<Director>(scene, scene.createEntity());
     directing.lens = third;
+    addBehavior<Director>(scene, scene.createEntity()).lens = named(scene, "Crate");
 
     game.run(3);
 
     CHECK(directing.used == std::vector<EntityId>{first, third, third});
     CHECK(!scene.get<Camera>(first).active);
     CHECK(!scene.get<Camera>(second).active);
-}
-
-TEST("setCamera on an entity without a Camera changes no camera, and is reported") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId eye = named(scene, "Eye");
-    scene.add(eye, Camera{});
-    addBehavior<Director>(scene, scene.createEntity()).lens = named(scene, "Crate");
-
-    game.run(3);
-
-    CHECK(scene.get<Camera>(eye).active);
+    CHECK(scene.get<Camera>(third).active);
     const std::vector<EngineErrorLog::Entry>& errors = game.engine().errors().entries();
     REQUIRE(errors.size() == 1u);
     CHECK(errors[0].source == "Director / onFixedUpdate");
@@ -1462,25 +1255,16 @@ TEST("alongView turns an axis pair into a level move along where the camera look
     }
 }
 
-TEST("a behavior found before its first tick answers its accessors, as one made this pass is") {
+TEST("a behavior made this tick answers its accessors before its own first tick, however another reaches it") {
     Game game;
     CourierMaker& making = addBehavior<CourierMaker>(game.scene(), named(game.scene(), "CourierMaker"));
 
     game.run(3);
 
+    CHECK(making.added);
     CHECK(making.found);
     CHECK(making.walked);
 }
-
-namespace {
-
-void addClip(ResourceManager& resources, const std::string& name) {
-    AudioClipAsset clip;
-    REQUIRE(Vkm::Audio::Clip::make(22050, 1, std::vector<int16_t>(64, 0), clip) == "");
-    resources.add(std::move(clip), name);
-}
-
-} // namespace
 
 TEST("playSound sends a request from its entity, playSoundAt one from a point varied by its spread, playFlatSound one with no place, and a clip not loaded none") {
     Game game;
@@ -1515,44 +1299,41 @@ TEST("playSound sends a request from its entity, playSoundAt one from a point va
     CHECK(heard[2].params.pitch == 1.0f);
 }
 
-TEST("playAnimation starts its clip on the nearest Animator under its entity, as it loops or holds, and refuses a clip not loaded") {
-    Game game;
-    Scene& scene = game.scene();
-    const AnimationClipHandle dance = game.resources().add(AnimationClipAsset{}, "test:dance");
-    const EntityId dancer = named(scene, "Dancer");
-    const EntityId body   = named(scene, "Body");
-    HierarchyOperations::setParent(scene, body, dancer);
-    scene.add(body, Animator{});
-    Dancer& dancing = addBehavior<Dancer>(scene, dancer);
-    dancing.dance = dance;
-
-    game.run(3);
-
-    CHECK(dancing.took);
-    CHECK(dancing.refused);
-    CHECK(scene.get<Animator>(body).clip == dance);
-    CHECK(!scene.get<Animator>(body).looping);
-}
-
-TEST("playAnimation paces its clip to last the seconds asked, up to MAX_PLAY_SPEED, and at its own length when none are asked, whether or not it plays already") {
+TEST("a behavior plays a clip on the nearest Animator under it, in the seconds asked, and lays a pose over it") {
     Game game;
     Scene& scene = game.scene();
     AnimationClipAsset clip;
     clip.duration = 1.6f;
     const EntityId dancer = named(scene, "Dancer");
-    scene.add(dancer, Animator{});
+    const EntityId body   = named(scene, "Body");
+    HierarchyOperations::setParent(scene, body, dancer);
+    scene.add(body, Animator{});
     Dancer& dancing = addBehavior<Dancer>(scene, dancer);
     dancing.dance   = game.resources().add(std::move(clip), "test:dance");
+    dancing.pose    = game.resources().add(AnimationClipAsset{}, "test:pose");
+    dancing.gone    = game.resources().add(AnimationClipAsset{}, "test:gone");
     dancing.lasting = 0.8f;
+    game.resources().remove(dancing.gone);
 
-    std::vector<float> paces;
-    game.run(3, [&](int frame) {
-        paces.push_back(scene.get<Animator>(dancer).pace);
+    std::vector<float>  paces;
+    std::vector<size_t> laid;
+    game.run(4, [&](int frame) {
+        paces.push_back(scene.get<Animator>(body).pace);
+        laid.push_back(scene.get<Animator>(body).overlays.size());
         dancing.lasting = frame == 1 ? 0.1f : 0.0f;
+        if (frame == 2) dancing.pose = {};
     });
 
-    CHECK(dancing.took);
-    CHECK(paces == std::vector<float>({2.0f, MAX_PLAY_SPEED, 1.0f}));
+    CHECK(dancing.plays);
+    CHECK(scene.get<Animator>(body).clip == dancing.dance);
+    CHECK(!scene.get<Animator>(body).looping);
+    // A clip that is asked for no seconds plays at its own length.
+    CHECK(paces == std::vector<float>({2.0f, MAX_PLAY_SPEED, 1.0f, 1.0f}));
+    // No pose takes the last one off.
+    CHECK(dancing.overlays);
+    CHECK(laid == std::vector<size_t>({1, 1, 0, 0}));
+    CHECK(!dancing.playsGone);
+    CHECK(!dancing.overlayGone);
 }
 
 TEST("playBySpeed plays the nearest Animator under its entity by the speed given and the stance, at the pace its feet keep up at: idle, walk, run and a crouch in one call") {
@@ -1590,66 +1371,35 @@ TEST("playBySpeed plays the nearest Animator under its entity by the speed given
     CHECK(scene.get<Animator>(body).looping);
 }
 
-TEST("overlayPose lays a clip over the nearest Animator under its entity, takes it off for no clip, and changes nothing for one that is not loaded") {
-    Game game;
-    Scene& scene = game.scene();
-    const AnimationClipHandle rifle = game.resources().add(AnimationClipAsset{}, "test:rifle");
-    const AnimationClipHandle gone  = game.resources().add(AnimationClipAsset{}, "test:gone");
-    game.resources().remove(gone);
-    const EntityId soldier = named(scene, "Rifleman");
-    const EntityId body    = named(scene, "Body");
-    HierarchyOperations::setParent(scene, body, soldier);
-    scene.add(body, Animator{});
-    Rifleman& rifleman = addBehavior<Rifleman>(scene, soldier);
-    rifleman.pose    = rifle;
-    rifleman.missing = gone;
-
-    std::vector<size_t> laid;
-    game.run(4, [&](int frame) {
-        laid.push_back(scene.get<Animator>(body).overlays.size());
-        if (frame == 2) rifleman.pose = {};
-    });
-
-    CHECK(rifleman.took);
-    CHECK(rifleman.refused);
-    CHECK(laid == std::vector<size_t>({1, 1, 0, 0}));
-}
-
-TEST("a behavior teleports its own entity and another's to a place in the world") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId base = named(scene, "Base");
-    scene.get<Transform>(base).position = {10.0f, 0.0f, 0.0f};
-    const EntityId blinker = named(scene, "Blinker");
-    const EntityId crate   = addCrate(scene, glm::vec3(0.0f));
-    HierarchyOperations::setParent(scene, blinker, base);
-    Blinker& blinking = addBehavior<Blinker>(scene, blinker);
-    blinking.to.position = {1.0f, 2.0f, 3.0f};
-    blinking.other       = crate;
-    bodyOf(scene, crate).gravityScale = 0.0f;
-
-    game.run(2);
-
-    CHECK_NEAR(scene.get<Transform>(blinker).position, glm::vec3(-9.0f, 2.0f, 3.0f), 1e-5f);
-    CHECK_NEAR(positionOf(scene, crate), glm::vec3(1.0f, 2.0f, 3.0f), 1e-5f);
-}
-
-TEST("a behavior's pose is its world pose, as another's is theirs, its casts pass over its own body, and a host with no window gives no pointer") {
+TEST("where a behavior stands, teleports and casts is in the world, whatever its parents, and its casts pass over who holds it") {
     Game game;
     Scene& scene = game.scene();
     // Turned a quarter about up, so a child at 1 m along the base's X is at 1 m along -Z, and one at 2 m along its Z is at 2 m along X.
     const EntityId base = named(scene, "Base");
     scene.get<Transform>(base).position = {10.0f, 0.0f, 0.0f};
     scene.get<Transform>(base).rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const auto child = [&](EntityId parent, const char* name) {
+        const EntityId id = named(scene, name);
+        HierarchyOperations::setParent(scene, id, parent);
+        return id;
+    };
     const ColliderPart cube = box(glm::vec3(0.5f));
     const EntityId self     = addBody(scene, {1.0f, 0.0f, 0.0f}, cube, Physics::Motion::Static);
     HierarchyOperations::setParent(scene, self, base);
-    const EntityId mark = named(scene, "Mark");
+    const EntityId mark = child(base, "Mark");
     scene.get<Transform>(mark).position = {0.0f, 0.0f, 2.0f};
-    HierarchyOperations::setParent(scene, mark, base);
     const EntityId other = addBody(scene, {12.0f, 0.0f, -1.0f}, cube, Physics::Motion::Static);
     Prober& probing = addBehavior<Prober>(scene, self);
     probing.mark = mark;
+    // A gun in the hand of the body that holds it.
+    Gun& gun = addBehavior<Gun>(scene, child(self, "Hand"));
+    gun.holder = self;
+    const EntityId blinker = child(base, "Blinker");
+    const EntityId crate   = addCrate(scene, {0.0f, 20.0f, 0.0f});
+    bodyOf(scene, crate).gravityScale = 0.0f;
+    Blinker& blinking = addBehavior<Blinker>(scene, blinker);
+    blinking.to.position = {1.0f, 2.0f, 3.0f};
+    blinking.other       = crate;
 
     game.run(2);
 
@@ -1658,62 +1408,23 @@ TEST("a behavior's pose is its world pose, as another's is theirs, its casts pas
     CHECK_NEAR(probing.markAt, glm::vec3(12.0f, 0.0f, 0.0f), 1e-5f);
     CHECK_NEAR(probing.markTurn, scene.get<Transform>(base).rotation, 1e-5f);
     CHECK(probing.nowhereAt == glm::vec3(0.0f));
+    // Headless, there is no pointer.
+    CHECK(!probing.pointed);
+
     CHECK(probing.struck == other);
     CHECK(probing.near == std::vector<EntityId>{other});
-    CHECK(!probing.pointed);
-}
+    CHECK(gun.struck == other);
+    CHECK(gun.near == std::vector<EntityId>{other});
 
-TEST("a behavior's casts pass over the entity that their filter names, as those of a gun without a body pass over the player who holds it") {
-    Game game;
-    Scene& scene = game.scene();
-    const ColliderPart cube = box(glm::vec3(0.5f));
-    const EntityId player = addBody(scene, glm::vec3(0.0f), cube, Physics::Motion::Static);
-    const EntityId target = addBody(scene, {3.0f, 0.0f, 0.0f}, cube, Physics::Motion::Static);
-    const EntityId hand   = named(scene, "Hand");
-    HierarchyOperations::setParent(scene, hand, player);
-    Gun& gun = addBehavior<Gun>(scene, hand);
-    gun.holder = player;
-
-    game.run(2);
-
-    CHECK(gun.struck == target);
-    CHECK(gun.near == std::vector<EntityId>{target});
-}
-
-TEST("a replayed tick plays no sound, sent through playSound or as an event of the game's: each is heard once, from the live tick") {
-    Match match;
-    Scene& client = match.client.scene();
-    addClip(match.client.resources(), "test:click");
-    JumpClicker& clicking = addBehavior<JumpClicker>(client, match.walkers[0]);
-    clicking.click = match.client.resources().findByName<AudioClipAsset>("test:click");
-    addBehavior<JumpChimer>(client, match.walkers[0]).chime = clicking.click;
-    // A device that mixes nothing out, so every voice stays and the highest count is the number of sounds.
-    REQUIRE(match.client.systems().audio.device().openOffline(22050, 2));
-    size_t voices = 0;
-    match.play(150, [&](int frame) {
-        voices = std::max(voices, match.client.systems().audio.device().voiceCount());
-        // Each snapshot corrects the client, which then replays the ticks since, the press among them.
-        Scene& server = match.server.scene();
-        if (frame >= 70 && frame < 110) server.get<Transform>(match.walkers[0]).position.z += 0.02f;
-        if (frame == 80) match.hold(Key::Space);
-        if (frame == 81) match.hold(Key::Space, false);
-    });
-
-    REQUIRE(clicking.replayedPresses > 0);
-    CHECK(voices == 2u);
-}
-
-TEST("a behavior attached in code by another answers its accessors at once, before its first tick") {
-    Game game;
-    Attacher& attaching = addBehavior<Attacher>(game.scene(), game.scene().createEntity());
-    game.run(1);
-    CHECK(attaching.heard == 2u);
+    const glm::vec3 blinkerAt = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, blinker)[3]);
+    CHECK_NEAR(blinkerAt, blinking.to.position, 1e-5f);
+    CHECK_NEAR(positionOf(scene, crate), blinking.to.position, 1e-5f);
 }
 
 TEST("a second behavior under a name registered already is refused, the first kept") {
     BehaviorRegistry::clear();
-    CHECK(BehaviorRegistry::add("Twin", [] { return std::make_unique<Counted>(); }));
-    CHECK(!BehaviorRegistry::add("Twin", [] { return std::make_unique<Attacher>(); }));
-    CHECK(dynamic_cast<Counted*>(BehaviorRegistry::create("Twin").get()) != nullptr);
+    CHECK(BehaviorRegistry::add("Twin", [] { return std::make_unique<Courier>(); }));
+    CHECK(!BehaviorRegistry::add("Twin", [] { return std::make_unique<NeverCarried>(); }));
+    CHECK(dynamic_cast<Courier*>(BehaviorRegistry::create("Twin").get()) != nullptr);
     CHECK(countInLog("Two behaviors are named 'Twin'") == 1);
 }

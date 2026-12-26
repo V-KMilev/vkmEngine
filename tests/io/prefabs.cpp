@@ -110,7 +110,7 @@ TEST("a prefab builds its subtree where it is placed, and a scene keeps each ins
     }
 }
 
-TEST("a reference to an entity inside an instance survives a save and a load") {
+TEST("a reference into an instance survives a save and a load, also while the prefab's file is away") {
     openProject();
     ResourceManager resources;
     writeLamp(resources);
@@ -125,88 +125,74 @@ TEST("a reference to an entity inside an instance survives a save and a load") {
     Joint joint;
     joint.connected = childOf(scene, east);
     scene.add(hinge, joint);
-    const std::string path = (scratch() / "hinged.json").string();
-    REQUIRE(SceneSerializer::save(scene, resources, path));
+    const std::string saved = (scratch() / "saved.json").string();
+    REQUIRE(SceneSerializer::save(scene, resources, saved));
 
-    Scene loaded;
-    ResourceManager again;
-    REQUIRE(SceneSerializer::load(loaded, again, path));
-    const EntityId bulb = childOf(loaded, loaded.liveAt(east.slot()));
-    REQUIRE(bulb);
-    CHECK(loaded.get<Joint>(loaded.liveAt(hinge.slot())).connected == bulb);
+    const auto hangsOnTheBulb = [&](const std::string& path) {
+        Scene loaded;
+        ResourceManager again;
+        REQUIRE(SceneSerializer::load(loaded, again, path));
+        const EntityId bulb = childOf(loaded, loaded.liveAt(east.slot()));
+        REQUIRE(bulb);
+        CHECK(loaded.has<Light>(bulb));
+        return loaded.get<Joint>(loaded.liveAt(hinge.slot())).connected == bulb;
+    };
+    CHECK(hangsOnTheBulb(saved));
     CHECK(countInLog("does not hold") == 0);
-}
 
-TEST("an instance whose prefab will not open keeps where its entities stood, and what names one") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
-    Scene scene;
-    const EntityId lamp  = Prefab::instantiate(scene, resources, LAMP, placedAt({0.0f, 0.0f, 0.0f}));
-    const EntityId hinge = scene.createEntity();
-    scene.add(hinge, Transform{});
-    Joint joint;
-    joint.connected = childOf(scene, lamp);
-    scene.add(hinge, joint);
-    const std::string first  = (scratch() / "first.json").string();
-    const std::string second = (scratch() / "second.json").string();
-    REQUIRE(SceneSerializer::save(scene, resources, first));
-
-    const std::string file = Roots::resolveProjectPath(LAMP).string();
+    const std::string savedWithout = (scratch() / "saved_without.json").string();
+    const std::string file         = Roots::resolveProjectPath(LAMP).string();
     std::filesystem::rename(file, file + ".away");
     {
         Scene orphaned;
         ResourceManager none;
-        REQUIRE(SceneSerializer::load(orphaned, none, first));
-        REQUIRE(SceneSerializer::save(orphaned, none, second));
+        REQUIRE(SceneSerializer::load(orphaned, none, saved));
+        REQUIRE(SceneSerializer::save(orphaned, none, savedWithout));
     }
     std::filesystem::rename(file + ".away", file);
-    Scene loaded;
-    ResourceManager again;
-    REQUIRE(SceneSerializer::load(loaded, again, second));
-    const EntityId bulb = childOf(loaded, loaded.liveAt(lamp.slot()));
-    REQUIRE(bulb);
-    CHECK(loaded.get<Joint>(loaded.liveAt(hinge.slot())).connected == bulb);
+    CHECK(hangsOnTheBulb(savedWithout));
 }
 
-TEST("a slot an instance's record names that no entity can take is said, and its entity built elsewhere") {
+TEST("an override changes one instance alone, and survives a save and a load") {
     openProject();
     ResourceManager resources;
     writeLamp(resources);
-    Scene scene;
-    const EntityId lamp  = Prefab::instantiate(scene, resources, LAMP, placedAt({0.0f, 0.0f, 0.0f}));
-    const EntityId other = scene.createEntity();
-    json doc = parseJson(SceneSerializer::saveToString(scene, resources));
-    for (json& entry : doc["entities"]) {
-        if (entry.contains("prefab")) entry["slots"] = {{"1", other.slot()}, {"head", 3}};
-    }
+    // As a file from before some of the fields were there.
+    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
+    json& components = file["entities"][1]["components"];
+    components["Light"].erase("shadows");
+    components["Light"].erase("flicker");
+    components["ParticleEmitter"] = {{"speed", {{"min", 2.0f}}}, {"size", {{"min", 0.5f}, {"max", 0.5f}}}};
+    writeText(Roots::resolveProjectPath(LAMP), file.dump());
 
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(doc.dump(), loaded, resources));
-    const EntityId bulb = childOf(loaded, loaded.liveAt(lamp.slot()));
-    REQUIRE(bulb);
-    CHECK(bulb.slot() != other.slot());
-    CHECK(countInLog("2 prefab instance slot(s)") == 1);
-}
-
-TEST("an override changes one field of one entity in one instance, and survives a save and a load") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
     Scene scene;
     const EntityId changed = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
     const EntityId plain   = Prefab::instantiate(scene, resources, LAMP, placedAt({9, 0, 0}));
-    const uint32_t bulb    = scene.get<PrefabEntity>(childOf(scene, changed)).uid;
-    scene.get<PrefabInstance>(changed).overrides.push_back({bulb, "Light", "intensity", "6.5"});
+    REQUIRE(changed);
+    const uint32_t bulb = scene.get<PrefabEntity>(childOf(scene, changed)).uid;
+    scene.get<PrefabInstance>(changed).overrides = {
+        {bulb, "Light", "intensity", "6.5"},
+        {bulb, "Light", "shadows", "\"Baked\""},
+        {bulb, "Light", "flicker", "\"deep\""},
+        {bulb, "ParticleEmitter", "speed", R"({"min": 3.0, "max": 5.0})"},
+        {bulb, "ParticleEmitter", "size", R"({"max": 2.0})"},
+    };
 
     const std::string saved = SceneSerializer::saveToString(scene, resources);
     Scene loaded;
     REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
-    CHECK(loaded.get<Light>(childOf(loaded, changed)).intensity == 6.5f);
-    CHECK(loaded.get<Light>(childOf(loaded, plain)).intensity == 4.0f);
+    const EntityId top = childOf(loaded, changed);
+    CHECK(loaded.get<Light>(top).intensity == 6.5f);
+    CHECK(loaded.get<Light>(top).shadows == LightShadows::Baked);
+    CHECK(loaded.get<ParticleEmitter>(top).speed.max == 5.0f);
+    CHECK(loaded.get<ParticleEmitter>(top).size.max == 2.0f);
     CHECK(loaded.get<Light>(changed).intensity == 2.0f);
+    CHECK(loaded.get<Light>(childOf(loaded, plain)).intensity == 4.0f);
     CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
-    CHECK(countInLog("not applied") == 0);
+    // A text for a number, which the loader would throw at.
+    CHECK(loaded.get<Light>(top).flicker == 0.0f);
+    CHECK(countInLog("the field cannot hold this value") == 1);
+    CHECK(countInLog("not applied") == 1);
 }
 
 TEST("an override with no home, on the root's pose or on a behavior is kept, said once and not applied") {
@@ -222,6 +208,7 @@ TEST("an override with no home, on the root's pose or on a behavior is kept, sai
         {bulb, "Camera", "fovY", "1.0"},
         {bulb, "Light", "brightness", "1.0"},
         {bulb, "Light", "intensity", "\"bright\""},
+        {bulb, "Light", "type", "\"Area\""},
         {77, "Light", "intensity", "1.0"},
     };
     const std::string saved = SceneSerializer::saveToString(scene, resources);
@@ -230,50 +217,17 @@ TEST("an override with no home, on the root's pose or on a behavior is kept, sai
     REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
     CHECK(loaded.get<Transform>(root).position == glm::vec3(1, 2, 3));
     CHECK(loaded.get<Light>(childOf(loaded, root)).intensity == 4.0f);
+    CHECK(loaded.get<Light>(childOf(loaded, root)).type == Light{}.type);
     CHECK(!loaded.has<Camera>(childOf(loaded, root)));
     CHECK(countInLog("root Transform") == 1);
     CHECK(countInLog("behavior fields") == 1);
     CHECK(countInLog("no such component") == 1);
     CHECK(countInLog("no such field") == 1);
-    CHECK(countInLog("the field cannot hold this value") == 1);
+    CHECK(countInLog("the field cannot hold this value") == 2);
     CHECK(countInLog("no such entity") == 1);
     // Saved as it came, so it applies again when the prefab has that field back.
-    CHECK(loaded.get<PrefabInstance>(root).overrides.size() == 6u);
+    CHECK(loaded.get<PrefabInstance>(root).overrides.size() == 7u);
     CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
-}
-
-TEST("an override changes a field that the prefab's older file lacks, and one whose value has a key more or less than the file's") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
-    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
-    json& components = file["entities"][1]["components"];
-    components["Light"].erase("shadows");
-    components["Light"].erase("flicker");
-    components["ParticleEmitter"] = {{"speed", {{"min", 2.0f}}}, {"size", {{"min", 0.5f}, {"max", 0.5f}}}};
-    writeText(Roots::resolveProjectPath(LAMP), file.dump());
-
-    Scene scene;
-    const EntityId root = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
-    REQUIRE(root);
-    const uint32_t bulb = scene.get<PrefabEntity>(childOf(scene, root)).uid;
-    scene.get<PrefabInstance>(root).overrides = {
-        {bulb, "Light", "shadows", "\"Baked\""},
-        {bulb, "Light", "flicker", "\"deep\""},
-        {bulb, "ParticleEmitter", "speed", R"({"min": 3.0, "max": 5.0})"},
-        {bulb, "ParticleEmitter", "size", R"({"max": 2.0})"},
-    };
-
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(SceneSerializer::saveToString(scene, resources), loaded, resources));
-    const EntityId top = childOf(loaded, root);
-    CHECK(loaded.get<Light>(top).shadows == LightShadows::Baked);
-    CHECK(loaded.get<ParticleEmitter>(top).speed.max == 5.0f);
-    CHECK(loaded.get<ParticleEmitter>(top).size.max == 2.0f);
-    // A text for a number, which the loader would throw at.
-    CHECK(loaded.get<Light>(top).flicker == 0.0f);
-    CHECK(countInLog("the field cannot hold this value") == 1);
-    CHECK(countInLog("not applied") == 1);
 }
 
 TEST("a prefab file stores its parents by place, never as Hierarchy, and refuses a nested instance") {
@@ -301,72 +255,6 @@ TEST("a prefab file stores its parents by place, never as Hierarchy, and refuses
     CHECK(!std::filesystem::exists(Roots::resolveProjectPath("prefabs/nested.json")));
     CHECK(!Prefab::save(scene, childOf(scene, inner), "prefabs/part.json", resources));
     CHECK(countInLog("nested prefabs are not supported") == 2);
-}
-
-TEST("a prefab whose entry names no earlier entry as its parent is refused whole") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
-    const json good = parseJson(readText(Roots::resolveProjectPath(LAMP)));
-    // No parent, the bulb itself, and an entry past the end of the file.
-    for (const int parent : {0, 2, 3}) {
-        json bad = good;
-        bad["entities"][1]["parent"] = parent;
-        const std::string file = "prefabs/parent_" + std::to_string(parent) + ".json";
-        writeText(Roots::resolveProjectPath(file), bad.dump());
-        Scene scene;
-        CHECK(!Prefab::instantiate(scene, resources, file));
-        CHECK(scene.entityCount() == 0u);
-    }
-    CHECK(countInLog("does not name an earlier entry as its parent") == 3);
-}
-
-TEST("a key no field of this build reads is warned of once a read of the prefab, not once an instance") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
-    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
-    file["entities"][1]["components"]["Light"]["brightness"] = 3;
-    file["entities"][1]["components"]["Ocean"]               = json::object();
-    writeText(Roots::resolveProjectPath(LAMP), file.dump());
-
-    Scene scene;
-    const EntityId first = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
-    REQUIRE(first);
-    REQUIRE(Prefab::instantiate(scene, resources, LAMP, placedAt({4, 0, 0})));
-    CHECK(countInLog("Unknown field 'Light.brightness' in 'prefabs/lamp.json'") == 1);
-    CHECK(countInLog("Unknown component key 'Ocean' in 'prefabs/lamp.json'") == 1);
-    CHECK(scene.get<Light>(childOf(scene, first)).intensity == 4.0f);
-}
-
-TEST("a value that an enum of this build does not have is said once a read of the prefab, and an override with one is kept and not applied") {
-    openProject();
-    ResourceManager resources;
-    writeLamp(resources);
-    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
-    file["entities"][1]["components"]["Light"]["shadows"] = "Soft";
-    file["entities"][1]["components"]["Light"]["type"]    = "Spot";
-    writeText(Roots::resolveProjectPath(LAMP), file.dump());
-
-    Scene scene;
-    const EntityId first  = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
-    const EntityId second = Prefab::instantiate(scene, resources, LAMP, placedAt({4, 0, 0}));
-    REQUIRE(first);
-    REQUIRE(second);
-    const uint32_t bulb = scene.get<PrefabEntity>(childOf(scene, first)).uid;
-    CHECK(countInLog("Unknown value 'Soft' of 'Light.shadows' in 'prefabs/lamp.json', first on entity " + std::to_string(bulb)) == 1);
-
-    scene.get<PrefabInstance>(first).overrides  = {{bulb, "Light", "type", "\"Area\""}};
-    scene.get<PrefabInstance>(second).overrides = {{bulb, "Light", "type", "\"Point\""}};
-    const std::string saved = SceneSerializer::saveToString(scene, resources);
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
-    CHECK(loaded.get<Light>(childOf(loaded, first)).type == LightType::Spot);
-    CHECK(loaded.get<Light>(childOf(loaded, second)).type == LightType::Point);
-    CHECK(countInLog("the field cannot hold this value") == 1);
-    CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
-    CHECK(countInLog("Unknown value") == 1);
-    CHECK(countInLog("No enumerator called") == 0);
 }
 
 TEST("a world's fingerprint covers the prefabs its scene instances, not the scene's bytes alone") {

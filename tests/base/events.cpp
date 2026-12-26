@@ -17,54 +17,39 @@ struct Ping {
     int value = 0;
 };
 
-struct Pong {
-    int value = 0;
-};
-
 } // namespace
 
-TEST("an event emitted is heard at once, and one enqueued waits for the flush, in order") {
+TEST("an event emitted is heard at once, and one enqueued waits for the flush, in the order they were queued") {
+    struct Shot { int value; };
+    struct Hit { int value; };
+    // A server and a client can number two event types in opposite order, because a type gets its number on first use.
+    static_cast<void>(typeId<Hit>());
+
     EventBus bus;
     std::vector<int> heard;
-    bus.subscribe<Ping>([&](const Ping& ping) {
-        heard.push_back(ping.value);
+    bus.subscribe<Shot>([&](const Shot& shot) {
+        heard.push_back(shot.value);
         // Delivered by the next flush, not by this one.
-        if (ping.value == 2) bus.enqueue(Ping{9});
+        if (shot.value == 2) bus.enqueue(Shot{9});
     });
+    bus.subscribe<Hit>([&](const Hit& hit) { heard.push_back(hit.value); });
 
-    bus.emit(Ping{1});
+    bus.emit(Shot{1});
     CHECK(heard == std::vector<int>{1});
 
-    bus.enqueue(Ping{2});
-    bus.enqueue(Ping{3});
+    bus.enqueue(Shot{2});
+    bus.enqueue(Hit{3});
+    bus.enqueue(Shot{4});
     CHECK(heard.size() == 1u);
     bus.flush();
-    CHECK(heard == std::vector<int>{1, 2, 3});
+    CHECK(heard == std::vector<int>{1, 2, 3, 4});
     bus.flush();
-    CHECK(heard == std::vector<int>{1, 2, 3, 9});
+    CHECK(heard == std::vector<int>{1, 2, 3, 4, 9});
     bus.flush();
-    CHECK(heard.size() == 4u);
+    CHECK(heard.size() == 5u);
 }
 
-TEST("a flush delivers events in the order they were queued, whatever order their types were numbered in") {
-    // A server and a client can number two event types in opposite order, because a type gets its number on first use.
-    struct Earlier {};
-    struct Later {};
-    static_cast<void>(typeId<Later>());
-
-    EventBus bus;
-    std::vector<std::string> heard;
-    bus.subscribe<Earlier>([&](const Earlier&) { heard.push_back("earlier"); });
-    bus.subscribe<Later>([&](const Later&) { heard.push_back("later"); });
-
-    bus.enqueue(Earlier{});
-    bus.enqueue(Later{});
-    bus.enqueue(Earlier{});
-    bus.flush();
-    CHECK(heard == std::vector<std::string>{"earlier", "later", "earlier"});
-}
-
-TEST("a listener dropped while an event is delivered is not called again, and one added hears the next") {
+TEST("listeners may come, go or throw while an event is delivered, and the next event finds those that are left") {
     EventBus bus;
     std::vector<std::string> heard;
     ListenerId second = 0;
@@ -83,20 +68,11 @@ TEST("a listener dropped while an event is delivered is not called again, and on
 
     CHECK(!bus.unsubscribe<Ping>(second));
     CHECK(bus.unsubscribe<Ping>(late));
-    bus.emit(Ping{});
-    CHECK(heard.size() == 4u);
-}
+    heard.clear();
 
-TEST("a listener that throws stops that delivery, and the bus goes on working") {
-    EventBus bus;
-    int pongs = 0;
-    int pings = 0;
-    bus.subscribe<Ping>([&](const Ping& ping) {
+    bus.subscribe<Ping>([](const Ping& ping) {
         if (ping.value < 0) throw std::runtime_error("bad ping");
-        ++pings;
     });
-    bus.subscribe<Pong>([&](const Pong&) { ++pongs; });
-
     bool threw = false;
     try {
         bus.emit(Ping{-1});
@@ -104,13 +80,8 @@ TEST("a listener that throws stops that delivery, and the bus goes on working") 
         threw = true;
     }
     CHECK(threw);
-
-    int later = 0;
-    bus.subscribe<Ping>([&](const Ping&) { ++later; });
-    bus.emit(Ping{1});
-    bus.enqueue(Pong{});
+    bus.subscribe<Ping>([&](const Ping&) { heard.push_back("after"); });
+    bus.enqueue(Ping{});
     bus.flush();
-    CHECK(pings == 1);
-    CHECK(later == 1);
-    CHECK(pongs == 1);
+    CHECK(heard == std::vector<std::string>{"first", "first", "after"});
 }

@@ -28,7 +28,6 @@
 #include "harness/bare_surface.h"
 #include "harness/check.h"
 #include "harness/game.h"
-#include "harness/watch.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -80,13 +79,12 @@ class Display : public System {
         float m_refresh = 0.0f;  // In seconds. 0 means the display names none.
 };
 
-// Keeps, as each frame begins, when it began and what the frame before it waited in present.
+// Keeps, as each frame begins, when it began and the times of the frame before it.
 class Waits : public System {
     public:
         struct Seen {
             FrameWork::TimePoint began;
-            double               workedBefore = 0.0;  // In seconds.
-            double               waitedBefore = 0.0;
+            FrameTimes           before;
         };
 
         Waits() = default;
@@ -99,7 +97,7 @@ class Waits : public System {
         Waits& operator=(Waits && other) = delete;
 
     public:
-        void update(FrameContext& ctx) override { m_frames.push_back({ctx.clock.frameBegan(), ctx.times.worked, ctx.times.waited}); }
+        void update(FrameContext& ctx) override { m_frames.push_back({ctx.clock.frameBegan(), ctx.times}); }
 
         const std::vector<Seen>& frames() const { return m_frames; }
 
@@ -230,12 +228,13 @@ TEST("a session takes its display's refresh off its window") {
     CHECK(shown.refresh() == 1.0f / 60.0f);
 }
 
-TEST("the next frame reads what a frame spent before present and what it waited in it, which together fit in the frame") {
+TEST("a frame reads how long the one before it worked and waited, which fit in that frame, what the GPU took and the latency") {
     constexpr int  RATE   = 20;
     constexpr int  FRAMES = 10;
     constexpr auto WORK   = std::chrono::milliseconds(10);  // A fifth of a frame at RATE, so each frame waits for the cap.
     Game game;
     game.engine().pacer().setRate(RATE);
+    game.systems().render.setBackend(std::make_unique<TimedBackend>(), nullptr);
     const Waits& waits = game.engine().addSystem<Waits>(SystemStage::Input);
     game.engine().addSystem<Slow>(SystemStage::Simulation, WORK);
     game.run(FRAMES);
@@ -244,18 +243,11 @@ TEST("the next frame reads what a frame spent before present and what it waited 
     REQUIRE(static_cast<int>(frames.size()) == FRAMES);
     for (size_t i = 1; i < frames.size(); ++i) {
         const double frame = std::chrono::duration<double>(frames[i].began - frames[i - 1].began).count();
-        CHECK(frames[i].workedBefore >= std::chrono::duration<double>(WORK).count());
-        CHECK(frames[i].waitedBefore > 0.0);
-        CHECK(frames[i].workedBefore + frames[i].waitedBefore <= frame);
+        const FrameTimes& times = frames[i].before;
+        CHECK(times.worked >= std::chrono::duration<double>(WORK).count());
+        CHECK(times.waited > 0.0);
+        CHECK(times.worked + times.waited <= frame);
+        CHECK(times.gpu == TimedBackend::GPU);
+        CHECK(times.latency == TimedBackend::LATENCY);
     }
-}
-
-TEST("a frame's times hold the backend's: what the GPU took for a frame, and the latency") {
-    Game game;
-    game.systems().render.setBackend(std::make_unique<TimedBackend>(), nullptr);
-    const Watch& seen = watch(game);
-    FrameTimes times;
-    game.run(1, [&](int) { times = seen.frame().times; });
-    CHECK(times.gpu == TimedBackend::GPU);
-    CHECK(times.latency == TimedBackend::LATENCY);
 }

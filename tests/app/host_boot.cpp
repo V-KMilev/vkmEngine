@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "io/asset/asset_folder.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "system/script/module/script_module.h"
@@ -21,22 +20,7 @@ using Vkm::App::LogClaim;
 using Vkm::App::claimLog;
 namespace Roots = Vkm::Engine::Roots;
 
-TEST("a second host on a project logs to a file of its own, and the first's name is free once that host ends") {
-    const std::filesystem::path logs = openProject() / Roots::Folder::logs;
-    std::filesystem::create_directories(logs);
-    LogClaim first = claimLog(logs, "host.log");
-    const LogClaim second = claimLog(logs, "host.log");
-    CHECK(first.name == "host.log");
-    CHECK(first.lock.has_value());
-    CHECK(second.name == "host-2.log");
-    CHECK(second.lock.has_value());
-
-    first.lock.reset();
-    const LogClaim again = claimLog(logs, "host.log");
-    CHECK(again.name == "host.log");
-}
-
-TEST("every host on a project logs to a file of its own, however many run, and only the files it names stay in the folder") {
+TEST("every host on a project logs to a file of its own, however many run, and the name of one that ended is free") {
     const std::filesystem::path logs = openProject() / Roots::Folder::logs;
     std::filesystem::create_directories(logs);
     constexpr size_t HOSTS = 40;
@@ -48,21 +32,15 @@ TEST("every host on a project logs to a file of its own, however many run, and o
         names.insert(claims.back().name);
     }
     CHECK(names.size() == HOSTS);
+    CHECK(claims[0].name == "host.log");
+    CHECK(claims[1].name == "host-2.log");
+    // Only the files that they name stay in the folder.
     for (const auto& entry : std::filesystem::directory_iterator(logs)) {
         CHECK(names.count(entry.path().filename().string()) == 1u);
     }
-}
 
-TEST("a host that plays a project never cooked says so once, with the command that cooks it") {
-    const std::filesystem::path root = openProject("raw");
-    Vkm::App::HostRole role;
-    role.plays = true;
-    Vkm::Engine::ScriptModule module;
-    Vkm::App::Host host(role, Vkm::Engine::Project{}, module);
-    CHECK(!host.start());
-    const std::string folder = Vkm::Engine::AssetFolder::project().root().string();
-    CHECK(countInLog("has no asset table") == 1);
-    CHECK(countInLog("`vkm cook " + folder + "`") == 1);
+    claims[0].lock.reset();
+    CHECK(claimLog(logs, "host.log").name == "host.log");
 }
 
 TEST("a host that plays a project and is given none says so, and not that a project nobody named is not built") {

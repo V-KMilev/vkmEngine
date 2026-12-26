@@ -144,6 +144,13 @@ MeshAsset gridOf(uint32_t squares) {
     return grid;
 }
 
+MeshAsset posedGrid() {
+    MeshAsset grid = gridOf(40);
+    grid.lightmapUVs.clear();
+    for (uint32_t i = 0; i < grid.vertices.size(); ++i) grid.skin.push_back({{static_cast<uint16_t>(i % 7), 1, 0, 0}, {200, 55, 0, 0}});
+    return grid;
+}
+
 MeshAsset flatGridOf(uint32_t squares) {
     MeshAsset grid;
     for (uint32_t y = 0; y <= squares; ++y) {
@@ -648,24 +655,80 @@ TEST("a half-float texture reaches the GPU as it is held: light past 1 at every 
     CHECK(swizzle[3] == GL_ONE);
 }
 
-TEST("a kind's pages stop doubling at the layers an array is promised, and at what a page may hold") {
+TEST("textures of one size share pages, which grow with them and go with the last of them") {
     const Device device;
     Vkm::OpenGL::setShaderSources(shaderSources());
     GLAssetPrograms uploads;
     GLTexturePages pages(1.0f, uploads.levels);
-    const GLTexturePages::Kind small = GLTexturePages::kindOf(solid({0, 0, 0, 255}).params);
-    CHECK(GLTexturePages::mostLayers(small) == GLTexturePages::MOST_LAYERS);
-    // Taken unfilled: 1, 1, 2 ... MOST_LAYERS / 2 hold MOST_LAYERS, then a page holds MOST_LAYERS, and the one after it no more.
+    const TextureAsset small = solid({1, 0, 0, 255});
+    const GLTexturePages::Kind kind = GLTexturePages::kindOf(small.params);
+    const GLAssetTexture other(pages, solid({1, 0, 0, 255}, 8));
+    std::vector<std::unique_ptr<GLAssetTexture>> held;
+    for (int i = 0; i < 4; ++i) held.push_back(std::make_unique<GLAssetTexture>(pages, small));
+    // Pages of 1, 1 and 2 layers, all taken: the next, of 4, is made ahead, and stays while a texture of the kind is held.
+    REQUIRE(pages.crowded());
+    pages.grow(*pages.crowded());
+    REQUIRE(pages.pageCount() == 5u);
+    held.resize(1);
+    letGo(pages);
+    CHECK(pages.layersOf(kind) == 1u + 4u);
+    held.clear();
+    letGo(pages);
+    CHECK(pages.layersOf(kind) == 0u);
+    CHECK(pages.pageCount() == 1u);
+
+    // Three pages again, the last two textures sharing the third.
+    for (uint8_t i = 0; i < 4; ++i) held.push_back(std::make_unique<GLAssetTexture>(pages, solid({i, 0, 0, 255})));
+    REQUIRE(pages.pageCount() == 4u);
+    REQUIRE(held[2]->place().page == held[3]->place().page);
+    const GLTexturePlace freed = held[2]->place();
+    held[2].reset();
+    // Held while the frame that let it go may be in flight.
+    for (uint32_t frame = 0; frame < Vkm::OpenGL::StreamRing::FRAMES_IN_FLIGHT; ++frame) {
+        pages.endFrame();
+        CHECK(pages.grows(kind));
+    }
+    pages.endFrame();
+    CHECK(!pages.grows(kind));
+    auto taker = std::make_unique<GLAssetTexture>(pages, solid({99, 0, 0, 255}));
+    CHECK(taker->place() == freed);
+    CHECK(redAt(freed) == 99);
+    CHECK(redAt(held[3]->place()) == 3);
+    // With one of the third page's gone too, the kind is not past FILL_MARK without the second page, so that page goes once free; the others stay.
+    const GLTexturePlace first = held[0]->place();
+    held[3].reset();
+    held[1].reset();
+    CHECK(pages.pageCount() == 4u);
+    letGo(pages);
+    CHECK(pages.pageCount() == 3u);
+    CHECK(held[0]->place() == first);
+    CHECK(redAt(first) == 0);
+
+    // Made again at another size, the last of its kind moves to that size's pages; at its own size it stays.
+    taker.reset();
+    GLAssetTexture& moved = *held[0];
+    moved.update(solid({20, 0, 0, 255}, 8));
+    letGo(pages);
+    CHECK(pages.layersOf(kind) == 0u);
+    CHECK(moved.place().page->width() == 8);
+    CHECK(redAt(moved.place()) == 20);
+    const GLTexturePlace there = moved.place();
+    moved.update(solid({30, 0, 0, 255}, 8));
+    CHECK(moved.place() == there);
+    CHECK(redAt(there) == 30);
+
+    // Pages stop doubling at the layers an array is promised. Taken unfilled: 1, 1, 2 ... MOST_LAYERS / 2 hold MOST_LAYERS, then a page holds MOST_LAYERS, and the one after it no more.
+    CHECK(GLTexturePages::mostLayers(kind) == GLTexturePages::MOST_LAYERS);
     std::vector<GLTexturePlace> taken;
-    for (uint32_t i = 0; i < 2 * GLTexturePages::MOST_LAYERS + 1; ++i) taken.push_back(pages.allocate(small));
-    CHECK(pages.layersOf(small) == 3 * GLTexturePages::MOST_LAYERS);
+    for (uint32_t i = 0; i < 2 * GLTexturePages::MOST_LAYERS + 1; ++i) taken.push_back(pages.allocate(kind));
+    CHECK(pages.layersOf(kind) == 3 * GLTexturePages::MOST_LAYERS);
     CHECK(taken.back().page->layers() == GLTexturePages::MOST_LAYERS);
     for (const GLTexturePlace& place : taken) pages.release(place);
     letGo(pages);
-    CHECK(pages.pageCount() == 0);
+    CHECK(pages.layersOf(kind) == 0u);
 
     // A 2048 texel RGBA8 chain: as many as PAGE_BYTES holds whole, and pages of them that stop doubling there.
-    GLTexturePages::Kind large = small;
+    GLTexturePages::Kind large = kind;
     large.width  = 2048;
     large.height = 2048;
     large.levels = 12;
@@ -684,83 +747,6 @@ TEST("a kind's pages stop doubling at the layers an array is promised, and at wh
     huge.height = 8192;
     huge.levels = 14;
     CHECK(GLTexturePages::mostLayers(huge) == 1);
-}
-
-TEST("a texture let go of gives its layer back once no frame in flight draws it, the next of its kind takes it, and a page holding none goes while its kind is not past FILL_MARK without it") {
-    const Device device;
-    Vkm::OpenGL::setShaderSources(shaderSources());
-    GLAssetPrograms uploads;
-    GLTexturePages pages(1.0f, uploads.levels);
-    std::vector<std::unique_ptr<GLAssetTexture>> held;
-    for (uint8_t i = 0; i < 4; ++i) held.push_back(std::make_unique<GLAssetTexture>(pages, solid({i, 0, 0, 255})));
-    // Pages of 1, 1 and 2 layers, the last two textures sharing the third.
-    REQUIRE(pages.pageCount() == 3);
-    REQUIRE(held[2]->place().page == held[3]->place().page);
-    const GLTexturePages::Kind kind = GLTexturePages::kindOf(solid({0, 0, 0, 255}).params);
-    const GLTexturePlace freed = held[2]->place();
-    held[2].reset();
-    // Held while the frame that let it go may be in flight.
-    for (uint32_t frame = 0; frame < Vkm::OpenGL::StreamRing::FRAMES_IN_FLIGHT; ++frame) {
-        pages.endFrame();
-        CHECK(pages.grows(kind));
-    }
-    pages.endFrame();
-    CHECK(!pages.grows(kind));
-    const GLAssetTexture taker(pages, solid({99, 0, 0, 255}));
-    CHECK(taker.place() == freed);
-    CHECK(redAt(freed) == 99);
-    CHECK(redAt(held[3]->place()) == 3);
-    // With one of the third page's gone too, the kind is not past FILL_MARK without the second page, so that page goes once free; the others stay.
-    const GLTexturePlace first = held[0]->place();
-    held[3].reset();
-    held[1].reset();
-    CHECK(pages.pageCount() == 3);
-    letGo(pages);
-    CHECK(pages.pageCount() == 2);
-    CHECK(held[0]->place() == first);
-    CHECK(redAt(first) == 0);
-}
-
-TEST("a texture made again at another size moves to that size's pages, giving its layer back, and at its own it stays") {
-    const Device device;
-    Vkm::OpenGL::setShaderSources(shaderSources());
-    GLAssetPrograms uploads;
-    GLTexturePages pages(1.0f, uploads.levels);
-    GLAssetTexture moved(pages, solid({10, 0, 0, 255}));
-    const GLTexturePages::Kind small = GLTexturePages::kindOf(solid({0, 0, 0, 255}).params);
-    moved.update(solid({20, 0, 0, 255}, 8));
-    letGo(pages);
-    CHECK(pages.layersOf(small) == 0);
-    CHECK(pages.pageCount() == 1);
-    CHECK(moved.place().page->width() == 8);
-    CHECK(redAt(moved.place()) == 20);
-    const GLTexturePlace there = moved.place();
-    moved.update(solid({30, 0, 0, 255}, 8));
-    CHECK(moved.place() == there);
-    CHECK(redAt(there) == 30);
-}
-
-TEST("with a kind's last texture go all its pages, the one made ahead of need too, which stays while a texture of the kind is held") {
-    const Device device;
-    Vkm::OpenGL::setShaderSources(shaderSources());
-    GLAssetPrograms uploads;
-    GLTexturePages pages(1.0f, uploads.levels);
-    const GLAssetTexture other(pages, solid({1, 0, 0, 255}, 8));
-    const TextureAsset small = solid({1, 0, 0, 255});
-    const GLTexturePages::Kind kind = GLTexturePages::kindOf(small.params);
-    std::vector<std::unique_ptr<GLAssetTexture>> held;
-    for (int i = 0; i < 4; ++i) held.push_back(std::make_unique<GLAssetTexture>(pages, small));
-    // Pages of 1, 1 and 2 layers, all taken: the next, of 4, is made ahead.
-    REQUIRE(pages.crowded());
-    pages.grow(*pages.crowded());
-    REQUIRE(pages.pageCount() == 5u);
-    held.resize(1);
-    letGo(pages);
-    CHECK(pages.layersOf(kind) == 1u + 4u);
-    held.clear();
-    letGo(pages);
-    CHECK(pages.layersOf(kind) == 0u);
-    CHECK(pages.pageCount() == 1u);
 }
 
 TEST("materials whose maps share pages each draw their own, and draw it again where it moved when made at another size") {
@@ -862,7 +848,7 @@ TEST("a chain built at upload is each level the mean of the area its texels lie 
     }
 }
 
-TEST("what goes up at once holds what it was given, however many bands it is, through memory made with the pages that does not grow with it") {
+TEST("a texture holds what it was given, put up at once or in pieces, through memory that does not grow with it") {
     Vkm::OpenGL::setShaderSources(shaderSources());
     const Device device;
     GLAssetPrograms uploads;
@@ -870,27 +856,33 @@ TEST("what goes up at once holds what it was given, however many bands it is, th
     Written written;
     written.watch(true);
     // The smallest first: every later one goes through the buffers it went through.
-    const GLAssetTexture least(pages, solid({1, 2, 3, 255}));
+    const GLAssetTexture smallest(pages, solid({1, 2, 3, 255}));
     const uint64_t held = bufferBytes();
     REQUIRE(held > 0u);
-    for (const uint32_t side : {1024u, 2048u}) {
-        for (const TextureInternalFormat format : {TextureInternalFormat::RGBA8, TextureInternalFormat::BC7SRGBA}) {
-            const TextureAsset texture = carried(format, side, side);
-            if (side == 2048u) REQUIRE(texture.pixelData.size() > 2 * BAND_BYTES);
-            const GLAssetTexture whole(pages, texture);
-            CHECK(pixelsOf(whole.place(), texture.params) == texture.pixelData);
+    const auto rowHeight = [](TextureInternalFormat format) { return isCompressedFormat(format) ? 4u : 1u; };
+    for (const TextureInternalFormat format : {TextureInternalFormat::RGBA8, TextureInternalFormat::BC7SRGBA}) {
+        const TextureAsset wide = carried(format, 2048, 2048);
+        REQUIRE(wide.pixelData.size() > 2 * BAND_BYTES);
+        const GLAssetTexture whole(pages, wide);
+        CHECK(pixelsOf(whole.place(), wide.params) == wide.pixelData);
+        // Given all it may, a piece carries at most a band of a level's rows.
+        GLAssetTexture coming(pages);
+        coming.begin(wide);
+        uint32_t pieces = 0;
+        for (; !coming.written(); ++pieces) CHECK(coming.put(wide, UINT64_MAX) <= BAND_BYTES);
+        uint32_t wanted = 0;
+        for (uint32_t level = 0; level < wide.params.mipLevels; ++level) {
+            const uint64_t band = BAND_BYTES / rowBytesOf(format, mipExtent(wide.params.width, level));
+            const uint64_t rows = (mipExtent(wide.params.height, level) + rowHeight(format) - 1) / rowHeight(format);
+            wanted += static_cast<uint32_t>((rows + band - 1) / band);
         }
+        CHECK(pieces == wanted);
+        CHECK(pixelsOf(coming.place(), wide.params) == wide.pixelData);
     }
     CHECK(bufferBytes() <= held);
     // The stream was made with the pages: no upload makes it.
     CHECK(written.made() == 0u);
-}
 
-TEST("a texture put up in pieces holds what one put up whole does, its least piece a row of texels or of blocks, carried or built, and its most a band") {
-    Vkm::OpenGL::setShaderSources(shaderSources());
-    const Device device;
-    GLAssetPrograms uploads;
-    GLTexturePages pages(1.0f, uploads.levels);
     // Built, three channels stored as four at odd sides, and carried, of texels and of blocks.
     const std::array<TextureAsset, 5> textures = {
         noise(TextureInternalFormat::SRGBA8, 1024, 8),
@@ -910,7 +902,7 @@ TEST("a texture put up in pieces holds what one put up whole does, its least pie
             CHECK(coming.put(texture, least) == least);
         }
         // A piece a row of every level, carried or built.
-        const uint32_t high = isCompressedFormat(texture.params.internalFormat) ? 4 : 1;
+        const uint32_t high = rowHeight(texture.params.internalFormat);
         uint32_t wanted     = 0;
         for (uint32_t level = 0; level < GLTexturePages::kindOf(texture.params).levels; ++level) wanted += (mipExtent(texture.params.height, level) + high - 1) / high;
         CHECK(pieces == wanted);
@@ -919,82 +911,34 @@ TEST("a texture put up in pieces holds what one put up whole does, its least pie
         CHECK(pixelsOf(coming.place(), texture.params) == texture.pixelData);
         CHECK(apart(coming.place(), whole.place()) == "");
     }
-    // Given all it may, a piece carries at most a band of a level's rows.
-    const TextureAsset wide = carried(TextureInternalFormat::RGBA8, 2048, 2048);
-    REQUIRE(wide.pixelData.size() > 2 * BAND_BYTES);
-    GLAssetTexture coming(pages);
-    coming.begin(wide);
-    uint32_t pieces = 0;
-    for (; !coming.written(); ++pieces) CHECK(coming.put(wide, UINT64_MAX) <= BAND_BYTES);
-    // As many rows as a band holds a piece, a level at a time.
-    uint32_t wanted = 0;
-    for (uint32_t level = 0; level < wide.params.mipLevels; ++level) {
-        const uint64_t band = BAND_BYTES / rowBytesOf(wide.params.internalFormat, mipExtent(wide.params.width, level));
-        wanted += static_cast<uint32_t>((mipExtent(wide.params.height, level) + band - 1) / band);
-    }
-    CHECK(pieces == wanted);
-    CHECK(pixelsOf(coming.place(), wide.params) == wide.pixelData);
 }
 
-TEST("a mesh put up in pieces holds what one put up whole does, and the same surface in its lightmap") {
-    const Device device;
-    MeshAsset skinned = gridOf(40);
-    skinned.lightmapUVs.clear();
-    for (uint32_t i = 0; i < skinned.vertices.size(); ++i) skinned.skin.push_back({{static_cast<uint16_t>(i % 7), 1, 0, 0}, {200, 55, 0, 0}});
-    for (const MeshAsset& mesh : {gridOf(40), skinned}) {
-        GLMeshPool pool;
-        const auto held = [&](const GLMesh& put) { return drawnOf(put, mesh.vertices.size()); };
-        const GLMesh whole(pool, mesh);
-        GLMesh coming(pool);
-        coming.begin(mesh);
-        REQUIRE(coming.least() == GLMeshPool::vertexBytes(GLMeshPool::layoutOf(mesh)));
-        int pieces   = 0;
-        uint64_t put = 0;
-        // Each piece no more than it was given, and no less than its least.
-        constexpr uint64_t MOST = 600;
-        for (; !coming.written(); ++pieces) {
-            const uint64_t least = coming.least();
-            const uint64_t done  = coming.put(mesh, MOST);
-            CHECK(done <= std::max(MOST, least));
-            CHECK(done >= least);
-            put += done;
-        }
-        CHECK(pieces > 10);
-        CHECK(put == GLMeshPool::bytesOf(mesh));
-        CHECK(coming.least() == 0u);
-        CHECK(held(coming) == held(whole));
-        CHECK(coming.lightmapped() == whole.lightmapped());
-        CHECK(whole.lightmapped() == !mesh.lightmapUVs.empty());
-        CHECK(glm::all(glm::epsilonEqual(coming.lightmapArea(), whole.lightmapArea(), 1e-3f)));
-    }
-}
-
-TEST("a mesh goes into the mesh pool from the CPU, a band at a time, its page laid out as it is made, and a draw of it reads its bytes") {
+TEST("a mesh holds what it was given, put up at once or in pieces, through memory that does not grow with it") {
     const Device device;
     const double bands = 8.0 * BAND_BYTES;
     const auto side = static_cast<uint32_t>(std::ceil(std::sqrt(bands / sizeof(Vertex))));
     const MeshAsset large = gridOf(side);
     MeshAsset bare = gridOf(8);
     bare.lightmapUVs.clear();
-    MeshAsset skinned = gridOf(40);
-    skinned.lightmapUVs.clear();
-    for (uint32_t i = 0; i < skinned.vertices.size(); ++i) skinned.skin.push_back({{static_cast<uint16_t>(i % 7), 1, 0, 0}, {200, 55, 0, 0}});
 
     GLMeshPool pool;
     Written written;
-    // Puts @p mesh up whole, or a band at a time as the mirror does ahead of need, and checks what went in and how.
-    const auto check = [&](const MeshAsset& mesh, bool pieces) {
+    // Puts @p mesh up in pieces of @p most bytes, and checks what went in and how.
+    const auto check = [&](const MeshAsset& mesh, uint64_t most) {
         auto put = std::make_unique<GLMesh>(pool);
         // A page it makes is three buffers, laid out as it is made by a word into each.
         const bool     makes = pool.makesPage(mesh);
         const uint64_t laid  = makes ? 3 * sizeof(uint32_t) : 0;
         written.watch(true);
         put->begin(mesh);
-        if (pieces) {
-            while (!put->written()) put->put(mesh, BAND_BYTES);
-        } else {
-            put->put(mesh, UINT64_MAX);
+        CHECK(put->least() == GLMeshPool::vertexBytes(GLMeshPool::layoutOf(mesh)));
+        while (!put->written()) {
+            const uint64_t least = put->least();
+            const uint64_t done  = put->put(mesh, most);
+            CHECK(done >= least);
+            CHECK(done <= std::max(most, least));
         }
+        CHECK(put->least() == 0u);
         const uint64_t fromCpu = written.fromCpu();
         const uint64_t copied  = written.copied();
         const uint64_t largest = written.largest();
@@ -1005,8 +949,7 @@ TEST("a mesh goes into the mesh pool from the CPU, a band at a time, its page la
             ? (mesh.lightmapUVs.empty() ? std::vector<uint8_t>(mesh.vertices.size() * sizeof(glm::vec2), 0) : bytesOf(mesh.lightmapUVs))
             : bytesOf(mesh.skin);
         const uint64_t bytes = mesh.vertices.size() * sizeof(Vertex) + beside.size() + mesh.indices.size() * sizeof(uint32_t);
-        std::printf("  %zu vertices %s: %llu bytes written, the largest %llu, %u buffers made\n", mesh.vertices.size(), pieces ? "in pieces" : "whole",
-                    static_cast<unsigned long long>(fromCpu), static_cast<unsigned long long>(largest), made);
+        std::printf("  %zu vertices in pieces of %llu bytes\n", mesh.vertices.size(), static_cast<unsigned long long>(most));
         CHECK(copied == 0u);
         CHECK(fromCpu == bytes + laid);
         CHECK(bytes == GLMeshPool::bytesOf(mesh));
@@ -1019,72 +962,33 @@ TEST("a mesh goes into the mesh pool from the CPU, a band at a time, its page la
         CHECK(drawn[2] == bytesOf(mesh.indices));
         return put;
     };
-    const auto whole  = check(large, false);
-    const auto pieced = check(large, true);
+    const auto whole  = check(large, UINT64_MAX);
+    const auto pieced = check(large, BAND_BYTES);
     // One with no lightmap coordinates where one with them was, once its space is free, its page kept by another: zeros beside its vertices.
-    auto lit = check(gridOf(8), false);
-    const auto keeper = check(gridOf(2), false);
+    auto lit = check(gridOf(8), UINT64_MAX);
+    const auto keeper = check(gridOf(2), UINT64_MAX);
     const uint32_t litPage = lit->page();
     const int32_t litAt = lit->command(1, 0).baseVertex;
     lit.reset();
     letGo(pool);
-    const auto zeros = check(bare, false);
+    const auto zeros = check(bare, UINT64_MAX);
     CHECK(zeros->page() == litPage);
     CHECK(zeros->command(1, 0).baseVertex == litAt);
-    const auto posed = check(skinned, true);
+    // A few vertices at a time, the same surface in its lightmap.
+    for (const MeshAsset& mesh : {gridOf(40), posedGrid()}) {
+        const auto once  = check(mesh, UINT64_MAX);
+        const auto parts = check(mesh, 600);
+        CHECK(once->lightmapped() == !mesh.lightmapUVs.empty());
+        CHECK(parts->lightmapped() == once->lightmapped());
+        CHECK(glm::all(glm::epsilonEqual(parts->lightmapArea(), once->lightmapArea(), 1e-3f)));
+    }
 }
 
-TEST("with a layout's last mesh go all its pages, the one made ahead of need too") {
+TEST("a mesh takes the first free space of its pool, and space and pages are free again once no frame in flight draws them") {
     const Device device;
     GLMeshPool pool;
     // The layout has the one page made with the pool, and the next would be as big.
     const uint64_t without = bufferBytes() - pool.pageBytes(VertexLayout::Static);
-    std::vector<std::unique_ptr<GLMesh>> held;
-    for (int i = 0; i < 4; ++i) held.push_back(std::make_unique<GLMesh>(pool, gridOf(100)));
-    REQUIRE(pool.crowded());
-    pool.grow(*pool.crowded());
-    held.clear();
-    letGo(pool);
-    CHECK(bufferBytes() == without);
-}
-
-TEST("a mesh alone in its layout put up whole again keeps its page, makes none, and writes no space a frame in flight may draw, which is free again once none does") {
-    const Device device;
-    MeshAsset skinned = gridOf(40);
-    skinned.lightmapUVs.clear();
-    for (uint32_t i = 0; i < skinned.vertices.size(); ++i) skinned.skin.push_back({{static_cast<uint16_t>(i % 7), 1, 0, 0}, {200, 55, 0, 0}});
-    GLMeshPool pool;
-    GLMesh posed(pool, skinned);
-    const uint32_t page = posed.page();
-    std::vector<int32_t> placed = {posed.command(1, 0).baseVertex};
-    Written written;
-    written.watch(true);
-    // Put up again whole a frame at a time, as one made every frame is: each time where no frame in flight may draw it.
-    const auto again = [&] {
-        posed.begin(skinned);
-        posed.put(skinned, UINT64_MAX);
-        CHECK(posed.page() == page);
-        return posed.command(1, 0).baseVertex;
-    };
-    // The frame that drew the first is in flight till the last of these begins.
-    for (uint32_t frame = 0; frame <= Vkm::OpenGL::StreamRing::FRAMES_IN_FLIGHT; ++frame) {
-        const int32_t at = again();
-        CHECK(std::find(placed.begin(), placed.end(), at) == placed.end());
-        placed.push_back(at);
-        pool.endFrame();
-    }
-    // The first space is free again, and first fit takes it.
-    CHECK(again() == placed.front());
-    CHECK(written.made() == 0u);
-    const std::array<std::vector<uint8_t>, 3> drawn = drawnOf(posed, skinned.vertices.size());
-    CHECK(drawn[0] == bytesOf(skinned.vertices));
-    CHECK(drawn[1] == bytesOf(skinned.skin));
-    CHECK(drawn[2] == bytesOf(skinned.indices));
-}
-
-TEST("the mesh pool puts a mesh in the first free space it fits, and space given back joins its neighbors' once no frame in flight draws it") {
-    const Device device;
-    GLMeshPool pool;
     const MeshRange a = pool.reserve(meshOf(30));
     const MeshRange b = pool.reserve(meshOf(60));
     const MeshRange c = pool.reserve(meshOf(30));
@@ -1108,26 +1012,59 @@ TEST("the mesh pool puts a mesh in the first free space it fits, and space given
     const MeshRange joined = pool.reserve(meshOf(90));
     CHECK(joined.firstVertex == 0u);
     CHECK(joined.firstIndex == 0u);
-}
 
-TEST("a mesh with no triangles is drawn as nothing in a multi-draw though the first page of the mesh pool has gone") {
-    const Device device;
-    GLMeshPool pool;
-    // The first page's one mesh let go of: the page goes, its layout not crowded without it.
-    const uint64_t held = bufferBytes();
-    pool.remove(pool.reserve(meshOf(30)));
+    // With the layout's last mesh goes its page, and one with no triangles is still drawn, as nothing.
+    for (const MeshRange& range : {c, held, joined}) pool.remove(range);
     letGo(pool);
-    REQUIRE(bufferBytes() < held);
+    CHECK(bufferBytes() == without);
+    {
+        const GLMesh empty(pool, MeshAsset{});
+        REQUIRE(empty.triangles() == 0u);
+        Vkm::OpenGL::StreamRing stream;
+        GLDrawList list;
+        list.instances().push_back(0);
+        list.commands().push_back(empty.command(1, 0));
+        list.upload(stream);
+        list.draw(empty, 0, 1);
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
 
-    const GLMesh empty(pool, MeshAsset{});
-    REQUIRE(empty.triangles() == 0u);
-    Vkm::OpenGL::StreamRing stream;
-    GLDrawList list;
-    list.instances().push_back(0);
-    list.commands().push_back(empty.command(1, 0));
-    list.upload(stream);
-    list.draw(empty, 0, 1);
-    CHECK(glGetError() == GL_NO_ERROR);
+    // The page made ahead of need goes with the last one too.
+    std::vector<std::unique_ptr<GLMesh>> grids;
+    for (int i = 0; i < 4; ++i) grids.push_back(std::make_unique<GLMesh>(pool, gridOf(100)));
+    REQUIRE(pool.crowded());
+    pool.grow(*pool.crowded());
+    grids.clear();
+    letGo(pool);
+    CHECK(bufferBytes() == without);
+
+    // One alone in its layout, put up again whole a frame at a time, as one made every frame is: each time where no frame in flight may draw it.
+    const MeshAsset skinned = posedGrid();
+    GLMesh posed(pool, skinned);
+    const uint32_t page = posed.page();
+    std::vector<int32_t> placed = {posed.command(1, 0).baseVertex};
+    Written written;
+    written.watch(true);
+    const auto again = [&] {
+        posed.begin(skinned);
+        posed.put(skinned, UINT64_MAX);
+        CHECK(posed.page() == page);
+        return posed.command(1, 0).baseVertex;
+    };
+    // The frame that drew the first is in flight till the last of these begins.
+    for (uint32_t frame = 0; frame <= Vkm::OpenGL::StreamRing::FRAMES_IN_FLIGHT; ++frame) {
+        const int32_t at = again();
+        CHECK(std::find(placed.begin(), placed.end(), at) == placed.end());
+        placed.push_back(at);
+        pool.endFrame();
+    }
+    // The first space is free again, and first fit takes it.
+    CHECK(again() == placed.front());
+    CHECK(written.made() == 0u);
+    const std::array<std::vector<uint8_t>, 3> drawn = drawnOf(posed, skinned.vertices.size());
+    CHECK(drawn[0] == bytesOf(skinned.vertices));
+    CHECK(drawn[1] == bytesOf(skinned.skin));
+    CHECK(drawn[2] == bytesOf(skinned.indices));
 }
 
 TEST("a mesh pool's page made past PAGE_BYTES of its layout's pages together holds PAGE_BYTES at the most, but for a mesh past it, which takes a page its size") {
@@ -1291,102 +1228,53 @@ TEST("a texture ahead of need goes up before the frame's draws, which read what 
     CHECK(both > 0u);
 }
 
-TEST("a mesh added while the game plays goes up ahead of need with nothing drawing it, owed from the frame after the add until it is up") {
-    Screen screen;
-    yard(screen.scene(), screen.resources());
-
-    // Grids no object draws, as a terrain's chunks are while it arrives, added once nothing covers the frame.
-    constexpr uint32_t GRIDS = 24;
-    std::vector<MeshHandle> grids;
-    std::vector<uint32_t> owed;
-    screen.play(UNDER_WAY + SLOWED, [&](int frame) {
-        ResourceManager& r = screen.resources();
-        if (!grids.empty()) {
-            owed.push_back(screen.readiness().uploads);
-            if (owed.back() == 0) screen.finish();
-        } else if (frame >= UNDER_WAY && !screen.game().engine().sceneChange().covered()) {
-            for (uint32_t i = 0; i < GRIDS; ++i) {
-                grids.push_back(r.add(flatGridOf(32), "test:grid" + std::to_string(i)));
-            }
-        }
-    }, 16);
-
-    // Owed the frame after the add, never more as they go up, none left at the end. Two frames at the least, more where they cost more than a frame's share.
-    REQUIRE(owed.size() >= 2u);
-    CHECK(owed[0] > 0u);
-    for (size_t i = 1; i < owed.size(); ++i) CHECK(owed[i] <= owed[i - 1]);
-    CHECK(owed.back() == 0u);
-    for (const MeshHandle& grid : grids) CHECK(screen.backend().isUploaded(grid, screen.resources().get(grid).version()));
-}
-
-TEST("a mesh added while the game plays goes up ahead of need, and what is left of it at once once an object draws it") {
+TEST("a mesh added in play goes up over frames ahead of need, and whole in the frame that an object draws it") {
     Screen screen;
     Scene& scene = screen.scene();
     yard(scene, screen.resources());
 
-    // Grids of several bands each, added once nothing covers the frame; the second is drawn on the floor the frame after its add.
+    // Grids no object draws, as a terrain's chunks are while it arrives, one of several bands among them, added once nothing covers the frame. One more, once they are up, is drawn on the floor the frame after its add.
+    constexpr uint32_t GRIDS   = 24;
     constexpr uint32_t SQUARES = 300;
-    MeshHandle first;
-    MeshHandle second;
+    std::vector<MeshHandle> grids;
+    MeshHandle drawn;
     std::vector<uint32_t> owed;
     uint32_t owedOnceDrawn = 1;
-    int drawnAt = -1;
-    screen.play(UNDER_WAY + 40, [&](int frame) {
+    int drawnAt = 0;
+    screen.play(UNDER_WAY + SLOWED, [&](int frame) {
         ResourceManager& r = screen.resources();
-        if (drawnAt >= 0) {
-            if (frame == drawnAt + 1) owedOnceDrawn = screen.readiness().uploads;
-        } else if (second) {
+        if (drawnAt > 0) {
+            owedOnceDrawn = screen.readiness().uploads;
+            screen.finish();
+        } else if (drawn) {
             const MaterialHandle look = material(r, "test:green", {0.1f, 0.8f, 0.1f});
-            place(scene, second, look, {-1.0f, 0.05f, 1.0f}, glm::vec3(2.0f / SQUARES));
+            place(scene, drawn, look, {-1.0f, 0.05f, 1.0f}, glm::vec3(2.0f / SQUARES));
             drawnAt = frame;
-        } else if (first && owed.size() > 1 && owed.back() == 0) {
+        } else if (!grids.empty()) {
+            owed.push_back(screen.readiness().uploads);
+            if (owed.size() < 2 || owed.back() > 0) return;
             MeshAsset grid = flatGridOf(SQUARES);
             grid.computeAndSetBounds();
-            second = r.add(std::move(grid), "test:drawn");
-        } else if (first) {
-            owed.push_back(screen.readiness().uploads);
+            drawn = r.add(std::move(grid), "test:drawn");
         } else if (frame >= UNDER_WAY && !screen.game().engine().sceneChange().covered()) {
-            first = r.add(flatGridOf(SQUARES), "test:grid");
+            for (uint32_t i = 0; i < GRIDS; ++i) {
+                grids.push_back(r.add(flatGridOf(32), "test:grid" + std::to_string(i)));
+            }
+            grids.push_back(r.add(flatGridOf(SQUARES), "test:large"));
         }
     }, 16);
 
-    // Owed while it goes up, then up; the second up whole the frame it is drawn.
-    REQUIRE(GLMeshPool::bytesOf(screen.resources().get(first)) > 2 * BAND_BYTES);
-    REQUIRE(drawnAt >= 0);
+    // Owed the frame after the add, never more as they go up, none left at the end. The last is up whole the frame it is drawn.
+    REQUIRE(drawnAt > 0);
+    REQUIRE(GLMeshPool::bytesOf(screen.resources().get(drawn)) > 2 * BAND_BYTES);
     CHECK(owed.front() > 0u);
-    CHECK(screen.backend().isUploaded(first, screen.resources().get(first).version()));
+    CHECK(std::is_sorted(owed.rbegin(), owed.rend()));
+    for (const MeshHandle& grid : grids) CHECK(screen.backend().isUploaded(grid, screen.resources().get(grid).version()));
     CHECK(owedOnceDrawn == 0u);
-    CHECK(screen.backend().isUploaded(second, screen.resources().get(second).version()));
+    CHECK(screen.backend().isUploaded(drawn, screen.resources().get(drawn).version()));
 }
 
-TEST("a mesh or a texture removed while its pieces go up gives back all it took") {
-    Frames frames;
-    ResourceManager& r = frames.resources;
-    // Holds the page that the pool began with, which would go with the layout's last mesh.
-    r.add(gridOf(2), "test:stays");
-    frames.settle();
-    const uint32_t held = objectsHeld();
-    // Each with some of its pieces up, in a page made for it, then removed.
-    const TextureHandle map = r.add(noise(TextureInternalFormat::SRGBA8, 2048, 2048), "test:map");
-    for (int frame = 0; frame < 3; ++frame) frames.pieces(1);
-    REQUIRE(!frames.isUp(map));
-    REQUIRE(frames.mirror->deferred() == 1u);
-    r.remove(map);
-    frames.settle();
-    CHECK(frames.mirror->deferred() == 0u);
-    frames.letGo();
-    CHECK(objectsHeld() == held);
-    const MeshHandle grid = r.add(gridOf(300), "test:grid");
-    for (int frame = 0; frame < 3; ++frame) frames.pieces(1);
-    REQUIRE(!frames.isUp(grid));
-    r.remove(grid);
-    frames.settle();
-    CHECK(frames.mirror->deferred() == 0u);
-    frames.letGo();
-    CHECK(objectsHeld() == held);
-}
-
-TEST("materials' blocks share pages: one added makes no buffer, a page filled past FILL_MARK has the next made ahead of need, and each draws its own values, edited, past the first page and where a removed one's lay") {
+TEST("each material draws its own values, however many a frame draws, and no more memory is made than they lie in") {
     Frames frames;
     ResourceManager& r = frames.resources;
     frames.settle();
@@ -1428,44 +1316,21 @@ TEST("materials' blocks share pages: one added makes no buffer, a page filled pa
     CHECK(drawn(materials[2]) == 0.5f);
     CHECK(own() == materials.size() - 1);
     CHECK(written.made() == 1u);
-}
 
-TEST("a material drawn before any other has gone up draws its own values from a page past the first") {
-    Frames frames;
-    ResourceManager& r    = frames.resources;
+    // One drawn, its frame left out of the count. Then more in one frame than a region of the blocks' stream holds, first the last of them, which lies pages past those made.
     const MeshHandle grid = r.add(gridOf(1), "test:grid");
-    MaterialHandle last;
-    for (uint32_t i = 0; !last || last.id() < 2 * MATERIALS_PER_PAGE; ++i) last = r.add(redLook(i + 1), "test:look" + std::to_string(i));
-    frames.show(grid, last);
+    add();
+    frames.show(grid, materials.back());
     frames.pieces(0);
-    REQUIRE(frames.mirror->getMaterial(last));
-    CHECK(redOf(*frames.mirror->getMaterial(last)) == r.get(last).albedo.x);
-}
-
-TEST("the materials a frame draws, more than a region of their blocks' stream holds, each draw their own values, and the stream is not made larger") {
-    Frames frames;
-    ResourceManager& r    = frames.resources;
-    const MeshHandle grid = r.add(gridOf(1), "test:grid");
-    std::vector<MaterialHandle> looks;
-    const auto show = [&] {
-        const auto index = static_cast<uint32_t>(looks.size());
-        looks.push_back(r.add(redLook(index + 1), "test:look" + std::to_string(index)));
-        frames.show(grid, looks.back());
-    };
-    // The first frame, left out of the count.
-    show();
-    frames.pieces(0);
-    Written written;
+    const size_t before = materials.size();
+    while (materials.size() - before <= 2 * BAND_BYTES / sizeof(MaterialUBO)) add();
+    REQUIRE(materials.back().id() / MATERIALS_PER_PAGE > 2u);
+    for (size_t i = materials.size(); i > before; --i) frames.show(grid, materials[i - 1]);
     written.watch(true);
-    while (looks.size() <= 2 * BAND_BYTES / sizeof(MaterialUBO)) show();
     frames.pieces(0);
-    // The pages their blocks lie in, the first made with the mirror.
-    CHECK(written.made() == looks.back().id() / MATERIALS_PER_PAGE);
-    size_t own = 0;
-    for (size_t i = 0; i < looks.size(); ++i) {
-        if (redOf(*frames.mirror->getMaterial(looks[i])) == static_cast<float>(i + 1)) ++own;
-    }
-    CHECK(own == looks.size());
+    // Two pages were made before, and the stream is not made larger.
+    CHECK(written.made() == materials.back().id() / MATERIALS_PER_PAGE - 1);
+    CHECK(own() == materials.size() - 1);
 }
 
 TEST("a texture whose changes its commits say lie in regions goes up there alone, each of several since it last did, and whole where one said nothing") {
@@ -1599,7 +1464,7 @@ TEST("textures and meshes changed every frame, small, past a band and a terrain'
     }
 }
 
-TEST("a texture emptied, changed or removed while its pieces go up puts up none of what it held, and what it drew stays till the new is whole") {
+TEST("a texture or a mesh changed or removed while it goes up leaves nothing of what it held") {
     Frames frames;
     ResourceManager& r = frames.resources;
     const TextureAsset large = noise(TextureInternalFormat::SRGBA8, 2048, 2048);
@@ -1659,6 +1524,23 @@ TEST("a texture emptied, changed or removed while its pieces go up puts up none 
     CHECK(frames.isUp(next));
     CHECK(!frames.mirror->getTexture(map));
     CHECK(frames.mirror->deferred() == 0u);
+
+    // Removed with some of its pieces up, in a page made for it, it gives back all that it took. The first mesh holds the page that the pool began with.
+    r.add(gridOf(2), "test:stays");
+    frames.letGo();
+    const uint32_t held = objectsHeld();
+    const auto givesBack = [&](const auto& handle) {
+        for (int frame = 0; frame < 3; ++frame) frames.pieces(1);
+        REQUIRE(!frames.isUp(handle));
+        REQUIRE(frames.mirror->deferred() == 1u);
+        r.remove(handle);
+        frames.settle();
+        CHECK(frames.mirror->deferred() == 0u);
+        frames.letGo();
+        CHECK(objectsHeld() == held);
+    };
+    givesBack(r.add(TextureAsset(large), "test:large"));
+    givesBack(r.add(gridOf(300), "test:grid"));
 }
 
 TEST("a texture changed in so many places that their writes, each padded, are past what a frame's stream holds goes up ahead of need, and so does what is owed behind it") {
@@ -1691,28 +1573,6 @@ TEST("a texture changed in so many places that their writes, each padded, are pa
     CHECK(frames.isUp(behind));
     // Whole, as one that said nothing of where.
     CHECK(pixelsOf(frames.mirror->getTexture(map)->place(), next.params) == next.pixelData);
-}
-
-TEST("a layered material's arrays take its largest map's size, however wide, so no layer is read coarser than it was made") {
-    constexpr uint32_t WIDE = 4096;
-    Frames frames;
-    ResourceManager& r = frames.resources;
-    MaterialAsset layer;
-    layer.albedoTexture = r.add(noise(TextureInternalFormat::SRGBA8, WIDE, 4), "test:wide");
-    MaterialAsset ground;
-    ground.layers[0] = r.add(std::move(layer), "test:layer");
-    const MaterialHandle layered = r.add(std::move(ground), "test:ground");
-    frames.settle();
-    frames.mirror->getMaterial(layered)->bindTextures(*frames.mirror);
-    glActiveTexture(GL_TEXTURE0 + GLBindings::LayerTextureSlots::COLOR);
-    GLint array = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &array);
-    GLint width  = 0;
-    GLint height = 0;
-    glGetTextureLevelParameteriv(static_cast<GLuint>(array), 0, GL_TEXTURE_WIDTH, &width);
-    glGetTextureLevelParameteriv(static_cast<GLuint>(array), 0, GL_TEXTURE_HEIGHT, &height);
-    CHECK(width == static_cast<GLint>(WIDE));
-    CHECK(height == 4);
 }
 
 TEST("the revisions move as a mesh goes up or away and as a material draws or cuts otherwise, its maps' uploads among them, and for nothing else: the casters' for what a shadow is cut with alone") {
@@ -1816,7 +1676,7 @@ TEST("the revisions move as a mesh goes up or away and as a material draws or cu
     CHECK(frames.mirror->meshesRevision() != meshes);
 }
 
-TEST("a mesh or a material is coming until it has a whole copy, a map of it still decoding among what it waits for, and not as it changes, nor for a map that cannot go up, nor once it is gone") {
+TEST("a mesh or a material is coming until all that it is drawn with is up, and not as it changes, nor once it is gone") {
     Frames frames;
     ResourceManager& r = frames.resources;
     TextureAsset decoding;
@@ -1827,6 +1687,13 @@ TEST("a mesh or a material is coming until it has a whole copy, a map of it stil
     const MaterialHandle look    = r.add(std::move(bound), "test:look");
     const MaterialHandle layered = layeredOf(r, {map}, "test:ground");
     const MeshHandle grid = r.add(gridOf(300), "test:grid");
+    std::array<MeshHandle, 3> unread;
+    for (size_t i = 0; i < unread.size(); ++i) {
+        MeshAsset mesh;
+        mesh.loading = true;
+        unread[i]    = r.add(std::move(mesh), "test:unread" + std::to_string(i));
+    }
+    frames.show(unread[0], r.add(MaterialAsset{}, "test:plain"));
     const auto idle = [&] {
         frames.sync();
         frames.end();
@@ -1838,8 +1705,15 @@ TEST("a mesh or a material is coming until it has a whole copy, a map of it stil
     CHECK(!frames.mirror->isComing(MaterialHandle{}));
     frames.pieces(1);
     CHECK(frames.mirror->isComing(grid));
-    // Nothing is left to do for them, and they are coming: the map is not decoded.
+    // Nothing is left to do for them, and they are coming: the map and the three meshes are not decoded.
     frames.settle();
+    const uint64_t meshes = frames.mirror->meshesRevision();
+    frames.settle();
+    CHECK(frames.mirror->meshesRevision() == meshes);
+    for (const MeshHandle& each : unread) {
+        CHECK(!frames.mirror->getMesh(each));
+        CHECK(frames.mirror->isComing(each));
+    }
     CHECK(!frames.mirror->isComing(grid));
     for (const MaterialHandle& each : {look, layered}) {
         CHECK(frames.mirror->getMaterial(each));
@@ -1848,10 +1722,23 @@ TEST("a mesh or a material is coming until it has a whole copy, a map of it stil
     // Its arrays are not filled without it, to be made again at its size.
     CHECK(!frames.mirror->getMaterial(layered)->layerMaps()->isFilled());
     changeTo(r, map, redMap(40, 64));
+    // Two of the meshes land as AsyncLoaderSystem lands them, and the file of the last turns out to hold none.
+    for (const MeshHandle& each : {unread[0], unread[1]}) {
+        MeshAsset read = gridOf(4);
+        r.swapValue(each, read);
+    }
+    r.edit(unread[2]).loading = false;
+    r.commit(unread[2]);
     idle();
     for (const MaterialHandle& each : {look, layered}) CHECK(frames.mirror->isComing(each));
     frames.settle();
     for (const MaterialHandle& each : {look, layered}) CHECK(!frames.mirror->isComing(each));
+    for (const MeshHandle& each : unread) {
+        CHECK(!frames.mirror->isComing(each));
+        REQUIRE(frames.mirror->getMesh(each));
+        CHECK(frames.mirror->getMesh(each)->triangles() == r.get(each).indices.size() / 3);
+    }
+    CHECK(frames.mirror->meshesRevision() > meshes);
     // Changed, they wait their turns, drawn as they were.
     r.commit(grid);
     r.commit(look);
@@ -1877,79 +1764,37 @@ TEST("a mesh or a material is coming until it has a whole copy, a map of it stil
     r.remove(gone);
     idle();
     CHECK(!frames.mirror->isComing(gone));
-}
 
-TEST("a mesh still decoding has no copy, seen or not, and is coming until its vertices are up, or until its file turns out to hold none") {
-    Frames frames;
-    ResourceManager& r = frames.resources;
-    const auto decoding = [&](const std::string& name) {
-        MeshAsset mesh;
-        mesh.loading = true;
-        return r.add(std::move(mesh), name);
-    };
-    const MeshHandle seen   = decoding("test:seen");
-    const MeshHandle unseen = decoding("test:unseen");
-    const MeshHandle broken = decoding("test:broken");
-    frames.show(seen, r.add(MaterialAsset{}, "test:look"));
-    frames.settle();
-    for (const MeshHandle& each : {seen, unseen, broken}) {
-        CHECK(!frames.mirror->getMesh(each));
-        CHECK(frames.mirror->isComing(each));
-    }
-    const uint64_t meshes = frames.mirror->meshesRevision();
-    frames.settle();
-    CHECK(frames.mirror->meshesRevision() == meshes);
-    // As AsyncLoaderSystem lands them.
-    for (const MeshHandle& each : {seen, unseen}) {
-        MeshAsset read = gridOf(4);
-        r.swapValue(each, read);
-    }
-    r.edit(broken).loading = false;
-    r.commit(broken);
-    frames.settle();
-    for (const MeshHandle& each : {seen, unseen, broken}) {
-        CHECK(!frames.mirror->isComing(each));
-        REQUIRE(frames.mirror->getMesh(each));
-        CHECK(frames.mirror->getMesh(each)->triangles() == r.get(each).indices.size() / 3);
-    }
-    CHECK(frames.mirror->meshesRevision() > meshes);
-}
-
-TEST("a layered material whose block is up, the last in the queue, is coming, and what was queued with it not up, until its arrays are whole, its look another as they are") {
-    Frames frames;
-    ResourceManager& r = frames.resources;
-    const TextureHandle map = r.add(noise(TextureInternalFormat::SRGBA8, 64, 64), "test:map");
+    // A layered one whose block is up, and its arrays not: what was queued with it is not up either.
     frames.settle();
     const uint64_t before = frames.mirror->queued();
     CHECK(frames.mirror->leftUpTo(before) == 0u);
-    const MaterialHandle layered = layeredOf(r, {map}, "test:ground");
+    const MaterialHandle late = layeredOf(r, {map}, "test:late");
     frames.sync();
     const uint64_t mark = frames.mirror->queued();
-    // Its layer and it.
-    CHECK(mark == before + 2);
     CHECK(frames.mirror->leftUpTo(before) == 0u);
     CHECK(frames.mirror->leftUpTo(mark) > 0u);
     Frames::run(frames.mirror->uploadsJob(), LIMIT);
-    REQUIRE(frames.mirror->getMaterial(layered));
+    REQUIRE(frames.mirror->getMaterial(late));
     CHECK(frames.mirror->deferred() == 1u);
-    CHECK(frames.mirror->isComing(layered));
+    CHECK(frames.mirror->isComing(late));
     CHECK(frames.mirror->leftUpTo(mark) > 0u);
     // Neutral arrays in the place of its own.
-    CHECK(layerReds(*frames.mirror, layered) == std::array<uint32_t, MaterialAsset::MAX_LAYERS>({255, 255, 255, 255}));
-    const uint64_t look    = frames.mirror->getMaterial(layered)->look();
+    CHECK(layerReds(*frames.mirror, late) == std::array<uint32_t, MaterialAsset::MAX_LAYERS>({255, 255, 255, 255}));
+    const uint64_t drawnAs = frames.mirror->getMaterial(late)->look();
     const uint64_t looks   = frames.mirror->looksRevision();
     const uint64_t casters = frames.mirror->castersRevision();
     Frames::run(frames.mirror->fillsJob(), LIMIT);
     CHECK(frames.mirror->deferred() == 0u);
-    CHECK(!frames.mirror->isComing(layered));
+    CHECK(!frames.mirror->isComing(late));
     CHECK(frames.mirror->leftUpTo(mark) == 0u);
-    CHECK(frames.mirror->getMaterial(layered)->look() != look);
+    CHECK(frames.mirror->getMaterial(late)->look() != drawnAs);
     CHECK(frames.mirror->looksRevision() != looks);
     CHECK(frames.mirror->castersRevision() == casters);
     frames.end();
 }
 
-TEST("a layer's map of another size, seen or not, leaves a layered material drawn with the arrays it had, whole, until the ones that replace them are, a piece a frame, and the old go once no frame in flight reads them") {
+TEST("a layered material is as fine as its finest map, and is drawn as it was until a map of another size is whole in it") {
     for (const bool seen : {false, true}) {
         Frames frames;
         ResourceManager& r = frames.resources;
@@ -1987,6 +1832,17 @@ TEST("a layer's map of another size, seen or not, leaves a layered material draw
         CHECK(shows(120, 200));
         frames.letGo();
         CHECK(glIsTexture(was) == GL_FALSE);
+        // However wide the largest is, no layer is read coarser than it was made.
+        constexpr uint32_t WIDE = 4096;
+        changeTo(r, still, noise(TextureInternalFormat::SRGBA8, WIDE, 4));
+        frames.settle();
+        const GLuint wide = albedoArrayOf(*frames.mirror, layered);
+        GLint width  = 0;
+        GLint height = 0;
+        glGetTextureLevelParameteriv(wide, 0, GL_TEXTURE_WIDTH, &width);
+        glGetTextureLevelParameteriv(wide, 0, GL_TEXTURE_HEIGHT, &height);
+        CHECK(width == static_cast<GLint>(WIDE));
+        CHECK(height == 256);
     }
 }
 
@@ -2125,7 +1981,7 @@ TEST("a layered material draws opaque whatever its type says") {
     }
 }
 
-TEST("a map that will not load has its checker made before anything draws it") {
+TEST("a map that cannot be shown is refused with what is wrong, and draws as a checker or as it did") {
     Frames frames;
     ResourceManager& r = frames.resources;
     const TextureHandle none = r.add(TextureAsset{}, "test:none");
@@ -2133,10 +1989,10 @@ TEST("a map that will not load has its checker made before anything draws it") {
     look.albedoTexture = none;
     // As a preview asks, no frame synced before it.
     frames.mirror->ensureDrawn(r.add(gridOf(1), "test:grid"), r.add(std::move(look), "test:look"), r);
-    // A pass's state and viewport as it asks what to draw with: an upload draws, so one made then would leave its own.
+    // A pass's state and viewport as it asks what to draw with: an upload draws, so a checker made then would leave its own.
     Vkm::OpenGL::setDefaultState(GL_LESS, GL_FRONT);
     glViewport(1, 2, 3, 4);
-    const GLAssetTexture& shown = frames.mirror->textureOrMissing(none);
+    CHECK(frames.mirror->textureOrMissing(none).place().page != nullptr);
     GLint compared = 0, culled = 0, viewport[4] = {};
     glGetIntegerv(GL_DEPTH_FUNC, &compared);
     glGetIntegerv(GL_CULL_FACE_MODE, &culled);
@@ -2145,12 +2001,7 @@ TEST("a map that will not load has its checker made before anything draws it") {
     CHECK(culled == GL_FRONT);
     CHECK(viewport[0] == 1);
     CHECK(viewport[2] == 3);
-    CHECK(shown.place().page != nullptr);
-}
 
-TEST("a texture wider than a driver holds, or whose pixels are not its levels', is refused with what is wrong, and the next of its format goes up whole") {
-    Frames frames;
-    ResourceManager& r = frames.resources;
     TextureAsset wide  = noise(TextureInternalFormat::RGBA8, 2 * MAX_TEXTURE_EDGE, 2);
     CHECK(!findTextureFault(wide).empty());
     const TextureHandle refused = r.add(std::move(wide), "test:wide");

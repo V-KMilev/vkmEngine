@@ -219,25 +219,6 @@ TEST("resample regrids a terrain over the same ground, keeping its shape, its pa
     CHECK(finer.heights == terrain.heights);
 }
 
-TEST("strongestLayerAt names the layer of the largest share where the drawing blends the vertices round a point, the lower of equal shares, and none for a terrain with a fault") {
-    TerrainAsset terrain = paintedAround();
-
-    CHECK(terrain.strongestLayerAt(0.0f, 0.0f) == 2u);
-    CHECK(terrain.strongestLayerAt(0.4f, 0.0f) == 2u);
-    CHECK(terrain.strongestLayerAt(0.6f, 0.0f) == 3u);
-    CHECK(terrain.strongestLayerAt(0.5f, 0.0f) == 2u);
-    // A fifth of each painted vertex is left at 0.5 m along X and 0.6 m along Z, and the rest is the ground's.
-    CHECK(terrain.strongestLayerAt(0.5f, 0.6f) == 0u);
-    CHECK(terrain.strongestLayerAt(-1e3f, 0.0f) == 0u);
-    CHECK(terrain.strongestLayerAt(1e3f, 1e3f) == 0u);
-
-    terrain.weights.pop_back();
-    CHECK(!terrain.strongestLayerAt(0.0f, 0.0f));
-    TerrainAsset sizeless = paintedAround();
-    sizeless.size = 0.0f;
-    CHECK(!sizeless.strongestLayerAt(0.0f, 0.0f));
-}
-
 TEST("level ground is lit as level up to the edge of a ditch and on its bottom, along each axis alone, and a slope as steep as between its sides") {
     const auto normalOf = [](float alongX, float alongZ) { return glm::normalize(glm::vec3(-alongX, 1.0f, -alongZ)); };
     // A vertex a meter: the ground climbs along the ditch, whose edge and bottom are level across it.
@@ -265,46 +246,57 @@ TEST("level ground is lit as level up to the edge of a ditch and on its bottom, 
     CHECK_NEAR(hill.normalAt(0, 4), normalOf(0.1f, 0.0f), 1e-6f);
 }
 
-TEST("terrainLayerAt reads a point of the world on a terrain through its entity's place and turn, at any height, and none for an entity without a terrain") {
+TEST("the ground at a point of the world gives the layer that is strongest there, and its sound") {
+    const TerrainAsset painted = paintedAround();
+    CHECK(painted.strongestLayerAt(0.4f, 0.0f) == 2u);
+    CHECK(painted.strongestLayerAt(0.6f, 0.0f) == 3u);
+    CHECK(painted.strongestLayerAt(0.5f, 0.0f) == 2u);
+    // A fifth of each painted vertex is left at 0.5 m along X and 0.6 m along Z, and the rest is the ground's.
+    CHECK(painted.strongestLayerAt(0.5f, 0.6f) == 0u);
+    CHECK(painted.strongestLayerAt(-1e3f, 0.0f) == 0u);
+    CHECK(painted.strongestLayerAt(1e3f, 1e3f) == 0u);
+    TerrainAsset faulty = painted;
+    faulty.weights.pop_back();
+    CHECK(!faulty.strongestLayerAt(0.0f, 0.0f));
+    TerrainAsset sizeless = painted;
+    sizeless.size = 0.0f;
+    CHECK(!sizeless.strongestLayerAt(0.0f, 0.0f));
+
     World world;
+    Scene& scene = world.scene;
     Transform placed;
     placed.position = {10.0f, 2.0f, 0.0f};
     placed.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    const EntityId ground = world.scene.createEntity();
-    world.scene.add(ground, placed);
-    world.scene.add(ground, Terrain{world.resources.add(paintedAround(), "test:painted")});
-    const EntityId bare = world.scene.createEntity();
-    world.scene.add(bare, placed);
+    const EntityId ground = scene.createEntity();
+    scene.add(ground, placed);
+    Terrain terrain{world.resources.add(TerrainAsset(painted), "test:painted")};
+    terrain.groundSounds.resize(3);
+    scene.add(ground, terrain);
+    const EntityId bare = scene.createEntity();
+    scene.add(bare, placed);
 
     // The vertex at 1 m along the terrain's X is 1 m along the world's -Z of its entity, turned a quarter about up.
-    CHECK(terrainLayerAt(world.scene, world.resources, ground, {10.0f, 2.0f, -1.0f}) == 3u);
-    CHECK(terrainLayerAt(world.scene, world.resources, ground, {10.0f, -40.0f, -1.0f}) == 3u);
-    CHECK(terrainLayerAt(world.scene, world.resources, ground, {11.0f, 2.0f, 0.0f}) == 0u);
-    CHECK(terrainLayerAt(world.scene, world.resources, ground, {10.0f, 2.0f, 0.0f}) == 2u);
-    CHECK(!terrainLayerAt(world.scene, world.resources, bare, {10.0f, 2.0f, 0.0f}));
-    CHECK(!terrainLayerAt(world.scene, world.resources, EntityId{}, {10.0f, 2.0f, 0.0f}));
-}
+    const glm::vec3 middle(10.0f, 2.0f, 0.0f);
+    const glm::vec3 beside(10.0f, 2.0f, -1.0f);
+    const glm::vec3 aside(11.0f, 2.0f, 0.0f);
+    const auto layerAt = [&](EntityId id, const glm::vec3& at) { return terrainLayerAt(scene, world.resources, id, at); };
+    CHECK(layerAt(ground, middle) == 2u);
+    CHECK(layerAt(ground, beside) == 3u);
+    CHECK(layerAt(ground, {10.0f, -40.0f, -1.0f}) == 3u);
+    CHECK(layerAt(ground, aside) == 0u);
+    CHECK(!layerAt(bare, middle));
+    CHECK(!layerAt(EntityId{}, middle));
 
-TEST("groundSoundAt gives a terrain's strongest layer's sound at a point, the entity's own where the terrain names none for the layer, and none for a ground without") {
-    World world;
-    const EntityId ground = world.scene.createEntity();
-    world.scene.add(ground, Transform{});
-    Terrain terrain{world.resources.add(paintedAround(), "test:painted")};
-    terrain.groundSounds.resize(3);
-    world.scene.add(ground, terrain);
-    const Terrain& held = world.scene.get<Terrain>(ground);
-    const auto soundAt = [&](float x) {
-        return groundSoundAt(world.scene, world.resources, ground, {x, 0.0f, 0.0f});
-    };
-
-    // Layer 2 in the middle, and 3, for which there is no entry, a meter along X.
-    CHECK(soundAt(0.0f) == &held.groundSounds[2]);
-    CHECK(soundAt(-10.0f) == &held.groundSounds[0]);
-    CHECK(soundAt(1.0f) == nullptr);
-    world.scene.add(ground, GroundSound{});
-    CHECK(soundAt(1.0f) == world.scene.tryGet<GroundSound>(ground));
-    CHECK(soundAt(0.0f) == &held.groundSounds[2]);
-    CHECK(groundSoundAt(world.scene, world.resources, EntityId{}, glm::vec3(0.0f)) == nullptr);
+    // The terrain names no sound for layer 3, so the entity's own is heard there.
+    const Terrain& held = scene.get<Terrain>(ground);
+    const auto soundAt = [&](EntityId id, const glm::vec3& at) { return groundSoundAt(scene, world.resources, id, at); };
+    CHECK(soundAt(ground, middle) == &held.groundSounds[2]);
+    CHECK(soundAt(ground, aside) == &held.groundSounds[0]);
+    CHECK(soundAt(ground, beside) == nullptr);
+    scene.add(ground, GroundSound{});
+    CHECK(soundAt(ground, beside) == scene.tryGet<GroundSound>(ground));
+    CHECK(soundAt(ground, middle) == &held.groundSounds[2]);
+    CHECK(soundAt(EntityId{}, middle) == nullptr);
 }
 
 TEST("TerrainBrush::hit finds where a ray meets the surface, and misses what it does not reach") {
@@ -448,21 +440,34 @@ TEST("a terrain grows its plants on its surface where their density is painted, 
     CHECK(first == second);
 }
 
-TEST("a dense layer grows all it asks, past MAX_PLANT_DRAWS every square's ask is thinned alike, and past MAX_TILE_DRAWS a tile's, each said once") {
-    // A layer painted full over a flat terrain, or within two tiles of it alone: the plants listed once it owes nothing.
-    auto grown = [](uint32_t resolution, float size, float perSquareMeter, bool twoTiles = false) {
+TEST("plants grow as thick as asked, up to the most that all the terrains share and the most of one tile, and the log says when they are thinned") {
+    // Flat terrains alike, a layer painted full over each or within two tiles of it alone: the plants that each lists once they owe nothing.
+    auto grown = [](uint32_t vertices, float size, float perSquareMeter, bool twoTiles = false, size_t terrains = 1) {
         Game game;
-        TerrainAsset terrain = grassland(game.resources(), resolution, perSquareMeter, twoTiles ? 0 : 255);
-        terrain.size = size;
-        if (twoTiles) {
-            paintTile(terrain, 0, 0, 255);
-            paintTile(terrain, 2, 0, 255);
+        for (size_t t = 0; t < terrains; ++t) {
+            TerrainAsset terrain = grassland(game.resources(), vertices, perSquareMeter, twoTiles ? 0 : 255);
+            terrain.size = size;
+            if (twoTiles) {
+                paintTile(terrain, 0, 0, 255);
+                paintTile(terrain, 2, 0, 255);
+            }
+            addGround(game.scene(), game.resources().add(std::move(terrain), "test:meadow" + std::to_string(t)));
         }
-        addGround(game.scene(), game.resources().add(std::move(terrain), "test:meadow"));
         TerrainWatch& seen = watchTerrains(game);
-        REQUIRE(settle(game, seen) > 0);
-        return listedCount(*seen.frame().terrain);
+        bool underTwice    = true;
+        const int ran = game.runUntil(FRAMES_AT_MOST, [&](int) {
+            underTwice = underTwice && listedCount(*seen.frame().terrain) <= 2 * TerrainPlants::MAX_PLANT_DRAWS;
+            return seen.isSettled();
+        });
+        REQUIRE(ran > 0);
+        CHECK(underTwice);
+        std::vector<size_t> each(terrains, 0);
+        for (const TerrainPlantGroup& group : seen.frame().terrain->plantGroups) {
+            if (group.count > 0) each[group.placement] += group.count;
+        }
+        return each;
     };
+    using Counts = std::vector<size_t>;
     const size_t budget  = TerrainPlants::MAX_PLANT_DRAWS;
     const size_t tile    = TerrainSystem::MAX_TILE_DRAWS;
     const size_t squares = TerrainSystem::PLANT_TILE * TerrainSystem::PLANT_TILE;
@@ -471,23 +476,30 @@ TEST("a dense layer grows all it asks, past MAX_PLANT_DRAWS every square's ask i
     const uint32_t few = sideFor(budget / 2, 2);
     const size_t half  = budget / 2 / (few * few);
     REQUIRE(half * squares <= tile);
-    CHECK(grown(few + 1, 2.0f * few, static_cast<float>(half) / 4.0f) == budget / 2);
-    CHECK(grown(few + 1, 2.0f * few, static_cast<float>(half) / 8.0f) == budget / 4);
+    CHECK(grown(few + 1, 2.0f * few, static_cast<float>(half) / 4.0f) == Counts{budget / 2});
+    CHECK(grown(few + 1, 2.0f * few, static_cast<float>(half) / 8.0f) == Counts{budget / 4});
     CHECK(countInLog("draws every terrain's plants make together") == 0);
 
     // Twice the budget: each square grows half its ask, the budget whole.
     const uint32_t many = sideFor(2 * budget, 2);
     const size_t twice  = 2 * budget / (many * many);
     REQUIRE(twice * squares / 2 <= tile);
-    CHECK(grown(many + 1, 2.0f * many, static_cast<float>(twice) / 4.0f) == budget);
+    CHECK(grown(many + 1, 2.0f * many, static_cast<float>(twice) / 4.0f) == Counts{budget});
     CHECK(countInLog("draws every terrain's plants make together") == 1);
 
     // 1 m squares, two tiles painted within themselves, their 7 x 7 squares' worth, each asking twice its own: each grows its own, give or take a plant a square, under the budget.
     REQUIRE(4 * tile <= budget);
-    const size_t two = grown(33, 32.0f, static_cast<float>(2 * tile) / 49.0f, true);
+    const size_t two = grown(33, 32.0f, static_cast<float>(2 * tile) / 49.0f, true).front();
     CHECK(two + 2 * squares >= 2 * tile);
     CHECK(two <= 2 * (tile + squares));
     CHECK(countInLog("such a tile grows that many") == 1);
+
+    // Terrains that together ask twice the budget: each grows half its ask.
+    const uint32_t across = 2 * TerrainChunks::CELLS;
+    const size_t tiles    = across * across / squares;
+    const size_t terrains = 2 * budget / (tiles * tileAsk(tiles));
+    const float thick     = static_cast<float>(tileAsk(tiles) / squares);
+    CHECK(grown(across + 1, static_cast<float>(across), thick, false, terrains) == Counts(terrains, budget / terrains));
 }
 
 TEST("a plant layer given parts or plants a square asks again what its paint does: past MAX_PLANT_DRAWS every square thinned to it, past MAX_TILE_DRAWS a tile's, and back") {
@@ -777,7 +789,7 @@ TEST("a terrain's tiles whose plants are drawn otherwise, or stand elsewhere, ar
     CHECK(moved);
 }
 
-TEST("a hidden terrain lists no chunk and draws no plant, its plants kept listed, and draws every one the frame it is shown, made as they were, its placement moved each time") {
+TEST("a terrain hidden, shown or moved keeps its plants listed, and is drawn as it now stands from that frame on") {
     Game game;
     ResourceManager& resources = game.resources();
     TerrainAsset terrain = grassland(resources, 2 * TerrainChunks::CELLS + 1, 1.0f, 255);
@@ -785,7 +797,7 @@ TEST("a hidden terrain lists no chunk and draws no plant, its plants kept listed
     addEye(game.scene());
     TerrainWatch& seen = watchTerrains(game);
 
-    // Made whole, then hidden for a frame, then shown.
+    // Made whole, then hidden for a frame, then shown, then moved.
     struct Drawn {
         size_t                chunks = 0;
         uint64_t              made   = 0;  // The first chunk's finest mesh's version.
@@ -809,7 +821,12 @@ TEST("a hidden terrain lists no chunk and draws no plant, its plants kept listed
         });
         if (frames.size() == 1) game.scene().add(ground, Hidden{});
         if (frames.size() == 2) game.scene().remove<Hidden>(ground);
-        return frames.size() == 3;
+        if (frames.size() == 3) {
+            Transform& pose = game.scene().get<Transform>(ground);
+            pose.position = {10.0f, 2.0f, -5.0f};
+            pose.rotation = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        return frames.size() == 4;
     });
     REQUIRE(ran > 0);
     REQUIRE(frames[0].chunks == 4u);
@@ -825,74 +842,15 @@ TEST("a hidden terrain lists no chunk and draws no plant, its plants kept listed
     CHECK(frames[2].revisions == frames[0].revisions);
     CHECK(frames[2].drawn == frames[0].drawn);
     CHECK(frames[2].placed != frames[1].placed);
-}
-
-TEST("a terrain moved lists none of its plants again, and they are drawn where it lies the frame it moves") {
-    Game game;
-    ResourceManager& resources = game.resources();
-    TerrainAsset terrain = grassland(resources, 2 * TerrainChunks::CELLS + 1, 1.0f, 255);
-    const EntityId ground = addGround(game.scene(), resources.add(std::move(terrain), "test:field"));
-    addEye(game.scene());
-    TerrainWatch& seen = watchTerrains(game);
-
-    std::vector<uint64_t> before;
-    bool placed = false;
-    const int ran = game.runUntil(FRAMES_AT_MOST, [&](int) {
-        const TerrainFrame& listed = *seen.frame().terrain;
-        if (before.empty()) {
-            if (!seen.isSettled()) return false;
-            Transform& pose = game.scene().get<Transform>(ground);
-
-            before        = revisionsOf(listed);
-            pose.position = {10.0f, 2.0f, -5.0f};
-            pose.rotation = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
-            return false;
-        }
-        CHECK(revisionsOf(listed) == before);
-        const glm::mat4 lies = terrainModel(game.scene(), ground, game.scene().get<Transform>(ground));
-        const PagedArray<glm::mat4>& models = seen.frame().visibility->objects.models;
-        placed = !listedSlots(listed).empty();
-        for (const uint32_t p : listedSlots(
-            listed
-        )) placed = placed && models[p] == lies * listed.plants[p].model;
-        return true;
-    });
-    REQUIRE(ran > 0);
-    CHECK(placed);
-}
-
-TEST("several terrains grow no more than MAX_PLANT_DRAWS together, each its share, never listing past twice it") {
-    Game game;
-    ResourceManager& resources = game.resources();
-    // Terrains a whole number of which ask MAX_PLANT_DRAWS, together twice it: each grows half of every square's ask.
-    const uint32_t vertices = 2 * TerrainChunks::CELLS + 1;
-    const size_t tiles = (vertices - 1) / TerrainSystem::PLANT_TILE * (
-        (vertices - 1) / TerrainSystem::PLANT_TILE
-    );
-    const size_t squares  = TerrainSystem::PLANT_TILE * TerrainSystem::PLANT_TILE;
-    const size_t terrains = 2 * TerrainPlants::MAX_PLANT_DRAWS / (tiles * tileAsk(tiles));
-    const auto perSquare  = static_cast<float>(tileAsk(tiles) / squares);
-    for (size_t t = 0; t < terrains; ++t) {
-        TerrainAsset terrain = grassland(resources, vertices, perSquare, 255);
-        addGround(game.scene(), resources.add(std::move(terrain), "test:field" + std::to_string(t)));
+    CHECK(frames[3].revisions == frames[0].revisions);
+    CHECK(frames[3].listed == frames[0].listed);
+    const glm::mat4 lies = terrainModel(game.scene(), ground, game.scene().get<Transform>(ground));
+    const PagedArray<glm::mat4>& models = seen.frame().visibility->objects.models;
+    bool there = true;
+    for (const uint32_t p : frames[3].listed) {
+        there = there && models[p] == lies * seen.frame().terrain->plants[p].model;
     }
-    addEye(game.scene());
-    TerrainWatch& seen = watchTerrains(game);
-
-    bool underTwice = true;
-    const int ran = game.runUntil(FRAMES_AT_MOST, [&](int) {
-        underTwice = underTwice && listedCount(*seen.frame().terrain) <= 2 * TerrainPlants::MAX_PLANT_DRAWS;
-        return seen.isSettled();
-    });
-    REQUIRE(ran > 0);
-    CHECK(underTwice);
-    const TerrainFrame& listed = *seen.frame().terrain;
-    CHECK(listedCount(listed) == TerrainPlants::MAX_PLANT_DRAWS);
-    std::vector<size_t> each(listed.placements.size(), 0);
-    for (const TerrainPlantGroup& group : listed.plantGroups) {
-        if (group.count > 0) each[group.placement] += group.count;
-    }
-    CHECK(each == std::vector<size_t>(terrains, TerrainPlants::MAX_PLANT_DRAWS / terrains));
+    CHECK(there);
 }
 
 TEST("a terrain removed once the plants' pages are begun ahead of its first stroke leaves them made whole for another with a plant layer, and the last such removed gives them all back, the cull's columns too") {
@@ -935,12 +893,13 @@ TEST("a terrain removed once the plants' pages are begun ahead of its first stro
     CHECK(cull <= page);
 }
 
-TEST("a stroke on a terrain made whole makes again the chunk, the weight map or the plants it touched, and lists again nothing else") {
+TEST("an edit of a terrain makes again what it touched and nothing else") {
     Game game;
     ResourceManager& resources = game.resources();
     // Two chunks a side, a meter between vertices: the first chunk lies where x and z are negative, the last where both are positive.
     const uint32_t vertices    = 2 * TerrainChunks::CELLS + 1;
     const TerrainHandle handle = resources.add(grassland(resources, vertices, 1.0f, 0), "test:field");
+    const MaterialHandle rock  = resources.add(MaterialAsset{}, "test:rock");
     addGround(game.scene(), handle);
     TerrainWatch& seen = watchTerrains(game);
 
@@ -948,8 +907,10 @@ TEST("a stroke on a terrain made whole makes again the chunk, the weight map or 
     struct Shown {
         std::vector<uint64_t>                      chunks;
         uint64_t                                   weights = 0;
+        GridRegion                                 mapped;          ///< What the weight map says its last commit changed.
+        bool                                       texels = false;  ///< The map holds the terrain's weights.
         std::vector<glm::mat4>                     plants;
-        std::vector<std::pair<uint32_t, uint64_t>> groups;  ///< Each holding plants: where its run begins, and its revision.
+        std::vector<std::pair<uint32_t, uint64_t>> groups;          ///< Each holding plants: where its run begins, and its revision.
     };
     const auto inLast = [](const std::vector<glm::mat4>& plants) {
         std::vector<glm::mat4> in;
@@ -958,48 +919,94 @@ TEST("a stroke on a terrain made whole makes again the chunk, the weight map or 
         }
         return in;
     };
-    // A dab in the middle of the first chunk and one in the last's, clear of every other chunk's vertices.
+    // A dab in the middle of the first chunk, one in the last's and one in another's, clear of every other chunk's vertices.
     const float middle = 0.5f * static_cast<float>(TerrainChunks::CELLS);
     const TerrainBrush::Dab first = dabAt({-middle, -middle}, 6.0f);
     const TerrainBrush::Dab last  = dabAt({middle, middle}, 6.0f);
+    const TerrainBrush::Dab other = dabAt({-middle, middle}, 6.0f);
+    const std::vector<std::function<void(TerrainAsset&)>> edits = {
+        [&](TerrainAsset& edited) {
+            TerrainBrush::raise(edited, first, 2.0f);
+            resources.commit(handle);
+        },
+        [&](TerrainAsset& edited) {
+            TerrainBrush::paint(edited, last, 1);
+            resources.commit(handle);
+        },
+        [&](TerrainAsset& edited) {
+            TerrainBrush::grow(edited, last, 0, 1.0f);
+            resources.commit(handle);
+        },
+        [&](TerrainAsset& edited) {
+            TerrainBrush::grow(edited, first, 0, 1.0f);
+            resources.commit(handle);
+        },
+        [&](TerrainAsset&) { resources.commit(handle); },
+        // More is changed than the commit says.
+        [&](TerrainAsset& edited) {
+            edited.heights[vertex(edited, 5, 5)] = 3.0f;
+            edited.foliage[0].density.assign(edited.foliage[0].density.size(), 255);
+            resources.commit(handle, TerrainBrush::grow(edited, other, 0, 1.0f));
+        },
+        [&](TerrainAsset&) { resources.commit(handle, GridRegion{}); },
+        [&](TerrainAsset&) { resources.commit(handle); },
+        [&](TerrainAsset& edited) { resources.commit(handle, TerrainBrush::paint(edited, last, 2)); },
+        [&](TerrainAsset& edited) {
+            edited.layers[0]      = rock;
+            edited.layerTiling[0] = 8.0f;
+            resources.commit(handle, GridRegion{});
+        },
+    };
     std::vector<Shown> shown;
+    MaterialHandle drawn;
     game.runUntil(FRAMES_AT_MOST, [&](int) {
+        // The last edit is drawn from the next frame, so none is waited for.
+        if (shown.size() == edits.size()) return true;
         const TerrainFrame& made = *seen.frame().terrain;
         if (!(seen.isSettled() && spaceMade(made))) return false;
         Shown now;
         for (const TerrainChunk& chunk : made.chunks) {
             now.chunks.push_back(resources.get(chunk.levels[0]).version());
         }
-        now.weights = resources.get(resources.get(made.chunks[0].material).layerWeights).version();
-        now.plants  = standing(listedPlants(made));
+        drawn = made.chunks[0].material;
+        const TextureAsset& map = resources.get(resources.get(drawn).layerWeights);
+        now.weights = map.version();
+        now.texels  = map.pixelData == resources.get(handle).weights;
+        const auto changed = map.changedSince(shown.empty() ? 0 : shown.back().weights);
+        if (changed && !changed->empty()) now.mapped = changed->front();
+        now.plants = standing(listedPlants(made));
         for (const TerrainPlantGroup& group : made.plantGroups) {
             if (group.count > 0) now.groups.emplace_back(group.first, group.revision);
         }
         shown.push_back(now);
-
-        // Whole, then a stroke each time it settles, each shown then, the last's changing nothing.
-        if (shown.size() == 6) return true;
-        TerrainAsset& edited = resources.edit(handle);
-        if (shown.size() == 1) TerrainBrush::raise(edited, first, 2.0f);
-        if (shown.size() == 2) TerrainBrush::paint(edited, last, 1);
-        if (shown.size() == 3) TerrainBrush::grow(edited, last, 0, 1.0f);
-        if (shown.size() == 4) TerrainBrush::grow(edited, first, 0, 1.0f);
-        resources.commit(handle);
+        edits[shown.size() - 1](resources.edit(handle));
         return false;
     });
-    REQUIRE(shown.size() == 6u);
-    const Shown& whole   = shown[0];
-    const Shown& raised  = shown[1];
-    const Shown& painted = shown[2];
-    const Shown& grown   = shown[3];
-    const Shown& both    = shown[4];
-    const Shown& same    = shown[5];
+    REQUIRE(shown.size() == edits.size());
+    const Shown& whole     = shown[0];
+    const Shown& raised    = shown[1];
+    const Shown& painted   = shown[2];
+    const Shown& grown     = shown[3];
+    const Shown& both      = shown[4];
+    const Shown& same      = shown[5];
+    const Shown& said      = shown[6];
+    const Shown& empty     = shown[7];
+    const Shown& unsaid    = shown[8];
+    const Shown& repainted = shown[9];
     REQUIRE(whole.chunks.size() == 4u);
     REQUIRE(raised.chunks.size() == 4u);
 
+    const auto firstAlone = [](const Shown& later, const Shown& earlier) {
+        return later.chunks[0] != earlier.chunks[0]
+            && std::equal(later.chunks.begin() + 1, later.chunks.end(), earlier.chunks.begin() + 1);
+    };
+    const auto keeps = [](const Shown& later, const Shown& earlier) {
+        return std::all_of(earlier.groups.begin(), earlier.groups.end(), [&](const auto& group) {
+            return std::find(later.groups.begin(), later.groups.end(), group) != later.groups.end();
+        });
+    };
     // Heights raised in the first chunk: its meshes alone.
-    CHECK(raised.chunks[0] != whole.chunks[0]);
-    CHECK(std::equal(raised.chunks.begin() + 1, raised.chunks.end(), whole.chunks.begin() + 1));
+    CHECK(firstAlone(raised, whole));
     CHECK(raised.weights == whole.weights);
     // A layer painted: the weight map alone.
     CHECK(painted.weights != raised.weights);
@@ -1012,11 +1019,6 @@ TEST("a stroke on a terrain made whole makes again the chunk, the weight map or 
     CHECK(grown.chunks == painted.chunks);
     CHECK(grown.weights == painted.weights);
     // Then in the first: more plants, the last chunk's where they stood, listed as they were.
-    const auto keeps = [](const Shown& later, const Shown& earlier) {
-        return std::all_of(earlier.groups.begin(), earlier.groups.end(), [&](const auto& group) {
-            return std::find(later.groups.begin(), later.groups.end(), group) != later.groups.end();
-        });
-    };
     CHECK(both.plants.size() > grown.plants.size());
     CHECK(inLast(both.plants) == grown.plants);
     CHECK(keeps(both, grown));
@@ -1026,36 +1028,27 @@ TEST("a stroke on a terrain made whole makes again the chunk, the weight map or 
     CHECK(same.weights == both.weights);
     CHECK(same.plants == both.plants);
     CHECK(same.groups == both.groups);
-}
-
-TEST("a terrain given other materials and another tiling in play is drawn with them from the next frame, in the material its chunks have") {
-    Game game;
-    ResourceManager& resources = game.resources();
-    const MaterialHandle sand = resources.add(MaterialAsset{}, "test:sand");
-    const MaterialHandle rock = resources.add(MaterialAsset{}, "test:rock");
-    TerrainAsset terrain = flat(TerrainChunks::CELLS + 1, 32.0f);
-    terrain.layers[0] = sand;
-    const TerrainHandle handle = resources.add(std::move(terrain), "test:field");
-    addGround(game.scene(), handle);
-    TerrainWatch& seen = watchTerrains(game);
-    MaterialHandle drawn;
-    REQUIRE(game.runUntil(FRAMES_AT_MOST, [&](int) {
-        const TerrainFrame& listed = *seen.frame().terrain;
-        if (drawn) return true;
-        if (!seen.isSettled()) return false;
-        drawn = listed.chunks.front().material;
-        CHECK(resources.get(drawn).layers[0] == sand);
-        TerrainAsset& edited = resources.edit(handle);
-        edited.layers[0]      = rock;
-        edited.layerTiling[0] = 8.0f;
-        // No vertex holds anything else.
-        resources.commit(handle, GridRegion{});
-        return false;
-    }) > 0);
-    REQUIRE(seen.frame().terrain->chunks.size() == 1u);
-    CHECK(seen.frame().terrain->chunks.front().material == drawn);
+    // A commit that says where: what changed there alone is read.
+    CHECK(said.plants.size() > same.plants.size());
+    CHECK(keeps(said, same));
+    CHECK(said.chunks == same.chunks);
+    CHECK(empty.chunks == said.chunks);
+    CHECK(empty.groups == said.groups);
+    // One that says nothing: all of it is read.
+    CHECK(firstAlone(unsaid, empty));
+    CHECK(unsaid.plants.size() > empty.plants.size());
+    CHECK(unsaid.weights == empty.weights);
+    // Another layer painted there: the map's texels in its chunk alone.
+    const auto n = static_cast<int>(TerrainChunks::CELLS);
+    CHECK(repainted.weights != unsaid.weights);
+    CHECK(repainted.mapped.i0 == n);
+    CHECK(repainted.mapped.j0 == n);
+    CHECK(repainted.texels);
+    CHECK(repainted.chunks == unsaid.chunks);
+    // Another material and tiling: drawn in the material that the chunks have.
+    CHECK(seen.frame().terrain->chunks[0].material == drawn);
     CHECK(resources.get(drawn).layers[0] == rock);
-    CHECK(resources.get(drawn).layerTiling[0] == glm::vec2(4.0f));
+    CHECK(resources.get(drawn).layerTiling[0] == glm::vec2(static_cast<float>(vertices - 1) / 8.0f));
 }
 
 TEST("a plant's coarser level taken away is drawn no more, though another mesh comes the same frame, and one made later is drawn") {
@@ -1196,92 +1189,6 @@ TEST("a stroke makes again the chunk under its center the frame it lands, and th
         CHECK(once);
         CHECK(all == raised);
     }
-}
-
-TEST("what a commit says a terrain's edit changed is all it reads again: its chunks, weights and plants there alone, nothing for an empty region, and everywhere for a commit that says nothing") {
-    Game game;
-    ResourceManager& resources = game.resources();
-    // Two chunks a side, 1 m squares, a layer of plants painted nowhere.
-    const uint32_t vertices    = 2 * TerrainChunks::CELLS + 1;
-    const TerrainHandle handle = resources.add(grassland(resources, vertices, 0.05f, 0), "test:field");
-    addGround(game.scene(), handle);
-    TerrainWatch& seen = watchTerrains(game);
-
-    // Each time it settles: each chunk's finest mesh's version, the weight map, what it says its last commit changed, its texels, and the plants listed.
-    struct Shown {
-        std::vector<uint64_t> chunks;
-        uint64_t              weights = 0;
-        bool                  region  = false;  // Its last commit said where.
-        GridRegion            changed;
-        bool                  texels  = false;  // Its texels are the terrain's weights.
-        size_t                plants  = 0;
-    };
-    const float middle = 0.5f * static_cast<float>(TerrainChunks::CELLS);
-    const TerrainBrush::Dab last = dabAt({middle, middle}, 6.0f);
-    std::vector<Shown> shown;
-    GridRegion painted;
-    uint64_t mapWas = 0;
-    game.runUntil(FRAMES_AT_MOST, [&](int) {
-        const TerrainFrame& at = *seen.frame().terrain;
-        if (!(seen.isSettled() && spaceMade(at))) return false;
-        Shown now;
-        for (const TerrainChunk& chunk : at.chunks) now.chunks.push_back(resources.get(chunk.levels[0]).version());
-        const TextureAsset& map = resources.get(resources.get(at.chunks[0].material).layerWeights);
-        const auto said = map.changedSince(mapWas);
-        now.weights = map.version();
-        now.region  = said.has_value();
-        if (said && !said->empty()) now.changed = said->front();
-        now.texels = map.pixelData == resources.get(handle).weights;
-        mapWas     = map.version();
-        now.plants = listedCount(at);
-        shown.push_back(now);
-
-        // Whole, then an edit each time it settles, each shown then.
-        if (shown.size() == 5) return true;
-        TerrainAsset& edited = resources.edit(handle);
-        if (shown.size() == 1) {
-            // Heights moved in the first chunk unsaid, and plants grown in the last, said: only the last's are read.
-            edited.heights[vertex(edited, 5, 5)] = 3.0f;
-            edited.foliage[0].density.assign(edited.foliage[0].density.size(), 255);
-            resources.commit(handle, TerrainBrush::grow(edited, last, 0, 1.0f));
-        }
-        if (shown.size() == 2) resources.commit(handle, GridRegion{});
-        if (shown.size() == 3) resources.commit(handle);
-        if (shown.size() == 4) {
-            painted = TerrainBrush::paint(edited, last, 2);
-            resources.commit(handle, painted);
-        }
-        return false;
-    });
-    REQUIRE(shown.size() == 5u);
-    const Shown& whole  = shown[0];
-    const Shown& said   = shown[1];
-    const Shown& empty  = shown[2];
-    const Shown& unsaid = shown[3];
-    const Shown& paint  = shown[4];
-    REQUIRE(whole.chunks.size() == 4u);
-
-    // The plants it said grew in the last chunk; the heights it did not left the first as it was.
-    CHECK(whole.plants == 0u);
-    CHECK(said.plants > 0u);
-    CHECK(said.chunks == whole.chunks);
-    // Nothing said, nothing read.
-    CHECK(empty.chunks == said.chunks);
-    CHECK(empty.plants == said.plants);
-    // A commit that says nothing reads it all: the first chunk, and every tile's density.
-    CHECK(unsaid.chunks[0] != empty.chunks[0]);
-    CHECK(std::equal(unsaid.chunks.begin() + 1, unsaid.chunks.end(), empty.chunks.begin() + 1));
-    CHECK(unsaid.plants > said.plants);
-    CHECK(unsaid.weights == empty.weights);
-    // A layer painted: the map's texels there alone, said as its chunk's own.
-    const auto n = static_cast<int>(TerrainChunks::CELLS);
-    REQUIRE(painted.i0 >= n);
-    CHECK(paint.weights != unsaid.weights);
-    CHECK(paint.region);
-    CHECK(paint.changed.i0 == n);
-    CHECK(paint.changed.j0 == n);
-    CHECK(paint.texels);
-    CHECK(paint.chunks == unsaid.chunks);
 }
 
 TEST("frames with no time for work ahead of need still make a terrain and grow its plants, under the loading cover and in play, and what it owes never rises meanwhile: its chunks, its showing and, where it has a plant layer, its tiles") {

@@ -38,7 +38,7 @@ VKM_REFLECT_END()
 
 namespace Reflect = Vkm::Engine::Reflect;
 
-TEST("two reflected structs are the same when every listed field is, in a struct within, in each item of a list and in a buffer, and an unlisted one does not count") {
+TEST("a reflected struct is compared and copied by the fields it lists, within a struct, a list and a buffer too, and by no other") {
     const ReflectProbe::Room room{{}, {{1.0f, 2, "porch", false}, {3.0f, 1, "stair", false}}, "oak"};
     ReflectProbe::Room other = room;
     other.ceiling.lit  = true;
@@ -58,13 +58,11 @@ TEST("two reflected structs are the same when every listed field is, in a struct
     other         = room;
     other.door[2] = 'r';
     CHECK(!Reflect::same(room, other));
-}
 
-TEST("copying a reflected struct's fields takes those it lists and leaves the others") {
     const ReflectProbe::Lamp from{4.0f, 5, "porch", true};
     ReflectProbe::Lamp into;
     Reflect::copyFields(into, from);
-    CHECK(Reflect::same(into, from));
     CHECK(into.brightness == 4.0f);
+    CHECK(Reflect::same(into, from));
     CHECK(!into.lit);
 }

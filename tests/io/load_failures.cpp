@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "base/reflect/enum_names.h"
 #include "debug/error/engine_error_log.h"
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
@@ -28,6 +27,7 @@
 #include "harness/art.h"
 #include "harness/check.h"
 #include "harness/cooking.h"
+#include "harness/fields.h"
 #include "harness/scratch.h"
 
 namespace FailingLoads {
@@ -53,22 +53,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::vector<std::string> sourcesOf(const LoadFailures& failures) {
-    std::vector<std::string> sources;
-    for (const ErrorReport& failure : failures) sources.push_back(failure.source);
-    std::sort(sources.begin(), sources.end());
-    return sources;
-}
-
 size_t naming(const LoadFailures& failures, const std::string& asset) {
     const auto names = [&](const ErrorReport& failure) {
         return failure.source.find(asset) != std::string::npos;
     };
     return static_cast<size_t>(std::count_if(failures.begin(), failures.end(), names));
-}
-
-std::string named(AssetType type, const std::string& name) {
-    return std::string(Reflect::enumName(type)) + " '" + name + "'";
 }
 
 fs::path cookedFileOf(const std::string& name, const std::string& use = "") {
@@ -79,10 +68,14 @@ fs::path cookedFileOf(const std::string& name, const std::string& use = "") {
 
 } // namespace
 
-TEST("a world's load notes each failure once, by what loaded nothing, whatever named it, and nothing another reported meanwhile") {
+TEST("a world's load notes each failure of its own once, by what loaded nothing, whatever named it") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/wall.material", R"({"textures": {"normal": "assets/gone.png"}})");
     writeText(root / "assets/rough.material", R"({"roughness": "rough"})");
+    ResourceManager authored;
+    TerrainAsset ground = flat(TerrainAsset::MIN_RESOLUTION, 20.0f);
+    ground.layers[0] = authored.add(MaterialAsset{}, "assets/gone.material");
+    REQUIRE(TerrainFile::write(root / "assets/ground.terrain", ground, authored));
     writeText(root / "scenes/broken.json", R"({"version": 5,
         "environment": {"sky": {"hdrPath": "assets/gone.hdr"}},
         "entities": [
@@ -91,7 +84,8 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
             {"id": 3, "components": {"Mesh": {"material": "assets/rough.material"}}},
             {"id": 4, "components": {"Script": {"behaviors": [
                 {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav", "burst": "prefabs/lost.json"}},
-                {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav", "burst": "prefabs/lost.json"}}]}}}
+                {"type": "SoundNamer", "properties": {"sound": "assets/gone.wav", "burst": "prefabs/lost.json"}}]}}},
+            {"id": 5, "components": {"Terrain": {"terrain": "assets/ground.terrain"}}}
         ]})");
 
     reportError("Elsewhere", "another system", "not the load's");
@@ -99,12 +93,13 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
     LoadFailures    failures;
     Scene           world;
     REQUIRE(SceneSerializer::load(world, Loader(resources).notingFailures(failures), "scenes/broken.json"));
-    // Four assets that no file serves, a material whose document does not read, and two prefabs that do not open, one placed and one that behaviors name.
+    // Five assets that no file serves, a material whose document does not read, and two prefabs that do not open, one placed and one that behaviors name.
     const std::vector<std::string> leftEmpty = {
         "assets/gone.glb:mesh0",
         "assets/gone.png",
         "assets/gone.hdr",
         "assets/gone.wav",
+        "assets/gone.material",
         "assets/rough.material",
         "prefabs/gone.json",
         "prefabs/lost.json",
@@ -113,45 +108,7 @@ TEST("a world's load notes each failure once, by what loaded nothing, whatever n
     for (const std::string& left : leftEmpty) CHECK(naming(failures, left) == 1);
     CHECK(failures.size() == leftEmpty.size());
     CHECK(drainErrorReports().size() == failures.size() + 1);
-}
-
-TEST("an asset's load notes what it left empty: a file read at once, a body that will not read, a name its terrain holds") {
-    const fs::path root = openCookingProject();
-    writeText(root / "assets/rock.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
-    writeText(root / "assets/moss.material", R"({"roughness": 0.75})");
-    ResourceManager authored;
-    TerrainAsset    ground;
-    ground.resolution = TerrainAsset::MIN_RESOLUTION;
-    ground.size       = 20.0f;
-    ground.heights.assign(ground.resolution * ground.resolution, 0.0f);
-    ground.weights.assign(ground.heights.size() * TerrainAsset::WEIGHTS_PER_VERTEX, 0);
-    ground.layers[0] = authored.add(MaterialAsset{}, "assets/gone.material");
-    REQUIRE(TerrainFile::write(root / "assets/ground.terrain", ground, authored));
-
-    ResourceManager resources;
-    LoadFailures    unpainted;
-    REQUIRE(loadAsset<TerrainAsset>("assets/ground.terrain", Loader(resources).notingFailures(unpainted)));
-    const std::string layer = named(AssetType::Material, "assets/gone.material");
-    CHECK(sourcesOf(unpainted) == std::vector<std::string>{layer});
     CHECK(countInLog("'assets/ground.terrain' names 1 material(s) or mesh(es) that did not load") == 1);
-
-    REQUIRE(loadAsset<MeshAsset>("assets/rock.obj:mesh0", resources));
-    REQUIRE(loadAsset<MaterialAsset>("assets/moss.material", resources));
-    REQUIRE(awaitAsyncLoads(resources));
-    fs::remove(cookedFileOf("assets/rock.obj:mesh0"));
-    writeText(cookedFileOf("assets/moss.material"), "");
-
-    openAsRuntime();
-    ResourceManager game;
-    LoadFailures    unread;
-    const Loader reading = Loader(game).readingNow().notingFailures(unread);
-    CHECK(loadAsset<MeshAsset>("assets/rock.obj:mesh0", reading));
-    CHECK(!loadAsset<MaterialAsset>("assets/moss.material", reading));
-    const std::vector<std::string> left = {
-        named(AssetType::Material, "assets/moss.material"),
-        named(AssetType::Mesh, "assets/rock.obj:mesh0"),
-    };
-    CHECK(sourcesOf(unread) == left);
 }
 
 TEST("a picture whose cook throws lands empty and said, whatever it throws, so nothing waits on it") {
@@ -174,7 +131,7 @@ TEST("a picture whose cook throws lands empty and said, whatever it throws, so n
     CHECK(countInLog("texture 'assets/roof.png' (read as Color): its cooked file does not read") == 1);
 }
 
-TEST("a missing asset is reported, noted and counted once in its graph, however often asked for, and not once it loads") {
+TEST("an asset that is missing or does not read is reported and counted once, until it loads") {
     const fs::path root = openCookingProject();
     ResourceManager resources;
     LoadFailures    failures;
@@ -191,32 +148,39 @@ TEST("a missing asset is reported, noted and counted once in its graph, however 
     writeText(root / "assets/late.material", R"({"roughness": 0.5})");
     CHECK(loadAsset<MaterialAsset>("assets/late.material", loader));
     CHECK(resources.missingAssets() == 1u);
-}
 
-TEST("a texture's read that comes back empty counts as missing, until a read of it comes back whole") {
-    const fs::path root = openCookingProject();
+    // A game's cooked files, one of them gone and two empty.
+    writeText(root / "assets/rock.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
     writeImage(root / "assets/wall.png", 2, 2, 4, std::vector<uint8_t>(16, 200));
-    ResourceManager resources;
+    REQUIRE(loadAsset<MeshAsset>("assets/rock.obj:mesh0", resources));
     REQUIRE(loadTexture("assets/wall.png", {}, resources));
     REQUIRE(awaitAsyncLoads(resources));
-    REQUIRE(resources.missingAssets() == 0u);
-
     const fs::path cooked   = cookedFileOf("assets/wall.png", TextureUse{}.spelled());
     const std::string bytes = readText(cooked);
+    fs::remove(cookedFileOf("assets/rock.obj:mesh0"));
+    writeText(cookedFileOf("assets/late.material"), "");
     writeText(cooked, "");
     openAsRuntime();
+
     ResourceManager     game;
     const TextureHandle wall = loadTexture("assets/wall.png", {}, game);
     REQUIRE(wall);
     CHECK(!awaitAsyncLoads(game));
     CHECK(game.missingAssets() == 1u);
-
     writeText(cooked, bytes);
     REQUIRE(reloadAsset(AssetType::Texture, "assets/wall.png", {}, game));
     // So that the wait takes the read's result, as the load of a world does (WorldAssets::completeUsed).
     game.edit(wall).loading = true;
     CHECK(awaitAsyncLoads(game));
     CHECK(game.missingAssets() == 0u);
+
+    LoadFailures unread;
+    const Loader reading = Loader(game).readingNow().notingFailures(unread);
+    CHECK(loadAsset<MeshAsset>("assets/rock.obj:mesh0", reading));
+    CHECK(!loadAsset<MaterialAsset>("assets/late.material", reading));
+    REQUIRE(unread.size() == 2u);
+    CHECK(naming(unread, "mesh 'assets/rock.obj:mesh0'") == 1);
+    CHECK(naming(unread, "material 'assets/late.material'") == 1);
 }
 
 TEST("in a project never cooked each asset it lacks counts, and its load says nothing, as the host has said it once") {

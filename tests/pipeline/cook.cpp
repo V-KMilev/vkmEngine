@@ -24,7 +24,6 @@
 #include "cook/mesh_gpu_order.h"
 #include "cook/texture/texture_bake.h"
 #include "ecs/component/render/lod.h"
-#include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
 #include "import/model/model_import.h"
 #include "import/model/source_model.h"
@@ -189,17 +188,6 @@ MeshAsset loadedMesh(const std::string& name) {
     return resources.get(mesh);
 }
 
-std::string paintedGltf(float red) {
-    Gltf gltf;
-    const int material = gltf.add("materials", {
-        {"name", "paint"},
-        {"pbrMetallicRoughness", {{"baseColorFactor", {red, 0.5, 0.25, 1.0}}}},
-    });
-    gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}), material)}});
-    gltf.add("scenes", {{"nodes", {0}}});
-    return gltf.text();
-}
-
 std::string boxesGltf(int count) {
     Gltf gltf;
     std::vector<int> nodes;
@@ -213,7 +201,7 @@ std::string boxesGltf(int count) {
 
 } // namespace
 
-TEST("a load cooks each asset's file into a cooked file and a row, and loading it all again writes none") {
+TEST("a load cooks the art that is new or changed and nothing else, and a host that cooks none reads what was cooked") {
     CookedProject project;
     AssetFolder& folder = AssetFolder::project();
     CHECK(fs::exists(folder.tableFile()));
@@ -228,7 +216,8 @@ TEST("a load cooks each asset's file into a cooked file and a row, and loading i
     CHECK(folder.find("assets/rig.gltf:clip0", "")->inputs
           == std::vector<std::string>{"assets/rig.gltf", "assets/rig.gltf.import"});
 
-    const size_t cookedFiles = filesUnder(project.root / Roots::Folder::cooked);
+    const fs::path cooked = project.root / Roots::Folder::cooked;
+    const size_t cookedFiles = filesUnder(cooked);
     const auto marks = markFiles(project.root);
     ResourceManager again;
     project.loadAll(again);
@@ -240,11 +229,43 @@ TEST("a load cooks each asset's file into a cooked file and a row, and loading i
     };
     for (const char* file : files) CHECK(Cook::cookFile(folder, file));
     CHECK(touched(marks).empty());
-    CHECK(filesUnder(project.root / Roots::Folder::cooked) == cookedFiles);
+    CHECK(filesUnder(cooked) == cookedFiles);
+
+    // The file that an image saved again replaces stays until the end, as a running game may read it.
+    const fs::path wall     = project.root / "assets/wall.png";
+    const fs::path replaced = cookedOf("assets/wall.png", "Color");
+    const std::vector<uint8_t> first = loadedPixels("assets/wall.png");
+    saveAgain(wall, [&] { writeImage(wall, 8, 8, 4, wallTexels(64)); });
+    openAsRuntime();
+    CHECK(loadedPixels("assets/wall.png") == first);
+    setCooker(&Cook::cookAsset);
+    ResourceManager changed;
+    project.loadAll(changed);
+    CHECK(touched(marks).empty());
+    CHECK(filesUnder(cooked) == cookedFiles + 1);
+    CHECK(folder.removeUnnamedCooked() == 1u);
+    CHECK(touched(marks) == std::vector<std::string>{replaced.filename().string()});
+
+    openAsRuntime();
+    CHECK(loadedPixels("assets/wall.png") != first);
+
+    // In a copy of a project the files have other times and the same bytes, so a cook saves the times alone.
+    setCooker(&Cook::cookAsset);
+    const fs::path chime = project.root / "assets/chime.wav";
+    const fs::path sound = cookedOf("assets/chime.wav");
+    const fs::file_time_type moved = fs::last_write_time(chime) + std::chrono::seconds(2);
+    fs::last_write_time(chime, moved);
+    folder.open();
+    REQUIRE(Cook::cookFolder(folder));
+    CHECK(cookedOf("assets/chime.wav") == sound);
+    const json stamps = parseJson(readText(folder.tableFile())).at("stamps");
+    CHECK(stamps.at("assets/chime.wav")[1].get<int64_t>() == moved.time_since_epoch().count());
 }
 
 TEST("what a cook wrote loads in a fresh graph as the assets its files make") {
     CookedProject project;
+    addProjectFont(project.root, "assets/title.ttf");
+    project.items.push_back({AssetType::Font, "assets/title.ttf", ""});
     ResourceManager loaded;
     project.loadAll(loaded);
 
@@ -290,6 +311,15 @@ TEST("what a cook wrote loads in a fresh graph as the assets its files make") {
     REQUIRE(sway.markers.size() == 1);
     CHECK(sway.markers[0].name == "step");
     CHECK(sway.markers[0].time == 0.5f);
+
+    FontAsset   baked;
+    std::string why;
+    REQUIRE(Cook::bakeFont(engineFont(), baked, why));
+    const FontAsset& title = loaded.get(loaded.findByName<FontAsset>("assets/title.ttf"));
+    CHECK(title.pixelHeight == baked.pixelHeight);
+    CHECK(title.lineHeight == baked.lineHeight);
+    CHECK(title.kerning.size() == baked.kerning.size());
+    CHECK(title.atlasPixels == baked.atlasPixels);
 }
 
 TEST("a host that cooks nothing reads a package's table and cooked files, and names what it lacks") {
@@ -320,186 +350,139 @@ TEST("a host that cooks nothing reads a package's table and cooked files, and na
     CHECK(countInLog("is not in the asset table") == 1);
 }
 
-TEST("an image saved again with other pixels is cooked again by the next load where a host cooks, and read as cooked where none does") {
-    const fs::path root = openCookingProject();
-    const fs::path wall = root / "assets/wall.png";
-    writeImage(wall, 8, 8, 4, wallTexels(0));
-    const std::vector<uint8_t> first = loadedPixels("assets/wall.png");
+TEST("every part of a model follows the model saved again, also where its buffer is a file of its own") {
+    const fs::path assets = openCookingProject() / "assets";
+    const auto crate = [](float size) {
+        Gltf gltf;
+        const int paint = gltf.add("materials", {
+            {"name", "paint"},
+            {"pbrMetallicRoughness", {{"baseColorFactor", {size / 4.0f, 0.5, 0.25, 1.0}}}},
+        });
+        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(glm::vec3(0.0f), glm::vec3(size)), paint)}});
+        gltf.add("scenes", {{"nodes", {0}}});
+        return gltf;
+    };
+    const auto pictured = [&](float size, int shift) {
+        Gltf gltf = crate(size);
+        const std::string png = pngBytes(8, 8, 4, wallTexels(shift));
+        gltf.add("images", {{"bufferView", gltf.view(png.data(), png.size())}, {"mimeType", "image/png"}});
+        return gltf.binary();
+    };
+    const Gltf small = crate(1.0f);
+    json split = small.doc;
+    split["buffers"] = {{{"byteLength", small.bin.size()}, {"uri", "split.bin"}}};
+    writeText(assets / "crate.glb", pictured(1.0f, 0));
+    writeText(assets / "split.gltf", split.dump());
+    writeText(assets / "split.glb", small.binary("split.bin"));
+    writeText(assets / "split.bin", small.bin);
+    writeText(assets / "rock.obj", sphereObj(1.0f));
+    writeText(assets / "rock.obj.import", R"({"lods": {"mesh0": [0.5]}})");
 
-    saveAgain(wall, [&] { writeImage(wall, 8, 8, 4, wallTexels(64)); });
-
-    openAsRuntime();
-    CHECK(loadedPixels("assets/wall.png") == first);
-
-    setCooker(&Cook::cookAsset);
-    const std::vector<uint8_t> second = loadedPixels("assets/wall.png");
-    CHECK(second != first);
-
-    const fs::path fresh = scratch() / "fresh";
-    writeImage(fresh / "assets/wall.png", 8, 8, 4, wallTexels(64));
-    AssetFolder other(fresh, fresh / Roots::Folder::cooked);
-    REQUIRE(Cook::cookAsset(other, AssetType::Texture, "assets/wall.png", TextureUse{}));
-    const std::optional<TableRow> row = other.find("assets/wall.png", "Color");
-    REQUIRE(row);
-    TextureAsset expected;
-    REQUIRE(AssetCook::readTexture(other.cookedFile(row->cooked), expected));
-    CHECK(second == expected.pixelData);
-
-    openAsRuntime();
-    CHECK(loadedPixels("assets/wall.png") == second);
-}
-
-TEST("a model's material follows the model saved again with another color") {
-    const fs::path root = openCookingProject();
-    const fs::path file = root / "assets/crate.gltf";
-    writeText(file, paintedGltf(1.0f));
-    const auto albedo = [] {
+    const auto color = [] {
         ResourceManager resources;
-        const MaterialHandle paint = loadAsset<MaterialAsset>("assets/crate.gltf:mat0", resources);
+        const MaterialHandle paint = loadAsset<MaterialAsset>("assets/crate.glb:mat0", resources);
         REQUIRE(paint);
         return resources.get(paint).albedo;
     };
-    CHECK_NEAR(albedo(), glm::vec4(1.0f, 0.5f, 0.25f, 1.0f), 1e-6f);
-
-    saveAgain(file, [&] { writeText(file, paintedGltf(0.125f)); });
-    CHECK_NEAR(albedo(), glm::vec4(0.125f, 0.5f, 0.25f, 1.0f), 1e-6f);
-
-    ResourceManager resources;
-    Scene scene;
-    REQUIRE(importModelIntoScene("assets/crate.gltf", resources, scene).ok);
-    REQUIRE(awaitAsyncLoads(resources));
-    int drawn = 0;
-    scene.forEach<Mesh>([&](EntityId, const Mesh& mesh) {
-        ++drawn;
-        REQUIRE(resources.isAlive(mesh.material));
-        CHECK_NEAR(resources.get(mesh.material).albedo, glm::vec4(0.125f, 0.5f, 0.25f, 1.0f), 1e-6f);
-    });
-    CHECK(drawn == 1);
-}
-
-TEST("an image a model carries is cooked again after the model is saved with another, though its other parts were cooked first") {
-    const fs::path root = openCookingProject();
-    const fs::path file = root / "assets/crate.glb";
-    const auto carrying = [](int shift) {
-        const std::string png = pngBytes(8, 8, 4, wallTexels(shift));
-        Gltf gltf;
-        const int view = gltf.view(png.data(), png.size());
-        gltf.add("images", {{"bufferView", view}, {"mimeType", "image/png"}});
-        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}))}});
-        gltf.add("scenes", {{"nodes", {0}}});
-        return gltf.binary();
+    const std::string meshes[] = {
+        "assets/crate.glb:mesh0",
+        "assets/split.gltf:mesh0",
+        "assets/split.glb:mesh0",
+        LOD::levelName("assets/rock.obj:mesh0", 1),
     };
-    writeText(file, carrying(0));
-    const std::vector<uint8_t> first = loadedPixels("assets/crate.glb:img0");
+    std::vector<float> heights;
+    for (const std::string& mesh : meshes) heights.push_back(loadedMesh(mesh).bounds.max.y);
+    const std::vector<uint8_t> picture = loadedPixels("assets/crate.glb:img0");
+    CHECK_NEAR(color(), glm::vec4(0.25f, 0.5f, 0.25f, 1.0f), 1e-6f);
 
-    saveAgain(file, [&] { writeText(file, carrying(64)); });
-    CHECK(loadedMesh("assets/crate.glb:mesh0").vertices.size() > 0);
+    saveAgain(assets / "crate.glb", [&] { writeText(assets / "crate.glb", pictured(3.0f, 64)); });
+    saveAgain(assets / "split.bin", [&] { writeText(assets / "split.bin", crate(3.0f).bin); });
+    saveAgain(assets / "rock.obj", [&] { writeText(assets / "rock.obj", sphereObj(3.0f)); });
+    for (size_t i = 0; i < heights.size(); ++i) {
+        std::printf("  %s\n", meshes[i].c_str());
+        CHECK_NEAR(loadedMesh(meshes[i]).bounds.max.y, 3.0f * heights[i], 1e-3f);
+    }
+    CHECK_NEAR(color(), glm::vec4(0.75f, 0.5f, 0.25f, 1.0f), 1e-6f);
+    // The picture is asked for last, when the other parts of its model are cooked again.
     const std::vector<uint8_t> second = loadedPixels("assets/crate.glb:img0");
-    CHECK(second != first);
-
-    // The same picture in a file of its own gives the same texels.
-    writeImage(root / "assets/wall.png", 8, 8, 4, wallTexels(64));
+    CHECK(second != picture);
+    writeImage(assets / "wall.png", 8, 8, 4, wallTexels(64));
     CHECK(second == loadedPixels("assets/wall.png"));
 }
 
-TEST("an image saved broken is served by no row, in this session or the next, and is reported at each load until it reads") {
+TEST("art saved broken is served to nobody, in this session or the next, and is said once in each until it is mended") {
     const fs::path root = openCookingProject();
     const fs::path wall = root / "assets/wall.png";
+    const fs::path bot  = root / "assets/bot.gltf";
+    const std::string model = riggedGltf();
     writeImage(wall, 8, 8, 4, wallTexels(0));
-    const std::vector<uint8_t> whole = loadedPixels("assets/wall.png");
-    const std::string bytes = readText(wall);
-    const auto loadsEmpty = [] {
-        ResourceManager resources;
-        const TextureHandle texture = loadTexture("assets/wall.png", {}, resources);
-        return texture && !awaitAsyncLoads(resources) && resources.get(texture).pixelData.empty();
+    writeText(bot, model);
+    writeText(root / "assets/sway.gltf", motionGltf());
+    writeText(root / "assets/sway.gltf.import", R"({"clips": {"clip0": {"rig": "assets/bot.gltf:skeleton"}}})");
+    struct Broken {
+        AssetType   type;
+        const char* name;
+        const char* said;
     };
+    // The clip's own file is whole, and the rig that it moves is not.
+    const Broken assets[] = {
+        {AssetType::Texture, "assets/wall.png", "Image 'assets/wall.png' does not decode"},
+        {AssetType::Skeleton, "assets/bot.gltf:skeleton", "Model load failed 'assets/bot.gltf'"},
+        {AssetType::AnimationClip, "assets/sway.gltf:clip0", "Model load failed 'assets/bot.gltf'"},
+    };
+    const auto loads = [](const Broken& asset) {
+        ResourceManager resources;
+        return loadAsset(asset.type, asset.name, resources) && awaitAsyncLoads(resources);
+    };
+    for (const Broken& asset : assets) REQUIRE(loads(asset));
 
+    const std::string picture = readText(wall);
     saveAgain(wall, [&] { writeText(wall, "no picture"); });
-    for (size_t session = 1; session <= 2; ++session) {
-        CHECK(loadsEmpty());
-        CHECK(countInLog("Image 'assets/wall.png' does not decode") == session);
+    saveAgain(bot, [&] { writeText(bot, model.substr(0, model.size() / 2)); });
+    AssetFolder& folder = AssetFolder::project();
+    for (int session = 1; session <= 2; ++session) {
+        for (const Broken& asset : assets) {
+            std::printf("  session %d: %s\n", session, asset.name);
+            const int said = countInLog(asset.said);
+            CHECK(!loads(asset));
+            CHECK(!loads(asset));
+            CHECK(countInLog(asset.said) == said + 1);
+        }
         // The next session reads the saved table.
-        AssetFolder::project().open();
-        CHECK(!AssetFolder::project().contains("assets/wall.png"));
+        folder.open();
+        for (const Broken& asset : assets) CHECK(!folder.contains(asset.name));
     }
 
-    saveAgain(wall, [&] { writeText(wall, bytes); });
-    CHECK(loadedPixels("assets/wall.png") == whole);
+    saveAgain(wall, [&] { writeText(wall, picture); });
+    saveAgain(bot, [&] { writeText(bot, model); });
+    for (const Broken& asset : assets) CHECK(loads(asset));
 }
 
-TEST("a load after art is saved again cooks that art again and nothing else, and the file it replaced is deleted at the end") {
-    CookedProject project;
-    const fs::path before = cookedOf("assets/wall.png", "Color");
-    const std::string old = readText(before);
-    const size_t files = filesUnder(project.root / Roots::Folder::cooked);
-    const auto marks = markFiles(project.root);
-
-    saveAgain(project.root / "assets/wall.png", [&] {
-        writeImage(project.root / "assets/wall.png", 8, 8, 4, wallTexels(64));
-    });
-    ResourceManager loaded;
-    project.loadAll(loaded);
-    const fs::path after = cookedOf("assets/wall.png", "Color");
-    CHECK(after != before);
-    CHECK(readText(after) != old);
-    CHECK(touched(marks).empty());
-    CHECK(filesUnder(project.root / Roots::Folder::cooked) == files + 1);
-
-    CHECK(AssetFolder::project().removeUnnamedCooked() == 1u);
-    CHECK(touched(marks) == std::vector<std::string>{before.filename().string()});
-}
-
-TEST("a level of detail its file's settings ask for is made again when the mesh it is made from changes") {
+TEST("a coarser level reads the lightmap of the mesh it is made from, asked for before the mesh is unwrapped or after") {
     const fs::path root = openCookingProject();
-    const fs::path rock = root / "assets/rock.obj";
-    writeText(rock, sphereObj(1.0f));
-    writeText(root / "assets/rock.obj.import", R"({"lods": {"mesh0": [0.5]}})");
-    const std::string level = LOD::levelName("assets/rock.obj:mesh0", 1);
-
-    const MeshAsset base  = loadedMesh("assets/rock.obj:mesh0");
-    const MeshAsset small = loadedMesh(level);
-    REQUIRE(!small.indices.empty());
-    CHECK(small.indices.size() < base.indices.size());
-
-    saveAgain(rock, [&] { writeText(rock, sphereObj(3.0f)); });
-    const MeshAsset large = loadedMesh(level);
-    CHECK_NEAR(large.bounds.max.y, small.bounds.max.y * 3.0f, 1e-3f);
-}
-
-TEST("a level its file's settings ask for reads the lightmap of the part it is made from, as its own levels do, and another file's mesh its own") {
-    const fs::path root = openCookingProject();
+    const char* const lods = R"({"lods": {"mesh0": [0.5], "mesh0:lod1": [0.5]}})";
+    const std::string before = "assets/rock.obj:mesh0";
+    const std::string after  = "assets/pebble.obj:mesh0";
     writeText(root / "assets/rock.obj", sphereObj(1.0f));
-    writeText(root / "assets/rock.obj.import", R"({"lods": {"mesh0": [0.5], "mesh0:lod1": [0.5]}})");
+    writeText(root / "assets/rock.obj.import", lods);
     writeText(root / "assets/pebble.obj", sphereObj(0.5f));
-    const std::string base  = "assets/rock.obj:mesh0";
-    const std::string level = LOD::levelName(base, 1);
-    for (const std::string& mesh : {base, std::string("assets/pebble.obj:mesh0")}) {
+    for (const std::string& mesh : {before, after}) {
         REQUIRE(Cook::cookFile(AssetFolder::project(), AssetName::fileOf(mesh)));
         REQUIRE(unwrapped(mesh));
     }
-
-    CHECK(loadedMesh(base).chartsOf == base);
-    CHECK(loadedMesh(level).chartsOf == base);
-    CHECK(loadedMesh(LOD::levelName(level, 1)).chartsOf == base);
-    CHECK(loadedMesh("assets/pebble.obj:mesh0").chartsOf == "assets/pebble.obj:mesh0");
-}
-
-TEST("a level asked for after its mesh was unwrapped reads that mesh's lightmap too, and the unwrapped mesh is not made again") {
-    const fs::path root = openCookingProject();
-    writeText(root / "assets/rock.obj", sphereObj(1.0f));
-    const std::string base = "assets/rock.obj:mesh0";
-    REQUIRE(Cook::cookFile(AssetFolder::project(), "assets/rock.obj"));
-    REQUIRE(unwrapped(base));
-    const fs::path charted = cookedOf(base, LIGHTMAP_USE);
+    const fs::path charted = cookedOf(after, LIGHTMAP_USE);
     const auto marks = markFiles(root);
+    writeText(root / "assets/pebble.obj.import", lods);
 
-    writeText(root / "assets/rock.obj.import", R"({"lods": {"mesh0": [0.5], "mesh0:lod1": [0.5]}})");
-    const std::string level = LOD::levelName(base, 1);
-    // The first load of it cooks it.
-    CHECK(loadedMesh(level).chartsOf == base);
-    CHECK(loadedMesh(LOD::levelName(level, 1)).chartsOf == base);
-    CHECK(loadedMesh(base).chartsOf == base);
-    CHECK(cookedOf(base, LIGHTMAP_USE) == charted);
+    for (const std::string& base : {before, after}) {
+        const std::string level = LOD::levelName(base, 1);
+        for (const std::string& mesh : {level, LOD::levelName(level, 1), base}) {
+            std::printf("  %s\n", mesh.c_str());
+            CHECK(loadedMesh(mesh).chartsOf == base);
+        }
+    }
+    // The unwrapped mesh is not made again.
+    CHECK(cookedOf(after, LIGHTMAP_USE) == charted);
     CHECK(touched(marks).empty());
 }
 

@@ -895,7 +895,7 @@ RenderReadiness GLBackend::readiness() const {
     readiness.readsWorld     = m_readsWorld;
     // What was let go of and is still to free is work under way too.
     readiness.rests          = m_programsReady && m_kind != FrameKind::Empty && !m_sky.awaited()
-        && bakesRest() && m_spent.count() == 0;
+        && bakesRest() && m_spent.count() == 0 && m_stream.sized();
     if (!m_programsReady) {
         const Vkm::OpenGL::ShaderCount count = Vkm::OpenGL::countShaders();
         readiness.programs = count.live;

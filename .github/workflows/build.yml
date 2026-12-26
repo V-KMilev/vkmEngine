@@ -204,6 +204,8 @@ jobs:
           VKM_GPU_REQUIRED: 1
           # Turn the anisotropic filter off. Mesa's software filter walks every texel that a pixel's footprint covers, which is thousands at a sea's horizon, so a test that draws a sea would run past its limit.
           MESA_EXTENSION_OVERRIDE: "-GL_ARB_texture_filter_anisotropic -GL_EXT_texture_filter_anisotropic"
+          # Leave the stand-ins out. They draw every program once, which takes Mesa longer than the test itself. The tests about them draw them all the same.
+          VKM_NO_STAND_INS: 1
         run: ctest --test-dir build --output-on-failure --label-regex '^gpu$' --tests-information ${{ matrix.shard }},,${{ matrix.shards }} --timeout 600
 
   use-sdk:

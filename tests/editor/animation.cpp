@@ -127,7 +127,7 @@ struct TimelineHand {
 
 } // namespace
 
-TEST("a key's dot on the timeline follows the pointer, the last one past the end of the animation too, as one undo step") {
+TEST("a key pulled on the timeline follows the pointer past the end, and the playhead stops at it") {
     Bench bench;
     openProject();
     TimelineHand hand(bench.desk, 2.0f);
@@ -147,13 +147,6 @@ TEST("a key's dot on the timeline follows the pointer, the last one past the end
     history.undo(bench.desk.scene(), bench.desk.state);
     CHECK(hand.length() == 2.0f);
     CHECK(!history.canUndo());
-}
-
-TEST("the playhead pulled past the end of the animation stands on the end exactly, where Set Key replaces the last key") {
-    Bench bench;
-    openProject();
-    TimelineHand hand(bench.desk, 2.0f);
-    const float half = (hand.last - hand.first) * 0.5f;
 
     // Between the dots, so the press takes the playhead.
     hand.press(hand.last - half);
@@ -162,6 +155,7 @@ TEST("the playhead pulled past the end of the animation stands on the end exactl
     hand.release();
     CHECK(hand.clip().time == 2.0f);
 
+    // On the end exactly, so Set Key replaces the last key.
     ImGuiID setKey = 0;
     hand.pointer.frame([&] {
         hand.panel.draw(hand.desk.ec);

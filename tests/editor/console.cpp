@@ -43,7 +43,7 @@ void append(const std::filesystem::path& file, const std::string& text) {
 
 } // namespace
 
-TEST("the Console shows the lines written since the session began, as they are written") {
+TEST("the Console shows the log since the session began, whole lines only, and one said again as a count") {
     LOG_WARNING("written before the editor opened");
     LogTail tail;
     tail.open(logPath(), logEnd());
@@ -57,51 +57,35 @@ TEST("the Console shows the lines written since the session began, as they are w
     CHECK(tail.line(0).category == "PHYSICS");
     CHECK(tail.line(0).level == Vkm::Log::Level::Warning);
 
-    LOG_ERROR("a scene would not load");
-    CHECK(poll(tail));
-    REQUIRE(tail.size() == 2);
-    CHECK(tail.line(1).category == "EDITOR");
-    CHECK(tail.line(1).level == Vkm::Log::Level::Error);
-    CHECK(!poll(tail));
-}
-
-TEST("a line said again at once is one line with its count, and the counts are by severity") {
-    LogTail tail;
-    tail.open(logPath(), logEnd());
     for (int i = 0; i < 3; ++i) LOG_WARNING("the device was lost");
     LOG_ERROR("the device was lost");
     LOG_WARNING("the device was lost");
-    poll(tail);
-
-    REQUIRE(tail.size() == 3);
-    CHECK(tail.line(0).repeats == 3);
-    CHECK(tail.line(1).repeats == 1);
-    CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Warning)] == 2);
+    CHECK(poll(tail));
+    REQUIRE(tail.size() == 4);
+    CHECK(tail.line(1).category == "EDITOR");
+    CHECK(tail.line(1).repeats == 3);
+    CHECK(tail.line(2).repeats == 1);
+    CHECK(tail.line(2).level == Vkm::Log::Level::Error);
+    CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Warning)] == 3);
     CHECK(tail.counts()[static_cast<size_t>(Vkm::Log::Level::Error)] == 1);
-}
+    CHECK(!poll(tail));
 
-TEST("a line half written waits for its end, and a log started again is read from its start") {
     const std::filesystem::path file = scratch() / "editor.log";
-    writeText(file, "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [INFO] ready\n");
-    LogTail tail;
+    writeText(file, "[2026-11-11 10:00:00.000] [VKM-ENGINE] [RENDER] [WARNING] slow fr");
     tail.open(file, 0);
-    tail.poll();
-    REQUIRE(tail.size() == 1);
-    CHECK(tail.line(0).text == "ready");
-    CHECK(tail.line(0).time == "2026-11-11 10:00:00.000");
-
-    append(file, "[2026-11-11 10:00:01.000] [VKM-ENGINE] [RENDER] [WARNING] slow fr");
     CHECK(!tail.poll());
     append(file, "ame\n");
     CHECK(tail.poll());
-    REQUIRE(tail.size() == 2);
-    CHECK(tail.line(1).text == "slow frame");
+    REQUIRE(tail.size() == 1);
+    CHECK(tail.line(0).text == "slow frame");
+    CHECK(tail.line(0).time == "2026-11-11 10:00:00.000");
 
+    // Shorter than before, as a log that is started again.
     writeText(file, "plain words\n");
-    tail.poll();
-    REQUIRE(tail.size() == 3);
-    CHECK(tail.line(2).text == "plain words");
-    CHECK(tail.line(2).level == Vkm::Log::Level::Info);
+    CHECK(tail.poll());
+    REQUIRE(tail.size() == 2);
+    CHECK(tail.line(1).text == "plain words");
+    CHECK(tail.line(1).level == Vkm::Log::Level::Info);
 }
 
 TEST("the Console's list follows new lines past a wide one and past a click on one, and its count of unseen ones leads down to them") {

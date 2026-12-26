@@ -171,6 +171,7 @@ class GLBackend : public RenderBackend {
          * @return The backend's.
          */
         const GLStandIns& standIns() const { return m_standIns; }
+        GLStandIns&       standIns()       { return m_standIns; }
 
         /**
          * @brief Every object's transform, as the last frame that read the world sent it.

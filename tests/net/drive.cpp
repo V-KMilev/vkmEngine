@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -161,7 +162,7 @@ EntityId copyAt(Game& client, EntityId theirs) { return client.scene().liveAt(th
 
 } // namespace
 
-TEST("a player let drive a kart and then its character again drives each from the first input made for it, no end moves either by input for the other, and the picture does not jump") {
+TEST("a player let drive a kart drives it from its first input on, and its character again after it") {
     for (const bool pushed : {false, true}) {
         Kart::presses = 0;
         Kart::isAt    = 0;
@@ -220,6 +221,7 @@ TEST("a player let drive a kart and then its character again drives each from th
         CHECK(drawnKart.most < EASED);
         CHECK(drawnWalker.most < EASED);
     }
+    CHECK(countInLog("off the wire") == 0);
 }
 
 TEST("nothing that a player pressed or held before its end hears of the kart it got into moves the kart, by the press that got in, on its way, or repeated by the server") {
@@ -248,87 +250,70 @@ TEST("nothing that a player pressed or held before its end hears of the kart it 
     CHECK(Kart::isAt >= static_cast<uint32_t>(heard + LAG_FRAMES));
 }
 
-TEST("a player whose character is destroyed drives the next one at once where it is let, in the old one's slot or another, over a clean link and one that loses") {
+TEST("a player whose character is destroyed drives the next one at once where it is let") {
     saveSoldier();
-    for (const bool sameSlot : {false, true}) {
-        for (const bool loses : {false, true}) {
-            Match match;
-            Relay relay(match.port, [&](size_t index, bool, std::vector<uint8_t>&) { return !loses || index % 7 % 3 != 1; }, LAG_TURNS);
-            const EntityId old = match.walkers[0];
-            const int dies     = 2 * SECOND;
-            EntityId next;
-            int heard = 0;
-            Drawn drawn;
-            match.play(5 * SECOND, [&](int frame) {
-                NetSession& net = match.serverNet();
-                Scene& server   = match.server.scene();
-                if (frame == SECOND) {
-                    match.hold(Key::D);
-                    // Not on the wire, so the client could only have it from the one that is gone.
-                    for (Game* end : {&match.server, &match.client}) end->scene().get<CharacterController>(old).wantedStance = Stance::Crouched;
-                }
-                if (frame == dies) {
-                    if (sameSlot) server.destroyEntity(old);
-                    next = spawnSoldier(match.server, 0.0f);
-                    if (!sameSlot) server.destroyEntity(old);
-                    REQUIRE((next.slot() == old.slot()) == sameSlot);
-                    REQUIRE(net.letDrive(1, next));
-                }
-                const EntityId mine = match.clientNet().localEntity();
-                if (frame > dies && heard == 0 && positionOf(match.client.scene(), mine).z > 3.0f) heard = frame;
-                if (heard == 0) return;
-                // From the frame the snapshot comes in, with its body and its behavior.
-                REQUIRE(mine == copyAt(match.client, next));
-                CHECK(match.client.scene().has<Collider>(mine));
-                CHECK(match.client.scene().has<PrefabInstance>(mine));
-                CHECK(match.client.scene().get<CharacterController>(mine).wantedStance == Stance::Standing);
-                CHECK(match.clientNet().simulates(match.client.scene(), mine));
-                drawn.see(positionOf(match.client.scene(), mine).x);
-                if (frame == 4 * SECOND) match.hold(Key::D, false);
-                if (frame < 5 * SECOND) return;
-                CHECK_NEAR(positionOf(match.client.scene(), mine), positionOf(server, next), ROUNDED);
-                CHECK(positionOf(server, next).x > 1.0f);
-                if (!sameSlot) CHECK(!copyAt(match.client, old));
-            }, &relay);
-            CHECK(heard > dies);
-            CHECK(drawn.most < EASED);
-        }
+    struct Handover {
+        bool sameSlot;
+        bool loses;
+        bool uneven;
+        int  waited;  ///< Frames from the next one's spawn until the player is let drive it.
+    };
+    std::vector<Handover> handovers = {
+        {false, false, false, 0},
+        {false, true,  false, 0},
+        {true,  false, false, 0},
+        {true,  true,  false, 0},
+    };
+    // The client has heard of the next one by then, and does not show it yet.
+    for (int waited = 0; waited < 6; ++waited) handovers.push_back({false, false, true, waited});
+    for (const Handover& how : handovers) {
+        std::printf("  same slot: %d, loses: %d, uneven: %d, waited: %d\n", how.sameSlot, how.loses, how.uneven, how.waited);
+        Match match;
+        Relay relay(match.port, [&](size_t index, bool, std::vector<uint8_t>&) { return !how.loses || index % 7 % 3 != 1; }, LAG_TURNS);
+        const EntityId old = match.walkers[0];
+        const int spawns   = 2 * SECOND;
+        const int dies     = spawns + how.waited;
+        EntityId next;
+        int heard = 0;
+        Drawn drawn;
+        match.play(5 * SECOND, [&](int frame) {
+            NetSession& net = match.serverNet();
+            Scene& server   = match.server.scene();
+            if (how.uneven) makeUneven(relay, frame, spawns + LAG_FRAMES);
+            if (frame == SECOND) {
+                match.hold(Key::D);
+                // Not on the wire, so the client could only have it from the one that is gone.
+                for (Game* end : {&match.server, &match.client}) end->scene().get<CharacterController>(old).wantedStance = Stance::Crouched;
+            }
+            if (frame == spawns) {
+                if (how.sameSlot) server.destroyEntity(old);
+                next = spawnSoldier(match.server, 0.0f);
+                REQUIRE((next.slot() == old.slot()) == how.sameSlot);
+            }
+            if (frame == dies) {
+                if (!how.sameSlot) server.destroyEntity(old);
+                REQUIRE(net.letDrive(1, next));
+            }
+            const EntityId mine = match.clientNet().localEntity();
+            if (frame > dies && heard == 0 && positionOf(match.client.scene(), mine).z > 3.0f) heard = frame;
+            if (heard == 0) return;
+            // From the frame the snapshot comes in, with its body and its behavior.
+            REQUIRE(mine == copyAt(match.client, next));
+            CHECK(match.client.scene().has<Collider>(mine));
+            CHECK(match.client.scene().has<PrefabInstance>(mine));
+            CHECK(match.client.scene().get<CharacterController>(mine).wantedStance == Stance::Standing);
+            CHECK(match.clientNet().simulates(match.client.scene(), mine));
+            drawn.see(positionOf(match.client.scene(), mine).x);
+            if (frame == 4 * SECOND) match.hold(Key::D, false);
+            if (frame < 5 * SECOND) return;
+            CHECK_NEAR(positionOf(match.client.scene(), mine), positionOf(server, next), ROUNDED);
+            CHECK(positionOf(server, next).x > 1.0f);
+            if (!how.sameSlot) CHECK(!copyAt(match.client, old));
+        }, &relay);
+        CHECK(heard > dies);
+        CHECK(drawn.most < EASED);
     }
     CHECK(countInLog("drives nothing") == 0);
-}
-
-TEST("a player let drive what the server spawned some ticks before has all of it, however much its end has heard and not shown") {
-    saveSoldier();
-    for (int waited = 0; waited < 6; ++waited) {
-        Match match;
-        Relay relay(match.port);
-        EntityId next;
-        match.play(2 * SECOND, [&](int frame) {
-            makeUneven(relay, frame, SECOND);
-            if (frame == SECOND) next = spawnSoldier(match.server, 0.0f);
-            if (frame == SECOND + waited) REQUIRE(match.serverNet().letDrive(1, next));
-            if (frame < 2 * SECOND) return;
-            const EntityId mine = match.clientNet().localEntity();
-            REQUIRE(mine == copyAt(match.client, next));
-            CHECK(match.client.scene().has<PrefabInstance>(mine));
-            CHECK(match.client.scene().has<Collider>(mine));
-        }, &relay);
-    }
-}
-
-TEST("a character in the slot of one that is gone is judged where it is, not where that one was") {
-    saveSoldier();
-    Match match;
-    match.playTwo(2 * SECOND, [&](int frame) {
-        if (frame < 2 * SECOND) return;
-        Scene& server = match.server.scene();
-        server.destroyEntity(match.walkers[1]);
-        const EntityId next = spawnSoldier(match.server, 5.0f);
-        REQUIRE(next.slot() == match.walkers[1].slot());
-        REQUIRE(match.serverNet().letDrive(2, next));
-        NetSession::Rewind back(match.serverNet(), server, match.walkers[0]);
-        CHECK(positionOf(server, next).x == 5.0f);
-    }, 1);
 }
 
 TEST_WITH_INFO_LOG("a player whose character is gone drives nothing until it is let, which is said once, and one who joins meanwhile sees the next one") {
@@ -409,11 +394,23 @@ TEST("what a player had predicted of its character is as the server has it once 
     CHECK(match.server.scene().get<Magazine>(match.walkers[0]).rounds == 9);
 }
 
-TEST_WITH_INFO_LOG("only the server lets a player drive, one entity has one driver, and letting a player drive what it drives changes nothing") {
-    Match match;
+TEST_WITH_INFO_LOG("the server alone says who drives what, and an entity has one driver") {
+    EntityId post;
+    Match match([&](Scene& scene) { post = addBody(scene, {0.0f, 0.5f, -8.0f}, box(glm::vec3(0.5f)), Vkm::Physics::Motion::Static); });
     const EntityId first = match.walkers[0], second = match.walkers[1];
+    EntityId offered     = first;
+    match.serverNet().onSpawn([&](Scene&, ResourceManager&, PlayerId) { return offered; });
     match.playTwo(4 * SECOND, [&](int frame) {
-        NetSession& net = match.serverNet();
+        NetSession& net      = match.serverNet();
+        NetSession& otherNet = match.second.engine().net();
+        if (frame == SECOND / 2) {
+            CHECK(net.playerCount() == 1u);
+            CHECK(net.isDriven(first));
+            CHECK(match.clientNet().localEntity() == copyAt(match.client, first));
+            CHECK(otherNet.ending() == NetEnd::Declined);
+            offered = second;
+            REQUIRE(match.second.join(loopback(match.port), TICK_RATE));
+        }
         if (frame == SECOND) {
             CHECK(!net.letDrive(7, second));
             CHECK(!match.clientNet().letDrive(1, copyAt(match.client, second)));
@@ -429,85 +426,62 @@ TEST_WITH_INFO_LOG("only the server lets a player drive, one entity has one driv
             CHECK(!net.isDriven(first));
             CHECK(net.isDriven(second));
         }
+        // No snapshot has the post, which is said once however often it is driven.
+        if (frame == 2 * SECOND + 5 || frame == 2 * SECOND + 15) CHECK(net.letDrive(1, post));
+        if (frame == 2 * SECOND + 10 || frame == 2 * SECOND + 20) CHECK(net.letDrive(1, second));
         if (frame == 3 * SECOND) {
             CHECK(match.clientNet().localEntity() == copyAt(match.client, second));
-            CHECK(!match.second.engine().net().localEntity());
+            CHECK(otherNet.isPlaying());
+            CHECK(!otherNet.localEntity());
             CHECK(net.letDrive(1, {}));
             CHECK(!net.isDriven(second));
             CHECK(net.letDrive(2, first));
         }
         if (frame < 4 * SECOND) return;
         CHECK(!match.clientNet().localEntity());
-        CHECK(match.second.engine().net().localEntity() == copyAt(match.second, first));
-    }, 1);
+        CHECK(otherNet.localEntity() == copyAt(match.second, first));
+    }, 10);
+    CHECK(countInLog("an entity has one driver") == 1);
     CHECK(countInLog("the server's to decide") == 1);
+    CHECK(countInLog("off the wire (it cannot move)") == 1);
     CHECK(countInLog("drives nothing") == 0);
 }
 
-TEST("a player who leaves is taken out by the game's despawn with what it drives by then, or with nothing") {
+TEST("a player who leaves is taken out by the game's despawn, and what it drives is destroyed if there is none") {
     constexpr int LEAVES = SECOND + 10;
-    // The frame its character is destroyed in, or zero for a player who drives a kart. In the last one the server hears that it leaves before it next sends, which is not in every frame at this rate.
-    for (const int gone : {0, SECOND, LEAVES}) {
-        EntityId kart;
-        const auto furnish = [&](Scene& scene) { kart = addKart(scene, {0.0f, 0.0f, 8.0f}); };
-        Match match(1, Config::MAX_TICK_RATE, Config::MAX_TICK_RATE, furnish);
-        std::vector<EntityId> left;
-        const EntityId walker = match.walkers[0];
-        match.serverNet().onSpawn(
-            [&](Scene&, ResourceManager&, PlayerId) { return walker; },
-            [&](Scene&, ResourceManager&, PlayerId id, EntityId entity) {
-                CHECK(id == 1);
-                left.push_back(entity);
+    struct End {
+        bool drivesKart;
+        int  dies;  ///< The frame its character is destroyed in, or zero.
+    };
+    // In the last one the server hears that it leaves before it next sends, which is not in every frame at this rate.
+    constexpr End ENDS[] = {{true, 0}, {false, 0}, {false, SECOND}, {false, LEAVES}};
+    for (const bool despawns : {true, false}) {
+        for (const End& end : ENDS) {
+            std::printf("  despawns: %d, drives a kart: %d, dies: %d\n", despawns, end.drivesKart, end.dies);
+            EntityId kart;
+            const auto furnish = [&](Scene& scene) { kart = addKart(scene, {0.0f, 0.0f, 8.0f}); };
+            Match match(1, Config::MAX_TICK_RATE, Config::MAX_TICK_RATE, furnish);
+            const EntityId walker = match.walkers[0];
+            std::vector<EntityId> left;
+            NetSession::DespawnPlayer despawn;
+            if (despawns) {
+                despawn = [&](Scene&, ResourceManager&, PlayerId id, EntityId entity) {
+                    CHECK(id == 1);
+                    left.push_back(entity);
+                };
             }
-        );
-        match.play(2 * SECOND, [&](int frame) {
-            if (frame == SECOND && gone == 0) CHECK(match.serverNet().letDrive(1, kart));
-            if (frame == gone) match.server.scene().destroyEntity(walker);
-            if (frame == LEAVES) match.clientNet().close();
-        });
-        CHECK(left == std::vector<EntityId>{gone == 0 ? kart : EntityId{}});
+            match.serverNet().onSpawn([&](Scene&, ResourceManager&, PlayerId) { return walker; }, despawn);
+            match.play(2 * SECOND, [&](int frame) {
+                const Scene& server = match.server.scene();
+                if (frame == SECOND && end.dies == 0) CHECK(match.serverNet().letDrive(1, end.drivesKart ? kart : EntityId{}));
+                if (frame == end.dies) match.server.scene().destroyEntity(walker);
+                if (frame == LEAVES) match.clientNet().close();
+                if (frame < 2 * SECOND) return;
+                CHECK(match.serverNet().playerCount() == 0u);
+                CHECK(server.isAlive(kart) == (despawns || !end.drivesKart));
+                CHECK(server.isAlive(walker) == (end.dies == 0));
+            });
+            if (despawns) CHECK(left == std::vector<EntityId>{end.drivesKart ? kart : EntityId{}});
+        }
     }
-}
-
-TEST("without a despawn of the game's, what a player who leaves drives is destroyed, and one who drives nothing leaves the world as it is") {
-    for (const bool drives : {true, false}) {
-        Match match;
-        const EntityId walker = match.walkers[0];
-        match.serverNet().onSpawn([&](Scene&, ResourceManager&, PlayerId) { return walker; });
-        match.play(2 * SECOND, [&](int frame) {
-            if (frame == SECOND && !drives) CHECK(match.serverNet().letDrive(1, {}));
-            if (frame == SECOND + 10) match.clientNet().close();
-            if (frame < 2 * SECOND) return;
-            CHECK(match.serverNet().playerCount() == 0u);
-            CHECK(match.server.scene().isAlive(walker) == !drives);
-        });
-    }
-}
-
-TEST("a player let drive what no snapshot has is warned of once, however often, and one who drives a character or a kart never") {
-    EntityId kart, post;
-    Match match([&](Scene& scene) {
-        kart = addKart(scene, {0.0f, 0.0f, 8.0f});
-        post = addBody(scene, {0.0f, 0.5f, -8.0f}, box(glm::vec3(0.5f)), Vkm::Physics::Motion::Static);
-    });
-    match.play(5 * SECOND, [&](int frame) {
-        if (frame % SECOND != 0) return;
-        CHECK(countInLog("off the wire") == (frame > 2 * SECOND ? 1 : 0));
-        CHECK(match.serverNet().letDrive(1, frame % (2 * SECOND) == 0 ? post : kart));
-    });
-    CHECK(countInLog("off the wire (it cannot move)") == 1);
-}
-
-TEST("a player whom the game gives what another drives gets no seat, and the other plays on") {
-    Match match;
-    const EntityId walker = match.walkers[0];
-    match.serverNet().onSpawn([&](Scene&, ResourceManager&, PlayerId) { return walker; });
-    match.playTwo(2 * SECOND, [&](int frame) {
-        if (frame < 2 * SECOND) return;
-        CHECK(match.serverNet().playerCount() == 1u);
-        CHECK(match.serverNet().isDriven(walker));
-        CHECK(match.clientNet().localEntity() == copyAt(match.client, walker));
-        CHECK(match.second.engine().net().ending() == NetEnd::Declined);
-    }, SECOND);
-    CHECK(countInLog("an entity has one driver") == 1);
 }

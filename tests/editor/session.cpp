@@ -100,7 +100,7 @@ fs::path projectOf(const char* name, int cubes) {
 
 } // namespace
 
-TEST("a scene that will not load leaves the open one as it was: its world, its path and its history") {
+TEST("a scene that will not load ends play first and leaves the open scene as it was, with its path and its history") {
     const fs::path root     = openProject();
     const std::string level = sceneFile(root, "level.json", 1);
     Bench bench;
@@ -121,9 +121,23 @@ TEST("a scene that will not load leaves the open one as it was: its world, its p
         CHECK(desk.state.document.selection.active() == added);
         CHECK(desk.state.document.commands.isDirty());
     }
+
+    // The queue stops the session, then opens the scene.
+    desk.session.save(desk.ec.frame, desk.state);
+    desk.startPlay();
+    const std::string torn = (root / Roots::Folder::scenes / "torn.json").string();
+    writeText(torn, "{ \"version\": ");
+    ScriptModule module;
+    desk.state.shell.changes.request(WorldChange::Open, torn);
+    desk.state.shell.changes.resolve(desk.ec, module);
+    desk.ec.frame.sceneChange.update(desk.ec.frame);
+    CHECK(desk.said("Load failed: scenes/torn.json"));
+    CHECK(!desk.play.isPlaying());
+    CHECK(desk.state.document.path == level);
+    CHECK(countEntities(desk.scene()) == 2);
 }
 
-TEST("a scene opened under the loading screen is read off the frame and built once the frame shown is the cover, the old world standing until it arrives") {
+TEST("the old world stands until the loading screen covers it, and an open given up for another is no failure") {
     const fs::path root     = openProject();
     const std::string level = sceneFile(root, "level.json", 1);
     const std::string other = sceneFile(root, "other.json", 3);
@@ -162,34 +176,24 @@ TEST("a scene opened under the loading screen is read off the frame and built on
         return desk.scene().epoch() != old;
     };
     WAIT_FOR(replaced());
-    desk.ec.frame.loading = nullptr;
-
     CHECK(stood);
     CHECK(desk.state.document.path == other);
     CHECK(countEntities(desk.scene()) == 3);
     CHECK(!desk.state.document.commands.canUndo());
     CHECK(desk.state.project.recentScenes.front() == other);
-}
 
-TEST("an open given up for another is said to have failed by nobody, and the other is the one that arrives") {
-    const fs::path root = openProject();
-    const std::string first  = sceneFile(root, "first.json", 1);
-    const std::string second = sceneFile(root, "second.json", 2);
-    Bench bench;
-    Desk& desk = bench.desk;
     ScriptModule module;
-    LoadingFrame cover;
-    desk.ec.frame.loading = &cover;
     for (const bool running : {false, true}) {
-        desk.session.loadPath(desk.ec.frame, desk.state, first);
-        if (running) desk.ec.frame.sceneChange.update(desk.ec.frame);
-        desk.session.loadPath(desk.ec.frame, desk.state, second);
-        WAIT_FOR(doneAtFrameStart(desk, module, [&] { return !desk.ec.frame.sceneChange.replacing(); }));
-        CHECK(desk.state.document.path == second);
-        CHECK(countEntities(desk.scene()) == 2);
+        const std::string& then = running ? other : level;
+        desk.session.loadPath(at, desk.state, running ? level : other);
+        if (running) at.sceneChange.update(at);
+        desk.session.loadPath(at, desk.state, then);
+        WAIT_FOR(doneAtFrameStart(desk, module, [&] { return !at.sceneChange.replacing(); }));
+        CHECK(desk.state.document.path == then);
+        CHECK(countEntities(desk.scene()) == (running ? 3 : 1));
         CHECK(!desk.said("Load failed"));
     }
-    desk.ec.frame.loading = nullptr;
+    at.loading = nullptr;
 }
 
 TEST("an open is a clean break: history, selection, eye and lock go, and an import no scene names stays behind") {
@@ -222,7 +226,7 @@ TEST("an open is a clean break: history, selection, eye and lock go, and an impo
     CHECK(desk.state.project.recentScenes.front() == other);
 }
 
-TEST("a copy pastes under its parent in its own scene, and in another at the root where it stood") {
+TEST("a copy pastes with its parent and its references in its own scene, and with neither in another, where it stood") {
     const fs::path root     = openProject();
     const std::string level = sceneFile(root, "level.json", 0);
     const std::string other = sceneFile(root, "other.json", 3);
@@ -233,32 +237,42 @@ TEST("a copy pastes under its parent in its own scene, and in another at the roo
     const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
     scene.get<Transform>(holder).position = {10.0f, 0.0f, 0.0f};
     const EntityId cube = createEntity(desk.ec, EntityKind::Cube, holder);
+    scene.add(cube, Joint{}).connected = holder;
     const auto worldAt  = [&](EntityId id) { return glm::vec3(
         HierarchyOperations::computeWorldMatrix(scene, id)[3]
     ); };
+    const auto pasted = [&] {
+        paste(desk.ec);
+        const EntityId active = desk.state.document.selection.active();
+        REQUIRE(active);
+        return active;
+    };
 
     desk.state.document.selection.select(cube);
     copySelection(desk.ec);
-    paste(desk.ec);
-    const EntityId here = desk.state.document.selection.active();
-    REQUIRE(here);
+    const EntityId here = pasted();
     CHECK(here != cube);
     CHECK(scene.get<Hierarchy>(here).parent() == holder);
+    CHECK(scene.get<Joint>(here).connected == holder);
     CHECK_NEAR(worldAt(here), glm::vec3(10.0f, 0.0f, 0.0f), 1e-5f);
+    desk.startPlay();
+    desk.stop();
+    CHECK(scene.get<Joint>(pasted()).connected == holder);
+    scene.destroyEntity(holder);
+    CHECK(!scene.get<Joint>(pasted()).connected);
 
     // The entities of another scene hold the slots that the copy's parent had, and none of them is that parent.
     desk.open(other);
-    paste(desk.ec);
-    const EntityId there = desk.state.document.selection.active();
-    REQUIRE(there);
+    const EntityId there  = pasted();
     const Hierarchy* link = scene.tryGet<Hierarchy>(there);
     CHECK(!(link && link->parent()));
+    CHECK(!scene.get<Joint>(there).connected);
     CHECK_NEAR(worldAt(there), glm::vec3(10.0f, 0.0f, 0.0f), 1e-5f);
     CHECK(desk.resources().isAlive(scene.get<Mesh>(there).mesh));
     CHECK(desk.state.document.commands.undoDepth() == 1);
 }
 
-TEST("what would throw a dirty scene away asks first: Save writes it before going on, Cancel keeps it") {
+TEST("what would throw a dirty scene away asks first: Save writes it, by a new name if it has none, and Cancel keeps it") {
     const fs::path root     = openProject();
     const std::string level = sceneFile(root, "level.json", 1);
     const std::string other = sceneFile(root, "other.json", 3);
@@ -285,12 +299,15 @@ TEST("what would throw a dirty scene away asks first: Save writes it before goin
     CHECK(desk.state.document.path == level);
     CHECK(countEntities(desk.scene()) == 2);
 
+    const auto press = [&](ImGuiKey key) {
+        pointer.key(key, true);
+        frame();
+        pointer.key(key, false);
+        frame();
+    };
     // A Cancel drops only the change that was asked about, and then the next one is asked about.
     const auto cancels = [&] {
-        pointer.key(ImGuiKey_Escape, true);
-        frame();
-        pointer.key(ImGuiKey_Escape, false);
-        frame();
+        press(ImGuiKey_Escape);
         frame();
         return desk.state.shell.changes.pending();
     };
@@ -302,10 +319,7 @@ TEST("what would throw a dirty scene away asks first: Save writes it before goin
 
     desk.state.shell.changes.request(WorldChange::Open, other);
     frame();
-    pointer.key(ImGuiKey_Enter, true);
-    frame();
-    pointer.key(ImGuiKey_Enter, false);
-    frame();
+    press(ImGuiKey_Enter);
     CHECK(desk.state.document.path == other);
     CHECK(countEntities(desk.scene()) == 3);
     Scene written;
@@ -316,36 +330,18 @@ TEST("what would throw a dirty scene away asks first: Save writes it before goin
     desk.state.shell.changes.request(WorldChange::New);
     frame();
     CHECK(desk.state.shell.changes.pending() == WorldChange::None);
-    CHECK(desk.state.document.path.empty());
-}
+    REQUIRE(desk.state.document.path.empty());
 
-TEST("a Save the prompt answers for an untitled scene waits for its name, and backing out drops the request") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    ScriptModule module;
+    // The new scene has no file, so its Save asks for a name, and the change waits for that.
     createEntity(desk.ec, EntityKind::Cube);
-    Pointer pointer;
-    const auto frame = [&](ImGuiKey key) {
-        desk.state.shell.changes.resolve(desk.ec, module);
-        if (key != ImGuiKey_None) pointer.key(key, true);
-        pointer.frame([&] { desk.drawDialogs(); });
-        if (key != ImGuiKey_None) pointer.key(key, false);
-    };
-
+    const int entities = countEntities(desk.scene());
     desk.state.shell.changes.request(WorldChange::New);
-    frame(ImGuiKey_None);
-    frame(ImGuiKey_Enter);
-    // Save was chosen. The scene has no file, so Save As asks for one, and the New waits for it.
-    frame(ImGuiKey_None);
-    frame(ImGuiKey_None);
+    frame();
+    press(ImGuiKey_Enter);
+    frame();
     CHECK(desk.state.shell.changes.pending() == WorldChange::New);
-    CHECK(countEntities(desk.scene()) == 1);
-
-    frame(ImGuiKey_Escape);
-    frame(ImGuiKey_None);
-    CHECK(desk.state.shell.changes.pending() == WorldChange::None);
-    CHECK(countEntities(desk.scene()) == 1);
+    CHECK(cancels() == WorldChange::None);
+    CHECK(countEntities(desk.scene()) == entities);
     CHECK(desk.state.document.commands.isDirty());
 }
 
@@ -465,101 +461,7 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     copy.clear();
 }
 
-TEST("a pasted entity refers to what its original refers to, in its own scene and after Stop, and to none of it once that is gone or in another scene") {
-    const fs::path root     = openProject();
-    const std::string level = sceneFile(root, "level.json", 0);
-    const std::string other = sceneFile(root, "other.json", 3);
-    Bench bench;
-    Desk& desk   = bench.desk;
-    Scene& scene = desk.scene();
-    desk.open(level);
-    const EntityId post = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId gate = createEntity(desk.ec, EntityKind::Cube, post);
-    scene.add(gate, Joint{}).connected = post;
-    desk.state.document.selection.select(gate);
-    copySelection(desk.ec);
-    const auto pastedTo = [&] {
-        paste(desk.ec);
-        return scene.get<Joint>(desk.state.document.selection.active()).connected;
-    };
-
-    CHECK(pastedTo() == post);
-    desk.startPlay();
-    desk.stop();
-    CHECK(pastedTo() == post);
-    scene.destroyEntity(post);
-    CHECK(!pastedTo());
-    // The entities of another scene hold the slot that the post had.
-    desk.open(other);
-    CHECK(!pastedTo());
-}
-
-TEST("a scene asked in a play session is opened over the authored world, Stop first: one that will not load leaves that world in Edit mode") {
-    const fs::path root     = openProject();
-    const std::string level = sceneFile(root, "level.json", 1);
-    Bench bench;
-    Desk& desk = bench.desk;
-    desk.open(level);
-    desk.startPlay();
-
-    // The queue stops the session, then opens the scene.
-    const std::string broken = (root / Roots::Folder::scenes / "broken.json").string();
-    writeText(broken, "{ \"version\": ");
-    ScriptModule module;
-    desk.state.shell.changes.request(WorldChange::Open, broken);
-    desk.state.shell.changes.resolve(desk.ec, module);
-    desk.ec.frame.sceneChange.update(desk.ec.frame);
-    CHECK(desk.said("Load failed: scenes/broken.json"));
-    CHECK(!desk.play.isPlaying());
-    CHECK(desk.state.document.path == level);
-    CHECK(countEntities(desk.scene()) == 1);
-}
-
-TEST("a project whose project.json does not read opens with its defaults, and says so") {
-    const fs::path root = openProject();
-    writeText(root / Project::FILE, "{ \"name\": ");
-    Bench bench;
-    Desk& desk = bench.desk;
-    ScriptModule module;
-    REQUIRE(ProjectController::open(desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
-    CHECK(desk.said("project.json did not read"));
-}
-
-TEST("a project's first world opens as a game's, under the loading screen, its path taken as it arrives") {
-    const fs::path root = openProject();
-    Scene one;
-    one.add(one.createEntity(), Transform{});
-    const std::string entry = (root / Roots::Folder::scenes / "one.json").string();
-    REQUIRE(SceneSerializer::save(one, ResourceManager{}, entry));
-    writeText(root / Project::FILE, R"({"name": "one", "entryScene": "scenes/one.json"})");
-
-    Bench bench;
-    Desk& desk = bench.desk;
-    LoadingFrame cover;
-    desk.ec.frame.loading = &cover;
-    ScriptModule module;
-    REQUIRE(ProjectController::open(desk.ec, module, root.string(), Requested));
-    SceneChange& change = desk.ec.frame.sceneChange;
-    CHECK(change.covered());
-    uint32_t frames = 0;
-    const auto loaded = [&] {
-        CHECK(desk.state.document.path.empty());
-        beginWork(desk.ec.frame);
-        change.update(desk.ec.frame);
-        ++frames;
-        return desk.scene().entityCount() > 0u;
-    };
-    WAIT_FOR(loaded());
-    desk.ec.frame.loading = nullptr;
-
-    CHECK(desk.scene().entityCount() == 1u);
-    CHECK(frames > SceneChange::COVERED_FRAMES);
-    CHECK(desk.state.document.path == entry);
-    CHECK(desk.state.project.recentScenes.front() == entry);
-    CHECK(!desk.state.document.commands.isDirty());
-}
-
-TEST("a project asked for while another's first world is on its way in opens once that is in, with its own first world, and what was asked of the other goes") {
+TEST("a project's first world opens under the loading screen, and a project asked for meanwhile follows with its own") {
     // Both entry scenes have the same name, so one could be mistaken for the other.
     const fs::path two = projectOf("two", 3);
     const fs::path one = projectOf("one", 1);
@@ -570,6 +472,8 @@ TEST("a project asked for while another's first world is on its way in opens onc
     ScriptModule module;
     REQUIRE(ProjectController::open(desk.ec, module, one.string(), Requested));
     REQUIRE(desk.ec.frame.sceneChange.replacing());
+    CHECK(desk.ec.frame.sceneChange.covered());
+    CHECK(desk.state.document.path.empty());
 
     // As when `vkm new` ends, which may be while a world is covered.
     desk.state.shell.changes.request(WorldChange::OpenProject, two.string());
@@ -581,6 +485,8 @@ TEST("a project asked for while another's first world is on its way in opens onc
     desk.ec.frame.loading = nullptr;
 
     CHECK(countEntities(desk.scene()) == 3);
+    CHECK(desk.state.project.recentScenes.front() == second);
+    CHECK(!desk.state.document.commands.isDirty());
     CHECK(fs::equivalent(Roots::projectRoot(), two));
     // Neither scene failed to load, and the default scene did not stand in.
     CHECK(drainErrorReports().empty());
@@ -685,7 +591,7 @@ TEST("a project's cook goes with it: its job in hand ends in the project it was 
     CHECK(countInLog("given up: the job behind") == 1);
 }
 
-TEST("an entry scene that will not load leaves the default scene with no path and says so, and none named opens it as New does") {
+TEST("the default scene stands in for an entry scene that will not load, which is said, and for one never named") {
     const fs::path root = openProject();
     writeText(root / Project::FILE, R"({"name": "Broken", "entryScene": "scenes/gone.json"})");
     ScriptModule module;
@@ -701,10 +607,13 @@ TEST("an entry scene that will not load leaves the default scene with no path an
     REQUIRE(said.size() == 1u);
     CHECK(said[0].source == "scenes/gone.json");
 
-    writeText(root / Project::FILE, R"({"name": "Empty"})");
-    Bench empty;
-    REQUIRE(ProjectController::open(empty.desk.ec, module, root.string(), Requested));
-    empty.desk.ec.frame.sceneChange.update(empty.desk.ec.frame);
-    CHECK(empty.desk.scene().entityCount() == failed.desk.scene().entityCount());
-    CHECK(empty.desk.state.document.path.empty());
+    for (const bool reads : {true, false}) {
+        writeText(root / Project::FILE, reads ? R"({"name": "Empty"})" : R"({"name": )");
+        Bench empty;
+        REQUIRE(ProjectController::open(empty.desk.ec, module, root.string(), Requested));
+        empty.desk.ec.frame.sceneChange.update(empty.desk.ec.frame);
+        CHECK(empty.desk.scene().entityCount() == failed.desk.scene().entityCount());
+        CHECK(empty.desk.state.document.path.empty());
+        CHECK(empty.desk.said("project.json did not read") == !reads);
+    }
 }

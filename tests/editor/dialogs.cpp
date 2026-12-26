@@ -1,7 +1,6 @@
 // The editor's dialogs as a person uses them, through ImGui without a window.
 
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <string>
 
@@ -170,87 +169,55 @@ TEST("what stands open of a project, or was requested and not drawn yet, goes wi
     CHECK(!ImGui::GetTopMostPopupModal());
 }
 
-TEST("Save Scene As offers a name that no scene has, after the open scene's own, so Enter writes over none") {
+TEST("Save Scene As offers a free name and makes a typed one a file name that any system takes, and Open Scene lists it") {
     const std::filesystem::path root   = openProject();
     const std::filesystem::path scenes = root / Roots::Folder::scenes;
     writeText(scenes / "scene.json", "another scene");
     Bench bench;
     Desk& desk = bench.desk;
     Pointer pointer;
-    const auto takeTheOffer = [&] {
+    const auto frame = [&] { pointer.frame([&] { desk.drawDialogs(); }); };
+    const auto saveAs = [&](const char* typed) {
         desk.state.shell.requests.post(Request::SaveSceneAs);
-        for (int i = 0; i < 3; ++i) pointer.frame([&] { desk.drawDialogs(); });
+        for (int i = 0; i < 3; ++i) frame();
+        // The offered name stands selected whole, so what is typed replaces it.
+        ImGui::GetIO().AddInputCharactersUTF8(typed);
+        frame();
         pointer.key(ImGuiKey_Enter, true);
-        pointer.frame([&] { desk.drawDialogs(); });
+        frame();
         pointer.key(ImGuiKey_Enter, false);
-        for (int i = 0; i < 2; ++i) pointer.frame([&] { desk.drawDialogs(); });
+        for (int i = 0; i < 2; ++i) frame();
         return std::filesystem::path(desk.state.document.path);
     };
-    CHECK(takeTheOffer() == scenes / "scene (2).json");
+    CHECK(saveAs("") == scenes / "scene (2).json");
     CHECK(holds(scenes / "scene.json", "another scene"));
+    CHECK(saveAs("levels/Level 1: The Yard") == scenes / "levels" / "Level 1 The Yard.json");
+    CHECK(saveAs("") == scenes / "levels" / "Level 1 The Yard (2).json");
 
-    desk.session.saveAs(desk.ec.frame, desk.state, (scenes / "levels" / "yard.json").string());
-    CHECK(takeTheOffer() == scenes / "levels" / "yard (2).json");
+    desk.state.shell.requests.post(Request::OpenScene);
+    for (int i = 0; i < 2; ++i) frame();
+    ImGuiWindow* list = nullptr;
+    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+        if (std::string(window->Name).find("##AssetPickerList") != std::string::npos) list = window;
+    }
+    REQUIRE(list != nullptr);
+    ImGui::ActivateItemByID(list->GetID("scenes/levels/Level 1 The Yard.json"));
+    for (int i = 0; i < 2; ++i) frame();
+    ImGui::ActivateItemByID(ImGui::FindWindowByName("Open Scene")->GetID("Open"));
+    frame();
+    CHECK(desk.state.shell.changes.pending() == WorldChange::Open);
 }
 
-TEST("Save Scene As names a file that both Windows and Linux take, in the folder that is typed with it") {
-    const std::filesystem::path root = openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    desk.state.shell.requests.post(Request::SaveSceneAs);
-    for (int i = 0; i < 3; ++i) pointer.frame([&] { desk.drawDialogs(); });
-    // The field stands selected whole, so what is typed replaces it.
-    ImGui::GetIO().AddInputCharactersUTF8("levels/Level 1: The Yard");
-    pointer.frame([&] { desk.drawDialogs(); });
-    pointer.key(ImGuiKey_Enter, true);
-    pointer.frame([&] { desk.drawDialogs(); });
-    pointer.key(ImGuiKey_Enter, false);
-    for (int i = 0; i < 2; ++i) pointer.frame([&] { desk.drawDialogs(); });
-    CHECK(std::filesystem::exists(root / Roots::Folder::scenes / "levels" / "Level 1 The Yard.json"));
-}
-
-TEST("New Project makes a folder of what a folder's name can hold of the one typed, and none of spaces alone") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    // Nothing makes this folder, so every name in it is free.
-    const std::filesystem::path games = std::filesystem::temp_directory_path() / scratch().filename();
-    desk.state.person.recentProjects = {(games / "harbor").string()};
-    Pointer pointer;
-    NewProjectDialog dialog;
-    const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
-    const auto press = [&](ImGuiKey key) {
-        pointer.key(key, true);
-        frame();
-        pointer.key(key, false);
-        frame();
-    };
-    const auto create = [&](const char* name) {
-        desk.state.shell.requests.post(NewProject{});
-        // The dialog opens, its field asks for the keyboard, and the field gets it.
-        for (int i = 0; i < 3; ++i) frame();
-        ImGui::GetIO().AddInputCharactersUTF8(name);
-        frame();
-        press(ImGuiKey_Enter);
-        return desk.state.shell.requests.consume<VkmRun>();
-    };
-
-    CHECK(!create("  "));
-    press(ImGuiKey_Escape);
-    const std::optional<VkmRun> made = create("Hidden/Garden? ");
-    REQUIRE(made);
-    REQUIRE(made->words.size() > 1);
-    CHECK(std::filesystem::path(made->words[1]) == games / "HiddenGarden");
-}
-
-TEST("New Project keeps its dialog open over a folder that holds files, which vkm refuses, and makes one in an empty folder") {
+TEST("New Project makes a folder of the typed name, and asks again over an empty one or a folder that holds files") {
     openProject();
     const std::filesystem::path games = scratch() / "games";
     writeText(games / "harbor" / "notes.txt", "");
     std::filesystem::create_directories(games / "dock");
     Bench bench;
     Desk& desk = bench.desk;
+    // A new project is offered beside the last one. Nothing makes this folder, so every name in it is free.
+    const std::filesystem::path beside = std::filesystem::temp_directory_path() / scratch().filename();
+    desk.state.person.recentProjects = {(beside / "harbor").string()};
     Pointer pointer;
     NewProjectDialog dialog;
     const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
@@ -270,27 +237,37 @@ TEST("New Project keeps its dialog open over a folder that holds files, which vk
         ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
         frame();
     };
-    const auto create = [&](const std::string& name) {
-        type("##NewProjectName", name);
+    const auto enter = [&] {
         for (const bool down : {true, false}) {
             pointer.key(ImGuiKey_Enter, down);
             frame();
         }
         return desk.state.shell.requests.consume<VkmRun>();
     };
+    const auto create = [&](const std::string& name) {
+        type("##NewProjectName", name);
+        return enter();
+    };
+
+    const auto isMade = [](const std::optional<VkmRun>& run, const std::filesystem::path& folder) {
+        return run && run->words.size() > 1 && std::filesystem::path(run->words[1]) == folder;
+    };
 
     desk.state.shell.requests.post(NewProject{});
+    // The dialog opens, its field asks for the keyboard, and the field gets it.
+    for (int i = 0; i < 3; ++i) frame();
+    ImGui::GetIO().AddInputCharactersUTF8("  ");
     frame();
-    frame();
+    CHECK(!enter());
+    CHECK(isMade(create("Hidden/Garden? "), beside / "HiddenGarden"));
+    CHECK(widthOf("New Project") == 0.0f);
+
+    desk.state.shell.requests.post(NewProject{});
+    for (int i = 0; i < 2; ++i) frame();
     type("##NewProjectParent", games.string());
     CHECK(!create("harbor"));
     CHECK(widthOf("New Project") > 0.0f);
-
-    const std::optional<VkmRun> made = create("dock");
-    REQUIRE(made);
-    REQUIRE(made->words.size() > 1);
-    CHECK(std::filesystem::path(made->words[1]) == games / "dock");
-    CHECK(widthOf("New Project") == 0.0f);
+    CHECK(isMade(create("dock"), games / "dock"));
 }
 
 TEST("Enter at the unsaved-changes prompt saves, wherever the keyboard last stood") {

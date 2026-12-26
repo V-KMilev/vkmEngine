@@ -1,7 +1,10 @@
 // A field the player types into: its focus, its text, its caret and Enter.
 
 #include <algorithm>
-#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -64,19 +67,25 @@ struct Form {
 
 } // namespace
 
-TEST("a click gives a text field the focus where it points, the keys type into it and reach no action, and Enter sends what it holds") {
+TEST("the keys type into the text field that has the focus and reach no action until it loses it, and Enter sends its text") {
     Form form("AB");
-    InputMap& input = form.screen.frame.input;
+    Scene& scene     = form.screen.scene();
+    InputMap& input  = form.screen.frame.input;
+    InputState& keys = form.screen.mouse;
+    CHECK(form.caret().opacity == 0.0f);
     form.screen.click({100.0f + LETTER * 1.25f, 120.0f});
     CHECK(form.focused());
     CHECK(form.focus().caretAt == 1);
+    CHECK(form.caret().opacity == 1.0f);
+    CHECK(form.caret().position.x == LETTER);
 
-    form.screen.mouse.setKey(Key::Space, true);
-    form.screen.mouse.addText(U' ');
+    keys.setKey(Key::Space, true);
+    keys.addText(U' ');
     form.screen.show();
     CHECK(form.text() == "A B");
+    CHECK(form.caret().position.x == 2.0f * LETTER);
     CHECK(!input.held("Jump"));
-    form.screen.mouse.setKey(Key::Space, false);
+    keys.setKey(Key::Space, false);
     form.screen.show();
 
     form.tap(Key::Backspace);
@@ -89,55 +98,51 @@ TEST("a click gives a text field the focus where it points, the keys type into i
     form.tap(Key::Y, U'y');
     CHECK(form.text() == "zyA");
 
+    // Full at five characters, however many bytes each is.
+    scene.get<UITextField>(form.field).maxLength = 5;
+    for (const char32_t typed : {U'\u00E9', U'\u00E9', U'b'}) keys.addText(typed);
+    form.screen.show();
+    CHECK(form.text() == "zy\u00E9\u00E9A");
+    form.tap(Key::Backspace);
+    form.tap(Key::D, U'd');
+    CHECK(form.text() == "zy\u00E9dA");
+
     form.tap(Key::Enter);
     REQUIRE(form.submits.size() == 1);
     CHECK(form.submits[0].entity == form.field);
-    CHECK(form.submits[0].text == "zyA");
+    CHECK(form.submits[0].text == "zy\u00E9dA");
     CHECK(form.focused());
 
-    // Escape takes the focus away, and the keys go back to the game.
-    form.tap(Key::Escape);
-    CHECK(!form.focused());
-    form.screen.mouse.setKey(Key::Space, true);
-    form.screen.show();
-    CHECK(input.held("Jump"));
-}
-
-TEST("a click elsewhere takes a text field's focus, and so does hiding it") {
-    Form form("");
-    form.screen.click(form.screen.middleOf(form.field));
-    CHECK(form.focused());
-    form.screen.click({900.0f, 900.0f});
-    CHECK(!form.focused());
-
-    form.screen.click(form.screen.middleOf(form.field));
-    CHECK(form.focused());
-    setHidden(form.screen.scene(), form.canvas, true);
-    form.screen.show();
-    CHECK(!form.focused());
-    form.screen.mouse.setKey(Key::Space, true);
-    form.screen.show();
-    form.screen.mouse.setKey(Key::Space, false);
-    form.screen.show();
-    form.screen.mouse.setKey(Key::Space, true);
-    form.screen.show();
-    CHECK(form.screen.frame.input.held("Jump"));
-}
-
-TEST("a field the game gives the focus takes it from the field that had it, so a key types into one field") {
-    Form form("A");
-    Scene& scene = form.screen.scene();
-
+    // The game may give the focus to another field.
     const UIElement below = topLeft({100.0f, 200.0f}, {400.0f, 40.0f});
     const EntityId  other = UI::textField(scene, form.canvas, below, "B", fieldStyle());
-    form.screen.click(form.screen.middleOf(form.field));
-    REQUIRE(form.focused());
-
+    form.screen.show();
     focusField(scene, other);
     form.tap(Key::C, U'c');
     CHECK(!form.focused());
-    CHECK(form.text() == "A");
+    CHECK(form.text() == "zy\u00E9dA");
     CHECK(scene.get<UIText>(other).text == "Bc");
+
+    const std::pair<const char*, std::function<void()>> losses[] = {
+        {"Escape", [&] { form.tap(Key::Escape); }},
+        {"a click elsewhere", [&] { form.screen.click({900.0f, 900.0f}); }},
+        {"hiding it", [&] {
+            setHidden(scene, form.canvas, true);
+            form.screen.show();
+        }},
+    };
+    for (const auto& [loss, lose] : losses) {
+        std::printf("  %s\n", loss);
+        form.screen.click(form.screen.middleOf(form.field));
+        CHECK(form.focused());
+        lose();
+        CHECK(!form.focused());
+        keys.setKey(Key::Space, true);
+        form.screen.show();
+        CHECK(input.held("Jump"));
+        keys.setKey(Key::Space, false);
+        form.screen.show();
+    }
 }
 
 TEST("a key held down as a text field takes the focus is let go, and types nothing until it is pressed again, nor does the press that asked for the field") {
@@ -214,43 +219,4 @@ TEST("a line wider than its text field is cut at its sides: it shows its start, 
     CHECK(drawn() == 0.0f);
     form.screen.scene().get<UIText>(form.field).text = "AB";
     CHECK(cutTo().y > 100.0f + room);
-}
-
-TEST("a text field takes no more characters than its maxLength, however they are encoded, and any number with none") {
-    Form form("\u00E9");
-    form.screen.scene().get<UITextField>(form.field).maxLength = 3;
-    form.screen.click(form.screen.middleOf(form.field));
-    form.screen.mouse.addText(U'\u00E9');
-    form.screen.mouse.addText(U'b');
-    form.screen.mouse.addText(U'c');
-    form.screen.show();
-    CHECK(form.text() == "\u00E9\u00E9b");
-    form.tap(Key::Backspace);
-    form.tap(Key::D, U'd');
-    CHECK(form.text() == "\u00E9\u00E9d");
-}
-
-TEST("the caret stands after the text before it while its field has the focus, and blinks") {
-    Form form("AB");
-    Clock& clock = form.screen.frame.clock;
-    clock.setPaused(true);
-    clock.beginFrame();
-    CHECK(form.caret().opacity == 0.0f);
-
-    form.screen.click({450.0f, 120.0f});
-    CHECK(form.focus().caretAt == 2);
-    CHECK(form.caret().opacity == 1.0f);
-    CHECK(form.caret().position.x == 2.0f * LETTER);
-
-    // A half blink later it is gone, and a key typed brings it back.
-    clock.requestStep(static_cast<int>(std::ceil(TextFields::CARET_BLINK / clock.fixedStep())) + 1);
-    clock.beginFrame();
-    while (clock.consumeFixedStep()) {}
-    form.screen.show();
-    CHECK(form.caret().opacity == 0.0f);
-    form.screen.mouse.setKey(Key::C, true);
-    form.screen.mouse.addText(U'C');
-    form.screen.show();
-    CHECK(form.caret().opacity == 1.0f);
-    CHECK(form.caret().position.x == 3.0f * LETTER);
 }

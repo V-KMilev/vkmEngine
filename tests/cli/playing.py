@@ -82,17 +82,16 @@ class Playing(unittest.TestCase):
                 ended = stop
         return root, ended, said.getvalue()
 
-    def test_a_player_starts_once_the_server_says_it_serves_and_its_lines_are_passed_on(self):
+    def test_a_player_starts_once_the_server_says_that_it_serves_and_not_before(self):
         _, ended, said = self.play("plays")
         self.assertEqual(ended, 0, said)
         self.assertIn("booting\nServing 'game'", said)
 
-    def test_no_player_starts_on_a_server_that_ends_before_it_serves(self):
+        # Given a port, HOST ends before it serves.
         root, ended, said = self.play("refused", port=27015)
         self.assertIsInstance(ended, SystemExit)
         self.assertIn("booting\nvkm: the server exited before any player started (code 7)", said)
         self.assertFalse((root / "came").exists())
-
 
 class Stopping(unittest.TestCase):
     def listening(self, name: str, goodbye: float):
@@ -126,26 +125,19 @@ class Stopping(unittest.TestCase):
             shell.run([sys.executable, "-c", "import pathlib, sys, time; time.sleep(4); pathlib.Path(sys.argv[1]).touch()", ended])
         self.assertFalse(ended.exists())
 
-    def test_a_program_that_listens_for_a_stop_is_asked_and_waited_for(self):
-        program, goodbye = self.listening("asked", 0.5)
-        shell.stop(program)
-        self.assertEqual(program.returncode, 0)
-        self.assertTrue(goodbye.exists())
+    def test_a_program_that_listens_for_a_stop_is_waited_for_and_any_other_is_ended(self):
+        for name, goodbye, timeout, leaves in (("asked", 0.5, shell.STOP_TIMEOUT, True), ("deaf", 60, 0.1, False)):
+            with self.subTest(name), mock.patch.object(shell, "STOP_TIMEOUT", timeout):
+                program, said = self.listening(name, goodbye)
+                shell.stop(program)
+                self.assertEqual(program.returncode == 0, leaves, program.returncode)
+                self.assertEqual(said.exists(), leaves)
 
-    def test_a_program_that_does_not_stop_when_asked_is_ended(self):
-        program, goodbye = self.listening("deaf", 60)
-        with mock.patch.object(shell, "STOP_TIMEOUT", 0.1):
-            shell.stop(program)
-        self.assertNotEqual(program.returncode, 0)
-        self.assertFalse(goodbye.exists())
-
-    def test_a_program_that_listens_for_no_stop_is_ended_at_once(self):
         # Without a limit, one that is only waited for ends by itself, with 0.
         program = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
         with mock.patch.object(shell, "STOP_TIMEOUT", None):
             shell.stop(program)
         self.assertNotEqual(program.returncode, 0)
-
 
 if __name__ == "__main__":
     _vkm.main()

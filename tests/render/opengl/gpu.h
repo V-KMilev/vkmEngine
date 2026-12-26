@@ -171,7 +171,7 @@ class OffscreenBackend;  ///< The editor's backend, drawing into the off-screen 
 /**
  * @brief A headless game drawn on the GPU through the editor's backend, at the off-screen surface's size.
  *
- * It has no splash unless a test adds SplashSystem.
+ * It has no splash unless a test adds SplashSystem, and draws no stand-ins with VKM_NO_STAND_INS=1. A test in which the driver logged an error fails as it ends.
  */
 class Screen {
     public:
@@ -244,6 +244,9 @@ class Screen {
          * Also written to the test's directory as frame_<n>.png.
          */
         Picture picture() const;
+
+        /// Has the stand-ins drawn where VKM_NO_STAND_INS=1 leaves them out: for a test about them, before its world runs.
+        void drawStandIns();
 
         /// The renderer's readiness, as its last frame left it.
         Engine::RenderReadiness readiness() const;

@@ -58,7 +58,7 @@ glm::vec3 birthOf(const Particle& p) { return p.position - p.velocity * p.age; }
 
 } // namespace
 
-TEST("an emitter bears its rate a second, its rate a meter it travels and its burst") {
+TEST("an emitter bears its rate a second, its rate a meter and its burst, up to the most particles that it may hold") {
     Game game;
     Scene& scene = game.scene();
     const EntityId timed = addEmitter(scene);
@@ -68,31 +68,16 @@ TEST("an emitter bears its rate a second, its rate a meter it travels and its bu
     const EntityId burst = addEmitter(scene, {0.0f, 0.0f, 10.0f});
     scene.get<ParticleEmitter>(burst).emitting = false;
     scene.get<ParticleEmitter>(burst).burst    = 50;
-
-    Watch& seen = watch(game);
-    size_t burstAfterOne = 0;
-    game.run(60, [&](int frame) {
-        scene.get<Transform>(trailing).position.x += 0.1f;
-        if (frame == 1) burstAfterOne = particlesOf(seen, burst).size();
-    });
-
-    CHECK(particlesOf(seen, timed).size() == 30);
-    CHECK(particlesOf(seen, trailing).size() >= 23);
-    CHECK(particlesOf(seen, trailing).size() <= 24);
-    CHECK(burstAfterOne == 50);
-    CHECK(particlesOf(seen, burst).size() == 50);
-}
-
-TEST("an emitter holds no more than MAX_PARTICLES, and the log names it the first time that one does not fit") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId flood = addEmitter(scene);
+    const EntityId flood = addEmitter(scene, {0.0f, 0.0f, 15.0f});
     scene.add(flood, makeName("Flood"));
     scene.get<ParticleEmitter>(flood).burst = ParticleEmitter::MAX_PARTICLES;
 
     Watch& seen = watch(game);
-    size_t most = 0;
-    game.run(6, [&](int frame) {
+    size_t burstAfterOne = 0;
+    size_t most          = 0;
+    game.run(60, [&](int frame) {
+        scene.get<Transform>(trailing).position.x += 0.1f;
+        if (frame == 1) burstAfterOne = particlesOf(seen, burst).size();
         most = std::max(most, particlesOf(seen, flood).size());
         if (frame != 3) return;
         // Full to the last one, but none was turned away yet.
@@ -101,6 +86,11 @@ TEST("an emitter holds no more than MAX_PARTICLES, and the log names it the firs
         scene.get<ParticleEmitter>(flood).rate = 1000.0f;
     });
 
+    CHECK(particlesOf(seen, timed).size() == 30);
+    CHECK(particlesOf(seen, trailing).size() >= 23);
+    CHECK(particlesOf(seen, trailing).size() <= 24);
+    CHECK(burstAfterOne == 50);
+    CHECK(particlesOf(seen, burst).size() == 50);
     CHECK(most == ParticleEmitter::MAX_PARTICLES);
     CHECK(countInLog("Emitter 'Flood'") == 1);
 }

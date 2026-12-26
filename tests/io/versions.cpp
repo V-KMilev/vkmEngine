@@ -1,7 +1,10 @@
 // What a scene or prefab file needs in order to load. Anything else is refused whole.
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <string>
 
 #include <nlohmann/json.hpp>
@@ -9,11 +12,14 @@
 #include "base/math/random.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/physics/joint.h"
+#include "ecs/component/scene/name.h"
+#include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "io/json/json_file.h"
 #include "io/project/roots.h"
 #include "io/scene/prefab.h"
+#include "io/scene/scene_load.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/resource_manager.h"
 
@@ -43,7 +49,7 @@ int newestPrefab(ResourceManager& resources) {
 
 } // namespace
 
-TEST("a scene or prefab with no sound version, or one newer than this build, is refused, and one entity of every older one loads") {
+TEST("a scene or prefab of every older version loads, and one of a newer version or of none is refused") {
     openProject();
     ResourceManager resources;
     const int scenes  = newestScene();
@@ -78,6 +84,7 @@ TEST("a scene or prefab with no sound version, or one newer than this build, is 
     refused(json(), true);
 
     for (int version = 1; version <= std::max(scenes, prefabs); ++version) {
+        std::printf("  version %d\n", version);
         Scene live;
         if (version <= scenes) {
             const json doc = {{"version", version}, {"entities", json::array({{{"id", 3}}})}};
@@ -86,41 +93,23 @@ TEST("a scene or prefab with no sound version, or one newer than this build, is 
         }
         if (version <= prefabs) {
             const std::string file = "prefabs/v" + std::to_string(version) + ".json";
-            const json doc = {{"version", version}, {"entities", json::array(
+            json doc = {{"version", version}, {"entities", json::array(
                 {{{"uid", 0}, {"components", json::object()}}}
             )}};
             writeText(Roots::resolveProjectPath(file), doc.dump());
             CHECK(Prefab::instantiate(live, resources, file));
+
+            // Before version 4 the parents were counted from 0, so a file with children is refused for its version.
+            const bool counted = version >= 4;
+            const std::string family = "family" + std::to_string(version) + ".json";
+            doc["entities"].push_back({{"uid", 1}, {"parent", counted ? 1 : 0}, {"components", json::object()}});
+            writeText(Roots::prefabs() / family, doc.dump());
+            Scene placed;
+            CHECK(static_cast<bool>(Prefab::instantiate(placed, resources, "prefabs/" + family)) == counted);
+            CHECK(placed.entityCount() == (counted ? 2u : 0u));
+            CHECK(countInLog(family + "' is version") == (counted ? 0 : 1));
         }
     }
-}
-
-TEST("a prefab of 1.0.15 with children is refused for its version, and one entity alone loads") {
-    openProject();
-    ResourceManager resources;
-    // Version 3 counted the parents from 0.
-    const json root   = {{"uid", 0}, {"components", json::object()}};
-    const json child  = {{"uid", 1}, {"parent", 0}, {"components", json::object()}};
-    const json lone   = {{"version", 3}, {"entities", json::array({root})}};
-    const json family = {{"version", 3}, {"entities", json::array({root, child})}};
-    writeText(Roots::resolveProjectPath("prefabs/lone.json"), lone.dump());
-    writeText(Roots::resolveProjectPath("prefabs/family.json"), family.dump());
-
-    Scene scene;
-    CHECK(Prefab::instantiate(scene, resources, "prefabs/lone.json"));
-    CHECK(scene.entityCount() == 1u);
-    CHECK(!Prefab::instantiate(scene, resources, "prefabs/family.json"));
-    CHECK(scene.entityCount() == 1u);
-    CHECK(countInLog("family.json' is version 3") == 1);
-    CHECK(countInLog("earlier entry") == 0);
-
-    // Version 4 counts them from 1.
-    json ported = family;
-    ported["version"]               = 4;
-    ported["entities"][1]["parent"] = 1;
-    writeText(Roots::resolveProjectPath("prefabs/ported.json"), ported.dump());
-    CHECK(Prefab::instantiate(scene, resources, "prefabs/ported.json"));
-    CHECK(scene.entityCount() == 3u);
 }
 
 TEST("a damaged scene or prefab file is refused or loads whole, and a refused one leaves the live scene be") {
@@ -215,19 +204,28 @@ TEST("a damaged scene or prefab file is refused or loads whole, and a refused on
     );
 }
 
-TEST("entity records a file cannot hold are skipped and said, and the rest of the scene loads") {
+TEST("what a file says that no scene can hold is said, and a scene loads without it while a prefab is refused") {
+    openProject();
     ResourceManager resources;
-    // Ids above what a file may claim, repeated ids, and a parent that is not there.
-    const std::string odd = R"({"version": 1, "entities": [
+    writeText(Roots::resolveProjectPath("prefabs/lamp.json"), R"({"version": 4, "entities": [
+        {"components": {}}, {"uid": 1, "parent": 1, "components": {"Light": {}}}]})");
+    // 62 bytes of 'a', then a character of two bytes, which a plain cut at the 63 bytes that a Name holds would split.
+    const std::string longest = std::string(62, 'a');
+    // Ids above what a file may claim, repeated ids, a parent that is not there, a prefab by no name, slots that no entity of an instance can take, and a name that is too long.
+    writeText(Roots::resolveProjectPath("scenes/odd.json"), R"({"version": 4, "entities": [
         {"id": 4000000000, "components": {"Light": {}}},
         {"id": 0, "components": {"Light": {}}},
         {"id": 5, "components": {"Hierarchy": {"parent": 8}}},
         {"id": 5, "components": {"Light": {}}},
         {"id": 6, "components": {"Hierarchy": {"parent": 99}, "Joint": {"connected": 77}}},
-        {"id": 8, "components": {"Hierarchy": {"parent": 5}}}]})";
+        {"id": 8, "components": {"Hierarchy": {"parent": 5}}},
+        {"id": 9, "prefab": ""},
+        {"id": 10, "prefab": "prefabs/lamp.json", "slots": {"1": 6, "head": 3}},
+        {"id": 11, "components": {"Name": {"value": ")" + longest + "\xC3\xA9" + R"(z"}}}]})");
     Scene strange;
-    REQUIRE(SceneSerializer::loadFromString(odd, strange, resources));
-    CHECK(strange.entityCount() == 3u);
+    SceneLoad load("scenes/odd.json", resources);
+    REQUIRE(load.finish(strange));
+    CHECK(strange.entityCount() == 7u);
     CHECK(strange.liveAt(5));
     CHECK(strange.liveAt(6));
     CHECK(!strange.get<Joint>(strange.liveAt(6)).connected);
@@ -237,12 +235,31 @@ TEST("entity records a file cannot hold are skipped and said, and the rest of th
     CHECK(countInLog("Parent slot 99") == 1);
     // Two entities that name each other as parent. The second link is refused.
     CHECK(countInLog("cycle") == 1);
+    // Nothing of a prefab is built on the nameless one, which would give it a Transform.
+    REQUIRE(strange.liveAt(9));
+    CHECK(!strange.has<Transform>(strange.liveAt(9)));
+    CHECK(std::string(strange.get<Name>(strange.liveAt(11)).value) == longest);
+    CHECK(countInLog("cut to") == 1);
+    // The lamp's light is built in another slot.
+    EntityId bulb;
+    HierarchyOperations::forEachChild(strange, strange.liveAt(10), [&](EntityId child) { bulb = child; });
+    REQUIRE(bulb);
+    CHECK(strange.has<Light>(bulb));
+    CHECK(countInLog("2 prefab instance slot(s)") == 1);
 
-    // A number that cannot be a uid.
-    openProject();
-    writeText(Roots::resolveProjectPath("prefabs/huge_uid.json"), R"({"version": 4, "entities": [
-        {"uid": 0, "components": {}}, {"uid": 1e300, "parent": 1, "components": {}}]})");
-    Scene into;
-    CHECK(!Prefab::instantiate(into, resources, "prefabs/huge_uid.json"));
-    CHECK(countInLog("carries no uid") == 1);
+    // A number that cannot be a uid, then no parent, the entry itself, and one past the end of the file.
+    const char* const entries[][2] = {
+        {R"({"uid": 1e300, "parent": 1, "components": {}})", "carries no uid"},
+        {R"({"uid": 1, "parent": 0, "components": {}})", "does not name an earlier entry as its parent"},
+        {R"({"uid": 1, "parent": 2, "components": {}})", "does not name an earlier entry as its parent"},
+        {R"({"uid": 1, "parent": 3, "components": {}})", "does not name an earlier entry as its parent"},
+    };
+    for (size_t i = 0; i < std::size(entries); ++i) {
+        const std::string name = "refused_" + std::to_string(i) + ".json";
+        writeText(Roots::prefabs() / name, R"({"version": 4, "entities": [{"components": {}}, )" + std::string(entries[i][0]) + "]}");
+        Scene into;
+        CHECK(!Prefab::instantiate(into, resources, "prefabs/" + name));
+        CHECK(into.entityCount() == 0u);
+        CHECK(countInLog(name + "' entry 1 " + entries[i][1]) == 1);
+    }
 }

@@ -14,6 +14,7 @@
 #include "base/reflect/reflect.h"
 #include "cook/import_settings.h"
 #include "core/clock.h"
+#include "core/frame/arrival/scene_change.h"
 #include "core/graphics.h"
 #include "core/host_chrome.h"
 #include "core/input_map.h"
@@ -157,75 +158,85 @@ struct SettingsPage {
 
 } // namespace
 
-TEST("the project's editor settings come back as they went, the grid lines that its key hid too, and only for scenes still on disk") {
-    const std::filesystem::path root = openProject();
+TEST("a person's settings follow them into every project, and what a project shows comes back in that one alone") {
+    const std::filesystem::path root = openProject("first");
     const std::string level = (root / Roots::Folder::scenes / "level.json").string();
     const std::string gone  = (root / Roots::Folder::scenes / "gone.json").string();
     writeText(level, "{}");
 
     Bench bench;
     Desk& desk = bench.desk;
-    EditorState& saved = desk.state;
-    saved.project.open              = true;
-    saved.project.gizmos.hidden     = {DebugCategory::Lights, DebugCategory::Bounds};
-    saved.project.gizmos.overGame   = {DebugCategory::Colliders};
-    saved.project.display.mode      = RenderMode::Wireframe;
-    saved.project.display.gridAxisX = false;
-    saved.project.display.gridAxisY = true;
-    saved.project.display.gridAxisZ = true;
+    ProjectView& shown = desk.state.project;
+    shown.open              = true;
+    shown.gizmos.hidden     = {DebugCategory::Lights, DebugCategory::Bounds};
+    shown.gizmos.overGame   = {DebugCategory::Colliders};
+    shown.display.mode      = RenderMode::Wireframe;
+    shown.display.gridAxisX = false;
+    shown.display.gridAxisY = true;
+    shown.display.gridAxisZ = true;
 
     EditorViewpoint view;
     view.position = {1.0f, 2.0f, 3.0f};
     view.yaw      = 0.5f;
 
-    saved.project.sceneViews["scenes/level.json"] = view;
-    saved.project.sceneViews["scenes/gone.json"]  = view;
-    saved.project.recentScenes                    = {level, gone};
+    shown.sceneViews["scenes/level.json"] = view;
+    shown.sceneViews["scenes/gone.json"]  = view;
+    shown.recentScenes                    = {level, gone};
     REQUIRE(runCommand(desk.ec, EditorCommand::ToggleGrid));
-    REQUIRE(EditorSettings::save(saved));
 
-    const GizmoVisibility gizmos = saved.project.gizmos;
-    saved.project = {};
-    ProjectView& read = saved.project;
-    read.open = true;
-    REQUIRE(EditorSettings::load(read));
-    CHECK(Reflect::same(read.gizmos, gizmos));
-    CHECK(read.display.mode == RenderMode::Wireframe);
-    CHECK(!read.display.gridAxisY);
-    REQUIRE(runCommand(desk.ec, EditorCommand::ToggleGrid));
-    CHECK(!read.display.gridAxisX);
-    CHECK(read.display.gridAxisY);
-    CHECK(read.display.gridAxisZ);
-    CHECK(read.recentScenes == std::vector<std::string>{level});
-    REQUIRE(read.sceneViews.count("scenes/level.json") == 1);
-    CHECK(read.sceneViews.count("scenes/gone.json") == 0);
-    CHECK(read.sceneViews["scenes/level.json"].position == view.position);
-    CHECK(read.sceneViews["scenes/level.json"].yaw == view.yaw);
-}
+    Person& person = desk.state.person;
+    person.prefs.camera.moveSpeed  = 25.0f;
+    person.prefs.snapEnabled       = true;
+    person.prefs.keybinds.playStop = KeyBind{Key::F7, KEY_MOD_SHIFT};
+    person.panels.showTerrain      = true;
+    person.panels.showHierarchy    = false;
+    person.tool                    = EditorTool::Rotate;
+    person.gizmoMode               = GizmoMode::World;
+    person.recentProjects          = {"/somewhere/else"};
+    person.recentCreated           = {"Point Light", "Cube"};
+    REQUIRE(EditorSettings::save(desk.state));
 
-TEST("the editor keeps what a project shows in the person's folder, a file for each project, and none in the project's") {
-    const std::filesystem::path first = openProject("first");
-    EditorState shown;
-    shown.project.gizmos.hidden = {DebugCategory::Colliders};
-    REQUIRE(EditorSettings::save(shown));
-
-    const std::filesystem::path kept = EditorSettings::pathFor(first);
+    const std::filesystem::path kept = EditorSettings::pathFor(root);
     CHECK(std::filesystem::exists(kept));
     CHECK(kept.parent_path() == EditorSettings::folder() / "projects");
-    CHECK(!std::filesystem::exists(first / "editor_settings.json"));
-    CHECK(EditorSettings::pathFor(first / "") == kept);
-    CHECK(EditorSettings::pathFor(first / Roots::Folder::scenes / "..") == kept);
+    CHECK(EditorSettings::pathFor(root / "") == kept);
+    CHECK(EditorSettings::pathFor(root / Roots::Folder::scenes / "..") == kept);
+    CHECK(keptFiles(root) == ProjectFiles{{"scenes/level.json", "{}"}});
 
-    const std::filesystem::path second = openProject("second");
-    CHECK(EditorSettings::pathFor(second) != kept);
+    CHECK(EditorSettings::pathFor(openProject("second")) != kept);
     ProjectView other;
     CHECK(!EditorSettings::load(other));
     CHECK(other.gizmos.hidden.empty());
+    Person read;
+    EditorSettings::loadUser(read);
+    CHECK(read.prefs.camera.moveSpeed == 25.0f);
+    CHECK(read.prefs.snapEnabled);
+    CHECK(read.prefs.keybinds.playStop == KeyBind{Key::F7, KEY_MOD_SHIFT});
+    CHECK(read.panels.showTerrain);
+    CHECK(!read.panels.showHierarchy);
+    CHECK(read.tool == EditorTool::Rotate);
+    CHECK(read.gizmoMode == GizmoMode::World);
+    CHECK(read.recentProjects == std::vector<std::string>{"/somewhere/else"});
+    CHECK(read.recentCreated == std::vector<std::string>{"Point Light", "Cube"});
 
-    Roots::setProjectRoot(first);
-    ProjectView again;
-    REQUIRE(EditorSettings::load(again));
-    CHECK(isIn(again.gizmos.hidden, DebugCategory::Colliders));
+    Roots::setProjectRoot(root);
+    const GizmoVisibility gizmos = shown.gizmos;
+    shown      = {};
+    shown.open = true;
+    REQUIRE(EditorSettings::load(shown));
+    CHECK(Reflect::same(shown.gizmos, gizmos));
+    CHECK(shown.display.mode == RenderMode::Wireframe);
+    CHECK(!shown.display.gridAxisY);
+    REQUIRE(runCommand(desk.ec, EditorCommand::ToggleGrid));
+    CHECK(!shown.display.gridAxisX);
+    CHECK(shown.display.gridAxisY);
+    CHECK(shown.display.gridAxisZ);
+    // Only for the scenes that are still on the disk.
+    CHECK(shown.recentScenes == std::vector<std::string>{level});
+    REQUIRE(shown.sceneViews.count("scenes/level.json") == 1);
+    CHECK(shown.sceneViews.count("scenes/gone.json") == 0);
+    CHECK(shown.sceneViews["scenes/level.json"].position == view.position);
+    CHECK(shown.sceneViews["scenes/level.json"].yaw == view.yaw);
 }
 
 TEST("a project's file and a scene's crash copy are named one way, the names the editor always gave them") {
@@ -250,67 +261,20 @@ TEST("a project's file and a scene's crash copy are named one way, the names the
     CHECK(untitled.filename() == EditorSettings::fileFor(project / "(untitled)"));
 }
 
-TEST("a person's preferences, panels and tool follow them across projects, and a file of another version is read as the defaults") {
-    openProject("first");
-    Person saved;
-    saved.prefs.camera.moveSpeed  = 25.0f;
-    saved.prefs.snapEnabled       = true;
-    saved.prefs.keybinds.playStop = KeyBind{Key::F7, KEY_MOD_SHIFT};
-    saved.panels.showTerrain      = true;
-    saved.panels.showHierarchy    = false;
-    saved.tool                    = EditorTool::Rotate;
-    saved.gizmoMode               = GizmoMode::World;
-    saved.recentProjects          = {"/somewhere/else"};
-    saved.recentCreated           = {"Point Light", "Cube"};
-    REQUIRE(EditorSettings::saveUser(saved));
-
-    openProject("second");
-    Person read;
-    EditorSettings::loadUser(read);
-    CHECK(read.prefs.camera.moveSpeed == 25.0f);
-    CHECK(read.prefs.snapEnabled);
-    CHECK(read.prefs.keybinds.playStop == KeyBind{Key::F7, KEY_MOD_SHIFT});
-    CHECK(read.panels.showTerrain);
-    CHECK(!read.panels.showHierarchy);
-    CHECK(read.tool == EditorTool::Rotate);
-    CHECK(read.gizmoMode == GizmoMode::World);
-    CHECK(read.recentProjects == std::vector<std::string>{"/somewhere/else"});
-    CHECK(read.recentCreated == std::vector<std::string>{"Point Light", "Cube"});
-
-    // A file of another version could mean something else, so none of it is used.
-    const std::filesystem::path project = EditorSettings::pathFor(openProject("third"));
-    writeText(project, R"({ "version": 1, "gizmos": { "hidden": ["Colliders"] } })");
-    ProjectView fresh;
-    CHECK(!EditorSettings::load(fresh));
-    CHECK(fresh.gizmos.hidden.empty());
-    // The lit picture, with the ground's grid, which a game never draws.
-    CHECK(fresh.display.mode == RenderMode::Lit);
-    CHECK(fresh.display.gridAxisX);
-    CHECK(!fresh.display.gridAxisY);
-    CHECK(fresh.display.gridAxisZ);
-    CHECK(countInLog("Editor settings is version 1") == 1);
-}
-
-TEST("a project that opens is written among the person's recent ones at once, so a crash does not take it off the start screen") {
-    const std::filesystem::path root = openProject();
-    writeText(root / Project::FILE, R"({"name": "Harbor"})");
-    Bench bench;
-    ScriptModule module;
-    REQUIRE(ProjectController::open(bench.desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
-    Person read;
-    EditorSettings::loadUser(read);
-    REQUIRE(read.recentProjects.size() == 1u);
-    CHECK(std::filesystem::equivalent(read.recentProjects[0], root));
-}
-
-TEST("Play writes the editor's settings before the game runs, so a crash of the game takes none: a key, what the project shows, and where its scene is seen from") {
+TEST("a crash takes no settings: an opened project is among the recent ones at once, and Play writes the rest first") {
     const std::filesystem::path root = openProject();
     const std::string level = (root / Roots::Folder::scenes / "level.json").string();
     writeText(level, R"({"version": 1, "entities": []})");
+    writeText(root / Project::FILE, R"({"name": "Harbor", "entryScene": "scenes/level.json"})");
     Bench bench;
     Desk& desk = bench.desk;
-    desk.state.project.open = true;
-    desk.open(level);
+    ScriptModule module;
+    REQUIRE(ProjectController::open(desk.ec, module, root.string(), ProjectController::OpenKind::Requested));
+    Person opened;
+    EditorSettings::loadUser(opened);
+    REQUIRE(opened.recentProjects.size() == 1u);
+    CHECK(std::filesystem::equivalent(opened.recentProjects[0], root));
+    desk.ec.frame.sceneChange.update(desk.ec.frame);
     REQUIRE(desk.state.document.path == level);
 
     EditorViewpoint looked;
@@ -331,8 +295,19 @@ TEST("Play writes the editor's settings before the game runs, so a crash of the 
     desk.stop();
 }
 
-TEST("a person's file of another version is refused whole: its keys are the defaults, said once, and written back in the engine's words") {
-    openProject();
+TEST("a settings file of another version is refused whole, which is said once, and the next save writes it anew") {
+    // It could mean something else, so none of it is used.
+    writeText(EditorSettings::pathFor(openProject()), R"({ "version": 1, "gizmos": { "hidden": ["Colliders"] } })");
+    ProjectView fresh;
+    CHECK(!EditorSettings::load(fresh));
+    CHECK(fresh.gizmos.hidden.empty());
+    // The lit picture, with the ground's grid, which a game never draws.
+    CHECK(fresh.display.mode == RenderMode::Lit);
+    CHECK(fresh.display.gridAxisX);
+    CHECK(!fresh.display.gridAxisY);
+    CHECK(fresh.display.gridAxisZ);
+    CHECK(countInLog("Editor settings is version 1") == 1);
+
     // Version 3 named its keys as ImGui does.
     const std::string keys = R"({ "version": 3, "preferences": { "keybinds": {
         "terrainBrushSmaller": { "key": "Comma", "mods": 0 },
@@ -358,73 +333,80 @@ TEST("a person's file of another version is refused whole: its keys are the defa
     CHECK(again.prefs.keybinds.ejectView == KeyBind{Key::PageDown, KEY_MOD_CTRL});
 }
 
-TEST("Project Settings binds an action to the next key or button pressed, the session takes it, and File > Save writes it by name") {
+TEST("an action added in Project Settings is bound to what is pressed next, in the session and once saved") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path root = openProject();
-    desk.ec.frame.project.actions                = {{"Jump", {InputBinding::key(Key::Space)}}};
-    desk.state.project.saved                     = desk.ec.frame.project;
-    desk.state.person.panels.showProjectSettings = true;
-
-    Pointer pointer;
-    ProjectSettingsPanel panel;
+    Project& project = desk.ec.frame.project;
     InputState& hand = bench.frame.device;
+    SettingsPage page(desk, "Input");
 
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    // The id that the window gives the action's "+", on the Input page.
-    ImGuiID input = 0;
-    pointer.frame([&] {
-        draw();
-        input = railRowId(PROJECT_SETTINGS_WINDOW, "Input");
+    // The second time its name is taken.
+    for (int time = 0; time < 2; ++time) {
+        page.press(page.idOf("##newAction"));
+        page.enter("Jump");
+        REQUIRE(project.actions.size() == 1u);
+        CHECK(project.actions[0].name == "Jump");
+    }
+    ImGuiID add = 0;
+    ImRect  room;
+    float font = 0.0f;
+    page.among({}, [&] {
+        add  = ImGui::GetID("Add");
+        room = ImGui::GetCurrentWindow()->Rect();
+        font = ImGui::GetFontSize();
     });
-    ImGui::ActivateItemByID(input);
-    pointer.frame(draw);
-    ImGuiID plus = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::Begin(PROJECT_SETTINGS_WINDOW);
-        ImGui::BeginChild("Input");
-        ImGui::PushID(0);
-        plus = ImGui::GetID("###bind");
-        ImGui::PopID();
-        ImGui::EndChild();
-        ImGui::End();
-    });
+    const auto draw = [&] { page.panel.draw(desk.ec); };
+    REQUIRE(walkTo(page.pointer, draw, room, font, [&] { return hoveredId() == add; }));
+    CHECK(page.restedWords().find("'Jump' is taken") != std::string::npos);
 
-    ImGui::ActivateItemByID(plus);
-    pointer.frame(draw);
-    hand.setKey(Key::KeypadAdd, true);
-    pointer.frame(draw);
-    hand.setKey(Key::KeypadAdd, false);
-    ImGui::ActivateItemByID(plus);
-    pointer.frame(draw);
+    const ImGuiID plus = page.idOf("###bind", {0});
+    for (const Key key : {Key::S, Key::KeypadAdd}) {
+        page.press(plus);
+        hand.setKey(key, true);
+        page.draw();
+        hand.setKey(key, false);
+    }
+    page.press(plus);
     hand.setButton(MouseButton::Button4, true);
-    pointer.frame(draw);
+    page.draw();
     hand.setButton(MouseButton::Button4, false);
 
-    const std::vector<InputBinding>& bound = desk.ec.frame.project.actions[0].bindings;
-    REQUIRE(bound.size() == 3);
-    CHECK(bound[1].is(Key::KeypadAdd));
-    CHECK(bound[2].is(MouseButton::Button4));
+    // A click on a key opens its menu.
+    const std::vector<int> firstKey = {0, 0};
+    const auto pick = [&](const char* item) {
+        page.press(page.idOf("###key", firstKey));
+        ImGuiID id = 0;
+        page.among(firstKey, [&] {
+            if (!ImGui::BeginPopup("##binding")) return;
+            id = ImGui::GetID(item);
+            ImGui::EndPopup();
+        });
+        REQUIRE(id != 0);
+        page.press(id);
+    };
+    const auto bound = [&] { return desk.ec.frame.input.bindings("Jump"); };
+    pick("Pushes Below Zero");
+    REQUIRE(bound().size() == 3u);
+    CHECK(bound()[0] == InputBinding::key(Key::S, -1.0f));
+    CHECK(bound()[1].is(Key::KeypadAdd));
+    CHECK(bound()[2].is(MouseButton::Button4));
+    CHECK(page.words().find("-S") != std::string::npos);
 
-    // No file holds the new bindings yet.
-    pointer.frame(draw);
-    CHECK(desk.ec.frame.input.bindings("Jump").size() == 3);
-    CHECK(unsaved(desk.state, desk.ec.frame.project));
+    CHECK(desk.state.project.unsaved(project));
     CHECK(!std::filesystem::exists(root / Project::FILE));
-
     desk.session.save(desk.ec.frame, desk.state);
-    CHECK(!desk.state.project.unsaved(desk.ec.frame.project));
+    CHECK(!desk.state.project.unsaved(project));
     const nlohmann::json file = parseJson(readText(root / Project::FILE));
-    CHECK(file["actions"]["Jump"] == parseJson(R"(["Space", "Keypad +", "Mouse 4"])"));
+    CHECK(file["actions"]["Jump"] == parseJson(R"([{"bind": "S", "scale": -1}, "Keypad +", "Mouse 4"])"));
     const std::optional<Project> written = loadProject(root);
     REQUIRE(written);
-    Project read = *written;
-    REQUIRE(read.actions.size() == 1);
-    REQUIRE(read.actions[0].bindings.size() == 3);
-    CHECK(read.actions[0].bindings[1].is(Key::KeypadAdd));
-    CHECK(read.actions[0].bindings[2].is(MouseButton::Button4));
+    REQUIRE(written->actions.size() == 1);
+    CHECK(written->actions[0].bindings == bound());
+
+    pick("Remove");
+    REQUIRE(bound().size() == 2u);
+    CHECK(bound()[0].is(Key::KeypadAdd));
 }
 
 TEST("the project's edits in one gesture are one step, and undo gives the session back only what its edit changed, fonts included") {
@@ -546,110 +528,23 @@ TEST("an image that is no strip is refused as the grading table, which leaves th
     CHECK(!ImportSettings::of(root / dusk).mips);
 }
 
-TEST("a click on a key of Project Settings opens its menu, which makes it push below zero, as the session and project.json then have it, or removes it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const std::filesystem::path root = openProject();
-    desk.ec.frame.project.actions = {{"Move/Forward", {InputBinding::key(Key::W), InputBinding::key(Key::S)}}};
-    SettingsPage page(desk, "Input");
-    const std::vector<int> key = {0, 1};
-    const auto pick = [&](const char* item) {
-        page.press(page.idOf("###key", key));
-        ImGuiID id = 0;
-        page.among(key, [&] {
-            if (!ImGui::BeginPopup("##binding")) return;
-            id = ImGui::GetID(item);
-            ImGui::EndPopup();
-        });
-        REQUIRE(id != 0);
-        page.press(id);
-    };
-    const auto bound = [&] { return desk.ec.frame.input.bindings("Move/Forward"); };
-
-    pick("Pushes Below Zero");
-    REQUIRE(bound().size() == 2u);
-    CHECK(bound()[1] == InputBinding::key(Key::S, -1.0f));
-    CHECK(page.words().find("-S") != std::string::npos);
-    REQUIRE(ProjectController::save(desk.ec.frame.project, desk.state));
-    const nlohmann::json file = parseJson(readText(root / Project::FILE));
-    CHECK(file["actions"]["Move/Forward"] == parseJson(R"(["W", {"bind": "S", "scale": -1}])"));
-
-    pick("Remove");
-    REQUIRE(bound().size() == 1u);
-    CHECK(bound()[0].is(Key::W));
-}
-
-TEST("Enter in the field for a new action adds it, and a name that is taken is refused, with why on the grayed Add") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    SettingsPage page(desk, "Input");
-    const std::vector<InputAction>& actions = desk.ec.frame.project.actions;
-    for (int time = 0; time < 2; ++time) {
-        page.press(page.idOf("##newAction"));
-        page.enter("Jump");
-        REQUIRE(actions.size() == 1u);
-        CHECK(actions[0].name == "Jump");
-    }
-
-    ImGuiID add = 0;
-    ImRect  room;
-    float font = 0.0f;
-    page.among({}, [&] {
-        add  = ImGui::GetID("Add");
-        room = ImGui::GetCurrentWindow()->Rect();
-        font = ImGui::GetFontSize();
-    });
-    const auto draw = [&] { page.panel.draw(desk.ec); };
-    REQUIRE(walkTo(page.pointer, draw, room, font, [&] { return hoveredId() == add; }));
-    CHECK(page.restedWords().find("'Jump' is taken") != std::string::npos);
-}
-
-TEST("the Sound page of Project Settings lists the game's buses, and its cross takes one off, the default bus with it, as one step of undo that leaves the scene as saved as it was") {
+TEST("a bus crossed off the Sound page goes with the default that names it, as one step that leaves the scene saved") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
     Project& project = desk.ec.frame.project;
-    project.soundBuses                           = {"Effects", "Music"};
-    project.defaultSoundBus                      = "Music";
-    desk.state.project.saved                     = project;
-    desk.state.person.panels.showProjectSettings = true;
-    Pointer pointer;
-    ProjectSettingsPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID page = 0;
-    pointer.frame([&] {
-        draw();
-        page = railRowId(PROJECT_SETTINGS_WINDOW, "Sound");
-    });
-    ImGui::ActivateItemByID(page);
-    pointer.frame(draw);
-
-    std::string words;
-    ImGuiID cross = 0;
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        draw();
-        words = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-        ImGui::Begin(PROJECT_SETTINGS_WINDOW);
-        ImGui::BeginChild("Sound");
-        ImGui::PushID(1);
-        cross = ImGui::GetID("###remove");
-        ImGui::PopID();
-        ImGui::EndChild();
-        ImGui::End();
-    });
+    project.soundBuses      = {"Effects", "Music"};
+    project.defaultSoundBus = "Music";
+    SettingsPage page(desk, "Sound");
+    const std::string words = page.words();
     CHECK(words.find("Effects") != std::string::npos);
     CHECK(words.find("Voice Limit") != std::string::npos);
 
-    ImGui::ActivateItemByID(cross);
-    pointer.frame(draw);
-    pointer.frame(draw);
+    page.press(page.idOf("###remove", {1}));
+    page.draw();
     CHECK(project.soundBuses == std::vector<std::string>{"Effects"});
     CHECK(project.defaultSoundBus.empty());
-    CHECK(unsaved(desk.state, desk.ec.frame.project));
+    CHECK(unsaved(desk.state, project));
 
     CommandStack& history = desk.state.document.commands;
     CHECK(history.undoDepth() == 1u);
@@ -657,7 +552,7 @@ TEST("the Sound page of Project Settings lists the game's buses, and its cross t
     history.undo(desk.scene(), desk.state);
     CHECK(project.soundBuses == std::vector<std::string>{"Effects", "Music"});
     CHECK(project.defaultSoundBus == "Music");
-    CHECK(!unsaved(desk.state, desk.ec.frame.project));
+    CHECK(!unsaved(desk.state, project));
 }
 
 TEST("Preferences' Reset asks first, since undo does not reach it, and resets the page it is on alone") {

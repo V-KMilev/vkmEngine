@@ -22,40 +22,11 @@ using Vkm::Platform::Key;
 
 namespace {
 
-std::vector<Marksman> marksmenOf(Yard& yard) {
-    std::vector<Marksman> marksmen;
-    for (size_t i = 0; i < yard.players(); ++i) marksmen.emplace_back(yard, i);
-    return marksmen;
-}
-
 bool playing(Yard& yard) { return yard.round() && yard.round()->phase == Phase::Play; }
-
-// Everyone joins and hunts the others, until @p rounds rounds are over, somebody won one, and the next is in play.
-void playRounds(Yard& yard, int rounds, float most) {
-    Referee referee(yard);
-    std::vector<Marksman> marksmen = marksmenOf(yard);
-    for (size_t i = 0; i < yard.players(); ++i) yard.join(i);
-    yard.play(most, {[&] { return referee.rounds() >= rounds && referee.wins() > 0 && playing(yard); }}, [&] {
-        referee.watch();
-        for (Marksman& marksman : marksmen) marksman.play();
-    });
-    failOnLog();
-}
 
 } // namespace
 
-TEST("two players of Paintball play three short rounds by its rules, and each round begins with an empty board") {
-    Example paintball("paintball");
-    Yard yard(paintball, 2);
-    yard.shorten = [](Paintball::Match& match) {
-        match.hitsToOut   = 3;
-        match.roundLength = 25.0f;
-        match.wonPause    = 3.0f;
-    };
-    playRounds(yard, 3, 300.0f);
-}
-
-TEST("a player of Paintball holds the board up in play, and wears the paint they choose unless another has it, in the next round too") {
+TEST("players of Paintball play round after round by its rules, each in the paint that they chose if nobody had it") {
     Example paintball("paintball");
     Yard yard(paintball, 4);
     yard.shorten = [](Paintball::Match& match) {
@@ -64,7 +35,8 @@ TEST("a player of Paintball holds the board up in play, and wears the paint they
         match.wonPause    = 2.0f;
     };
     Referee referee(yard);
-    std::vector<Marksman> marksmen = marksmenOf(yard);
+    std::vector<Marksman> marksmen;
+    for (size_t i = 0; i < yard.players(); ++i) marksmen.emplace_back(yard, i);
     Seat& seat = yard.player(0);
     int waited = 0;
     bool busy = false;
@@ -77,7 +49,7 @@ TEST("a player of Paintball holds the board up in play, and wears the paint they
         };
     };
     for (size_t i = 0; i < 3; ++i) yard.join(i);
-    yard.play(90.0f, {
+    yard.play(300.0f, {
         [&] { return playing(yard) && referee.outs() >= 2; },
         [&] {
             busy = true;
@@ -121,6 +93,7 @@ TEST("a player of Paintball holds the board up in play, and wears the paint they
             CHECK(yard.standing(3).paint == PaintColor::Red);
             return true;
         },
+        [&] { return referee.rounds() >= 3 && referee.wins() > 0 && playing(yard); },
     }, [&] {
         referee.watch();
         for (size_t i = busy ? 1 : 0; i < marksmen.size(); ++i) marksmen[i].play();

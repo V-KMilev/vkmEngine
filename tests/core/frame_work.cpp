@@ -131,8 +131,6 @@ class Work final : public FrameJob {
 
         void costCpu(double seconds) { m_shape.cpu = seconds; }
 
-        void costPiece(double seconds) { m_shape.cpuPiece = seconds; }
-
         void stallAt(std::vector<uint64_t> at, double seconds) {
             m_stalls = std::move(at);
             m_stall  = seconds;
@@ -198,7 +196,7 @@ TEST("in play the work takes a sixteenth of the refresh of the CPU, every lane o
     CHECK(rest.done() - faster == 5u);
 }
 
-TEST("under the cover the work runs until three quarters of the refresh after the frame began, whatever the frame did before, and a frame that leaves less than one in play gives gets as much as that") {
+TEST("under the cover the work takes three quarters of the refresh, on the CPU and the GPU, and never less than in play") {
     FrameWork work(&now);
     FrameLane lane;
     Work job("job", {100e-6});
@@ -229,6 +227,17 @@ TEST("under the cover the work runs until three quarters of the refresh after th
     const FrameWork::TimePoint faster = g_now;
     work.beginFrame(faster, REFRESH / 2.0f, true);
     CHECK_NEAR(std::chrono::duration<double>(work.until() - faster).count(), until / 2.0, 1e-6);
+
+    Timer timer;
+    FrameLane drawn(&timer);
+    Work draws("draws", {1e-9, 100e-6, UINT64_MAX, UINT64_MAX}, &timer);
+    uint64_t done = 0;
+    for (int f = 0; f < 60; ++f) {
+        done = frame(work, drawn, draws, true);
+        timer.land();
+    }
+    CHECK(done <= static_cast<uint64_t>(COVER / 100e-6));
+    CHECK(done + 1 >= static_cast<uint64_t>(COVER / 100e-6));
 }
 
 TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's first GPU work, then as many as its measured cost fits") {
@@ -260,7 +269,8 @@ TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's
     CHECK(fresh.done() == 1u);
 }
 
-TEST("a GPU span whose time is no number of seconds teaches its meter nothing") {
+TEST("a GPU time that is zero or no number opens no budget, and without one the CPU's clock alone bounds the work") {
+    const uint64_t fit = static_cast<uint64_t>(SHARE / 10e-6);
     FrameWork work(&now);
     Timer timer;
     FrameLane lane(&timer);
@@ -278,11 +288,19 @@ TEST("a GPU span whose time is no number of seconds teaches its meter nothing") 
         job.costGpu(nonsense);
         timer.land();
         frame(work, lane, job);
+    const auto afterReading = [&](uint64_t units, double seconds) {
+        job.give(units);
+        job.costGpu(seconds);
+        job.give(UINT64_MAX);
         job.costGpu(10e-6);
         timer.land();
-        CHECK(frame(work, lane, job) == fit);
+        return frame(work, lane, job);
+    };
+    for (const double nonsense : {std::nan(""), std::numeric_limits<double>::infinity(), -1.0}) {
+        CHECK(afterReading(UINT64_MAX, nonsense) == fit);
     }
-}
+    // A clock reads none for a time under its step, as one unit's.
+    CHECK(afterReading(1, 0.0) <= fit);
 
 TEST("a GPU span that reads no time after others that read some does not open the GPU's budget, as a clock reads none for a time under its step") {
     FrameWork work(&now);
@@ -300,27 +318,13 @@ TEST("a GPU span that reads no time after others that read some does not open th
     const uint64_t fit = static_cast<uint64_t>(SHARE / UNIT);
     REQUIRE(turn() == fit);
 
-    // A frame of one unit, read as none.
-    job.give(1);
-    job.costGpu(0.0);
-    turn();
-    job.give(UINT64_MAX);
-    job.costGpu(UNIT);
-    CHECK(turn() <= fit);
-}
-
-TEST("a GPU span that reads no time, or a lane with no timer or one that times nothing, leaves the CPU's clock alone to bound the work") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    Work copies("copies", {10e-6, 0.0, UINT64_MAX, 1000}, &timer);
-    lane.add(copies, 0, "copies");
-
-    frame(work, lane, copies);
-    timer.land();
-    const uint64_t fit = static_cast<uint64_t>(SHARE / 10e-6);
-    const auto bounded = [](uint64_t units) { return units >= fit - 1 && units <= fit; };
-    CHECK(bounded(frame(work, lane, copies)));
+    const auto bounded = [&](uint64_t units) { return units >= fit - 1 && units <= fit; };
+    Timer silent;
+    FrameLane costsNothing(&silent);
+    Work copies("copies", {10e-6, 0.0, UINT64_MAX, 1000}, &silent);
+    frame(work, costsNothing, copies);
+    silent.land();
+    CHECK(bounded(frame(work, costsNothing, copies)));
 
     Timer unread;
     FrameLane untimed;
@@ -383,31 +387,53 @@ TEST("in play a piece that costs most of the budget besides its units takes the 
     }
 }
 
-TEST("work whose pieces cost far past the covered frame's budget ends in few frames, whether that cost is even or varies from piece to piece, though first uses stall a driver") {
-    // 70 ms a piece, times `factors`, and 0.24 ms a unit, as a driver without a GPU draws a world; the CPU's time a piece is past the budget too, so a frame runs one.
-    const auto framesOf = [](const std::vector<uint64_t>& stalls, const std::vector<double>& factors) {
+TEST("loading ends in few frames, none much longer than the budget, however dear a piece is") {
+    struct Loading {
+        uint32_t frames  = 0;
+        double   longest = 0.0;
+        double   lasted  = 0.0;
+    };
+    const auto load = [](const Shape& shape, const std::vector<uint64_t>& stalls, const std::vector<double>& factors) {
         FrameWork work(&now);
-        Timer timer;
+        Timer timer(shape.gpuPiece > 0.0 ? 1024 : 0);
         FrameLane lane(&timer);
-        Work job("job", {1e-9, 240e-6, 2400, UINT64_MAX, 1, 2.0 * COVER, 70e-3}, &timer);
+        Work job("job", shape, &timer);
         job.stallAt(stalls, 2.0);
         job.vary(factors);
         lane.add(job, 0, "job");
-        uint32_t frames = 0;
-        for (; job.done() < 2400 && frames < 1000; ++frames) {
-            frame(work, lane, job, true);
+
+        Loading loading;
+        const FrameWork::TimePoint began = g_now;
+        for (; job.done() < shape.left; ++loading.frames) {
+            const FrameWork::TimePoint from = g_now;
+            REQUIRE(frame(work, lane, job, true) > 0u);
             timer.land();
+            loading.longest = std::max(loading.longest, since(from));
         }
-        return frames;
+        loading.lasted = since(began);
+        return loading;
     };
+
+    constexpr double UNIT = 10e-6;
+    const double units    = 50.0 * COVER / UNIT;
+    for (const double share : {0.1, 0.6, 0.9, 0.99, 1.2, 6.0}) {
+        const double piece   = share * COVER;
+        const Loading loaded = load({UNIT, 0.0, static_cast<uint64_t>(units), UINT64_MAX, 1, piece}, {}, {});
+        // A frame may end past the budget by a piece begun inside it.
+        CHECK(loaded.longest <= std::max(COVER + piece, 2.0 * piece));
+        CHECK(loaded.lasted <= 2.0 * units * UNIT + 16.0 * piece);
+    }
+
+    // 70 ms a piece, even or varied, and 0.24 ms a unit, as a driver without a GPU draws a world; the CPU's time a piece is past the budget too, so a frame runs one.
+    const Shape drawn{1e-9, 240e-6, 2400, UINT64_MAX, 1, 2.0 * COVER, 70e-3};
     // The 2400 units in pieces of twice 70 ms are nine, and the first pieces come on top.
     for (const std::vector<uint64_t>& stalls : {std::vector<uint64_t>{}, {0}, {0, 5}, {0, 5, 8}, {0, 1, 3, 7}, {0, 2, 5, 11, 40}}) {
-        CHECK(framesOf(stalls, {1.0}) <= 30u);
-        CHECK(framesOf(stalls, {1.0, 1.1, 0.95, 1.3, 0.9, 1.05, 0.98}) <= 30u);
+        CHECK(load(drawn, stalls, {}).frames <= 30u);
+        CHECK(load(drawn, stalls, {1.0, 1.1, 0.95, 1.3, 0.9, 1.05, 0.98}).frames <= 30u);
     }
 }
 
-TEST("a piece dearer than the whole budget still runs, one a frame, as the frame's first of the CPU's work, and nothing after it") {
+TEST("a piece dearer than the whole budget still runs, one a frame with nothing after it") {
     FrameWork work(&now);
     FrameLane lane;
     Work dear("dear", {3e-3});
@@ -439,6 +465,15 @@ TEST("a piece dearer than the whole budget still runs, one a frame, as the frame
     }
     CHECK(small.done() == 5u * (FrameWork::PROGRESS_FRAMES - 1));
     CHECK(dearer.done() == 1u);
+
+    // Its smallest may grow past what the budget holds and past the units measured.
+    FrameLane last;
+    Work growing("growing", {0.02 * SHARE, 0.0, UINT64_MAX, UINT64_MAX, 1, 2.0 * SHARE});
+    frame(work, last, growing);
+    for (const uint64_t least : {uint64_t(10), uint64_t(1000)}) {
+        growing.setLeast(least);
+        for (int f = 0; f < 20; ++f) CHECK(frame(work, last, growing) >= least);
+    }
 }
 
 TEST("jobs run by priority, and those of one priority take turns at going first") {
@@ -734,22 +769,4 @@ TEST("in play a job behind one that works every frame learns what a piece of it 
         CHECK(double(done) > 0.5 * holds);
         CHECK(little.done() == uint64_t(100 + FRAMES));
     }
-}
-
-TEST("under the cover the work takes three quarters of the refresh of the GPU") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    constexpr double UNIT = 100e-6;
-    Work job("job", {1e-9, UNIT, UINT64_MAX, UINT64_MAX}, &timer);
-    lane.add(job, 0, "job");
-
-    uint64_t done = 0;
-    for (int f = 0; f < 60; ++f) {
-        done = frame(work, lane, job, true);
-        timer.land();
-    }
-    // A share that holds a whole number of units loses the last to a clock step's doubt at the most.
-    CHECK(done <= static_cast<uint64_t>(COVER / UNIT));
-    CHECK(done + 1 >= static_cast<uint64_t>(COVER / UNIT));
 }

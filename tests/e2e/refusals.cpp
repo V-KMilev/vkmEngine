@@ -83,6 +83,9 @@ TEST("a host refuses a project it cannot play or cook, and a folder that is no p
     const std::string worldless = playableProject("worldless");
     writeProjectFile("");
 
+    const std::string gone = playableProject("gone");
+    writeProjectFile("scenes/gone.json");
+
     const std::string missing = playableProject("missing");
     authorScene("scenes/main.json", {{"Rock", "assets/rock.glb:mesh0", {0.0f, 0.0f, 0.0f}}});
 
@@ -98,10 +101,12 @@ TEST("a host refuses a project it cannot play or cook, and a folder that is no p
 
     expectRefused({
         {RUNTIME, {unbuilt}, ": build the project first"},
+        {RUNTIME, {unbuilt}, "has no asset table, so none of its assets loads: cook it with `vkm cook " + unbuilt + "`"},
         {SERVER, {unbuilt}, ": build the project first"},
         {RUNTIME, {stale}, "was built against " VKM_ENGINE_NAME " 0.0.0 but this is " VKM_ENGINE_VERSION ". Rebuild the module (vkm build)."},
         {SERVER, {offline}, "has no vkmSetupNetwork entry, so it cannot take players"},
         {SERVER, {worldless}, "names no entry scene, so it has no world to start in"},
+        {SERVER, {gone}, "does not start: its entry scene did not load"},
         {COOK, {missing}, "loaded with 1 failure(s)"},
         {COOK, {logoless}, "Failed to load 'project.json'"},
         {RUNTIME, {nowhere.string()}, noProject},

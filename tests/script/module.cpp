@@ -147,14 +147,18 @@ TEST("a new build reloads into the running game: each behavior keeps its fields 
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
-    const nlohmann::json fields = {{"speed", 2.0f}, {"label", "kept"}, {"marks", {"a", "b"}}};
-    const EntityId crate = addScripted(game.scene(), "Counter", fields);
+    const nlohmann::json fields = {{"speed", 2.0f}, {"label", "kept"}, {"marks", {"a", "b"}}, {"gait", "Run"}};
+    const EntityId crate   = addScripted(game.scene(), "Counter", fields);
+    const EntityId crawler = addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
 
     nlohmann::json before;
+    nlohmann::json crawled;
     bool reloaded = false;
     game.run(120, [&](int frame) {
         if (frame != 60) return;
-        before = counterOf(game.scene(), crate);
+        before  = counterOf(game.scene(), crate);
+        crawled = counterOf(game.scene(), crawler);
         rebuildAs("game_v2");
         reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
     });
@@ -168,52 +172,44 @@ TEST("a new build reloads into the running game: each behavior keeps its fields 
     CHECK(after["speed"] == 2.0f);
     CHECK(after["label"] == "kept");
     CHECK(after["marks"] == nlohmann::json({"a", "b"}));
+    CHECK(after["gait"] == "Run");
     CHECK(after["beats"].get<int>() > before["beats"].get<int>());
     // Two seconds at 2 m/s, so the reload cost no tick.
     CHECK_NEAR(game.scene().get<Transform>(crate).position.x, 4.0f, 1e-4f);
+
+    // The new build's enum has no Crawl, which two entities hold.
+    CHECK(crawled["gait"] == "Crawl");
+    CHECK(counterOf(game.scene(), crawler)["gait"] == "Walk");
+    CHECK(countInLog("Unknown value 'Crawl' of 'Script.Counter.gait' in 'the running scene'") == 1);
+    CHECK(countInLog("Unknown value") == 1);
+    CHECK(countInLog("Unknown field") == 0);
 }
 
-TEST("a behavior's batch waits for its work as the behavior goes, so the work has left the module's code before a reload unmaps it") {
+TEST("the work that a behavior began and what a game carries end before a reload unmaps their code") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
     addScripted(game.scene(), "Searcher", nlohmann::json::object());
+    addScripted(game.scene(), "Keeper", nlohmann::json::object());
 
     bool reloaded     = false;
     int endedAtReload = 0;
+    int wentAtReload  = 0;
     game.run(20, [&](int frame) {
         if (frame != 10) return;
         rebuildAs("game_v2");
         reloaded      = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
         endedAtReload = countInLog("The search ended");
+        wentAtReload  = countInLog("The keepsake went");
     });
 
     CHECK(reloaded);
+    // Both say so in the old build's own code.
     CHECK(endedAtReload == 1);
-}
-
-TEST("what a game carries goes while its module is loaded: at a reload, before the old build is unmapped, and at the game's end") {
-    openProject();
-    installModule("game_v1");
-    ScriptModule loader;
-    REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
-    Game game;
-    addScripted(game.scene(), "Keeper", nlohmann::json::object());
-
-    bool reloaded    = false;
-    int wentAtReload = 0;
-    game.run(20, [&](int frame) {
-        if (frame != 10) return;
-        rebuildAs("game_v2");
-        reloaded     = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
-        wentAtReload = countInLog("The keepsake went");
-    });
-
-    CHECK(reloaded);
-    // The old build's keepsake says so in its own code, which a reload that unmapped it first could not run.
     CHECK(wentAtReload == 1);
+    // The new build's keepsake goes at the game's end.
     CHECK(countInLog("The keepsake went") == 2);
 }
 
@@ -242,32 +238,6 @@ TEST("a reload that finds a broken build keeps the module running, with its beha
     CHECK_NEAR(game.scene().get<Transform>(crate).position.x, 1.0f, 1e-4f);
     REQUIRE(errors.entries().size() == 1);
     CHECK(errors.entries()[0].message.find("Reload refused") == 0);
-}
-
-TEST("a value that an enum of the new build lacks is named once, however many entities hold it, and reads as the default") {
-    openProject();
-    installModule("game_v1");
-    ScriptModule loader;
-    REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
-    Game game;
-    const EntityId crate  = addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
-    const EntityId barrel = addScripted(game.scene(), "Counter", {{"gait", "Run"}});
-    addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
-    REQUIRE(counterOf(game.scene(), crate)["gait"] == "Crawl");
-
-    bool reloaded = false;
-    game.run(20, [&](int frame) {
-        if (frame != 10) return;
-        rebuildAs("game_v2");
-        reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
-    });
-
-    REQUIRE(reloaded);
-    CHECK(countInLog("Unknown value 'Crawl' of 'Script.Counter.gait' in 'the running scene'") == 1);
-    CHECK(countInLog("Unknown value") == 1);
-    CHECK(countInLog("Unknown field") == 0);
-    CHECK(counterOf(game.scene(), crate)["gait"] == "Walk");
-    CHECK(counterOf(game.scene(), barrel)["gait"] == "Run");
 }
 
 TEST("a behavior that the new build lacks is named once, however many entities hold it, and comes back with its fields when a later build has it again") {

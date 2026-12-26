@@ -77,6 +77,9 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
+        desk.state.document.commands.endGesture();
+        undo(desk.ec);
+
     slab(desk, 0.0f);
     const EntityId shelf = createEntity(desk.ec, EntityKind::Cube);
     {
@@ -219,28 +222,27 @@ TEST("a mesh placed from its tile wears the material its model file gave it, and
     CHECK(scene.get<Mesh>(plain).material == resources.findByName<MaterialAsset>(EngineDefaults::MATERIAL));
 }
 
-TEST("a Static Body is a solid block in one step: a cube the world collides with, its collider the cube's size") {
+TEST("Create gives each physics entity the shape and the look that it needs, in one step") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
     const EntityId block = createEntity(desk.ec, EntityKind::StaticBody);
-    const EntityId cube  = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId zone  = createEntity(desk.ec, EntityKind::Trigger);
+    for (const EntityId body : {block, zone}) {
+        REQUIRE(scene.has<Rigidbody>(body));
+        CHECK(scene.get<Rigidbody>(body).motion == Physics::Motion::Static);
+        REQUIRE(scene.has<Collider>(body));
+        REQUIRE(scene.get<Collider>(body).parts.size() == 1u);
+        CHECK(scene.get<Collider>(body).isTrigger == (body == zone));
+    }
     REQUIRE(scene.has<Mesh>(block));
     CHECK(scene.get<Mesh>(block).mesh == scene.get<Mesh>(cube).mesh);
-    REQUIRE(scene.has<Rigidbody>(block));
-    CHECK(scene.get<Rigidbody>(block).motion == Physics::Motion::Static);
-    REQUIRE(scene.has<Collider>(block));
-    REQUIRE(scene.get<Collider>(block).parts.size() == 1u);
     CHECK(scene.get<Collider>(block).parts[0].shape == ColliderShape::Box);
     CHECK(scene.get<Collider>(block).parts[0].halfExtents == glm::vec3(0.5f));
-}
+    CHECK(!scene.has<Mesh>(zone));
 
-TEST("a Character is seen: a body of its capsule's height stands on its feet, and goes with it as one step") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
+    desk.state.document.commands.endGesture();
     const EntityId walker = createEntity(desk.ec, EntityKind::Character);
     REQUIRE(scene.has<Collider>(walker));
     const ColliderPart& capsule = scene.get<Collider>(walker).parts[0];
@@ -257,26 +259,15 @@ TEST("a Character is seen: a body of its capsule's height stands on its feet, an
     CHECK(std::abs(bounds.max.x * scale.x - capsule.radius) < 1e-4f);
 
     desk.state.document.commands.endGesture();
-    undo(desk.ec);
-    CHECK(!scene.isAlive(walker));
+    for (const EntityId made : {walker, zone, block}) {
+        undo(desk.ec);
+        CHECK(!scene.isAlive(made));
+    }
     CHECK(!scene.isAlive(body));
+    CHECK(scene.isAlive(cube));
 }
 
-TEST("a Trigger is one step: a static body whose box senses what moves into it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId zone = createEntity(desk.ec, EntityKind::Trigger);
-    REQUIRE(scene.has<Rigidbody>(zone));
-    CHECK(scene.get<Rigidbody>(zone).motion == Physics::Motion::Static);
-    REQUIRE(scene.has<Collider>(zone));
-    CHECK(scene.get<Collider>(zone).isTrigger);
-    CHECK(scene.get<Collider>(zone).parts.size() == 1u);
-    CHECK(!scene.has<Mesh>(zone));
-}
-
-TEST("Drop to Ground rests each selected subtree on what is below it, as one step") {
+TEST("Drop to Ground rests what is selected on the surface that shows below it or that it is sunk into, as one step") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -285,69 +276,38 @@ TEST("Drop to Ground rests each selected subtree on what is below it, as one ste
     look(desk, {30.0f, 20.0f, 0.0f}, {30.0f, 30.0f, 0.0f}, 5.0f);
     const EntityId high = createEntity(desk.ec, EntityKind::Cube);
     const EntityId bulb = createEntity(desk.ec, EntityKind::Sphere, high);
-    look(desk, {5.0f, 20.0f, 5.0f}, {5.0f, 30.0f, 5.0f}, 5.0f);
+    look(desk, {5.0f, 600.0f, 5.0f}, {5.0f, 610.0f, 5.0f}, 5.0f);
     const EntityId over = createEntity(desk.ec, EntityKind::Cube);
-    desk.state.document.commands.endGesture();
+    // Its middle is under the slab's top.
+    const EntityId sunk     = block(desk, {-5.0f, 0.9f, -5.0f}, glm::vec3(1.0f));
     const glm::vec3 highWas = at(desk, high);
 
     desk.state.document.selection.select(high);
     desk.state.document.selection.add(over);
+    desk.state.document.selection.add(sunk);
     dropToGround(desk.ec);
     // Beside the slab the ground is the grid, and over the slab it is the slab's top.
     CHECK_NEAR(at(desk, high).y, 0.5f, 1e-4f);
     CHECK_NEAR(at(desk, over).y, 1.5f, 1e-4f);
+    CHECK_NEAR(at(desk, sunk).y, 1.5f, 1e-4f);
     CHECK_NEAR(glm::vec3(HierarchyOperations::computeWorldMatrix(scene, bulb)[3]).y, 0.5f, 1e-4f);
     undo(desk.ec);
     CHECK(at(desk, high) == highWas);
-    CHECK(at(desk, over).y > 20.0f);
-}
+    CHECK(at(desk, over).y > 600.0f);
 
-TEST("Drop to Ground finds the surface however far below, and lifts what is sunk into one up to its top") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    slab(desk, 1.0f);
-    // One cube is 600 m over the slab. The other is sunk 0.4 m into it, with its middle under the slab's top.
-    look(desk, {5.0f, 600.0f, 5.0f}, {5.0f, 610.0f, 5.0f}, 5.0f);
-    const EntityId high = createEntity(desk.ec, EntityKind::Cube);
-    look(desk, {-5.0f, 20.0f, -5.0f}, {-5.0f, 30.0f, -5.0f}, 5.0f);
-    const EntityId sunk = createEntity(desk.ec, EntityKind::Cube);
-    {
-        EditScope<Transform> pose(desk.ec, sunk, "Edit Transform");
-        pose->position.y = 1.1f;
-    }
-    desk.state.document.commands.endGesture();
-    REQUIRE(at(desk, high).y > 590.0f);
-
-    desk.state.document.selection.select(high);
-    desk.state.document.selection.add(sunk);
-    dropToGround(desk.ec);
-    CHECK_NEAR(at(desk, high).y, 1.5f, 1e-4f);
-    CHECK_NEAR(at(desk, sunk).y, 1.5f, 1e-4f);
-}
-
-TEST("Drop to Ground rests on a terrain that shows, and falls past a hidden one to what is below it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    slab(desk, 1.0f);
     const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
-    const EntityId high   = createEntity(desk.ec, EntityKind::Cube);
     desk.state.document.commands.endGesture();
     scene.get<Transform>(ground).position = {0.0f, 3.0f, 0.0f};
-    scene.get<Transform>(high).position   = {2.0f, 20.0f, 2.0f};
-
-    desk.state.document.selection.select(high);
+    desk.state.document.selection.select(over);
     dropToGround(desk.ec);
-    CHECK_NEAR(at(desk, high).y, 3.5f, 1e-3f);
+    CHECK_NEAR(at(desk, over).y, 3.5f, 1e-3f);
     undo(desk.ec);
     setHidden(scene, ground, true);
     dropToGround(desk.ec);
-    CHECK_NEAR(at(desk, high).y, 1.5f, 1e-3f);
+    CHECK_NEAR(at(desk, over).y, 1.5f, 1e-3f);
 }
 
-TEST("a shape's first Create takes the engine's file into the project with its cooked rows, whole at once, and a file the project has is its own") {
+TEST("the first Create of a shape takes its file into the project, so that a scene of shapes opens again whole") {
     const fs::path root = openProject();
     // The project's own file at the path where the engine has its sphere: a box 2 m wide.
     const std::string own = boxGlb({-1.0f, -1.0f, -1.0f}, {1.0f, 1.0f, 1.0f});
@@ -373,34 +333,21 @@ TEST("a shape's first Create takes the engine's file into the project with its c
     const EntityId sphere = createEntity(desk.ec, EntityKind::Sphere);
     CHECK(readText(root / EngineShapes::SPHERE) == own);
     CHECK_NEAR(resources.get(desk.scene().get<Mesh>(sphere).mesh).bounds.max, glm::vec3(1.0f), 1e-4f);
-}
 
-TEST("a scene of Create's shapes saved and opened again finds every mesh and material it names") {
-    const fs::path root = openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    const EntityKind shapes[] = {
-        EntityKind::Cube,
-        EntityKind::Sphere,
-        EntityKind::Character,
-        EntityKind::Plane
-    };
-    for (const EntityKind kind : shapes) {
-        createEntity(desk.ec, kind);
-    }
+    createEntity(desk.ec, EntityKind::Character);
+    createEntity(desk.ec, EntityKind::Plane);
     const std::string path = (root / Roots::Folder::scenes / "shapes.json").string();
-    REQUIRE(SceneSerializer::save(desk.scene(), desk.resources(), path));
-
+    REQUIRE(SceneSerializer::save(desk.scene(), resources, path));
     Scene opened;
     ResourceManager assets;
     REQUIRE(SceneSerializer::load(opened, assets, path));
     REQUIRE(awaitAsyncLoads(assets));
     size_t meshes = 0;
-    opened.forEach<Mesh>([&](EntityId, const Mesh& mesh) {
+    opened.forEach<Mesh>([&](EntityId, const Mesh& shape) {
         ++meshes;
-        CHECK(static_cast<bool>(mesh.mesh));
-        CHECK(static_cast<bool>(mesh.material));
-        if (mesh.mesh) CHECK(!assets.get(mesh.mesh).vertices.empty());
+        CHECK(static_cast<bool>(shape.mesh));
+        CHECK(static_cast<bool>(shape.material));
+        if (shape.mesh) CHECK(!assets.get(shape.mesh).vertices.empty());
     });
     CHECK(meshes == 4u);
 }

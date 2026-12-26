@@ -57,6 +57,15 @@ class GLStandIns {
         GLStandIns& operator=(GLStandIns && other) = delete;
 
     public:
+        /**
+         * @brief Say whether any round is drawn, as each is at first.
+         *
+         * For tests: a software driver takes minutes for what a card draws in a moment.
+         *
+         * @param drawn False leaves out every round still to come.
+         */
+        void setDrawn(bool drawn) { m_drawn = drawn; }
+
         /// Whether an item is still to draw under @p settings.
         bool due(const RenderSettings& settings) const { return roundFor(settings) != 0; }
 
@@ -64,7 +73,7 @@ class GLStandIns {
          * @brief The number of the round that draws the items under @p settings: the one under way, or the next.
          *
          * @param settings The frame's.
-         * @return Its number; 0 where every item is drawn under them.
+         * @return Its number; 0 where every item is drawn under them, or none ever is (setDrawn()).
          */
         uint64_t roundFor(const RenderSettings& settings) const;
 
@@ -169,6 +178,7 @@ class GLStandIns {
         uint8_t        m_bakes  = NO_BAKES;
         bool           m_baked  = false;     ///< Whether the bakes' items were drawn.
         bool           m_whole  = false;     ///< Whether make() made everything an item draws.
+        bool           m_drawn  = true;      ///< False leaves every round out (setDrawn()).
 };
 
 } // namespace Vkm::Engine

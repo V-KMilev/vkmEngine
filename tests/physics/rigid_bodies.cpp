@@ -14,6 +14,7 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/collider.h"
+#include "ecs/component/physics/joint.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/hierarchy_operations.h"
@@ -38,7 +39,7 @@ using namespace Vkm::Test;
 namespace Physics  = Vkm::Physics;
 namespace Platform = Vkm::Platform;
 
-TEST("a Rigidbody starts as the step's Body does, and reaches it field by field") {
+TEST("a Rigidbody and a Joint start as the step's own do, and a Rigidbody reaches it field by field") {
     const Physics::Body authored = physicsBodyOf(Rigidbody{});
     const Physics::Body library;
     CHECK(authored.motion == library.motion);
@@ -52,6 +53,19 @@ TEST("a Rigidbody starts as the step's Body does, and reaches it field by field"
     CHECK(authored.collidesWith == library.collidesWith);
     CHECK(authored.freezeRotation == library.freezeRotation);
     CHECK(authored.canSleep == library.canSleep);
+    const Joint joint;
+    const Physics::Joint its;
+    CHECK(joint.type == its.type);
+    CHECK(joint.anchor == its.anchor);
+    CHECK(joint.connectedAnchor == its.connectedAnchor);
+    CHECK(joint.distance == its.distance);
+    CHECK(joint.stiffness == its.stiffness);
+    CHECK(joint.holdTorque == its.holdTorque);
+    CHECK(joint.holdHertz == its.holdHertz);
+    CHECK(joint.collideConnected == its.collideConnected);
+    CHECK(joint.resolvedDistance == its.resolvedDistance);
+    CHECK(joint.heldRotation == its.heldRotation);
+    CHECK(joint.heldResolved == its.heldResolved);
 
     Rigidbody rb;
     rb.motion          = Physics::Motion::Kinematic;
@@ -87,131 +101,96 @@ TEST("a Rigidbody starts as the step's Body does, and reaches it field by field"
     CHECK(body.sleepTimer == 0.25f);
 }
 
-TEST("a kinematic body goes where it is put, never pushed back by what is in its way") {
-    Game game;
-    Scene& scene = game.scene();
+TEST("a kinematic body moves as its pose is put, whatever is in its way, and a body put elsewhere goes on from there") {
+    World frame;
+    Scene& scene = frame.scene;
     addFloor(scene);
-    const EntityId pusher = addBody(
-        scene,
-        {-3.0f, 0.5f, 0.0f},
-        box(glm::vec3(0.5f)),
-        Physics::Motion::Kinematic
-    );
-    const EntityId crate = addCrate(scene, {0.0f, 0.5f, 0.0f});
-    bodyOf(scene, crate).mass = 50.0f;
-
-    // Gameplay sets its pose each tick, and the physics measures its velocity from that.
-    const float speed = 2.0f;
-    bool onPath = true;
-    game.run(150, [&](int frame) {
-        Transform& at = scene.get<Transform>(pusher);
-        onPath        = onPath && std::fabs(at.position.x - (-3.0f + speed * (frame - 1) / 60.0f)) < 1e-4f;
-        at.position.x = -3.0f + speed * frame / 60.0f;
-    });
-
-    CHECK(onPath);
-    CHECK_NEAR(bodyOf(scene, pusher).linearVelocity, glm::vec3(speed, 0.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(positionOf(scene, pusher).y, 0.5f, 1e-5f);
-}
-
-TEST("a kinematic body moves at the speed its pose does, and one put somewhere moves at none") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId lift = addBody(scene, glm::vec3(0.0f), box(glm::vec3(1.0f)), Physics::Motion::Kinematic);
+    const EntityId pusher = addBody(scene, {-3.0f, 0.5f, 0.0f}, box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+    const EntityId crate  = addCrate(scene, {0.0f, 0.5f, 0.0f});
+    const EntityId drifts = addCrate(scene, {0.0f, 20.0f, 0.0f});
+    bodyOf(scene, crate).mass            = 50.0f;
+    bodyOf(scene, drifts).gravityScale   = 0.0f;
+    bodyOf(scene, drifts).linearVelocity = {2.0f, 0.0f, 0.0f};
     PhysicsSystem physics;
     frame.tick(physics);
+
+    // Two meters a second along, and a quarter of a radian a second around.
     const float step = frame.clock.fixedStep();
-
-    // Half a meter a second up, and a quarter of a radian a second around.
-    scene.get<Transform>(lift).position.y = 0.5f * step;
-    scene.get<Transform>(lift).rotation   = glm::angleAxis(0.25f * step, glm::vec3(0.0f, 1.0f, 0.0f));
-    frame.tick(physics);
-    const Rigidbody moving = bodyOf(scene, lift);
-
-    scene.get<Transform>(lift).position.y = 40.0f;
-    Rigidbody::markTeleport(bodyOf(scene, lift));
-    frame.tick(physics);
-    const Rigidbody teleported = bodyOf(scene, lift);
-
-    frame.tick(physics);
-
-    CHECK_NEAR(moving.linearVelocity, glm::vec3(0.0f, 0.5f, 0.0f), 1e-4f);
-    CHECK_NEAR(moving.angularVelocity, glm::vec3(0.0f, 0.25f, 0.0f), 1e-4f);
-    CHECK(teleported.linearVelocity == glm::vec3(0.0f));
-    CHECK(teleported.angularVelocity == glm::vec3(0.0f));
-    CHECK(bodyOf(scene, lift).linearVelocity == glm::vec3(0.0f));
-}
-
-TEST("a dynamic body put somewhere by its Transform goes on from there at the velocities it is given, with nothing to mark") {
-    World frame;
-    Scene& scene = frame.scene;
-    const EntityId crate = addCrate(scene, glm::vec3(0.0f));
-    bodyOf(scene, crate).gravityScale   = 0.0f;
-    bodyOf(scene, crate).linearVelocity = {2.0f, 0.0f, 0.0f};
-    PhysicsSystem physics;
-    frame.tick(physics, 30);
+    for (int tick = 1; tick <= 150; ++tick) {
+        const float seconds = static_cast<float>(tick) * step;
+        const glm::vec3 at(-3.0f + 2.0f * seconds, 0.5f, 0.0f);
+        scene.get<Transform>(pusher).position = at;
+        scene.get<Transform>(pusher).rotation = glm::angleAxis(0.25f * seconds, glm::vec3(0.0f, 1.0f, 0.0f));
+        frame.tick(physics);
+        CHECK_NEAR(positionOf(scene, pusher), at, 1e-5f);
+    }
+    CHECK_NEAR(bodyOf(scene, pusher).linearVelocity, glm::vec3(2.0f, 0.0f, 0.0f), 1e-4f);
+    CHECK_NEAR(bodyOf(scene, pusher).angularVelocity, glm::vec3(0.0f, 0.25f, 0.0f), 1e-4f);
     REQUIRE(positionOf(scene, crate).x > 0.5f);
+    REQUIRE(positionOf(scene, drifts).x > 0.5f);
 
-    scene.get<Transform>(crate).position = {0.0f, 40.0f, 0.0f};
-    bodyOf(scene, crate).linearVelocity  = glm::vec3(0.0f);
-    frame.tick(physics);
-
-    CHECK_NEAR(positionOf(scene, crate), glm::vec3(0.0f, 40.0f, 0.0f), 1e-6f);
-    CHECK(bodyOf(scene, crate).linearVelocity == glm::vec3(0.0f));
+    // A dynamic body has nothing to mark.
+    scene.get<Transform>(pusher).position.y = 40.0f;
+    Rigidbody::markTeleport(bodyOf(scene, pusher));
+    scene.get<Transform>(drifts).position = {0.0f, 30.0f, 0.0f};
+    bodyOf(scene, drifts).linearVelocity  = glm::vec3(0.0f);
+    for (int tick = 0; tick < 2; ++tick) {
+        frame.tick(physics);
+        CHECK(bodyOf(scene, pusher).linearVelocity == glm::vec3(0.0f));
+        CHECK(bodyOf(scene, pusher).angularVelocity == glm::vec3(0.0f));
+        CHECK_NEAR(positionOf(scene, drifts), glm::vec3(0.0f, 30.0f, 0.0f), 1e-6f);
+        CHECK(bodyOf(scene, drifts).linearVelocity == glm::vec3(0.0f));
+    }
 }
 
-TEST("the scene's gravity points where it says") {
-    Game game;
-    const EntityId crate = addCrate(game.scene(), {0.0f, 0.0f, 0.0f});
-    game.scene().physics().gravity = {4.0f, 0.0f, 0.0f};
-
-    game.run(60);
-
-    CHECK_NEAR(positionOf(game.scene(), crate), glm::vec3(2.0f, 0.0f, 0.0f), 0.05f);
-}
-
-TEST("a tick longer than vkmPhysics takes is stepped in equal steps, down to the least tick rate a project may have") {
-    constexpr float SECONDS = 1.0f;
+TEST("a tick longer than vkmPhysics takes is stepped in equal steps, so a body falls and rides a lift alike at every tick rate") {
+    constexpr float RISE = 1.0f;  // In m/s.
     const auto fallenAt = [&](uint32_t tickRate) {
         Game game(tickRate);
-        const EntityId crate = addCrate(game.scene(), {0.0f, 3.0f, 0.0f});
-        game.run(static_cast<int>(SECONDS * static_cast<float>(tickRate)));
-        return positionOf(game.scene(), crate).y;
+        Scene& scene = game.scene();
+        const EntityId falls = addCrate(scene, {10.0f, 3.0f, 0.0f});
+        const EntityId deck = addBody(scene, glm::vec3(0.0f), box({4.0f, 0.5f, 4.0f}), Physics::Motion::Kinematic);
+        const EntityId rider = addCrate(scene, {0.0f, 1.0f, 0.0f});
+
+        // The deck stands for a second and then rises for two, by at most RISE * MAX_DT a step.
+        const int second = static_cast<int>(tickRate);
+        float fallen     = 0.0f, worst = 0.0f;
+        game.run(3 * second, [&](int frame) {
+            if (frame == second) fallen = 3.0f - positionOf(scene, falls).y;
+            const float deckTop = positionOf(scene, deck).y + 0.5f;
+            worst = std::max(worst, std::abs(positionOf(scene, rider).y - 0.5f - deckTop));
+            if (frame > second) scene.get<Transform>(deck).position.y += RISE / static_cast<float>(tickRate);
+        });
+        CHECK(positionOf(scene, deck).y > RISE);
+        CHECK(worst <= RISE * Physics::MAX_DT);
+        return fallen;
     };
 
-    // A step puts a body g t dt / 2 below free fall, so two tick rates differ by no more than that at MAX_DT.
-    const float lag  = 9.81f * SECONDS * Physics::MAX_DT / 2.0f;
+    // In a second, a step puts a body g dt / 2 below free fall, so two tick rates differ by no more than that at MAX_DT.
+    const float lag  = 9.81f * Physics::MAX_DT / 2.0f;
     const float at60 = fallenAt(60);
-    CHECK(at60 < 3.0f - 9.81f * SECONDS * SECONDS / 2.0f + lag);
+    CHECK(at60 > 9.81f / 2.0f - lag);
     for (const uint32_t tickRate : {50u, 30u, Config::MIN_TICK_RATE}) {
         CHECK(std::abs(fallenAt(tickRate) - at60) <= lag);
     }
     CHECK(countInLog("the physics does not step") == 0);
 }
 
-TEST("a kinematic body moved in a tick of several steps carries what rides it the whole way") {
-    constexpr float RISE = 1.0f;  // In m/s.
-    const uint32_t  rate = Config::MIN_TICK_RATE;
-    Game game(rate);
-    Scene& scene = game.scene();
-    const EntityId deck = addBody(
-        scene,
-        glm::vec3(0.0f),
-        box({4.0f, 0.5f, 4.0f}),
-        Physics::Motion::Kinematic
-    );
-    const EntityId crate = addCrate(scene, {0.0f, 1.0f, 0.0f});
+        Game game;
+        Scene& scene = game.scene();
+        scene.physics().gravity = gravity;
+        const glm::vec3 down = glm::normalize(gravity);
+        addBody(scene, 20.0f * down, box(glm::vec3(20.0f)), Physics::Motion::Static);
+        scene.get<Transform>(crate).scale = glm::vec3(3.0f);
 
-    // The deck stands for a second and then rises for two, by at most RISE * MAX_DT a step.
-    float worst = 0.0f;
-    game.run(static_cast<int>(3 * rate), [&](int frame) {
-        const float deckTop = positionOf(scene, deck).y + 0.5f;
-        worst = std::max(worst, std::abs(positionOf(scene, crate).y - 0.5f - deckTop));
-        if (frame <= static_cast<int>(rate)) return;
-        scene.get<Transform>(deck).position.y += RISE / static_cast<float>(rate);
-    });
-    CHECK(positionOf(scene, deck).y > RISE);
-    CHECK(worst <= RISE * Physics::MAX_DT);
+        game.run(240, [&](int frame) {
+            // Half a second of falling.
+        });
+
+        CHECK_NEAR(positionOf(scene, crate), -0.5f * down, 0.01f);
+        CHECK(glm::length(bodyOf(scene, crate).linearVelocity) < 0.01f);
+        CHECK(bodyOf(scene, crate).sleeping);
+    }
 }
 
 TEST("a dynamic body falls, comes to rest on a static floor and sleeps, at its collider's own size: the Transform's scale changes nothing") {
@@ -260,19 +239,31 @@ TEST("a crate on a belt goes the way the belt's own axes run, turned with it, at
     CHECK(!slept);
 }
 
-TEST("a body whose speed is not a number is left out of the physics, said once, and the rest still fall") {
-    Game game;
-    Scene& scene = game.scene();
+TEST("a body that cannot be stepped is left where it is and said once, and the rest still fall") {
+    World frame;
+    Scene& scene = frame.scene;
+    frame.clock.setTickRate(30);
     addFloor(scene);
     const EntityId broken = addCrate(scene, {3.0f, 4.0f, 0.0f});
     bodyOf(scene, broken).linearVelocity = glm::vec3(std::nanf(""), 0.0f, 0.0f);
+    const glm::vec3 lowest(0.0f, -Physics::MAX_EXTENT + 0.1f, 0.0f);
+    const EntityId leaves = addBody(scene, lowest, box(glm::vec3(0.05f)));
+    bodyOf(scene, leaves).linearVelocity = {0.0f, -30.0f, 0.0f};
     const EntityId crate = addCrate(scene, {0.0f, 4.0f, 0.0f});
 
-    game.run(180);
+    // The first of the tick's two steps carries it out of the world, and it waits out the other.
+    PhysicsSystem physics;
+    frame.tick(physics);
+    const float step = stepParamsOf(scene.physics(), frame.clock.fixedStep()).dt;
+    const float left = positionOf(scene, leaves).y;
+    CHECK(left < -Physics::MAX_EXTENT);
+    CHECK_NEAR(left, lowest.y - 30.0f * step, 0.01f);
+    frame.tick(physics, 89);
 
+    CHECK(positionOf(scene, leaves).y == left);
     CHECK(positionOf(scene, broken) == glm::vec3(3.0f, 4.0f, 0.0f));
     CHECK_NEAR(positionOf(scene, crate).y, 0.5f, 0.02f);
-    CHECK(countInLog("NaN") == 1);
+    CHECK(countInLog("the physics leaves it out") == 1);
 }
 
 TEST("the ball of a new project stays on its floor, however fast the cube turns under it") {
@@ -307,7 +298,7 @@ TEST("a body under a moved parent rests where the world puts it, its Transform k
     CHECK_NEAR(glm::vec3(scene.get<WorldTransform>(crate).model[3]), glm::vec3(10.0f, 0.5f, 0.0f), 0.01f);
 }
 
-TEST("a body is drawn between ticks where the tick's steps carry it, one they move turning about its mass's center, at any tick rate and sub-steps") {
+TEST("a body is drawn between ticks where the tick's steps carry it, by itself or under another, at any tick rate") {
     const int subStepsTried[] = {Physics::MIN_SUB_STEPS, PhysicsSettings::MAX_SUB_STEPS};
     for (const uint32_t rate : {64u, Config::MIN_TICK_RATE}) {
         for (const int subSteps : subStepsTried) {
@@ -316,6 +307,29 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             frame.clock.setTickRate(rate);
             scene.physics().subSteps = subSteps;
             const float tick = frame.clock.fixedStep();
+            const auto worldOf = [&](EntityId id) { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, id)[3]); };
+            addFloor(scene);
+            // Kept awake, so that the coast moves it.
+            const EntityId resting = addCrate(scene, {0.0f, 0.5f, -10.0f});
+            bodyOf(scene, resting).canSleep = false;
+            const EntityId falling = addCrate(scene, {30.0f, 20.0f, 0.0f});
+            // A platform at 10 m/s, with a part above it that is fixed to it and one that drifts by itself at 3 m/s.
+            const EntityId platform = addBody(scene, {0.0f, 0.0f, 50.0f}, box(glm::vec3(0.5f)), Physics::Motion::Kinematic);
+            const EntityId fixed    = addBody(scene, {0.0f, 2.0f, 0.0f}, box(glm::vec3(0.25f)), Physics::Motion::Kinematic);
+            const EntityId drifting = addBody(scene, {0.0f, 4.0f, 0.0f}, box(glm::vec3(0.25f)));
+            for (const EntityId part : {fixed, drifting}) HierarchyOperations::setParent(scene, part, platform);
+            bodyOf(scene, drifting).gravityScale   = 0.0f;
+            bodyOf(scene, drifting).linearDamping  = 0.0f;
+            bodyOf(scene, drifting).linearVelocity = {0.0f, 0.0f, 3.0f};
+            PhysicsSystem physics;
+            const auto tickOn = [&] {
+                scene.get<Transform>(platform).position.x += 10.0f * tick;
+                frame.tick(physics);
+            };
+            for (int t = 0; t < 30; ++t) tickOn();
+            CHECK(bodyOf(scene, resting).held);
+            CHECK(!bodyOf(scene, falling).held);
+
             // Its center of mass is a meter from its origin. It turns about that center at 20 rad/s and drifts at 1 m/s.
             const glm::vec3 offset(1.0f, 0.0f, 0.0f);
             const EntityId spun = addBody(scene, glm::vec3(0.0f, 5.0f, 0.0f), box(glm::vec3(0.25f), offset));
@@ -331,12 +345,25 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             const EntityId unfit = addBody(scene, glm::vec3(-5.0f, 0.0f, 0.0f), box(glm::vec3(0.5f)));
             bodyOf(scene, unfit).mass           = 0.0f;
             bodyOf(scene, unfit).linearVelocity = {1.0f, 0.0f, 0.0f};
+            const EntityId parent = scene.createEntity();
+            Transform turnedAway;
+            turnedAway.position = {10.0f, 0.0f, 0.0f};
+            turnedAway.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            scene.add(parent, turnedAway);
+            const EntityId limb = addBody(scene, glm::vec3(0.0f, 5.0f, 0.0f), box(glm::vec3(0.25f)));
+            HierarchyOperations::setParent(scene, limb, parent);
+            bodyOf(scene, limb).gravityScale   = 0.0f;
+            bodyOf(scene, limb).linearDamping  = 0.0f;
+            bodyOf(scene, limb).linearVelocity = {3.0f, 0.0f, 0.0f};
 
             // Part of the way into the tick. The center of mass has gone straight on. The tolerance is the float rounding of the sub-steps.
             DrawnAhead ahead;
-            const float part = 0.4f * tick;
+            const float share = 0.4f;
+            const float part  = share * tick;
+            const glm::vec3 fixedAt = worldOf(fixed), driftingAt = worldOf(drifting);
             ahead.carry(scene, frame.net, part, tick, {});
-            const Transform between = scene.get<Transform>(spun);
+            const Transform between    = scene.get<Transform>(spun);
+            const glm::vec3 fixedDrawn = worldOf(fixed), driftingDrawn = worldOf(drifting);
             ahead.putBack(scene);
             const Physics::StepParams steps = stepParamsOf(scene.physics(), tick);
             const float moves    = std::ceil(part / steps.dt) * static_cast<float>(steps.subSteps);
@@ -356,80 +383,33 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             // A whole tick ahead is the same to the bit, because a coast takes the same steps for a body that nothing touches.
             ahead.carry(scene, frame.net, tick, tick, {});
             const Transform drawn = scene.get<Transform>(spun);
+            const glm::vec3 fallingDrawn = positionOf(scene, falling), restingDrawn = positionOf(scene, resting), limbDrawn = worldOf(limb);
             CHECK_NEAR(positionOf(scene, lift), liftAt + glm::vec3(0.0f, 2.0f * tick, 0.0f), 1e-6f);
             CHECK(positionOf(scene, unfit) == glm::vec3(-5.0f, 0.0f, 0.0f));
             ahead.putBack(scene);
             CHECK(positionOf(scene, spun) == glm::vec3(0.0f, 5.0f, 0.0f));
+            CHECK(positionOf(scene, limb) == glm::vec3(0.0f, 5.0f, 0.0f));
+            // It is not pulled into its floor, where a tick's pull would sink it by half of g tick squared.
+            const float sink = 0.5f * glm::length(scene.physics().gravity) * tick * tick;
+            CHECK(restingDrawn.y > positionOf(scene, resting).y - 0.5f * sink);
 
             scene.destroyEntity(unfit);
-            PhysicsSystem physics;
-            frame.tick(physics);
+            tickOn();
             const Transform ticked = scene.get<Transform>(spun);
             CHECK(glm::distance(ticked.position, glm::vec3(0.0f, 5.0f, 0.0f)) > 0.1f);
             CHECK(drawn.position == ticked.position);
             CHECK(drawn.rotation == ticked.rotation);
+            CHECK(fallingDrawn == positionOf(scene, falling));
+            CHECK(glm::distance(limbDrawn, glm::vec3(10.0f, 5.0f, 0.0f)) > 0.5f * 3.0f * tick);
+            CHECK(limbDrawn == worldOf(limb));
+            CHECK(glm::distance(fixedAt, worldOf(fixed)) > 0.5f * 10.0f * tick);
+            CHECK_NEAR(fixedDrawn, glm::mix(fixedAt, worldOf(fixed), share), 1e-4f);
+            CHECK_NEAR(driftingDrawn, glm::mix(driftingAt, worldOf(drifting), share), 1e-4f);
         }
     }
 }
 
-TEST("a body drawn between ticks falls where nothing held it at its tick, as the tick's steps carry it, and one resting on a floor is drawn where it rests") {
-    World frame;
-    Scene& scene     = frame.scene;
-    const float tick = frame.clock.fixedStep();
-    addFloor(scene);
-    // Kept awake, so that the coast moves it.
-    const EntityId resting = addCrate(scene, {0.0f, 0.5f, 0.0f});
-    bodyOf(scene, resting).canSleep = false;
-    const EntityId falling = addCrate(scene, {5.0f, 20.0f, 0.0f});
-    PhysicsSystem physics;
-    frame.tick(physics, 30);
-    CHECK(bodyOf(scene, resting).held);
-    CHECK(!bodyOf(scene, falling).held);
-
-    DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick, {});
-    const glm::vec3 fallingDrawn = positionOf(scene, falling);
-    const glm::vec3 restingDrawn = positionOf(scene, resting);
-    ahead.putBack(scene);
-    const glm::vec3 restingAt = positionOf(scene, resting);
-    frame.tick(physics);
-
-    // A whole tick ahead, the falling crate is the same to the bit. The resting one is not pulled into its floor, where a tick's pull would sink it by half of g tick squared.
-    CHECK(fallingDrawn == positionOf(scene, falling));
-    const float sink = 0.5f * glm::length(scene.physics().gravity) * tick * tick;
-    CHECK(restingDrawn.y > restingAt.y - 0.5f * sink);
-}
-
-TEST("a body under a parent is drawn between ticks where the tick's steps carry it in the world, and put back under its parent") {
-    World frame;
-    Scene& scene = frame.scene;
-    const float tick = frame.clock.fixedStep();
-    const EntityId parent = scene.createEntity();
-    Transform at;
-    at.position = {10.0f, 0.0f, 0.0f};
-    at.rotation = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    scene.add(parent, at);
-    const EntityId limb = addBody(scene, glm::vec3(0.0f, 5.0f, 0.0f), box(glm::vec3(0.25f)));
-    HierarchyOperations::setParent(scene, limb, parent);
-    bodyOf(scene, limb).gravityScale   = 0.0f;
-    bodyOf(scene, limb).linearDamping  = 0.0f;
-    bodyOf(scene, limb).linearVelocity = {3.0f, 0.0f, 0.0f};
-    const Transform local = scene.get<Transform>(limb);
-
-    DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick, {});
-    const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, limb)[3]);
-    ahead.putBack(scene);
-    CHECK(scene.get<Transform>(limb).position == local.position);
-
-    PhysicsSystem physics;
-    frame.tick(physics);
-    const glm::vec3 ticked = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, limb)[3]);
-    CHECK(glm::distance(ticked, glm::vec3(10.0f, 5.0f, 0.0f)) > 0.04f);
-    CHECK(drawn == ticked);
-}
-
-TEST("a body under a parent scaled to zero or nearly so waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
+TEST("a body under a parent scaled to nearly nothing waits as it is, and moves on once the parent has a size again") {
     for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f), glm::vec3(1.0f, 1e-4f, 1.0f), glm::vec3(1e-4f)}) {
         World frame;
         Scene& scene = frame.scene;
@@ -445,19 +425,62 @@ TEST("a body under a parent scaled to zero or nearly so waits as it is, in the t
         HierarchyOperations::setParent(scene, parent, top);
         const EntityId crate = addCrate(scene, {2.0f, 1.0f, 3.0f});
         HierarchyOperations::setParent(scene, crate, parent);
+        // Each falls below a thing that shrinks by a tenth a tick, one of them under a small parent. They meet nothing.
+        std::vector<EntityId> shrinking, below;
+        for (const float above : {1.0f, 0.01f}) {
+            const EntityId holder = scene.createEntity();
+            Transform small;
+            small.scale = glm::vec3(above);
+            scene.add(holder, small);
+            shrinking.push_back(scene.createEntity());
+            scene.add(shrinking.back(), Transform{});
+            HierarchyOperations::setParent(scene, shrinking.back(), holder);
+            below.push_back(addCrate(scene, {2.0f, 1.0f, 3.0f}));
+            HierarchyOperations::setParent(scene, below.back(), shrinking.back());
+            bodyOf(scene, below.back()).collidesWith = 0;
+        }
         PhysicsSystem physics;
         frame.tick(physics);
         const Transform left  = scene.get<Transform>(crate);
         const glm::vec3 speed = bodyOf(scene, crate).linearVelocity;
 
-        scene.get<Transform>(top).scale = flat;
+        // Joined to a hook below the flat one, and to a body below itself as it is flat too.
+        const EntityId hook = scene.createEntity();
+        Transform high;
+        high.position = {20.0f, 8.0f, 0.0f};
+        scene.add(hook, high);
+        HierarchyOperations::setParent(scene, hook, top);
+        const EntityId load  = addCrate(scene, {20.0f, 7.0f, 0.0f});
+        const EntityId car   = addCrate(scene, {0.0f, 5.0f, 20.0f});
+        const EntityId wheel = addCrate(scene, {2.0f, 0.0f, 0.0f});
+        HierarchyOperations::setParent(scene, wheel, car);
+        for (const EntityId id : {load, car, wheel}) bodyOf(scene, id).gravityScale = 0.0f;
+        Joint hangs;
+        hangs.type      = Physics::JointType::Point;
+        hangs.connected = hook;
+        hangs.anchor    = {0.0f, 1.0f, 0.0f};
+        scene.add(load, hangs);
+        Joint axle;
+        axle.type            = Physics::JointType::Point;
+        axle.connected       = wheel;
+        axle.anchor          = {1.0f, 0.0f, 0.0f};
+        axle.connectedAnchor = {-1.0f, 0.0f, 0.0f};
+        scene.add(car, axle);
+
+        for (const EntityId id : {top, car}) scene.get<Transform>(id).scale = flat;
         DrawnAhead ahead;
-        for (int t = 0; t < 30; ++t) {
+        int lost = 0;
+        for (int t = 0; t < 400; ++t) {
+            for (const EntityId id : shrinking) scene.get<Transform>(id).scale *= 0.9f;
             ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
             CHECK(positionOf(scene, crate) == left.position);
             ahead.putBack(scene);
             frame.tick(physics);
+            for (const EntityId id : below) lost += !std::isfinite(glm::length(positionOf(scene, id)));
         }
+        CHECK(lost == 0);
+        CHECK_NEAR(positionOf(scene, load), glm::vec3(20.0f, 7.0f, 0.0f), 1e-4f);
+        CHECK_NEAR(positionOf(scene, car), glm::vec3(0.0f, 5.0f, 20.0f), 1e-4f);
         CHECK(positionOf(scene, crate) == left.position);
         CHECK(scene.get<Transform>(crate).rotation == left.rotation);
         CHECK(bodyOf(scene, crate).linearVelocity == speed);
@@ -466,66 +489,6 @@ TEST("a body under a parent scaled to zero or nearly so waits as it is, in the t
         frame.tick(physics);
         CHECK(bodyOf(scene, crate).linearVelocity.y < speed.y);
         CHECK(positionOf(scene, crate) != left.position);
-    }
-}
-
-TEST("a falling body below a thing that shrinks by a tenth each tick has a pose of numbers all the way, under a small parent too") {
-    for (const float above : {1.0f, 0.01f}) {
-        World frame;
-        Scene& scene = frame.scene;
-        Transform small;
-        small.scale = glm::vec3(above);
-        const EntityId top = scene.createEntity();
-        scene.add(top, small);
-        const EntityId thing = scene.createEntity();
-        scene.add(thing, Transform{});
-        HierarchyOperations::setParent(scene, thing, top);
-        const EntityId crate = addCrate(scene, {2.0f, 1.0f, 3.0f});
-        HierarchyOperations::setParent(scene, crate, thing);
-
-        PhysicsSystem physics;
-        int lost = 0;
-        for (int t = 0; t < 400; ++t) {
-            scene.get<Transform>(thing).scale *= 0.9f;
-            frame.tick(physics);
-            lost += !std::isfinite(glm::length(positionOf(scene, crate)));
-        }
-        CHECK(lost == 0);
-    }
-}
-
-TEST("a body under a moving body is drawn between ticks halfway to where the next tick puts it, its caller's move or the step's") {
-    for (const Physics::Motion motion : {Physics::Motion::Kinematic, Physics::Motion::Dynamic}) {
-        World frame;
-        Scene& scene = frame.scene;
-        frame.clock.setTickRate(30);
-        const float tick = frame.clock.fixedStep();
-        // A platform at 10 m/s, and a part two meters above it that is fixed to it or drifts by itself at 3 m/s.
-        const glm::vec3 speed(10.0f, 0.0f, 0.0f);
-        const auto kinematic    = Physics::Motion::Kinematic;
-        const EntityId platform = addBody(scene, glm::vec3(0.0f), box(glm::vec3(0.5f)), kinematic);
-        const EntityId part     = addBody(scene, {0.0f, 2.0f, 0.0f}, box(glm::vec3(0.25f)), motion);
-        HierarchyOperations::setParent(scene, part, platform);
-        bodyOf(scene, part).gravityScale  = 0.0f;
-        bodyOf(scene, part).linearDamping = 0.0f;
-        if (motion == Physics::Motion::Dynamic) bodyOf(scene, part).linearVelocity = {0.0f, 0.0f, 3.0f};
-        PhysicsSystem physics;
-        const auto tickOn = [&] {
-            scene.get<Transform>(platform).position += speed * tick;
-            frame.tick(physics);
-            return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, part)[3]);
-        };
-        for (int t = 0; t < 3; ++t) tickOn();
-        const glm::vec3 before = tickOn();
-
-        DrawnAhead ahead;
-        ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
-        const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, part)[3]);
-        ahead.putBack(scene);
-        const glm::vec3 after = tickOn();
-
-        CHECK(glm::distance(after, before) > 0.3f);
-        CHECK_NEAR(drawn, 0.5f * (before + after), 1e-4f);
     }
 }
 
@@ -576,7 +539,6 @@ TEST("a body a step of a tick carries out of the world waits out the tick's othe
     bodyOf(scene, falling).linearVelocity = {0.0f, -30.0f, 0.0f};
     const EntityId crate = addBody(scene, glm::vec3(0.0f, 5.0f, 0.0f), box(glm::vec3(0.5f)));
 
-    // The first of the tick's two steps carries the body out of the world.
     PhysicsSystem physics;
     frame.tick(physics);
     const float step = stepParamsOf(scene.physics(), frame.clock.fixedStep()).dt;

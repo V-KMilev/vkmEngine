@@ -124,42 +124,25 @@ std::optional<double> play(
 
 } // namespace
 
-TEST("a frame presented without vsync is shown once the GPU is past its swap, and its latency counts from when it began") {
+TEST("a frame presented without vsync is shown when the GPU passes its swap, counted from when the frame began") {
     constexpr auto BEFORE = std::chrono::milliseconds(500);
+    constexpr auto PAUSE  = std::chrono::milliseconds(500);
     const Device device;
     requireTimer();
     const LongWork swap;
     GLFrameTimes   times;
-    SteadyClock::time_point began;
+    // Around times.presented(), in seconds since the frame began.
+    double called   = 0.0;
+    double returned = 0.0;
     const auto shown = [&] {
-        began = SteadyClock::now() - BEFORE;
+        const SteadyClock::time_point began = SteadyClock::now() - BEFORE;
         times.begin(SURFACE);
         times.drawn();
         swap.draw();
-        times.presented(began, false, 0.0);
-        glFinish();
-        std::this_thread::sleep_for(APART);
-        times.begin(SURFACE);
-        times.drawn();
-        return times.latency().has_value();
-    };
-    WAIT_FOR(shown());
-    CHECK_NEAR(*times.latency(), secondsSince(began), 0.5 * std::chrono::duration<double>(BEFORE).count());
-}
-
-TEST("a frame is shown when the GPU passes its swap, not when the thread next speaks to the GPU") {
-    constexpr auto PAUSE = std::chrono::milliseconds(50);
-    const Device device;
-    requireTimer();
-    GLFrameTimes times;
-    double returned = 0.0;  // When times.presented() returned, in seconds since the frame began.
-    const auto shown = [&] {
-        const SteadyClock::time_point began = SteadyClock::now();
-        std::this_thread::sleep_for(APART);
-        times.begin(SURFACE);
-        times.drawn();
+        called = secondsSince(began);
         times.presented(began, false, 0.0);
         returned = secondsSince(began);
+        // The thread speaks to the GPU again only after this.
         std::this_thread::sleep_for(PAUSE);
         glFinish();
         times.begin(SURFACE);
@@ -167,10 +150,11 @@ TEST("a frame is shown when the GPU passes its swap, not when the thread next sp
         return times.latency().has_value();
     };
     WAIT_FOR(shown());
+    CHECK(*times.latency() > called - std::chrono::duration<double>(APART).count());
     CHECK(*times.latency() < returned + 0.5 * std::chrono::duration<double>(PAUSE).count());
 }
 
-TEST("a frame presented with vsync is shown at no known time where the GPU runs on past its swap, however long its work and the thread's own wait in the swap") {
+TEST("a frame presented with vsync is shown at a known time only once the GPU is seen to wait at the swaps") {
     const Device device;
     requireTimer();
     const LongWork work;
@@ -196,11 +180,7 @@ TEST("a frame presented with vsync is shown at no known time where the GPU runs 
             CHECK(times.gpuSeconds().has_value());
         }
     }
-}
 
-TEST("a frame presented with vsync is shown at a known time once the GPU was seen to wait at the swaps, and a new size or a change of vsync asks for that again") {
-    const Device device;
-    requireTimer();
     GLFrameTimes times;
     // The first swap only starts the watch, so a wait at it tells nothing yet.
     CHECK(!play(times, SURFACE, true, APART));

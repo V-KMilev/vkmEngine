@@ -74,15 +74,11 @@ class Pace : public Vkm::Engine::Behavior<Pace> {
         float speed = 2.0f;
 };
 
-class Stops : public Vkm::Engine::Behavior<Stops> {
-    public:
-        std::vector<float> at = {1.0f, 2.0f, 3.0f};
-};
-
 class Brush : public Vkm::Engine::Behavior<Brush> {
     public:
         Vkm::Engine::AssetRef<Vkm::Engine::MaterialAsset> paint;
         Vkm::Engine::PrefabRef                            splash;
+        std::vector<float>                                widths = {1.0f, 2.0f, 3.0f};
 };
 
 } // namespace EditorInspector
@@ -95,13 +91,10 @@ VKM_BEHAVIOR(::EditorInspector::Pace)
     VKM_F(speed, "How fast it goes")
 VKM_REFLECT_END()
 
-VKM_BEHAVIOR(::EditorInspector::Stops)
-    VKM_F(at, "Where it stops")
-VKM_REFLECT_END()
-
 VKM_BEHAVIOR(::EditorInspector::Brush)
     VKM_F(paint, "What it paints with")
     VKM_F(splash, "What it leaves where it hits")
+    VKM_F(widths, "How wide each of its strokes is")
 VKM_REFLECT_END()
 
 using namespace Vkm::Engine;
@@ -109,35 +102,24 @@ using namespace Vkm::Test;
 using EditorInspector::Brush;
 using EditorInspector::Facing;
 using EditorInspector::Pace;
-using EditorInspector::Stops;
 
-TEST("a typed rotation axis lands on the rotation as it is, after any turn from outside, however small") {
-    EulerCache<int> euler;
-    euler.sync(1, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-    // A gizmo turns it a degree and a half about Y, then X is typed.
-    const glm::quat turned = glm::angleAxis(glm::radians(1.5f), glm::vec3(0.0f, 1.0f, 0.0f));
-    euler.sync(1, turned);
-    euler.degrees()[0] = 10.0f;
-    const glm::quat typed = euler.toQuat();
-    const glm::quat meant = glm::quat(glm::radians(glm::vec3(10.0f, 1.5f, 0.0f)));
-    CHECK(glm::abs(glm::dot(typed, meant)) > 1.0f - 1e-6f);
-
-    // As they were typed, not as the rotation converts back to angles.
-    euler.degrees()[0] = 90.0f;
-    euler.degrees()[1] = 30.0f;
-    const glm::quat upright = euler.toQuat();
-    euler.sync(1, upright);
-    CHECK(euler.degrees()[0] == 90.0f);
-    CHECK(euler.degrees()[1] == 30.0f);
-}
-
-TEST("a rotation reads as the angles that turn least, a half turn about Y as 180 about Y alone") {
-    const auto read = [](const glm::quat& q) {
+TEST("a rotation reads as the angles that turn least, and one typed axis keeps the other two as they are") {
+    const auto same = [](const glm::quat& a, const glm::quat& b) {
+        return glm::abs(glm::dot(a, b)) > 1.0f - 1e-6f;
+    };
+    const auto read = [&](const glm::quat& q) {
         EulerCache<int> euler;
         euler.sync(1, q);
-        CHECK(glm::abs(glm::dot(euler.toQuat(), q)) > 1.0f - 1e-6f);
+        CHECK(same(euler.toQuat(), q));
         return glm::vec3(euler.degrees()[0], euler.degrees()[1], euler.degrees()[2]);
     };
+    // A gizmo turns it a degree and a half about Y, then X is typed.
+    EulerCache<int> field;
+    field.sync(1, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    field.sync(1, glm::angleAxis(glm::radians(1.5f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    field.degrees()[0] = 10.0f;
+    CHECK(same(field.toQuat(), glm::quat(glm::radians(glm::vec3(10.0f, 1.5f, 0.0f)))));
+
     for (const glm::vec3& typed : {
         glm::vec3(0.0f, 180.0f, 0.0f),
         glm::vec3(0.0f, 120.0f, 0.0f),
@@ -155,6 +137,10 @@ TEST("a rotation reads as the angles that turn least, a half turn about Y as 180
             const glm::vec3 shown = read(stored);
             for (int axis = 0; axis < 3; ++axis) CHECK_NEAR(shown[axis], typed[axis], 0.01f);
         }
+        // As they were typed, not as the rotation converts back to angles.
+        for (int axis = 0; axis < 3; ++axis) field.degrees()[axis] = typed[axis];
+        field.sync(1, field.toQuat());
+        for (int axis = 0; axis < 3; ++axis) CHECK(field.degrees()[axis] == typed[axis]);
     }
 
     // A step of float off a quarter turn about Y, where X and Z turn as one, the angles are still that rotation's.
@@ -327,55 +313,108 @@ TEST("a value the rest of the selection holds differently shows a dash in its pl
     CHECK(countIn(shown, "22.5") == 1);
 }
 
-TEST("a number typed in a row of several reaches the rest of the selection alone, so each keeps its others, in one step") {
+TEST("an edit in the Inspector reaches every selected entity, each keeps its other values, and it is one undo step") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
     const std::vector<glm::vec2> column = {{10.0f, 20.0f}, {12.0f, 60.0f}, {17.0f, 100.0f}};
-    std::vector<EntityId> buttons;
+    const std::vector<LightType> kinds = {LightType::Directional, LightType::Spot, LightType::Point};
+    const std::vector<std::string> words = {"Play", "Join", "Quit"};
+    std::vector<EntityId> picked;
     for (size_t i = 0; i < column.size(); ++i) {
-        buttons.push_back(scene.createEntity());
-        UIElement element;
-        element.position = column[i];
-        scene.add(buttons.back(), element);
-        UIButton button;
-        button.shape.borderWidth = static_cast<float>(i);
-        scene.add(buttons.back(), button);
-        ParticleEmitter sparks;
-        sparks.size = {0.1f, 1.0f + static_cast<float>(i)};
-        scene.add(buttons.back(), sparks);
-        desk.state.document.selection.add(buttons.back());
+        const float own   = static_cast<float>(i);
+        const EntityId id = scene.createEntity();
+        scene.add(id, Light{}).type                 = kinds[i];
+        scene.add(id, Camera{}).aspect              = 1.0f + own;
+        scene.add(id, ParticleEmitter{}).size       = {0.1f, 1.0f + own};
+        scene.add(id, Collider{}).enabled           = i == 2;
+        scene.add(id, UIElement{}).position         = column[i];
+        scene.add(id, UIText{}).text                = words[i];
+        scene.add(id, UIButton{}).shape.borderWidth = own;
+        desk.state.document.selection.add(id);
+        picked.push_back(id);
     }
+    CommandStack& history = desk.state.document.commands;
     Pointer pointer;
     InspectorPanel panel;
     const auto draw = [&] { panel.draw(desk.ec); };
 
-    // The X of a position, the rounding in a button's shape, and the low end of a range, which takes its high end along.
-    ImGuiID across   = 0;
-    ImGuiID rounding = 0;
-    ImGuiID least    = 0;
+    ImGuiID kind      = 0;
+    ImGuiID automatic = 0;
+    ImGuiID least     = 0;
+    ImGuiID enabled   = 0;
+    ImGuiID across    = 0;
+    ImGuiID down      = 0;
+    ImGuiID text      = 0;
+    ImGuiID rounding  = 0;
     pointer.frame([&] {
         draw();
-        across   = numberId({"UI Element", "position"}, 0);
-        rounding = inspectorId({"UI Button", "cornerRadius", "##v"});
-        least    = inspectorId({"Particle Emitter", "size", "##min"});
+        kind      = inspectorId({"Light", "type", "##v"});
+        automatic = inspectorId({"Camera", "Auto Aspect", "##v"});
+        least     = inspectorId({"Particle Emitter", "size", "##min"});
+        enabled   = inspectorId({"Collider", "enabled", "##v"});
+        across    = numberId({"UI Element", "position"}, 0);
+        down      = numberId({"UI Element", "position"}, 1);
+        text      = inspectorId({"UI Text", "text", "##v"});
+        rounding  = inspectorId({"UI Button", "cornerRadius", "##v"});
     });
-    type(pointer, across, "40", draw);
-    type(pointer, rounding, "6", draw);
-    type(pointer, least, "0.5", draw);
-    for (size_t i = 0; i < buttons.size(); ++i) {
-        CHECK(scene.get<UIElement>(buttons[i]).position == glm::vec2(40.0f, column[i].y));
-        CHECK(scene.get<UIButton>(buttons[i]).shape.cornerRadius == 6.0f);
-        CHECK(scene.get<UIButton>(buttons[i]).shape.borderWidth == static_cast<float>(i));
-        CHECK(scene.get<ParticleEmitter>(buttons[i]).size.min == 0.5f);
-        CHECK(scene.get<ParticleEmitter>(buttons[i]).size.max == 3.0f);
-    }
+    // As the editor's frame does after a click, so the next edit is a step of its own.
+    const auto click = [&](ImGuiID item) {
+        press(pointer, item, draw);
+        history.endGesture();
+    };
+    const auto enter = [&](ImGuiID field, const char* value) {
+        type(pointer, field, value, draw);
+        history.endGesture();
+    };
 
-    for (int step = 0; step < 3; ++step) EditorActions::undo(desk.ec);
-    CHECK(!desk.state.document.commands.canUndo());
-    for (size_t i = 0; i < buttons.size(); ++i) {
-        CHECK(scene.get<UIElement>(buttons[i]).position == column[i]);
+    // The kind that the active one has already.
+    press(pointer, kind, draw);
+    pointer.frame(draw);
+    ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
+    REQUIRE(list != nullptr);
+    click(list->GetID("Point"));
+    click(automatic);
+    click(enabled);
+    enter(across, "40");
+    enter(rounding, "6");
+    // The low end of a range, which takes its high end along.
+    enter(least, "0.5");
+
+    // A text that differs is given by Enter alone.
+    press(pointer, text, draw);
+    ImGui::GetIO().AddInputCharactersUTF8("Stop");
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Escape, true);
+    pointer.frame(draw);
+    pointer.key(ImGuiKey_Escape, false);
+    pointer.frame(draw);
+    for (size_t i = 0; i < picked.size(); ++i) CHECK(scene.get<UIText>(picked[i]).text == words[i]);
+    enter(text, "Go");
+
+    for (size_t i = 0; i < picked.size(); ++i) {
+        CHECK(scene.get<Light>(picked[i]).type == LightType::Point);
+        CHECK(scene.get<Camera>(picked[i]).aspect == 0.0f);
+        CHECK(scene.get<Collider>(picked[i]).enabled);
+        CHECK(scene.get<UIElement>(picked[i]).position == glm::vec2(40.0f, column[i].y));
+        CHECK(scene.get<UIButton>(picked[i]).shape.cornerRadius == 6.0f);
+        CHECK(scene.get<UIButton>(picked[i]).shape.borderWidth == static_cast<float>(i));
+        CHECK(scene.get<ParticleEmitter>(picked[i]).size.min == 0.5f);
+        CHECK(scene.get<ParticleEmitter>(picked[i]).size.max == 3.0f);
+        CHECK(scene.get<UIText>(picked[i]).text == "Go");
+    }
+    // The number that the active one has already lines the others up with it.
+    enter(down, "100");
+    for (const EntityId id : picked) CHECK(scene.get<UIElement>(id).position == glm::vec2(40.0f, 100.0f));
+
+    CHECK(history.undoDepth() == 8);
+    while (history.canUndo()) EditorActions::undo(desk.ec);
+    for (size_t i = 0; i < picked.size(); ++i) {
+        CHECK(scene.get<Light>(picked[i]).type == kinds[i]);
+        CHECK(scene.get<Collider>(picked[i]).enabled == (i == 2));
+        CHECK(scene.get<UIElement>(picked[i]).position == column[i]);
+        CHECK(scene.get<UIText>(picked[i]).text == words[i]);
     }
 }
 
@@ -425,27 +464,6 @@ TEST("an alpha typed for several pictures leaves each its own hue, and a hex cod
     CHECK(!desk.state.document.commands.canUndo());
 }
 
-TEST("a position's axis typed as the active one already has it lines the rest of the selection up with it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const std::vector<glm::vec3> places = {{1.0f, 5.0f, -2.0f}, {4.0f, 3.0f, -6.0f}};
-    const std::vector<EntityId> made = lamps(desk, places, [](Light&, size_t) {});
-    Pointer pointer;
-    InspectorPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID up = 0;
-    pointer.frame([&] {
-        draw();
-        up = numberId({"Transform", "position"}, 1);
-    });
-    type(pointer, up, "3", draw);
-    CHECK(scene.get<Transform>(made[0]).position == glm::vec3(1.0f, 3.0f, -2.0f));
-    CHECK(scene.get<Transform>(made[1]).position == places[1]);
-}
-
 TEST("an angle typed for several turns each alike, and Reset to Default on their rotation sets each, one step each, in a Bone Socket's offset too") {
     for (const bool socket : {false, true}) {
         const char* card = socket ? "Bone Socket" : "Transform";
@@ -493,60 +511,6 @@ TEST("an angle typed for several turns each alike, and Reset to Default on their
         CHECK(turned(90.0f, 30.0f));
         CHECK(!desk.state.document.commands.canUndo());
     }
-}
-
-TEST("Auto Aspect ticked on one of several cameras selected is ticked for all") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    std::vector<EntityId> cameras;
-    for (const float aspect : {1.0f, 2.0f}) {
-        cameras.push_back(scene.createEntity());
-        scene.add(cameras.back(), Camera{}).aspect = aspect;
-        desk.state.document.selection.add(cameras.back());
-    }
-    Pointer pointer;
-    InspectorPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID automatic = 0;
-    pointer.frame([&] {
-        draw();
-        automatic = inspectorId({"Camera", "Auto Aspect", "##v"});
-    });
-    press(pointer, automatic, draw);
-    for (const EntityId camera : cameras) CHECK(scene.get<Camera>(camera).aspect == 0.0f);
-}
-
-TEST("a box the selection holds differently turns on for each at a click, one step") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const std::vector<glm::vec3> places = {{0.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
-    const std::vector<EntityId> made = lamps(desk, places, [](Light&, size_t) {});
-    for (size_t i = 0; i < made.size(); ++i) {
-        Collider collider;
-        collider.enabled = i == 1;
-        scene.add(made[i], collider);
-    }
-    Pointer pointer;
-    InspectorPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID enabled = 0;
-    pointer.frame([&] {
-        draw();
-        enabled = inspectorId({"Collider", "enabled", "##v"});
-    });
-    press(pointer, enabled, draw);
-    CHECK(scene.get<Collider>(made[0]).enabled);
-    CHECK(scene.get<Collider>(made[1]).enabled);
-
-    EditorActions::undo(desk.ec);
-    CHECK(!scene.get<Collider>(made[0]).enabled);
-    CHECK(scene.get<Collider>(made[1]).enabled);
 }
 
 TEST("Fit to Mesh and Make Mesh Collider put the shape where a child node draws the mesh, moved, turned and scaled, and one a mesh part cannot hold is not offered") {
@@ -872,53 +836,7 @@ TEST("a behavior is a card of its own, whose menu resets, copies and pastes it, 
     CHECK(speedOf(runner) == 5.0f);
 }
 
-TEST("a behavior's list shows each element under its number, a cross takes one out and Add puts a new one last, each one step") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId bus = scene.createEntity();
-    addBehavior<Stops>(scene, bus);
-    const auto stops = [&] {
-        return static_cast<const Stops&>(*scene.get<ScriptComponent>(bus).behaviors.front()).at;
-    };
-    desk.state.document.selection.select(bus);
-    Pointer pointer;
-    InspectorPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    // In the card, then in the list's fold: the second element's cross, and the button below the elements.
-    ImGuiID cross = 0;
-    ImGuiID add   = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::PushID(0);
-        ImGui::PushID("Stops");
-        ImGui::PushID("At###at");
-        add = ImGui::GetID("+  Add");
-        ImGui::PushID(1);
-        cross = ImGui::GetID("remove");
-        ImGui::PopID();
-        ImGui::PopID();
-        ImGui::PopID();
-        ImGui::PopID();
-    });
-    const auto click = [&](ImGuiID id) {
-        press(pointer, id, draw);
-        desk.state.document.commands.endGesture();
-    };
-
-    click(cross);
-    CHECK(stops() == std::vector<float>{1.0f, 3.0f});
-    click(add);
-    CHECK(stops() == std::vector<float>{1.0f, 3.0f, 0.0f});
-    EditorActions::undo(desk.ec);
-    CHECK(stops() == std::vector<float>{1.0f, 3.0f});
-    EditorActions::undo(desk.ec);
-    CHECK(stops() == std::vector<float>{1.0f, 2.0f, 3.0f});
-}
-
-TEST("a behavior's asset field is the slot of a component's: a tile sets it, an asset dropped on it is taken and one of another kind is not, and its prefab field takes a dropped prefab, each one step") {
+TEST("a behavior's card edits its assets, prefabs and lists as a component's does, each edit one step") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -938,13 +856,27 @@ TEST("a behavior's asset field is the slot of a component's: a tile sets it, an 
 
     ImGuiID paint  = 0;
     ImGuiID splash = 0;
+    ImGuiID add    = 0;
+    ImGuiID cross  = 0;  // Of the second width.
     pointer.frame([&] {
         draw();
         ImGui::PushID(0);
         paint  = inspectorId({"Brush", "Paint", "##v"});
         splash = inspectorId({"Brush", "Splash", "##v"});
+        add    = inspectorId({"Brush", "Widths###widths", "+  Add"});
+        ImGui::PushID("Brush");
+        ImGui::PushID("Widths###widths");
+        ImGui::PushID(1);
+        cross = ImGui::GetID("remove");
+        ImGui::PopID();
+        ImGui::PopID();
+        ImGui::PopID();
         ImGui::PopID();
     });
+    const auto click = [&](ImGuiID id) {
+        press(pointer, id, draw);
+        desk.state.document.commands.endGesture();
+    };
     // Carries the payload down over the fields until @p onto lights up, and lets go of it there. Returns whether it lit up.
     const auto drop = [&](ImGuiID onto, const char* type, const void* data, size_t size) {
         bool lit = false;
@@ -974,8 +906,7 @@ TEST("a behavior's asset field is the slot of a component's: a tile sets it, an 
     REQUIRE(list != nullptr);
     const int     first = 1;
     const ImGuiID tile  = ImHashStr("tile", 0, ImHashData(&first, sizeof(first), list->ID));
-    press(pointer, ImHashStr("##face", 0, tile), draw);
-    desk.state.document.commands.endGesture();
+    click(ImHashStr("##face", 0, tile));
     CHECK(brush().paint == red);
 
     CHECK(dropAsset(AssetType::Material, blue.key));
@@ -987,7 +918,16 @@ TEST("a behavior's asset field is the slot of a component's: a tile sets it, an 
     CHECK(drop(splash, PREFAB_DRAG, blot.c_str(), blot.size() + 1));
     CHECK(brush().splash.path == blot);
 
-    CHECK(desk.state.document.commands.undoDepth() == 3);
+    click(cross);
+    CHECK(brush().widths == std::vector<float>{1.0f, 3.0f});
+    click(add);
+    CHECK(brush().widths == std::vector<float>{1.0f, 3.0f, 0.0f});
+
+    CHECK(desk.state.document.commands.undoDepth() == 5);
+    EditorActions::undo(desk.ec);
+    CHECK(brush().widths == std::vector<float>{1.0f, 3.0f});
+    EditorActions::undo(desk.ec);
+    CHECK(brush().widths == std::vector<float>{1.0f, 2.0f, 3.0f});
     EditorActions::undo(desk.ec);
     CHECK(brush().splash.empty());
     EditorActions::undo(desk.ec);

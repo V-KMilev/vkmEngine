@@ -126,23 +126,28 @@ TEST("a decode for an asset replaced or removed while it ran is dropped, and the
     CHECK(!resources.get(kept).pixelData.empty());
 }
 
-TEST("a decode that fails leaves its asset empty, no longer loading and as its read left it, and says so") {
+TEST("a read that fails leaves an asset as it was, empty or as code made it, and says so") {
     const auto root = openCookingProject();
     writeText(root / "assets/bad.png", "not an image");
     const std::string glb = boxGlb({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
     writeText(root / "assets/cut.glb", glb.substr(0, glb.size() / 2));
+    writeImage(root / "assets/wall.png", 8, 8, 4, texels());
+    writeText(root / "assets/moss.material", R"({"roughness": 0.75})");
 
     Game game;
     ResourceManager& resources = game.resources();
     const TextureHandle texture = loadTexture("assets/bad.png", {TextureUsage::Data, {}}, resources);
     const MeshHandle mesh = loadAsset<MeshAsset>("assets/cut.glb:mesh0", resources);
+    const TextureHandle wall = loadTexture("assets/wall.png", {}, resources);
+    const MaterialHandle moss = loadAsset<MaterialAsset>("assets/moss.material", resources);
     REQUIRE(texture);
     REQUIRE(mesh);
+    REQUIRE(wall);
+    REQUIRE(moss);
     // There is nothing to decode, so the load is refused at once.
     CHECK(!loadAsset<MeshAsset>("assets/missing.obj:mesh0", resources));
     CHECK(countInLog("its file assets/missing.obj is not there") == 1);
-    waitForDecodes(resources, 1, 1);
-    game.run(1);
+    CHECK(!awaitAsyncLoads(resources));
     CHECK(!resources.get(texture).loading);
     CHECK(resources.get(texture).pixelData.empty());
     CHECK(!resources.get(mesh).loading);
@@ -152,22 +157,9 @@ TEST("a decode that fails leaves its asset empty, no longer loading and as its r
     CHECK(resources.get(mesh).isAsRead());
     CHECK(countInLog("assets/bad.png: its file could not be read - it is left empty") == 1);
     CHECK(countInLog("assets/cut.glb:mesh0: its file could not be read - it is left empty") == 1);
-}
 
-TEST("a read again that fails leaves what code made of an asset as it is and not as read, on the pool as on the frame's thread") {
-    const auto root = openCookingProject();
-    writeImage(root / "assets/wall.png", 8, 8, 4, texels());
-    writeText(root / "assets/moss.material", R"({"roughness": 0.75})");
-
-    Game game;
-    ResourceManager& resources = game.resources();
-    const TextureHandle wall   = loadTexture("assets/wall.png", {}, resources);
-    const MaterialHandle moss  = loadAsset<MaterialAsset>("assets/moss.material", resources);
-    REQUIRE(wall);
-    REQUIRE(moss);
-    REQUIRE(awaitAsyncLoads(resources));
-
-    // Changed in code, so a world's load would read both again. Then their cooked files are broken.
+    // The other two are changed in code, so a world's load would read both again. Then their cooked files are broken.
+    REQUIRE(!resources.get(wall).pixelData.empty());
     const std::vector<uint8_t> made(resources.get(wall).pixelData.size(), 7);
     resources.edit(wall).pixelData = made;
     resources.commit(wall);
@@ -182,11 +174,12 @@ TEST("a read again that fails leaves what code made of an asset as it is and not
     writeText(AssetFolder::project().cookedFile(mossRow->cooked), "");
     openAsRuntime();
 
+    // The texture is read on the pool, and the material on the frame's thread.
     CHECK(reloadAsset(AssetType::Texture, "assets/wall.png", {}, resources));
     CHECK(!reloadAsset(AssetType::Material, "assets/moss.material", {}, resources));
     waitForDecodes(resources, 0, 1);
     game.run(1);
-    // It still counts as made by code, so a host that frees what came from a read keeps these pixels.
+    // They still count as made by code, so a host that frees what came from a read keeps them.
     CHECK(resources.get(wall).pixelData == made);
     CHECK(resources.get(wall).version() == version);
     CHECK(!resources.get(wall).isAsRead());

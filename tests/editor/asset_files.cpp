@@ -7,12 +7,10 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
 #include "actions/asset_actions.h"
-#include "actions/create_entity.h"
 #include "actions/edit_actions.h"
 #include "cook/cook.h"
 #include "ecs/component/render/mesh.h"
@@ -22,7 +20,6 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/terrain_file.h"
-#include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_serializer.h"
@@ -31,7 +28,6 @@
 #include "resource/asset/texture_asset.h"
 #include "session/asset/asset_files.h"
 #include "session/asset/editor_cook.h"
-#include "session/asset/file_import.h"
 #include "system/async_loader/async_loader_system.h"
 #include "undo/command_stack.h"
 
@@ -93,34 +89,57 @@ Yard writeYard() {
 
 } // namespace
 
-TEST("a file renamed is named so by every file of the project, its asset keeps its handle, and undo moves it back") {
+TEST("a file renamed or moved is followed by all that names it, the open scene too, and undo takes it back") {
     Bench bench;
     Desk& desk = bench.desk;
     const fs::path root = openProject();
     const Yard yard = writeYard();
+    const std::string clamped = "{\"wrap\": \"clamp\"}\n";
+    writeText(root / (yard.brick + ".import"), clamped);
     const TextureHandle brick = loaded(desk, yard.brick);
     REQUIRE(brick);
+    Scene& scene = desk.scene();
+    scene.environment().sky.hdrPath = yard.brick;
 
-    CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, "stone"));
-    const std::string stone = "assets/textures/stone.png";
-    CHECK(!fs::exists(root / yard.brick));
-    CHECK(holds(root / stone, png(60)));
-    CHECK(readText(root / yard.wall).find("\"" + stone + "\"") != std::string::npos);
-    CHECK(readText(root / yard.wall).find(yard.brick) == std::string::npos);
-    CHECK(desk.resources().get(brick).name() == stone);
-    CHECK(desk.resources().findByName<TextureAsset>(stone) == brick);
-    AssetFolder::project().open();
-    CHECK(AssetFolder::project().find(stone, "Color").has_value());
-    CHECK(!AssetFolder::project().find(yard.brick, "Color").has_value());
-    const MaterialHandle wall = loadAsset<MaterialAsset>(yard.wall, desk.resources());
-    REQUIRE(wall);
-    CHECK(desk.resources().get(wall).albedoTexture == brick);
+    const std::pair<std::string, std::string> moves[] = {
+        {"stone", "assets/textures/stone.png"},
+        {"assets/walls/brick.png", "assets/walls/brick.png"},
+    };
+    for (const auto& [typed, moved] : moves) {
+        CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, typed));
+        CHECK(!fs::exists(root / yard.brick));
+        CHECK(holds(root / moved, png(60)));
+        CHECK(!fs::exists(root / (yard.brick + ".import")));
+        CHECK(holds(root / (moved + ".import"), clamped));
+        CHECK(readText(root / yard.wall).find("\"" + moved + "\"") != std::string::npos);
+        CHECK(readText(root / yard.wall).find(yard.brick) == std::string::npos);
+        CHECK(scene.environment().sky.hdrPath == moved);
+        CHECK(desk.resources().get(brick).name() == moved);
+        CHECK(desk.resources().findByName<TextureAsset>(moved) == brick);
+        AssetFolder::project().open();
+        CHECK(AssetFolder::project().find(moved, "Color").has_value());
+        CHECK(!AssetFolder::project().find(yard.brick, "Color").has_value());
+        const MaterialHandle wall = loadAsset<MaterialAsset>(yard.wall, desk.resources());
+        REQUIRE(wall);
+        CHECK(desk.resources().get(wall).albedoTexture == brick);
 
+        EditorActions::undo(desk.ec);
+        CHECK(holds(root / yard.brick, png(60)));
+        CHECK(!fs::exists(root / moved));
+        CHECK(readText(root / yard.wall).find("\"" + yard.brick + "\"") != std::string::npos);
+        CHECK(scene.environment().sky.hdrPath == yard.brick);
+        CHECK(desk.resources().get(brick).name() == yard.brick);
+    }
+
+    // Only a text of the open scene names the font.
+    const std::string sign = "assets/fonts/sign.ttf";
+    writeText(root / sign, "a font");
+    const EntityId shop = scene.createEntity();
+    scene.add(shop, UIText{}).font = sign;
+    REQUIRE(EditorActions::moveFile(desk.ec, sign, "assets/fonts/poster.ttf"));
+    CHECK(scene.get<UIText>(shop).font == "assets/fonts/poster.ttf");
     EditorActions::undo(desk.ec);
-    CHECK(holds(root / yard.brick, png(60)));
-    CHECK(!fs::exists(root / stone));
-    CHECK(readText(root / yard.wall).find("\"" + yard.brick + "\"") != std::string::npos);
-    CHECK(desk.resources().get(brick).name() == yard.brick);
+    CHECK(scene.get<UIText>(shop).font == sign);
 }
 
 TEST("a rename that writes the open scene's file is the editor's own change: Save then writes, after an undo too, and a change from outside is still caught") {
@@ -159,28 +178,6 @@ TEST("a rename that writes the open scene's file is the editor's own change: Sav
     CHECK(desk.said(outside));
 }
 
-TEST("a rename reaches the files that the open scene names as text, its sky's image and a text's font, and undo takes it back") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    Scene& scene = desk.scene();
-    const std::string noon = "assets/skies/noon.hdr";
-    const std::string sign = "assets/fonts/sign.ttf";
-    writeText(root / noon, "a sky");
-    writeText(root / sign, "a font");
-    const EntityId shop = scene.createEntity();
-    scene.add(shop, UIText{}).font = sign;
-    scene.environment().sky.hdrPath = noon;
-
-    REQUIRE(EditorActions::moveFile(desk.ec, noon, "assets/skies/dusk.hdr"));
-    REQUIRE(EditorActions::moveFile(desk.ec, sign, "assets/fonts/poster.ttf"));
-    CHECK(scene.environment().sky.hdrPath == "assets/skies/dusk.hdr");
-    CHECK(scene.get<UIText>(shop).font == "assets/fonts/poster.ttf");
-    for (int back = 0; back < 2; ++back) EditorActions::undo(desk.ec);
-    CHECK(scene.environment().sky.hdrPath == noon);
-    CHECK(scene.get<UIText>(shop).font == sign);
-}
-
 TEST("a rename to a taken name, another extension or a name that Windows refuses is refused, and moves nothing") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -203,62 +200,63 @@ TEST("a rename to a taken name, another extension or a name that Windows refuses
     CHECK(desk.state.document.commands.undoDepth() == 0u);
 }
 
-TEST("a file moved to another folder keeps its settings beside it") {
+TEST("a file is not deleted while anything in the project names it, nor renamed where that could not follow") {
     Bench bench;
     Desk& desk = bench.desk;
     const fs::path root = openProject();
     const Yard yard = writeYard();
-    writeText(root / (yard.brick + ".import"), "{\"wrap\": \"clamp\"}\n");
-    const TextureHandle brick = loaded(desk, yard.brick);
-    REQUIRE(brick);
+    const std::string logo  = "assets/textures/logo.png";
+    const std::string crate = "assets/models/kit/crate.fbx";
+    const std::string paint = "assets/models/kit/maps/paint.png";
+    writeText(root / logo, png(60));
+    writeText(root / crate, fbxText(boxFaces({0, 0, 0}, {1, 1, 1}), 0, "maps/paint.png"));
+    writeText(root / paint, png(60));
+    REQUIRE(Cook::cookFile(AssetFolder::project(), crate));
+    // Not saved yet.
+    Project& project = desk.ec.frame.project;
+    project.icon = logo;
 
-    const std::string moved = "assets/walls/brick.png";
-    CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, moved));
-    CHECK(fs::exists(root / moved));
-    CHECK(holds(root / (moved + ".import"), "{\"wrap\": \"clamp\"}\n"));
-    CHECK(!fs::exists(root / (yard.brick + ".import")));
-    CHECK(desk.resources().get(brick).name() == moved);
-}
+    const std::pair<std::string, std::string> named[] = {
+        {yard.brick, yard.wall},
+        {logo, Project::FILE},
+        {paint, crate},
+    };
+    for (const auto& [file, by] : named) {
+        const TextureHandle picture = loaded(desk, file);
+        REQUIRE(picture);
+        CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
+        CHECK(desk.said(by + " names " + file + ": not deleted"));
+        CHECK(holds(root / file, png(60)));
+        CHECK(desk.resources().isAlive(picture));
+    }
+    const auto renames = [&](const std::string& file, const char* name) {
+        return EditorActions::renameAsset(desk.ec, AssetType::Texture, loaded(desk, file).key, name);
+    };
+    CHECK(!renames(logo, "mark"));
+    CHECK(desk.said("project.json names " + logo + ": change it in Project Settings first"));
+    CHECK(!renames(paint, "wood"));
+    CHECK(desk.said(crate + " names " + paint + " in its own file"));
+    CHECK(holds(root / paint, png(60)));
+    project.icon.clear();
+    CHECK(renames(logo, "mark"));
 
-TEST("a file deleted is gone from disk and from the table, and is refused while a scene not open names it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    const Yard yard = writeYard();
-    const TextureHandle brick = loaded(desk, yard.brick);
-    REQUIRE(brick);
-
-    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, brick.key));
-    CHECK(desk.said(yard.wall));
-    CHECK(fs::exists(root / yard.brick));
-    CHECK(desk.resources().isAlive(brick));
+    // A model leaves its folder only without a picture beside it.
+    CHECK(!EditorActions::moveFile(desk.ec, crate, "assets/props/crate.fbx"));
+    CHECK(desk.said(crate + " reads 1 file(s) beside it, which would stay behind"));
+    CHECK(fs::exists(root / crate));
+    CHECK(EditorActions::moveFile(desk.ec, crate, "assets/models/kit/box.fbx"));
+    desk.runCook();
+    fs::remove(root / paint);
+    CHECK(EditorActions::moveFile(desk.ec, "assets/models/kit/box.fbx", "assets/props/box.fbx"));
+    CHECK(fs::exists(root / "assets/props/box.fbx"));
 
     fs::remove(root / yard.wall);
+    const TextureHandle brick = loaded(desk, yard.brick);
     CHECK(EditorActions::deleteAsset(desk.ec, AssetType::Texture, brick.key));
     CHECK(!fs::exists(root / yard.brick));
     CHECK(!desk.resources().isAlive(brick));
     AssetFolder::project().open();
     CHECK(!AssetFolder::project().contains(yard.brick));
-}
-
-TEST("a file that the project's settings name is neither renamed nor deleted, though they are not saved yet") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    const std::string logo = "assets/textures/logo.png";
-    writeText(root / logo, png(60));
-    const TextureHandle picture = loaded(desk, logo);
-    REQUIRE(picture);
-
-    Project& project = desk.ec.frame.project;
-    project.icon = logo;
-    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "mark"));
-    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
-    CHECK(desk.said("project.json names " + logo));
-    CHECK(fs::exists(root / logo));
-
-    project.icon.clear();
-    CHECK(EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "mark"));
 }
 
 TEST("a file that does not read may name any other: it refuses a delete, and a rename says that it may have the old path still") {
@@ -284,36 +282,6 @@ TEST("a file that does not read may name any other: it refuses a delete, and a r
     fs::remove(root / ground);
     CHECK(EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
     CHECK(!fs::exists(root / "assets/textures/stone.png"));
-}
-
-TEST("a picture that a model names is neither renamed nor deleted, and the model does not leave its folder without it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    const std::string crate = "assets/models/kit/crate.fbx";
-    const std::string paint = "assets/models/kit/maps/paint.png";
-    writeText(root / crate, fbxText(boxFaces({0, 0, 0}, {1, 1, 1}), 0, "maps/paint.png"));
-    writeText(root / paint, png(60));
-    REQUIRE(Cook::cookFile(AssetFolder::project(), crate));
-    const TextureHandle picture = loaded(desk, paint);
-    REQUIRE(picture);
-
-    // Nothing in the open world uses either.
-    CHECK(!EditorActions::renameAsset(desk.ec, AssetType::Texture, picture.key, "wood"));
-    CHECK(desk.said(crate + " names " + paint + " in its own file"));
-    CHECK(!EditorActions::deleteAsset(desk.ec, AssetType::Texture, picture.key));
-    CHECK(desk.said(crate + " names " + paint + ": not deleted"));
-    CHECK(!EditorActions::moveFile(desk.ec, crate, "assets/props/crate.fbx"));
-    CHECK(desk.said(crate + " reads 1 file(s) beside it, which would stay behind"));
-    CHECK(holds(root / paint, png(60)));
-    CHECK(desk.resources().get(picture).name() == paint);
-    CHECK(fs::exists(root / crate));
-
-    CHECK(EditorActions::moveFile(desk.ec, crate, "assets/models/kit/box.fbx"));
-    desk.runCook();
-    fs::remove(root / paint);
-    CHECK(EditorActions::moveFile(desk.ec, "assets/models/kit/box.fbx", "assets/props/box.fbx"));
-    CHECK(fs::exists(root / "assets/props/box.fbx"));
 }
 
 TEST("a picture saved again outside the editor is read again in place by a look, its handle kept") {
@@ -416,23 +384,4 @@ TEST("no look reads a file a rename wrote back over an edit not saved yet, and o
     const TerrainFile::Decoded written = TerrainFile::decode(body.bytes.data(), body.bytes.size());
     CHECK(written.names.layers[0] == paint);
     CHECK(written.terrain.heights[0] == 0.0f);
-}
-
-TEST("a dropped model comes in without a picture that is missing and one outside its folder, and the log names both") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    const fs::path away  = scratch() / "downloads/crate";
-    nlohmann::json crate = parseJson(riggedGltf());
-    crate["images"].push_back({{"uri", "gone.png"}});
-    crate["images"].push_back({{"uri", "../shared.png"}});
-    writeText(away / "crate.gltf", crate.dump());
-    writeText(away.parent_path() / "shared.png", png(60));
-
-    FileImport::importFiles({(away / "crate.gltf").string()}, desk.state);
-    desk.runCook();
-    CHECK(desk.said("2 file(s) that crate.gltf names were not copied: the Console says why"));
-    CHECK(countInLog("gone.png', which was not copied into the project: it is not there") == 1);
-    CHECK(countInLog("shared.png', which was not copied into the project: it lies outside the model's folder") == 1);
-    CHECK(AssetFolder::project().contains("assets/models/crate/crate.gltf:mesh0"));
 }

@@ -318,7 +318,7 @@ TEST("the renderer brings up a world behind the loading screen once its terrain 
     CHECK(owed[owed.size() - 2] == 0u);
 }
 
-TEST("past the lights a frame holds, it keeps the key light, the baked ones and those nearest the eye, as gathered, and says so once") {
+TEST("past the lights a frame holds, it keeps the key light, then the baked ones, then those nearest the eye, and says so") {
     World frame;
     frame.chrome.viewport = {0, 0, 320, 180};
     const EntityId eye = frame.scene.createEntity();
@@ -333,13 +333,14 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     Light bakedLight = generateLight(LightType::Point);
     bakedLight.shadows = LightShadows::Baked;
     frame.scene.add(baked, bakedLight);
-    const uint32_t lamps = Config::MAX_LIGHTS + 44;
-    for (uint32_t k = lamps; k > 0; --k) {
-        const EntityId lamp = frame.scene.createEntity();
+    const uint32_t count = Config::MAX_LIGHTS + 44;
+    std::vector<EntityId> lamps;
+    for (uint32_t k = count; k > 0; --k) {
+        lamps.push_back(frame.scene.createEntity());
         Transform at;
         at.position = {0.0f, 0.0f, -static_cast<float>(k) * 2.0f};
-        frame.scene.add(lamp, at);
-        frame.scene.add(lamp, generateLight(LightType::Point));
+        frame.scene.add(lamps.back(), at);
+        frame.scene.add(lamps.back(), generateLight(LightType::Point));
     }
     const EntityId sun = frame.scene.createEntity();
     frame.scene.add(sun, Transform{});
@@ -348,12 +349,15 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     VisibilitySystem cull;
     RenderView view;
     DecalTable decals;
-    for (int look = 0; look < 2; ++look) {
-        beginWork(frame);
-        cull.update(frame);
-        view.build(frame.scene, frame, decals);
-    }
+    const auto lookTwice = [&] {
+        for (int look = 0; look < 2; ++look) {
+            beginWork(frame);
+            cull.update(frame);
+            view.build(frame.scene, frame, decals);
+        }
+    };
 
+    lookTwice();
     REQUIRE(view.lists.lights.size() == Config::MAX_LIGHTS);
     REQUIRE(view.lists.keyLight());
     CHECK(view.lists.keyLight()->entitySlot == sun.slot());
@@ -368,41 +372,16 @@ TEST("past the lights a frame holds, it keeps the key light, the baked ones and 
     CHECK(lampsAway.front() == static_cast<float>(Config::MAX_LIGHTS - 2) * 2.0f);
     CHECK(std::is_sorted(lampsAway.rbegin(), lampsAway.rend()));
     CHECK(countInLog("farthest from the eye are left out") == 1);
-}
 
-TEST("where baked lights take every place of a frame, no live one shines, not even beside the eye, and it says so once") {
-    World frame;
-    frame.chrome.viewport = {0, 0, 320, 180};
-    const EntityId eye = frame.scene.createEntity();
-    frame.scene.add(eye, Transform{});
-    frame.scene.add(eye, Camera{});
-
-    const EntityId torch = frame.scene.createEntity();
-    frame.scene.add(torch, Transform{});
-    frame.scene.add(torch, generateLight(LightType::Point));
-    Light baked = generateLight(LightType::Point);
-    baked.shadows = LightShadows::Baked;
-    Transform beyond;
-    beyond.position = {0.0f, 0.0f, -10000.0f};
-    for (uint32_t k = 0; k < Config::MAX_LIGHTS; ++k) {
-        const EntityId lamp = frame.scene.createEntity();
-        frame.scene.add(lamp, beyond);
-        frame.scene.add(lamp, baked);
-    }
-
-    VisibilitySystem cull;
-    RenderView view;
-    DecalTable decals;
-    for (int look = 0; look < 2; ++look) {
-        beginWork(frame);
-        cull.update(frame);
-        view.build(frame.scene, frame, decals);
-    }
-
+    // Baked lamps and the sun take every place, so none beside the eye shines.
+    for (uint32_t k = 0; k < Config::MAX_LIGHTS - 2; ++k) frame.scene.get<Light>(lamps[k]).shadows = LightShadows::Baked;
+    lookTwice();
     CHECK(view.lists.lights.size() == Config::MAX_LIGHTS);
-    for (const LightData& light : view.lists.lights) CHECK(light.entitySlot != torch.slot());
+    for (const LightData& light : view.lists.lights) {
+        CHECK((light.type == LightType::Directional || light.shadows == LightShadows::Baked));
+    }
     CHECK(countInLog("so no other one shines") == 1);
-    CHECK(countInLog("farthest from the eye are left out") == 0);
+    CHECK(countInLog("farthest from the eye are left out") == 1);
 }
 
 TEST("a host that frees pixels frees those a file's read gave, once the backend took them or at once on a server, and keeps those made or changed in code") {

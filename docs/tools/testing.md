@@ -11,7 +11,7 @@ ctest --test-dir build                  # everything this machine can run
 ctest --test-dir build -L '^physics$'   # one part
 ctest --test-dir build -LE '^gpu$'      # all but the GPU's
 ctest --test-dir build -LE '^play$'     # all but the whole games
-./build/bin/vkm_engine_tests "physics: a chain hangs at its length"
+./build/bin/vkm_engine_tests "physics: joints hold a chain at its length, take the one they begin with when given none, and hold nothing alone"
 ```
 
 Each test is a ctest of its own, named `<area>: <promise>`. The area is the source folder that the test is about, and it is the test's label too. CTest asks each binary for its tests, so there is no list to keep.
@@ -43,7 +43,7 @@ A library under `modules/` that is the engine's own has its tests in its own rep
 
 ### Tests of the picture
 
-`vkm_render_tests` draws through the editor's backend into an off-screen EGL surface (`tests/render/opengl/gpu.h`). Without a device its tests are skipped, or fail when `VKM_GPU_REQUIRED=1`. A fact that is stated once in C++ and again in GLSL is compared with its twin on the GPU (`blocks.cpp`, `Probes`).
+`vkm_render_tests` draws through the editor's backend into an off-screen EGL surface (`tests/render/opengl/gpu.h`). Without a device its tests are skipped, or fail when `VKM_GPU_REQUIRED=1`. On a software driver set `VKM_NO_STAND_INS=1`, as GitHub's run does: a test's world then leaves out the [stand-ins](../render/arrival.md#the-stand-ins), which a card draws in a moment and such a driver in minutes. A fact that is stated once in C++ and again in GLSL is compared with its twin on the GPU (`blocks.cpp`, `Probes`).
 
 Some tests compare a frame with a reference picture in `tests/render/opengl/pictures/`. Two GPUs do not draw exactly alike, so a picture is compared only on the renderer that `renderer.txt` in that folder names. When a change is meant to alter the picture, make the pictures again on that GPU, look at each one, and commit them with the change:
 

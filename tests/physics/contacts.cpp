@@ -95,30 +95,11 @@ TEST("contacts begin, stay and end in slot order, each pair named the same way e
     CHECK(ended[0].b == crates[1]);
 }
 
-TEST("a landing is heard with how hard it struck, and each body hears it from its own side") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId crate = addCrate(scene, {0.0f, 5.5f, 0.0f});
-    Seen seen;
-    listen(game, seen);
-
-    game.run(90);
-
-    REQUIRE(!seen.collisions.empty());
-    const CollisionEvent& landing = seen.collisions.front();
-    // sqrt(2 g h) = 9.9 m/s after a 5 m drop.
-    CHECK_NEAR(landing.speed, 9.9f, 0.3f);
-    CHECK_NEAR(Collision::seenBy(landing, crate).normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
-    CHECK_NEAR(Collision::seenBy(landing, floor).normal, glm::vec3(0.0f, -1.0f, 0.0f), 1e-3f);
-    CHECK(Collision::seenBy(landing, floor).other == crate);
-}
-
-TEST("a tick of several steps hears what touched in any of them, each pair once, as hard as it struck") {
-    for (const uint32_t tickRate : {30u, Config::MIN_TICK_RATE}) {
+TEST("a landing is heard as hard as it struck, from either body's side, and a pass through a trigger once, however long the tick") {
+    for (const uint32_t tickRate : {60u, 30u, Config::MIN_TICK_RATE}) {
         Game game(tickRate);
         Scene& scene = game.scene();
-        addFloor(scene);
+        const EntityId floor = addFloor(scene);
         const EntityId crate = addCrate(scene, {0.0f, 5.5f, 0.0f});
         // A crate that enters at 0.05 s and leaves at 0.2 s, within one tick at the lowest rate.
         const EntityId zone = addBody(
@@ -140,8 +121,11 @@ TEST("a tick of several steps hears what touched in any of them, each pair once,
         CHECK(count(seen, zone, dart, ContactPhase::Ended) == 1);
         REQUIRE(!seen.collisions.empty());
         const CollisionEvent& landing = seen.collisions.front();
-        CHECK(landing.b == crate);
-        CHECK_NEAR(landing.speed, 9.9f, 0.3f);  // sqrt(2 g h) from 5 m, as with one step a tick.
+        // sqrt(2 g h) = 9.9 m/s after a 5 m drop.
+        CHECK_NEAR(landing.speed, 9.9f, 0.3f);
+        CHECK_NEAR(Collision::seenBy(landing, crate).normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(Collision::seenBy(landing, floor).normal, glm::vec3(0.0f, -1.0f, 0.0f), 1e-3f);
+        CHECK(Collision::seenBy(landing, floor).other == crate);
     }
 }
 

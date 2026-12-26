@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
@@ -373,27 +374,43 @@ TEST("a surge raises a ridge where gameplay asks, on the water that takes waves,
     CHECK(loaded.scene.environment().waves.surges[0].height == 0.0f);
 }
 
-TEST("a floating body that is tipped over turns back to lie flat, and rocks past flat by less than a sixth of its tip") {
-    // The water calms rocking at half of critical damping or more, and a spring calmed that much swings past its rest by at most e^(-pi / sqrt(3)) of where it started.
-    constexpr float TIP = 0.3f;
-    for (const Buoyancy& buoyant : {Buoyancy{}, SLOW_RIGHTING}) {
+TEST("a floating body that is tipped over turns back to lie flat, and soon stops rocking") {
+    // Each face pulls by the cube of how far it faces up, times its area over the largest face's. So two faces pull alike where the square of the tip's tangent is the upper face's area over the other's: at 40 degrees for a body 1 x 1.4 x 1 tipped off its top, at 66 for a raft 2 x 0.2 x 1 tipped over its long side.
+    struct Tip {
+        const char* name;
+        glm::vec3   half;
+        glm::vec3   axis;
+        float       radians;
+        Buoyancy    buoyant;
+        float       past;  // The most it rocks past flat, a share of its tip.
+    };
+    const glm::vec3 up(0.0f, 1.0f, 0.0f);
+    const glm::vec3 alongX(1.0f, 0.0f, 0.0f);
+    const glm::vec3 alongZ(0.0f, 0.0f, 1.0f);
+    // The water calms rocking at half of critical damping or more, and a spring calmed that much swings past its rest by at most e^(-pi / sqrt(3)) of where it started, under a sixth. The pull of a tip near the balance is no spring's.
+    const Tip tips[] = {
+        {"a cube",                  glm::vec3(0.5f),    alongZ, 0.3f,                Buoyancy{},    1.0f / 6.0f},
+        {"a cube slow to right",    glm::vec3(0.5f),    alongZ, 0.3f,                SLOW_RIGHTING, 1.0f / 6.0f},
+        {"a tall body",             {0.5f, 0.7f, 0.5f}, alongZ, glm::radians(30.0f), Buoyancy{},    1.0f},
+        {"a raft on its long side", {1.0f, 0.1f, 0.5f}, alongX, glm::radians(60.0f), Buoyancy{},    1.0f},
+    };
+    for (const Tip& tip : tips) {
         Game game;
         Scene& scene = game.scene();
         addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-        const glm::vec3 rest(0.0f, restingAt(0.0f, 0.5f, buoyant), 0.0f);
-        const glm::quat tipped = glm::angleAxis(TIP, glm::vec3(0.0f, 0.0f, 1.0f));
-        const EntityId raft    = addBody(scene, rest, box(glm::vec3(0.5f)), Physics::Motion::Dynamic, tipped);
-        scene.add(raft, buoyant);
+        const glm::vec3 rest(0.0f, restingAt(0.0f, tip.half.y, tip.buoyant), 0.0f);
+        const glm::quat tipped = glm::angleAxis(tip.radians, tip.axis);
+        const EntityId body    = addBody(scene, rest, box(tip.half), Physics::Motion::Dynamic, tipped);
+        scene.add(body, tip.buoyant);
 
-        float lean = TIP;
         float past = 0.0f;
         game.run(900, [&](int) {
-            const glm::vec3 up = scene.get<Transform>(raft).rotation * glm::vec3(0.0f, 1.0f, 0.0f);
-            lean = std::atan2(-up.x, up.y);
-            past = std::max(past, -lean);
+            const glm::vec3 top = scene.get<Transform>(body).rotation * up;
+            past = std::max(past, -std::atan2(glm::dot(glm::cross(up, top), tip.axis), top.y));
         });
-        CHECK(past < TIP / 6.0f);
-        CHECK(std::fabs(lean) < glm::radians(1.0f));
+        std::printf("%s\n", tip.name);
+        CHECK(past < tip.past * tip.radians);
+        CHECK(leanFrom(scene.get<Transform>(body).rotation, up) < glm::radians(1.0f));
     }
 }
 
@@ -415,25 +432,6 @@ TEST("a tall floating body rides waves upright for a minute, leaning no more tha
         slope = std::max(slope, leanFrom(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), water));
     });
     CHECK(lean < slope);
-}
-
-TEST("a floating body tipped short of the balance between two faces turns back: a tall one from 30 degrees, a raft from 60 over its long side") {
-    // Each face pulls by the cube of how far it faces up, times its area over the largest face's. So two faces pull alike where the square of the tip's tangent is the upper face's area over the other's: at 40 degrees for a body 1 x 1.4 x 1 tipped off its top, at 66 for a raft 2 x 0.2 x 1 tipped over its long side.
-    struct Tip {
-        glm::vec3 half;
-        glm::vec3 axis;
-        float     degrees;
-    };
-    for (const Tip& tip : {Tip{{0.5f, 0.7f, 0.5f}, {0.0f, 0.0f, 1.0f}, 30.0f}, Tip{{1.0f, 0.1f, 0.5f}, {1.0f, 0.0f, 0.0f}, 60.0f}}) {
-        Game game;
-        Scene& scene = game.scene();
-        addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
-        const glm::quat tipped = glm::angleAxis(glm::radians(tip.degrees), tip.axis);
-        const EntityId body = addBody(scene, {0.0f, restingAt(0.0f, tip.half.y, Buoyancy{}), 0.0f}, box(tip.half), Physics::Motion::Dynamic, tipped);
-        scene.add(body, Buoyancy{});
-        game.run(900);
-        CHECK(leanFrom(scene.get<Transform>(body).rotation, glm::vec3(0.0f, 1.0f, 0.0f)) < glm::radians(1.0f));
-    }
 }
 
 TEST("a hull on waves as long as it is, or as wide, rises by their mean and lies level, as if no corner rode a crest alone") {

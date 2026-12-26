@@ -1,6 +1,7 @@
 // What a behavior's reflect block lists is saved, shown and copied.
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -27,7 +28,6 @@
 #include "system/script/behaviors.h"
 
 #include "harness/check.h"
-#include "harness/cooking.h"
 #include "harness/game.h"
 #include "harness/projects.h"
 #include "harness/scratch.h"
@@ -201,17 +201,34 @@ void cookedInProject(const std::string& sound, const std::string& mesh) {
 
 } // namespace
 
-TEST("the reflect block's fields are listed for the inspector in order, with their ranges and tips, and no others") {
+TEST("the inspector lists the fields that a behavior reflects, in order and with their ranges and tips") {
+    const auto listedOf = [](BehaviorBase& behavior) {
+        Lister lister;
+        behavior.visitFields(lister);
+        return lister.listed();
+    };
     TunedFields tuned;
-    Lister lister;
-    tuned.visitFields(lister);
-
-    const std::vector<std::string> expected = {
+    const std::vector<std::string> fields = {
         "speed[0..10](How fast it goes)", "lives", "brave", "title", "glowColor(Its glow)", "tint", "facing",
         "mood<Calm/3>", "reach", "{", "distance", "cone", "}",
     };
-    CHECK(lister.listed() == expected);
+    CHECK(listedOf(tuned) == fields);
     CHECK(std::string(tuned.typeName()) == "TunedFields");
+
+    Itinerary trip;
+    trip.stops   = {1.0f, 2.0f};
+    trip.reaches = {Reach{}};
+    trip.lit     = {true};
+    trip.moods   = {};
+    // Each element of a list has the list's name, range and tip.
+    const std::vector<std::string> lists = {
+        "stops[0..10](Where it stops)", "[", "stops[0..10](Where it stops)", "stops[0..10](Where it stops)", "]",
+        "reaches", "[", "reaches", "{", "distance", "cone", "}", "]",
+        "lit", "[", "lit", "]",
+        "moods", "[", "]",
+        "chimes", "[", "]",
+    };
+    CHECK(listedOf(trip) == lists);
 }
 
 TEST("a behavior's reflected fields are saved, read back and copied, and its own state is not") {
@@ -228,35 +245,56 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
     tuned->reach     = Reach{6.0f, {0.25f, 3.0f}};
     tuned->scratch   = 42;
     written.behaviors.push_back(std::move(tuned));
+    auto trip = std::make_unique<Itinerary>();
+    trip->stops   = {1.5f, 2.5f};
+    trip->reaches = {Reach{1.0f, {0.5f, 2.0f}}, Reach{4.0f, {1.0f, 1.0f}}};
+    trip->lit     = {true, false, true};
+    trip->moods   = {Mood::Angry, Mood::Calm};
+    const std::vector<Reach> reaches = trip->reaches;
+    written.behaviors.push_back(std::move(trip));
 
     ResourceManager resources;
-    const nlohmann::json saved = ComponentSerializer::save(written, resources);
+    const nlohmann::json saved  = ComponentSerializer::save(written, resources);
+    const nlohmann::json fields = saved["behaviors"][0]["properties"];
+    const nlohmann::json lists  = saved["behaviors"][1]["properties"];
     CHECK(saved["behaviors"][0]["type"] == "TunedFields");
-    CHECK(saved["behaviors"][0]["properties"]["mood"] == "Angry");
-    CHECK(!saved["behaviors"][0]["properties"].contains("scratch"));
+    CHECK(fields["mood"] == "Angry");
+    CHECK(!fields.contains("scratch"));
+    CHECK(lists["stops"] == nlohmann::json({1.5f, 2.5f}));
+    CHECK(lists["reaches"] == ReflectJson::valueToJson(reaches, ReflectJson::PlainData{}));
+    CHECK(lists["lit"] == nlohmann::json({true, false, true}));
+    CHECK(lists["moods"] == nlohmann::json({"Angry", "Calm"}));
 
     ScriptComponent read;
     ComponentSerializer::load(saved, read, resources);
-    REQUIRE(read.behaviors.size() == 1);
-    const auto& back = static_cast<const TunedFields&>(*read.behaviors[0]);
-    const auto copy  = written.behaviors[0]->clone();
-    for (const TunedFields* each : {&back, static_cast<const TunedFields*>(copy.get())}) {
-        CHECK(each->speed == 7.5f);
-        CHECK(each->lives == 9);
-        CHECK(!each->brave);
-        CHECK(each->title == "squire");
-        CHECK(each->glowColor == glm::vec3(0.0f, 1.0f, 0.25f));
-        CHECK(each->tint == glm::vec4(4.0f, 3.0f, 2.0f, 1.0f));
-        CHECK_NEAR(each->facing, glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f)), 1e-6f);
-        CHECK(each->mood == Mood::Angry);
-        CHECK(each->reach.distance == 6.0f);
-        CHECK(each->reach.cone == glm::vec2(0.25f, 3.0f));
-        CHECK(each->scratch == 0);
+    ScriptComponent copy = written;
+    for (const ScriptComponent* each : {&read, &copy}) {
+        REQUIRE(each->behaviors.size() == 2);
+        const auto& held = static_cast<const TunedFields&>(*each->behaviors[0]);
+        CHECK(held.speed == 7.5f);
+        CHECK(held.lives == 9);
+        CHECK(!held.brave);
+        CHECK(held.title == "squire");
+        CHECK(held.glowColor == glm::vec3(0.0f, 1.0f, 0.25f));
+        CHECK(held.tint == glm::vec4(4.0f, 3.0f, 2.0f, 1.0f));
+        CHECK_NEAR(held.facing, glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f)), 1e-6f);
+        CHECK(held.mood == Mood::Angry);
+        CHECK(held.reach.distance == 6.0f);
+        CHECK(held.reach.cone == glm::vec2(0.25f, 3.0f));
+        CHECK(held.scratch == 0);
+
+        const auto& listed = static_cast<const Itinerary&>(*each->behaviors[1]);
+        CHECK(listed.stops == std::vector<float>{1.5f, 2.5f});
+        REQUIRE(listed.reaches.size() == 2);
+        CHECK(listed.reaches[0].cone == glm::vec2(0.5f, 2.0f));
+        CHECK(listed.reaches[1].distance == 4.0f);
+        CHECK(listed.lit == std::vector<bool>{true, false, true});
+        CHECK(listed.moods == std::vector<Mood>{Mood::Angry, Mood::Calm});
     }
-    CHECK(propertiesOf(read, resources) == saved["behaviors"][0]["properties"]);
+    CHECK(ComponentSerializer::save(read, resources) == saved);
 }
 
-TEST("an asset a behavior names loads with its scene as its kind") {
+TEST("an asset a behavior names loads with its scene, and a rename of it reaches the field") {
     openProject();
     cookedInProject("assets/sfx/thud.wav", "assets/rock.glb:mesh0");
     World world;
@@ -276,41 +314,47 @@ TEST("an asset a behavior names loads with its scene as its kind") {
     const auto& back = static_cast<const AssetNamer&>(*script->behaviors[0]);
     CHECK(back.thud == loaded.resources.findByName<AudioClipAsset>("assets/sfx/thud.wav"));
     CHECK(back.shape == loaded.resources.findByName<MeshAsset>("assets/rock.glb:mesh0"));
+
+    loaded.resources.rename(back.thud, "assets/sfx/rap.wav");
+    CHECK(propertiesOf(*script, loaded.resources)["thud"] == "assets/sfx/rap.wav");
 }
 
-TEST("a behavior's asset field nothing serves keeps its name, is reported, and is written back on the next save") {
-    // As the editor opens it: where nothing loads, the host has said so once instead (loadsNothing).
-    openCookingProject();
+TEST("a behavior's field keeps the name of an asset that is not there, which is reported once, and saves it again") {
+    openProject();
+    cookedInProject("assets/sfx/bell.wav", "assets/bell.glb:mesh0");
+    // Where no table is on disk, nothing loads, and the host says so in place of the load (loadsNothing).
+    REQUIRE(AssetFolder::project().save());
     World world;
     const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
-        {"type": "AssetNamer", "properties": {"thud": "assets/sfx/gone.wav", "shape": "", "spawns": ""}}]}}}]})";
+        {"type": "AssetNamer", "properties": {"thud": "assets/sfx/gone.wav", "shape": "", "spawns": ""}},
+        {"type": "Itinerary", "properties": {"chimes": ["assets/sfx/gone.wav", "", "assets/sfx/bell.wav"]}}]}}}]})";
     REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
     CHECK(drainErrorReports().size() == 1u);
 
-    const ScriptComponent& script = world.scene.get<ScriptComponent>(world.scene.liveAt(3));
-    REQUIRE(script.behaviors.size() == 1);
+    const EntityId id = world.scene.liveAt(3);
+    const ScriptComponent& script = world.scene.get<ScriptComponent>(id);
+    REQUIRE(script.behaviors.size() == 2);
     const auto& namer = static_cast<const AssetNamer&>(*script.behaviors[0]);
     CHECK(!namer.thud);
     CHECK(namer.thud.missingName.str() == "assets/sfx/gone.wav");
-    CHECK(propertiesOf(script, world.resources)["thud"] == "assets/sfx/gone.wav");
-}
+    const auto& trip = static_cast<const Itinerary&>(*script.behaviors[1]);
+    REQUIRE(trip.chimes.size() == 3);
+    CHECK(trip.chimes[0].missingName.str() == "assets/sfx/gone.wav");
+    CHECK(!trip.chimes[1]);
+    CHECK(trip.chimes[1].missingName.empty());
+    CHECK(static_cast<bool>(trip.chimes[2]));
+    CHECK(trip.chimes[2] == world.resources.findByName<AudioClipAsset>("assets/sfx/bell.wav"));
 
-TEST("a behavior's asset field is saved under its asset's name, so a rename reaches it") {
-    openProject();
-    cookedInProject("assets/sfx/knock.wav", "assets/stone.glb:mesh0");
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
-        {"type": "AssetNamer", "properties": {"thud": "assets/sfx/knock.wav", "shape": "", "spawns": ""}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    const AudioClipHandle knock = world.resources.findByName<AudioClipAsset>("assets/sfx/knock.wav");
-    REQUIRE(knock);
+    SceneAssets::EntityAssetRefs refs;
+    SceneAssets::collectAssetRefs(world.scene, id, world.resources, refs);
+    const std::pair<AssetType, std::string> gone = {AssetType::AudioClip, "assets/sfx/gone.wav"};
+    const std::pair<AssetType, std::string> bell = {AssetType::AudioClip, "assets/sfx/bell.wav"};
+    const std::vector<std::pair<AssetType, std::string>> named = {gone, gone, bell};
+    CHECK(refs.names == named);
 
-    world.resources.rename(knock, "assets/sfx/rap.wav");
-    const nlohmann::json saved = parseJson(
-        SceneSerializer::saveToString(world.scene, world.resources)
-    );
-    const nlohmann::json& behavior = saved["entities"][0]["components"]["Script"]["behaviors"][0];
-    CHECK(behavior["properties"]["thud"] == "assets/sfx/rap.wav");
+    const nlohmann::json saved = ComponentSerializer::save(script, world.resources)["behaviors"];
+    CHECK(saved[0]["properties"]["thud"] == "assets/sfx/gone.wav");
+    CHECK(saved[1]["properties"]["chimes"] == nlohmann::json({"assets/sfx/gone.wav", "", "assets/sfx/bell.wav"}));
 }
 
 TEST("an asset a behavior held as text names loads with its scene, so the module back finds it") {
@@ -360,156 +404,53 @@ TEST("a behavior no module registered is held as text in its place, written back
     CHECK(written["behaviors"][2]["properties"]["ran"] == 8);
 }
 
-TEST("a behavior's key no field of its type reads is warned of once a file, and one no module registers is named with the file") {
+TEST("what a behavior cannot read from a file is said once a file, and the rest is read") {
     World world;
-    // Saved before a field was renamed and a struct's field removed. Two entities carry the old keys and the missing behavior, and each is named once.
+    // As saved before some fields, values and types of the game were renamed. Two entities carry each, and each is said once.
     const std::string doc = R"({"version": 1, "entities": [
-        {"id": 1, "components": {"Script": {"behaviors": [{"type": "TunedFields",
-            "properties": {"speed": 2, "pace": 4, "reach": {"distance": 3, "width": 1}}}, {"type": "NobodysBehavior"}]}}},
+        {"id": 1, "components": {"Script": {"behaviors": [
+            {"type": "TunedFields", "properties": {"speed": 2, "pace": 4, "mood": "Bored", "reach": {"distance": 3, "width": 1}}},
+            {"type": "NobodysBehavior"}]}}},
         {"id": 2, "components": {"Script": {"behaviors": [
-            {"type": "TunedFields", "properties": {"pace": 5}},
-            {"type": "NobodysBehavior", "properties": {"pace": 6}}]}}}]})";
+            {"type": "TunedFields", "properties": {"pace": 5, "mood": "Bored"}},
+            {"type": "NobodysBehavior", "properties": {"pace": 6}},
+            {"type": "Itinerary", "properties": {
+                "stops": 5, "moods": ["Wary", 3, "Asleep"], "reaches": [{"distance": 7, "width": 1}, "far", {"width": 2}]}}]}}}]})";
     REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    CHECK(countInLog("Unknown field 'Script.TunedFields.pace'") == 1);
-    CHECK(countInLog("Unknown field 'Script.TunedFields.reach.width'") == 1);
-    CHECK(countInLog("Unknown field") == 2);
-    CHECK(countInLog("names the behavior 'NobodysBehavior', which the game's module does not have") == 1);
 
-    const ScriptComponent& read = world.scene.get<ScriptComponent>(world.scene.liveAt(1));
-    REQUIRE(read.behaviors.size() == 1);
-    CHECK(static_cast<const TunedFields&>(*read.behaviors[0]).speed == 2.0f);
-    CHECK(static_cast<const TunedFields&>(*read.behaviors[0]).reach.distance == 3.0f);
-}
-
-TEST("a value that a behavior's enum does not have is said once a file, with its field and the first entity, and reads as the default") {
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [
-        {"id": 4, "components": {"Script": {"behaviors": [{"type": "TunedFields", "properties": {"mood": "Bored", "lives": 5}}]}}},
-        {"id": 6, "components": {"Script": {"behaviors": [
-            {"type": "TunedFields", "properties": {"mood": "Bored"}},
-            {"type": "Itinerary", "properties": {"moods": ["Wary", "Asleep"]}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    CHECK(countInLog("Unknown value 'Bored' of 'Script.TunedFields.mood'") == 1);
-    CHECK(countInLog("first on entity 4") == 1);
-    CHECK(countInLog("Unknown value 'Asleep' of 'Script.Itinerary.moods'") == 1);
-    CHECK(countInLog("Unknown value") == 2);
-    CHECK(countInLog("keeping its current value") == 0);
-
-    const ScriptComponent& first = world.scene.get<ScriptComponent>(world.scene.liveAt(4));
-    REQUIRE(first.behaviors.size() == 1);
-    CHECK(static_cast<const TunedFields&>(*first.behaviors[0]).mood == Mood::Calm);
-    CHECK(static_cast<const TunedFields&>(*first.behaviors[0]).lives == 5);
-    const ScriptComponent& second = world.scene.get<ScriptComponent>(world.scene.liveAt(6));
-    REQUIRE(second.behaviors.size() == 2);
-    CHECK(static_cast<const Itinerary&>(*second.behaviors[1]).moods == std::vector<Mood>{Mood::Wary, Mood::Calm});
-}
-
-TEST("a list's elements are visited as fields of their own, with the list's range and tip, between its two calls") {
-    Itinerary trip;
-    trip.stops   = {1.0f, 2.0f};
-    trip.reaches = {Reach{}};
-    trip.lit     = {true};
-    trip.moods   = {};
-    Lister lister;
-    trip.visitFields(lister);
-
-    const std::vector<std::string> expected = {
-        "stops[0..10](Where it stops)", "[", "stops[0..10](Where it stops)", "stops[0..10](Where it stops)", "]",
-        "reaches", "[", "reaches", "{", "distance", "cone", "}", "]",
-        "lit", "[", "lit", "]",
-        "moods", "[", "]",
-        "chimes", "[", "]",
-    };
-    CHECK(lister.listed() == expected);
-}
-
-TEST("a behavior's lists are saved as a component's are, read back whole in place of what they held, and copied") {
-    ScriptComponent written;
-    auto trip = std::make_unique<Itinerary>();
-    trip->stops   = {1.5f, 2.5f};
-    trip->reaches = {Reach{1.0f, {0.5f, 2.0f}}, Reach{4.0f, {1.0f, 1.0f}}};
-    trip->lit     = {true, false, true};
-    trip->moods   = {Mood::Angry, Mood::Calm};
-    const std::vector<Reach> reaches = trip->reaches;
-    written.behaviors.push_back(std::move(trip));
-
-    ResourceManager resources;
-    const nlohmann::json saved = propertiesOf(written, resources);
-    CHECK(saved["stops"] == nlohmann::json({1.5f, 2.5f}));
-    CHECK(saved["reaches"] == ReflectJson::valueToJson(reaches, ReflectJson::PlainData{}));
-    CHECK(saved["lit"] == nlohmann::json({true, false, true}));
-    CHECK(saved["moods"] == nlohmann::json({"Angry", "Calm"}));
-
-    ScriptComponent read;
-    ComponentSerializer::load(ComponentSerializer::save(written, resources), read, resources);
-    REQUIRE(read.behaviors.size() == 1);
-    const auto copy = written.behaviors[0]->clone();
-    for (const BehaviorBase* each : {read.behaviors[0].get(), copy.get()}) {
-        const auto& back = static_cast<const Itinerary&>(*each);
-        CHECK(back.stops == std::vector<float>{1.5f, 2.5f});
-        REQUIRE(back.reaches.size() == 2);
-        CHECK(back.reaches[0].cone == glm::vec2(0.5f, 2.0f));
-        CHECK(back.reaches[1].distance == 4.0f);
-        CHECK(back.lit == std::vector<bool>{true, false, true});
-        CHECK(back.moods == std::vector<Mood>{Mood::Angry, Mood::Calm});
+    std::vector<std::string> notSaidOnce;
+    for (const char* line : {
+        "Unknown field 'Script.TunedFields.pace'",
+        "Unknown field 'Script.TunedFields.reach.width'",
+        "Unknown field 'Script.Itinerary.reaches.width'",
+        "Unknown value 'Bored' of 'Script.TunedFields.mood'",
+        "first on entity 1 ",
+        "Unknown value 'Asleep' of 'Script.Itinerary.moods'",
+        "names the behavior 'NobodysBehavior', which the game's module does not have",
+        "Behavior field 'stops' holds '5' (not a list)",
+        "Behavior field 'moods' holds '3' (not a value's name)",
+        "Behavior field 'reaches' holds '\"far\"' (not an object)",
+    }) {
+        if (countInLog(line) != 1) notSaidOnce.push_back(line);
     }
-    CHECK(propertiesOf(read, resources) == saved);
-}
+    CHECK(notSaidOnce == std::vector<std::string>{});
+    CHECK(countInLog("Unknown field") == 3);
+    CHECK(countInLog("Unknown value") == 2);
+    CHECK(countInLog("keeping its current value") == 3);
 
-TEST("a list read replaces the one held, with an element of the wrong type at its default, and one held as something else is kept") {
-    ResourceManager resources;
-    ScriptComponent read;
-    ComponentSerializer::load(parseJson(R"({"behaviors": [{"type": "Itinerary", "properties": {
-        "stops": 5, "moods": ["Wary", 3], "reaches": [{"distance": 7}, "far"]
-    }}]})"), read, resources);
-    REQUIRE(read.behaviors.size() == 1);
-    const auto& trip = static_cast<const Itinerary&>(*read.behaviors[0]);
+    const ScriptComponent& first = world.scene.get<ScriptComponent>(world.scene.liveAt(1));
+    REQUIRE(first.behaviors.size() == 1);
+    const auto& tuned = static_cast<const TunedFields&>(*first.behaviors[0]);
+    CHECK(tuned.speed == 2.0f);
+    CHECK(tuned.reach.distance == 3.0f);
+    CHECK(tuned.mood == Mood::Calm);
+    const ScriptComponent& second = world.scene.get<ScriptComponent>(world.scene.liveAt(2));
+    REQUIRE(second.behaviors.size() == 2);
+    const auto& trip = static_cast<const Itinerary&>(*second.behaviors[1]);
     CHECK(trip.stops == Itinerary{}.stops);
-    CHECK(countInLog("Behavior field 'stops' holds '5' (not a list)") == 1);
-    CHECK(trip.moods == std::vector<Mood>{Mood::Wary, Mood::Calm});
-    CHECK(countInLog("Behavior field 'moods' holds '3' (not a value's name)") == 1);
-    REQUIRE(trip.reaches.size() == 2);
+    CHECK(trip.moods == std::vector<Mood>{Mood::Wary, Mood::Calm, Mood::Calm});
+    REQUIRE(trip.reaches.size() == 3);
     CHECK(trip.reaches[0].distance == 7.0f);
     CHECK(trip.reaches[0].cone == Reach{}.cone);
     CHECK(trip.reaches[1].distance == Reach{}.distance);
-    CHECK(countInLog("Behavior field 'reaches' holds '\"far\"' (not an object)") == 1);
-}
-
-TEST("the assets a behavior's list names load with its scene and are its entity's, and a name nothing serves stays in its place") {
-    openProject();
-    cookedInProject("assets/sfx/bell.wav", "assets/bell.glb:mesh0");
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
-        {"type": "Itinerary", "properties": {"chimes": ["assets/sfx/gone.wav", "", "assets/sfx/bell.wav"]}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    // Whether the one nothing serves is reported is the loader's matter, not the list's.
-    drainErrorReports();
-
-    const EntityId id = world.scene.liveAt(3);
-    const ScriptComponent& script = world.scene.get<ScriptComponent>(id);
-    REQUIRE(script.behaviors.size() == 1);
-    const auto& trip = static_cast<const Itinerary&>(*script.behaviors[0]);
-    REQUIRE(trip.chimes.size() == 3);
-    CHECK(trip.chimes[0].missingName.str() == "assets/sfx/gone.wav");
-    CHECK(!trip.chimes[1]);
-    CHECK(trip.chimes[1].missingName.empty());
-    CHECK(trip.chimes[2] == world.resources.findByName<AudioClipAsset>("assets/sfx/bell.wav"));
-    CHECK(static_cast<bool>(trip.chimes[2]));
-
-    SceneAssets::EntityAssetRefs refs;
-    SceneAssets::collectAssetRefs(world.scene, id, world.resources, refs);
-    const std::vector<std::pair<AssetType, std::string>> named = {
-        {AssetType::AudioClip, "assets/sfx/gone.wav"}, {AssetType::AudioClip, "assets/sfx/bell.wav"},
-    };
-    CHECK(refs.names == named);
-    CHECK(propertiesOf(script, world.resources)["chimes"] == nlohmann::json({"assets/sfx/gone.wav", "", "assets/sfx/bell.wav"}));
-}
-
-TEST("a key no field reads inside a behavior's list is warned of, even where the behavior's own list is empty") {
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [{"id": 1, "components": {"Script": {"behaviors": [
-        {"type": "Itinerary", "properties": {"reaches": [{"distance": 3, "width": 1}, {"width": 2}]}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    CHECK(countInLog("Unknown field 'Script.Itinerary.reaches.width'") == 1);
-    CHECK(countInLog("Unknown field") == 1);
 }

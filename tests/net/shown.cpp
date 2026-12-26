@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <set>
 #include <vector>
 
@@ -29,7 +30,6 @@
 #include "harness/lockstep.h"
 #include "harness/match.h"
 #include "harness/projects.h"
-#include "harness/scratch.h"
 #include "harness/world.h"
 
 namespace ShownPlay {
@@ -191,50 +191,67 @@ Ride ride(const glm::vec3& way, bool byClock) {
 
 } // namespace
 
-TEST("a component, one taken off and an entity made or destroyed show in the frame that draws their tick, through lag, jitter and loss") {
+TEST("what the server changes, adds or ends shows in the frame that draws its tick, and the player's own at once") {
     NetSchema::replicate<Said>();
     NetSchema::replicate<Marked>();
-    Match match(laySaid);
-    const EntityId runner = match.crates[2];
-    Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
-        return up || index < 60 || index % 2 == 0;
-    }, LAG_TURNS);
-
     const auto isOn = [](uint32_t frame) { return (frame / 16) % 2 == 1; };
-    EntityId guest;
-    int looks = 0, early = 0, late = 0, apart = 0;
-    match.play(8 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        run(match, runner, frame);
-        if (isOn(static_cast<uint32_t>(frame)) != server.has<Marked>(runner)) {
-            if (server.has<Marked>(runner)) {
-                server.remove<Marked>(runner);
-                server.destroyEntity(guest);
-            } else {
-                server.add(runner, Marked{});
-                guest = server.createEntity();
-                server.add(guest, Transform{});
+    const float behind = NET_SNAPSHOTS_BEHIND * TICK_RATE / snapshotRate(TICK_RATE);
+    // Over an even link, and through lag, jitter and loss.
+    for (const bool even : {true, false}) {
+        std::printf("  even: %d\n", even);
+        Match match(laySaid);
+        const EntityId runner = match.crates[2];
+        Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
+            return up || index < 60 || index % 2 == 0;
+        }, LAG_TURNS);
+        EntityId guest, twin;
+        int early = 0, late = 0, apart = 0, unnamed = 0, ownLate = 0;
+        match.play(8 * SECOND, [&](int frame) {
+            Scene& server  = match.server.scene();
+            Scene& client  = match.client.scene();
+            const auto now = static_cast<uint32_t>(frame);
+            run(match, runner, frame);
+            server.get<Said>(match.walkers[0]).frame = now;
+            if (isOn(now) != server.has<Marked>(runner)) {
+                if (server.has<Marked>(runner)) {
+                    server.remove<Marked>(runner);
+                    server.destroyEntity(guest);
+                    server.destroyEntity(twin);
+                } else {
+                    server.add(runner, Marked{});
+                    guest = server.createEntity();
+                    twin  = server.createEntity();
+                    server.add(guest, Transform{});
+                    server.add(guest, Said{now, twin});
+                    server.add(twin, Said{now, guest});
+                }
             }
-        }
-        relay.stall(frame % 11 < 3);
-        if (frame < 3 * SECOND) return;
+            relay.stall(frame % 11 < 3);
+            if (frame < 3 * SECOND) return;
 
-        ++looks;
-        const Said*  said  = clientCopy<Said>(match, runner);
-        const float  drawn = drawnFrame(match, runner);
-        REQUIRE(said);
-        early += static_cast<float>(said->frame) > drawn + ROUNDED;
-        // One comes for each frame, and every other is lost.
-        late  += drawn - static_cast<float>(said->frame) > 2.0f + ROUNDED;
-        const bool on = isOn(said->frame);
-        apart += (clientCopy<Marked>(match, runner) != nullptr) != on;
-        apart += match.client.scene().isAlive(match.client.scene().liveAt(guest.slot())) != on;
-    }, &relay);
+            const Said* said  = clientCopy<Said>(match, runner);
+            const float drawn = drawnFrame(match, runner);
+            REQUIRE(said);
+            early += static_cast<float>(said->frame) > drawn + ROUNDED;
+            // One comes for each frame, and every other is lost.
+            late  += drawn - static_cast<float>(said->frame) > 2.0f + ROUNDED;
+            const bool on = isOn(said->frame);
+            const EntityId first  = client.liveAt(guest.slot());
+            const EntityId second = client.liveAt(twin.slot());
+            apart += (clientCopy<Marked>(match, runner) != nullptr) != on;
+            apart += static_cast<bool>(first) != on || static_cast<bool>(second) != on;
+            unnamed += first && second && (client.get<Said>(first).of != second || client.get<Said>(second).of != first);
+            // The clock that it draws by only nears that.
+            const auto own = static_cast<float>(clientCopy<Said>(match, match.walkers[0])->frame);
+            ownLate += even && own - drawn < behind - 1.0f - ROUNDED;
+        }, even ? nullptr : &relay);
 
-    REQUIRE(looks > 0);
-    CHECK(early == 0);
-    CHECK(late == 0);
-    CHECK(apart == 0);
+        CHECK(early == 0);
+        CHECK(late == 0);
+        CHECK(apart == 0);
+        CHECK(unnamed == 0);
+        CHECK(ownLate == 0);
+    }
 }
 
 TEST("an entity in the slot of one that ended is made once, in the frame that draws its tick, and until then the slot shows the old one and names nothing new") {
@@ -278,55 +295,6 @@ TEST("an entity in the slot of one that ended is made once, in the frame that dr
     CHECK(slid == 0);
     CHECK(misnamed == 0);
     CHECK(clientCopy<Said>(match, match.walkers[0])->of);
-}
-
-TEST("two entities made at one tick that name each other both do from the first frame they are in") {
-    NetSchema::replicate<Said>();
-    Match match;
-    Relay relay(match.port, {}, LAG_TURNS);
-    EntityId one, two;
-    int looks = 0, unnamed = 0;
-    match.play(4 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        Scene& client = match.client.scene();
-        if (frame == 2 * SECOND) {
-            one = server.createEntity();
-            two = server.createEntity();
-            server.add(one, Said{1, two});
-            server.add(two, Said{2, one});
-        }
-        if (!one) return;
-        const EntityId first  = client.liveAt(one.slot());
-        const EntityId second = client.liveAt(two.slot());
-        if (!first && !second) return;
-        ++looks;
-        REQUIRE(first);
-        REQUIRE(second);
-        unnamed += client.get<Said>(first).of != second || client.get<Said>(second).of != first;
-    }, &relay);
-
-    CHECK(looks > 0);
-    CHECK(unnamed == 0);
-}
-
-TEST("the player's own character is told of at once, as far ahead of the others as this end draws behind") {
-    NetSchema::replicate<Said>();
-    Match match(laySaid);
-    const EntityId runner = match.crates[2];
-    const float behind = NET_SNAPSHOTS_BEHIND * TICK_RATE / snapshotRate(TICK_RATE);
-    int looks = 0, late = 0;
-    match.play(3 * SECOND, [&](int frame) {
-        run(match, runner, frame);
-        match.server.scene().get<Said>(match.walkers[0]).frame = static_cast<uint32_t>(frame);
-        if (frame < SECOND) return;
-        ++looks;
-        const auto own = static_cast<float>(clientCopy<Said>(match, match.walkers[0])->frame);
-        // The clock that it draws by only nears that.
-        late += own - drawnFrame(match, runner) < behind - 1.0f - ROUNDED;
-    });
-
-    REQUIRE(looks > 0);
-    CHECK(late == 0);
 }
 
 TEST("a body that this end simulated for a while goes back to what the server says of it, whenever that was said, however long it was and over a link that loses") {

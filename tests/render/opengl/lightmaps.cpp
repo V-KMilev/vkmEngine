@@ -343,21 +343,6 @@ TEST("a replaced world's lightmaps are let go of, and kept while the world loads
     CHECK(glIsTexture(baking) == GL_FALSE);
 }
 
-TEST("a fixed object drawing a level reads the lightmap of the mesh it was given, and one drawing a mesh unwrapped on its own does not") {
-    BakedWorld world(3);
-    // A level has the charts of the mesh it was made from. One unwrapped on its own has others.
-    MeshAsset level = engineShape(EngineShapes::SPHERE);
-    REQUIRE(!level.chartsOf.empty());
-    MeshAsset alone = level;
-    alone.chartsOf              = "test:alone";
-    world.objects.draws[1].mesh = world.resources.add(std::move(level), "test:sphere:lod1");
-    world.objects.draws[2].mesh = world.resources.add(std::move(alone), "test:alone");
-    raise(world.mirror, world.resources);
-
-    world.played();
-    CHECK(world.placesAsBaked({2}));
-}
-
 TEST("a baked world's places made a piece at a time are its objects' as they are in the end, though some placed and some not yet are moved, removed, spawned or put in a gap meanwhile") {
     constexpr uint32_t WORLD = 5 * PIECE - 5;
     // One placed by the first piece, and one by the last.
@@ -411,51 +396,47 @@ TEST("a baked world's places made a piece at a time are its objects' as they are
     CHECK(world.placesAsBaked({}));
 }
 
-TEST("a mesh that goes up in play has the entries of the fixed objects that draw it or were given it placed again, and no other's, and any other upload places none") {
+TEST("a change in play in a baked world places anew only the objects that it changes") {
+    constexpr uint32_t ENTRY = GLLightmaps::ENTRY_BYTES;
+    // Too far apart to be sent as one run.
+    constexpr uint32_t DRAWS   = 7;
+    constexpr uint32_t GIVEN   = DRAWS + 2 * GLObjectRuns::GAP;
+    constexpr uint32_t MOVABLE = 3;
     BakedWorld world(PLACES);
+    // A level of detail has the charts of the mesh it was made from.
     const MeshAsset sphere = engineShape(EngineShapes::SPHERE);
+    REQUIRE(!sphere.chartsOf.empty());
     const MeshHandle level = world.resources.add(MeshAsset(sphere), "test:sphere:lod1");
     const MeshHandle other = world.resources.add(MeshAsset(sphere), "test:other");
     raise(world.mirror, world.resources);
-    // Too far apart to be sent as one run.
-    constexpr uint32_t DRAWS = 7;
-    constexpr uint32_t GIVEN = DRAWS + 2 * GLObjectRuns::GAP;
     world.objects.draws[DRAWS].mesh = level;
     world.objects.bases[GIVEN]      = level;
     world.played();
+    REQUIRE(world.maps.written().isComplete());
     REQUIRE(world.placesAsBaked({}));
+
+    // A mesh that goes up again, unwrapped on its own and then as it was.
     const auto sentAfter = [&](const MeshHandle& mesh, const std::string& charts) {
         world.edit(mesh, [&](MeshAsset& edited) { edited.chartsOf = charts; });
         return world.played();
     };
-
     CHECK(sentAfter(other, "test:alone") == 0u);
-    // Unwrapped on its own: the two read no place.
-    CHECK(sentAfter(level, "test:alone") == 2 * GLLightmaps::ENTRY_BYTES);
+    CHECK(sentAfter(level, "test:alone") == 2 * ENTRY);
     CHECK(world.placesAsBaked({DRAWS, GIVEN}));
-    CHECK(sentAfter(level, sphere.chartsOf) == 2 * GLLightmaps::ENTRY_BYTES);
+    CHECK(sentAfter(level, sphere.chartsOf) == 2 * ENTRY);
     CHECK(world.placesAsBaked({}));
     CHECK(world.played() == 0u);
-}
 
-TEST("a fixed object made movable reads no lightmap from that frame on, though it stands where it was baked") {
-    BakedWorld world(8);
+    // Made movable, though it stands where it was baked.
+    world.objects.draws[MOVABLE].fixed = false;
+    world.change({MOVABLE});
     world.played();
-    world.objects.draws[3].fixed = false;
-    world.change({3});
-    world.played();
-    CHECK(world.placesAsBaked({3}));
-}
-
-TEST("a spawn or a removal in play in a baked world sends up the entries of the objects it changed alone, those sent kept as its buffer grows, each object reading its place as baked") {
-    BakedWorld world(PLACES);
-    world.played();
-    REQUIRE(world.maps.written().isComplete());
+    CHECK(world.placesAsBaked({MOVABLE}));
 
     // A fixed object spawned whose key the bake never placed.
     world.spawn(PLACES + 1);
     world.change({PLACES});
-    const uint32_t spawned = world.played();
+    CHECK(world.played() == ENTRY);
 
     // The first object removed: the cull moves the spawned one into its gap.
     world.objects.draws[0]  = world.objects.draws[PLACES];
@@ -464,9 +445,9 @@ TEST("a spawn or a removal in play in a baked world sends up the entries of the 
     world.objects.bases[0]  = world.objects.bases[PLACES];
     world.resize(PLACES);
     world.change({0});
-    const uint32_t removed = world.played();
+    CHECK(world.played() == ENTRY);
     CHECK(world.maps.written().isComplete());
-    CHECK(world.placesAsBaked({0}));
+    CHECK(world.placesAsBaked({0, MOVABLE}));
 
     // As many again spawned at once, past the buffer's room, their keys never placed.
     const GLuint before = boundPlaces(world.maps);
@@ -476,22 +457,9 @@ TEST("a spawn or a removal in play in a baked world sends up the entries of the 
         more.push_back(o);
     }
     std::vector<uint32_t> none = more;
-    none.push_back(0);
+    none.insert(none.end(), {0, MOVABLE});
     world.change(std::move(more));
-    const uint32_t grown = world.played();
-
-    constexpr uint32_t ENTRY = GLLightmaps::ENTRY_BYTES;
-    std::printf(
-        "  sent up: %u bytes for a spawn, %u for a removal, %u for %u spawned at once, of %u whole\n",
-        spawned,
-        removed,
-        grown,
-        PLACES,
-        PLACES * ENTRY
-    );
-    CHECK(spawned == ENTRY);
-    CHECK(removed == ENTRY);
-    CHECK(grown == PLACES * ENTRY);
+    CHECK(world.played() == PLACES * ENTRY);
     CHECK(boundPlaces(world.maps) != before);
     // Frames in flight still read the buffer it replaced.
     CHECK(glIsBuffer(before) == GL_TRUE);

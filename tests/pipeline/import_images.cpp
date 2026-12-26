@@ -14,6 +14,7 @@
 #include "import/texture_import.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
+#include "io/asset/material_file.h"
 #include "io/project/roots.h"
 #include "resource/asset/material_asset.h"
 #include "resource/resource_manager.h"
@@ -63,7 +64,7 @@ std::vector<float> halvesOf(const TextureAsset& texture) {
 
 } // namespace
 
-TEST("png, jpg, tga and bmp files decode as color, data or a normal, each stored as it means, and load as they decode") {
+TEST("an image file decodes as color, data or a normal, each stored as it means, and loads as it decodes") {
     const auto root = openCookingProject();
     struct File {
         const char* ref;
@@ -74,6 +75,13 @@ TEST("png, jpg, tga and bmp files decode as color, data or a normal, each stored
         {"assets/rgb.tga", 3},  {"assets/rgba.tga", 4},       {"assets/rgb.bmp", 3},
     };
     for (const File& file : files) writeImage(root / file.ref, 4, 2, file.channels, texels(file.channels));
+    const auto decoded = [&](const char* ref, TextureUsage usage) {
+        TextureAsset texture;
+        REQUIRE(decodeTextureFile((root / ref).string(), usage, texture).empty());
+        CHECK(texture.usage() == usage);
+        CHECK(findTextureFault(texture).empty());
+        return texture;
+    };
 
     struct Way {
         TextureUsage          usage;
@@ -91,17 +99,13 @@ TEST("png, jpg, tga and bmp files decode as color, data or a normal, each stored
     for (const File& file : files) {
         for (const Way& way : ways) {
             std::printf("  %s as %d\n", file.ref, static_cast<int>(way.usage));
-            TextureAsset texture;
-            REQUIRE(decodeTextureFile((root / file.ref).string(), way.usage, texture).empty());
+            const TextureAsset texture = decoded(file.ref, way.usage);
             const int kept = way.channels[file.channels];
             CHECK(texture.params.width == 4);
             CHECK(texture.params.height == 2);
             CHECK(texture.params.internalFormat == way.formats[file.channels]);
-            CHECK(texture.usage() == way.usage);
             CHECK(texture.isSrgb() == (way.usage == TextureUsage::Color));
-            const std::vector<uint8_t> source = texels(file.channels);
-            CHECK(texture.pixelData == stored(source, file.channels, kept));
-            CHECK(findTextureFault(texture).empty());
+            CHECK(texture.pixelData == stored(texels(file.channels), file.channels, kept));
         }
     }
 
@@ -109,78 +113,58 @@ TEST("png, jpg, tga and bmp files decode as color, data or a normal, each stored
     std::vector<uint8_t> flat;
     for (int t = 0; t < 8; ++t) flat.insert(flat.end(), {200, 100, 50});
     writeImage(root / "assets/flat.jpg", 4, 2, 3, flat);
-    TextureAsset jpg;
-    REQUIRE(decodeTextureFile((root / "assets/flat.jpg").string(), TextureUsage::Color, jpg).empty());
+    const TextureAsset jpg = decoded("assets/flat.jpg", TextureUsage::Color);
     CHECK(jpg.params.internalFormat == TextureInternalFormat::SRGB8);
     for (size_t i = 0; i < jpg.pixelData.size(); ++i) {
         const int want = i % 3 == 0 ? 200 : i % 3 == 1 ? 100 : 50;
         CHECK(std::abs(jpg.pixelData[i] - want) <= 2);
     }
 
-    // Too small to compress, and with one level.
-    writeText(root / "assets/rgb.png.import", R"({"mips": false})");
-    ResourceManager resources;
-    const TextureHandle loaded = loadTexture("assets/rgb.png", {TextureUsage::Data, {}}, resources);
-    REQUIRE(loaded);
-    REQUIRE(awaitAsyncLoads(resources));
-    TextureAsset decoded;
-    REQUIRE(decodeTextureFile((root / "assets/rgb.png").string(), TextureUsage::Data, decoded).empty());
-    CHECK(resources.get(loaded).params.internalFormat == F::RGB8);
-    CHECK(resources.get(loaded).params.mipLevels == 1);
-    CHECK(resources.get(loaded).pixelData == decoded.pixelData);
-}
-
-TEST("an .hdr's light and a 16-bit png's levels read as data are kept as half floats, as color or a normal as bytes") {
-    const auto root = openCookingProject();
+    // An .hdr's light and a 16-bit png's levels are half floats as data, and bytes as a color or a normal.
     // The top row first. The .hdr's values are exact with one exponent for all three channels.
     writeHdr(root / "assets/sky.hdr", 2, 2, {1000, 500, 4, 0.75f, 0.5f, 0.25f, 2, 1, 0.5f, 99840, 0, 0});
     writeImage16(root / "assets/height.png", 4, 1, 1, {0, 65535, 16384, 49152});
     writeImage16(root / "assets/table.png", 1, 1, 3, {65535, 32768, 0});
     writeImage16(root / "assets/mask.png", 1, 1, 2, {16384, 65535});
-
-    struct File {
+    struct Fine {
         const char*           ref;
         TextureInternalFormat format;
         std::vector<float>    texels;  ///< As stored, the bottom row first. Gray with alpha and RGB are widened to four channels.
     };
-    using F = TextureInternalFormat;
-    const std::vector<File> files = {
+    const std::vector<Fine> fine = {
         // 65504 is the largest half float.
         {"assets/sky.hdr", F::RGBA16F, {2, 1, 0.5f, 1, 65504, 0, 0, 1, 1000, 500, 4, 1, 0.75f, 0.5f, 0.25f, 1}},
         {"assets/height.png", F::R16F, {0, 1, 0.25f, 0.75f}},
         {"assets/table.png", F::RGBA16F, {1, 0.5f, 0, 1}},
         {"assets/mask.png", F::RGBA16F, {0.25f, 0.25f, 0.25f, 1}},
     };
-    for (const File& file : files) {
+    for (const Fine& file : fine) {
         std::printf("  %s\n", file.ref);
-        TextureAsset texture;
-        REQUIRE(decodeTextureFile((root / file.ref).string(), TextureUsage::Data, texture).empty());
+        const TextureAsset texture = decoded(file.ref, TextureUsage::Data);
         CHECK(texture.params.internalFormat == file.format);
-        CHECK(texture.usage() == TextureUsage::Data);
-        CHECK(findTextureFault(texture).empty());
         const std::vector<float> held = halvesOf(texture);
         REQUIRE(held.size() == file.texels.size());
         for (size_t i = 0; i < held.size(); ++i) CHECK_NEAR(held[i], file.texels[i], 1e-3f);
-
-        writeText(root / AssetName::settingsOf(file.ref), R"({"mips": false})");
-        ResourceManager again;
-        const TextureHandle loaded = loadTexture(file.ref, {TextureUsage::Data, {}}, again);
-        REQUIRE(loaded);
-        REQUIRE(awaitAsyncLoads(again));
-        CHECK(again.get(loaded).params.internalFormat == file.format);
-        CHECK(again.get(loaded).pixelData == texture.pixelData);
     }
-
-    const auto imported = [&](const char* ref, TextureUsage usage) {
-        TextureAsset texture;
-        REQUIRE(decodeTextureFile((root / ref).string(), usage, texture).empty());
-        return texture;
-    };
-    const TextureAsset color = imported("assets/table.png", TextureUsage::Color);
+    const TextureAsset color = decoded("assets/table.png", TextureUsage::Color);
     CHECK(color.params.internalFormat == F::SRGB8);
     CHECK(color.pixelData == std::vector<uint8_t>({255, 128, 0}));
-    CHECK(imported("assets/table.png", TextureUsage::Normal).params.internalFormat == F::RG8);
-    CHECK(imported("assets/sky.hdr", TextureUsage::Color).params.internalFormat == F::SRGB8);
+    CHECK(decoded("assets/table.png", TextureUsage::Normal).params.internalFormat == F::RG8);
+    CHECK(decoded("assets/sky.hdr", TextureUsage::Color).params.internalFormat == F::SRGB8);
+
+    // Too small to compress, and with one level.
+    for (const char* ref : {"assets/rgb.png", "assets/sky.hdr", "assets/height.png", "assets/table.png", "assets/mask.png"}) {
+        std::printf("  %s loaded\n", ref);
+        writeText(root / AssetName::settingsOf(ref), R"({"mips": false})");
+        ResourceManager resources;
+        const TextureHandle loaded = loadTexture(ref, {TextureUsage::Data, {}}, resources);
+        REQUIRE(loaded);
+        REQUIRE(awaitAsyncLoads(resources));
+        const TextureAsset file = decoded(ref, TextureUsage::Data);
+        CHECK(resources.get(loaded).params.internalFormat == file.params.internalFormat);
+        CHECK(resources.get(loaded).params.mipLevels == 1);
+        CHECK(resources.get(loaded).pixelData == file.pixelData);
+    }
 }
 
 TEST("an .hdr stored flat decodes whole: every texel of every row as the file holds it") {
@@ -249,13 +233,21 @@ TEST("a folder of color, normal and roughness maps becomes one material, each ma
 TEST("the last word in a name says which map an image is, in each style that such sets are named in, and the log names the images left out") {
     struct Image {
         const char*       name;
-        MaterialMapMember map = nullptr;  // Null for an image that is left out.
+        MaterialMapMember map = nullptr;  ///< Null for an image that is left out.
+        const char*       why = "";       ///< How the reason for that begins.
     };
     struct Set {
         std::string        folder;
         std::vector<Image> images;
     };
     const std::vector<Set> sets = {
+        // "normal" contains "orm", the name of a packed occlusion, roughness and metal map.
+        {"assets/brick", {
+            {"brick_AO.png",        &MaterialAsset::aoTexture},
+            {"brick_Color.png",     &MaterialAsset::albedoTexture},
+            {"brick_Normal.png",    &MaterialAsset::normalTexture},
+            {"brick_Roughness.png", &MaterialAsset::roughnessTexture},
+        }},
         {"assets/rough_wood", {
             {"rough_wood_arm_1k.png",    &MaterialAsset::aoMetallicRoughnessTexture},
             {"rough_wood_diff_1k.png",   &MaterialAsset::albedoTexture},
@@ -282,58 +274,44 @@ TEST("the last word in a name says which map an image is, in each style that suc
             {"rusty-metal_normal-ogl.png", &MaterialAsset::normalTexture},
             {"rusty-metal_roughness.png",  &MaterialAsset::roughnessTexture},
         }},
+        // No map at all, so no material.
+        {"assets/photos", {
+            {"beach.png",          nullptr, "its name says no map"},
+            {"wall_normal_dx.png", nullptr, "a normal map for DirectX"},
+        }},
     };
     const auto root = openCookingProject();
     for (const Set& set : sets) {
-        for (const Image& image : set.images) writeImage(root / set.folder / image.name, 4, 2, 3, texels(3));
-        ResourceManager resources;
-        const MaterialHandle made = loadMaterialFromFolder(set.folder, resources);
-        REQUIRE(made);
-        REQUIRE(awaitAsyncLoads(resources));
-        const MaterialAsset& material = resources.get(made);
+        std::printf("  %s\n", set.folder.c_str());
         size_t taken = 0;
         for (const Image& image : set.images) {
-            CHECK(countInLog(std::string(image.name) + " (") == (image.map ? 0 : 1));
+            writeImage(root / set.folder / image.name, 4, 2, 3, texels(3));
+            taken += image.map != nullptr;
+        }
+        writeText(root / set.folder / "notes.txt", "not a map");
+        ResourceManager resources;
+        const MaterialHandle made = loadMaterialFromFolder(set.folder, resources);
+        for (const Image& image : set.images) {
+            CHECK(countInLog(std::string(image.name) + " (" + image.why) == (image.map ? 0 : 1));
+        }
+        CHECK(countInLog("No image in '" + set.folder + "' is named for a map") == (taken ? 0 : 1));
+        CHECK(resources.countOfType<MaterialAsset>() == (taken ? 1u : 0u));
+
+        REQUIRE(awaitAsyncLoads(resources));
+        const MaterialAsset& material = resources.get(made);
+        CHECK(material.name() == set.folder + ".material");
+        for (const Image& image : set.images) {
             if (!image.map) continue;
-            ++taken;
             const TextureHandle map = material.*image.map;
             REQUIRE(map);
             CHECK(resources.get(map).name() == set.folder + "/" + image.name);
+            CHECK(resources.get(map).use() == materialMapUse(image.map, material, resources));
         }
         CHECK(resources.countOfType<TextureAsset>() == taken);
+        // A factor of 1 leaves the map alone to decide. Without a metal map the material is not metal.
+        const bool metal = material.metallicTexture || material.aoMetallicRoughnessTexture;
+        CHECK(material.roughness == 1.0f);
+        CHECK(material.metallic == (metal ? 1.0f : 0.0f));
     }
-}
-
-TEST("a folder with two sets of maps makes a material of one, and the log names the maps of the other") {
-    const auto root = openCookingProject();
-    const char* const names[] = {"lamp_arm.png", "lamp_diff.png", "lamp_glass_arm.png", "lamp_glass_diff.png",
-                                 "lamp_glass_nor_gl.png", "lamp_nor_gl.png"};
-    for (const char* name : names) writeImage(root / "assets/lamp" / name, 4, 2, 3, texels(3));
-    ResourceManager resources;
-    const MaterialHandle lamp = loadMaterialFromFolder("assets/lamp", resources);
-    REQUIRE(lamp);
-    REQUIRE(awaitAsyncLoads(resources));
-    const MaterialAsset& material = resources.get(lamp);
-    REQUIRE(material.albedoTexture);
-    REQUIRE(material.normalTexture);
-    REQUIRE(material.aoMetallicRoughnessTexture);
-    CHECK(resources.get(material.albedoTexture).name() == "assets/lamp/lamp_diff.png");
-    CHECK(resources.get(material.normalTexture).name() == "assets/lamp/lamp_nor_gl.png");
-    CHECK(resources.get(material.aoMetallicRoughnessTexture).name() == "assets/lamp/lamp_arm.png");
-    for (const char* other : {"lamp_glass_arm.png", "lamp_glass_diff.png", "lamp_glass_nor_gl.png"}) {
-        CHECK(countInLog(std::string(other) + " (another image has its map)") == 1);
-    }
-}
-
-TEST("a folder without an image named for a map makes no material, and the log says why") {
-    const auto root = openCookingProject();
-    for (const char* name : {"beach.png", "wall_normal_dx.png"}) {
-        writeImage(root / "assets/photos" / name, 4, 2, 3, texels(3));
-    }
-    ResourceManager resources;
-    CHECK(!loadMaterialFromFolder("assets/photos", resources));
-    CHECK(resources.countOfType<MaterialAsset>() == 0);
-    CHECK(countInLog("No image in 'assets/photos' is named for a map") == 1);
-    CHECK(countInLog("beach.png (its name says no map)") == 1);
-    CHECK(countInLog("wall_normal_dx.png (a normal map for DirectX") == 1);
+    CHECK(countInLog("Material folder not found: 'assets/none'") == 1);
 }

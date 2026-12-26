@@ -36,28 +36,14 @@ fs::path personsProject() {
 
 } // namespace
 
-TEST("a person's projects are where the last one opened is, never in the engine's own folder, else in the engine's Projects folder") {
-    const fs::path stress = testProjects() / "stress";
-    const fs::path mine   = personsProject();
-    REQUIRE(Roots::below(mine, engineDir()).empty());
-
-    const fs::path last = ProjectController::projectsFolder({stress.string(), mine.string()});
-    CHECK(last == mine.parent_path());
-
-    // When only the engine's own projects were opened, or none, projects go to the folder made for them.
-    const fs::path made = ProjectController::projectsFolder({stress.string()});
-    CHECK(made == ProjectController::projectsFolder({}));
-    CHECK(made.filename() == std::string(VKM_ENGINE_NAME) + " Projects");
-    CHECK(Roots::below(made, engineDir()).empty());
-}
-
-TEST("New Project makes the game in the folder the person's projects are, not beside the engine") {
+TEST("New Project makes the game beside the last one opened, or in a folder made for it, never in the engine's") {
     openProject();
     Bench bench;
     Desk& desk = bench.desk;
     const fs::path mine = personsProject();
     REQUIRE(Roots::below(mine, engineDir()).empty());
-    desk.state.person.recentProjects = {mine.string()};
+    const std::string stress = (testProjects() / "stress").string();
+    desk.state.person.recentProjects = {stress, mine.string()};
     Pointer pointer;
     NewProjectDialog dialog;
     const auto frame = [&] { pointer.frame([&] { dialog.draw(desk.state); }); };
@@ -76,6 +62,12 @@ TEST("New Project makes the game in the folder the person's projects are, not be
     REQUIRE(made);
     REQUIRE(made->words.size() > 1);
     CHECK(fs::path(made->words[1]) == mine.parent_path() / "dock");
+
+    // When only the engine's own projects were opened, or none.
+    const fs::path folder = ProjectController::projectsFolder({stress});
+    CHECK(folder == ProjectController::projectsFolder({}));
+    CHECK(folder.filename() == std::string(VKM_ENGINE_NAME) + " Projects");
+    CHECK(Roots::below(folder, engineDir()).empty());
 }
 
 TEST("Package Game's form asks vkm package with what is ticked, says a package is made from what is saved, and leaves where to vkm, whose last line its toast names") {

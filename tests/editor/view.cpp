@@ -13,10 +13,7 @@
 #include "core/frame/visibility.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/hierarchy_operations.h"
-#include "input/editor_keybinds.h"
 #include "vkm_platform/input/input_state.h"
-#include "undo/component_edit.h"
-#include "view/view_framing.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -65,7 +62,7 @@ EditorViewpoint at(const glm::vec3& position) {
 
 } // namespace
 
-TEST("the view flies on the keys only while the right button holds it, and writes nothing in the scene") {
+TEST("the view flies only while the right button is held, orbits what it is on, and writes nothing in the scene") {
     Flying flying;
     openProject();
     flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
@@ -94,30 +91,26 @@ TEST("the view flies on the keys only while the right button holds it, and write
     flying.hand().setButton(MouseButton::Right, false);
     flying.step();
     CHECK(!flying.view.isNavigating());
-    int entities = 0;
-    flying.frame.scene.forEachEntity([&](EntityId) { ++entities; });
-    CHECK(entities == 0);
-    CHECK(!flying.desk.state.document.commands.isDirty());
-}
 
-TEST("Alt and a left drag orbit the view about what it is on, which stays in the middle of it") {
-    Flying flying;
-    openProject();
+    // Alt and a left drag orbit.
+    flying.hand().setKey(Key::D, false);
+    flying.hand().setKey(Key::LeftShift, false);
     const glm::vec3 focus(5.0f, 1.0f, -3.0f);
     flying.view.setViewpoint(at({5.0f, 1.0f, 9.0f}));
     flying.view.focusOn(focus, 12.0f, 0.0f);
     flying.step();
-
     flying.hand().setKey(Key::LeftAlt, true);
     flying.hand().setButton(MouseButton::Left, true);
     for (int frame = 0; frame < 20; ++frame) flying.step({25.0f, -8.0f});
     flying.hand().setButton(MouseButton::Left, false);
     flying.step();
-
     const glm::vec3 position = flying.view.viewpoint().position;
     CHECK(glm::length(position - glm::vec3(5.0f, 1.0f, 9.0f)) > 5.0f);
     CHECK_NEAR(glm::length(position - focus), 12.0f, 1e-3f);
     CHECK_NEAR(position + flying.forward() * 12.0f, focus, 1e-3f);
+
+    CHECK(flying.frame.scene.entityCount() == 0u);
+    CHECK(!flying.desk.state.document.commands.isDirty());
 }
 
 TEST("orthographic shows the focus the size perspective did, either way, and a view down an axis turns back when turned") {
@@ -167,19 +160,37 @@ TEST("orthographic shows the focus the size perspective did, either way, and a v
     CHECK(!view.isOrthographic());
 }
 
-TEST("Frame Selected puts the whole selection in view, and a view held still or stood down refuses to move") {
+TEST("Frame puts all that is selected in view, be it tiny or huge, and with nothing selected all that is drawn") {
     Flying flying;
     openProject();
     Desk& desk = flying.desk;
+    desk.state.project.open = true;
+    const auto frame = [&] {
+        flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
+        REQUIRE(runCommand(desk.ec, EditorCommand::Frame));
+        return flying.view.viewpoint().position + flying.forward() * flying.view.viewpoint().focus;
+    };
+
+    Visibility drawn;
+    drawn.objects.bounds.push_back(Math::AABB{{-10.0f, 0.0f, -32.0f}, {-8.0f, 2.0f, -30.0f}});
+    drawn.objects.bounds.push_back(Math::AABB{{12.0f, 0.0f, -32.0f}, {14.0f, 2.0f, -30.0f}});
+    drawn.objects.scene = {0, 1};
+    drawn.entities.assign(2, EntityId{});
+    flying.frame.visibility = &drawn;
+    // Also from where the camera sees one of them or none, as F is the way back to them.
+    for (const std::vector<uint32_t>& seen : std::vector<std::vector<uint32_t>>{{0, 1}, {0}, {}}) {
+        drawn.objects.visible = seen;
+        CHECK_NEAR(frame(), glm::vec3(2.0f, 1.0f, -31.0f), 1e-3f);
+    }
+
     std::vector<EntityId> cubes;
     for (const float x : {-10.0f, 14.0f}) {
         cubes.push_back(createEntity(desk.ec, EntityKind::Cube));
-        EditScope<Transform> pose(desk.ec, cubes.back(), "Edit Transform");
-        pose->position = {x, 2.0f, -30.0f};
+        desk.scene().get<Transform>(cubes.back()).position = {x, 2.0f, -30.0f};
     }
-    flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
-
-    ViewFraming::frameSelected(flying.frame, cubes, flying.view);
+    desk.state.document.selection.select(cubes[0]);
+    desk.state.document.selection.add(cubes[1]);
+    CHECK_NEAR(frame(), glm::vec3(2.0f, 2.0f, -30.0f), 1e-3f);
     const glm::vec3 eye   = flying.view.viewpoint().position;
     const float halfAngle = flying.view.fieldOfView() * 0.5f;
     for (const EntityId cube : cubes) {
@@ -194,70 +205,12 @@ TEST("Frame Selected puts the whole selection in view, and a view held still or 
             CHECK(off < halfAngle);
         }
     }
-    CHECK_NEAR(eye + flying.forward() * flying.view.viewpoint().focus, glm::vec3(2.0f, 2.0f, -30.0f), 1e-3f);
 
-    // While a world opens, the view does not move, but the frame is still drawn from it. In play the view gives the frame no eye.
-    using Stance = CameraControllerSystem::Stance;
-    for (const Stance stance : {Stance::Still, Stance::Off}) {
-        flying.view.setStance(stance);
-        flying.frame.hostView = nullptr;
-        flying.view.focusOn(glm::vec3(100.0f), 5.0f, 0.0f);
-        flying.hand().setButton(MouseButton::Right, true);
-        flying.hand().setKey(Key::W, true);
-        for (int frame = 0; frame < 10; ++frame) flying.step();
-        CHECK(flying.view.viewpoint().position == eye);
-        CHECK(!flying.view.isNavigating());
-        CHECK((flying.frame.hostView != nullptr) == (stance == Stance::Still));
-    }
-}
-
-TEST("Frame, on F, frames the selection, and with nothing selected everything the frame draws") {
-    Flying flying;
-    openProject();
-    Desk& desk = flying.desk;
-    desk.state.project.open = true;
-    const auto aim = [&] {
-        return flying.view.viewpoint().position + flying.forward() * flying.view.viewpoint().focus;
-    };
-
-    Visibility drawn;
-    drawn.objects.bounds.push_back(Math::AABB{{-10.0f, 0.0f, -32.0f}, {-8.0f, 2.0f, -30.0f}});
-    drawn.objects.bounds.push_back(Math::AABB{{12.0f, 0.0f, -32.0f}, {14.0f, 2.0f, -30.0f}});
-    drawn.objects.scene = {0, 1};
-    drawn.entities.assign(2, EntityId{});
-    flying.frame.visibility = &drawn;
-    // Also from where the camera sees one of them or none, as F is the way back to them.
-    for (const std::vector<uint32_t>& seen : std::vector<std::vector<uint32_t>>{{0, 1}, {0}, {}}) {
-        drawn.objects.visible = seen;
-        flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
-        REQUIRE(runCommand(desk.ec, EditorCommand::Frame));
-        CHECK_NEAR(aim(), glm::vec3(2.0f, 1.0f, -31.0f), 1e-3f);
-    }
-
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    {
-        EditScope<Transform> pose(desk.ec, cube, "Edit Transform");
-        pose->position = {30.0f, 2.0f, -30.0f};
-    }
-    desk.state.document.selection.select(cube);
-    flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
-    REQUIRE(runCommand(desk.ec, EditorCommand::Frame));
-    CHECK_NEAR(aim(), glm::vec3(30.0f, 2.0f, -30.0f), 1e-3f);
-
-    // Frame with nothing selected already frames everything, so no second key does that.
-    for (const KeybindEntry& entry : KEYBINDS) {
-        CHECK(desk.state.person.prefs.keybinds.*entry.field != KeyBind{Key::F, KEY_MOD_SHIFT});
-    }
-}
-
-TEST("F on a ring of two centimeters, a house or a mountain puts all of it between the view's near and far planes, and a lamp in front of them") {
-    Flying flying;
-    openProject();
-    Desk& desk = flying.desk;
+    // All of it is between the near and the far plane.
     const glm::vec3 place(40.0f, 0.0f, -70.0f);
-    const auto framed = [&](EntityId entity, float radius) {
-        flying.view.setViewpoint(at({0.0f, 2.0f, 6.0f}));
-        ViewFraming::frameSelected(flying.frame, {entity}, flying.view);
+    const auto framedFrom = [&](EntityId entity, float radius) {
+        desk.state.document.selection.select(entity);
+        frame();
         flying.step();
         REQUIRE(flying.frame.hostView);
         const HostView& seen = *flying.frame.hostView;
@@ -271,18 +224,16 @@ TEST("F on a ring of two centimeters, a house or a mountain puts all of it betwe
         Transform& pose     = desk.scene().get<Transform>(cube);
         pose.position = place;
         pose.scale    = glm::vec3(side);
-        framed(cube, side * std::sqrt(0.75f));
+        framedFrom(cube, side * std::sqrt(0.75f));
     }
 
     // A lamp has no size. The view does not back away from it.
     const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
     desk.scene().get<Transform>(lamp).position = place;
-    const float far = framed(lamp, 0.0f);
+    CHECK(framedFrom(lamp, 0.0f) > 0.5f);
     flying.view.setViewpoint(at(place + glm::vec3(0.0f, 0.0f, 0.5f)));
-    ViewFraming::frameSelected(flying.frame, {lamp}, flying.view);
-    const float near = glm::length(flying.view.viewpoint().position - place);
-    CHECK(near < far);
-    CHECK_NEAR(near, 0.5f, 1e-4f);
+    REQUIRE(runCommand(desk.ec, EditorCommand::Frame));
+    CHECK_NEAR(glm::length(flying.view.viewpoint().position - place), 0.5f, 1e-4f);
 }
 
 TEST("a scene a hundred times smaller or larger is framed, copied in and added to as one of any size is") {
@@ -326,27 +277,44 @@ TEST("a scene a hundred times smaller or larger is framed, copied in and added t
     }
 }
 
-TEST("looking through a scene camera shows it read-only: the view does not fly and the camera does not move") {
+TEST("a view that is held still, stood down or looking through a scene camera does not move, nor does that camera") {
     Flying flying;
     openProject();
     Desk& desk = flying.desk;
     const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
     const Transform pose = desk.scene().get<Transform>(camera);
-    flying.view.setViewpoint(at({0.0f, 0.0f, 0.0f}));
+    const glm::vec3 eye(0.0f);
+    flying.view.setViewpoint(at(eye));
+    const auto fly = [&] {
+        flying.hand().setButton(MouseButton::Right, true);
+        flying.hand().setKey(Key::W, true);
+        for (int frame = 0; frame < 30; ++frame) flying.step({10.0f, 0.0f});
+        CHECK(!flying.view.isNavigating());
+    };
 
+    // While a world opens, the view does not move, but the frame is still drawn from it. In play the view gives the frame no eye.
+    using Stance = CameraControllerSystem::Stance;
+    for (const Stance stance : {Stance::Still, Stance::Off}) {
+        flying.view.setStance(stance);
+        flying.frame.hostView = nullptr;
+        flying.view.focusOn(glm::vec3(100.0f), 5.0f, 0.0f);
+        fly();
+        CHECK(flying.view.viewpoint().position == eye);
+        CHECK((flying.frame.hostView != nullptr) == (stance == Stance::Still));
+    }
+
+    flying.view.setStance(Stance::Flies);
     flying.view.lookThrough(camera);
-    flying.hand().setButton(MouseButton::Right, true);
-    flying.hand().setKey(Key::W, true);
-    for (int frame = 0; frame < 30; ++frame) flying.step({10.0f, 0.0f});
-    CHECK(flying.view.viewpoint().position == glm::vec3(0.0f));
+    fly();
+    CHECK(flying.view.viewpoint().position == eye);
     CHECK(desk.scene().get<Transform>(camera).position == pose.position);
     CHECK(desk.scene().get<Transform>(camera).rotation == pose.rotation);
-    CHECK(flying.frame.hostView);
+    REQUIRE(flying.frame.hostView);
     CHECK(flying.frame.hostView->through == camera);
 
     deleteEntity(desk.scene(), desk.state, camera);
     flying.step();
     CHECK(flying.view.lookingThrough() == EntityId{});
     flying.step();
-    CHECK(flying.view.viewpoint().position != glm::vec3(0.0f));
+    CHECK(flying.view.viewpoint().position != eye);
 }

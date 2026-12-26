@@ -14,7 +14,6 @@
 #include "actions/edit_actions.h"
 #include "core/frame/arrival/scene_change.h"
 #include "ecs/component/animation/animation.h"
-#include "ecs/component/light/light.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -50,35 +49,6 @@ void moveTo(Desk& desk, EntityId id, float x) {
     {
         EditScope<Transform> pose(desk.ec, id, "Edit Transform");
         pose->position.x = x;
-    }
-    desk.state.document.commands.endGesture();
-}
-
-struct Hinge {
-    EntityId door;
-    EntityId frame;
-};
-
-Hinge makeHinge(Desk& desk) {
-    Hinge hinge;
-    hinge.door  = createEntity(desk.ec, EntityKind::Cube);
-    hinge.frame = createEntity(desk.ec, EntityKind::Cube);
-    Joint joint;
-    joint.connected = hinge.door;
-    addComponent(desk.ec, {hinge.frame}, joint, "Joint", "Add Joint");
-    desk.state.document.commands.endGesture();
-    return hinge;
-}
-
-bool joined(const Scene& scene, const Hinge& hinge) {
-    const Joint* joint = scene.tryGet<Joint>(hinge.frame);
-    return joint && scene.isAlive(hinge.door) && joint->connected == hinge.door;
-}
-
-void connect(Desk& desk, const Hinge& hinge, EntityId body) {
-    {
-        EditScope<Joint> joint(desk.ec, hinge.frame, "Edit Joint");
-        joint->connected = body;
     }
     desk.state.document.commands.endGesture();
 }
@@ -121,7 +91,7 @@ TerrainHandle addTerrain(ResourceManager& resources, uint32_t resolution) {
 
 } // namespace
 
-TEST("every door the UI writes the world through is one step, which undo takes back to the scene as it was and redo makes again") {
+TEST("every edit is one step, which undo takes back to the scene as it was and redo makes again until another edit") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -188,7 +158,11 @@ TEST("every door the UI writes the world through is one step, which undo takes b
     done();
     desk.state.document.selection.select(cube);
     duplicateSelection(desk.ec);
+    const EntityId copy = desk.state.document.selection.active();
     done();
+    // Two under different parents, which undo puts back under their own.
+    desk.state.document.selection.select(lamp);
+    desk.state.document.selection.add(scene.get<Hierarchy>(copy).firstChild());
     groupSelection(scene, desk.state);
     done();
     desk.state.document.selection.select(cube);
@@ -212,6 +186,13 @@ TEST("every door the UI writes the world through is one step, which undo takes b
         redo(desk.ec);
         CHECK(changes(seen[step], desk.sceneText()) == "");
     }
+
+    undo(desk.ec);
+    CHECK(desk.state.document.commands.canRedo());
+    moveTo(desk, cube, 5.0f);
+    CHECK(!desk.state.document.commands.canRedo());
+    undo(desk.ec);
+    CHECK(changes(seen[seen.size() - 2], desk.sceneText()) == "");
 }
 
 TEST("a frame of the Animation panel that sets no key takes only the clip's head and play state") {
@@ -240,66 +221,33 @@ TEST("a frame of the Animation panel that sets no key takes only the clip's head
     CHECK(desk.state.document.commands.undoDepth() == depth);
 }
 
-TEST("a new edit after an undo drops what was undone") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    moveTo(desk, cube, 1.0f);
-    moveTo(desk, cube, 2.0f);
-
-    undo(desk.ec);
-    CHECK(desk.state.document.commands.canRedo());
-    moveTo(desk, cube, 5.0f);
-
-    CHECK(!desk.state.document.commands.canRedo());
-    redo(desk.ec);
-    CHECK(desk.scene().get<Transform>(cube).position.x == 5.0f);
-    undo(desk.ec);
-    CHECK(desk.scene().get<Transform>(cube).position.x == 1.0f);
-}
-
-TEST("undo or redo back to where the scene was saved shows it saved, but not past a change no step holds") {
+TEST("the scene shows as saved exactly while it is as its file, whatever steps are undone, redone or dropped") {
     const std::filesystem::path root = openProject();
     Bench bench;
     Desk& desk = bench.desk;
+    CommandStack& history = desk.state.document.commands;
     const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
     moveTo(desk, cube, 1.0f);
     desk.session.saveAs(desk.ec.frame, desk.state, (root / Roots::Folder::scenes / "level.json").string());
-    REQUIRE(!desk.state.document.commands.isDirty());
+    REQUIRE(!history.isDirty());
 
     moveTo(desk, cube, 2.0f);
-    CHECK(desk.state.document.commands.isDirty());
+    CHECK(history.isDirty());
     undo(desk.ec);
-    CHECK(!desk.state.document.commands.isDirty());
+    CHECK(!history.isDirty());
     undo(desk.ec);
-    CHECK(desk.state.document.commands.isDirty());
+    CHECK(history.isDirty());
     redo(desk.ec);
-    CHECK(!desk.state.document.commands.isDirty());
+    CHECK(!history.isDirty());
 
     // Creating a material makes no step, so undo alone cannot bring the scene back to its file.
     createNewMaterial(desk.resources(), desk.state);
     moveTo(desk, cube, 3.0f);
     undo(desk.ec);
-    CHECK(desk.state.document.commands.isDirty());
-}
 
-TEST("steps that are dropped leave an unsaved scene unsaved, and a saved one saved") {
-    const std::filesystem::path root = openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    CommandStack& history = desk.state.document.commands;
-    const EntityId moved = createEntity(desk.ec, EntityKind::Cube);
-    history.endGesture();
     const EntityId still = createEntity(desk.ec, EntityKind::Cube);
     history.endGesture();
-    desk.session.saveAs(desk.ec.frame, desk.state, (root / Roots::Folder::scenes / "level.json").string());
     REQUIRE(!history.isDirty());
-
-    // The newest step is now that of the save again, but the cube stays where it was moved.
-    moveTo(desk, moved, 2.0f);
-    history.forget({moved});
     CHECK(history.undoDepth() == 1);
     CHECK(history.isDirty());
 
@@ -307,10 +255,11 @@ TEST("steps that are dropped leave an unsaved scene unsaved, and a saved one sav
     REQUIRE(!history.isDirty());
     history.forget({still});
     CHECK(history.undoDepth() == 0);
+    history.forget({cube});
     CHECK(!history.isDirty());
 }
 
-TEST("the history keeps the newest steps while they hold no more than its target, and lets the oldest go, saying so once") {
+TEST("the history keeps the newest steps that fit its target, always the last one, and counts those that play puts aside") {
     constexpr size_t QUARTER = CommandStack::HISTORY_BYTES / 4;
     CommandStack history;
     for (const char* label : {"first", "second", "third", "fourth", "fifth", "sixth"}) {
@@ -319,36 +268,24 @@ TEST("the history keeps the newest steps while they hold no more than its target
     CHECK(history.undoDepth() == 4);
     CHECK(labelOf(history, 0) == "sixth");
     CHECK(labelOf(history, 3) == "third");
-    CHECK(countInLog("older steps are dropped") == 1);
-}
 
-TEST("a step holding more than the history's target is kept alone, the newest whatever it holds") {
-    CommandStack history;
-    history.push(std::make_unique<Holding>("small", 1));
     history.push(std::make_unique<Holding>("large", CommandStack::HISTORY_BYTES + 1));
     CHECK(history.undoDepth() == 1);
     CHECK(labelOf(history, 0) == "large");
-
-    history.push(std::make_unique<Holding>("next", 1));
-    CHECK(history.undoDepth() == 1);
-    CHECK(labelOf(history, 0) == "next");
-    CHECK(countInLog("older steps are dropped") == 1);
-}
-
-TEST("a play session's history keeps under the target with the authored one it parks, which comes back whole") {
-    constexpr size_t QUARTER = CommandStack::HISTORY_BYTES / 4;
-    CommandStack history;
     history.push(std::make_unique<Holding>("authored", 2 * QUARTER));
+    CHECK(history.undoDepth() == 1);
+    CHECK(labelOf(history, 0) == "authored");
+
     history.park();
-    for (const char* label : {"first", "second", "third"}) {
+    for (const char* label : {"seventh", "eighth", "ninth"}) {
         history.push(std::make_unique<Holding>(label, QUARTER));
     }
     CHECK(history.undoDepth() == 2);
-    CHECK(labelOf(history, 1) == "second");
-
+    CHECK(labelOf(history, 1) == "eighth");
     history.unpark();
     CHECK(history.undoDepth() == 1);
     CHECK(labelOf(history, 0) == "authored");
+    CHECK(countInLog("older steps are dropped") == 1);
 }
 
 TEST("a brush stroke of more regions than the commits a reader may miss is undone and redone as one change each, which says every region") {
@@ -427,34 +364,7 @@ TEST("a drag is one step, and the next drag of the same field is another") {
     CHECK_NEAR(desk.resources().get(paint).roughness, 0.9f, 1e-6f);
 }
 
-TEST("an edit carried to every selected entity is one step") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    std::vector<EntityId> lamps;
-    for (int i = 0; i < 3; ++i) {
-        lamps.push_back(scene.createEntity());
-        scene.add(lamps.back(), Transform{});
-        scene.add(lamps.back(), Light{});
-    }
-    for (const EntityId lamp : lamps) desk.state.document.selection.add(lamp);
-
-    Light& active    = scene.get<Light>(lamps.back());
-    const Light was  = active;
-    active.intensity = 7.0f;
-    SharedParts row;
-    row.given.set(RowsDetail::firstPart<Light, &Light::intensity>());
-    const ComponentEdit<Light> edit{scene, desk.resources(), lamps.back(), was, active, "Edit Light"};
-    desk.state.document.commands.push(editSelectionStep(edit, desk.state.document.selection.entities(), row));
-
-    for (const EntityId lamp : lamps) CHECK(scene.get<Light>(lamp).intensity == 7.0f);
-    CHECK(desk.state.document.commands.undoDepth() == 1);
-    undo(desk.ec);
-    for (const EntityId lamp : lamps) CHECK(scene.get<Light>(lamp).intensity == was.intensity);
-}
-
-TEST("a scale dragged in the Transform card carries into every selected box's collider, one step for all") {
+TEST("an edit carried to every selected entity is one step, and a box's collider follows its scale") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -509,29 +419,7 @@ TEST("a scale dragged in the Transform card carries into every selected box's co
     CHECK(scene.get<Collider>(active).parts[0].halfExtents == before.parts[0].halfExtents);
 }
 
-TEST("a deleted entity undone comes back under its id, and the steps before the delete find it again") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    moveTo(desk, cube, 2.0f);
-    deleteEntity(scene, desk.state, cube);
-    desk.state.document.commands.endGesture();
-
-    undo(desk.ec);
-    REQUIRE(scene.isAlive(cube));
-    CHECK(scene.get<Transform>(cube).position.x == 2.0f);
-    undo(desk.ec);
-    CHECK(scene.get<Transform>(cube).position.x != 2.0f);
-    undo(desk.ec);
-    CHECK(!scene.isAlive(cube));
-    redo(desk.ec);
-    CHECK(scene.isAlive(cube));
-}
-
-TEST("an undone delete in play brings back every component the entity carried, a game's own among them") {
+TEST("undo brings a deleted entity back as the same one, with all it held, for whatever names it, in play too") {
     // A component of the game's own, which the scene format has no row for.
     struct Tally {
         int count = 0;
@@ -540,105 +428,46 @@ TEST("an undone delete in play brings back every component the entity carried, a
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    desk.startPlay();
-    scene.add(cube, Tally{7});
-    deleteEntity(scene, desk.state, cube);
-    desk.state.document.commands.endGesture();
-
-    undo(desk.ec);
-    REQUIRE(scene.isAlive(cube));
-    REQUIRE(scene.has<Tally>(cube));
-    CHECK(scene.get<Tally>(cube).count == 7);
-    CHECK(scene.has<Mesh>(cube));
-}
-
-TEST("an undone delete rewrites nothing that names the entity: a Joint holding it holds the same id") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
-    // A second joint names the door too. The door comes back with the same id, so undoing its delete does not touch that joint.
-    const EntityId post = createEntity(desk.ec, EntityKind::Cube);
-    Joint second;
-    second.connected = hinge.door;
-    addComponent(desk.ec, {post}, second, "Joint", "Add Joint");
-    desk.state.document.commands.endGesture();
-    scene.get<Joint>(post).resolvedDistance = 2.5f;
-
-    deleteEntity(scene, desk.state, hinge.door);
-    desk.state.document.commands.endGesture();
-    undo(desk.ec);
-
-    CHECK(joined(scene, hinge));
-    CHECK(scene.get<Joint>(post).connected == hinge.door);
-    CHECK(scene.get<Joint>(post).resolvedDistance == 2.5f);
-}
-
-TEST("a group of entities under different parents undone puts each back under its own") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const auto place = [&](float x, EntityId parent) {
-        const EntityId id = scene.createEntity();
-        Transform pose;
-        pose.position.x = x;
-        scene.add(id, pose);
-        if (parent) HierarchyOperations::setParent(scene, id, parent);
-        return id;
-    };
-    const EntityId left  = place(-10.0f, {});
-    const EntityId right = place(10.0f, {});
-    const EntityId a     = place(1.0f, left);
-    const EntityId b     = place(2.0f, right);
-
-    desk.state.document.selection.select(a);
-    desk.state.document.selection.add(b);
-    groupSelection(scene, desk.state);
-    desk.state.document.commands.endGesture();
-    undo(desk.ec);
-
-    CHECK(scene.get<Hierarchy>(a).parent() == left);
-    CHECK(scene.get<Hierarchy>(b).parent() == right);
-    CHECK(scene.get<Transform>(a).position.x == 1.0f);
-    CHECK(scene.get<Transform>(b).position.x == 2.0f);
-}
-
-TEST("a Joint set to an entity just made, both undone and both redone, holds it again") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
+    CommandStack& history = desk.state.document.commands;
     const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
     addComponent(desk.ec, {frame}, Joint{}, "Joint", "Add Joint");
-    desk.state.document.commands.endGesture();
-    const Hinge hinge{createEntity(desk.ec, EntityKind::Cube), frame};
-    desk.state.document.commands.endGesture();
-    connect(desk, hinge, hinge.door);
+    history.endGesture();
+    const EntityId door = createEntity(desk.ec, EntityKind::Cube);
+    history.endGesture();
+    {
+        EditScope<Joint> joint(desk.ec, frame, "Edit Joint");
+        joint->connected = door;
+    }
+    history.endGesture();
+    moveTo(desk, door, 2.0f);
+    scene.get<Joint>(frame).resolvedDistance = 2.5f;
+    const auto joined = [&] { return scene.isAlive(door) && scene.get<Joint>(frame).connected == door; };
 
+    deleteEntity(scene, desk.state, door);
+    history.endGesture();
+    undo(desk.ec);
+    REQUIRE(joined());
+    CHECK(scene.get<Joint>(frame).resolvedDistance == 2.5f);
+    CHECK(scene.get<Transform>(door).position.x == 2.0f);
+    undo(desk.ec);
+    CHECK(scene.get<Transform>(door).position.x != 2.0f);
     undo(desk.ec);
     undo(desk.ec);
-    REQUIRE(!scene.isAlive(hinge.door));
+    CHECK(!scene.isAlive(door));
     redo(desk.ec);
     redo(desk.ec);
-    CHECK(joined(scene, hinge));
-}
+    REQUIRE(joined());
 
-TEST("an entity deleted in play comes back by undo, whatever the game made since") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
     desk.startPlay();
-    deleteEntity(scene, desk.state, hinge.door);
-    desk.state.document.commands.endGesture();
+    scene.add(door, Tally{7});
+    deleteEntity(scene, desk.state, door);
+    history.endGesture();
     scene.createEntity();
     undo(desk.ec);
-    CHECK(joined(scene, hinge));
+    REQUIRE(joined());
+    CHECK(scene.has<Mesh>(door));
+    REQUIRE(scene.has<Tally>(door));
+    CHECK(scene.get<Tally>(door).count == 7);
 }
 
 TEST("an edit made through a scope settles what it leaves, as a card's does: a body edited wakes") {

@@ -92,7 +92,7 @@ TextureAsset bumpy(TextureFilterOverride filter = TextureFilterOverride::Nearest
 
 } // namespace
 
-TEST("a baked texture holds its whole mip chain in the block format its texels suit, and reads back the same") {
+TEST("a baked texture holds its whole mip chain in the format its texels suit, and reads back the same") {
     struct Case {
         const char*           name;
         TextureInternalFormat from;
@@ -104,12 +104,17 @@ TEST("a baked texture holds its whole mip chain in the block format its texels s
         {"color", F::SRGBA8, 4, F::BC7SRGBA}, {"opaque color", F::SRGB8, 3, F::BC7SRGBA},
         {"mask", F::RGBA8, 4, F::BC7RGBA},    {"packed data", F::RGB8, 3, F::BC7RGBA},
         {"gray data", F::R8, 1, F::BC4R},     {"normal", F::RG8, 2, F::BC5RG},
+        {"light", F::RGBA16F, 4, F::RGBA16F}, {"heights", F::R16F, 1, F::R16F},
     };
     for (const Case& c : cases) {
         std::printf("  %s\n", c.name);
         std::vector<uint8_t> pixels(16 * 8 * c.channels);
-        for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<uint8_t>(i * 13);
-        const TextureAsset source = decoded(16, 8, c.from, pixels);
+        std::vector<float>   shares(pixels.size());
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            pixels[i] = static_cast<uint8_t>(i * 13);
+            shares[i] = static_cast<float>(i % 7) / 6.0f;
+        }
+        const TextureAsset source = decoded(16, 8, c.from, isHalfFloatFormat(c.from) ? halfBytes(shares) : pixels);
         TextureAsset baked;
         REQUIRE(Cook::bakeTexture(source, baked));
         CHECK(baked.params.internalFormat == c.to);
@@ -127,13 +132,19 @@ TEST("a baked texture holds its whole mip chain in the block format its texels s
         CHECK(back.pixelData == baked.pixelData);
     }
 
-    TextureAsset pixelArt;
-    const auto nearest = TextureFilterOverride::Nearest;
-    const std::vector<uint8_t> gray(256, 90);
-    REQUIRE(Cook::bakeTexture(decoded(8, 8, F::SRGBA8, gray, nearest), pixelArt));
-    CHECK(pixelArt.params.internalFormat == F::SRGBA8);
-    CHECK(pixelArt.params.mipLevels == 4);
-    CHECK(pixelArt.pixelData.size() == (64 + 16 + 4 + 1) * 4);
+    // Pixel art keeps its texels as they are, in the chain of either kind of color.
+    struct Art {
+        TextureInternalFormat format;
+        size_t                channels;
+    };
+    for (const Art& art : {Art{F::SRGBA8, 4}, Art{F::SRGB8, 3}}) {
+        TextureAsset baked;
+        const std::vector<uint8_t> gray(64 * art.channels, 90);
+        REQUIRE(Cook::bakeTexture(decoded(8, 8, art.format, gray, TextureFilterOverride::Nearest), baked));
+        CHECK(baked.params.internalFormat == art.format);
+        CHECK(baked.params.mipLevels == 4);
+        CHECK(baked.pixelData == std::vector<uint8_t>((64 + 16 + 4 + 1) * art.channels, 90));
+    }
     TextureAsset tiny;
     REQUIRE(Cook::bakeTexture(decoded(2, 2, F::RGBA8, std::vector<uint8_t>(16, 3)), tiny));
     CHECK(tiny.params.internalFormat == F::RGBA8);
@@ -144,14 +155,24 @@ TEST("a baked texture holds its whole mip chain in the block format its texels s
     REQUIRE(Cook::bakeTexture(flat, one));
     CHECK(one.params.mipLevels == 1);
     CHECK(one.params.internalFormat == F::BC4R);
-
-    for (uint32_t level = 0; level < 4; ++level) {
-        const size_t at = levelAt(pixelArt, level);
-        CHECK(pixelArt.pixelData[at] == 90);
-        CHECK(pixelArt.pixelData[at + 3] == 90);
-    }
     TextureAsset broken = decoded(8, 8, F::RGBA8, std::vector<uint8_t>(255, 1));
     CHECK(!Cook::bakeTexture(broken, one));
+
+    // A sun far above the sky's 1, exact as a half float. Each level is the mean of what it covers, and a sharper filter would ring below the sky around it.
+    std::vector<float> sky(8 * 8 * 4, 1.0f);
+    sky[0] = 49152.0f;
+    TextureAsset light;
+    REQUIRE(Cook::bakeTexture(decoded(8, 8, F::RGBA16F, halfBytes(sky)), light));
+    REQUIRE(light.params.mipLevels == 4);
+    float sun = sky[0];
+    for (uint32_t level = 1; level < 4; ++level) {
+        sun = (sun + 3.0f) / 4.0f;
+        const size_t count = static_cast<size_t>(mipExtent(8, level)) * mipExtent(8, level) * 4;
+        const std::vector<float> held = halvesAt(light, levelAt(light, level), count);
+        std::printf("  level %u: the sun's texel %.2f\n", level, static_cast<double>(held[0]));
+        CHECK_NEAR(held[0], sun, sun / 1024.0f);
+        CHECK(*std::min_element(held.begin(), held.end()) >= 1.0f);
+    }
 }
 
 TEST("a baked normal map's levels stay directions, and a roughness map takes the bumps they average away") {
@@ -191,114 +212,64 @@ TEST("a baked normal map's levels stay directions, and a roughness map takes the
     }
 }
 
-TEST("a cut-out keeps its share standing at every level, to the next whole texel") {
+TEST("an image's smaller levels keep what its alpha is for: a cut-out the share that stands, a blended image its strength") {
+    const auto drawn = [](int side, const auto& alphaOf) {
+        std::vector<uint8_t> pixels;
+        for (int y = 0; y < side; ++y) {
+            for (int x = 0; x < side; ++x) {
+                const int alpha = alphaOf(x, y);
+                pixels.insert(pixels.end(), {255, 255, 255, static_cast<uint8_t>(alpha)});
+            }
+        }
+        const auto nearest = TextureFilterOverride::Nearest;
+        return decoded(side, side, TextureInternalFormat::SRGBA8, std::move(pixels), nearest);
+    };
+    const auto baked = [](TextureAsset source, TextureAlpha alpha) {
+        TextureAsset out;
+        source.alpha = alpha;
+        REQUIRE(Cook::bakeTexture(source, out));
+        return out;
+    };
+
     // One texel in three stands, each of an alpha of its own, as texels of one alpha stand or fall together.
     std::mt19937 noise(1);
-    std::vector<uint8_t> pixels;
-    for (int y = 0; y < 32; ++y) {
-        for (int x = 0; x < 32; ++x) {
-            const uint32_t alpha = noise() % 64;
-            const bool opaque    = noise() % 3 == 0;
-            pixels.insert(pixels.end(), {uint8_t(x * 8), uint8_t(y * 8), 60, uint8_t(opaque ? 255 - alpha : alpha)});
+    const TextureAsset leaves = drawn(32, [&](int, int) {
+        const int  alpha  = static_cast<int>(noise() % 64);
+        const bool opaque = noise() % 3 == 0;
+        return opaque ? 255 - alpha : alpha;
+    });
+    // One texel stands in a thousand. The last level averages to a thousandth of full alpha, so reaching the cutoff takes a scale above 500.
+    const TextureAsset fence = drawn(32, [](int x, int y) { return x == 21 && y == 9 ? 255 : 0; });
+    for (const TextureAsset* source : {&leaves, &fence}) {
+        const TextureAsset cutOut = baked(*source, TextureAlpha::CutOut);
+        const uint32_t standing   = standingAt(*source, 0);
+        for (uint32_t level = 0; level <= 5; ++level) {
+            const uint32_t across = 1u << (2 * level);  // the texels of the top that one of this level covers
+            std::printf("  level %u: %u of %u stand\n", level, standingAt(cutOut, level), standing);
+            // To the next whole texel.
+            CHECK(standingAt(cutOut, level) == (standing + across - 1) / across);
         }
     }
-    const auto nearest  = TextureFilterOverride::Nearest;
-    TextureAsset leaves = decoded(32, 32, TextureInternalFormat::SRGBA8, pixels, nearest);
-    leaves.alpha = TextureAlpha::CutOut;
-    TextureAsset baked;
-    TextureAsset blended;
-    REQUIRE(Cook::bakeTexture(leaves, baked));
-    leaves.alpha = TextureAlpha::Blended;
-    REQUIRE(Cook::bakeTexture(leaves, blended));
-    const uint32_t standing = standingAt(baked, 0);
-    for (uint32_t level = 1; level <= 5; ++level) {
-        const uint32_t across = 1u << (2 * level);  // the texels of the top that one of this level covers
-        std::printf("  level %u: %u, blended %u\n", level, standingAt(baked, level), standingAt(blended, level));
-        CHECK(standingAt(baked, level) == (standing + across - 1) / across);
-    }
-    CHECK(standingAt(blended, 3) * 64u * 2u < standing);
-    TextureAsset opaque;
-    const std::vector<uint8_t> plain(192, 200);
-    REQUIRE(Cook::bakeTexture(decoded(8, 8, TextureInternalFormat::SRGB8, plain, nearest), opaque));
-    CHECK(opaque.pixelData[levelAt(opaque, 3)] == 200);
-}
+    CHECK(standingAt(baked(leaves, TextureAlpha::Blended), 3) * 64u * 2u < standingAt(leaves, 0));
 
-TEST("a sparse cut-out, one texel standing in a thousand, keeps one standing down to its last level") {
-    std::vector<uint8_t> pixels(32 * 32 * 4, 0);
-    pixels[(9 * 32 + 21) * 4 + 3] = 255;
-    const auto nearest = TextureFilterOverride::Nearest;
-    TextureAsset fence = decoded(32, 32, TextureInternalFormat::SRGBA8, pixels, nearest);
-    fence.alpha = TextureAlpha::CutOut;
-    TextureAsset baked;
-    REQUIRE(Cook::bakeTexture(fence, baked));
-    // The last level averages to a thousandth of full alpha, so reaching the cutoff takes a scale above 500.
-    for (uint32_t level = 0; level <= 5; ++level) CHECK(standingAt(baked, level) == 1u);
-}
-
-TEST("a blended image's opaque inside stays opaque at every level, and its soft glow keeps its strength") {
-    // A logo: an opaque disc in a faint glow whose alpha is below the cutoff. Keeping a cut-out's coverage would scale down the alpha of the disc too.
+    // An opaque disc in a faint glow whose alpha is below the cutoff. Keeping a cut-out's coverage would scale down the alpha of the disc too.
     constexpr int SIDE = 128;
-    std::vector<uint8_t> pixels;
-    for (int y = 0; y < SIDE; ++y) {
-        for (int x = 0; x < SIDE; ++x) {
-            const float out     = std::hypot(x + 0.5f - SIDE / 2.0f, y + 0.5f - SIDE / 2.0f);
-            const uint8_t alpha = out < 24.0f ? 255 : out < 60.0f ? 102 : 0;
-            pixels.insert(pixels.end(), {255, 255, 255, alpha});
-        }
-    }
-    const TextureAsset logo = decoded(SIDE, SIDE, TextureInternalFormat::SRGBA8, pixels);
-    TextureAsset baked;
-    REQUIRE(Cook::bakeTexture(logo, baked, nullptr, false));
-    REQUIRE(baked.params.internalFormat == TextureInternalFormat::SRGBA8);
-    // The middle of the disc and the middle of the glow.
+    const TextureAsset logo = baked(drawn(SIDE, [](int x, int y) {
+        const float out = std::hypot(x + 0.5f - SIDE / 2.0f, y + 0.5f - SIDE / 2.0f);
+        return out < 24.0f ? 255 : out < 60.0f ? 102 : 0;
+    }), TextureAlpha::Blended);
     const auto alphaAt = [&](uint32_t level, float x, float y) {
         const uint32_t side = mipExtent(SIDE, level);
         const auto column = static_cast<uint32_t>(x * side);
         const auto row    = static_cast<uint32_t>(y * side);
-        return baked.pixelData[levelAt(baked, level) + (row * side + column) * 4 + 3];
+        return logo.pixelData[levelAt(logo, level) + (row * side + column) * 4 + 3];
     };
     for (uint32_t level = 0; level <= 3; ++level) {
+        // The middle of the disc and the middle of the glow.
         const int inside = alphaAt(level, 0.5f, 0.5f);
         const int glow   = alphaAt(level, 0.5f, 0.83f);
         std::printf("  level %u: inside %d, glow %d\n", level, inside, glow);
         CHECK(inside == 255);
         CHECK(std::abs(glow - 102) <= 1);
-    }
-}
-
-TEST("half floats bake a chain of half floats, each level the mean of what it covers, a sun not rung below the sky") {
-    // A sun far above the sky's 1, exact as a half float. A sharper filter would ring below zero around it.
-    std::vector<float> sky(8 * 8 * 4, 1.0f);
-    sky[0] = 49152.0f;
-    using F = TextureInternalFormat;
-    const TextureAsset source = decoded(8, 8, F::RGBA16F, halfBytes(sky));
-    TextureAsset baked;
-    REQUIRE(Cook::bakeTexture(source, baked));
-    CHECK(baked.params.internalFormat == F::RGBA16F);
-    CHECK(baked.params.mipLevels == 4);
-    CHECK(findTextureFault(baked).empty());
-    float sun = sky[0];
-    for (uint32_t level = 1; level < 4; ++level) {
-        sun = (sun + 3.0f) / 4.0f;
-        const size_t count = static_cast<size_t>(mipExtent(8, level)) * mipExtent(8, level) * 4;
-        const std::vector<float> held = halvesAt(baked, levelAt(baked, level), count);
-        std::printf("  level %u: the sun's texel %.2f\n", level, held[0]);
-        CHECK_NEAR(held[0], sun, sun / 1024.0f);
-        CHECK(*std::min_element(held.begin(), held.end()) >= 1.0f);
-    }
-
-    std::vector<float> heights(16 * 8);
-    for (size_t i = 0; i < heights.size(); ++i) heights[i] = static_cast<float>(i % 7) / 6.0f;
-    TextureAsset gray;
-    REQUIRE(Cook::bakeTexture(decoded(16, 8, F::R16F, halfBytes(heights)), gray));
-    CHECK(gray.params.internalFormat == F::R16F);
-    CHECK(gray.params.mipLevels == 5);
-    for (const TextureAsset* texture : {&baked, &gray}) {
-        const std::filesystem::path path = scratch() / "half.vkmc";
-        REQUIRE(AssetCook::writeTexture(path, *texture));
-        TextureAsset back;
-        REQUIRE(AssetCook::readTexture(path, back));
-        CHECK(back.params.internalFormat == texture->params.internalFormat);
-        CHECK(back.pixelData == texture->pixelData);
     }
 }

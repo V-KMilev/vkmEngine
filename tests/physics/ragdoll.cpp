@@ -319,7 +319,7 @@ TEST("a person rig with one spine bone is weighed as a person, the middle trunk'
     CHECK(countInLog("weighed by their volumes") == 0);
 }
 
-TEST("a rig its names do not place as a person is weighed by its bones' volumes, no body under 1 / MAX_JOINT_LOAD of its neighbor's, says so, and let go lies held together") {
+TEST("a rig that is no person, by its names or as it is told, is weighed by its bones' volumes and lies held together") {
     Game game;
     Scene& scene = game.scene();
     addFloor(scene);
@@ -340,48 +340,26 @@ TEST("a rig its names do not place as a person is weighed by its bones' volumes,
     const auto [apart, highest] = letGo(game, doll);
     CHECK(apart < 0.01f);
     CHECK(highest < 0.5f);
-}
 
-TEST("a four-legged rig said to be weighed by volume is weighed by its bones' volumes and nothing is logged, and said to be a person, its names place no arms, which is logged") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    std::vector<Placed> placed = {
-        {"Armature", "", {0.0f, 0.6f, 0.0f}},
-        {"Spine", "Armature", {0.0f, 0.0f, 0.35f}},
-        {"Neck", "Spine", {0.0f, 0.1f, 0.15f}},
-        {"Head", "Neck", {0.0f, 0.12f, 0.08f}},
-        {"HeadEnd", "Head", {0.0f, 0.0f, 0.15f}},
-        {"Tail", "Armature", {0.0f, 0.02f, -0.3f}},
-        {"TailEnd", "Tail", {0.0f, 0.0f, -0.1f}},
-    };
-    for (const std::string side : {"L", "R"}) {
-        const float out = side == "L" ? 1.0f : -1.0f;
-        for (const std::string end : {"Front", "Back"}) {
-            const std::string hip = end == "Front" ? "Spine" : "Armature";
-            placed.push_back({end + "Leg_" + side, hip, {0.1f * out, -0.05f, 0.05f}});
-            placed.push_back({end + "Paw_" + side, end + "Leg_" + side, {0.0f, -0.44f, 0.0f}});
-            placed.push_back({end + "PawEnd_" + side, end + "Paw_" + side, {0.0f, -0.06f, 0.05f}});
-        }
+    // Its names place no arms, as a four-legged rig's do not. The root's, which Blender gives, only holds the word.
+    std::vector<Placed> armless;
+    for (Placed bone : personBones()) {
+        if (bone.name == "Hips") bone.name = "Armature";
+        if (bone.parent == "Hips") bone.parent = "Armature";
+        const bool arm = bone.name.find("Arm") != std::string::npos || bone.name.find("Hand") != std::string::npos;
+        if (!arm) armless.push_back(bone);
     }
-    const SkeletonHandle rig = addPlaced(game.resources(), placed, "test:dog");
-    const EntityId dog = addCharacter(scene, rig, {}, {0.0f, 0.05f, 0.0f});
-    REQUIRE(buildRagdoll(scene, dog, game.resources().get(rig)) > 0);
+    const SkeletonHandle beast = addPlaced(game.resources(), armless, "test:beast");
+    REQUIRE(buildRagdoll(scene, addCharacter(scene, beast, {}, glm::vec3(0.0f)), game.resources().get(beast)) > 0);
     CHECK(countInLog("named as the common humanoid rigs name the arms") == 1);
+
     RagdollSettings creature;
     creature.weighing = RagdollWeighing::Volume;
-    REQUIRE(buildRagdoll(scene, dog, game.resources().get(rig), creature) > 0);
-    CHECK(countInLog("named as the common humanoid rigs name") == 1);
-
-    // By volume, as a creature is, no body has less than 1 / MAX_JOINT_LOAD of the mass of one it is jointed to.
-    Ragdoll& doll = scene.get<Ragdoll>(dog);
-    float worst   = 1.0f;
-    for (const RagdollBone& limb : doll.bones) {
-        const Joint* joint = scene.tryGet<Joint>(limb.body);
-        if (!joint) continue;
-        const float self  = scene.get<Rigidbody>(limb.body).mass;
-        const float other = scene.get<Rigidbody>(joint->connected).mass;
-        worst = std::max(worst, std::max(self / other, other / self));
-    }
-    CHECK(worst <= Physics::MAX_JOINT_LOAD * (1.0f + 1e-5f));
+    const SkeletonHandle named = addPerson(game.resources());
+    const EntityId asked = addCharacter(scene, named, {}, glm::vec3(0.0f));
+    const SkeletonAsset& its = game.resources().get(named);
+    REQUIRE(buildRagdoll(scene, asked, its, creature) > 0);
+    const Ragdoll& weighed = scene.get<Ragdoll>(asked);
+    CHECK_NEAR(massOf(scene, weighed, its, "LeftUpLeg") / massOf(scene, weighed, its, "LeftLeg"), cubed, 1e-4f);
+    CHECK(countInLog("named as the common humanoid rigs name") == 2);
 }

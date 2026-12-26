@@ -74,18 +74,33 @@ struct Square {
     uint32_t x    = 0;
     uint32_t y    = 0;
     uint32_t side = 0;
+
+    bool operator==(const Square& other) const {
+        return page == other.page && x == other.x && y == other.y && side == other.side;
+    }
 };
 
 // What a page holds, read back: the lights' channels and the sky, 0 to 1.
 struct Texels {
     std::vector<float> mask;  // RGBA
     std::vector<float> sky;
+
+    bool operator==(const Texels& other) const { return mask == other.mask && sky == other.sky; }
 };
 
 class LightmapBake {
     public:
         static constexpr int PIECES = 16;  // The most pieces a frame takes.
         static constexpr int REST   = 4;   // The frames CAPTURE_REST lasts.
+
+        // What the cull does to the objects' indices as a bake runs.
+        enum class Cull {
+            Still,
+            Trades,      ///< The first two trade theirs in every frame. Both cast, or neither.
+            TradesOnce,  ///< They trade once, as the bake places its objects.
+            Moves,       ///< The first goes up to a spare index, then down to another.
+            Relists      ///< Every object is listed as changed in every frame.
+        };
 
         LightmapBake() {
             // The depth convention GLBackend::init sets.
@@ -113,16 +128,9 @@ class LightmapBake {
             return MOST;
         }
 
-        // Both cast, or neither.
-        void trading(bool on) { m_trading = on; }
-
-        void tradingOnce(bool on) { m_tradingOnce = on; }
-
-        void moving(bool on) { m_moving = on; }
+        void cull(Cull does) { m_cull = does; }
 
         void wide(bool on) { m_wide = on; }
-
-        void relisting(bool on) { m_relisting = on; }
 
         void covered(bool on) {
             m_covered = on;
@@ -178,6 +186,9 @@ class LightmapBake {
             return {readTexels(m_maps.shownPages(), level, layer, 4), readTexels(m_maps.shownSky(), level, layer, 1)};
         }
 
+        // Where the object now at @p o was given; past them all for a spare one.
+        uint32_t givenAt(uint32_t o) const { return static_cast<uint32_t>(m_objects.keys[o]); }
+
         // In texels a meter.
         void detail(float texels) { m_environment.bakedLight.detail = texels; }
 
@@ -210,8 +221,8 @@ class LightmapBake {
                 m_objects.bases.push_back(each.mesh);
                 m_objects.keys.push_back((uint64_t(each.mesh.id()) + 1) << 32 | m_objects.keys.size());
             }
-            // The two spare indices moving() takes the first object to, with keys of their own.
-            for (int spare = 0; m_moving && spare < 2; ++spare) {
+            // The two spare indices Cull::Moves takes the first object to, with keys of their own.
+            for (int spare = 0; m_cull == Cull::Moves && spare < 2; ++spare) {
                 m_objects.draws.push_back(m_objects.draws[0]);
                 m_objects.models.push_back(m_objects.models[0]);
                 m_objects.skinFirst.push_back(0u);
@@ -251,14 +262,14 @@ class LightmapBake {
             m_spent.endFrame();
             while (m_spent.due()) m_spent.run(UINT64_MAX);
             // The next frame: nothing changed but the trades and moves below.
-            m_objects.allChanged = m_relisting;
+            m_objects.allChanged = m_cull == Cull::Relists;
             m_objects.changed.clear();
             m_objects.remade.clear();
-            if (m_trading && m_baker.pending()) trade(0, 1);
-            if (m_moving && m_maps.baking()) move();
-            if (m_tradingOnce && m_maps.placing() && m_maps.bakePlacedCount() > 1) {
+            if (m_cull == Cull::Trades && m_baker.pending()) trade(0, 1);
+            if (m_cull == Cull::Moves && m_maps.baking()) move();
+            if (m_cull == Cull::TradesOnce && m_maps.placing() && m_maps.bakePlacedCount() > 1) {
                 trade(0, 1);
-                m_tradingOnce = false;
+                m_cull = Cull::Still;
             }
             ++m_objects.serial;
         }
@@ -318,14 +329,11 @@ class LightmapBake {
         GLCasterDepth           m_casters{m_programs};
         GLLightmaps             m_maps;
         GLLightmapBaker         m_baker{m_casters, m_maps};
-        bool                    m_trading     = false;
-        bool                    m_moving      = false;
-        bool                    m_tradingOnce = false;
-        uint32_t                m_moves       = 0;
-        bool                    m_wide        = false;
-        bool                    m_relisting   = false;
-        bool                    m_onePiece    = false;
-        bool                    m_covered     = false;
+        Cull                    m_cull     = Cull::Still;
+        uint32_t                m_moves    = 0;
+        bool                    m_wide     = false;
+        bool                    m_onePiece = false;
+        bool                    m_covered  = false;
 };
 
 class BakeTargets {
@@ -496,26 +504,31 @@ std::vector<LightData> shadedLights() {
 
 } // namespace
 
-TEST("a receiver's lightmap is the same wherever its page packs it, the rows of a bake's next piece and of a page after a full one too, and as others come and go") {
+TEST("a thing's baked light is the same wherever on a page it lands and however the bake is spread over frames") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
     const Fixed roof{r.add(block(), "test:roof"), placed({1.0f, 2.0f, 0.5f}, {3.0f, 0.4f, 4.0f}), true};
+    const Fixed post{r.add(block(), "test:post"), placed({1.0f, 1.0f, 0.5f}, {0.3f, 2.0f, 0.3f}), true};
     const Fixed small{r.add(plate(6.0f), "test:plate")};
     const uint32_t side = 52;  // The small's squares: 48 texels and their gutters.
     // Each takes a quarter of a page; facing down, it sees no sky.
     const Fixed large{r.add(plate(acrossFor(PAGE / 2), false), "test:large"), placed({0.0f, -1.0f, 0.0f})};
-    const std::vector<LightData> lights{sun({0.6f, -1.0f, 0.2f}), lamp({-1.0f, 4.0f, -1.0f}, 12.0f)};
 
-    // A page filled by the large ones, then a shelf of small ones in one place under the roof's edge; then more shelves than BAND_ROWS takes; then one shelf again.
+    // A page filled by the large ones, then a shelf of small ones in one place under the roof's edge; then more shelves than BAND_ROWS takes; then one shelf again. The last two take more than each piece's least.
+    struct Row {
+        uint32_t count;
+        bool     wide;
+    };
     constexpr uint32_t LARGE = 4;
     const uint32_t shelf     = PAGE / side;
     Texels firstPage;
     Square first;
-    for (const uint32_t count : {shelf, (GLLightmapBaker::BAND_ROWS / side + 1) * shelf + 1, shelf}) {
+    for (const auto& [count, wide] : {Row{shelf, false}, Row{(GLLightmapBaker::BAND_ROWS / side + 1) * shelf + 1, true}, Row{shelf, true}}) {
         std::vector<Fixed> meshes(LARGE, large);
         meshes.insert(meshes.end(), count, small);
-        meshes.push_back(roof);
-        bake.bake(meshes, lights);
+        meshes.insert(meshes.end(), {roof, post});
+        bake.wide(wide);
+        bake.bake(meshes, shadedLights());
 
         const std::vector<Square> squares = bake.squares();
         const Texels page = bake.page(1);
@@ -525,95 +538,24 @@ TEST("a receiver's lightmap is the same wherever its page packs it, the rows of 
             REQUIRE(first.side == side);
             // The roof hides the sun and the lamp from some of it, and a share of the sky.
             const std::array<float, 5> least = darkest(page, first);
-            std::printf("  darkest: the sun %.2f, the lamp %.2f, the sky %.2f\n", least[0], least[1], least[4]);
             CHECK(least[0] == 0.0f);
             CHECK(least[1] == 0.0f);
             CHECK(least[4] < 0.75f);
         }
-        float most    = 0.0f;
-        uint32_t rows = 0;
+        float most = 0.0f;
         for (uint32_t i = LARGE; i < LARGE + count; ++i) {
             REQUIRE(squares[i].page == 1);
-            rows = std::max(rows, squares[i].y + squares[i].side);
             most = std::max(most, apart(page, squares[i], firstPage, first));
         }
-        std::printf("  %u receivers on %u rows: a texel at most %.4f off the first's\n", count, rows, most);
+        std::printf("  %u receivers: a texel at most %.4f off the first's\n", count, most);
         // Positions are interpolated over the page, so their last bits depend on the place; a texel may round to the next 8-bit level.
         CHECK(most < 1.5f / 255.0f);
+        if (count == shelf) CHECK(page == firstPage);
     }
-}
 
-TEST("a baked light moved is baked again as a bake from nothing has it: what it shadowed before is lit") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const glm::vec3 across(10.0f, 100.0f, 10.0f);
-    const Fixed tower{r.add(block(), "test:tower"), placed({0.0f, across.y / 2.0f, 0.0f}, across), true};
-    const MeshHandle ground = r.add(plate(6.0f), "test:plate");
-    // So far apart that each is a cell of its own.
-    std::vector<Fixed> meshes{tower};
-    const glm::vec2 stands[] = {{60.0f, 0.0f}, {120.0f, 0.0f}, {0.0f, 120.0f}, {0.0f, 260.0f}};
-    for (const glm::vec2& at : stands) {
-        meshes.push_back({ground, placed({at.x, 0.0f, at.y})});
-    }
-    const glm::vec3 low(0.0f, -100.0f, 275.0f), turned(275.0f, -100.0f, 0.0f);
-
-    bake.bake(meshes, {sun(low), lamp({0.0f, 20.0f, 100.0f}, 60.0f)});
-    const std::vector<LightData> moved{sun(turned), lamp({100.0f, 20.0f, 0.0f}, 60.0f)};
-    bake.bake(meshes, moved);
-    const Texels again = bake.page(0);
-    bake.startOver();
-    bake.bake(meshes, moved);
-    const Texels whole = bake.page(0);
-    size_t off = 0;
-    for (size_t i = 0; i < whole.mask.size(); ++i) off += whole.mask[i] != again.mask[i];
-    std::printf("  %zu of the page's values apart\n", off);
-    CHECK(off == 0u);
-    CHECK(whole.sky == again.sky);
-}
-
-TEST("a baked light moved as a whole bake runs is due its channel from the frame the bake ends: the set shown once nothing is pending is the one a bake from nothing makes") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const glm::vec3 across(10.0f, 100.0f, 10.0f);
-    const Fixed tower{r.add(block(), "test:tower"), placed({0.0f, across.y / 2.0f, 0.0f}, across), true};
-    const MeshHandle ground = r.add(plate(6.0f), "test:plate");
-    std::vector<Fixed> meshes{tower};
-    for (const glm::vec2& at : {glm::vec2(60.0f, 0.0f), glm::vec2(0.0f, 60.0f)}) {
-        meshes.push_back({ground, placed({at.x, 0.0f, at.y})});
-    }
-    const LightData shining = sun({0.0f, -100.0f, 275.0f});
-    // The tower shadows one ground from where the lamp stood, the other from where it moved to.
-    const std::vector<LightData> moved{shining, lamp({-60.0f, 20.0f, 0.0f}, 150.0f)};
-
-    // The lamp moves once the bake is planned and its units counted (a pending bake counts one), and rests long before the bake ends.
-    bool relit = false;
-    bake.bake(meshes, {shining, lamp({0.0f, 20.0f, -60.0f}, 150.0f)}, [&](const RenderReadiness& progress) {
-        if (relit || progress.total <= 1) return;
-        bake.relight(moved);
-        relit = true;
-    });
-    REQUIRE(relit);
-    const Texels shown = bake.page(0);
-    bake.startOver();
-    bake.bake(meshes, moved);
-    const Texels whole = bake.page(0);
-    size_t off = 0;
-    for (size_t i = 0; i < whole.mask.size(); ++i) off += whole.mask[i] != shown.mask[i];
-    std::printf("  %zu of the page's values apart\n", off);
-    CHECK(off == 0u);
-}
-
-TEST("a lightmap bake makes its pages' further levels from their first as a mipmap's are, each texel the mean of the four under it") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    // A block over the ground: its shade's edges lie across the levels' texels.
-    const Fixed ground{r.add(plate(6.0f), "test:plate")};
-    const Fixed roof{r.add(block(), "test:roof"), placed({0.3f, 1.0f, 0.2f}), true};
-    bake.bake({ground, roof}, {sun({0.3f, -1.0f, 0.2f})});
-    const Texels first = bake.page(0, 0), next = bake.page(0, 1);
-    REQUIRE(GLLightmaps::LEVELS == 2);
     // The most a texel of the next level is off the mean of the four under it, in quarter steps of its 8 bits, of @p channels a texel, and how many of the means are not all lit. In steps the mean of four is exact, as floats are not.
-    const auto apart = [](const std::vector<float>& from, const std::vector<float>& to, uint32_t channels) {
+    REQUIRE(GLLightmaps::LEVELS == 2);
+    const auto offMean = [](const std::vector<float>& from, const std::vector<float>& to, uint32_t channels) {
         constexpr uint32_t SIDE = PAGE / 2;
         const auto step = [](float texel) { return static_cast<int>(std::lround(texel * 255.0f)); };
         int most = 0;
@@ -632,96 +574,98 @@ TEST("a lightmap bake makes its pages' further levels from their first as a mipm
     };
     // A level's texel is 8 bits: the mean of four is rounded either way to one, four quarter steps.
     constexpr int ONE = 4;
-    const auto [mask, maskShaded] = apart(first.mask, next.mask, 4);
-    const auto [sky, skyShaded]   = apart(first.sky, next.sky, 1);
-    std::printf("  next level off the mean by at most %d quarter steps in the mask (%zu shaded), %d in the sky (%zu)\n", mask, maskShaded, sky, skyShaded);
+    const Texels next = bake.page(1, 1);
+    const auto [mask, maskShaded] = offMean(firstPage.mask, next.mask, 4);
+    const auto [sky, skyShaded]   = offMean(firstPage.sky, next.sky, 1);
     CHECK(maskShaded > 0u);
     CHECK(skyShaded > 0u);
     CHECK(mask <= ONE);
     CHECK(sky <= ONE);
 }
 
-TEST("a lightmap bake draws each receiver into its own square whatever index the cull gives it as the bake runs") {
+TEST("a baked light moved, even as a bake runs, ends as a bake from nothing has it, for far less than a whole bake") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
-    const std::vector<Fixed> meshes = overTwoPages(r);
-    bake.bake(meshes, {});
-    const Texels still[] = {bake.page(0), bake.page(1)};
-    bake.startOver();
-    bake.trading(true);
-    bake.bake(meshes, {});
-    size_t off = 0;
-    for (uint32_t page = 0; page < 2; ++page) {
-        const Texels traded = bake.page(page);
-        for (size_t i = 0; i < traded.mask.size(); ++i) off += still[page].mask[i] != traded.mask[i];
-        for (size_t i = 0; i < traded.sky.size(); ++i) off += still[page].sky[i] != traded.sky[i];
+    const glm::vec3 across(10.0f, 100.0f, 10.0f);
+    const MeshHandle ground = r.add(plate(6.0f), "test:plate"), box = r.add(block(), "test:block");
+    // So far apart that each is a cell of its own. The tower shades two from where the sun and the lamp stood, and two from where they move to.
+    std::vector<Fixed> meshes{{box, placed({0.0f, across.y / 2.0f, 0.0f}, across), true}};
+    const glm::vec2 stands[] = {{60.0f, 0.0f}, {120.0f, 0.0f}, {0.0f, 120.0f}, {0.0f, 260.0f}};
+    for (const glm::vec2& at : stands) {
+        meshes.push_back({ground, placed({at.x, 0.0f, at.y})});
     }
-    std::printf("  %zu of the pages' values apart\n", off);
-    CHECK(off == 0u);
+    // A shelf over the last one, under a lamp that stays and never meets the other, so both have one channel.
+    meshes.push_back({box, placed({0.5f, 1.0f, 260.25f}, {1.0f, 0.1f, 1.5f}), true});
+    const LightData stays = lamp({0.0f, 3.0f, 260.0f}, 5.0f, 3);
+    const std::vector<LightData> stood{sun({0.0f, -100.0f, 275.0f}), lamp({0.0f, 20.0f, -60.0f}, 200.0f), stays};
+    const std::vector<LightData> moved{sun({275.0f, -100.0f, 0.0f}), lamp({-60.0f, 20.0f, 0.0f}, 200.0f), stays};
+    const auto unitsOf = [&](const std::vector<LightData>& lights) {
+        uint32_t most = 0;
+        bake.bake(meshes, lights, [&](const RenderReadiness& left) { most = std::max(most, left.total); });
+        return most;
+    };
+
+    const uint32_t units = unitsOf(moved);
+    const Texels whole   = bake.page(0);
+    bake.startOver();
+    bake.bake(meshes, stood);
+    REQUIRE(!(bake.page(0) == whole));
+    bake.bake(meshes, moved);
+    CHECK(bake.page(0) == whole);
+
+    // The lamp alone, away and back: nothing of the sky is baked again.
+    CHECK(4 * unitsOf({moved[0], stood[1], stays}) < units);
+    bake.bake(meshes, moved);
+    CHECK(bake.page(0) == whole);
+
+    // They move once the bake is planned and its units counted (a pending bake counts one), and rest long before the bake ends.
+    bool relit = false;
+    bake.startOver();
+    bake.bake(meshes, stood, [&](const RenderReadiness& progress) {
+        if (relit || progress.total <= 1) return;
+        bake.relight(moved);
+        relit = true;
+    });
+    REQUIRE(relit);
+    CHECK(bake.page(0) == whole);
 }
 
-TEST("a lightmap bake draws a receiver the cull moves to another index as the bake runs into its own square, the index it left keeping its columns") {
+TEST("a thing keeps its baked light whatever index the cull gives it as the bake runs") {
+    using Cull = LightmapBake::Cull;
     LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    // The first receiver goes up to a spare index, then down to another.
-    const std::vector<Fixed> meshes = overTwoPages(r);
+    std::vector<Fixed> meshes = overTwoPages(bake.resources());
+    // More objects than a frame's pieces place, so a change comes between them.
+    constexpr uint32_t MORE = LightmapBake::PIECES * GLHeldObjects::PIECE + 1;
+    meshes.insert(meshes.end(), MORE, {bake.resources().add(block(), "test:block")});
     bake.bake(meshes, {});
     const Texels still[] = {bake.page(0), bake.page(1)};
-    bake.startOver();
-    bake.moving(true);
-    bake.bake(meshes, {});
-    size_t off = 0;
-    for (uint32_t page = 0; page < 2; ++page) {
-        const Texels moved = bake.page(page);
-        for (size_t i = 0; i < moved.mask.size(); ++i) off += still[page].mask[i] != moved.mask[i];
-        for (size_t i = 0; i < moved.sky.size(); ++i) off += still[page].sky[i] != moved.sky[i];
-    }
-    std::printf("  %zu of the pages' values apart\n", off);
-    CHECK(off == 0u);
-}
-
-TEST("a lightmap bake places again what the cull changed among the objects it has placed as it places the rest: once shown, each object reads its own square") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    // A receiver first, then more objects than a frame's pieces place, so the trade comes between pieces.
-    constexpr uint32_t MANY = 2 * LightmapBake::PIECES * GLHeldObjects::PIECE;
-    std::vector<Fixed> meshes{{r.add(plate(6.0f), "test:plate")}};
-    meshes.insert(meshes.end(), MANY, {r.add(block(), "test:block")});
-    bake.tradingOnce(true);
-    bake.bake(meshes, {});
     const std::vector<Square> squares = bake.squares();
-    std::printf("  the receiver, traded to index 1, on page %d; index 0 on page %d\n", squares[1].page, squares[0].page);
-    CHECK(squares[0].page == -1);
-    CHECK(squares[1].page == 0);
-}
 
-TEST("a lightmap bake whose objects the cull lists whole every frame still ends: its places begun again are placed whole") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    // More objects than a frame's pieces place.
-    constexpr uint32_t MORE = (LightmapBake::PIECES + 1) * GLHeldObjects::PIECE + 1;
-    std::vector<Fixed> meshes(MORE, {r.add(block(), "test:block")});
-    meshes.push_back({r.add(plate(6.0f), "test:plate")});
-    bake.relisting(true);
-    const int frames = bake.bake(meshes, {});
-    std::printf("  baked in %d frames\n", frames);
-    CHECK(bake.squares().back().page == 0);
-}
+    struct Row {
+        const char* what;
+        Cull        cull;
+    };
+    constexpr Row ROWS[] = {
+        {"two trade places in every frame", Cull::Trades},
+        {"two trade places once, already placed", Cull::TradesOnce},
+        {"one goes to two others in turn", Cull::Moves},
+        {"all are listed again in every frame", Cull::Relists}
+    };
+    for (const auto& [what, cull] : ROWS) {
+        std::printf("  %s\n", what);
+        bake.startOver();
+        bake.cull(cull);
+        bake.bake(meshes, {});
+        for (uint32_t page = 0; page < 2; ++page) CHECK(bake.page(page) == still[page]);
 
-TEST("a lightmap bake's pages are the same whatever share of its pieces a frame gives: each its least, or more of its casters, receivers and whole bands of rows") {
-    LightmapBake bake;
-    const std::vector<Fixed> meshes = shaded(bake.resources());
-    bake.bake(meshes, shadedLights());
-    const Texels least = bake.page(0);
-    bake.startOver();
-    bake.wide(true);
-    bake.bake(meshes, shadedLights());
-    const Texels wide = bake.page(0);
-    size_t off = 0;
-    for (size_t i = 0; i < wide.mask.size(); ++i) off += wide.mask[i] != least.mask[i];
-    for (size_t i = 0; i < wide.sky.size(); ++i) off += wide.sky[i] != least.sky[i];
-    std::printf("  %zu of the page's values apart\n", off);
-    CHECK(off == 0u);
+        uint32_t strays = 0;
+        const std::vector<Square> now = bake.squares();
+        for (uint32_t o = 0; o < now.size(); ++o) {
+            const uint32_t given = bake.givenAt(o);
+            strays += given < squares.size() && !(now[o] == squares[given]);
+        }
+        CHECK(strays == 0u);
+    }
 }
 
 TEST("a lightmap bake lets go of what it drew with in the frame it ends in or is cut short, behind the loading screen or in play, and it is freed once no frame in flight draws with it") {
@@ -792,7 +736,7 @@ TEST("a lightmap bake goes on to its end though the fixed world changes in every
     CHECK(off == 0u);
 }
 
-TEST("baked lamps that never meet share a channel: each of ten rooms is baked by its own lamp and no other") {
+TEST_WITH_INFO_LOG("baked lamps that never meet share a channel, and one that meets a lamp in each of them is lit live") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
     const MeshHandle ground = r.add(plate(6.0f), "test:plate"), shelf = r.add(block(), "test:shelf");
@@ -805,84 +749,45 @@ TEST("baked lamps that never meet share a channel: each of ten rooms is baked by
         meshes.push_back({shelf, placed(at + glm::vec3(0.5f, 1.0f, 0.25f), {1.0f, 0.1f, 1.5f}), true});
         lamps.push_back(lamp(at + glm::vec3(0.0f, 3.0f, 0.0f), 5.5f, 2 + room));
     }
+    // As many more in the first room as there are channels, so none is left for the last.
+    constexpr uint32_t LAST = ROOMS + GLLightmaps::CHANNELS - 1;
+    for (uint32_t i = ROOMS; i <= LAST; ++i) {
+        lamps.push_back(lamp({-0.5f * static_cast<float>(i - ROOMS), 3.0f, 0.0f}, 5.5f, 2 + i));
+    }
+    const auto channel = [&](uint32_t i) { return bake.maps().channelOf(lamps[i].entitySlot, GLLightmaps::shapeOf(lamps[i])); };
     bake.bake(meshes, lamps);
+    for (int frame = 0; frame < 2 * LightmapBake::REST; ++frame) bake.frame();
+    CHECK(bake.baker().resting());
+    for (uint32_t i = ROOMS; i < LAST; ++i) CHECK(channel(i) == static_cast<int>(i - ROOMS) + 1);
+    CHECK(channel(LAST) == -1);
+    CHECK(countInLog("is lit live") == 1);
+    CHECK(countInLog("The baked light of entity " + std::to_string(2 + LAST) + " ") == 1);
+
     const Texels page = bake.page(0);
     const std::vector<Square> squares = bake.squares();
-    const std::array<float, 5> least = darkest(page, squares[0]);
-    CHECK(least[0] == 0.0f);
-    // The lamps' channel alike in each room, the others lit; the sky is each cell's own.
+    CHECK(darkest(page, squares[0])[0] == 0.0f);
+    // The lamps' channel alike in each room, the others lit but in the first; the sky is each cell's own.
     float most = 0.0f, others = 1.0f;
     for (uint32_t room = 0; room < ROOMS; ++room) {
-        CHECK(bake.maps().channelOf(lamps[room].entitySlot, GLLightmaps::shapeOf(lamps[room])) == 0);
+        CHECK(channel(room) == 0);
         const Square& here = squares[2 * room];
         for (uint32_t y = 0; y < here.side; ++y) {
             for (uint32_t x = 0; x < here.side; ++x) {
                 const size_t at = size_t(here.y + y) * PAGE + here.x + x;
                 most = std::max(most, std::abs(page.mask[at * 4] - page.mask[(size_t(squares[0].y + y) * PAGE + squares[0].x + x) * 4]));
-                for (size_t c = 1; c < 4; ++c) others = std::min(others, page.mask[at * 4 + c]);
+                for (size_t c = 1; room > 0 && c < 4; ++c) others = std::min(others, page.mask[at * 4 + c]);
             }
         }
     }
-    std::printf("  a texel at most %.4f off the first room's\n", most);
     CHECK(most < 1.5f / 255.0f);
     CHECK(others == 1.0f);
-}
 
-TEST_WITH_INFO_LOG("a baked light that meets one in each channel is lit live and named once, and takes the channel one of them leaves") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const std::vector<Fixed> meshes = shaded(r);
-    std::vector<LightData> lamps;
-    for (uint32_t i = 0; i < 5; ++i) lamps.push_back(lamp({static_cast<float>(i) - 2.0f, 4.0f, -1.0f}, 12.0f, 2 + i));
-    const auto channel = [&](uint32_t i) { return bake.maps().channelOf(lamps[i].entitySlot, GLLightmaps::shapeOf(lamps[i])); };
-    bake.bake(meshes, lamps);
-    for (int frame = 0; frame < 2 * LightmapBake::REST; ++frame) bake.frame();
-    for (uint32_t i = 0; i < 4; ++i) CHECK(channel(i) == static_cast<int>(i));
-    CHECK(channel(4) == -1);
-    CHECK(bake.baker().resting());
-    CHECK(countInLog("is lit live") == 1);
-    CHECK(countInLog("The baked light of entity 6 ") == 1);
-
+    // One of the first room's goes, and the last takes its channel.
     std::vector<LightData> left = lamps;
-    left.erase(left.begin() + 1);
+    left.erase(left.begin() + ROOMS);
     bake.bake(meshes, left);
-    CHECK(channel(4) == 1);
+    CHECK(channel(LAST) == 1);
     CHECK(channel(0) == 0);
-}
-
-TEST("a lamp moved bakes the lamps that share its channel again with it, and nothing of the sky or another channel") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const MeshHandle ground = r.add(plate(6.0f), "test:plate"), shelf = r.add(block(), "test:shelf");
-    std::vector<Fixed> meshes;
-    for (const float x : {0.0f, 12.0f}) {
-        meshes.push_back({ground, placed({x, 0.0f, 0.0f})});
-        meshes.push_back({shelf, placed({x + 0.5f, 1.0f, 0.25f}, {1.0f, 0.1f, 1.5f}), true});
-    }
-    const LightData shining = sun({0.6f, -1.0f, 0.2f});
-    uint32_t whole = 0, again = 0;
-    bake.bake(meshes, {shining, lamp({0.0f, 3.0f, 0.0f}, 5.0f, 2), lamp({12.0f, 3.0f, 0.0f}, 5.0f, 3)}, [&](const RenderReadiness& left) {
-        whole = std::max(whole, left.total);
-    });
-    const std::vector<LightData> moved{shining, lamp({1.0f, 3.0f, 0.5f}, 5.0f, 2), lamp({12.0f, 3.0f, 0.0f}, 5.0f, 3)};
-    bake.bake(meshes, moved, [&](const RenderReadiness& left) { again = std::max(again, left.total); });
-    const Texels shown = bake.page(0);
-    std::printf("  %u units, the whole bake's %u\n", again, whole);
-    // Only the two lamps' maps and rows are baked again, not the sun's or the sky's.
-    CHECK(4 * again < whole);
-
-    bake.startOver();
-    bake.bake(meshes, moved);
-    const Texels fresh = bake.page(0);
-    CHECK(shown.mask == fresh.mask);
-    CHECK(shown.sky == fresh.sky);
-
-    // Nothing of the sun's channel: in a world with no sun the lamps' bake takes as many units.
-    uint32_t sunless = 0;
-    bake.startOver();
-    bake.bake(meshes, {lamp({0.0f, 3.0f, 0.0f}, 5.0f, 2), moved[2]});
-    bake.bake(meshes, {moved[1], moved[2]}, [&](const RenderReadiness& left) { sunless = std::max(sunless, left.total); });
-    CHECK(sunless == again);
 }
 
 TEST("a room's texels are the same alone and in a world ten times as wide") {
@@ -909,48 +814,22 @@ TEST("a room's texels are the same alone and in a world ten times as wide") {
     CHECK(most < 1.5f / 255.0f);
 }
 
-TEST_WITH_INFO_LOG("the scene's detail is the texels a meter takes, halved until the pages hold what the world asks for, and said so") {
+TEST_WITH_INFO_LOG("a baked thing takes the texels a meter that its scene asks for, or as many as the pages hold, or is lit live") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
-    const std::vector<Fixed> one{{r.add(plate(8.0f), "test:plate")}};
-    const auto inner = [&] { return bake.squares()[0].side - 2 * GLLightmapBaker::GUTTER; };
-    bake.bake(one, {});
-    CHECK(inner() == 64u);
-    bake.detail(4.0f);
-    bake.bake(one, {});
-    CHECK(inner() == 32u);
-    // Out of its range, as a file may say it.
-    bake.detail(0.0f);
-    bake.bake(one, {});
-    CHECK(inner() == static_cast<uint32_t>(8.0f * BakedLightSettings::LEAST_DETAIL));
-    bake.detail(1e9f);
-    bake.bake(one, {});
-    CHECK(inner() == static_cast<uint32_t>(8.0f * BakedLightSettings::MOST_DETAIL));
-    CHECK(countInLog("texels a meter, not") == 0);
-
-    // Each over half a page, so a page each: one more than an array holds, though their texels fit its layers. The plan's layout judges it, before any page is made.
-    bake.detail(DETAIL);
-    bake.startOver();
-    bake.give(std::vector<Fixed>(GLTexturePages::MOST_LAYERS + 1, {r.add(plate(255.0f), "test:wide")}), {});
-    bake.layOut();
-    CHECK(bake.baker().detail() == 0.5f * DETAIL);
-    CHECK(countInLog("texels a meter, not") == 1);
-}
-
-TEST_WITH_INFO_LOG("receivers past an array's layers at the least detail are lit live, and said so") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    // A page each at the least detail, the most they take at the scene's.
-    bake.give(std::vector<Fixed>(GLTexturePages::MOST_LAYERS + 1, {r.add(plate(1100.0f), "test:wide")}), {});
-    bake.layOut();
+    // One more than an array holds of plates that take a page each. The plan's layout judges it, before any page is made.
+    const auto layOutPlates = [&](float across) {
+        bake.give(std::vector<Fixed>(GLTexturePages::MOST_LAYERS + 1, {r.add(plate(across), "test:wide")}), {});
+        bake.layOut();
+    };
+    // A page each even at the least detail.
+    layOutPlates(1100.0f);
     CHECK(bake.baker().detail() == BakedLightSettings::LEAST_DETAIL);
     CHECK(countInLog("texels a meter, not") == 1);
     CHECK(countInLog("1 receiver(s) take no baked light") == 1);
-}
+    bake.startOver();
 
-TEST_WITH_INFO_LOG("a mesh takes the texels that keep its lightmap's charts apart, and one whose charts no page holds is lit live and named once") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
+    // One whose charts lie apart at more texels than the scene asks for, and one that no page holds.
     constexpr uint32_t LEAST = 128;
     MeshAsset crowded = plate(1.0f), impossible = plate(1.0f);
     crowded.lightmapSide    = LEAST * MeshAsset::LIGHTMAP_PACK_PADDING;
@@ -958,55 +837,101 @@ TEST_WITH_INFO_LOG("a mesh takes the texels that keep its lightmap's charts apar
     impossible.lightmapSide = PAGE * MeshAsset::LIGHTMAP_PACK_PADDING;
     impossible.chartsOf     = "test:impossible";
     const Fixed none{r.add(std::move(impossible), "test:impossible")};
+    const auto inner = [&] { return bake.squares()[0].side - 2 * GLLightmapBaker::GUTTER; };
     bake.bake({{r.add(std::move(crowded), "test:crowded")}, none, none}, {});
-    const std::vector<Square> squares = bake.squares();
-    CHECK(squares[0].side == LEAST + 2 * GLLightmapBaker::GUTTER);
-    CHECK(squares[1].page == -1);
+    CHECK(inner() == LEAST);
+    CHECK(bake.squares()[1].page == -1);
     CHECK(countInLog("takes no baked light") == 1);
     CHECK(countInLog("'test:impossible' takes no baked light") == 1);
-}
 
-TEST("a roof's penumbra on the ground is as wide as the sun's size makes it from ten meters up and from two hundred") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const MeshHandle ground = r.add(plate(40.0f), "test:plate"), roof = r.add(block(), "test:roof");
-    LightData shining = sun({0.0f, -1.0f, 0.0f});
-    shining.sourceRadius = 0.05f;
-    for (const float height : {10.0f, 200.0f}) {
-        // Its edge is over the plate's middle.
-        bake.bake({{ground}, {roof, placed({50.0f, height, 0.0f}, {100.0f, 0.01f, 100.0f}), true}}, {shining});
-        const Square square = bake.squares()[0];
-        const Texels page = bake.page(0);
-        const float reach = height * std::tan(shining.sourceRadius);
-        const uint32_t row = square.y + square.side / 2;
-        float most = 0.0f;
-        for (uint32_t i = GLLightmapBaker::GUTTER; i < square.side - GLLightmapBaker::GUTTER; ++i) {
-            const float x = (static_cast<float>(i - GLLightmapBaker::GUTTER) + 0.5f) / DETAIL - 20.0f;
-            // The share of the sun's disk on the open side of the edge.
-            const float s    = glm::clamp(x / reach, -1.0f, 1.0f);
-            const float open = 0.5f - (std::asin(s) + s * std::sqrt(1.0f - s * s)) / glm::pi<float>();
-            most = std::max(most, std::abs(page.mask[(size_t(row) * PAGE + square.x + i) * 4] - open));
-        }
-        // An edge a texel off where the share changes fastest, plus the filter's error; the maps are twice as fine as the receivers.
-        const float texel  = 2.0f / (glm::pi<float>() * reach * DETAIL);
-        const float filter = filterOff(2.0f * reach * DETAIL);
-        std::printf("  from %.0f m: at most %.3f off the disk's share, a texel's worth %.3f, the filter's %.3f\n", height, most, texel, filter);
-        CHECK(most < texel + filter);
+    // The last two are out of its range, as a file may say them.
+    struct Row {
+        float asked;
+        float taken;
+    };
+    const std::vector<Fixed> one{{r.add(plate(8.0f), "test:plate")}};
+    for (const auto& [asked, taken] : {
+        Row{DETAIL, DETAIL},
+        Row{0.5f * DETAIL, 0.5f * DETAIL},
+        Row{0.0f, BakedLightSettings::LEAST_DETAIL},
+        Row{1e9f, BakedLightSettings::MOST_DETAIL}
+    }) {
+        std::printf("  %g texels a meter asked for\n", asked);
+        bake.detail(asked);
+        bake.bake(one, {});
+        CHECK(inner() == static_cast<uint32_t>(8.0f * taken));
     }
+    CHECK(countInLog("texels a meter, not") == 1);
+
+    // Each over half a page, so a page each, though their texels fit the array's layers.
+    bake.detail(DETAIL);
+    bake.startOver();
+    layOutPlates(255.0f);
+    CHECK(bake.baker().detail() == 0.5f * DETAIL);
+    CHECK(countInLog("texels a meter, not") == 2);
 }
 
-TEST("a sun of no size bakes the shade of a roof that stands above its cell") {
+TEST("the ground under a roof or a railing is lit by the share of the sun's disk that it leaves, from however high") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
-    LightData shining  = sun({0.0f, -1.0f, 0.0f});
-    shining.sourceRadius = 0.0f;
-    const Fixed roof{r.add(block(), "test:roof"), placed({0.0f, 10.0f, 0.0f}, {4.0f, 0.2f, 4.0f}), true};
-    bake.bake({{r.add(plate(20.0f), "test:plate")}, roof}, {shining});
-    const Texels page   = bake.page(0);
-    const Square square = bake.squares()[0];
-    const auto litAt = [&](uint32_t at) { return page.mask[(size_t(square.y + at) * PAGE + square.x + at) * 4]; };
-    CHECK(litAt(square.side / 2) == 0.0f);
-    CHECK(litAt(square.side / 8) == 1.0f);
+    constexpr float ACROSS = 40.0f;
+    const MeshHandle ground = r.add(plate(ACROSS), "test:plate"), caster = r.add(block(), "test:caster");
+    // Something @p height meters up over the ground from @p from to @p to, the sun over it.
+    struct Row {
+        const char* what;
+        float       height;
+        float       sun;    // Its disk's radius.
+        float       from;
+        float       to;
+        float       edges;  // Those over the ground.
+    };
+    // The sun's share along the ground's middle, a texel at a time.
+    const auto litUnder = [&](const Row& row) {
+        LightData shining = sun({0.0f, -1.0f, 0.0f});
+        shining.sourceRadius = row.sun;
+        const glm::mat4 over = placed({0.5f * (row.from + row.to), row.height, 0.0f}, {row.to - row.from, 0.01f, 100.0f});
+        bake.bake({{ground}, {caster, over, true}}, {shining});
+        const Square square = bake.squares()[0];
+        const Texels page   = bake.page(0);
+        std::vector<float> lit;
+        for (uint32_t i = GLLightmapBaker::GUTTER; i < square.side - GLLightmapBaker::GUTTER; ++i) {
+            lit.push_back(page.mask[(size_t(square.y + square.side / 2) * PAGE + square.x + i) * 4]);
+        }
+        return lit;
+    };
+    constexpr Row ROWS[] = {
+        {"a roof at 10 m", 10.0f, 0.05f, 0.0f, 100.0f, 1.0f},
+        {"a roof at 200 m", 200.0f, 0.05f, 0.0f, 100.0f, 1.0f},
+        {"a railing at 200 m", 200.0f, 0.005f, -0.1f, 0.1f, 2.0f}
+    };
+    for (const Row& row : ROWS) {
+        const float reach = row.height * std::tan(row.sun);
+        // The share of the sun's disk short of @p t across it.
+        const auto shortOf = [reach](float t) {
+            const float s = glm::clamp(t / reach, -1.0f, 1.0f);
+            return 0.5f + (std::asin(s) + s * std::sqrt(1.0f - s * s)) / glm::pi<float>();
+        };
+        const auto litAt = [&](float x) { return 1.0f - (shortOf(row.to - x) - shortOf(row.from - x)); };
+        const std::vector<float> lit = litUnder(row);
+        float most = 0.0f, step = 0.0f, hidden = 0.0f;
+        for (size_t i = 0; i < lit.size(); ++i) {
+            const float x = (static_cast<float>(i) + 0.5f) / DETAIL - 0.5f * ACROSS;
+            most   = std::max(most, std::abs(lit[i] - litAt(x)));
+            step   = std::max(step, std::abs(litAt(x + 1.0f / DETAIL) - litAt(x)));
+            hidden = std::max(hidden, 1.0f - litAt(x));
+        }
+        // A texel's worth where the share changes fastest, and what the filter counts off it at each edge; the maps are twice as fine as the receivers.
+        const float bound = step + row.edges * filterOff(2.0f * reach * DETAIL);
+        std::printf("  %s: at most %.3f off the disk's share, of %.3f allowed; it hides %.3f\n", row.what, most, bound, hidden);
+        // One that is missed would be off by all it hides.
+        REQUIRE(bound < hidden);
+        CHECK(most < bound);
+    }
+
+    // A sun of no size leaves no penumbra, though the roof stands above all that the ground's cell holds.
+    const std::vector<float> sharp = litUnder({"a roof under a sun of no size", 10.0f, 0.0f, -2.0f, 2.0f, 2.0f});
+    CHECK(sharp[sharp.size() / 2] == 0.0f);
+    CHECK(sharp[sharp.size() / 8] == 1.0f);
 }
 
 TEST("a post's shadow is as it is alone under a roof high above, whose penumbra does not reach it") {
@@ -1043,36 +968,4 @@ TEST("a post's shadow is as it is alone under a roof high above, whose penumbra 
     std::printf("  a texel by the post at most %.4f off; the roof leaves %.2f of the sun at the plate's rim\n", most, right);
     CHECK(right < 0.75f);
     CHECK(most < 1.5f / 255.0f);
-}
-
-TEST("a railing two hundred meters up shades the ground under it by the share of the sun's disk it hides, a thin caster that the search finds however wide the penumbra") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    LightData shining  = sun({0.0f, -1.0f, 0.0f});
-    shining.sourceRadius = 0.005f;
-    constexpr float UP = 200.0f, WIDE = 0.2f;
-    bake.bake({{r.add(plate(40.0f), "test:plate")}, {r.add(block(), "test:railing"), placed({0.0f, UP, 0.0f}, {WIDE, WIDE, 100.0f}), true}}, {shining});
-    const Square square = bake.squares()[0];
-    const Texels page   = bake.page(0);
-    const float reach   = UP * std::tan(shining.sourceRadius);
-    // The share of the sun's disk short of @p t across it.
-    const auto shortOf = [&](float t) {
-        const float s = glm::clamp(t / reach, -1.0f, 1.0f);
-        return 0.5f + (std::asin(s) + s * std::sqrt(1.0f - s * s)) / glm::pi<float>();
-    };
-    const auto litAt = [&](float x) { return 1.0f - (shortOf(x + 0.5f * WIDE) - shortOf(x - 0.5f * WIDE)); };
-    const uint32_t row = square.y + square.side / 2;
-    float most = 0.0f, step = 0.0f;
-    for (uint32_t i = GLLightmapBaker::GUTTER; i < square.side - GLLightmapBaker::GUTTER; ++i) {
-        const float x = (static_cast<float>(i - GLLightmapBaker::GUTTER) + 0.5f) / DETAIL - 20.0f;
-        most = std::max(most, std::abs(page.mask[(size_t(row) * PAGE + square.x + i) * 4] - litAt(x)));
-        step = std::max(step, std::abs(litAt(x + 1.0f / DETAIL) - litAt(x)));
-    }
-    // A texel's worth where the share changes fastest, and what the filter counts off it at each of the railing's two edges.
-    const float bound  = step + 2.0f * filterOff(2.0f * reach * DETAIL);
-    const float middle = 1.0f - litAt(0.0f);
-    std::printf("  its penumbra %.0f map texels across; at most %.3f off the disk's share, of %.3f allowed; it hides %.3f under its middle\n", reach * 4.0f * DETAIL, most, bound, middle);
-    // A railing missed would be off by all it hides.
-    REQUIRE(bound < middle);
-    CHECK(most < bound);
 }

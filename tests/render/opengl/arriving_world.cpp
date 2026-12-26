@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <thread>
@@ -43,12 +45,15 @@ TEST("a world that arrives is covered by the loading screen until it is ready, t
     Yard room;
     Picture before, arrived;
     FromTheLift lift;
+    bool warmed = false;  // Whether all of it had been drawn as the screen lifted, so its first frame shown builds no program.
     arrival.play([&] { yard(scene, screen.resources()); }, [&] {
         before = screen.picture();
         room   = yard(scene, screen.resources());
     }, [&](int after) {
         if (after == 1) arrived = screen.picture();
-        return lift.look(arrival, after);
+        const bool taken = lift.look(arrival, after);
+        if (after == lift.lifted) warmed = screen.gl().warming().done() > 0 && screen.gl().warming().left() == 0;
+        return taken;
     });
 
     const Rect red = Rect::around(pixelOf(scene, room.eye, {-1.6f, 0.5f, 0.5f}), 4);
@@ -59,6 +64,7 @@ TEST("a world that arrives is covered by the loading screen until it is ready, t
     CHECK(!reddish(arrived));
     CHECK(differing(arrived, before) > 0.5f);
     CHECK(lit(arrived) > 0.5f);
+    CHECK(warmed);
     CHECK(reddish(lift.later));
     CHECK(differing(lift.later, before) <= SAME_SHARE);
 }
@@ -90,33 +96,6 @@ TEST("a frame the loading screen covers ends its shadow cull with it, before the
     REQUIRE(!lift.later.rgb.empty());
     CHECK(differing(arrived, before) > 0.5f);
     CHECK(differing(lift.later, before) <= SAME_SHARE);
-}
-
-TEST("a world that arrives is drawn whole behind the loading screen before it shows") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
-    yard(scene, screen.resources());
-
-    // The same yard arrives again: by the frame it first shows as before, the backend must have warmed all of it, so that frame builds no program.
-    Picture before;
-    int  shownAt = 0;
-    bool warmed  = false;
-    screen.play(UNDER_WAY + 40, [&](int frame) {
-        const int after = frame - UNDER_WAY;
-        if (after == 0) {
-            before = screen.picture();
-            scene.clear();
-            screen.game().engine().sceneChange().coverUntilReady();
-            yard(scene, screen.resources());
-        }
-        if (after < 1 || shownAt > 0 || differing(screen.picture(), before) >= 0.002f) return;
-        shownAt = after;
-        warmed  = screen.gl().warming().done() > 0 && screen.gl().warming().left() == 0;
-    }, 16);
-
-    REQUIRE(shownAt > 0);
-    CHECK(warmed);
 }
 
 TEST("the renderer's programs are made ready while the viewport has no pixels, as an editor's previews need them too") {
@@ -209,12 +188,7 @@ TEST("a world's assets go up behind the loading screen over frames, what it owes
     CHECK(coveredWhileOwed);
 }
 
-namespace {
-
-enum class Late { Map, Plant, LayerMap, Further };
-
-// Each late alone, so none is covered by another's wait, in a test of its own: all in one outlast a test's time limit where frames are slow.
-void keepsItsScreen(Late late) {
+TEST("a world keeps its loading screen until each mesh and map of it has loaded and is up") {
     Arriving arrival;
     Screen& screen     = arrival.screen;
     ResourceManager& r = screen.resources();
@@ -235,23 +209,6 @@ void keepsItsScreen(Late late) {
     };
     TextureHandle map, layerMap;
     MeshHandle plant, further;
-    const auto decoded = [&](Late which) {
-        const auto fill = [&](TextureHandle texture) {
-            TextureAsset dot = color();
-            dot.params.width  = 1;
-            dot.params.height = 1;
-            dot.pixelData.assign(4, 255);
-            REQUIRE(r.swapValue(texture, dot));
-        };
-        const auto shape = [&](MeshHandle mesh) {
-            MeshAsset cube = engineShape(EngineShapes::CUBE);
-            REQUIRE(r.swapValue(mesh, cube));
-        };
-        if (which == Late::Map) fill(map);
-        if (which == Late::Plant) shape(plant);
-        if (which == Late::LayerMap) fill(layerMap);
-        if (which == Late::Further) shape(further);
-    };
     const auto build = [&] {
         Scene& scene = screen.scene();
         yard(scene, r);
@@ -275,56 +232,53 @@ void keepsItsScreen(Late late) {
         const EntityId ground = scene.createEntity();
         scene.add(ground, Transform{});
         scene.add(ground, Terrain{r.add(std::move(land), "test:land"), true});
-        for (const Late which : {Late::Map, Late::Plant, Late::LayerMap, Late::Further}) {
-            if (which != late) decoded(which);
-        }
+    };
+    const auto fill = [&](TextureHandle texture) {
+        TextureAsset dot = color();
+        dot.params.width  = 1;
+        dot.params.height = 1;
+        dot.pixelData.assign(4, 255);
+        REQUIRE(r.swapValue(texture, dot));
+    };
+    const auto shape = [&](MeshHandle mesh) {
+        MeshAsset cube = engineShape(EngineShapes::CUBE);
+        REQUIRE(r.swapValue(mesh, cube));
+    };
+    struct Late {
+        const char*           what;
+        std::function<void()> land;
+    };
+    const Late late[] = {
+        {"a material's map", [&] { fill(map); }},
+        {"a terrain layer's map", [&] { fill(layerMap); }},
+        {"a plant's mesh", [&] { shape(plant); }},
+        {"a further level of the plant's mesh", [&] { shape(further); }},
     };
     const auto up = [&](auto handle) { return screen.gl().isUploaded(handle, r.get(handle).version()); };
 
-    // It lands once all else rests two frames running, as ArrivalStages::miscounted judges: no frame work wanted, no bake or sky's light under way.
+    // Each lands once all else rests two frames running, as ArrivalStages::miscounted judges: no frame work wanted, no bake or sky's light under way.
+    size_t landed = 0;
     int rested = 0;
-    int lands  = 0;
-    ArrivalStages::Stage heldAt = ArrivalStages::Stage::Over;  // The stage the screen waited at as it landed.
-    int lifted = 0;
     bool whole = false;  // Whether each was up as the screen lifted.
-    arrival.play([&] { yard(screen.scene(), r); }, build, [&](int after) {
+    arrival.play([&] { yard(screen.scene(), r); }, build, [&](int) {
         if (!arrival.covered()) {
-            lifted = after;
-            whole  = up(map) && up(layerMap) && up(plant) && up(further);
+            whole = up(map) && up(layerMap) && up(plant) && up(further);
             return true;
         }
-        if (lands > 0) return false;
+        if (landed == std::size(late)) return false;
         const bool rests = screen.game().engine().work().rests() && screen.readiness().rests;
         rested = rests ? rested + 1 : 0;
         if (rested < 2) return false;
         const ArrivalStages* arriving = screen.game().engine().sceneChange().arriving();
-        lands  = after;
-        heldAt = arriving ? arriving->stage() : ArrivalStages::Stage::Over;
-        decoded(late);
+        REQUIRE(arriving != nullptr);
+        std::printf("  the screen waits for %u loads, then %s lands\n", arriving->left(), late[landed].what);
+        CHECK(arriving->stage() == ArrivalStages::Stage::Loads);
+        CHECK(arriving->left() == std::size(late) - landed);
+        late[landed++].land();
+        rested = 0;
         return false;
     });
 
-    std::printf("  landed in frame %d, lifted in frame %d\n", lands, lifted);
-    REQUIRE(lands > 0);
-    CHECK(heldAt == ArrivalStages::Stage::Loads);
-    CHECK(lifted > lands);
+    CHECK(landed == std::size(late));
     CHECK(whole);
-}
-
-} // namespace
-
-TEST("a world keeps its screen while the map of a material still decodes, until it is up") {
-    keepsItsScreen(Late::Map);
-}
-
-TEST("a world keeps its screen while the map of its terrain's layer still decodes, until it is up") {
-    keepsItsScreen(Late::LayerMap);
-}
-
-TEST("a world keeps its screen while its plant's mesh still decodes, until it is up") {
-    keepsItsScreen(Late::Plant);
-}
-
-TEST("a world keeps its screen while its plant mesh's further level still decodes, until it is up") {
-    keepsItsScreen(Late::Further);
 }

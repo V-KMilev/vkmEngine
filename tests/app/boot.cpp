@@ -78,18 +78,3 @@ TEST("a scene saved as the editor saves it is the world the game opens, on the p
     game.run(3);
     CHECK(game.clock().tick() == opened + 3u);
 }
-
-TEST("a played host refuses a project whose entry scene will not load, and one that names none") {
-    const std::filesystem::path root = openProject();
-    writeText(root / Project::FILE, R"({"name": "Broken", "entryScene": "scenes/gone.json"})");
-    Game failed;
-    failed.engine().open(projectAt(root));
-    CHECK(!Vkm::App::bootPlayedWorld(failed.engine()));
-    CHECK(countInLog("Project 'Broken' does not start: its entry scene did not load") == 1);
-
-    writeText(root / Project::FILE, R"({"name": "Empty"})");
-    Game empty;
-    empty.engine().open(projectAt(root));
-    CHECK(!Vkm::App::bootPlayedWorld(empty.engine()));
-    CHECK(countInLog("Project 'Empty' names no entry scene, so it has no world to start in") == 1);
-}

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -85,6 +86,9 @@ TEST("a game's own file is kept by its field names in the player's folder and re
     CHECK(Roots::playerRoot("").empty());
     CHECK(Roots::playerFile("", "progress.json").empty());
     CHECK(file.string().rfind(root.string(), 0) != 0);
+    // A game that writes nothing leaves no folder.
+    CHECK(readOwnFile(file).empty());
+    CHECK(!std::filesystem::exists(file.parent_path()));
 
     Progress saved;
     saved.level   = 7;
@@ -129,20 +133,6 @@ TEST("a title names a file or a folder by what both Windows and Linux allow in o
     CHECK(Roots::pathOf("/../nul/x") == std::filesystem::path("_nul") / "x");
     CHECK(Roots::playerRoot("Harbor: The Game") == Roots::playerRoot("Harbor The Game"));
     CHECK(Roots::playerRoot("..").empty());
-}
-
-TEST("a game that writes nothing leaves no player folder, and its first file written makes one") {
-    openProject();
-
-    const std::filesystem::path folder = Roots::playerRoot("Tower Climb");
-    CHECK(!std::filesystem::exists(folder));
-    const std::filesystem::path file = Roots::playerFile("Tower Climb", "progress.json");
-    CHECK(readOwnFile(file).empty());
-    CHECK(!std::filesystem::exists(folder));
-
-    REQUIRE(writeOwnFile(file, json{{"level", 2}}));
-    CHECK(std::filesystem::is_directory(folder));
-    CHECK(readOwnFile(file)["level"] == 2);
 }
 
 TEST("an own file from an older build, or with a field gone wrong, gives the defaults for what it cannot read") {
@@ -198,41 +188,51 @@ TEST("a damaged own file is kept beside the one that the next write makes, and a
     CHECK(countInLog("and what it held is in '" + damaged.string() + "'") == 2);
 }
 
-TEST("an own file in a folder that takes no new file is left as it was, with nothing beside it") {
-    const std::filesystem::path folder = scratch() / "saves";
-    const std::filesystem::path file   = folder / "slot1.json";
-    REQUIRE(writeOwnFile(file, {{"level", 3}}));
-    const std::string before = readText(file);
-
-    std::filesystem::permissions(
-        folder,
-        std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec
-    );
-    const bool takesFiles = std::ofstream(folder / "probe").is_open();
-    const bool wrote      = !takesFiles && writeOwnFile(file, {{"level", 5}});
-    std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
-    if (takesFiles) skip("this user makes files in a read-only folder");
-
-    CHECK(!wrote);
-    CHECK(readText(file) == before);
-    int entries = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(folder)) entries += entry.path() != file;
-    CHECK(entries == 0);
-}
-
 TEST("an own file is written whole or not at all") {
-    const std::filesystem::path folder = scratch() / "saves";
-    const std::filesystem::path file   = folder / "slot1.json";
+    const fs::path folder = scratch() / "saves";
+    const fs::path file   = folder / "slot1.json";
     REQUIRE(writeOwnFile(file, {{"level", 3}}));
     REQUIRE(writeOwnFile(file, {{"level", 4}}));
     CHECK(parseJson(readText(file))["level"] == 4);
+    const std::string before = readText(file);
 
     // A folder in its place, so the file cannot be replaced.
-    const std::filesystem::path blocked = folder / "slot2.json";
-    std::filesystem::create_directories(blocked);
+    const fs::path blocked = folder / "slot2.json";
+    fs::create_directories(blocked);
     CHECK(!writeOwnFile(blocked, {{"level", 6}}));
     CHECK(countInLog("cannot publish") == 1);
-    CHECK(std::filesystem::is_directory(blocked));
+    CHECK(fs::is_directory(blocked));
+
+    // A folder that takes no new file, which some systems and some users do not know.
+    const fs::path probe = folder / "probe";
+    fs::permissions(folder, fs::perms::owner_read | fs::perms::owner_exec);
+    const bool takesFiles = std::ofstream(probe).is_open();
+    const bool wrote      = !takesFiles && writeOwnFile(file, {{"level", 5}});
+    fs::permissions(folder, fs::perms::owner_all);
+    if (takesFiles) std::printf("  this user makes files in a read-only folder\n");
+    fs::remove(probe);
+    CHECK(!wrote);
+    CHECK(readText(file) == before);
+
+    std::vector<std::string> entries;
+    for (const auto& entry : fs::directory_iterator(folder)) entries.push_back(entry.path().filename().string());
+    std::sort(entries.begin(), entries.end());
+    CHECK(entries == std::vector<std::string>{"slot1.json", "slot2.json"});
+
+#if defined(_WIN32)
+    // Open in another program, a save and a damaged one that is to be kept are tried again for a while.
+    using Clock = std::chrono::steady_clock;
+    writeText(file, "{ half");
+    const std::ifstream reading(file);
+    REQUIRE(reading.is_open());
+    Clock::time_point began = Clock::now();
+    CHECK(readOwnFile(file).empty());
+    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
+    began = Clock::now();
+    CHECK(!writeOwnFile(file, {{"level", 4}}));
+    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
+    CHECK(readText(file) == "{ half");
+#endif
     int entries = 0;
     for (const auto& entry : std::filesystem::directory_iterator(folder)) entries += entry.path() != blocked;
     CHECK(entries == 1);
@@ -264,27 +264,6 @@ TEST("the worker flushes the very file that was saved") {
     fs::permissions(file, fs::perms::owner_all, fs::perm_options::replace);
     if (opens) skip("this user opens every file");
     CHECK(countInLog("Cannot open '" + file.string() + "' to flush it") == 1);
-}
-
-TEST("a save, and a damaged one that is kept, are tried again on Windows for as long as the file stays open in another program") {
-#if defined(_WIN32)
-    using Clock = std::chrono::steady_clock;
-    const fs::path file = scratch() / "save.json";
-    writeText(file, "{ half");
-    const std::ifstream reading(file);
-    REQUIRE(reading.is_open());
-
-    Clock::time_point began = Clock::now();
-    CHECK(readOwnFile(file).empty());
-    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
-
-    began = Clock::now();
-    CHECK(!writeOwnFile(file, {{"level", 4}}));
-    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
-    CHECK(readText(file) == "{ half");
-#else
-    skip("only Windows keeps an open file from being replaced");
-#endif
 }
 
 TEST("a JSON file that would hold text that is not UTF-8 is not written, said, and the one there is left") {

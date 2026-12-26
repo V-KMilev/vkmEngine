@@ -49,7 +49,7 @@ void checkStartOf(Lamplighter& player, const std::string& clock, const std::stri
 
 } // namespace
 
-TEST("a run through Light the Town goes on from level to level, and the next one is held against it") {
+TEST("a run through Light the Town is held against the best one, and a restart gives its level back as it was entered") {
     Example town("light_the_town");
     Lamplighter player(town.project);
     for (const char* row : {"Level 1", "Level 2", "Town"}) {
@@ -101,7 +101,24 @@ TEST("a run through Light the Town goes on from level to level, and the next one
     CHECK(shown > 0);
     CHECK(longest <= 1);
     CHECK(player.words("HUD/Split").substr(0, 1) == "-");
+
+    // A square that is lit again counts the second time alone.
+    const auto restart = [&] {
+        open(player, "Pause Menu");
+        player.go("Pause Menu/Restart Level", "");
+    };
+    restart();
+    checkStartOf(player, "0:00", "6");
+    CHECK_NEAR(player.feet(), feet, 0.02f);
+    player.walk({SQUARE.front()});
+    restart();
+    checkStartOf(player, "0:00", "6");
+    player.walk(SQUARE, true);
+    const std::string again = player.words("HUD/Clock");
     player.throughTheGate();
+    player.wait(2.0f);
+    restart();
+    checkStartOf(player, again, "4");
     player.walk(HARBOR, true);
     untilLit(player);
     CHECK(player.words("End Screen/New Best").substr(0, 11) == "NEW BEST  -");
@@ -112,37 +129,6 @@ TEST("a run through Light the Town goes on from level to level, and the next one
     player.go("End Screen/Main Menu", "Main Menu");
     CHECK(player.words("Main Menu/Bests/Town/Time") == second);
     CHECK(player.words("Main Menu/Bests/Level 1/Lanterns") == "1 / 5");
-    failOnLog();
-}
-
-TEST("a restart plays the level of Light the Town again with the run as it was carried in") {
-    Example town("light_the_town");
-    Lamplighter player(town.project);
-    const auto restart = [&] {
-        open(player, "Pause Menu");
-        player.go("Pause Menu/Restart Level", "");
-    };
-    player.go("Main Menu/Play", "");
-    const glm::vec3 feet = player.feet();
-    player.walk({SQUARE.front()});
-    restart();
-    checkStartOf(player, "0:00", "6");
-    CHECK_NEAR(player.feet(), feet, 0.02f);
-
-    // Once lit, it counts the second time alone.
-    player.walk(SQUARE, true);
-    restart();
-    checkStartOf(player, "0:00", "6");
-    player.walk(SQUARE, true);
-    const std::string square = player.words("HUD/Clock");
-    player.throughTheGate();
-    player.wait(2.0f);
-    restart();
-    checkStartOf(player, square, "4");
-    player.walk(HARBOR, true);
-    untilLit(player);
-    CHECK(player.words("End Screen/Level 1/Name") == "THE SQUARE");
-    CHECK(player.words("End Screen/Level 2/Name") == "THE HARBOR");
     failOnLog();
 }
 
@@ -202,10 +188,11 @@ TEST("the flame of Light the Town burns twice as fast at a sprint, warns in its 
     failOnLog();
 }
 
-TEST("a gust in the harbor of Light the Town takes 4 seconds of flame in the open, and none in the lee") {
+TEST("in the harbor of Light the Town a gust eats the flame of a player in the open, and the deep sea puts them back") {
     Example town("light_the_town");
     Lamplighter player(town.project);
     player.playAlone("Level 2");
+    const glm::vec3 start = player.feet();
     // The flame that a gust takes where the player stands, besides what burns meanwhile.
     const auto gustTakes = [&] {
         REQUIRE(player.until(20.0f, [&] { return !player.shows("HUD/Wind"); }));
@@ -229,14 +216,9 @@ TEST("a gust in the harbor of Light the Town takes 4 seconds of flame in the ope
     player.walkTo({0.0f, 51.5f});
     player.walkTo({0.6f, 55.2f});
     CHECK_NEAR(gustTakes(), 0.0f, 1.0f);
-    failOnLog();
-}
 
-TEST("the sea of Light the Town puts a player who wades too deep back where the level began") {
-    Example town("light_the_town");
-    Lamplighter player(town.project);
-    player.playAlone("Level 2");
-    const glm::vec3 start = player.feet();
+    player.walkTo({0.0f, 51.5f});
+    player.walkTo({start.x, start.z});
     player.walkTo({5.0f, 51.6f});
     player.look({0.0f, 0.0f, 1.0f});
     player.hold(Key::W);
