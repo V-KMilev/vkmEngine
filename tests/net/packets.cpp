@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
+#include "ecs/settings/weather_course.h"
 #include "input/input_command.h"
 #include "io/project/tick_rate.h"
 #include "net/latency/command_packet.h"
@@ -278,7 +280,10 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([](BitWriter& out) { RefuseBody{NetRefusal::Declined}.write(out); });
     record([](BitWriter& out) { WelcomeBody{1, 2, true}.write(out); });
     record([](BitWriter& out) { WorldBody{1, 2, "scenes/yard.json"}.write(out); });
-    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1}.write(out); });
+    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1, std::nullopt}.write(out); });
+    WeatherSettings rain;
+    rain.rain = 0.5f;
+    record([&](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1, WeatherCourse{{}, rain, 8.0, {9.0, 10.0}, 0.25f, 0.5f}}.write(out); });
     record([](BitWriter& out) { CommandPreamble{1, 2, 3.5}.write(out); });
 
     InputCommand command;
@@ -320,6 +325,6 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([&](BitWriter& out) { writeSnapshot(scene, silence, 2, 2, {}, told, out); });
 
     // When the bytes change, raise NET_PROTOCOL and record both.
-    CHECK(NET_PROTOCOL == 21);
-    CHECK(bytes == 0x7fa9ceba8167f37eull);
+    CHECK(NET_PROTOCOL == 22);
+    CHECK(bytes == 0xb7618983328f3b3ull);
 }

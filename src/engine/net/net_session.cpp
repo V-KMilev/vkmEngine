@@ -137,6 +137,8 @@ struct NetSession::Impl {
     float stateLogSeconds = 0.0f;   ///< Real seconds since the session's state was last logged.
     bool  tickOpen        = false;  ///< True from beginTick() or beginReplayTick() to endTick(), when a client's worldTime() is that of the command it runs.
 
+    double ahead = 0.0;  ///< By how many ticks the server's clock ran before this end's as they last ticked together. The world goes on by it once the client is gone.
+
     uint32_t rewindDepth = 0;  ///< How many Rewind scopes are open. Only the outermost moves anything.
     EntityId rewoundFor;       ///< The shooter of the open scope.
 
@@ -465,6 +467,8 @@ void NetSession::beginTick(uint32_t tick, const InputCommand& command, float bef
         m_impl->currentCommand = asSent(command, m_impl->game.actionCount);
         m_impl->client()->ageLeases();
         m_impl->client()->beginTick(command, before);
+        const std::optional<double> ranAt = m_impl->client()->serverTickOf(command.tick);
+        if (ranAt) m_impl->ahead = *ranAt - static_cast<double>(tick);
     } else if (m_impl->server()) {
         m_impl->server()->beginTick(tick);
     }
@@ -530,7 +534,7 @@ double NetSession::worldTime(double own, float step) const {
         : std::nullopt;
     if (ranAt) return *ranAt * seconds;
     if (client && client->drawingServerTicks()) return client->drawnTick() * seconds;
-    return own;
+    return m_impl->server() ? own : own + m_impl->ahead * seconds;
 }
 
 void NetSession::advance(float seconds) {
@@ -549,6 +553,7 @@ void NetSession::advance(float seconds) {
 
 void NetSession::forgetWorld() {
     m_impl->names.clear();
+    m_impl->ahead = 0.0;
     if (m_impl->client()) m_impl->client()->forgetWorld();
     if (m_impl->server()) m_impl->server()->forgetWorld();
 }

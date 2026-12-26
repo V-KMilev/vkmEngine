@@ -140,8 +140,12 @@ class NetBaseline {
          * @brief Count what a snapshot said as confirmed.
          *
          * @param sequence Of the acknowledged snapshot. One that is not pending is ignored.
+         * @return Its Pending::order, or 0 for one that is not pending.
          */
-        void confirm(uint16_t sequence);
+        uint64_t confirm(uint16_t sequence);
+
+        /// The Pending::order that the next snapshot gets.
+        uint64_t nextOrder() const { return m_recorded + 1; }
 
         /**
          * @brief List the slots whose entity the client may have and that is no longer alive.

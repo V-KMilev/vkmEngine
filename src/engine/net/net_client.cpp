@@ -784,21 +784,31 @@ bool NetClient::adoptServerTick(uint32_t serverTick) {
     return true;
 }
 
+void NetClient::cancelReplay(Scene& scene) {
+    if (!std::exchange(m_prediction.corrected, false)) return;
+    const size_t answered = m_prediction.commands.size() - m_prediction.replay.size() - 1;  // The replay has the commands after it.
+    m_prediction.outcomes[answered].state = 0;
+    m_prediction.replay.clear();
+    m_prediction.saved.restore(scene);
+}
+
 void NetClient::onSnapshot(Scene& scene, ResourceManager& resources, Network::BitReader& reader) {
     SnapshotHeader header;
-    header.read(reader);
+    const bool sound = header.read(reader);
     // It describes a world this end does not have: the last one, or the next one before it is loaded.
     if (!reader.failed() && header.worldGeneration != m_worldGeneration) return;
 
     // Read whole before any of it counts, as what is shown later can no longer be refused.
     const uint32_t before = m_interpolation.heardTick();
-    if (!outlineSnapshot(reader, before, m_arriving.outline)) {
+    if (!sound || !outlineSnapshot(reader, before, m_arriving.outline)) {
         // So that it is not acknowledged. The server never describes again what it believes this end has.
         m_guest.refusePayload();
         tellMalformed(NetMessage::Snapshot, "A snapshot");
         return;
     }
     if (!adoptServerTick(header.serverTick)) return;
+    // At once, as it says from when on it holds.
+    if (header.weather) scene.state<WeatherForecast>().course = header.weather;
 
     m_arriving.tick = header.serverTick;
     m_arriving.payload.swap(m_event.bytes);
@@ -813,13 +823,7 @@ void NetClient::onSnapshot(Scene& scene, ResourceManager& resources, Network::Bi
     }
     m_prediction.pacing.report(header.lowWater, link().roundTrip, m_game.tickRate);
 
-    // An answer taken earlier in this frame still waits for its replay. It is taken back, so that the picture eases from where the player last saw it, and any answer for its tick runs the ticks since.
-    if (std::exchange(m_prediction.corrected, false)) {
-        const size_t answered = m_prediction.commands.size() - m_prediction.replay.size() - 1;  // The replay has the commands after it.
-        m_prediction.outcomes[answered].state = 0;
-        m_prediction.replay.clear();
-        m_prediction.saved.restore(scene);
-    }
+    cancelReplay(scene);
 
     // What this end drives from here on is predicted from the moment the snapshot arrives, like the one before.
     const bool switched = drive(scene, header.slot, header.driveGeneration);

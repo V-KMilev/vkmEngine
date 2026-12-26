@@ -39,6 +39,8 @@ A snapshot carries a component until that connection has **confirmed one that sa
 
 One rule says which entities are never sent: `netSilence`. A server applies it once for each round of snapshots (`NetSilenceMap`). A client goes by it too: what the server never tells of, the client moves itself (`movesAtEachEnd`), and nothing else but what it predicts. So each thing has one mover at each end (`NetSession::simulates`). The parts of a prefab in the loaded world are sent as the rest of it is, as they have the same slots at both ends. Those of a prefab that was spawned have no such name, so both ends put a `NetLocal` on them (`runPartsAtEachEnd`). When one of the game's replicated components lands on such an entity, `NetSilenceWatch` reports it once, on every end, in the frame it is added. The engine's own types are not reported, as a static floor is left out on purpose (`isEngineNetType`).
 
+**The weather goes in the header** (`SnapshotHeader::weather`), as the one change that it is on (`WeatherCourse`): from which weather to which, and when it began. Each end works out the weather of any moment from that. The snapshots say it until the client has confirmed one that did, and then only that nothing has changed, in one bit. The client takes it as the snapshot arrives, before the moment it draws.
+
 ## How much is kept
 
 A session runs from 4 to 480 ticks a second, so nothing that stands for a time is written as a count of ticks. `net/latency/timing.h` works each count out from the tick rate and the project's `maxLag`:

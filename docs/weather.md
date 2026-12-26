@@ -24,6 +24,7 @@ weather.changeSeconds = 30.0f;
 ```cpp
 ```
 
+**In a network game the server decides.** Every player sees its weather at the same moment, also one who joins in the middle of a change. What a client's own scene asks for changes nothing.
 
 ## Limits
 
@@ -36,6 +37,7 @@ weather.changeSeconds = 30.0f;
 - **[audio](audio.md)** plays the weather's sounds and the steps in snow, and finds out how far the ear is sheltered.
 - **[terrain](terrain.md)** grows plants with materials that sway.
 - **[particle](particle.md)** lets the air carry its particles.
+- **[net](net.md)** brings the server's weather to every player. It also gives the moment the weather follows from, so that a tick that runs again finds the same wind, and every player sees the same lightning.
 
 ## Go deeper
 

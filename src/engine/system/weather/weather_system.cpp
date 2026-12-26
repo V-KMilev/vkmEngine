@@ -17,31 +17,39 @@
 #include "core/host_chrome.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
+#include "ecs/settings/weather_course.h"
+#include "net/net_role.h"
 #include "net/net_session.h"
-#include "system/weather/weather_course.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-// Scene::state: the course the scene's weather is on, none before its first moment.
-struct Forecast {
-    std::optional<WeatherCourse> course;
-};
+WeatherCourse courseTo(const WeatherSettings& from, const WeatherSettings& to, double seconds, const glm::dvec2& travel, const Rain::Ground& ground) {
+    return {from, to, seconds, travel, ground.wet, ground.pools};
+}
 
 void follow(FrameContext& ctx) {
-    const WeatherSettings& asked = ctx.scene.environment().weather;
+    WeatherSettings& asked = ctx.scene.environment().weather;
+    WeatherForecast& forecast = ctx.scene.state<WeatherForecast>();
+    std::optional<WeatherCourse>& course = forecast.course;
     const double seconds = worldTime(ctx.net, ctx.clock);
-    std::optional<WeatherCourse>& course = ctx.scene.state<Forecast>().course;
+    asked.limit();
     if (!course) {
-        course = WeatherCourse{asked, asked, seconds, glm::dvec2(0.0), Rain::Ground::under(asked.rain)};
+        // As if it had always been so, which every end finds alike.
+        course = courseTo(asked, asked, 0.0, glm::dvec2(0.0), Rain::Ground::under(asked.rain));
+        ++forecast.changes;
+    } else if (!decides) {
+        // The server decides the weather, whatever is asked for here.
+        asked = course->to;
     } else if (course->to != asked) {
-        const WeatherData before = course->at(seconds);
+        const WeatherData before = WeatherData::on(*course, seconds);
         course = ctx.clock.isWorldPlayed()
-            ? WeatherCourse{before.now, asked, seconds, before.wind.travel, before.rain.ground}
-            : WeatherCourse{asked, asked, seconds, before.wind.travel, Rain::Ground::under(asked.rain)};
+            ? courseTo(before.now, asked, seconds, before.wind.travel, before.rain.ground)
+            : courseTo(asked, asked, seconds, before.wind.travel, Rain::Ground::under(asked.rain));
+        ++forecast.changes;
     }
-    ctx.scene.state<WeatherData>() = course->at(seconds);
+    ctx.scene.state<WeatherData>() = WeatherData::on(*course, seconds);
 }
 
 } // namespace

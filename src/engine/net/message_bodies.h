@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "vkm_network/bit_stream.h"
 
+#include "ecs/settings/weather_course.h"
 #include "net/wire/protocol.h"
 
 namespace Vkm::Engine {
@@ -89,6 +91,8 @@ struct SnapshotHeader {
     uint32_t heard           = 0;  ///< The newest client tick whose command has arrived, run or not.
     uint32_t lowWater        = 0;  ///< The fewest commands that waited in the client's queue since the last snapshot.
 
+    std::optional<WeatherCourse> weather;  ///< The scene's, until the client has confirmed a snapshot that says it.
+
     /// Write the fields after the kind of a Snapshot.
     void write(Network::BitWriter& out) const;
 
@@ -96,8 +100,10 @@ struct SnapshotHeader {
      * @brief Read what write() wrote.
      *
      * The reader fails when the header is cut short.
+     *
+     * @return False when the weather holds a number that is not finite.
      */
-    void read(Network::BitReader& in);
+    bool read(Network::BitReader& in);
 };
 
 /// What a Command packet starts with, before its commands.

@@ -7,7 +7,7 @@
 
 namespace Vkm::Engine {
 
-constexpr uint32_t NET_PROTOCOL = 21;  ///< The number of the protocol this build speaks. A client with another one is refused (Network::Refusal::Protocol).
+constexpr uint32_t NET_PROTOCOL = 22;  ///< The number of the protocol this build speaks. A client with another one is refused (Network::Refusal::Protocol).
 
 constexpr float NET_SNAPSHOT_RATE = 64.0f;  ///< The most snapshots a server sends to one player in a second.
 

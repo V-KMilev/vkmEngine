@@ -17,8 +17,9 @@
 #include "core/host_chrome.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
+#include "ecs/settings/weather_course.h"
 #include "ecs/settings/weather_settings.h"
-#include "system/weather/weather_course.h"
+#include "system/weather/weather_system.h"
 
 #include "harness/check.h"
 #include "harness/game.h"
@@ -143,12 +144,12 @@ TEST("the air has moved by as much as the wind blew, whenever it is asked, throu
     double apart = 0.0;
     for (int i = 0; i < 12000; ++i) {
         const double begins = course.start + i * STEP;
-        apart = std::max(apart, glm::distance(course.at(begins).wind.travel, blown));
-        blown += STEP * glm::dvec2(course.at(begins + 0.5 * STEP).wind.velocity);
+        apart = std::max(apart, glm::distance(WeatherData::on(course, begins).wind.travel, blown));
+        blown += STEP * glm::dvec2(WeatherData::on(course, begins + 0.5 * STEP).wind.velocity);
     }
     CHECK(apart < 1e-3);
-    CHECK(course.at(99.0).now == course.at(100.0).now);
-    CHECK(course.at(107.0).now == course.to);
+    CHECK(WeatherData::on(course, 99.0).now == WeatherData::on(course, 100.0).now);
+    CHECK(WeatherData::on(course, 107.0).now == course.to);
 }
 
 TEST("the clouds drift on a still day and faster with the wind, and gather over the seconds of the change") {
@@ -157,23 +158,29 @@ TEST("the clouds drift on a still day and faster with the wind, and gather over 
     course.to        = windy(10.0f, 90.0f, 8.0f);
     course.to.clouds = 0.8f;
     course.start     = 100.0;
-    const auto drift = [&](double seconds) { return course.at(seconds + 1.0).clouds.travel - course.at(seconds).clouds.travel; };
+    const auto drift = [&](double seconds) { return WeatherData::on(course, seconds + 1.0).clouds.travel - WeatherData::on(course, seconds).clouds.travel; };
     const glm::dvec2 still = drift(50.0);
     CHECK(glm::length(still) > 1.0);
     // The wind blows toward +X.
     CHECK(drift(200.0).x > still.x + 10.0);
     CHECK_NEAR(drift(200.0).y, still.y, 1e-3);
-    CHECK(course.at(100.0).clouds.cover == 0.0f);
-    CHECK_NEAR(course.at(104.0).clouds.cover, 0.4f, 1e-4f);
-    CHECK(course.at(108.0).clouds.cover == 0.8f);
+    CHECK(WeatherData::on(course, 100.0).clouds.cover == 0.0f);
+    CHECK_NEAR(WeatherData::on(course, 104.0).clouds.cover, 0.4f, 1e-4f);
+    CHECK(WeatherData::on(course, 108.0).clouds.cover == 0.8f);
+
+    // The sky draws its clouds anew for any other cover, so a change of the wind alone leaves it as it is, to the bit.
+    course.from.clouds = course.to.clouds = 0.45f;
+    int others = 0;
+    for (int i = 0; i <= 100; ++i) others += WeatherData::on(course, 100.0 + 0.08 * i).clouds.cover != 0.45f;
+    CHECK(others == 0);
 }
 
-TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops, and dry up") {
+TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops") {
     WeatherCourse course;
     course.from.changeSeconds = course.to.changeSeconds = 0.0f;
     course.to.rain            = 1.0f;
-    CHECK(course.at(0.0).clouds.cover == 1.0f);
-    const auto ground = [&](double seconds) { return course.at(seconds).rain.ground; };
+    CHECK(WeatherData::on(course, 0.0).clouds.cover == 1.0f);
+    const auto ground = [&](double seconds) { return WeatherData::on(course, seconds).rain.ground; };
     CHECK(ground(0.0).wet == 0.0f);
     CHECK(ground(15.0).wet > 0.9f);
     CHECK(ground(15.0).pools < 0.4f);
@@ -187,9 +194,10 @@ TEST("rain comes from clouds, wets the ground in seconds and fills its puddles o
     after.from   = course.to;
     after.to     = course.from;
     after.start  = 180.0;
-    after.ground = ground(180.0);
-    const Rain dry = after.at(480.0).rain;
-    CHECK(after.at(181.0).rain.shows());
+    after.wet   = ground(180.0).wet;
+    after.pools = ground(180.0).pools;
+    const Rain dry = WeatherData::on(after, 480.0).rain;
+    CHECK(WeatherData::on(after, 181.0).rain.shows());
     CHECK(dry.fall == 0.0f);
     CHECK(dry.ground.wet < 0.1f);
     CHECK(dry.ground.pools > dry.ground.wet);
@@ -198,8 +206,9 @@ TEST("rain comes from clouds, wets the ground in seconds and fills its puddles o
     WeatherCourse later = after;
     later.start  = 300.0;
     later.from   = after.to;
-    later.ground = after.at(300.0).rain.ground;
-    CHECK_NEAR(later.at(480.0).rain.ground.pools, dry.ground.pools, 1e-3f);
+    later.wet   = WeatherData::on(after, 300.0).rain.ground.wet;
+    later.pools = WeatherData::on(after, 300.0).rain.ground.pools;
+    CHECK_NEAR(WeatherData::on(later, 480.0).rain.ground.pools, dry.ground.pools, 1e-3f);
 }
 
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {

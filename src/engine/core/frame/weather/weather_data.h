@@ -8,6 +8,8 @@
 
 namespace Vkm::Engine {
 
+struct WeatherCourse;
+
 /**
  * @brief The scene's weather at the moment being computed.
  *
@@ -19,6 +21,14 @@ struct WeatherData {
     Clouds          clouds;
     Rain            rain;
     Lightning       lightning;
+
+    /**
+     * @brief The weather that a course has at a moment.
+     *
+     * @param course  The change that the weather is on.
+     * @param seconds On the world's clock. Before the start, a change that takes any time is still at WeatherCourse::from.
+     */
+    static WeatherData on(const WeatherCourse& course, double seconds);
 
     /// Whether the picture asks what lies open to the sky: for the rain to fall on, or for a flash to light.
     bool meetsGround() const { return rain.shows() || lightning.often > 0.0f; }
