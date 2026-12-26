@@ -66,7 +66,7 @@ bool editText(std::string& value, MixedParts mixed);
 /**
  * @brief Draw a combo that picks another entity of the scene.
  *
- * It is disabled inside a prefab instance, because an override cannot name an entity.
+ * The list names what each entity stands under, as many can have one name. It is disabled inside a prefab instance, because an override cannot name an entity.
  *
  * @param scene  The scene that holds both entities.
  * @param self   The entity whose card is drawn. The list leaves it out.

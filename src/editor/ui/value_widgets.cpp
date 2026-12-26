@@ -15,6 +15,7 @@
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "entity_labels.h"
@@ -203,6 +204,21 @@ bool drawVec3Control(const char* label, const char* tip, float* values, float sp
     return changed;
 }
 
+namespace {
+
+// The copies of a prefab hold the same names, so a part names the root of its instance too.
+std::string placedName(const Scene& scene, EntityId entity) {
+    std::string name     = entityName(scene, entity).buf;
+    const EntityId above = HierarchyOperations::parentOf(scene, entity);
+    if (!above) return name;
+    name += std::string(" (in ") + entityName(scene, above).buf;
+    const EntityId instance = Prefab::instanceRootOf(scene, above);
+    if (instance && instance != above) name += std::string(", ") + entityName(scene, instance).buf;
+    return name + ")";
+}
+
+} // namespace
+
 bool pickEntity(const Scene& scene, EntityId self, EntityId& target) {
     EntityName preview{"None"};
     if (scene.isAlive(target)) preview = entityName(scene, target);
@@ -218,7 +234,7 @@ bool pickEntity(const Scene& scene, EntityId self, EntityId& target) {
             scene.forEachEntity([&](EntityId other) {
                 if (other == self) return;
                 listed.push_back(other);
-                rows.push_back({entityName(scene, other).buf, other == target});
+                rows.push_back({placedName(scene, other), other == target});
             });
             return rows;
         });
