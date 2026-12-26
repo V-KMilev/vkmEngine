@@ -36,7 +36,6 @@
 #include "system/render/render_backend.h"
 #include "system/render/render_system.h"
 #include "system/terrain/terrain_brush.h"
-#include "system/terrain/terrain_plant_space.h"
 #include "system/terrain/terrain_plants.h"
 #include "system/terrain/terrain_system.h"
 
@@ -93,9 +92,6 @@ void settleWithNoTime(World& world, bool covered, const std::function<void(const
     };
     WAIT_FOR(settled());
 }
-
-// Whether the plants' space has every page it is made with, so a stroke lists in its frame.
-bool spaceMade(const TerrainFrame& frame) { return frame.plants.capacity() >= TerrainPlantSpace::LENGTH; }
 
 std::vector<uint64_t> revisionsOf(const TerrainFrame& frame) {
     std::vector<uint64_t> revisions;
@@ -852,7 +848,7 @@ TEST("a terrain hidden, shown or moved keeps its plants listed, and is drawn as 
     CHECK(there);
 }
 
-TEST("a terrain removed once the plants' pages are begun ahead of its first stroke leaves them made whole for another with a plant layer, and the last such removed gives them all back, the cull's columns too") {
+TEST("terrains whose plant layers hold no plant take one page of plants between them, and the last such removed gives it back, the cull's columns too") {
     Game game;
     ResourceManager& resources = game.resources();
     const uint32_t vertices = 2 * TerrainChunks::CELLS + 1;
@@ -865,7 +861,7 @@ TEST("a terrain removed once the plants' pages are begun ahead of its first stro
 
     const size_t page = PagedArray<TerrainPlantDraw>::PAGE;
     int phase = 0;
-    // The pages once the first has gone and they are made, and the frame after the last goes, the cull's columns too.
+    // What the space holds once the first has gone, and the frame after the last goes, the cull's columns too.
     size_t last = 0;
     size_t left = std::numeric_limits<size_t>::max();
     size_t cull = std::numeric_limits<size_t>::max();
@@ -887,7 +883,7 @@ TEST("a terrain removed once the plants' pages are begun ahead of its first stro
         return false;
     });
     REQUIRE(ran > 0);
-    CHECK(last >= TerrainPlantSpace::LENGTH);
+    CHECK(last == page);
     CHECK(left == 0u);
     CHECK(cull <= page);
 }
@@ -962,7 +958,7 @@ TEST("an edit of a terrain makes again what it touched and nothing else") {
         // The last edit is drawn from the next frame, so none is waited for.
         if (shown.size() == edits.size()) return true;
         const TerrainFrame& made = *seen.frame().terrain;
-        if (!(seen.isSettled() && spaceMade(made))) return false;
+        if (!seen.isSettled()) return false;
         Shown now;
         for (const TerrainChunk& chunk : made.chunks) {
             now.chunks.push_back(resources.get(chunk.levels[0]).version());

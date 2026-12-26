@@ -338,9 +338,9 @@ class TerrainSystem : public System {
         Asked demandOf(const Made& made, const Tile& tile) const;
 
         /**
-         * @brief Sets the share of its ask every square grows (TerrainPlants::shareOf).
+         * @brief Sets the share of its ask every square grows (TerrainPlants::shareOf), and has the plants' space made for what they ask together.
          *
-         * When it changes, every tile is looked at again.
+         * When the share changes, every tile is looked at again.
          */
         void reshare();
 

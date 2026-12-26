@@ -3,6 +3,7 @@
 #include "system/terrain/terrain_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -664,6 +665,8 @@ void TerrainSystem::reshare() {
         if (made.ground.shown) made.ground.ask = made.layers->drawsAt(made.ground.paint);
         if (const Ground* ground = made.shownGround()) asked += ground->ask;
     }
+    const auto most = static_cast<double>(TerrainPlants::MAX_PLANT_DRAWS);
+    m_space.expect(static_cast<size_t>(asked < most ? std::ceil(asked) : most));
     const float share = TerrainPlants::shareOf(asked);
     if (share == m_share) return;
     if (m_share == 1.0f) {
