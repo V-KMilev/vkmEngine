@@ -79,12 +79,12 @@
 #include "pass/scene/gl_forward_pass.h"
 #include "pass/scene/gl_outline_pass.h"
 #include "pass/scene/gl_particle_pass.h"
-#include "pass/scene/gl_rain_pass.h"
 #include "pass/scene/gl_resolve_pass.h"
 #include "pass/scene/gl_shadow_pass.h"
 #include "pass/scene/gl_skybox_pass.h"
 #include "pass/scene/gl_under_glass_pass.h"
 #include "pass/scene/gl_water_pass.h"
+#include "pass/scene/gl_weather_pass.h"
 
 namespace Vkm::Platform {
     class WindowSurface;
@@ -733,7 +733,7 @@ class GLBackend : public RenderBackend {
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
-        GLRainPass       m_rainPass;
+        GLWeatherPass    m_weatherPass;
         GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;

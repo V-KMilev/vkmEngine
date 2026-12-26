@@ -39,8 +39,11 @@ float topAt(vec3 p) {
     return heightOf(textureLod(u_openSky, uv, 0.0).r);
 }
 
-/// How much of the rain reaches @p p, 1 in the open to 0 under a roof, over a soft edge.
-float openToSky(vec3 p) {
+/// Four places round a point, each at another distance along either axis, so a straight edge lets them out one by one.
+const vec2 AROUND[4] = vec2[](vec2(-1.0, -0.33), vec2(-0.33, 1.0), vec2(0.33, -1.0), vec2(1.0, 0.33));
+
+/// The share of the ground round @p p, up to @p apart texels of the map to each side, that lies open.
+float openAround(vec3 p, float apart) {
     const float knows = openSkyKnows(p);
     if (knows <= 0.0) return 1.0;
     const vec2  size = vec2(textureSize(u_openSky, 0));
@@ -48,13 +51,18 @@ float openToSky(vec3 p) {
     const float span = u_shadow.sky.params.z;
     float open = 0.0;
     for (int i = 0; i < 4; ++i) {
-        const vec2 grid  = at.xy * size + vec2(i & 1, i >> 1) * 2.0 - 1.0 - 0.5;
+        const vec2 grid  = at.xy * size + apart * AROUND[i] - 0.5;
         const vec2 f     = fract(grid);
         const vec4 under = (at.z - textureGather(u_openSky, (floor(grid) + 1.0) / size)) * span;
         const vec4 lit   = 1.0 - smoothstep(vec4(COVER_BEGINS), vec4(COVER_WHOLE), under);
         open += 0.25 * mix(mix(lit.w, lit.z, f.x), mix(lit.x, lit.y, f.x), f.y);
     }
     return mix(1.0, open, knows);
+}
+
+/// How much of the rain reaches @p p, 1 in the open to 0 under a roof, over a soft edge.
+float openToSky(vec3 p) {
+    return openAround(p, 1.0);
 }
 
 /// How open the surface at @p p lies, on geometry that faces @p Ng.

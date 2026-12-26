@@ -2,8 +2,8 @@
 
 #include "core/frame/weather/clouds.h"
 #include "core/frame/weather/lightning.h"
-#include "core/frame/weather/rain.h"
 #include "core/frame/weather/wind.h"
+#include "ecs/settings/weather_ground.h"
 #include "ecs/settings/weather_settings.h"
 
 namespace Vkm::Engine {
@@ -19,7 +19,7 @@ struct WeatherData {
     WeatherSettings now;  ///< On its way to what is asked for (Environment::weather), or there.
     Wind            wind;
     Clouds          clouds;
-    Rain            rain;
+    WeatherGround   ground;
     Lightning       lightning;
 
     /**
@@ -30,8 +30,14 @@ struct WeatherData {
      */
     static WeatherData on(const WeatherCourse& course, double seconds);
 
+    /// Whether rain or snow is in the air.
+    bool falls() const { return now.rain > 0.0f || now.snow > 0.0f; }
+
+    /// The share of the light that rain and snow take from a thing over each meter to it.
+    float haze() const;
+
     /// Whether the picture asks what lies open to the sky: for the rain to fall on, or for a flash to light.
-    bool meetsGround() const { return rain.shows() || lightning.often > 0.0f; }
+    bool meetsGround() const { return falls() || !ground.isBare() || lightning.often > 0.0f; }
 };
 
 } // namespace Vkm::Engine

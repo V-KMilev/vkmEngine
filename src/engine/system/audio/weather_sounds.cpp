@@ -23,11 +23,6 @@ constexpr float WIND_FOLLOWS = 2.0f;     ///< How fast the sound follows the gus
 constexpr float LOUD_THUNDER = 600.0f;   ///< In meters, up to which a thunder is at its loudest. From there its power falls with the distance, as a bolt is a line and no point.
 constexpr float BANGS        = 1800.0f;  ///< In meters, up to which a thunder bangs. One from farther off rumbles.
 
-float gainOfRain(const WeatherData& weather) {
-    // A drizzle is heard too, and a downpour is not ten times as loud.
-    return weather.now.sound * std::sqrt(weather.rain.fall);
-}
-
 float strengthAt(const Wind& wind, const glm::vec3& ear) {
     return std::min(glm::length(wind.at({ear.x, ear.z})) / LOUDEST_WIND, 1.0f);
 }
@@ -53,7 +48,7 @@ WeatherSounds::Recordings WeatherSounds::read() {
 
 bool WeatherSounds::sounds(const WeatherData& weather) const {
     if (!m_coming.empty()) return true;
-    return weather.now.sound > 0.0f && (weather.rain.fall > 0.0f || weather.wind.blows() || weather.lightning.often > 0.0f);
+    return weather.now.rain > 0.0f || weather.wind.blows() || weather.lightning.often > 0.0f;
 }
 
 void WeatherSounds::follow(

@@ -26,6 +26,15 @@ They cost a frame little, as the sky is not drawn anew in each: see [how the clo
 
 Wet ground is a matter of the picture alone: nothing slips on it.
 
+## The snow
+
+
+- **The flakes** sink slowly, sway, and are carried off by the wind. At 0.1 a few fall. A roof keeps them off as it does the rain.
+- **What faces up turns white,** the ground first in its joints and in patches, and then whole. How hard it snows says how white it ends up: at 0.2 patches stay, however long it lasts. Between them the ground is wet.
+- **It takes its time.** The ground is white after a minute or two. Afterwards the snow melts over some minutes, and sooner in the rain. A scene that begins in snow begins white.
+- **It covers decals** too. So a game that is about paint on the ground is better played without it.
+
+
 `lightning` says how often it strikes. At 1 that is every few seconds, and at 0.3 now and then. It brings no clouds and no rain of its own, as lightning also flashes in the broken clouds of a warm evening. So ask for `rain` or `clouds` beside it.
 
 - **A flash** lights up the clouds round it, and the ground, the walls and the rain under the open sky, the more so the nearer it is. A room gets that light only by its windows.
@@ -50,3 +59,4 @@ The recordings go into every package. They are from the [BigSoundBank](https://b
 **Plants.** Give each material of a plant the same **Sway**, its trunk, its branches and its leaves alike, so that its parts stay joined. About 0.04 suits a tree, 0.15 a shrub and 0.8 grass. A plant bends about the origin of its mesh, so that must lie where it stands on the ground. A taller plant leans farther with the same value, and the harder it blows, the farther each one leans and swings: in a hurricane, grass lies low over the ground. The wind knows no walls, so a plant in a room needs a material with Sway 0. What sways may still be a mesh with Movable off, and its shadow sways with it. What hangs does not sway, such as a flag or an awning, as a mesh bends above its foot alone. By its Sway the weather also knows a mesh for a plant, which keeps no rain and no snow off, and on which no deep snow piles up.
 
 **Particles.** The air carries those that have `drag`: the more drag, the sooner they fly as fast as the wind. `ParticleEmitter::wind` is their share of it. Set it to 0 for an effect indoors, as the wind knows no walls. An emitter of leaves gives a gale something to carry.
+

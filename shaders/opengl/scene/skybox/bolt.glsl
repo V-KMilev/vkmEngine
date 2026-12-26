@@ -48,7 +48,7 @@ vec3 boltAlong(vec3 dir) {
     const float pixel = pixelAt(far);
     const int   line  = int(u_weather.strike.w) * (BOLT_FORKS + 1);
 
-    const float clear = exp(-far * (u_weather.rain.x / RAIN_REACH + 1.0 / CLOUD_AIR));
+    const float clear = exp(-far * (u_weather.snow.y + 1.0 / CLOUD_AIR));
     const float haze  = 0.003 + 0.02 * (1.0 - clear);
 
     float light = boltLine(abs(side - boltBend(height, line)), BOLT_WIDTH, pixel, haze);

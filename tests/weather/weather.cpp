@@ -180,7 +180,7 @@ TEST("rain comes from clouds, wets the ground in seconds and fills its puddles o
     course.from.changeSeconds = course.to.changeSeconds = 0.0f;
     course.to.rain            = 1.0f;
     CHECK(WeatherData::on(course, 0.0).clouds.cover == 1.0f);
-    const auto ground = [&](double seconds) { return WeatherData::on(course, seconds).rain.ground; };
+    const auto ground = [&](double seconds) { return WeatherData::on(course, seconds).ground; };
     CHECK(ground(0.0).wet == 0.0f);
     CHECK(ground(15.0).wet > 0.9f);
     CHECK(ground(15.0).pools < 0.4f);
@@ -194,11 +194,10 @@ TEST("rain comes from clouds, wets the ground in seconds and fills its puddles o
     after.from   = course.to;
     after.to     = course.from;
     after.start  = 180.0;
-    after.wet   = ground(180.0).wet;
-    after.pools = ground(180.0).pools;
-    const Rain dry = WeatherData::on(after, 480.0).rain;
-    CHECK(WeatherData::on(after, 181.0).rain.shows());
-    CHECK(dry.fall == 0.0f);
+    after.ground = ground(180.0);
+    const WeatherData dry = WeatherData::on(after, 480.0);
+    CHECK(!WeatherData::on(after, 181.0).ground.isBare());
+    CHECK(!dry.falls());
     CHECK(dry.ground.wet < 0.1f);
     CHECK(dry.ground.pools > dry.ground.wet);
     CHECK(WeatherData::on(after, 180.0 + 1800.0).ground.isBare());
@@ -206,9 +205,33 @@ TEST("rain comes from clouds, wets the ground in seconds and fills its puddles o
     WeatherCourse later = after;
     later.start  = 300.0;
     later.from   = after.to;
-    later.wet   = WeatherData::on(after, 300.0).rain.ground.wet;
-    later.pools = WeatherData::on(after, 300.0).rain.ground.pools;
-    CHECK_NEAR(WeatherData::on(later, 480.0).rain.ground.pools, dry.ground.pools, 1e-3f);
+    later.ground = WeatherData::on(after, 300.0).ground;
+    CHECK_NEAR(WeatherData::on(later, 480.0).ground.pools, dry.ground.pools, 1e-3f);
+}
+
+TEST("snow comes from clouds, whitens the ground over a minute or two and melts over some, sooner in the rain") {
+    WeatherSettings bare, snowy, rainy;
+    snowy.snow = 1.0f;
+    rainy.rain = 1.0f;
+    const auto whiteAfter = [](const WeatherSettings& weather, float from, double seconds) {
+        return WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), {0.0f, 0.0f, from}}, seconds).ground.snow;
+    };
+    CHECK(WeatherData::on({snowy, snowy, 0.0, glm::dvec2(0.0), {}}, 0.0).clouds.cover == 1.0f);
+    CHECK(whiteAfter(snowy, 0.0f, 10.0) < 0.3f);
+    CHECK(whiteAfter(snowy, 0.0f, 180.0) > 0.9f);
+    CHECK(whiteAfter(bare, 1.0f, 60.0) > 0.5f);
+    CHECK(whiteAfter(bare, 1.0f, 900.0) < 0.05f);
+    CHECK(whiteAfter(rainy, 1.0f, 60.0) < 0.5f * whiteAfter(bare, 1.0f, 60.0));
+    // A little snow leaves patches, however long it lasts.
+    WeatherSettings light = snowy;
+    light.snow = 0.2f;
+    CHECK(whiteAfter(light, 0.0f, 3600.0) < 0.5f);
+    // So does a centimeter that lies, and two cover the ground.
+    WeatherSettings thin;
+    thin.snowDepth = 0.01f;
+    CHECK_NEAR(WeatherGround::under(thin).snow, 0.5f, 0.01f);
+    thin.snowDepth = 0.02f;
+    CHECK(WeatherGround::under(thin).snow == 1.0f);
 }
 
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {

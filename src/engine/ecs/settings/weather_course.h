@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include "ecs/settings/weather_ground.h"
 #include "ecs/settings/weather_settings.h"
 
 namespace Vkm::Engine {
@@ -19,8 +20,7 @@ struct WeatherCourse {
     WeatherSettings to;
     double          start  = 0.0;              ///< On the world's clock, in seconds.
     glm::dvec2      travel = glm::dvec2(0.0);  ///< How far the wind had carried the air at the start (Wind::travel).
-    float           wet    = 0.0f;             ///< The ground at the start (Rain::Ground).
-    float           pools  = 0.0f;             ///< Its puddles.
+    WeatherGround   ground;                    ///< As it was at the start.
 };
 
 /**

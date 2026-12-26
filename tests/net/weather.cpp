@@ -60,9 +60,8 @@ TEST("the server decides the weather: each player has the same on its way, one w
             CHECK(here.now == there.now);
             CHECK(here.wind.travel == there.wind.travel);
             CHECK(here.clouds.travel == there.clouds.travel);
-            CHECK(here.rain.ground.wet == there.rain.ground.wet);
-            // It rains there by now, and half as hard as it will.
-            CHECK(end->scene().state<WeatherData>().rain.fall > 0.2f);
+            CHECK(here.ground.wet == there.ground.wet);
+            CHECK(end->scene().state<WeatherData>().now.rain > 0.2f);
         }
     }, 3 * A_SECOND);
 }
@@ -116,7 +115,7 @@ TEST("a snapshot whose weather holds a number that is not finite does not decode
     const auto decodes = [](float rain, double start) {
         SnapshotHeader said;
         said.weather.emplace().to.rain = rain;
-        said.weather->start            = start;
+        said.weather->start = start;
         std::vector<uint8_t> bytes;
         Vkm::Network::BitWriter out(bytes, Vkm::Network::MAX_PAYLOAD);
         said.write(out);

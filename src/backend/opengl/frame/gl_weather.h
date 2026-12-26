@@ -34,7 +34,8 @@ struct WeatherUBO {
     glm::vec4                               flutter = glm::vec4(0.0f);  ///< How far on the leaves' flutter is, in radians: along X and Z in a light wind, then in the hardest.
     glm::vec4                               clouds  = glm::vec4(0.0f);  ///< cloudDrift(), over the scene's zero.
     glm::vec4                               cover   = glm::vec4(0.0f);  ///< x: Clouds::cover. y: Clouds::shade().
-    glm::vec4                               rain    = glm::vec4(0.0f);  ///< x: Rain::fall. yz: Rain::Ground. w: the clock of the rings on the puddles, in seconds.
+    glm::vec4                               rain    = glm::vec4(0.0f);  ///< x: how hard it rains. y: WeatherGround::wet. z: WeatherGround::pools. w: the clock of the rings on the puddles, in seconds.
+    glm::vec4                               snow    = glm::vec4(0.0f);  ///< x: WeatherGround::snow. y: WeatherData::haze(). zw: unused.
     glm::vec4                               flash   = glm::vec4(0.0f);  ///< xyz: toward the strike in the clouds, of length 1. w: how brightly it lights the eye's place; 0 for no flash.
     glm::vec4                               strike  = glm::vec4(0.0f);  ///< xy: the way to it along X and Z, in meters. z: how bright it is itself. w: a number of its own, above 0 for one that falls to the ground and below 0 for one that stays in the clouds.
 };

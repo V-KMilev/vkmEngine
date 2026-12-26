@@ -275,19 +275,21 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     if (!m_whole) m_next = ITEMS.size();
 
     // The frame's own, but for its world.
-    m_view.viewportX      = frame.viewportX;
-    m_view.viewportY      = frame.viewportY;
-    m_view.viewportWidth  = frame.viewportWidth;
-    m_view.viewportHeight = frame.viewportHeight;
-    m_view.surfaceWidth   = frame.surfaceWidth;
-    m_view.surfaceHeight  = frame.surfaceHeight;
-    m_view.frameSeconds   = frame.frameSeconds;
-    m_view.worldSeconds   = frame.worldSeconds;
-    m_view.settings       = &m_settings;
-    m_view.environment    = &m_environment;
-    m_view.objects        = &m_objects;
-    m_view.hasCamera      = true;
-    m_view.weather.rain   = {1.0f, Rain::Ground::under(1.0f)};
+    m_view.viewportX        = frame.viewportX;
+    m_view.viewportY        = frame.viewportY;
+    m_view.viewportWidth    = frame.viewportWidth;
+    m_view.viewportHeight   = frame.viewportHeight;
+    m_view.surfaceWidth     = frame.surfaceWidth;
+    m_view.surfaceHeight    = frame.surfaceHeight;
+    m_view.frameSeconds     = frame.frameSeconds;
+    m_view.worldSeconds     = frame.worldSeconds;
+    m_view.settings         = &m_settings;
+    m_view.environment      = &m_environment;
+    m_view.objects          = &m_objects;
+    m_view.hasCamera        = true;
+    m_view.weather.now.rain = 0.5f;
+    m_view.weather.now.snow = 0.5f;
+    m_view.weather.ground   = WeatherGround::under(m_view.weather.now);
 
     const glm::vec3 eye(0.0f, 2.0f, 4.0f);
     const float aspect = static_cast<float>(std::max(m_view.sceneWidth(), 1u))

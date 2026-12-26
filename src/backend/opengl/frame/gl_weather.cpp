@@ -41,7 +41,8 @@ void GLWeather::update(const WeatherData& weather, double seconds, const glm::ve
     data.flutter = glm::vec4(glm::fract(weather.seconds * FLUTTERS_A_SECOND) * glm::two_pi<double>());
     data.clouds  = cloudDrift(weather.clouds.travel, glm::dvec2(0.0));
     data.cover   = glm::vec4(weather.clouds.cover, weather.clouds.shade(), 0.0f, 0.0f);
-    data.rain    = glm::vec4(weather.rain.fall, weather.rain.ground.wet, weather.rain.ground.pools, std::fmod(seconds, RING_CLOCK));
+    data.rain    = glm::vec4(weather.now.rain, weather.ground.wet, weather.ground.pools, std::fmod(seconds, RING_CLOCK));
+    data.snow    = glm::vec4(weather.ground.snow, weather.haze(), 0.0f, 0.0f);
     if (weather.lightning.glow > 0.0f) {
         const Lightning::Strike& strike = weather.lightning.strike;
         const glm::vec2 away = strike.from({eye.x, eye.z});

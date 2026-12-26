@@ -133,7 +133,7 @@ GLBackend::GLBackend()
         {"Outline",      m_outlinePass},
         {"ResolveColor", m_resolveColorPass},
         {"Particles",    m_particlePass},
-        {"Rain",         m_rainPass},
+        {"Weather",      m_weatherPass},
         {"Reflections",  m_reflectionPass},
         {"Exposure",     m_exposurePass},
         {"Bloom",        m_bloomPass},

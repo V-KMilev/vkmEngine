@@ -65,7 +65,7 @@ void GLReflectionPass::execute(GLFrameContext& ctx) {
     }
 
     const int  step = view.settings->ssrHalfResolution ? 2 : 1;
-    const bool film = step == 1 && view.weather.rain.shows();
+    const bool film = !view.weather.ground.isBare();
     ensureTargets(view.sceneWidth(), view.sceneHeight(), static_cast<uint32_t>(step), film);
     Vkm::OpenGL::setDepthTest(false);
     ctx.scene->bindTexture(GLTarget::Attachment::Color, Post::SCENE_COLOR);

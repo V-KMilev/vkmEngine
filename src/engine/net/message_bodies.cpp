@@ -22,8 +22,7 @@ void writeCourse(const WeatherCourse& course, Network::BitWriter& out) {
     Detail::encodeComponent(course.from, out, EntityNamer(none));
     Detail::encodeComponent(course.to, out, EntityNamer(none));
     for (const double value : {course.start, course.travel.x, course.travel.y}) out.writeF64(value);
-    out.writeF32(course.wet);
-    out.writeF32(course.pools);
+    for (const float value : {course.ground.wet, course.ground.pools, course.ground.snow}) out.writeF32(value);
 }
 
 bool readCourse(WeatherCourse& course, Network::BitReader& in) {
@@ -34,9 +33,14 @@ bool readCourse(WeatherCourse& course, Network::BitReader& in) {
         *value = in.readF64();
         sound = std::isfinite(*value) && sound;
     }
-    course.wet   = in.readF32();
-    course.pools = in.readF32();
-    return sound && std::isfinite(course.wet) && std::isfinite(course.pools);
+    for (float* value : {&course.ground.wet, &course.ground.pools, &course.ground.snow}) {
+        *value = in.readF32();
+        sound = std::isfinite(*value) && sound;
+        *value = std::clamp(*value, 0.0f, 1.0f);
+    }
+    course.from.limit();
+    course.to.limit();
+    return sound;
 }
 
 } // namespace

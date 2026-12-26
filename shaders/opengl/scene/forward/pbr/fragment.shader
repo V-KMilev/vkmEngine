@@ -30,7 +30,7 @@ const bool FEATURES = true;
 #include "../environment_light.glsl"
 #include "decals.glsl"
 #include "open_sky.glsl"
-#include "wet.glsl"
+#include "weathered.glsl"
 
 layout(binding = POST_SLOT_SCENE_COLOR) uniform sampler2D u_sceneColor;  ///< The opaque scene and sky, copied for refraction; the transparent bucket only.
 uniform int u_hasSceneColor;
@@ -97,7 +97,8 @@ void main() {
     sh.N      = normalize(TBN * s.normal);
     // None lands on a viewmodel, whose surface lies where its own projection draws it, not where the boxes are.
     if (vLandsOn != 0u) layDecals(s, sh.N, sh.P, Ng, vLandsOn);
-    if (u_weather.rain.y > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT) wetSurface(s, sh.N, sh.P, Ng);
+    float fineSlope = 0.0;
+    if (max(u_weather.rain.y, u_weather.snow.x) > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT) fineSlope = weatherSurface(s, sh.N, sh.P, Ng, vHoldsWater != 0u);
     // Whether a trace stands in is the surface's: the specular AA below widens the lobe, but leaves a mirror a mirror.
     const float authored = s.roughness;
 

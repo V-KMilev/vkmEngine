@@ -64,6 +64,7 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 | `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
 | `clouds` | `float` | `0` | 0 to 1 | How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only |
 | `rain` | `float` | `0` | 0 to 1 | How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs |
+| `snow` | `float` | `0` | 0 to 1 | How hard it snows: 0.1 a few flakes, 0.5 a steady snowfall, 1 a blizzard. It gathers clouds as rain does, and lies on what is open |
 | `lightning` | `float` | `0` | 0 to 1 | How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds |
 | `windDirection` | `float` | `0` | -360 to 360 | Degrees round from +Z toward +X: the way the wind blows |
 | `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |

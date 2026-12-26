@@ -30,6 +30,7 @@ weather.changeSeconds = 30.0f;
 
 - The clouds are far away: a mountain does not reach into them, and an eye that flies among them sees them as from below.
 - The bounced light in a room and what a reflection probe shows take the clouds' shade on average, not of each cloud.
+- Baked light, probes and the maps of lamps' baked shadows show plants as they stand in still air, and probes show the ground dry and bare.
 
 ## What it talks to
 
@@ -45,6 +46,7 @@ weather.changeSeconds = 30.0f;
 |---|---|
 | See every field | [Settings](reference/settings.md) |
 | Plant what sways | [Make a terrain](recipes/make-a-terrain.md) |
+| Know how the clouds, the rain, the snow, the air and a flash are made | [Inside the weather](weather/inside.md) |
 | Know how the weather is heard | [Inside audio](audio/inside.md#the-weather) |
 | Know how the shadows of what sways are kept apart | [Inside the lighting](render/lighting-inside.md#shadow-atlas) |
 

@@ -159,13 +159,13 @@ TEST("the map of what the rain falls on shows each fixed thing but a plant, in s
     ListedWorld world = field(stage);
     world.objects.draws[MIDDLE].sway = 0.5f;
     Walk walk(stage, world);
-    Rain& rain = walk.lit.weather().rain;
+    float& rain = walk.lit.weather().now.rain;
     glm::vec3 eye(0.0f, 2.0f, 4.0f);
     walk.lit.standAt(eye);
     REQUIRE(walk.draw());
     CHECK(!walk.plan.seesOpenSky());
 
-    rain.fall = 1.0f;
+    rain = 1.0f;
     world.next();
     CHECK(walk.draw());
     CHECK(walk.plan.seesOpenSky());
@@ -181,13 +181,13 @@ TEST("the map of what the rain falls on shows each fixed thing but a plant, in s
     }
     CHECK(right);
 
-    rain.fall = 0.0f;
+    rain = 0.0f;
     // To places that LayersShown looks at, whichever way its lattice runs.
     const std::vector<uint32_t> moved = {MIDDLE - 3 * ROW - 3, MIDDLE - 3 * ROW + 3, MIDDLE + 3 * ROW - 3, MIDDLE + 3 * ROW + 3};
     for (const uint32_t o : moved) world.move(o, world.objects.bounds[o].center() * (9.6f / 9.0f), 0.4f);
     world.next(moved);
     CHECK(walk.draw());
-    rain.fall = 1.0f;
+    rain = 1.0f;
     world.next();
     CHECK(walk.draw());
 }

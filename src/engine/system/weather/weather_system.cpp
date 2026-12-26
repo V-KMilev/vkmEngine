@@ -25,10 +25,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-WeatherCourse courseTo(const WeatherSettings& from, const WeatherSettings& to, double seconds, const glm::dvec2& travel, const Rain::Ground& ground) {
-    return {from, to, seconds, travel, ground.wet, ground.pools};
-}
-
 void follow(FrameContext& ctx) {
     WeatherSettings& asked = ctx.scene.environment().weather;
     WeatherForecast& forecast = ctx.scene.state<WeatherForecast>();
@@ -36,17 +32,21 @@ void follow(FrameContext& ctx) {
     const double seconds = worldTime(ctx.net, ctx.clock);
     asked.limit();
     if (!course) {
-        // As if it had always been so, which every end finds alike.
-        course = courseTo(asked, asked, 0.0, glm::dvec2(0.0), Rain::Ground::under(asked.rain));
+        // The wind has blown since the clock began, which every end finds alike.
+        course = settled(asked, seconds, glm::dvec2(asked.windVelocity()) * seconds);
         ++forecast.changes;
     } else if (!decides) {
         // The server decides the weather, whatever is asked for here.
         asked = course->to;
-    } else if (course->to != asked) {
-        const WeatherData before = WeatherData::on(*course, seconds);
-        course = ctx.clock.isWorldPlayed()
-            ? courseTo(before.now, asked, seconds, before.wind.travel, before.rain.ground)
-            : courseTo(asked, asked, seconds, before.wind.travel, Rain::Ground::under(asked.rain));
+    } else if (course->to != asked || drawn || atOnce) {
+        WeatherData before = WeatherData::on(*course, seconds);
+        // Other seconds alone are no change of the weather.
+        before.now.changeSeconds = asked.changeSeconds;
+        // In the middle of play the world may wait for a mesh.
+        const bool glides = !atOnce && (ctx.clock.isWorldPlayed() || ctx.clock.isWorldWaiting());
+        course = glides
+            ? WeatherCourse{before.now, asked, seconds, before.wind.travel, before.ground}
+            : settled(asked, seconds, before.wind.travel);
         ++forecast.changes;
     }
     ctx.scene.state<WeatherData>() = WeatherData::on(*course, seconds);
