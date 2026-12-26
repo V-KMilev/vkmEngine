@@ -452,7 +452,7 @@ void EditorSystem::publishChrome(EditorContext& ec) {
     HostChrome::EffectPreview& fx = chrome.effectPreview;
     fx         = m_state.document.effects;
     fx.playing = fx.playing && !m_play.isPlaying();
-    if (fx.playing && !fx.all) fx.roots = m_state.document.selection.entities();
+    if (fx.playing) fx.roots = m_state.document.selection.entities();
     chrome.display = displayedView(m_state.project.display, ec.input.gameHasViewport());
     // The roots only. HierarchySystem marks their subtrees.
     chrome.hiddenInView = m_state.document.hiddenInView;

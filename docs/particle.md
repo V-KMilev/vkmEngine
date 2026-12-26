@@ -38,7 +38,7 @@ An emitter that stays can fire its burst again and again, as the smoke at a muzz
 get<ParticleEmitter>().bursting = true;
 ```
 
-How many particles a burst has stays in the prefab, as its `burst`. The editor's preview plays what is selected and all under it, and a burst whether it fires on start or waits for a behavior.
+How many particles a burst has stays in the prefab, as its `burst`. While you edit, every effect of the scene plays, but a burst fires only for what is selected and all under it, over and over, whether it fires on start or waits for a behavior.
 
 Some things are easy to get wrong:
 
@@ -61,7 +61,7 @@ Some things are easy to get wrong:
 - **[ecs](ecs.md)** says where each emitter is in this frame. A hidden emitter shows nothing.
 - **[physics](physics.md)** answers the rays of particles that collide.
 - **[render](render.md)** draws the particles, and takes the light they give off.
-- **[editor](editor.md)** previews the selected effect while the game does not run.
+- **[editor](editor.md)** plays the effects while the game does not run. An emitter's card holds, restarts and stops them.
 
 ## Go deeper
 

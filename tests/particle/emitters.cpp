@@ -202,20 +202,23 @@ TEST("a hidden emitter keeps no particles, and a burst that came due meanwhile f
     CHECK(shownAgain == std::vector<size_t>{0, 0, 0});
 }
 
-TEST("a preview plays an effect over and over while the world stands still, a burst that waits for code too, and leaves the emitter as it was") {
+TEST("a preview plays every effect while the world stands still, but the bursts of the chosen ones alone, over and over, and leaves the emitters as they were") {
     Game game;
     Scene& scene = game.scene();
-    const EntityId puff = addEmitter(scene);
+    const EntityId puff   = addEmitter(scene);
+    const EntityId other  = addEmitter(scene, {5.0f, 0.0f, 0.0f});
+    const EntityId steady = addEmitter(scene, {10.0f, 0.0f, 0.0f});
+    scene.get<ParticleEmitter>(steady).rate = 10.0f;
     ParticleEmitter& emitter = scene.get<ParticleEmitter>(puff);
     emitter.emitting     = false;
     emitter.burst        = 20;
     emitter.burstOnStart = false;
     emitter.lifetime     = {0.5f, 0.5f};
+    scene.get<ParticleEmitter>(other) = emitter;
 
     HostChrome& chrome = game.engine().chrome();
-    chrome.authoring             = true;
-    chrome.effectPreview.playing = true;
-    chrome.effectPreview.all     = true;
+    chrome.authoring           = true;
+    chrome.effectPreview.roots = {puff};
     // Every frame then takes the longest step of a preview, a tenth of a second, however short the frame is.
     game.clock().setHostScale(1e9f);
 
@@ -227,7 +230,9 @@ TEST("a preview plays an effect over and over while the world stands still, a bu
         CHECK((alive == 0 || alive == 20));
         bursts += before == 0 && alive == 20;
         before = alive;
+        CHECK(particlesOf(seen, other).empty());
     }, 0);
+    CHECK(!particlesOf(seen, steady).empty());
 
     // It lives for half a second and rests for a little more.
     CHECK(bursts >= 3);

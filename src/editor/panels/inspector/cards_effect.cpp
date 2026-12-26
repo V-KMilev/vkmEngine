@@ -50,7 +50,7 @@ void drawEffectPreviewControls(HostChrome::EffectPreview& effects) {
     ImGui::SameLine(0, gap);
     ImGui::AlignTextToFramePadding();
     checkbox("All", &effects.all);
-    ImGui::SetItemTooltip("Every emitter in the scene, not only the selection and what is under it");
+    ImGui::SetItemTooltip("Every emitter in the scene, not only the selection and what is under it. A burst fires for the selection alone");
 }
 
 void drawEmission(Rows<ParticleEmitter>& c) {

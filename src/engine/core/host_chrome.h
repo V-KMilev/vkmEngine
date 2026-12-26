@@ -34,10 +34,10 @@ struct HostChrome {
      * @brief What of the world's effects an authoring host plays while the world stands still.
      */
     struct EffectPreview {
-        bool                  playing  = false;
+        bool                  playing  = true;
         bool                  paused   = false;  ///< Held where they are, still drawn.
-        bool                  all      = false;  ///< Every emitter, not only those under `roots`.
-        std::vector<EntityId> roots;             ///< Whose subtrees play.
+        bool                  all      = true;   ///< Every emitter, not only those under `roots`.
+        std::vector<EntityId> roots;             ///< Whose subtrees play, and the only ones whose bursts fire, over and over.
         uint64_t              restarts = 0;      ///< A change starts them over.
     };
 
