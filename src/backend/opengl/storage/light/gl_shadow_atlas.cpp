@@ -99,11 +99,10 @@ void GLShadowAtlas::init(uint32_t layerRes) {
     m_tileSignature.assign(SHADOW_TILES_2D, 0);
     m_tiles.assign(SHADOW_TILES_2D, TileRect{});
 
-    // A bound sampler replaces every sampling parameter of its unit, so both carry the atlas's filtering and clamp. They outlive a resize.
+    // A bound sampler replaces every sampling parameter of its unit, so it carries the atlas's filtering and clamp. It outlives a resize.
     if (!m_cmpSampler) {
         // The cubes are compared alike, clamped on the third axis too, which a cube lookup can reach at an edge.
         m_cmpSampler = std::make_unique<Vkm::OpenGL::Sampler>("shadow_compare", comparing());
-        m_rawSampler = std::make_unique<Vkm::OpenGL::Sampler>("shadow_raw", Vkm::OpenGL::Sampling{});
     }
 
     // Made when first drawn into (beginSunLayer).
@@ -348,9 +347,7 @@ void GLShadowAtlas::bind2D(uint32_t unit) const {
 }
 
 void GLShadowAtlas::bind2DRaw(uint32_t unit) const {
-    if (!m_atlas2D) return;
-    m_atlas2D->bindSlot(unit);
-    m_rawSampler->bindSlot(unit);
+    if (m_atlas2D) m_atlas2D->bindSlot(unit);
 }
 
 void GLShadowAtlas::bindCubes(uint32_t unit) const {

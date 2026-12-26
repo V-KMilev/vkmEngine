@@ -143,11 +143,7 @@ class GLShadowAtlas {
          */
         void bind2D(uint32_t unit) const;
 
-        /**
-         * @brief Binds the 2D atlas for a plain sampler2D.
-         *
-         * @param unit Texture unit to bind the atlas and its non-comparing sampler to.
-         */
+        /// Binds the 2D atlas for a plain sampler2D, without a sampler object: one left on the unit would read the decals' maps there without their mips.
         void bind2DRaw(uint32_t unit) const;
 
         /**
@@ -245,9 +241,8 @@ class GLShadowAtlas {
         std::unique_ptr<Vkm::OpenGL::Texture> m_sunLayers;  ///< A layer per cascade, side by side; none until a sun first draws something fixed, nor after releaseSunLayers().
         std::unique_ptr<Vkm::OpenGL::Texture> m_cubes;      ///< A layer per point caster.
 
-        // Samplers, not the texture's compare mode, so one pass reads a shadow map while another reads depth.
+        // A sampler, not the texture's compare mode, so one pass reads a shadow map while another reads depth.
         std::unique_ptr<Vkm::OpenGL::Sampler> m_cmpSampler;
-        std::unique_ptr<Vkm::OpenGL::Sampler> m_rawSampler;
 };
 
 } // namespace Vkm::Engine

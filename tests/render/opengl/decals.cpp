@@ -638,6 +638,28 @@ TEST("a decal looks the same on a see-through surface as on an opaque one, its c
     }
 }
 
+TEST("a decal whose normals change within a pixel lies on the floor without grain") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    addFloor(scene, shapes, material(r, "test:floor", glm::vec3(0.3f)));
+    addSun(scene);
+    MaterialAsset rough;
+    rough.albedo        = glm::vec4(0.6f, 0.6f, 0.6f, 1.0f);
+    rough.roughness     = 0.8f;
+    // Tilted one way and the other by turns, which is flat on average.
+    rough.normalTexture = texture(r, "test:rough", 256, TextureUsage::Normal, [](uint32_t x, uint32_t y) {
+        return glm::vec4((x + y) % 2 == 0 ? 0.9f : 0.1f, 0.5f, 0.0f, 0.0f);
+    });
+    stain(scene, r.add(std::move(rough), "test:rough_paint"), glm::vec3(0.0f), glm::vec3(1.0f));
+    const EntityId eye = addEye(scene, {0.0f, 5.0f, 5.0f}, {0.0f, 0.0f, 0.0f});
+
+    const float grain = spreadAt(screen.shot(), scene, eye, {0.3f, 0.0f, 0.2f});
+    std::printf("  the pixels stray %.1f\n", static_cast<double>(grain));
+    CHECK(grain < 1.0f);
+}
+
 TEST("a decal whose map cannot load shows the missing-texture checker") {
     Screen screen;
     Scene& scene = screen.scene();
