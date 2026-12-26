@@ -73,7 +73,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [Physics](physics/using.md)
 
-- **Bodies**, dynamic, kinematic or static, with box, capsule, mesh and terrain colliders - a mesh never meets a mesh, and gravity is at most about 2 g.
+- **Bodies**, dynamic, kinematic or static, with box, capsule, mesh and terrain colliders - a mesh never meets a mesh, and gravity is at most about 3 g.
 - **The same result every time**, bit for bit, on any number of threads.
 - **Triggers**, collision layers, contact events, and bodies at rest that cost next to nothing.
 - **Belts**: a body whose surface runs along itself, as a conveyor's or a moving walkway's, carries what lies on it, a character too.

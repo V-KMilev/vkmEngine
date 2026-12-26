@@ -179,15 +179,19 @@ TEST("a tick longer than vkmPhysics takes is stepped in equal steps, so a body f
     CHECK(countInLog("the physics does not step") == 0);
 }
 
+TEST("a dynamic body falls where the scene's gravity points, up to three times the earth's, rests on what is there and sleeps, whatever its scale") {
+    for (const glm::vec3& gravity : {PhysicsSettings{}.gravity, glm::vec3(4.0f, 0.0f, 0.0f), glm::vec3(0.0f, -30.0f, 0.0f)}) {
         Game game;
         Scene& scene = game.scene();
         scene.physics().gravity = gravity;
         const glm::vec3 down = glm::normalize(gravity);
         addBody(scene, 20.0f * down, box(glm::vec3(20.0f)), Physics::Motion::Static);
+        const EntityId crate = addCrate(scene, -6.0f * down);
         scene.get<Transform>(crate).scale = glm::vec3(3.0f);
 
         game.run(240, [&](int frame) {
             // Half a second of falling.
+            if (frame == 30) CHECK_NEAR(positionOf(scene, crate), -6.0f * down + 0.125f * gravity, 0.05f);
         });
 
         CHECK_NEAR(positionOf(scene, crate), -0.5f * down, 0.01f);

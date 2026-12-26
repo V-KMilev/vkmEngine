@@ -371,7 +371,7 @@ Makes an entity a body that the physics moves: how it moves, its material and it
 | `restitution` | `float` | `0.2` | 0 to 1 | Bounciness |
 | `friction` | `float` | `0.5` | 0 to 2 | How it grips what it slides on |
 | `surfaceVelocity` | `glm::vec3` | `{0, 0, 0}` | -1000 to 1000 | How fast its surface runs along itself, in its own axes, as a belt's: it carries what lies on it |
-| `gravityScale` | `float` | `1` | 0 to 2 | Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out |
+| `gravityScale` | `float` | `1` | 0 to 3 | Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out |
 | `layer` | `int` | `1` |  | The layer it is on, one bit; None collides with nothing |
 | `collidesWith` | `int` | `~0` |  | A pair collides only if each is in the other's layers |
 | `freezeRotation` | `bool` | `false` |  | Contacts never turn it |

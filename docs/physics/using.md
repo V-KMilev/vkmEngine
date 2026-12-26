@@ -29,7 +29,7 @@ The components are plain data under `src/engine/ecs/component/physics/`. The [re
 - a mesh or terrain part while it is `Dynamic`,
 - a mass that is not positive,
 - a box less than two centimeters across, or a capsule less than two centimeters thick (`Physics::MIN_SIZE`),
-- gravity stronger than about 2 g, once the body's `gravityScale` is applied,
+- gravity stronger than 30 m/s^2, about 3 g, once the body's `gravityScale` is applied,
 - a place more than a kilometer from the world's origin along an axis (`Physics::MAX_EXTENT`),
 - a speed above a kilometer a second, or a surface that runs faster.
 

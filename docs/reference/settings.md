@@ -112,7 +112,7 @@ The settings of the physics world, read in each fixed step. `#include "ecs/setti
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `gravity` | `glm::vec3` | `{0, -9.81, 0}` | -20 to 20 | The world's gravity: past vkmPhysics' MAX_ACCELERATION at a body's gravityScale, the body is left out |
+| `gravity` | `glm::vec3` | `{0, -9.81, 0}` | -30 to 30 | The world's gravity: past vkmPhysics' MAX_ACCELERATION at a body's gravityScale, the body is left out |
 | `subSteps` | `int` | `4` | 4 to 16 | The solve's sub-steps in each step of the physics, by default vkmPhysics' fewest, the cheapest it holds: more holds heavier loads, at more cost. A tick is one step, or several below 60 ticks a second |
 
 ## The project's
