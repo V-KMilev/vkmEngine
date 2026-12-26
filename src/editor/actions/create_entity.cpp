@@ -9,6 +9,7 @@
 
 #include "actions/asset_actions.h"
 #include "actions/copy_parent.h"
+#include "actions/entity_copy.h"
 #include "asset_labels.h"
 #include "base/math/axes.h"
 #include "base/math/ray.h"
@@ -57,9 +58,10 @@
 namespace Vkm::Engine::EditorActions {
 
 struct CreateKit {
-    Scene&           scene;
-    ResourceManager& resources;
-    EditorState&     state;
+    EditorCoreContext& ec;
+    Scene&             scene;
+    ResourceManager&   resources;
+    EditorState&       state;
 };
 
 namespace {
@@ -73,6 +75,8 @@ const glm::vec2 TOGGLE(64.0f, 32.0f);
 constexpr const char* WATER_TIP = "A pool on a material of its own. Set its Flow and stretch it: a river.";
 constexpr const char* SEA_TIP   = "Water taking all of the scene's waves";
 constexpr const char* SENSE_TIP = "A box that reports what moves into it (TriggerEvent) and blocks nothing";
+constexpr const char* READY_TIP = "A ready-made prefab, copied into the project's prefabs/effects: open it to change it";
+constexpr const char* BLAST_TIP = "Plays once and removes itself. A behavior places it where something blew up: prefabs/effects/explosion.json";
 
 void addTerrainBody(Scene& scene, EntityId entity, TerrainHandle terrain) {
     scene.add(entity, Terrain{terrain});
@@ -220,6 +224,12 @@ EntityId sea(CreateKit& kit) {
     return entity;
 }
 
+EntityId effect(CreateKit& kit, const char* file) {
+    PrefabInstance instance;
+    instance.source = EngineDefaults::effect(file);
+    return buildInstance(kit.ec, instance);
+}
+
 UIElement centered(const glm::vec2& size) {
     return UIElement::at({0.5f, 0.5f}, {0.0f, 0.0f}, size);
 }
@@ -259,6 +269,10 @@ constexpr std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)> KIND
     {K::Trigger,          "Trigger",           I::Colliders,  G::Physics,   SENSE_TIP, trigger},
     {K::ParticleEmitter,  "Particle Emitter",  I::Particle,   G::Effects,   nullptr,   made<Transform, ParticleEmitter>},
     {K::Decal,            "Decal",             I::Decal,      G::Effects,   nullptr,   made<Transform, Decal>},
+    {K::Campfire,         "Campfire",          I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::CAMPFIRE); }},
+    {K::Torch,            "Torch",             I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::TORCH); }},
+    {K::Smoke,            "Smoke",             I::Particle,   G::Effects,   READY_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::SMOKE); }},
+    {K::Explosion,        "Explosion",         I::Particle,   G::Effects,   BLAST_TIP, [](CreateKit& kit) { return effect(kit, EngineDefaults::Effects::EXPLOSION); }},
     {K::AudioSource,      "Audio Source",      I::Audio,      G::Audio,     nullptr,   made<Transform, AudioSource>},
     {K::AudioListener,    "Audio Listener",    I::Listener,   G::Audio,     nullptr,   made<Transform, AudioListener>},
     {K::UICanvas,         "UI Canvas",         I::UICanvas,   G::UI,        nullptr,   [](CreateKit& kit) { return UI::canvas(kit.scene, {}); }},
@@ -286,6 +300,7 @@ static_assert(rowsInOrder(), "every EntityKind has its row in KINDS, in order");
 EntityId build(CreateKit& kit, EntityKind kind) {
     const EntityKindRow& row = KINDS[static_cast<size_t>(kind)];
     const EntityId entity    = row.build(kit);
+    if (!entity) return {};
     // Replaces a name that the builder gave.
     kit.scene.getOrAdd<Name>(entity) = makeName(row.name);
     return entity;
@@ -391,8 +406,9 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
         state.shell.toasts.push(ToastKind::Warning, message);
         return {};
     }
-    CreateKit kit{scene, resources, state};
+    CreateKit kit{ec, scene, resources, state};
     const EntityId entity = build(kit, kind);
+    if (!entity) return {};
 
     Transform* placed = scene.tryGet<Transform>(entity);
     if (placed && !parent && kind != EntityKind::Terrain && kind != EntityKind::Sea) {

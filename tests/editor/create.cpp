@@ -13,10 +13,13 @@
 #include "actions/edit_actions.h"
 #include "base/math/axes.h"
 #include "base/math/rotation.h"
+#include "ecs/component/effect/decal.h"
+#include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/light.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
+#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -28,7 +31,11 @@
 #include "engine_defaults.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
+#include "io/asset/material_file.h"
+#include "io/asset/texture_uses.h"
 #include "io/project/roots.h"
+#include "io/scene/prefab.h"
+#include "io/scene/scene_names.h"
 #include "io/scene/scene_serializer.h"
 #include "system/async_loader/async_loader_system.h"
 #include "undo/component_edit.h"
@@ -120,7 +127,6 @@ TEST("a new entity stands on the first surface the view looks at, in front of a 
         glm::vec3(50.0f, 1.0f, 0.0f) + glm::normalize(glm::vec3(0.0f, 1.0f, 1.0f)) * 7.0f,
         1e-4f
     );
-}
 
     // A wall whose face is at x = 200, looked at high up and just above the ground.
     block(desk, {200.5f, 5.0f, 0.0f}, {1.0f, 10.0f, 10.0f});
@@ -241,6 +247,7 @@ TEST("Create gives each physics entity the shape and the look that it needs, in 
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
+    const EntityId cube  = createEntity(desk.ec, EntityKind::Cube);
     const EntityId block = createEntity(desk.ec, EntityKind::StaticBody);
     const EntityId zone  = createEntity(desk.ec, EntityKind::Trigger);
     for (const EntityId body : {block, zone}) {
@@ -395,4 +402,48 @@ TEST("the first Create of a shape takes its file into the project, so that a sce
         if (shape.mesh) CHECK(!assets.get(shape.mesh).vertices.empty());
     });
     CHECK(meshes == 4u);
+}
+
+TEST("a ready-made effect comes as a prefab of the project's own, with all that it names cooked, and one undo takes it back") {
+    const fs::path root = openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    Scene& scene = desk.scene();
+    ResourceManager& resources = desk.resources();
+    const auto comesCooked = [&](const std::string& name, const std::string& use) {
+        const std::optional<TableRow> row = AssetFolder::engine().find(name, use);
+        return row && AssetFolder::engine().isCurrent(*row) && fs::exists(root / AssetName::fileOf(name));
+    };
+    const auto mapsComeCooked = [&](const MaterialAsset& material) {
+        for (const TexField& map : MATERIAL_TEXTURE_FIELDS) {
+            const TextureHandle texture = material.*map.member;
+            if (!texture) continue;
+            CHECK(comesCooked(resources.get(texture).name(), materialMapUse(map.member, material, resources).spelled()));
+        }
+    };
+    for (const EntityKind kind : {EntityKind::Campfire, EntityKind::Torch, EntityKind::Smoke, EntityKind::Explosion}) {
+        const EntityId effect = createEntity(desk.ec, kind);
+        REQUIRE(static_cast<bool>(effect));
+        const std::string file = scene.get<PrefabInstance>(effect).source;
+        const auto prefab = Prefab::document(file);
+        REQUIRE(prefab != nullptr);
+        for (const auto& [type, name] : SceneSerializer::assetNames(*prefab)) CHECK(comesCooked(name, ""));
+        REQUIRE(awaitAsyncLoads(resources));
+        size_t emitters = 0;
+        scene.forEach<ParticleEmitter>([&](EntityId, const ParticleEmitter& emitter) {
+            ++emitters;
+            if (emitter.texture) CHECK(comesCooked(resources.get(emitter.texture).name(), textureUseOf(emitter, "texture").spelled()));
+            if (emitter.normalMap) CHECK(comesCooked(resources.get(emitter.normalMap).name(), textureUseOf(emitter, "normalMap").spelled()));
+        });
+        CHECK(emitters > 0u);
+        scene.forEach<Mesh>([&](EntityId, const Mesh& shape) { mapsComeCooked(resources.get(shape.material)); });
+        scene.forEach<Decal>([&](EntityId, const Decal& decal) { mapsComeCooked(resources.get(decal.material)); });
+        undo(desk.ec);
+        CHECK(!scene.isAlive(effect));
+        CHECK(fs::exists(root / file));
+    }
+
+    // The project's own file at the path of an effect stays: here the torch is a plume of smoke.
+    writeText(root / "prefabs/effects/torch.json", readText(root / "prefabs/effects/smoke.json"));
+    CHECK(scene.has<ParticleEmitter>(createEntity(desk.ec, EntityKind::Torch)));
 }

@@ -45,9 +45,24 @@ inline constexpr EngineImage STUDIO          {"assets/editor/studio.hdr", Textur
 inline constexpr EngineImage EDITOR_MARK     {"assets/logo/vkm_engine_mark.png", TextureUsage::Data, EngineReader::Editor};
 inline constexpr EngineImage NEUTRAL_GRADING {"assets/grading/neutral.png", TextureUsage::Data, EngineReader::Editor};                  ///< The grading strip that changes nothing. Render Settings copies it into a project.
 
+// What the effects of Create draw with (EngineDefaults::effect). They are copied into a project with the effect.
+inline constexpr EngineImage EFFECT_FLAMES             {"assets/effects/flames.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_FIREBALL           {"assets/effects/fireball.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_SMOKE              {"assets/effects/smoke.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_SMOKE_NORMAL       {"assets/effects/smoke_normal.png", TextureUsage::Normal, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_BLAST_SMOKE        {"assets/effects/blast_smoke.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_BLAST_SMOKE_NORMAL {"assets/effects/blast_smoke_normal.png", TextureUsage::Normal, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_DEBRIS             {"assets/effects/debris.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_SCORCH             {"assets/effects/scorch.png", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_WOOD               {"assets/effects/fire.glb:img0", TextureUsage::Color, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_WOOD_NORMAL        {"assets/effects/fire.glb:img1", TextureUsage::Normal, EngineReader::Editor};
+inline constexpr EngineImage EFFECT_WOOD_GLOW          {"assets/effects/fire.glb:img2", TextureUsage::Color, EngineReader::Editor};
+
 /// Every image above, for the build of the engine to cook.
 inline constexpr std::array ALL = {
     BRDF_TABLE, MISSING, LOGO, IDENT_SHAPE, IDENT_GLOW, IDENT_CAPTION, STUDIO, EDITOR_MARK, NEUTRAL_GRADING,
+    EFFECT_FLAMES, EFFECT_FIREBALL, EFFECT_SMOKE, EFFECT_SMOKE_NORMAL, EFFECT_BLAST_SMOKE, EFFECT_BLAST_SMOKE_NORMAL, EFFECT_DEBRIS, EFFECT_SCORCH,
+    EFFECT_WOOD, EFFECT_WOOD_NORMAL, EFFECT_WOOD_GLOW,
 };
 
 } // namespace EngineImages

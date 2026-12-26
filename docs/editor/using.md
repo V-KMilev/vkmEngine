@@ -67,6 +67,8 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 **All basic shapes share one material,** and all cubes one mesh. They are the engine's own files, copied into the project the first time a scene uses them ([The engine's own files](../pipeline/importing.md#the-engines-own-files)). To give a shape a material of its own, use **Duplicate** on the Mesh card, or **New** in the Assets window. The next save writes it into `assets/materials/`. A material that is part of a model cannot be changed, so the card then has **Edit a Copy** instead, which gives the entity a `.material` of its own and opens it.
 
+**Create > Effects** has four that are ready-made: a campfire, a torch, a plume of smoke and an explosion. Each is a prefab with the pictures and the sounds that it needs, copied into the project's `prefabs/effects/` the first time you create one. So a change to the copy shows in every campfire of the project, and [a behavior can place one](../recipes/moving-and-acting.md#make-a-prefab-appear). The explosion plays once and is gone.
+
 ## Settings
 
 - **What belongs to the scene** is the **World** row at the top of the Hierarchy: the sky, the fog, the acoustics, the waves, the baked light and the physics. It is saved and undone with the scene.

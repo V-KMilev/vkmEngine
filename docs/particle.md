@@ -22,6 +22,8 @@ They are only for the eye. Nothing in the game's rules should depend on a partic
 
 ## Making an effect
 
+The quickest start is one of [the editor's ready-made effects](editor/using.md#creating): a campfire, a torch, a plume of smoke or an explosion. Create it, open its prefab and change what you like. Its pictures serve your own emitters too.
+
 Most effects are prefabs that a behavior places where something happened. For one puff, turn `emitting` off, set a `burst`, and turn `destroyWhenSpent` on. The effect then fires once and removes itself, and the behavior needs one line:
 
 ```cpp

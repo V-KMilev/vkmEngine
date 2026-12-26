@@ -49,6 +49,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Additive, lit and distorting** particles; billboards, stretched cards and trails.
 - **Flipbooks**, normal-mapped smoke, soft edges, half-resolution smoke where it piles up.
 - **Collision** with bodies, an **emitter light**, and effects that remove themselves when spent.
+- **Ready-made effects**: a campfire, a torch, a plume of smoke and an explosion, from the editor's Create.
 
 ## Water
 

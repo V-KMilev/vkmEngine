@@ -21,6 +21,16 @@ inline constexpr const char* SCENE      = "assets/scenes/default.json";         
 inline constexpr const char* WATER_LOOK = "assets/materials/water.material";    ///< Copied for each Water that Create makes. No scene names the original.
 inline constexpr const char* SEA_LOOK   = "assets/materials/sea.material";      ///< Copied for each Sea that Create makes. No scene names the original.
 
+/// The ready-made effects of Create, each a prefab beside the pictures, the sounds and the models that it names.
+namespace Effects {
+
+inline constexpr const char* CAMPFIRE  = "assets/effects/campfire.json";
+inline constexpr const char* TORCH     = "assets/effects/torch.json";
+inline constexpr const char* SMOKE     = "assets/effects/smoke.json";
+inline constexpr const char* EXPLOSION = "assets/effects/explosion.json";  ///< Plays once and removes itself.
+
+} // namespace Effects
+
 /**
  * @brief The materials that previews are drawn with.
  *
@@ -43,6 +53,16 @@ inline constexpr const char* BONE = "assets/editor/bone.material";  ///< For a s
  */
 template<typename Asset>
 Handle<Asset> load(const std::string& name, ResourceManager& resources);
+
+/**
+ * @brief Copy one of the engine's effects into the project's `prefabs/effects/`, and every file that it names to the same path as in the engine.
+ *
+ * A prefab that the project already has there is left alone.
+ *
+ * @param file One of Effects.
+ * @return The prefab's path in the project. When a file could not be copied, the log says why and the prefab is not there.
+ */
+std::string effect(const std::string& file);
 
 /**
  * @brief Copy every file that the default scene names into the project.
