@@ -24,12 +24,12 @@ vec2 rippleGaussian(ivec2 bin, int field) {
 vec2 rippleFrequency(float k) {
     const float depth = u_waves.spectrum.z;
     if (depth <= 0.0) {
-        const float omega = sqrt(WAVE_GRAVITY * k);
-        return vec2(omega, 0.5 * WAVE_GRAVITY / omega);
+        const float omega = sqrt(GRAVITY * k);
+        return vec2(omega, 0.5 * GRAVITY / omega);
     }
     const float t     = tanh(min(k * depth, 20.0));
-    const float omega = sqrt(WAVE_GRAVITY * k * t);
-    return vec2(omega, WAVE_GRAVITY * (t + k * depth * (1.0 - t * t)) / (2.0 * omega));
+    const float omega = sqrt(GRAVITY * k * t);
+    return vec2(omega, GRAVITY * (t + k * depth * (1.0 - t * t)) / (2.0 * omega));
 }
 
 /// The height variance a square radian a meter of wavenumber @p k holds: JONSWAP, TMA's share where shallow, and the spread, over wavenumber.
@@ -45,7 +45,7 @@ float rippleDensity(vec2 k) {
 
     const float depth = u_waves.spectrum.z;
     if (depth > 0.0) {
-        const float w = omega * sqrt(depth / WAVE_GRAVITY);
+        const float w = omega * sqrt(depth / GRAVITY);
         energy *= w <= 1.0 ? 0.5 * w * w : (w < 2.0 ? 1.0 - 0.5 * (2.0 - w) * (2.0 - w) : 1.0);
     }
     const float along  = max(0.5 + 0.5 * dot(k, u_waves.spread.xy) / wavenumber, 0.0);

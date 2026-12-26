@@ -69,16 +69,16 @@ RenderSystem::update(FrameContext)
 | 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
 | 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
 | 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
-| 17 | Reflections | Screen-space reflections over the probe or sky's |
-| 18 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
-| 19 | Bloom | Compute: bright-pass and mip chain |
-| 20 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
-| 21 | Upscale | A scene smaller than the window, upscaled and sharpened |
-| 22 | Grid | The editor's grid and axes |
-| 23 | DebugLines | The debug lines over the tonemapped frame |
-| 24 | UI | The screen-space UI |
-| 25 | Splash | The startup logo over black |
-| 26 | Loading | The loading screen, in the host's viewport |
+| 18 | Reflections | Screen-space reflections over the probe or sky's |
+| 19 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
+| 20 | Bloom | Compute: bright-pass and mip chain |
+| 21 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
+| 22 | Upscale | A scene smaller than the window, upscaled and sharpened |
+| 23 | Grid | The editor's grid and axes |
+| 24 | DebugLines | The debug lines over the tonemapped frame |
+| 25 | UI | The screen-space UI |
+| 26 | Splash | The startup logo over black |
+| 27 | Loading | The loading screen, in the host's viewport |
 
 **The forward programs.** One fragment file, `shaders/opengl/scene/forward/pbr`, is built from modules by their job: `shading.glsl`, `lobes.glsl`, `direct_light.glsl`, `environment_light.glsl` and `output.glsl`. `GLForwardPrograms` builds a fixed set of variants of it. Within one variant, the material switches features at run time.
 

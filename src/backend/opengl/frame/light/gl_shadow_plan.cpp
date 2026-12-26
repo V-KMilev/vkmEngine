@@ -71,13 +71,14 @@ void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, ui
     m_sunShines = sunShines;
     orderLights(view);
     fitLights(view, mirror);
+    if (view.weather.rain.shows()) m_sunLayers.fitOpenSky(m_eye, *view.objects, mirror, m_data);
     cullCasters(view, mirror);
 }
 
 void GLShadowPlan::reset(const RenderView& view, uint32_t tileRes) {
     m_jobs2D.clear();
     m_jobsCube.clear();
-    m_sunLayers.clearJobs();
+    m_sunLayers.beginFrame();
     m_data            = ShadowUBOData{};
     m_sunLight        = -1;
     m_viewmodelShaded = false;
@@ -214,6 +215,13 @@ void GLShadowPlan::collectSurvivors(
         return w > 0.0f && glm::length(box.max - box.min) * texels < MIN_CASTER_TEXELS * w;
     };
 
+    // A kept layer has nothing that the wind bends now, and the open sky's nothing that rain and snow pass.
+    const auto leftOut = [&](uint32_t object) {
+        if (!job.layer) return false;
+        const bool openSky = job.layer->layer == OPEN_SKY_LAYER;
+        return openSky ? !objects.draws[object].stopsWeather() : objects.swaysNow(object);
+    };
+
     // The fixed ones first, as the scene lists them.
     scratch.survivors.clear();
     if (job.movingOnly) scratch.survivors = batch.fixedSurvivors;
@@ -221,7 +229,8 @@ void GLShadowPlan::collectSurvivors(
         const Math::AABB& box = objects.bounds[object];
         if (!Math::frustumIntersectsAABB(frustum, box)) return;
         if (!job.everySize && tooSmall(box)) return;
-        if (job.layer && (objects.swaysNow(object) || !job.layer->draws(box))) return;
+        if (job.layer && !job.layer->draws(box)) return;
+        if (leftOut(object)) return;
         scratch.survivors.push_back(object);
     };
     std::for_each(job.first, job.end, test);
@@ -245,7 +254,7 @@ void GLShadowPlan::signSurvivors(
     const RenderObjects& objects = *m_cullView->objects;
 
     uint64_t signature = signMatrix(job.viewProjection, batch.fixedPlaces);
-    bool sign = !job.layer;
+    bool sign = !job.layer || job.layer->movers;
     GLCasterLook look;
     scratch.grouped.clear();
     for (const uint32_t object : scratch.survivors) {
@@ -421,8 +430,8 @@ void GLShadowPlan::cullTask(size_t task) {
     if (task >= jobs2D + cubeFaces) {
         const size_t rect = task - jobs2D - cubeFaces;
         const SunLayerJob& job = m_sunLayers.jobs()[rect];
-        cull.first          = casters;
-        cull.end            = movers;
+        cull.first          = job.movers ? movers : casters;
+        cull.end            = job.movers ? castersEnd : movers;
         cull.viewProjection = job.lightVP;
         cull.edge           = job.rect.height;
         cull.underSun       = true;

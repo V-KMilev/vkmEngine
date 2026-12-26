@@ -24,6 +24,8 @@ const bool FEATURES = false;
 #include "../fade.glsl"
 #include "../direct_light.glsl"
 #include "../environment_light.glsl"
+#include "open_sky.glsl"
+#include "rain_rings.glsl"
 
 /// The water's scattering color, its strength in it; foam scatters none.
 vec3 g_scatter = vec3(0.0);
@@ -97,13 +99,20 @@ void main() {
     if (writeSurfaceView(s)) return;
     if (writeUnlit(s)) return;
 
-    sh.N        = normalize(TBN * s.normal);
+    sh.N = normalize(TBN * s.normal);
+    if (u_weather.rain.x > 0.0) {
+        const vec2 rings = rainOnWater(vWorldPos, Ng) * openToSky(vWorldPos);
+        sh.N = normalize(sh.N - vec3(rings.x, 0.0, rings.y));
+    }
     s.roughness = specularAA(sh.N, s.roughness);
     const vec2 dfg = shadingResponse(sh, s);
 
+    // A light spreads over the slopes of fine rings; the trace of what stands round has a spread of its own for them.
+    Surface lit   = s;
+    lit.roughness = sqrt(waterAlpha(s.roughness, 0.5 * fineSlope * fineSlope));
     // Lit from behind too: through a crest.
     uint count;
-    vec3 Lo = directLight(sh, s, true, count);
+    vec3 Lo = directLight(sh, lit, lit.roughness, true, count);
 
     vec3 ambientSpecular;
     vec3 FssEss;

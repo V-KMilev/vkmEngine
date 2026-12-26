@@ -1,5 +1,8 @@
 #include "pass/scene/gl_shadow_pass.h"
 
+#include <algorithm>
+#include <utility>
+
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/shader/shader.h"
 
@@ -9,6 +12,7 @@
 #include "asset/gl_mesh.h"
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
+#include "base/fnv1a.h"
 #include "base/profiler.h"
 #include "frame/gl_object_buffer.h"
 #include "frame/light/gl_shadow_plan.h"
@@ -35,7 +39,11 @@ void GLShadowPass::execute(GLFrameContext& ctx) {
         PROFILE_SCOPE("Shadow/Join");
         ctx.shadowPlan.finishCull();
     }
-    if (ctx.shadowPlan.jobs2D().empty() && ctx.shadowPlan.jobsCube().empty()) return;
+    const GLShadowPlan& plan = ctx.shadowPlan;
+    if (plan.jobs2D().empty() && plan.jobsCube().empty() && plan.layerJobs().empty()) {
+        ctx.shadowAtlas.withoutMovers();
+        return;
+    }
 
     m_tilesDrawn = 0;
     if (!uploadCasters(ctx)) {
@@ -78,8 +86,14 @@ bool GLShadowPass::uploadCasters(GLFrameContext& ctx) {
         const ShadowCasterBatch& batch = plan.batch2D(j);
         m_tiles2D[j] = place(batch, ctx.shadowAtlas.tileShows(jobs2D[j].slot, batch.signature));
     }
+    m_moversSigned = signMovers(plan);
+    const bool showsMovers = m_moversSigned == 0 || ctx.shadowAtlas.showsMovers(m_moversSigned);
+    if (m_moversSigned == 0) ctx.shadowAtlas.withoutMovers();
     m_layerRects.resize(plan.layerJobs().size());
-    for (size_t j = 0; j < m_layerRects.size(); ++j) m_layerRects[j] = place(plan.layerBatch(j), false);
+    for (size_t j = 0; j < m_layerRects.size(); ++j) {
+        const bool movers = plan.layerJobs()[j].movers;
+        m_layerRects[j] = place(plan.layerBatch(j), movers && showsMovers);
+    }
     const std::vector<ShadowCubeJob>& jobsCube = plan.jobsCube();
     m_tilesCube.resize(jobsCube.size() * 6);
     for (size_t j = 0; j < jobsCube.size(); ++j) {
@@ -97,6 +111,21 @@ bool GLShadowPass::uploadCasters(GLFrameContext& ctx) {
     m_list.upload(ctx.stream);
     ctx.objects.bind();
     return true;
+}
+
+uint64_t GLShadowPass::signMovers(const GLShadowPlan& plan) {
+    uint64_t signature = FNV1A_OFFSET_BASIS;
+    bool any = false;
+    for (size_t j = 0; j < plan.layerJobs().size(); ++j) {
+        const SunLayerJob& job = plan.layerJobs()[j];
+        if (job.layer != OPEN_SKY_LAYER) continue;
+        const ShadowCasterBatch& batch = plan.layerBatch(j);
+        any = any || (job.movers && !batch.order.empty());
+        // What lies under them is drawn anew.
+        if (!job.movers) ++m_heightsDrawn;
+        else signature = fnv1a64Words(&batch.signature, 1, signature);
+    }
+    return any ? std::max<uint64_t>(fnv1a64Words(&m_heightsDrawn, 1, signature), 1) : 0;
 }
 
 GLShadowPass::TileDraws GLShadowPass::addCasters(
@@ -157,8 +186,16 @@ void GLShadowPass::renderSunLayers(GLFrameContext& ctx) {
     const std::vector<SunLayerJob>& jobs = ctx.shadowPlan.layerJobs();
     if (jobs.empty()) return;
     Vkm::OpenGL::setDepthClamp(true);
+    bool overCopy = false;  // whether the copy for the movers is drawn into: their jobs come last
     for (size_t j = 0; j < jobs.size(); ++j) {
-        ctx.shadowAtlas.beginSunLayer(jobs[j].layer, jobs[j].rect, jobs[j].stale);
+        if (m_layerRects[j].first == REUSED) continue;
+        if (jobs[j].movers) {
+            Vkm::OpenGL::setScissorTest(false);
+            if (!std::exchange(overCopy, true)) ctx.shadowAtlas.beginMovers(m_moversSigned);
+            ctx.shadowAtlas.drawMoversIn(jobs[j].rect);
+        } else {
+            ctx.shadowAtlas.beginSunLayer(jobs[j].layer, jobs[j].rect, jobs[j].stale);
+        }
         // A texel of the layer is a place in the light's grid, so gl_FragCoord keys the dither as it is.
         beginTile(jobs[j].lightVP, glm::vec2(0.0f));
         drawTile(ctx.mirror, m_layerRects[j]);

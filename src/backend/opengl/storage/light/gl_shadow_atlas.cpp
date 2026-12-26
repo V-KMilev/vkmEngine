@@ -34,6 +34,11 @@ constexpr uint32_t MIN_SUN_LAYER_RES = 4 * SHADOW_ATLAS_MIN_TILE_RES;  ///< The 
 constexpr uint32_t SUN_LAYERS_SIDE = 2;  ///< How many cascades' sun layers a side of their texture holds.
 static_assert(SUN_LAYERS_SIDE * SUN_LAYERS_SIDE >= NUM_CASCADES, "A sun layer a cascade");
 
+void depthOnly(Vkm::OpenGL::FrameBuffer& target) {
+    target.setDrawBuffer(GL_NONE);
+    target.setReadBuffer(GL_NONE);
+}
+
 } // namespace
 
 static_assert(
@@ -238,27 +243,56 @@ void GLShadowAtlas::beginTile(uint32_t slot, uint64_t signature) {
     clearRect(m_fbo2D, tile.x, tile.y, tile.size, tile.size);
 }
 
+void GLShadowAtlas::makeHeights(
+    const char* name,
+    std::unique_ptr<Vkm::OpenGL::Texture>& heights,
+    Vkm::OpenGL::FrameBuffer& target
+) {
+    if (heights) return;
+    Vkm::OpenGL::Sampling wrapped;
+    wrapped.wrapS = GL_REPEAT;
+    wrapped.wrapT = GL_REPEAT;
+    heights = std::make_unique<Vkm::OpenGL::Texture>(
+        name,
+        Vkm::OpenGL::TextureShape{GL_TEXTURE_2D, GL_DEPTH_COMPONENT24, OPEN_SKY_RES, OPEN_SKY_RES},
+        wrapped
+    );
+    target.attach(GL_DEPTH_ATTACHMENT, *heights);
+    depthOnly(target);
+    // Bound before anything is copied into the map: a driver may take tens of milliseconds to bind one for drawing that it knows only as copied into.
+    target.bind();
+}
+
+void GLShadowAtlas::makeLayers(uint32_t layer) {
+    // Read only where the plan drew (ShadowUBOData::layerCount and openSky), so nothing clears them whole.
+    if (layer == OPEN_SKY_LAYER) {
+        makeHeights("shadow_open_sky", m_openSky, m_fboOpenSky);
+        return;
+    }
+    if (m_sunLayers) return;
+    const uint32_t side = SUN_LAYERS_SIDE * sunLayerResolution();
+    m_sunLayers = depthMap("shadow_sun_layers", side, side);
+    m_fboSunLayers.attach(GL_DEPTH_ATTACHMENT, *m_sunLayers);
+    depthOnly(m_fboSunLayers);
+    m_sunLayers->bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
+    m_cmpSampler->bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
+}
+
 void GLShadowAtlas::beginSunLayer(
     uint32_t layer,
     const SunLayerRect& rect,
     const std::vector<SunLayerRect>& stale
 ) {
-    const uint32_t edge = sunLayerResolution();
-    // Read only where the plan drew (ShadowUBOData::layerCount), so nothing clears it whole.
-    if (!m_sunLayers) {
-        m_sunLayers = depthMap("shadow_sun_layers", SUN_LAYERS_SIDE * edge, SUN_LAYERS_SIDE * edge);
-        m_fboSunLayers.attach(GL_DEPTH_ATTACHMENT, *m_sunLayers);
-        m_fboSunLayers.setDrawBuffer(GL_NONE);
-        m_fboSunLayers.setReadBuffer(GL_NONE);
-        m_sunLayers->bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
-        m_cmpSampler->bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
-    }
-    m_fboSunLayers.bind();
-    const uint32_t left = edge * (layer % SUN_LAYERS_SIDE);
-    const uint32_t foot = edge * (layer / SUN_LAYERS_SIDE);
+    makeLayers(layer);
+    const bool open = layer == OPEN_SKY_LAYER;
+    Vkm::OpenGL::FrameBuffer& target = open ? m_fboOpenSky : m_fboSunLayers;
+    target.bind();
+    const uint32_t left = open ? 0 : sunLayerResolution() * (layer % SUN_LAYERS_SIDE);
+    const uint32_t foot = open ? 0 : sunLayerResolution() * (layer / SUN_LAYERS_SIDE);
     const auto clear = [&](const SunLayerRect& place) {
-        clearRect(m_fboSunLayers, left + place.x, foot + place.y, place.width, place.height);
+        clearRect(target, left + place.x, foot + place.y, place.width, place.height);
     };
+    if (open) m_moversSignature = 0;
     if (stale.empty()) {
         clear(rect);
         return;
@@ -286,13 +320,34 @@ void GLShadowAtlas::beginSunLayer(
     Vkm::OpenGL::setScissorTest(true);
 }
 
+void GLShadowAtlas::beginMovers(uint64_t signature) {
+    makeHeights("shadow_open_sky_movers", m_moversOver, m_fboMovers);
+    m_moversOver->copyFrom(*m_openSky, 0, 0, 0, 1);
+    m_moversSignature = signature;
+    m_fboMovers.bind();
+}
+
+void GLShadowAtlas::drawMoversIn(const SunLayerRect& rect) {
+    Vkm::OpenGL::setViewport(
+        static_cast<int32_t>(rect.x),
+        static_cast<int32_t>(rect.y),
+        static_cast<int32_t>(rect.width),
+        static_cast<int32_t>(rect.height)
+    );
+}
+
 void GLShadowAtlas::releaseSunLayers(GLSpentTextures& spent) {
-    if (!m_sunLayers) return;
-    spent.add(std::move(*m_sunLayers));
-    m_sunLayers.reset();
+    spent.retire(m_sunLayers);
+}
+
+void GLShadowAtlas::releaseOpenSky(GLSpentTextures& spent) {
+    m_moversSignature = 0;
+    spent.retire(m_openSky);
+    spent.retire(m_moversOver);
 }
 
 glm::vec4 GLShadowAtlas::sunLayerUV(uint32_t layer) {
+    if (layer == OPEN_SKY_LAYER) return glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
     const float share = 1.0f / static_cast<float>(SUN_LAYERS_SIDE);
     return glm::vec4(
         static_cast<float>(layer % SUN_LAYERS_SIDE) * share,
@@ -341,9 +396,11 @@ void GLShadowAtlas::bind2D(uint32_t unit) const {
     if (!m_atlas2D) return;
     m_atlas2D->bindSlot(unit);
     m_cmpSampler->bindSlot(unit);
-    // Until there is a sun layer, the atlas stands in for it, unread: the driver checks every declared shadow sampler has a depth texture behind it.
+    // Until there is a sun layer or a rain, the atlas stands in for what they draw, unread: the driver checks that every declared sampler has a texture behind it.
     (m_sunLayers ? *m_sunLayers : *m_atlas2D).bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
     m_cmpSampler->bindSlot(GLBindings::ShadowTextureSlots::SUN_LAYERS);
+    const Vkm::OpenGL::Texture* heights = m_moversSignature != 0 ? m_moversOver.get() : m_openSky.get();
+    (heights ? *heights : *m_atlas2D).bindSlot(GLBindings::WeatherTextureSlots::OPEN_SKY);
 }
 
 void GLShadowAtlas::bind2DRaw(uint32_t unit) const {

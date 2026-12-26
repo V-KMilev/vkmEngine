@@ -9,6 +9,21 @@ bool tracesReflection(vec4 weight) {
     return dot(weight.rgb, vec3(1.0)) > 0.0;
 }
 
+/// Smoother than this, a pixel traced at full resolution reads its own hit alone, so that a mirror keeps its picture's pixels.
+const float MIRROR_ROUGHNESS = 0.09;
+
+uniform int u_film;  ///< How this program takes wet ground: FILM_NONE, FILM_LEFT or FILM_ALONE.
+
+/// Whether a surface of view-space normal @p n lies level, as the ground does.
+bool liesLevel(vec3 n) {
+    return dot(n, u_camera.view[1].xyz) > 0.985;
+}
+
+/// Whether the hit of a pixel of normal @p n and @p roughness is one of those traced apart: wet ground is so flat and blurred that a ray stands for four pixels.
+bool onFilm(vec3 n, float roughness) {
+    return u_film != FILM_NONE && roughness >= MIRROR_ROUGHNESS && liesLevel(n);
+}
+
 /// Linear view depth at @p texel, the sky past anything a ray reaches.
 float sceneDepthAt(ivec2 texel) {
     return linearSceneDepth(texelFetch(u_sceneDepth, texel, 0).r, u_camera.invProjection);

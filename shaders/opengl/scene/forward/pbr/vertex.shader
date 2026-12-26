@@ -23,6 +23,7 @@ flat out uint vViewmodel;     ///< Drawn through the viewmodel projection: its l
 flat out uint vFade;          ///< How the eye's draw fades it (fade.glsl).
 flat out uint vLandsOn;       ///< Which decals land on it (objectLandsOn).
 flat out vec3 vTint;          ///< What its albedo is multiplied by (objectColor).
+flat out uint vHoldsWater;    ///< Whether puddles stand on it (objectHoldsWater).
 #ifdef BAKED
 out vec2      vLightmapUV;    ///< Where in its lightmap page.
 flat out int  vLightmapPage;  ///< Which page, -1 for none.
@@ -63,6 +64,7 @@ void main() {
     vFade      = instanceFade();
     vLandsOn   = objectLandsOn(instanceObject());
     vTint      = objectColor(instanceObject());
+    vHoldsWater = u_weather.rain.z > 0.0 && objectHoldsWater(instanceObject()) ? 1u : 0u;
 
 #ifdef BAKED
     vLightmapUV   = vec2(0.0);

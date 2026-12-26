@@ -2,7 +2,7 @@
 
 #include "color.glsl"
 #include "constants.glsl"
-#include "fog.glsl"
+#include "fragment_fog.glsl"
 #include "surface.glsl"
 
 layout(location = OUT_COLOR) out vec4 FragColor;

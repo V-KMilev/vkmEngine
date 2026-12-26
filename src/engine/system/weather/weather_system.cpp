@@ -34,10 +34,12 @@ void follow(FrameContext& ctx) {
     const double seconds = worldTime(ctx.net, ctx.clock);
     std::optional<WeatherCourse>& course = ctx.scene.state<Forecast>().course;
     if (!course) {
-        course = WeatherCourse{asked, asked, seconds};
+        course = WeatherCourse{asked, asked, seconds, glm::dvec2(0.0), Rain::Ground::under(asked.rain)};
     } else if (course->to != asked) {
         const WeatherData before = course->at(seconds);
-        course = WeatherCourse{ctx.clock.isWorldPlayed() ? before.now : asked, asked, seconds, before.wind.travel};
+        course = ctx.clock.isWorldPlayed()
+            ? WeatherCourse{before.now, asked, seconds, before.wind.travel, before.rain.ground}
+            : WeatherCourse{asked, asked, seconds, before.wind.travel, Rain::Ground::under(asked.rain)};
     }
     ctx.scene.state<WeatherData>() = course->at(seconds);
 }

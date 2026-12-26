@@ -163,6 +163,40 @@ TEST("the clouds drift on a still day and faster with the wind, and gather over 
     CHECK(course.at(108.0).clouds.cover == 0.8f);
 }
 
+TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops, and dry up") {
+    WeatherCourse course;
+    course.from.changeSeconds = course.to.changeSeconds = 0.0f;
+    course.to.rain = 1.0f;
+    CHECK(course.at(0.0).clouds.cover == 1.0f);
+    const auto ground = [&](double seconds) { return course.at(seconds).rain.ground; };
+    CHECK(ground(0.0).wet == 0.0f);
+    CHECK(ground(15.0).wet > 0.9f);
+    CHECK(ground(15.0).pools < 0.4f);
+    CHECK(ground(180.0).pools > 0.9f);
+    // The lightest rain wets it whole too, if it lasts.
+    WeatherSettings drizzle;
+    drizzle.rain = 0.1f;
+    CHECK(WeatherGround::under(drizzle).wet == 1.0f);
+
+    WeatherCourse after = course;
+    after.from   = course.to;
+    after.to     = course.from;
+    after.start  = 180.0;
+    after.ground = ground(180.0);
+    const Rain dry = after.at(480.0).rain;
+    CHECK(after.at(181.0).rain.shows());
+    CHECK(dry.fall == 0.0f);
+    CHECK(dry.ground.wet < 0.1f);
+    CHECK(dry.ground.pools > dry.ground.wet);
+    CHECK(WeatherData::on(after, 180.0 + 1800.0).ground.isBare());
+    // As they were asked for bit by bit, as every frame does.
+    WeatherCourse later = after;
+    later.start  = 300.0;
+    later.from   = after.to;
+    later.ground = after.at(300.0).rain.ground;
+    CHECK_NEAR(later.at(480.0).rain.ground.pools, dry.ground.pools, 1e-3f);
+}
+
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {
     Wind wind;
     wind.velocity = {3.0f, -8.0f};

@@ -2,14 +2,19 @@
 
 #include "weather.glsl"
 
-/// The wind's speed at @p point on the XZ plane, its gusts included.
-float windSpeedAt(vec2 point) {
+/// How much faster than between its gusts the wind blows at @p point on the XZ plane: 1 in still air.
+float gustAt(vec2 point) {
     float gust = 0.0;
     for (int i = 0; i < GUST_WAVES; ++i) {
         const vec4 wave = u_weather.gusts[i];
         gust += wave.w * sin(dot(wave.xy, point) - wave.z);
     }
-    return u_weather.wind.z * (1.0 + u_weather.wind.w * gust);
+    return 1.0 + u_weather.wind.w * gust;
+}
+
+/// The wind's speed at @p point, its gusts included.
+float windSpeedAt(vec2 point) {
+    return u_weather.wind.z * gustAt(point);
 }
 
 /// Where the wind moves @p at, a point of a plant in still air. The plant stands on @p foot and bends by @p sway (MaterialAsset::sway).

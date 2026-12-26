@@ -68,7 +68,7 @@ struct ShadowCasterBatch {
     std::vector<uint32_t>  order;
     std::vector<ShadowRun> runs;  ///< The groups of `order`: the solid runs first, then the cut runs, those of one material together.
 
-    uint64_t signature = 0;  ///< A hash of the matrix and of each survivor. Zero, drawn in every frame, for a batch with a posed caster or of a sun layer's rectangle.
+    uint64_t signature = 0;  ///< A hash of the matrix and of each survivor. Zero, drawn in every frame, for a batch with a posed caster or of what is fixed in a sun layer's rectangle.
 
     glm::mat4 culledFor{0.0f};  ///< The matrix it was culled against.
     uint32_t  culledEdge = 0;   ///< The edge of the tile or face it was culled for, in texels.
@@ -170,8 +170,14 @@ class GLShadowPlan {
          */
         const std::vector<SunLayerJob>& layerJobs() const { return m_sunLayers.jobs(); }
 
+        /// Whether OPEN_SKY_LAYER shows this frame's world.
+        bool seesOpenSky() const { return m_data.openSky != 0; }
+
+        /// Have OPEN_SKY_LAYER drawn again, as another plan has drawn into it.
+        void forgetOpenSky() { m_sunLayers.forgetOpenSky(); }
+
         /**
-         * @brief Fixed casters surviving the cull for layer job @p jobIndex.
+         * @brief Casters surviving the cull for layer job @p jobIndex.
          *
          * @param jobIndex Index into layerJobs().
          * @return The batch.
@@ -251,7 +257,7 @@ class GLShadowPlan {
             bool            everySize      = false;            ///< Culls no caster for its size: the viewmodel's tile, which is seen from close by.
             bool            underSun       = false;            ///< Culled with no near plane (Shadow2DJob::underSun).
 
-            const SunLayerJob* layer = nullptr;  ///< What of a sun layer it draws; null for a tile or face. Never signed.
+            const SunLayerJob* layer = nullptr;  ///< What of a sun layer it draws; null for a tile or face. Signed for its movers alone.
         };
 
     private:

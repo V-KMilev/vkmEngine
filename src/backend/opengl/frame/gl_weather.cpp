@@ -15,6 +15,7 @@ namespace Vkm::Engine {
 namespace {
 
 constexpr glm::dvec3 FLUTTERS_A_SECOND = {1.3, 1.7, 1.1};  // Along X, Y and Z. No two alike, so a leaf never swings along one line.
+constexpr double     RING_CLOCK        = 1024.0;           // Where the clock of the rings on the puddles begins anew, in seconds: a whole number of their lives.
 constexpr double     SMALL_CLOUDS      = 0.85;             // How far the small clouds drift while the large ones drift 1.
 
 glm::vec4 windOf(const Wind& wind) {
@@ -38,6 +39,7 @@ void GLWeather::update(const WeatherData& weather, double seconds) {
     data.flutter = glm::vec4(glm::fract(weather.seconds * FLUTTERS_A_SECOND) * glm::two_pi<double>());
     data.clouds  = cloudDrift(weather.clouds.travel, glm::dvec2(0.0));
     data.cover   = glm::vec4(weather.clouds.cover, weather.clouds.shade(), 0.0f, 0.0f);
+    data.rain    = glm::vec4(weather.rain.fall, weather.rain.ground.wet, weather.rain.ground.pools, std::fmod(seconds, RING_CLOCK));
     m_block.send(data);
     m_block.bind(GL_UNIFORM_BUFFER, GLBindings::UBOBindingPoints::WEATHER);
 }

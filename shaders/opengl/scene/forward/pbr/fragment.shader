@@ -7,6 +7,7 @@ flat in uint vViewmodel;
 flat in uint vFade;
 flat in uint vLandsOn;
 flat in vec3 vTint;
+flat in uint vHoldsWater;
 in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
@@ -28,6 +29,8 @@ const bool FEATURES = true;
 #include "../direct_light.glsl"
 #include "../environment_light.glsl"
 #include "decals.glsl"
+#include "open_sky.glsl"
+#include "wet.glsl"
 
 layout(binding = POST_SLOT_SCENE_COLOR) uniform sampler2D u_sceneColor;  ///< The opaque scene and sky, copied for refraction; the transparent bucket only.
 uniform int u_hasSceneColor;
@@ -42,6 +45,11 @@ vec3 lightReflected(
     float sphereNorm
 ) {
     return evaluateLight(sh, s, L, radiance, sourceTan, Ls, sphereNorm);
+}
+
+/// The roughness that spreads a light as far as @p roughness and a skin of water of slope @p fine over it do together.
+float spreadOver(float roughness, float fine) {
+    return fine > 0.0 ? sqrt(length(vec2(roughness * roughness, fine))) : roughness;
 }
 
 vec3 environmentDiffuse(Surface s, vec3 irradiance, vec3 kD) {
@@ -89,6 +97,7 @@ void main() {
     sh.N      = normalize(TBN * s.normal);
     // None lands on a viewmodel, whose surface lies where its own projection draws it, not where the boxes are.
     if (vLandsOn != 0u) layDecals(s, sh.N, sh.P, Ng, vLandsOn);
+    if (u_weather.rain.y > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT) wetSurface(s, sh.N, sh.P, Ng);
     // Whether a trace stands in is the surface's: the specular AA below widens the lobe, but leaves a mirror a mirror.
     const float authored = s.roughness;
 
@@ -106,7 +115,10 @@ void main() {
 
     const bool litFromBehind = hasSubsurface() || transmits(s);
     uint count;
-    vec3 Lo = directLight(sh, s, litFromBehind, count);
+    // The trace of what stands round has a spread of its own for them.
+    Surface lit   = s;
+    lit.roughness = spreadOver(s.roughness, fineSlope.x);
+    vec3 Lo = directLight(sh, lit, spreadOver(s.roughness, fineSlope.y), litFromBehind, count);
 
     vec3 ambientSpecular;
     vec3 FssEss;

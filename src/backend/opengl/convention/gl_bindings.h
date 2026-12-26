@@ -60,7 +60,7 @@ namespace Vkm::Engine {
     X(IBLTextureSlots,        PREFILTER,             15, IBL_SLOT_PREFILTER,                  Roughness-prefiltered specular cubemap (samplerCube))                       \
     X(IBLTextureSlots,        BRDF_LUT,              16, IBL_SLOT_BRDF_LUT,                   Split-sum BRDF/DFG LUT (sampler2D))                                         \
     X(IBLTextureSlots,        ENV_CUBE,              17, IBL_SLOT_ENV_CUBE,                   Sharp environment cubemap for the skybox (samplerCube))                     \
-    X(WaterTextureSlots,      SHORE,                 17, WATER_SLOT_SHORE,                    Meters to what breaks the water - ENV_CUBE unit: the sky is drawn)          \
+    X(WaterTextureSlots,      SHORE,                 25, WATER_SLOT_SHORE,                    Meters to what breaks the water - ATLAS_2D_RAW unit: water lays no decal)   \
     X(WaterTextureSlots,      SHORE_WATER,           0,  WATER_SLOT_SHORE_WATER,              The water height the shore draw reads (u_water) - a free unit)              \
     X(WaterTextureSlots,      SHORE_UNDER,           0,  WATER_SLOT_SHORE_UNDER,              The shore drawn under the water - what its rows read (u_under))             \
     X(WaterTextureSlots,      SHORE_OVER,            1,  WATER_SLOT_SHORE_OVER,               And the one over it (u_over))                                               \
@@ -79,6 +79,8 @@ namespace Vkm::Engine {
     X(CloudTextureSlots,      EDGE,                  1,  CLOUD_SLOT_EDGE,                     What frays their edges (u_edge))                                              \
     X(CloudTextureSlots,      DOMES,                 3,  CLOUD_SLOT_DOMES,                    The domes of clouds laid over a sky (u_cloudDomes))                           \
     X(CloudTextureSlots,      COVER,                 13, CLOUD_SLOT_COVER,                    Where clouds stand (u_cloudCover) - GRADING unit: the composite reads no light)\
+    X(WeatherTextureSlots,    OPEN_SKY,              17, WEATHER_SLOT_OPEN_SKY,               The heights rain falls on (u_openSky) - ENV_CUBE unit: a cube stands beside it)\
+    X(WeatherTextureSlots,    SHELTER,               0,  WEATHER_SLOT_SHELTER,                What keeps off what falls (u_shelter) - a free material unit)              \
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
@@ -102,6 +104,7 @@ namespace Vkm::Engine {
     X(ReflectionTextureSlots, WEIGHT,                0,  REFLECT_SLOT_WEIGHT,                 The forward pass reflection weight (rgb) + roughness (a))                   \
     X(ReflectionTextureSlots, ENV,                   1,  REFLECT_SLOT_ENV,                    That weight times the probe / sky radiance)                                 \
     X(ReflectionTextureSlots, TRACE,                 2,  REFLECT_SLOT_TRACE,                  Each pixel hit: uv + trust + the chain level its lobe spans)                \
+    X(ReflectionTextureSlots, FILM,                  4,  REFLECT_SLOT_FILM,                   The same for wet ground: one each two by two pixels)                        \
     X(ReflectionTextureSlots, CHAIN,                 3,  REFLECT_SLOT_CHAIN,                  The lit scene as a filtered mip chain that a hit reads)                     \
     X(PostTextureSlots,       SCENE_COLOR,           18, POST_SLOT_SCENE_COLOR,               Scene color: refraction backdrop and a post pass source)                    \
     X(PostTextureSlots,       SCENE_DEPTH,           19, POST_SLOT_SCENE_DEPTH,               Scene depth texture)                                                        \

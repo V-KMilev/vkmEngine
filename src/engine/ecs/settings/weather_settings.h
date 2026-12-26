@@ -13,6 +13,7 @@ namespace Vkm::Engine {
  */
 struct WeatherSettings {
     float clouds = 0.0f;
+    float rain   = 0.0f;
 
     float windSpeed     = 0.0f;
     float windDirection = 0.0f;
@@ -45,6 +46,7 @@ struct WeatherSettings {
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
     VKM_F(clouds, 0.0f, 1.0f, "How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only")
+    VKM_F(rain, 0.0f, 1.0f, "How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs")
     VKM_F(windSpeed, 0.0f, 40.0f, "Between the gusts: 3 stirs leaves, 8 moves branches, 20 is a gale")
     VKM_F(windDirection, -360.0f, 360.0f, "Degrees round from +Z toward +X: the way the wind blows")
     VKM_F(gusts, 0.0f, 1.0f, "How far the wind swells and drops: 0 blows evenly")

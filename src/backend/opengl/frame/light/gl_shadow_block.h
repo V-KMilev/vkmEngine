@@ -65,8 +65,10 @@ struct alignas(16) ShadowUBOData {
     int         layerCount    = 0;                ///< How many of `layers` are read.
     int         moverCount    = 0;                ///< How many of the sun's s2d slots are read.
     int         viewmodelSlot = -1;               ///< The s2d slot that a viewmodel reads in place of the movers' tiles, -1 for none.
+    int         openSky       = 0;                ///< 1 while `sky` is read.
     Shadow2DGPU layers[NUM_CASCADES]{};           ///< What is fixed under the sun, a layer a cascade.
     Shadow2DGPU s2d[SHADOW_TILES_2D]{};           ///< The sun's movers' tiles, the spots' and the viewmodel's; a light carries its slot in GpuLight.spot.w.
+    Shadow2DGPU sky{};                            ///< What is fixed as the sky sees it from straight above.
 };
 
 } // namespace Vkm::Engine

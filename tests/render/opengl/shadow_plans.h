@@ -206,7 +206,7 @@ class TilesShown {
 };
 
 /**
- * @brief What each of the sun's layers shows after the plans drawn so far: at each texel of a lattice, the fixed casters over it, each as the box of the mesh its run draws.
+ * @brief What each of the sun's layers and the open sky's shows after the plans drawn so far: at each texel of a lattice, the fixed casters over it, each as the box of the mesh its run draws.
  *
  * That box is the drawn copy's, which differs from the object's while a replaced mesh's copy is not yet up. For plans of Lit::TILE_RES.
  */
@@ -236,25 +236,22 @@ class LayersShown {
         }
 
         /**
-         * @brief Whether each layer shows what @p fresh, a plan made from nothing, would draw.
-         *
-         * True when it draws no layer.
+         * @brief Whether each layer that @p fresh draws, a plan made from nothing, shows the same here.
          */
         bool showsAsDrawnNow(
             const Engine::GLShadowPlan& fresh,
             const Engine::RenderObjects& objects,
             const Engine::GLAssetMirror& mirror
         ) const {
-            if (fresh.layerJobs().empty()) return true;
             LayersShown now;
             now.draw(fresh, objects, mirror);
             const auto holds = [](const std::vector<uint64_t>& all, const std::vector<uint64_t>& some) {
                 return std::includes(all.begin(), all.end(), some.begin(), some.end());
             };
-            for (size_t layer = 0; layer < m_layers.size(); ++layer) {
+            for (const Engine::SunLayerJob& job : fresh.layerJobs()) {
                 for (uint32_t i = 0; i < SIDE * SIDE; ++i) {
-                    const Texel& shown = m_layers[layer][i];
-                    const Texel& wants = now.m_layers[layer][i];
+                    const Texel& shown = m_layers[job.layer][i];
+                    const Texel& wants = now.m_layers[job.layer][i];
                     if (!holds(shown.touching, wants.over) || !holds(wants.touching, shown.over)) return false;
                 }
             }
@@ -281,11 +278,15 @@ class LayersShown {
             const Engine::SunLayerJob& job,
             const std::vector<std::pair<uint64_t, Engine::Math::AABB>>& casters
         ) {
-            constexpr float APART = static_cast<float>(Engine::GLShadowAtlas::sunLayerResolution(Lit::TILE_RES)) / static_cast<float>(SIDE);
+            // The open sky's reaches far past what the tests place, so an eighth of its edge is looked at.
+            const uint32_t edge = job.layer == Engine::OPEN_SKY_LAYER
+                ? Engine::GLShadowAtlas::OPEN_SKY_RES / 8
+                : Engine::GLShadowAtlas::sunLayerResolution(Lit::TILE_RES);
+            const float apart = static_cast<float>(edge) / static_cast<float>(SIDE);
             const glm::vec2 size(job.rect.width, job.rect.height);
             const glm::vec2 corner(job.rect.x, job.rect.y);
             // A texel's middle, so that no rectangle's side runs through it.
-            const glm::vec2 place = glm::vec2(i % SIDE, i / SIDE) * APART + 0.5f;
+            const glm::vec2 place = glm::vec2(i % SIDE, i / SIDE) * apart + 0.5f;
             const glm::vec2 at    = (place - corner) / size * 2.0f - 1.0f;
             if (glm::any(glm::greaterThan(glm::abs(at), glm::vec2(1.0f)))) return;
 
@@ -310,7 +311,7 @@ class LayersShown {
         }
 
     private:
-        std::array<std::array<Texel, SIDE * SIDE>, Engine::NUM_CASCADES> m_layers;
+        std::array<std::array<Texel, SIDE * SIDE>, Engine::NUM_CASCADES + 1> m_layers;
 };
 
 } // namespace Vkm::Test

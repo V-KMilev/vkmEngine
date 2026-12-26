@@ -21,8 +21,10 @@ layout(std140, binding = UBO_SHADOW) uniform ShadowBlock {
     int  layerCount;     ///< How many of them have a sun layer, of what is fixed under the sun.
     int  moverCount;     ///< How many of them have anything in their tile.
     int  viewmodelSlot;  ///< The 2D slot that a viewmodel reads in place of those tiles; -1 for none.
+    int  openSky;        ///< 1 while `sky` is read.
     Shadow2D layers[NUM_CASCADES];  ///< A layer of u_sunLayers each, read wrapping.
     Shadow2D s2d[SHADOW_TILES_2D];
+    Shadow2D sky;                   ///< The one layer of u_openSky (open_sky.glsl).
 } u_shadow;
 
 layout(binding = SHADOW_SLOT_ATLAS_2D) uniform sampler2DShadow u_shadowAtlas;

@@ -17,6 +17,7 @@ struct WeatherCourse {
     WeatherSettings to;
     double          start  = 0.0;              ///< On the world's clock, in seconds.
     glm::dvec2      travel = glm::dvec2(0.0);  ///< Wind::travel at the start.
+    Rain::Ground    ground;                    ///< At the start.
 
     /**
      * @brief The weather at a moment.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -36,6 +37,9 @@ struct ObjectDraw {
 
     /// Whether the reflection probes and the irradiance volume picture it: what never moves, and water as it lies without its waves.
     bool inCaptures() const { return fixed || water != 0; }
+
+    /// Whether rain, snow and fog stop at it: they pass a figure and what sways, in still air too.
+    bool stopsWeather() const { return skinCount == 0 && sway <= 0.0f; }
 
     bool operator==(const ObjectDraw& other) const {
         return mesh == other.mesh && material == other.material && skinCount == other.skinCount
@@ -116,6 +120,18 @@ struct RenderObjects {
 
     /// Whether the wind bends object @p object in this frame, so that its shadow is drawn anew.
     bool swaysNow(uint32_t object) const { return windy && draws[object].sway > 0.0f; }
+
+    static constexpr float GROUND_EDGE = 4.0f;  ///< From this width on, along X and along Z, what may move is ground too, in meters.
+
+    /**
+     * @brief Whether object @p object is ground, on which puddles stand: what is fixed, and what is wide.
+     *
+     * Puddles lie still in the world, so they would slide over a small thing that moves.
+     */
+    bool isGround(uint32_t object) const {
+        const glm::vec3 size = bounds[object].max - bounds[object].min;
+        return draws[object].fixed || std::min(size.x, size.z) >= GROUND_EDGE;
+    }
 
     /// The mesh fixed object @p object draws @p distance meters from the eye at MeshAsset::REFERENCE_P11, as the eye picks it.
     const MeshHandle& meshAt(uint32_t object, float distance) const {

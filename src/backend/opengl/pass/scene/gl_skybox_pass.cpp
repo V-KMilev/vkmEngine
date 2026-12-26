@@ -18,6 +18,7 @@
 #include "offline/gl_clouds.h"
 #include "ecs/component/render/camera.h"
 #include "core/frame/camera_data.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 #include "system/render/data/light_data.h"
@@ -34,6 +35,11 @@ glm::mat4 skyProjection(const CameraData& camera) {
     if (projection[3][3] == 0.0f) return projection;
     const float aspect = projection[1][1] / projection[0][0];
     return glm::perspective(Camera{}.fovY, aspect, camera.zNear, camera.zFar);
+}
+
+// The sunlight on the drops in the air. Some hang there as long as the ground is wet after a rain.
+glm::vec3 lightOnDrops(const WeatherData& weather, const glm::vec3& sunlight) {
+    return glm::smoothstep(0.0f, 0.25f, weather.ground.wet) * weather.clouds.sunlight() * sunlight;
 }
 
 } // namespace
@@ -67,11 +73,13 @@ void GLSkyboxPass::execute(GLFrameContext& ctx) {
         // The disc is the key light's source, as large and as bright as the sun it stands for.
         const LightData* key = view.lists.keyLight();
         const float r = key ? key->sourceRadius : Light{}.sourceRadius;
+        const glm::vec3 sunlight = Atmosphere::sunlight(env.sky);
         m_shader.setUniform3fv("u_sunDir", ctx.sunDir);
         m_shader.setUniform1f("u_sunCosOuter", std::cos(r));
         m_shader.setUniform1f("u_sunCosInner", std::cos(r * DISC_CORE));
         m_shader.setUniform1f("u_sunDiscIntensity", env.sky.sunDiscIntensity * env.sky.lightIntensity);
-        m_shader.setUniform3fv("u_sunColor", Atmosphere::sunlight(env.sky));
+        m_shader.setUniform3fv("u_sunColor", sunlight);
+        m_shader.setUniform3fv("u_bowLight", lightOnDrops(view.weather, env.sky.lightIntensity * sunlight));
 
         m_shader.setUniform3fv("u_moonDir", ctx.sky->moonDir);
         m_shader.setUniform1f("u_moonIntensity", env.night.moonIntensity);

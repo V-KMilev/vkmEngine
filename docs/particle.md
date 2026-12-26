@@ -5,7 +5,7 @@ Particles are the small things an effect is made of: the flames of a fire, the s
 ## The ideas
 
 - **An emitter** is an entity with a `ParticleEmitter`. Its fields say everything about the effect. The Play button on its card shows the effect in the editor, also while you change them.
-- **A particle** is born at the emitter, flies, changes its size and color as it ages, and dies. It has no entity of its own.
+- **A particle** is born at the emitter, flies, drifts in the [wind](weather/using.md#the-wind) if it has `drag`, changes as it ages, and dies. It has no entity of its own.
 - **A shape** says where particles are born and which way they leave: from a point, a ball, half a ball, a cone, a box or a disc.
 - **A burst** is many particles at once, for a hit or an explosion. A rate is so many a second, for a fire that burns on, or so many a meter that the emitter travels (`ratePerMeter`), for the dust behind a wheel.
 - **A blend** says how a particle joins the picture. `Additive` gives off light, as fire does. `Alpha` is lit by the scene, as smoke is; its `emission` is the share of its color that it gives off by itself, as the fire inside the smoke does. `Distortion` bends what is behind it, as hot air does.

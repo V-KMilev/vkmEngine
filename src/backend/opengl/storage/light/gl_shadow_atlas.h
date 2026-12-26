@@ -24,6 +24,8 @@ constexpr uint32_t SHADOW_TILES_2D           = MAX_SHADOW_CASTERS_2D + 1;  ///< 
 constexpr uint32_t MAX_SHADOW_CASTERS_CUBE   = 2;     ///< Point-light casters, one depth cube each.
 constexpr uint32_t NUM_CASCADES              = 4;     ///< Sun shadow cascades, each taking one of the MAX_SHADOW_CASTERS_2D atlas tiles.
 
+constexpr uint32_t OPEN_SKY_LAYER            = NUM_CASCADES;  ///< The layer after the cascades': what is fixed as the sky sees it from straight above, for the rain.
+
 /// A rectangle of a sun layer, in texels.
 struct SunLayerRect {
     uint32_t x      = 0;
@@ -35,11 +37,15 @@ struct SunLayerRect {
 /**
  * @brief Shadow depth: a tiled 2D atlas (moving things under the sun, and spots), a cube array (point lights) and the sun's layers (fixed things under the sun, a cascade each).
  *
- * The cubes and the sun's layers are made when first drawn into.
+ * The cubes, the sun's layers and the one more layer that the rain falls on (OPEN_SKY_LAYER) are made when first drawn into.
  *
  * A 2D caster's slot is a square power-of-two tile, laid out each frame; a point caster's slot is a layer of the cube array. A sun layer wraps: a texel belongs to a place in the light's fixed grid (GLSunLayerCache).
  */
 class GLShadowAtlas {
+    public:
+        static constexpr uint32_t OPEN_SKY_RES   = 2048;  ///< The edge of OPEN_SKY_LAYER in texels.
+        static constexpr float    OPEN_SKY_TEXEL = 0.1f;  ///< Of it, in meters: the edge of a roof is that sharp in the wet ground under it.
+
     public:
         GLShadowAtlas();
         ~GLShadowAtlas();
@@ -97,6 +103,9 @@ class GLShadowAtlas {
         /// Lets go of the sun's layers into @p spent, as a world comes up that has no use for them: the next beginSunLayer() makes them again.
         void releaseSunLayers(GLSpentTextures& spent);
 
+        /// Lets go of OPEN_SKY_LAYER and of its copy into @p spent, as nothing asks what lies open to the sky.
+        void releaseOpenSky(GLSpentTextures& spent);
+
         /**
          * @brief Where a sun layer sits in its texture's UV, as tileUV() of a tile.
          *
@@ -137,7 +146,7 @@ class GLShadowAtlas {
         void invalidate();
 
         /**
-         * @brief Binds the 2D atlas with a comparing sampler for sampler2DShadow, and the sun's layers beside it on their own unit.
+         * @brief Binds the 2D atlas with a comparing sampler for sampler2DShadow, and beside it, on units of their own, the sun's layers and what lies open to the sky.
          *
          * @param unit Texture unit to bind the atlas and its comparison sampler to.
          */
@@ -211,6 +220,16 @@ class GLShadowAtlas {
         /// Makes the point lights' cubes at their first face drawn: in every game, as the stand-ins draw one (GLStandIns).
         void makeCubes();
 
+        /// Makes a map of heights as OPEN_SKY_LAYER is, unless it is there, with the @p target that draws into it.
+        static void makeHeights(
+            const char* name,
+            std::unique_ptr<Vkm::OpenGL::Texture>& heights,
+            Vkm::OpenGL::FrameBuffer& target
+        );
+
+        /// Makes the layers that beginSunLayer() is to draw into: the sun's, or OPEN_SKY_LAYER.
+        void makeLayers(uint32_t layer);
+
         /// Restricts draws to a rectangle of the bound @p target and clears it to the far plane.
         static void clearRect(
             Vkm::OpenGL::FrameBuffer& target,
@@ -232,9 +251,12 @@ class GLShadowAtlas {
 
         std::vector<uint64_t> m_tileSignature;  ///< Per 2D slot: what it shows, 0 = nothing worth reusing.
         std::vector<uint64_t> m_faceSignature;  ///< Per cube slot and face, slot * 6 + face.
+        uint64_t              m_moversSignature = 0;  ///< What m_moversOver shows; 0 while it is not read.
 
         Vkm::OpenGL::FrameBuffer m_fbo2D{"shadow_atlas.fbo2D"};
         Vkm::OpenGL::FrameBuffer m_fboSunLayers{"shadow_atlas.fboSunLayers"};
+        Vkm::OpenGL::FrameBuffer m_fboOpenSky{"shadow_atlas.fboOpenSky"};
+        Vkm::OpenGL::FrameBuffer m_fboMovers{"shadow_atlas.fboMovers"};
         Vkm::OpenGL::FrameBuffer m_fboCube{"shadow_atlas.fboCube"};
 
         std::unique_ptr<Vkm::OpenGL::Texture> m_atlas2D;

@@ -1,6 +1,6 @@
 /** What a particle fragment writes: its color emitted (additive) or lit (alpha) and fogged at its own depth, or the scene behind it bent (distortion). Every write is premultiplied and blended over what is there: a lit one covers by its opacity, the reflection inputs too, an emitting one covers nothing, and a bending one leaves the inputs be. */
 
-#include "fog.glsl"
+#include "fragment_fog.glsl"
 #include "depth.glsl"
 #include "see_through.glsl"
 

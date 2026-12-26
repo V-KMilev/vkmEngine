@@ -37,8 +37,9 @@ float sphereLobe(Shading sh, Surface s, Light light, inout vec3 Ls) {
     return (a / aWide) * (a / aWide);
 }
 
-/// Every light of the fragment's cluster, or every light without clusters, on @p s; @p count is how many those were. Only a surface @p litFromBehind takes a light behind it.
-vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
+/// Every light of the fragment's cluster, or every light without clusters, on @p s; @p count is how many those were. @p lampRoughness stands in for its roughness under every light but a directional one. Only a surface @p litFromBehind takes a light behind it.
+vec3 directLight(Shading sh, Surface s, float lampRoughness, bool litFromBehind, out uint count) {
+    const float sunRoughness = s.roughness;
     // The page's texels that a pixel spans are taken outside the branch, where derivatives hold.
 #ifdef BAKED
     const bool lightmapped    = sh.lightmapPage >= 0;
@@ -93,6 +94,7 @@ vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
             visibility *= micro * micro;
         }
 
+        s.roughness      = type == LIGHT_DIRECTIONAL ? sunRoughness : lampRoughness;
         vec3  Ls         = L;
         float sphereNorm = sphereLobe(sh, s, light, Ls);
 

@@ -133,6 +133,7 @@ GLBackend::GLBackend()
         {"Outline",      m_outlinePass},
         {"ResolveColor", m_resolveColorPass},
         {"Particles",    m_particlePass},
+        {"Rain",         m_rainPass},
         {"Reflections",  m_reflectionPass},
         {"Exposure",     m_exposurePass},
         {"Bloom",        m_bloomPass},
@@ -616,6 +617,7 @@ void GLBackend::planShadows(const WorldSource& source) {
     m_layoutRefusedLogged = !laidOut;
     source.plan.placeTiles(m_shadowAtlas);
 }
+    if (!source.plan.seesOpenSky()) m_shadowAtlas.releaseOpenSky(m_spent);
 
 void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     PROFILE_SCOPE("Render/FrameUBOs");

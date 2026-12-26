@@ -20,8 +20,9 @@ struct RenderObjects;
 struct SunLayerJob {
     glm::mat4    lightVP = glm::mat4(1.0f);  ///< The light's grid over `rect` alone, so what lies outside clips.
     SunLayerRect rect{};
-    uint32_t     layer   = 0;                ///< Its cascade.
+    uint32_t     layer   = 0;                ///< Its cascade, or OPEN_SKY_LAYER.
     float        levelsAt = 0.0f;            ///< The distance its fixed casters' levels are picked at (RenderObjects::meshAt): where an image pixel spans one layer texel.
+    bool         movers   = false;           ///< Draws what may move, and is neither posed nor swaying, over a copy of the layer (GLShadowAtlas::beginMovers()); else what is fixed into the layer itself.
 
     std::vector<SunLayerRect> stale;  ///< The places in `rect` to draw again, in rows from its foot up; none for all of it.
 
@@ -43,6 +44,8 @@ struct SunLayerFit {
 
 /**
  * @brief What is fixed under the sun (ObjectDraw::fixed), kept in one layer a cascade around the eye, and what of it a frame draws again (docs/render/lighting-inside.md, "Shadow atlas").
+ *
+ * One more layer is kept in the same way for the rain, as if a sun stood straight above (docs/weather/inside.md, "The rain and the snow").
  */
 class GLSunLayerCache {
     public:
@@ -67,8 +70,11 @@ class GLSunLayerCache {
         /// Forget what each layer shows, so each is drawn again: for a new world, program or edge.
         void invalidate();
 
-        /// Drop the last frame's rectangles to draw, for a frame that may fit no sun.
-        void clearJobs() { m_jobs.clear(); }
+        /// Forget what OPEN_SKY_LAYER alone shows.
+        void forgetOpenSky();
+
+        /// Drop the last frame's rectangles to draw, for a frame that may fit no layer.
+        void beginFrame();
 
         /**
          * @brief Fit every cascade's layer to the sun and the eye, record what of each to draw again, and fill its entry in @p data.
@@ -80,6 +86,23 @@ class GLSunLayerCache {
          */
         void fit(
             const SunLayerFit& sun,
+            const RenderObjects& objects,
+            const GLAssetMirror& mirror,
+            ShadowUBOData& data
+        );
+
+        /**
+         * @brief Fit the layer that the rain falls on: what casts a shadow as it is seen from straight above, around the eye.
+         *
+         * What may move is drawn over a copy of what is fixed.
+         *
+         * @param eye     Where the eye is.
+         * @param objects The frame's objects, with what changed among them.
+         * @param mirror  The copies of what the fixed casters draw.
+         * @param data    Takes the layer's entry, unless nothing casts.
+         */
+        void fitOpenSky(
+            const glm::vec3& eye,
             const RenderObjects& objects,
             const GLAssetMirror& mirror,
             ShadowUBOData& data
@@ -105,6 +128,7 @@ class GLSunLayerCache {
             float      farDepth  = 0.0f;             ///< And where it ends.
             glm::ivec2 window    = glm::ivec2(0);    ///< The grid's texel at its lower-left corner.
             bool       drawn     = false;            ///< Whether it shows anything to keep; one that does not is drawn whole.
+            uint64_t   fits      = 0;                ///< GLSunLayerCache::m_follows at its last fit.
 
             /// The grid's texel at the corner of a window around @p eye, at @p step texels a move.
             glm::ivec2 windowAt(const glm::vec3& eye, uint32_t edge, uint32_t step) const;
@@ -118,6 +142,9 @@ class GLSunLayerCache {
         };
 
     private:
+        /// Follow the fixed casters, once a frame, and say whether there are any: with none, all that is kept is forgotten.
+        bool follow(const RenderObjects& objects, const GLAssetMirror& mirror);
+
         /**
          * @brief Follow the fixed casters from the last fit to this one: note where they came, went, moved or are drawn from other copies (m_stale).
          *
@@ -162,8 +189,10 @@ class GLSunLayerCache {
         );
 
     private:
-        SunLayer m_layers[NUM_CASCADES];  ///< Each cascade's, shown while the eye stays inside its window.
-        uint32_t m_turn = 0;              ///< The layer whose turn it is to catch up with the sun.
+        SunLayer m_layers[NUM_CASCADES + 1];  ///< Each cascade's, and OPEN_SKY_LAYER; shown while the eye stays inside its window.
+        uint64_t m_follows  = 0;      ///< The frames that followed the casters. A layer that was not fitted in the last of them missed a change.
+        bool     m_followed = false;  ///< Whether this frame did.
+        uint32_t m_turn     = 0;      ///< The layer whose turn it is to catch up with the sun.
 
         // The fixed casters as the last fit saw them.
         std::optional<uint64_t> m_serial;                   ///< RenderObjects::serial of that fit; none before the first.

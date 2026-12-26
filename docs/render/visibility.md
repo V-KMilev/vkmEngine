@@ -28,6 +28,7 @@ Any other frame under it publishes no camera and empty lists (`VisibilitySystem:
 
 - **`visible`** is what the camera sees, in the order of the indices.
 - **`scene`** is every object that is drawn, but for those that only the eye sees. The camera does not cull it: a shadow needs what stands outside the view but inside the light's, and a capture sees behind the camera. It has three parts: the fixed objects that cast shadows, the others that cast one, and those that cast none (`fixedCasterCount`, `casterCount`).
+- **`swaying`** is the fixed objects of `scene` that cast a shadow and that the wind bends in this frame ([weather](../weather/using.md#the-wind)). It is empty in still air, as `RenderObjects::windy` says. They stay in the first part of `scene` too, where a bake finds them as in still air.
 - **`viewmodels`** is those of `visible` that are parts of a viewmodel.
 - **`viewmodelCasters`** is what casts a shadow on them under the sun and is not fixed. First come the casters among a viewmodel's own parts, in view or not. They cast on nothing else, so `scene` has none of them. Then come the others of `scene` that cast and are not fixed, without the body that the eye does not see (`SeenBy::AllButEye`), and `swaying`. It is empty while `viewmodels` is.
 - **`changed`** is the objects whose columns differ from the last frame's, or that are gone or cast otherwise. With `allChanged`, every object may differ.

@@ -7,7 +7,7 @@ layout(binding = POST_SLOT_SCENE_DEPTH)   uniform sampler2D u_sceneDepth;
 layout(binding = REFLECT_SLOT_WEIGHT)     uniform sampler2D u_weight;
 
 uniform float u_maxLod;        ///< The color chain's last level.
-uniform int   u_traceStep;     ///< Pixels a hit stands for on each axis: 1, or 2 at half resolution.
+uniform int   u_traceStep;     ///< Pixels a hit stands for on each axis: 1, or 2 at half resolution and for wet ground.
 
 #include "../scene_read.glsl"
 #include "../found.glsl"
@@ -51,10 +51,12 @@ void main() {
     // A viewmodel's squashed depth is not where it is, so it keeps the reflection the forward pass gave it.
     if (inViewmodelBand(depth)) return;
 
+    const vec3 n = sceneNormalAt(texel);
+    if (u_film == FILM_ALONE ? !liesLevel(n) : onFilm(n, roughness)) return;
+
     const vec2 size  = vec2(textureSize(u_sceneDepth, 0));
     const vec3 at    = sceneViewPosAt(texel, size);
-    const vec3 n     = sceneNormalAt(texel);
-    const vec3 toEye = cameraIsPerspective() ? normalize(-at) : vec3(0.0, 0.0, 1.0);
+    const vec3 toEye = viewToViewer(at);
     const vec3 dir   = reflect(-toEye, n);
 
     // Lifted off its own surface by what the depth can resolve there.

@@ -106,6 +106,9 @@ class GLStandIns {
         /// The frame that draws the last slice, under the stand-ins' own camera; valid until the next slice() or drawn().
         const RenderView& view() const { return m_view; }
 
+        /// Whether a round is begun and not laid to its last item.
+        bool underWay() const { return m_rounds > 0 && m_next < roundItems(); }
+
         /// Says the last slice was drawn and its bakes ran: the world is let go of once that slice ended its round.
         void drawn();
 
@@ -131,9 +134,6 @@ class GLStandIns {
          * A new setting is part of the shape until it is listed here.
          */
         static RenderSettings shapeOf(const RenderSettings& settings);
-
-        /// Whether a round is begun and not drawn to its last item.
-        bool underWay() const { return m_rounds > 0 && m_next < roundItems(); }
 
         /// How many items a round draws: all the first time, then all but the bakes'.
         size_t roundItems() const;

@@ -43,6 +43,11 @@ bool objectStays(uint object) {
     return (b_looks[object].flags & INSTANCE_FLAG_FIXED) != 0u;
 }
 
+/// Whether puddles stand on @p object (RenderObjects::isGround).
+bool objectHoldsWater(uint object) {
+    return (b_looks[object].flags & INSTANCE_FLAG_GROUND) != 0u;
+}
+
 /// Which decals land on @p object: DECAL_LANDS_SCENERY where it never moves, else DECAL_LANDS_MOVABLE, and none on a viewmodel, which lies where its own projection draws it.
 uint objectLandsOn(uint object) {
     if (objectIsViewmodel(object)) return 0u;

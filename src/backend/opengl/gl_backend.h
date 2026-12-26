@@ -79,6 +79,7 @@
 #include "pass/scene/gl_forward_pass.h"
 #include "pass/scene/gl_outline_pass.h"
 #include "pass/scene/gl_particle_pass.h"
+#include "pass/scene/gl_rain_pass.h"
 #include "pass/scene/gl_resolve_pass.h"
 #include "pass/scene/gl_shadow_pass.h"
 #include "pass/scene/gl_skybox_pass.h"
@@ -273,7 +274,7 @@ class GLBackend : public RenderBackend {
             GLPass&     pass;
         };
 
-        static constexpr size_t PASS_COUNT    = 26;
+        static constexpr size_t PASS_COUNT    = 27;
         static constexpr size_t CHROME_PASSES = 3;  ///< The last passes: the UI, the splash and the loading screen.
 
         /// What a frame draws, decided before it draws (kindOf()).
@@ -732,6 +733,7 @@ class GLBackend : public RenderBackend {
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
+        GLRainPass       m_rainPass;
         GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;

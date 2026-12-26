@@ -21,6 +21,8 @@ namespace {
 
 constexpr uint32_t LAYER_STEPS = 128;  ///< A layer's window moves in steps of its edge over this, and a change draws again the steps it stands in.
 
+constexpr float OPEN_SKY_ROOM = 64.0f;  ///< How far over and under the eye that layer spans at the least, in meters, for what moves there. Its ends move in steps of as much, as a new depth draws it whole.
+
 constexpr float LAYER_DEPTH_MARGIN = 1.0f;  ///< Depth a layer spans past its fixed casters, in meters: a flat floor under a sun straight above has none of its own.
 
 } // namespace
@@ -54,6 +56,15 @@ void GLSunLayerCache::invalidate() {
     *this = GLSunLayerCache();
 }
 
+void GLSunLayerCache::forgetOpenSky() {
+    m_layers[OPEN_SKY_LAYER].drawn = false;
+}
+
+void GLSunLayerCache::beginFrame() {
+    m_jobs.clear();
+    m_followed = false;
+}
+
 void GLSunLayerCache::fit(
     const SunLayerFit& sun,
     const RenderObjects& objects,
@@ -61,11 +72,7 @@ void GLSunLayerCache::fit(
     ShadowUBOData& data
 ) {
     constexpr uint32_t N = NUM_CASCADES;
-    if (objects.fixedCasterCount == 0) {
-        invalidate();
-        return;
-    }
-    followCasters(objects, mirror);
+    if (!follow(objects, mirror)) return;
     data.layerCount = static_cast<int>(N);
     // The fixed casters' reach along the sun, from their box's center.
     const float boxReach = glm::dot(glm::abs(sun.dir), m_fixedBox.halfExtent());
@@ -81,6 +88,46 @@ void GLSunLayerCache::fit(
         data.layers[c] = entryOf(c, sun.edge);
     }
     m_turn = (m_turn + 1) % N;
+}
+
+void GLSunLayerCache::fitOpenSky(
+    const glm::vec3& eye,
+    const RenderObjects& objects,
+    const GLAssetMirror& mirror,
+    ShadowUBOData& data
+) {
+    const bool moves = objects.casterCount > objects.fixedCasterCount;
+    if (!follow(objects, mirror) && !moves) return;
+    SunLayerFit above;
+    above.dir  = Math::WORLD_DOWN;
+    above.eye  = eye;
+    above.edge = GLShadowAtlas::OPEN_SKY_RES;
+    SunLayer wanted;
+    wanted.dir       = above.dir;
+    wanted.texel     = GLShadowAtlas::OPEN_SKY_TEXEL;
+    wanted.nearDepth = -OPEN_SKY_ROOM * std::ceil(std::max(m_fixedBox.max.y / OPEN_SKY_ROOM, eye.y / OPEN_SKY_ROOM + 1.0f));
+    wanted.farDepth  = -OPEN_SKY_ROOM * std::floor(std::min(m_fixedBox.min.y / OPEN_SKY_ROOM, eye.y / OPEN_SKY_ROOM - 1.0f));
+    wanted.drawn     = true;
+    SunLayer& kept = m_layers[OPEN_SKY_LAYER];
+    if (kept.nearDepth != wanted.nearDepth || kept.farDepth != wanted.farDepth) kept.drawn = false;
+    fitLayer(above, OPEN_SKY_LAYER, wanted);
+    data.sky     = entryOf(OPEN_SKY_LAYER, above.edge);
+    data.openSky = 1;
+    if (!moves) return;
+
+    const size_t first = m_jobs.size();
+    addRect(OPEN_SKY_LAYER, {kept.window, kept.window + glm::ivec2(static_cast<int>(above.edge))}, above.edge);
+    for (size_t j = first; j < m_jobs.size(); ++j) m_jobs[j].movers = true;
+}
+
+bool GLSunLayerCache::follow(const RenderObjects& objects, const GLAssetMirror& mirror) {
+    const bool any = objects.fixedCasterCount > 0;
+    if (m_followed) return any;
+    if (!any && m_serial) invalidate();
+    m_followed = true;
+    ++m_follows;
+    if (any) followCasters(objects, mirror);
+    return any;
 }
 
 void GLSunLayerCache::followCasters(const RenderObjects& objects, const GLAssetMirror& mirror) {
@@ -159,6 +206,7 @@ void GLSunLayerCache::fitLayer(const SunLayerFit& sun, uint32_t cascade, const S
     const int span = static_cast<int>(edge);
 
     SunLayer& layer = m_layers[cascade];
+    if (std::exchange(layer.fits, m_follows) + 1 != m_follows) layer.drawn = false;
     // Against the layer's own grid, which may lag the sun: it is read as what it shows.
     const glm::ivec2 window = layer.drawn ? layer.windowAt(sun.eye, edge, step) : glm::ivec2(0);
     const glm::ivec2 moved  = window - layer.window;
@@ -170,6 +218,7 @@ void GLSunLayerCache::fitLayer(const SunLayerFit& sun, uint32_t cascade, const S
     const bool  jumped  = turned && shifted > layer.texel * static_cast<float>(step);
     if (left || jumped || (turned && cascade == m_turn)) {
         layer        = wanted;
+        layer.fits   = m_follows;
         layer.window = layer.windowAt(sun.eye, edge, step);
         addRect(cascade, {layer.window, layer.window + glm::ivec2(span)}, edge);
         return;
@@ -288,7 +337,7 @@ void GLSunLayerCache::addRect(
                 static_cast<uint32_t>(xEnd - x),
                 static_cast<uint32_t>(yEnd - y)
             };
-            SunLayerJob job{glm::mat4(over * grid), place, cascade, MeshAsset::distanceSpanning(layer.texel), {}};
+            SunLayerJob job{glm::mat4(over * grid), place, cascade, MeshAsset::distanceSpanning(layer.texel), false, {}};
             for (const GridRect& run : stale) {
                 const glm::ivec2 from = glm::max(run.from, glm::ivec2(x, y));
                 const glm::ivec2 to   = glm::min(run.to, glm::ivec2(xEnd, yEnd));

@@ -163,9 +163,11 @@ void GLObjectBuffer::write(
         case LOOKS: {
             m_lookScratch.clear();
             for (uint32_t i = first; i < end; ++i) {
-                const ObjectDraw& draw  = objects.draws[i];
-                const uint32_t    water = static_cast<uint32_t>(draw.water) << INSTANCE_WATER_SHIFT;
-                const uint32_t    flags = (draw.viewmodel ? INSTANCE_FLAG_VIEWMODEL : 0u) | (draw.fixed ? INSTANCE_FLAG_FIXED : 0u) | swayBits(draw.sway) | water;
+                const ObjectDraw& draw = objects.draws[i];
+                uint32_t flags = swayBits(draw.sway) | static_cast<uint32_t>(draw.water) << INSTANCE_WATER_SHIFT;
+                if (draw.viewmodel)      flags |= INSTANCE_FLAG_VIEWMODEL;
+                if (draw.fixed)          flags |= INSTANCE_FLAG_FIXED;
+                if (objects.isGround(i)) flags |= INSTANCE_FLAG_GROUND;
                 m_lookScratch.push_back({flags, draw.color});
             }
             copy.patch(stream, first * BYTES[LOOKS], m_lookScratch.data(), (end - first) * BYTES[LOOKS]);

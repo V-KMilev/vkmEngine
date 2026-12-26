@@ -64,7 +64,7 @@ struct Item {
 };
 
 constexpr std::array ITEMS{
-    Item{bit(STATIC_WHOLE), NO_LISTS},    // baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
+    Item{bit(STATIC_WHOLE), NO_LISTS},    // the rain, which falls in every slice; baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
     Item{bit(STATIC_PLAIN), NO_LISTS},    // bakedPlain
     Item{bit(STATIC_LAYERED), NO_LISTS},  // layered
     Item{bit(CUT_WHOLE), NO_LISTS},       // pbr, alpha to coverage; the masked shadow
@@ -287,6 +287,7 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     m_view.environment    = &m_environment;
     m_view.objects        = &m_objects;
     m_view.hasCamera      = true;
+    m_view.weather.rain   = {1.0f, Rain::Ground::under(1.0f)};
 
     const glm::vec3 eye(0.0f, 2.0f, 4.0f);
     const float aspect = static_cast<float>(std::max(m_view.sceneWidth(), 1u))

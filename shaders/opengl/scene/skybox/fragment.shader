@@ -24,9 +24,13 @@ uniform float u_moonIntensity;
 uniform float u_moonHalo;       ///< The radiance of the glow around the moon.
 uniform vec3  u_nightRadiance;  ///< The skyglow floor.
 
+uniform vec3  u_bowLight;  ///< The sunlight on the drops in the air, which send a rainbow back; 0 for none.
+
 #include "atmosphere.glsl"
 #include "night_sky.glsl"
 #include "cloudy_sky.glsl"
+
+const float BOW_BRIGHT = 0.055;  ///< The radiance of a rainbow, per unit of the light on its drops.
 
 /// The sky-view table along @p dir, its azimuth measured from the sun's; overhead the sun has none, and any azimuth reads the same.
 vec3 skyView(vec3 dir) {
@@ -43,6 +47,16 @@ vec3 skyAlong(vec3 dir, float night) {
     return skyView(dir) + glowUnderCover(skyNightGlow(dir, u_moonDir, u_nightRadiance, u_moonHalo, night));
 }
 
+/// The light of a rainbow along @p dir, by how far that is from the point opposite the sun: a bow that is red outside, a wider and fainter one round it that is red inside, and a brighter sky within the first.
+vec3 rainbowAlong(vec3 dir) {
+    if (u_bowLight == vec3(0.0)) return vec3(0.0);
+    const float away   = degrees(acos(clamp(-dot(dir, u_sunDir), -1.0, 1.0)));
+    const vec3  first  = (away - vec3(42.1, 41.4, 40.7)) / 0.5;
+    const vec3  second = (away - vec3(50.8, 51.9, 53.0)) / 0.85;
+    const float within = 0.2 * smoothstep(20.0, 40.0, away) * (1.0 - smoothstep(40.7, 42.1, away));
+    return BOW_BRIGHT * u_bowLight * (exp(-0.5 * first * first) + 0.28 * exp(-0.5 * second * second) + within);
+}
+
 void main() {
     vec3  dir   = normalize(vDir);
     vec3  color = vec3(0.0);
@@ -51,7 +65,8 @@ void main() {
     if (u_hasSky == 1) {
         if (u_skyView == 1) {
             color = skyAlong(dir, night);
-            if (u_cloudTo.w > 0.0) color = cloudsOver(color, dir, skyAlong(vec3(0.0, 1.0, 0.0), night), through);
+            if (hasClouds()) color = cloudsOver(color, dir, skyAlong(vec3(0.0, 1.0, 0.0), night), through);
+            color += rainbowAlong(dir);
         } else {
             color = texture(u_envCube, dir).rgb;
         }

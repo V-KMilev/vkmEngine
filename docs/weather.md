@@ -6,6 +6,7 @@
 - **What is asked for** is the scene's `WeatherSettings` (`Environment::weather`), in the editor's **World** row. It is saved with the scene. As it stands at first, there is no weather, and a scene without any pays nothing for it.
 - **The weather that is there** glides to it over `changeSeconds`. A scene begins in the weather it asks for.
 - **The clouds** are one layer of them, high over the scene. They hide the sun, shade the ground and make the light of the sky gray.
+- **The rain** falls from the clouds, wherever nothing stands over the ground. It wets what it falls on.
 - **What sways** is a value of the material (`MaterialAsset::sway`). A wall has none, a tree a little and grass a lot.
 
 ## Changing it
