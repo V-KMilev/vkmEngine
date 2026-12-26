@@ -9872,7 +9872,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -9889,7 +9889,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -9903,8 +9903,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -9916,9 +9916,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -9930,8 +9930,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -9941,25 +9941,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -24168,7 +24168,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -24185,7 +24185,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -24199,8 +24199,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -24212,9 +24212,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -24226,8 +24226,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -24237,25 +24237,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -35655,7 +35655,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -35672,7 +35672,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -35686,8 +35686,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -35699,9 +35699,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -35713,8 +35713,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -35724,25 +35724,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -49519,7 +49519,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -49536,7 +49536,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -49550,8 +49550,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -49563,9 +49563,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -49577,8 +49577,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -49588,25 +49588,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -60539,7 +60539,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -60556,7 +60556,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -60570,8 +60570,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -60583,9 +60583,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -60597,8 +60597,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -60608,25 +60608,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -76081,7 +76081,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -76098,7 +76098,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -76112,8 +76112,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -76125,9 +76125,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -76139,8 +76139,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -76150,25 +76150,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [
@@ -88543,7 +88543,7 @@
                   0.32,
                   0.32,
                   0.34,
-                  0.3
+                  0.27
                 ],
                 "time": 0.15
               },
@@ -88560,7 +88560,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.3,
+          "drag": 0.1,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -88574,8 +88574,8 @@
           "intensity": 1.0,
           "lifeLostOnHit": 0.0,
           "lifetime": {
-            "max": 9.0,
-            "min": 6.0
+            "max": 7.0,
+            "min": 5.0
           },
           "lightColor": [
             1.0,
@@ -88587,9 +88587,9 @@
           "normalMap": "",
           "radius": 0.15,
           "randomFrame": false,
-          "rate": 4.0,
+          "rate": 8.0,
           "ratePerMeter": 0.0,
-          "render": "Billboard",
+          "render": "Stretched",
           "rotation": {
             "max": 3.14,
             "min": 0.0
@@ -88601,8 +88601,8 @@
           "sheetFps": 0.0,
           "sheetRows": 1,
           "size": {
-            "max": 0.5,
-            "min": 0.35
+            "max": 0.6,
+            "min": 0.25
           },
           "sizeOverLife": {
             "keys": [
@@ -88612,25 +88612,25 @@
               },
               {
                 "time": 1.0,
-                "value": 3.0
+                "value": 3.2
               }
             ]
           },
           "softness": 1.0,
           "speed": {
-            "max": 0.7,
-            "min": 0.4
+            "max": 1.3,
+            "min": 0.9
           },
           "spin": {
             "max": 0.3,
             "min": -0.3
           },
-          "stretch": 0.0,
+          "stretch": 0.16,
           "texture": "",
           "trailLength": 0.0,
-          "turbulence": 0.25,
-          "turbulenceScale": 0.5,
-          "wind": 1.0
+          "turbulence": 0.4,
+          "turbulenceScale": 0.8,
+          "wind": 0.7
         },
         "Transform": {
           "position": [

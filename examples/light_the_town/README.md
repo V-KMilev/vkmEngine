@@ -19,6 +19,7 @@ W A S D or the arrows jog, Left Shift held sprints, Space jumps, and E lights th
 - **Lanterns** are lamps you may leave: five in the square, four in the harbor. Each one lit is one more place to relight, and the end screen counts them.
 - **Medals:** each level has a gold, a silver and a bronze time. A run of the town takes the lower of its two levels' medals.
 - **The wind** blows in gusts at the harbor. WIND shows as one comes, and you hear it rise before it blows. In the open a gust takes 4 seconds of flame. Behind a wall, a shed or a stack of crates toward the sea, the flame is in the lee.
+- **The storm** waits over the sea. Each lamp you light at the harbor brings it nearer: its clouds and its lightning first, and then its rain.
 - **The ghost** is your best run of the level, run again beside you. After each lamp the split under the clock says how far ahead of that best you are, in green, or behind it, in red. SETTINGS turns the ghost off.
 
 LEVELS plays one level alone, or the whole town. Each keeps its own best.
@@ -82,9 +83,11 @@ More in [listing actions](../../docs/input.md#listing-actions).
 
 What both levels use is a prefab in `prefabs/`: the lamp, the lantern, the brazier, the crate, the player and its ghost, the houses, and `prefabs/screens.json`, which holds the HUD and every menu. A change to a prefab reaches every copy of it. Each level adds its own: the square its fountain, cafe, market stall, balcony stair and gate, the harbor its boats, boathouse, pier and lighthouse.
 
-The sounds need no code either. The dusk, the wind, the surf, the fountain, the brazier and the creaking ropes are `AudioSource`s that loop from the start, each where it is heard or, for the dusk and the wind, everywhere.
+The sounds need no code either. The dusk, the surf, the fountain, the brazier and the creaking ropes are `AudioSource`s that loop from the start, each where it is heard or, for the dusk, everywhere.
 
-More in [prefabs](../../docs/io/using.md#prefabs), [cameras](../../docs/render/using.md#cameras), [floating things](../../docs/water.md#floating-things) and [the editor](../../docs/editor/using.md).
+Neither does the weather. Each scene asks for its own in the editor's **World** row: broken clouds over a still square, and more of them at the harbor, with a wind from the sea. The trees, the shrubs, the flowers and the grass bend in it by their materials' `sway`, smoke drifts with it, and the wind is heard.
+
+More in [prefabs](../../docs/io/using.md#prefabs), [the weather](../../docs/weather.md), [cameras](../../docs/render/using.md#cameras), [floating things](../../docs/water.md#floating-things) and [the editor](../../docs/editor/using.md).
 
 ## The lamp
 
@@ -224,16 +227,39 @@ More in [particles](../../docs/particle.md#making-an-effect) and [a sound with n
 
 ## The wind
 
-`Wind` (`src/wind.h`) rides an entity of the harbor. The square has none, so there `findInScene<Wind>()` gives null and nothing blows. It goes by the time the player has seen the level, `playTime()`: from `first` on, a gust comes every `every` seconds, warned `warning` seconds before it blows for `length`. Its entity's `AudioSource` is the gust, whose rise is the warning, so the wind starts it as each warning begins:
+`Wind` (`src/wind.h`) rides an entity of the harbor. The square has none, so there `findInScene<Wind>()` gives null and nothing takes the flame. It goes by the time the player has seen the level, `playTime()`: from `first` on, a gust comes every `every` seconds, warned `warning` seconds before it blows for `length`. Its entity's `AudioSource` is the gust, whose rise is the warning, so the wind starts it as each warning begins:
 
 <!-- snippet: src/wind.cpp -->
 ```cpp
-const float seen   = static_cast<float>(playTime());
-const float before = phaseAt(seen - dt);
-const float now    = phaseAt(seen);
-// Each gust is heard from its warning on, as its cycle comes round.
+if (warned() == m_risen) return;
+m_risen = !m_risen;
+// Each lamp lit brings the storm nearer, and it comes in with the gusts.
+const Round* round = findInScene<Round>();
+if (round && round->lamps() > 0) m_storm = std::max(m_storm, static_cast<float>(round->lit()) / static_cast<float>(round->lamps()));
+// Somebody else has set it since the last gust, such as whoever edits the scene while it plays.
+const WeatherSettings& weather = scene().environment().weather;
+if (!(weather == m_asked)) {
+    const float calm = m_calm.windSpeed;
+    m_calm = weather;
+    // Its wind may still be the gust's.
+    if (weather.windSpeed == m_asked.windSpeed) m_calm.windSpeed = calm;
+}
+ask(m_risen ? std::max(speed, m_calm.windSpeed) : m_calm.windSpeed, m_risen ? warning : length);
 AudioSource* gust = tryGet<AudioSource>();
-if (gust && now >= 0.0f && (before < 0.0f || now < before)) gust->playing = true;
+if (gust && m_risen) gust->playing = true;
+```
+
+The gust itself is the weather's. `ask` takes the calm weather, as the scene was saved with it or as somebody has set it since, mixes the engine's Storm into it by the share of the lamps lit, `m_storm`, and asks for that at the gust's speed, or at its own where that is higher. The rain waits until half of them are lit, so one sees the storm come nearer first. The weather glides there while the warning is heard, and back once the gust is over, so the trees, the smoke and the rain bow in it with no more code:
+
+<!-- snippet: src/wind.cpp -->
+```cpp
+WeatherSettings worst = m_calm;
+worst.set(WeatherPreset::Storm);
+WeatherSettings& weather = scene().environment().weather;
+weather               = WeatherSettings::mix(m_calm, worst, m_storm);
+weather.rain          = glm::mix(m_calm.rain, worst.rain, std::max(2.0f * m_storm - 1.0f, 0.0f));  // From half of the lamps on.
+weather.windSpeed     = windSpeed;
+weather.changeSeconds = seconds;
 ```
 
 A gust drains the flame unless something stands between it and the wind. The flame asks with a ray from its fire into the wind, `shelter` meters long. `cast` looks past the player it rides, so only a wall, a shed or a crate counts:
@@ -246,9 +272,9 @@ bool gust = wind && wind->blowing() && !wasOut;
 if (gust && Math::hasDirection(into)) gust = !cast(worldPosition(fire), into, wind->shelter);
 ```
 
-Out in a gust, the flames lean the way it blows: the flame adds `toward()`, times `lean`, to the emitter's `acceleration`.
+The flames lean in the weather's wind by a share of it, `leans`. Out in a gust the flame gives its emitter's `wind` the whole of it, and they are blown over.
 
-More in [queries](../../docs/physics/using.md#queries) and [a source](../../docs/audio/using.md#a-source).
+More in [the weather](../../docs/weather.md#changing-it), [queries](../../docs/physics/using.md#queries) and [a source](../../docs/audio/using.md#a-source).
 
 ## The level
 
@@ -461,7 +487,7 @@ More in [menus that pause the game](../../docs/ui/using.md#menus-that-pause-the-
 
 ## The frame time
 
-`bench.json` lists where `vkm bench` times the game: each level's start, the square from above, as it begins and again with every lamp and lantern lit (`lit`, which each `Lamp` hears as `BenchViewEvent`), the street, the gate, the cove, the pier, the lighthouse and the harbor, the pole's flame up close at the start, and the harbor through a gust with the ghost running. The highest and the lowest quality each have a budget there, for the average frame and for the slowest 1%. Time it with a best kept, so that the ghost runs too.
+`bench.json` lists where `vkm bench` times the game: each level's start, the square from above, as it begins and again with every lamp and lantern lit (`lit`, which each `Lamp` hears as `BenchViewEvent`), the street, the gate, the cove, the pier, the lighthouse and the harbor, the pole's flame up close at the start, the harbor through a gust with the ghost running, the harbor in the whole storm (`storm`, which the `Wind` hears the same way), and a walk along its pier in a blizzard, over deep snow (`snow`, as well). The highest and the lowest quality each have a budget there, for the average frame and for the slowest 1%. Time it with a best kept, so that the ghost runs too.
 
 More in [measuring a change](../../docs/tools/testing.md#measuring-a-change).
 
@@ -527,7 +553,6 @@ The sounds are recordings from [Freesound](https://freesound.org), all under CC0
 - [Crickets in French countryside, summer evening](https://freesound.org/s/345655/) by etienne.leplumey: the crickets at dusk
 - [130720_Trogir_17Gradska_4824](https://freesound.org/s/195725/) by blaukreuz: the town behind the dusk
 - [Water from a Fountain Splashing into the Basin](https://freesound.org/s/863058/) by bassimat: the fountain
-- [strong wind on coastal path](https://freesound.org/s/706471/) by bruno.auzet: the wind
 - [wind_gusts_soft](https://freesound.org/s/352721/) by joseph.larralde: the harbor's gusts
 - [Calm ocean waves](https://freesound.org/s/578524/) by SamsterBirdies: the surf
 - [Water lapping on lake Pukaki, South Island, New Zealand](https://freesound.org/s/528067/) by laughatlantic: the water at the pier

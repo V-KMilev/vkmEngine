@@ -14,6 +14,7 @@
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "io/project/roots.h"
 
 #include "harness/check.h"
@@ -196,7 +197,7 @@ TEST("the flame of Light the Town burns twice as fast at a sprint, warns in its 
     failOnLog();
 }
 
-TEST("in the harbor of Light the Town a gust eats the flame of a player in the open, and the deep sea puts them back") {
+TEST("in the harbor of Light the Town a gust eats the flame of a player in the open and leaves a harder weather as it is, and the deep sea puts them back") {
     Example town("light_the_town");
     Lamplighter player(town.project);
     player.playAlone("Level 2");
@@ -211,6 +212,7 @@ TEST("in the harbor of Light the Town a gust eats the flame of a player in the o
             ++frames;
             return !player.shows("HUD/Wind");
         }));
+        REQUIRE(flameOf(player) > 0);
         return static_cast<float>(held - flameOf(player)) - static_cast<float>(frames) * player.game().clock().fixedStep();
     };
     player.walkTo({0.0f, 52.6f});
@@ -218,12 +220,40 @@ TEST("in the harbor of Light the Town a gust eats the flame of a player in the o
     CHECK_NEAR(gustTakes(), 4.0f, 1.0f);
 
     // Full again at the brazier, then behind the pier's first crates.
+    const auto intoTheLee = [&] {
+        player.walkTo({0.0f, 51.5f});
+        player.walkTo({-1.6f, 50.2f});
+        player.walkTo({0.0f, 51.5f});
+        player.walkTo({0.6f, 55.2f});
+    };
     player.walkTo({-0.75f, 55.6f});
-    player.walkTo({0.0f, 51.5f});
-    player.walkTo({-1.6f, 50.2f});
-    player.walkTo({0.0f, 51.5f});
-    player.walkTo({0.6f, 55.2f});
+    intoTheLee();
     CHECK_NEAR(gustTakes(), 0.0f, 1.0f);
+
+    // What somebody sets while it is played stays, and the wind of the gust that blows meanwhile is not theirs.
+    WeatherSettings& weather = player.scene().environment().weather;
+    const auto untilGust = [&](bool gust) {
+        REQUIRE(player.until(20.0f, [&] { return player.shows("HUD/Wind") == gust; }));
+        player.frame();
+    };
+    const float calm = weather.windSpeed;
+    untilGust(true);
+    weather.fog = 0.6f;
+    untilGust(false);
+    CHECK(weather.windSpeed == calm);
+    CHECK(weather.fog == 0.6f);
+    // The crates give the lee in a weather that has no wind of its own too.
+    weather.set(WeatherPreset::Clear);
+    intoTheLee();
+    CHECK_NEAR(gustTakes(), 0.0f, 1.0f);
+    // A harder one blows through the next gust as hard as before.
+    weather.set(WeatherPreset::Hurricane);
+    const float hurricane = weather.windSpeed;
+    for (const bool gust : {true, false}) {
+        untilGust(gust);
+        CHECK(weather.windSpeed == hurricane);
+    }
+    CHECK(weather.rain == 1.0f);
 
     player.walkTo({0.0f, 51.5f});
     player.walkTo({start.x, start.z});

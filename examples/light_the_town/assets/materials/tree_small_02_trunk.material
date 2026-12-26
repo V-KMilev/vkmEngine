@@ -39,6 +39,7 @@
     1.0,
     1.0
   ],
+  "sway": 0.04,
   "textures": {
     "albedo": "assets/models/tree_small_02/tree_small_02_diff.jpg",
     "aoMetallicRoughness": "assets/models/tree_small_02/tree_small_02_arm.jpg",
