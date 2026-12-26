@@ -13,10 +13,13 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
+#include "import/texture_import.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/material_file.h"
 #include "io/asset/texture_uses.h"
+#include "io/project/render_settings.h"
 #include "io/scene/scene_load.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/material_asset.h"
@@ -106,7 +109,7 @@ TEST("an image is a texture of its own for each way that it is read, and each fo
     }
 }
 
-TEST("an image is read as what uses it needs: a material by its slot and its type, a particle by its blend") {
+TEST("an image is read as what uses it needs: a material by its slot and its type, a particle by its blend, a grading strip as a table") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/bumps.png", 8, 8, 3, std::vector<uint8_t>(192, 128));
     writeImage(root / "assets/rough.png", 8, 8, 3, std::vector<uint8_t>(192, 90));
@@ -192,6 +195,22 @@ TEST("an image is read as what uses it needs: a material by its slot and its typ
     REQUIRE(again);
     CHECK(again->cooked != row->cooked);
     CHECK(folder.isCurrent(*again));
+
+    // Read for a grade, an image keeps each texel and has no smaller levels. The settings beside it are for its other uses.
+    const TextureUse grade = textureUseOf(RenderSettings{}, "gradingLut");
+    std::vector<uint8_t> strip(16 * 4 * 3);
+    for (size_t i = 0; i < strip.size(); ++i) strip[i] = static_cast<uint8_t>(i * 37);
+    writeImage(root / "assets/strip.png", 16, 4, 3, strip);
+    writeText(root / AssetName::settingsOf("assets/strip.png"), R"({"wrap": "clamp"})");
+    TextureAsset texels;
+    REQUIRE(decodeTextureFile((root / "assets/strip.png").string(), grade.usage, texels).empty());
+    const TextureHandle graded  = loadTexture("assets/strip.png", grade, resources);
+    const TextureHandle painted = loadTexture("assets/strip.png", COLOR, resources);
+    REQUIRE(awaitAsyncLoads(resources));
+    CHECK(resources.get(graded).use() == grade);
+    CHECK(resources.get(graded).params.mipLevels == 1);
+    CHECK(resources.get(graded).pixelData == texels.pixelData);
+    CHECK(resources.get(painted).params.mipLevels > 1);
 
     // A particle's sheet is a normal map where its blend bends what is behind it, however its scene is loaded.
     ResourceManager authored;

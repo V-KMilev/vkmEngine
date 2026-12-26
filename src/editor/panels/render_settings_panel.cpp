@@ -20,7 +20,6 @@
 #include "ui/editor_context.h"
 #include "session/project/project_controller.h"
 
-#include "cook/import_settings.h"
 #include "decoded_image.h"
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
@@ -51,23 +50,11 @@ bool bringNeutralGrading(EditorState& state) {
     return true;
 }
 
-// Nearest filtering and no mips. With others, the cook would compress it. Returns whether the image grades now.
-bool readAsTable(const std::string& strip, EditorState& state) {
-    const auto refuse = [&](const std::string& why) {
-        state.shell.toasts.push(ToastKind::Error, why);
-        return false;
-    };
+bool grades(const std::string& strip, EditorState& state) {
     const DecodedImage image = decodeImageRGBA(strip);
-    if (RenderSettings::gradingLutSize(image.width, image.height) == 0) {
-        return refuse(strip + " is not a strip of N squares N texels on a side, so it does not grade");
-    }
-    const std::filesystem::path file = AssetFolder::project().resolve(strip);
-    ImportSettings settings = ImportSettings::of(file);
-    if (settings.filter == TextureFilterOverride::Nearest && !settings.mips) return true;
-    settings.filter = TextureFilterOverride::Nearest;
-    settings.mips   = false;
-    if (settings.writeFor(file)) return true;
-    return refuse("Could not write the settings beside " + strip + ", so it does not grade: the Console says why");
+    if (RenderSettings::gradingLutSize(image.width, image.height) != 0) return true;
+    state.shell.toasts.push(ToastKind::Error, strip + " is not a strip of N squares N texels on a side, so it does not grade");
+    return false;
 }
 
 bool anisotropyCombo(uint32_t& degree, uint32_t ceiling) {
@@ -164,7 +151,7 @@ void RenderSettingsPanel::drawGrading(EditorContext& ec, Rows<RenderSettings>& r
     rows.rowWith<&RenderSettings::gradingLut>([&](std::string& table, const FieldInfo&, MixedParts) {
         const std::string before = table;
         if (!m_gradingPicker.pathRow(table, tables)) return false;
-        if (table.empty() || readAsTable(table, ec.state)) return true;
+        if (table.empty() || grades(table, ec.state)) return true;
         table = before;
         return false;
     });

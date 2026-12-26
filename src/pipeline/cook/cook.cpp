@@ -454,10 +454,12 @@ bool cookImage(FileCook& cook, const std::string& name, const TextureUse& use) {
         LOG_ERROR("Image '%s' does not decode: %s", name.c_str(), image.fault.c_str());
         return false;
     }
-    // An image inside a model has no settings of its own.
     std::vector<uint64_t> from{image.bytes};
+    // An image inside a model has no settings of its own. Those beside a table are for the image's other uses.
     ImportSettings settings;
-    if (AssetName::partOf(name).empty()) {
+    if (use.usage == TextureUsage::Table) {
+        settings.mips = false;
+    } else if (AssetName::partOf(name).empty()) {
         inputs.push_back(AssetName::settingsOf(name));
         stamp(cook, {inputs.back()});
         from.push_back(stampedHash(cook, inputs.back()));

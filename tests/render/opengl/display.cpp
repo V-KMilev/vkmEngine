@@ -113,10 +113,6 @@ void writeStrip(const std::filesystem::path& path, bool swap) {
     REQUIRE(writeScreenshotFile(path.string(), N * N, N, rgb));
 }
 
-void readAsTable(const std::filesystem::path& path) {
-    writeText(path.string() + ".import", R"({"filter": "nearest", "mips": false})");
-}
-
 } // namespace
 
 TEST("a light's glow beside it holds as the light slides along, by whichever texels of bloom's chain it passes") {
@@ -170,15 +166,12 @@ TEST("a light's glow beside it holds as the light slides along, by whichever tex
 
 TEST("a grading strip grades the frame, anew once it is saved over, and one that holds no table changes nothing") {
     const std::filesystem::path root = openCookingProject();
-    for (const char* table : {"swap.png", "strip.png", "wide.png"}) readAsTable(root / table);
     writeStrip(root / "swap.png", true);
     writeStrip(root / "strip.png", false);
     // Not a strip of squares: refused with a log line, and the frame goes ungraded.
     REQUIRE(
         writeScreenshotFile((root / "wide.png").string(), 100, 16, std::vector<uint8_t>(100 * 16 * 3, 128))
     );
-    // With no settings beside it, the cook compresses a strip and loses its texels, so it is refused too.
-    writeStrip(root / "packed.png", true);
     // Any size a texture holds, and none whose square wraps a 32-bit number.
     CHECK(RenderSettings::gradingLutSize(128 * 128, 128) == 128);
     CHECK(RenderSettings::gradingLutSize(0, 1u << 16) == 0);
@@ -197,10 +190,9 @@ TEST("a grading strip grades the frame, anew once it is saved over, and one that
             screen.resources().swapValue(screen.resources().findTexture("strip.png", use), again);
         },
         setting(screen, [](RenderSettings& s) { s.gradingLut = "wide.png"; }),
-        setting(screen, [](RenderSettings& s) { s.gradingLut = "packed.png"; }),
     });
 
-    REQUIRE(frames.size() == 7u);
+    REQUIRE(frames.size() == 6u);
     const Rect red    = Rect::around(pixelOf(screen.scene(), seen.eye, {-1.6f, 0.5f, 0.5f}), 4);
     const glm::vec3 a = frames[0].mean(red);
     CHECK(a.x > 2.0f * a.z);
@@ -211,14 +203,13 @@ TEST("a grading strip grades the frame, anew once it is saved over, and one that
         CHECK_NEAR(b.x, a.z, SAME_LEVELS);
         CHECK_NEAR(b.z, a.x, SAME_LEVELS);
     }
-    // At strength 0, the identity, of a wrong shape and compressed.
-    for (const size_t same : {2, 3, 5, 6}) {
+    // At strength 0, the identity, and of a wrong shape.
+    for (const size_t same : {2, 3, 5}) {
         const float apart = differing(frames[0], frames[same]);
         std::printf("  frame %zu: %.4f apart\n", same, apart);
         CHECK(apart <= SAME_SHARE);
     }
     CHECK(countInLog("not a strip of N squares") == 1);
-    CHECK(countInLog("is compressed") == 1);
 }
 
 TEST("auto-exposure is off by default, so a dark scene draws dark, and on it draws a dark and a bright scene closer") {

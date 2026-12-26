@@ -644,8 +644,8 @@ TEST("a part its file no longer has, a file not there and a mesh made in code lo
 namespace {
 
 // The hash of what COOKER_VERSION bakes from the inputs below, the same on every platform. When it changes, bump COOKER_VERSION and pin the pair the test prints.
-constexpr uint32_t PINNED_COOKER_VERSION = 34;
-constexpr uint64_t PINNED_COOKER_OUTPUT  = 0xa25d2c3243ce96c2ull;
+constexpr uint32_t PINNED_COOKER_VERSION = 35;
+constexpr uint64_t PINNED_COOKER_OUTPUT  = 0x6666947014cb704full;
 
 struct Hash {
     uint64_t value = FNV1A_OFFSET_BASIS;

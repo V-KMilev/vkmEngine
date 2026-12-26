@@ -63,13 +63,13 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. What sta
 | Of | Key | What it does |
 |---|---|---|
 | An image | `wrap` | What lies past the edge: `"clamp"`, `"mirror"` or `"border"`. By default the image repeats. |
-| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art and lookup tables |
+| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art |
 | An image | `"mips": false` | Makes no smaller copies of the image |
 | An image | `"compress": false` | Keeps every texel as it is, for a logo or a line of text |
 | A model | `lods` | Coarser levels for a mesh part, each as a share of its triangles: `{"mesh0": [0.5, 0.125]}` |
 | A model | `clips` | For a clip part, its `rig` when the rig is in another file, and its `markers` ([animation](../animation/using.md#markers)) |
 
-A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
+A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card and for a file of clips, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
 **`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 

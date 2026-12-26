@@ -19,7 +19,7 @@ TextureUse textureUseOf<SkySettings>(const SkySettings&, std::string_view) {
 
 template<>
 TextureUse textureUseOf<RenderSettings>(const RenderSettings&, std::string_view) {
-    return {TextureUsage::Data, {}};
+    return {TextureUsage::Table, {}};
 }
 
 } // namespace Vkm::Engine

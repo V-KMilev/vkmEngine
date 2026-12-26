@@ -93,7 +93,9 @@ TEST("an image file decodes as color, data or a normal, each stored as it means,
     const std::vector<Way> ways = {
         // There is no sRGB format of one channel, and a gray and alpha image stored as RG would sample no alpha.
         {TextureUsage::Color, {0, 4, 4, 3, 4}, {F::Count, F::SRGBA8, F::SRGBA8, F::SRGB8, F::SRGBA8}},
-        {TextureUsage::Data, {0, 1, 4, 3, 4}, {F::Count, F::R8, F::RGBA8, F::RGB8, F::RGBA8}},
+        // RGB8 says that the texels are a table's.
+        {TextureUsage::Data, {0, 1, 4, 4, 4}, {F::Count, F::R8, F::RGBA8, F::RGBA8, F::RGBA8}},
+        {TextureUsage::Table, {0, 3, 3, 3, 3}, {F::Count, F::RGB8, F::RGB8, F::RGB8, F::RGB8}},
         // The shader rebuilds z.
         {TextureUsage::Normal, {0, 2, 2, 2, 2}, {F::Count, F::RG8, F::RG8, F::RG8, F::RG8}},
     };

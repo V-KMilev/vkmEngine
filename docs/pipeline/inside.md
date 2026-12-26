@@ -59,7 +59,7 @@ The layouts of the cooked files (`.vkmc`) are in `asset_cook.cpp`. The writer an
 - **A metallic-roughness map,** and the combined one with occlusion, gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
 - **Half floats** are averaged, because a sharper filter makes negative values around bright light.
 
-R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
+R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7. A table (`TextureUsage::Table`) is never compressed.
 
 ## The levels of detail
 
