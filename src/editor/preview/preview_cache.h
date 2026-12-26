@@ -11,7 +11,6 @@
 
 #include "base/container/storage_index.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "preview/kept_pictures.h"
 #include "preview/preview_framing.h"
 #include "resource/asset/material_asset.h"
@@ -431,9 +430,8 @@ class PreviewCache {
         std::unordered_map<uint64_t, Keeping>  m_keeping;
         std::unordered_map<uint64_t, InMemory> m_inMemory;  ///< By Resource::uid.
 
-        MemberJob<PreviewCache> m_job{*this, &PreviewCache::nextPiece, &PreviewCache::runPiece};
-        FrameLane               m_lane;
-        FrameWork*              m_work = nullptr;
+        FrameLane  m_lane;
+        FrameWork* m_work = nullptr;
 
         Meter                        m_meter = ASKED;    ///< Of the piece in m_make.
         const std::function<bool()>* m_make  = nullptr;  ///< The piece that spend() offers the lane.

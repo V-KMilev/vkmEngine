@@ -43,7 +43,7 @@ static_assert(std::size(STEPS) == static_cast<size_t>(ArrivalStages::Stage::Over
 } // namespace
 
 SceneChange::SceneChange() {
-    m_lane.add(m_build, 0, "SceneChange/Build");
+    m_lane.add({*this, &SceneChange::nextStep, &SceneChange::buildStep}, 0, "SceneChange/Build");
 }
 
 SceneChange::~SceneChange() = default;

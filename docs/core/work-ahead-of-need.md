@@ -39,14 +39,14 @@ A lane whose jobs give the GPU work is made with its backend's timer (`GpuTimer`
 
 ## Jobs and pieces
 
-A job (`FrameJob`) is one kind of such work, done in pieces. It has two methods:
+A job (`FrameJob`) is one kind of such work, done in pieces. It is two methods of its owner:
 
-- **`next()`** names the next piece, and does none of it. It says which meter the piece is counted in, how many units its smallest piece has, and whether it gives the GPU work. It names none while it can do nothing now.
-- **`run(most)`** does one piece, of at least the smallest piece's units and at most `most`. It returns the units it did. A job that does none has waited, and its turn ends.
+- **`next`** names the next piece, and does none of it. It says which meter the piece is counted in, how many units its smallest piece has, and whether it gives the GPU work. It names none while it can do nothing now.
+- **`run`**, given `most`, does one piece, of at least the smallest piece's units and at most `most`. It returns the units it did. A job that does none has waited, and its turn ends.
 
 A meter is a kind of piece whose units cost alike, such as bytes copied, texels shaded, items drawn or plants listed. A job has up to `FrameWork::METERS` of them. Units count what the work is made of, never time, and so does the renderer's readiness (`RenderReadiness`). The engine times the pieces, so a job need not.
 
-A job whose pieces must stay small bounds them itself, as by a band of bytes or a chunk. A job that needs the frame's inputs, such as the view or the asset graph, is lent them by its owner for its lane's run alone. An owner whose jobs are methods of its own holds them as `MemberJob`s.
+A job whose pieces must stay small bounds them itself, as by a band of bytes or a chunk. A job that needs the frame's inputs, such as the view or the asset graph, is lent them by its owner for its lane's run alone.
 
 ## What a piece costs is learned
 

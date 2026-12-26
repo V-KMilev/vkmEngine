@@ -10,7 +10,6 @@
 
 #include "core/frame_context.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "core/system.h"
 
 namespace Vkm::Platform {
@@ -226,8 +225,7 @@ class Engine {
         std::unique_ptr<Parts> m_parts;
         FrameContext           m_frame;  ///< Every system gets this one object, for the whole session, and the Engine reaches the services through it.
 
-        MemberJob<Engine> m_spawns{*this, &Engine::nextSpawn, &Engine::buildSpawn};
-        FrameLane         m_spawnLane;  ///< Its one job, m_spawns.
+        FrameLane m_spawnLane;  ///< Its one job builds the server's spawns (nextSpawn()).
 
         Session m_session = Session::NotBegun;
 

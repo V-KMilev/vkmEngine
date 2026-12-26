@@ -24,10 +24,10 @@ namespace Vkm::Engine {
  *
  * The room is the engine's image (EngineImages::STUDIO), read on a worker, painted into a cube and convolved as an HDR sky is (GLCubeConvolver), in pieces of the frame's work. The image and the painted cube are let go once the room is whole.
  */
-class GLStudio final : public FrameJob {
+class GLStudio {
     public:
         GLStudio();
-        ~GLStudio() override;
+        ~GLStudio();
 
         GLStudio(const GLStudio& other) = delete;
         GLStudio& operator=(const GLStudio& other) = delete;
@@ -44,9 +44,6 @@ class GLStudio final : public FrameJob {
          */
         bool bake(const GLBackend::PreviewParts& parts);
 
-        std::optional<Piece> next() override;
-        uint64_t run(uint64_t most) override;
-
         /// Binds the room where the sky's cubes are read: its irradiance and roughness chain for the forward programs, and the room itself for GLSceneCapture::drawSky.
         void bind() const;
 
@@ -57,6 +54,10 @@ class GLStudio final : public FrameJob {
         static constexpr uint8_t PAINT_METER = GLCubeConvolver::METERS;  ///< The painting's meter, after the convolution's.
 
     private:
+        /// The painting of the room, once its image is read, then the next step of its convolution.
+        std::optional<FrameJob::Piece> next();
+        uint64_t run(uint64_t most);
+
         /// Paints @p room, uploaded into @p pages, into the environment cube's six faces.
         void paint(GLCubeConvolver& convolver, GLTexturePages& pages, const TextureAsset& room);
 
@@ -77,7 +78,7 @@ class GLStudio final : public FrameJob {
 
         const GLBackend::PreviewParts* m_parts = nullptr;  ///< For the lane's run in bake().
         GLGpuTimer                     m_timer;
-        FrameLane                      m_lane{&m_timer};   ///< Its one job, this.
+        FrameLane                      m_lane{&m_timer};   ///< Its one job makes the room (next()).
 };
 
 } // namespace Vkm::Engine

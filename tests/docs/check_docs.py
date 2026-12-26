@@ -1515,15 +1515,15 @@ class EachLevelRuleFindsItsDefect(unittest.TestCase):
             source = Path(folder) / 'src/editor/studio.cpp'
             source.parent.mkdir(parents=True)
             source.write_text(f'Studio::Studio() {{\n    {added}\n}}\n', encoding='utf-8')
-            header = '/// The room that lights a preview. Painted once.\nclass Studio final : public FrameJob {\n};\n'
+            header = 'class Studio {\n    /// The room that lights a preview. Painted once.\n    std::optional<FrameJob::Piece> next();\n};\n'
             source.with_suffix('.h').write_text(header, encoding='utf-8')
             return reference.jobs_page(Path(folder))
 
     def test_every_job_added_to_a_lane_is_listed_or_found(self):
-        listed = self.jobs_of_a_studio('m_lane.add(*this, 0, "Editor/Studio");')
+        listed = self.jobs_of_a_studio('m_lane.add({*this, &Studio::next, &Studio::run}, 0, "Editor/Studio");')
         self.assertIn('| 0 | `Editor/Studio` | The room that lights a preview. |', listed)
         with self.assertRaisesRegex(ValueError, 'src/editor/studio.cpp'):
-            self.jobs_of_a_studio('m_lane.add(*this, FIRST, "Editor/Studio");')
+            self.jobs_of_a_studio('m_lane.add({*this, &Studio::next, &Studio::run}, FIRST, "Editor/Studio");')
 
 
 class TheDrawCheckFindsItsDefect(unittest.TestCase):

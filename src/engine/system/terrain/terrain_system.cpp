@@ -161,9 +161,9 @@ uint64_t layerInputsOf(const TerrainAsset& terrain, uint64_t meshes) {
 } // namespace
 
 TerrainSystem::TerrainSystem() {
-    m_lane.add(m_pages, 0, "TerrainSystem/Pages");
-    m_lane.add(m_chunks, 1, "TerrainSystem/Chunks");
-    m_lane.add(m_tiles, 2, "TerrainSystem/Tiles");
+    m_lane.add({*this, &TerrainSystem::nextPage, &TerrainSystem::makePage}, 0, "TerrainSystem/Pages");
+    m_lane.add({*this, &TerrainSystem::nextChunk, &TerrainSystem::runChunk}, 1, "TerrainSystem/Chunks");
+    m_lane.add({*this, &TerrainSystem::nextTile, &TerrainSystem::runTile}, 2, "TerrainSystem/Tiles");
 }
 
 void TerrainSystem::update(FrameContext& ctx) {

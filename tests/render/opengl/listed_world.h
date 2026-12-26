@@ -43,8 +43,8 @@ struct Gpu {
 /// Put up all of @p resources not yet up as it is now, as a frame with nothing in view does.
 inline void raise(Engine::GLAssetMirror& mirror, const Engine::ResourceManager& resources) {
     mirror.sync(Engine::RenderView{}, resources);
-    for (Engine::FrameJob* job : {&mirror.uploadsJob(), &mirror.fillsJob()}) {
-        while (job->next()) job->run(UINT64_MAX);
+    for (const Engine::FrameJob& job : {mirror.uploadsJob(), mirror.fillsJob()}) {
+        while (job.next()) job.run(UINT64_MAX);
     }
     mirror.endFrame();
 }

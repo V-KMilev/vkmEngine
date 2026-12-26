@@ -354,7 +354,7 @@ class Followed : Gpu {
         bool follow(const RenderObjects& objects, bool covered = false, uint32_t uploads = UINT32_MAX) {
             m_lit.show(objects);
             m_mirror.sync(m_lit.view(), m_frame.resources);
-            FrameJob& uploading = m_mirror.uploadsJob();
+            const FrameJob uploading = m_mirror.uploadsJob();
             for (uint32_t piece = 0; piece < uploads && uploading.next(); ++piece) uploading.run(UINT64_MAX);
             m_kept.buffer.upload(objects, true, m_kept.ring, covered);
             m_kept.maps.prepare(objects, m_mirror, m_kept.ring, covered);

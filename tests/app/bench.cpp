@@ -26,7 +26,6 @@
 #include "core/frame_context.h"
 #include "core/frame_work.h"
 #include "core/graphics.h"
-#include "core/member_job.h"
 #include "core/player_settings.h"
 #include "core/system.h"
 #include "ecs/component/render/camera.h"
@@ -162,7 +161,7 @@ class Paced final : public System {
     public:
         using Pace = std::function<uint64_t(const FrameContext&)>;
 
-        explicit Paced(Pace pace) : m_pace(std::move(pace)) { m_lane.add(m_job, 0, "Bench/Paced"); }
+        explicit Paced(Pace pace) : m_pace(std::move(pace)) { m_lane.add({*this, &Paced::next, &Paced::run}, 0, "Bench/Paced"); }
         ~Paced() override = default;
 
         Paced(const Paced& other) = delete;
@@ -187,10 +186,9 @@ class Paced final : public System {
         uint64_t run(uint64_t) { return std::exchange(m_owed, 0); }
 
     private:
-        Pace             m_pace;
-        uint64_t         m_owed = 0;  ///< Units still to run in this frame.
-        MemberJob<Paced> m_job{*this, &Paced::next, &Paced::run};
-        FrameLane        m_lane;
+        Pace      m_pace;
+        uint64_t  m_owed = 0;  ///< Units still to run in this frame.
+        FrameLane m_lane;
 };
 
 // Stands in for Engine::present and the backend, which leave a run without a window at no wait and no GPU time.

@@ -27,9 +27,9 @@ struct SkyImage {
 /**
  * @brief The sky's one owner beside its baked light (GLIBL): the air's tables, the procedural sky or the HDR image a scene names, and the bake that keeps the IBL showing it.
  *
- * follow() runs once a frame before anything reads the sky, and decides what is baked; the bake's steps are this job's pieces. A procedural sky is baked again as the sun or the moon crosses a step (sunStep). A bake that has painted its sky runs to its end, so a sky that changes every frame is followed, never started over. An image (RenderView::skyImage) is baked from its GPU copy once that is up, and again whenever the copy is made again. Owns GL programs, so construct it where a context is current.
+ * follow() runs once a frame before anything reads the sky, and decides what is baked; the bake's steps are the pieces of a job (next()). A procedural sky is baked again as the sun or the moon crosses a step (sunStep). A bake that has painted its sky runs to its end, so a sky that changes every frame is followed, never started over. An image (RenderView::skyImage) is baked from its GPU copy once that is up, and again whenever the copy is made again. Owns GL programs, so construct it where a context is current.
  */
-class GLSky final : public FrameJob {
+class GLSky {
     public:
         /**
          * @brief Bakes through @p convolver into @p ibl.
@@ -39,7 +39,7 @@ class GLSky final : public FrameJob {
          * @param spent     Where the cubes the light lets go of go, freed once no frame in flight reads them; outliving this.
          */
         GLSky(GLCubeConvolver& convolver, GLIBL& ibl, GLSpentTextures& spent);
-        ~GLSky() override;
+        ~GLSky();
 
         GLSky(const GLSky& other) = delete;
         GLSky& operator=(const GLSky& other) = delete;
@@ -71,11 +71,11 @@ class GLSky final : public FrameJob {
         /// Runs every program of a sky's bake once on the stand-ins' sky (GLStandIns::SKY), whatever sky the scene names (GLIBLBaker::warm()).
         void warm();
 
-        /// The next step of the bake under way; none while none is.
-        std::optional<Piece> next() override;
+        /// The next step of the sky's bake under way; none while none is.
+        std::optional<FrameJob::Piece> next();
 
         /// Takes that step, all of it; after the bake's last, the light shows it.
-        uint64_t run(uint64_t most) override;
+        uint64_t run(uint64_t most);
 
         /// Takes another world's arrival: a bake under way of the last world's sky ends, and the first of its own is awaited().
         void arrive();

@@ -35,7 +35,7 @@ struct FrameLane::Meter {
 };
 
 struct FrameLane::Slot {
-    FrameJob*                            job      = nullptr;
+    FrameJob                             job;
     uint8_t                              priority = 0;
     const char*                          name     = "";
     std::array<Meter, FrameWork::METERS> meters   = {};
@@ -56,16 +56,12 @@ FrameLane::FrameLane(GpuTimer* timer)
 
 FrameLane::~FrameLane() = default;
 
-void FrameLane::add(FrameJob& job, uint8_t priority, const char* name) {
+void FrameLane::add(FrameJob job, uint8_t priority, const char* name) {
     VKM_ASSERT(m_held == 0, "a job added to a lane while a span it timed awaits its time");
     VKM_ASSERT(m_slots.size() < FrameWork::JOBS, "a lane holds %zu jobs at the most", FrameWork::JOBS);
-    Slot slot;
-    slot.job      = &job;
-    slot.priority = priority;
-    slot.name     = name;
     // Behind its priority's jobs, so they keep the order added.
     const auto at = std::upper_bound(m_slots.begin(), m_slots.end(), priority, [](uint8_t p, const Slot& s) { return p < s.priority; });
-    m_slots.insert(at, slot);
+    m_slots.insert(at, {std::move(job), priority, name, {}});
     // The turns index m_slots, which the insert moved.
     m_turns.assign(m_slots.size(), 0);
 }
@@ -159,7 +155,7 @@ void FrameWork::turn(FrameLane& lane, uint32_t index) {
     std::bitset<METERS> timed;
     bool wanted = false;
 
-    while (std::optional<FrameJob::Piece> piece = slot.job->next()) {
+    while (std::optional<FrameJob::Piece> piece = slot.job.next()) {
         wanted = true;
         VKM_ASSERT(piece->meter < METERS && piece->least > 0, "a piece of a meter the job has, of a unit at least");
         piece->gpu = piece->gpu && lane.m_timer;
@@ -205,7 +201,7 @@ uint64_t FrameWork::step(FrameLane& lane, FrameLane::Slot& slot, const FrameJob:
     FrameLane::Meter& meter = slot.meters[piece.meter];
 
     const TimePoint before = m_now();
-    const uint64_t done = slot.job->run(most);
+    const uint64_t done = slot.job.run(most);
     const double cpu = secondsBetween(before, m_now());
     VKM_ASSERT(done <= most, "a job does no more than it was given");
 

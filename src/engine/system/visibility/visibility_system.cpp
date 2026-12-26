@@ -257,10 +257,8 @@ struct VisibilitySystem::ObjectColumns {
     bool       posedWater = false;          ///< Water drawn as its material (Warning::WaterAsMaterial).
 };
 
-VisibilitySystem::VisibilitySystem()
-    : m_columns(*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages)
-{
-    m_lane.add(m_columns, 0, "VisibilitySystem/Columns");
+VisibilitySystem::VisibilitySystem() {
+    m_lane.add({*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages}, 0, "VisibilitySystem/Columns");
 }
 
 void VisibilitySystem::update(FrameContext& ctx) {

@@ -52,7 +52,7 @@ Engine::Engine()
     : m_parts(std::make_unique<Parts>())
     , m_frame(m_parts->services)
 {
-    m_spawnLane.add(m_spawns, 0, "Net/Spawns");
+    m_spawnLane.add({*this, &Engine::nextSpawn, &Engine::buildSpawn}, 0, "Net/Spawns");
 }
 
 Engine::~Engine() {

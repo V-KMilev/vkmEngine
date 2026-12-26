@@ -142,21 +142,21 @@ GLBackend::GLBackend()
         {"Loading",      m_loadingPass}
     }}
 {
-    m_programLane.add(m_programsJob, 0, "Render/Programs");
-    m_imageLane.add(m_imagesJob, 0, "Render/Images");
+    m_programLane.add({*this, &GLBackend::programsNext, &GLBackend::programsRun}, 0, "Render/Programs");
+    m_imageLane.add({*this, &GLBackend::imagesNext, &GLBackend::imagesRun}, 0, "Render/Images");
     // First, as the fills wait for it.
-    m_assetLane.add(m_spent, 0, "Render/Spent");
+    m_assetLane.add({m_spent, &GLSpentTextures::next, &GLSpentTextures::run}, 0, "Render/Spent");
     m_assetLane.add(m_mirror.uploadsJob(), 2, "Render/Uploads");
     m_assetLane.add(m_mirror.fillsJob(), 2, "Render/Fills");
-    m_lane.add(m_columnsJob, 0, "Render/Columns");
-    m_lane.add(m_sky, 1, "Render/Sky");
-    m_lane.add(m_standInsJob, 3, "Render/StandIns");
-    m_lane.add(m_objectsJob, 3, "Render/Objects");
-    m_lane.add(m_placesJob, 3, "Render/Places");
-    m_lane.add(m_warmingJob, 3, "Render/Warming");
-    m_bakeLane.add(m_volumeJob, 0, "Render/Volume");
-    m_bakeLane.add(m_lightmapsJob, 0, "Render/Lightmaps");
-    m_bakeLane.add(m_probesJob, 0, "Render/Probes");
+    m_lane.add({*this, &GLBackend::columnsNext, &GLBackend::columnsRun}, 0, "Render/Columns");
+    m_lane.add({m_sky, &GLSky::next, &GLSky::run}, 1, "Render/Sky");
+    m_lane.add({*this, &GLBackend::standInsNext, &GLBackend::standInsRun}, 3, "Render/StandIns");
+    m_lane.add({*this, &GLBackend::objectsNext, &GLBackend::objectsRun}, 3, "Render/Objects");
+    m_lane.add({*this, &GLBackend::placesNext, &GLBackend::placesRun}, 3, "Render/Places");
+    m_lane.add({*this, &GLBackend::warmingNext, &GLBackend::warmingRun}, 3, "Render/Warming");
+    m_bakeLane.add({*this, &GLBackend::volumeNext, &GLBackend::volumeRun}, 0, "Render/Volume");
+    m_bakeLane.add({*this, &GLBackend::lightmapsNext, &GLBackend::lightmapsRun}, 0, "Render/Lightmaps");
+    m_bakeLane.add({*this, &GLBackend::probesNext, &GLBackend::probesRun}, 0, "Render/Probes");
 }
 
 GLBackend::~GLBackend() = default;

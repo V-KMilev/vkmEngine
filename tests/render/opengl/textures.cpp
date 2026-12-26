@@ -348,7 +348,7 @@ struct Frames {
         Vkm::OpenGL::setShaderSources(shaderSources());
         uploads.emplace();
         mirror.emplace(*uploads, spent);
-        lane.add(spent, 0, "Spent");
+        lane.add({spent, &GLSpentTextures::next, &GLSpentTextures::run}, 0, "Spent");
         lane.add(mirror->uploadsJob(), 2, "Uploads");
         lane.add(mirror->fillsJob(), 2, "Fills");
     }
@@ -387,9 +387,9 @@ struct Frames {
 
     std::vector<uint8_t> pieces(uint32_t count) {
         sync();
-        run(spent, LIMIT);
+        run({spent, &GLSpentTextures::next, &GLSpentTextures::run}, LIMIT);
         std::vector<uint8_t> meters;
-        FrameJob& job = mirror->uploadsJob();
+        const FrameJob job = mirror->uploadsJob();
         for (uint32_t piece = 0; piece < count; ++piece) {
             const std::optional<FrameJob::Piece> next = job.next();
             if (!next) break;
@@ -403,13 +403,13 @@ struct Frames {
 
     void fills(uint32_t count) {
         sync();
-        run(spent, LIMIT);
+        run({spent, &GLSpentTextures::next, &GLSpentTextures::run}, LIMIT);
         run(mirror->uploadsJob(), LIMIT);
         run(mirror->fillsJob(), count);
         end();
     }
 
-    static void run(FrameJob& job, uint32_t count) {
+    static void run(const FrameJob& job, uint32_t count) {
         for (uint32_t piece = 0; piece < count && job.next(); ++piece) job.run(UINT64_MAX);
     }
 

@@ -1,6 +1,6 @@
-"""Writes docs/reference/ from the code. Run `python3 tests/docs/reference.py [engine root]`; check_docs.py fails when a page there differs."""
+"""Writes docs/reference/ from the code. Run `python3 tests/docs/reference.py`; check_docs.py fails when a page there differs."""
+import argparse
 import re
-import sys
 from collections import namedtuple
 from decimal import Decimal
 from pathlib import Path
@@ -326,29 +326,16 @@ def systems_page(root):
     return lines
 
 
-LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((\*this|[\w.]+)(?:\(\))?,\s*(\d+),\s*"([^"]+)"\)')
+LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((?:\{[*\w]+, &(\w+)::(\w+), &\w+::\w+\}|\w+\.(\w+)\(\)), (\d+), "([^"]+)"\)')
 
 
-def next_piece(job, sources, adder):
-    """The first sentence of the comment at the method or the class that returns the next piece of @p job. @p adder is the file that adds the job to a lane, and @p sources has the text of every file by its path."""
-    if job == '*this':  # The job is the class that adds itself, declared in its header.
-        header = sources[adder.with_suffix('.h')]
-        return brief_before(header, re.search(r'\bclass \w+[^;{]*: public FrameJob\b', header).start())
-    name = job.split('.')[-1]
-    for source in sources.values():  # The job belongs to another object, and a method in a header returns it.
-        lent = re.search(rf'FrameJob& {name}\(\)\s*\{{ return (\w+); \}}', source)
-        if lent:
-            name = lent.group(1)
-            break
-    for path, source in sources.items():  # The job is made of two methods of its owner, declared in its header.
-        method = re.search(rf'\b{name}[({{]\*this, &\w+::(\w+)', source)
-        if method:
-            declared = re.compile(rf'^[ \t]*std::optional<FrameJob::Piece> {method.group(1)}\(', re.M)
-            owner = (sources.get(path.with_suffix('.h'), ''), source)
-            return next((brief_before(text, m.start()) for text in owner for m in declared.finditer(text)), '')
-    kind = re.search(rf'^\s+(\w+)\s+{name}(?:\{{[^;]*)?;', sources[adder.with_suffix('.h')], re.M).group(1)
-    source, declared = next((text, m) for text in sources.values() for m in re.finditer(rf'\bclass {kind}\b[^;{{]*\{{', text))
-    return brief_before(source, declared.start())
+def next_piece(owner, method, lent, sources):
+    """The first sentence of the comment at @p owner's @p method, which names a job's next piece. The method @p lent of another object answers a job with both in it. @p sources has the text of every file."""
+    if lent:
+        owner, method = next(m.groups() for source in sources for m in re.finditer(rf'FrameJob {lent}\(\)\s*\{{ return \{{\*this, &(\w+)::(\w+)', source))
+    declared = re.compile(rf'\bclass {owner}\b[^;{{]*\{{.*?(?=^[ \t]*std::optional<FrameJob::Piece> {method}\()', re.M | re.S)
+    source, end = next((source, m.end()) for source in sources for m in declared.finditer(source))
+    return brief_before(source, end)
 
 
 def jobs_page(root):
@@ -358,8 +345,8 @@ def jobs_page(root):
         added = LANE_ADD.findall(source)
         if len(added) != len(re.findall(r'[Ll]ane\.add\(', source)):
             raise ValueError(f'{path.relative_to(root).as_posix()} adds a job to a lane in words that LANE_ADD does not read')
-        for lane, job, priority, name in added:
-            lanes.setdefault((path.relative_to(root).as_posix(), lane), []).append((int(priority), name, next_piece(job, sources, path)))
+        for lane, owner, method, lent, priority, name in added:
+            lanes.setdefault((path.relative_to(root).as_posix(), lane), []).append((int(priority), name, next_piece(owner, method, lent, sources.values())))
     lines = ['# Jobs', '', 'Every kind of work that the engine does a little at a time, before anything needs it: assets sent to the graphics card, light baked, ground built. Each place in the frame that has such work keeps its jobs in one list, called a lane, and the lanes share one budget a frame. Look here for a job\'s name as the profiler shows it, and for what goes before what.', '', NOTE, '',
              'A lane runs its jobs from the lowest priority number to the highest. Jobs with the same number take turns at going first. The last column is the first sentence of the code\'s own comment.', '']
     for (path, lane), jobs in lanes.items():
@@ -377,8 +364,10 @@ def made(root):
 
 
 if __name__ == '__main__':
-    top = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]).resolve()
-    (top / FOLDER).mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description='Write docs/reference/ from the code.')
+    parser.add_argument('root', nargs='?', type=Path, default=Path(__file__).resolve().parents[2], help='the root of an engine tree (default: this one)')
+    top = parser.parse_args().root.resolve()
+    (top / FOLDER).mkdir(exist_ok=True)
     for name, page in made(top).items():
         # As bytes, because text gets CRLF line ends on Windows.
         (top / name).write_bytes(page.encode('utf-8'))

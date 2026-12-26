@@ -8,7 +8,6 @@
 
 #include "base/container/paged_array.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "core/frame/visibility.h"
 
@@ -353,9 +352,8 @@ class VisibilitySystem : public System {
         std::vector<MeshHandle> m_uncharted;       ///< Meshes logged as lit live for want of charts, once a run.
         uint64_t m_world            = 0;           ///< Scene::epoch() of the last frame, read or not.
 
-        size_t                      m_ahead = 0;  ///< While reserveColumns runs the lane, how many objects the columns make room for.
-        MemberJob<VisibilitySystem> m_columns;    ///< Makes the columns' pages ahead.
-        FrameLane                   m_lane;       ///< Runs m_columns.
+        size_t    m_ahead = 0;  ///< While reserveColumns runs the lane, how many objects the columns make room for.
+        FrameLane m_lane;       ///< Its one job makes the columns' pages ahead.
 };
 
 } // namespace Vkm::Engine

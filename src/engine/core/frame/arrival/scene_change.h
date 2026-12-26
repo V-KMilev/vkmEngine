@@ -13,7 +13,6 @@
 #include "core/frame/arrival/arrival_stages.h"
 #include "core/frame/arrival/work_tally.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 
 namespace Vkm::Engine {
 
@@ -303,8 +302,7 @@ class SceneChange {
         std::optional<bool>    m_screenCovers;             ///< None where no loading screen draws.
         Sight                  m_sight;
 
-        MemberJob<SceneChange> m_build{*this, &SceneChange::nextStep, &SceneChange::buildStep};
-        FrameLane              m_lane;  ///< Its one job, m_build.
+        FrameLane m_lane;  ///< Its one job builds the load's scene (nextStep()).
 };
 
 } // namespace Vkm::Engine
