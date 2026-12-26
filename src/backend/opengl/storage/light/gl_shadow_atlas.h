@@ -15,6 +15,8 @@ namespace Vkm::OpenGL {
 
 namespace Vkm::Engine {
 
+class GLSpentTextures;
+
 constexpr uint32_t SHADOW_ATLAS_MIN_TILE_RES = 256;   ///< The smallest tile: still a shadow.
 constexpr uint32_t SHADOW_CUBE_RES           = 1024;  ///< A point light's cube face's edge.
 constexpr uint32_t MAX_SHADOW_CASTERS_2D     = 6;     ///< Casters in the 2D atlas (directional + spot).
@@ -91,6 +93,9 @@ class GLShadowAtlas {
          * @param stale The places of it to clear; none for all of it.
          */
         void beginSunLayer(uint32_t layer, const SunLayerRect& rect, const std::vector<SunLayerRect>& stale);
+
+        /// Lets go of the sun's layers into @p spent, as a world comes up that has no use for them: the next beginSunLayer() makes them again.
+        void releaseSunLayers(GLSpentTextures& spent);
 
         /**
          * @brief Where a sun layer sits in its texture's UV, as tileUV() of a tile.
@@ -237,7 +242,7 @@ class GLShadowAtlas {
         Vkm::OpenGL::FrameBuffer m_fboCube{"shadow_atlas.fboCube"};
 
         std::unique_ptr<Vkm::OpenGL::Texture> m_atlas2D;
-        std::unique_ptr<Vkm::OpenGL::Texture> m_sunLayers;  ///< A layer per cascade, side by side.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_sunLayers;  ///< A layer per cascade, side by side; none until a sun first draws something fixed, nor after releaseSunLayers().
         std::unique_ptr<Vkm::OpenGL::Texture> m_cubes;      ///< A layer per point caster.
 
         // Samplers, not the texture's compare mode, so one pass reads a shadow map while another reads depth.

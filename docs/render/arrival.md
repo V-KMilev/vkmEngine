@@ -84,7 +84,7 @@ What arrives in play is not warmed. The frame that first shows it pays the first
 
 - A change of samples or attachments in play pays for its programs' first draws in their new state there. A pass that a setting turns on in play pays for its first use there.
 - No bake in play runs a program for the first time, not even a world's first bake of a kind, nor a world's first sky, procedural or from an image. The stand-ins ran them all. A sky bake still makes the cubes it bakes into (`GLIBL::makeBack`), which a game with no sky does without.
-- The first fixed caster under a sun makes the sun's layers (`GLShadowAtlas::beginSunLayer`), and pays for their making and their first touch.
+- The first fixed caster under a sun makes the sun's layers where the world came up without them (`GLShadowAtlas::beginSunLayer`), and pays for their making and their first touch.
 - With the driver's program cache cold, a start leaves the GPU idle while the programs compile, and the driver may lower its clocks. They rise again only under load, so a world that arrives then draws every pass slower until they do.
 
 Each of these is paid once, and nothing in that frame is drawn twice.

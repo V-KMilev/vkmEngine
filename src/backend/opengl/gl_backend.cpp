@@ -268,6 +268,8 @@ void GLBackend::advance(const RenderView& view) {
             case Stage::Captures:
                 m_spentDue.reset();
                 if (!view.hasCamera) return 0;
+                // Here alone, as their making anew in play would fall into a frame that one sees.
+                if (!lowestSlotDirectionalCaster(view.lists.lights) || view.objects->fixedCasterCount == 0) m_shadowAtlas.releaseSunLayers(m_spent);
                 m_irradianceBaker.arrive();
                 m_probes.arrive(view);
                 m_lightmapBaker.arrive();
