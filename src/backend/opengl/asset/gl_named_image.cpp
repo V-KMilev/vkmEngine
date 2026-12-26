@@ -39,7 +39,7 @@ std::optional<FrameJob::Piece> GLNamedImage::next(GLTexturePages& pages) {
     // The CPU's time alone: a region of the pages' stream bounds what a frame gives the GPU.
     const auto piece = [](Meter meter, uint64_t least) { return FrameJob::Piece{static_cast<uint8_t>(meter), least, false}; };
     if (GLAssetTexture::makesPage(pages, &*m_texture, m_read)) {
-        return piece(Meter::Page, pages.pageBytes(GLTexturePages::kindOf(m_read.params)));
+        return piece(Meter::Page, GLTexturePages::pageBytes(GLTexturePages::kindOf(m_read.params), 1));
     }
     if (m_texture->builds())        return piece(Meter::Built, m_texture->least());
     if (!pages.fits(BAND_BYTES, 1)) return std::nullopt;
@@ -49,9 +49,8 @@ std::optional<FrameJob::Piece> GLNamedImage::next(GLTexturePages& pages) {
 uint64_t GLNamedImage::run(GLTexturePages& pages, uint64_t most) {
     if (GLAssetTexture::makesPage(pages, &*m_texture, m_read)) {
         const GLTexturePages::Kind kind = GLTexturePages::kindOf(m_read.params);
-        const uint64_t bytes = pages.pageBytes(kind);
-        pages.grow(kind);
-        return bytes;
+        pages.grow(kind, 1);
+        return GLTexturePages::pageBytes(kind, 1);
     }
     const uint64_t done = m_texture->put(m_read, most);
     if (m_texture->written()) m_read = {};

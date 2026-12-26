@@ -19,6 +19,7 @@
 #include "vkm_opengl/texture/texture.h"
 
 #include "base/profiler.h"
+#include "core/frame/arrival/arrival_stages.h"
 #include "core/frame/ui_draw_data.h"
 
 #include "io/asset/engine_assets.h"
@@ -459,6 +460,8 @@ uint32_t GLAssetMirror::deferred() const {
 void GLAssetMirror::sync(const RenderView& view, const ResourceManager& resources) {
     beginChecks(resources);
     m_resources = &resources;
+    m_covered   = view.loadingCovers();
+    m_reading   = m_covered && (!view.arrival || view.arrival->stage() <= ArrivalStages::Stage::Loads);
     syncSources(view, resources);
     queueChanged(resources);
     dropSettled();
@@ -552,7 +555,8 @@ void GLAssetMirror::queueChanged(const ResourceManager& resources) {
     PROFILE_SCOPE("SyncAssets/Ahead");
     const uint64_t graph = resources.revision<MeshAsset, MaterialAsset, TextureAsset, FontAsset>();
     if (graph == m_walked) return;
-    m_walked = graph;
+    m_walked   = graph;
+    m_decoding = false;
     m_layered.clear();
     queueStale<MeshAsset>(resources);
     queueStale<MaterialAsset>(resources);
@@ -567,7 +571,10 @@ void GLAssetMirror::queueStale(const ResourceManager& resources) {
             if (asset.layered()) m_layered.push_back(handle);
         }
         auto& slot = slotFor(tableOf(handle), handle);
-        if (isDecoding(asset)) return;
+        if (isDecoding(asset)) {
+            m_decoding = true;
+            return;
+        }
         const uint64_t last = std::exchange(slot.walked, asset.version());
         if (slot.version == asset.version()) return;
         if (slot.coming && last != asset.version()) {
@@ -622,7 +629,7 @@ GLAssetMirror::Plan GLAssetMirror::wayOf(Slot<GLMesh>& slot, const MeshAsset& as
     if (!slot.coming && m_meshPool.makesPage(asset)) {
         const auto vertices = static_cast<uint32_t>(asset.vertices.size());
         const auto indices  = static_cast<uint32_t>(asset.indices.size());
-        return roomFor({Meter::MeshPage, GLMeshPool::layoutOf(asset), vertices, indices, {}});
+        return roomFor({Meter::MeshPage, GLMeshPool::layoutOf(asset), vertices, indices, {}, 0});
     }
     const uint64_t bytes = GLMeshPool::bytesOf(asset);
     if (!slot.coming && (slot.whole || bytes <= BAND_BYTES)) return {Way::Whole, {meterOf(Meter::Mesh), std::max<uint64_t>(bytes, 1), true}, {}};
@@ -640,7 +647,10 @@ GLAssetMirror::Plan GLAssetMirror::wayOf(Slot<GLAssetTexture>& slot, const Textu
     const uint64_t bytes = asset.pixelData.size();
     const bool     whole = !slot.coming && (slot.whole || bytes <= BAND_BYTES);
     if (!slot.coming && GLAssetTexture::makesPage(m_pages, whole ? slot.gl.get() : nullptr, asset)) {
-        return roomFor({Meter::TexturePage, {}, 0, 0, GLTexturePages::kindOf(asset.params)});
+        // An arriving world's page is made for all of its kind, so it waits until the last of them has been read.
+        if (m_reading && m_decoding) return {};
+        const GLTexturePages::Kind kind = GLTexturePages::kindOf(asset.params);
+        return roomFor({Meter::TexturePage, {}, 0, 0, kind, layersFor(kind)});
     }
     if (whole) {
         if (bytes <= BAND_BYTES && !m_pages.fits(bytes, asset.params.mipLevels)) return {};
@@ -741,11 +751,18 @@ uint64_t GLAssetMirror::fillsRun(uint64_t) {
     return fill.work.texels;
 }
 
+uint32_t GLAssetMirror::layersFor(const GLTexturePages::Kind& kind) const {
+    const auto waiting = static_cast<uint32_t>(std::count_if(m_owed.begin(), m_owed.end(), [&](const Owed& owed) {
+        const auto* texture = std::get_if<TextureHandle>(&owed.asset);
+        return texture && lacksCopy(*texture) && GLTexturePages::kindOf(m_resources->get(*texture).params) == kind;
+    }));
+    return m_covered ? waiting : std::max(waiting, m_pages.layersOf(kind));
+}
+
 std::optional<GLAssetMirror::Growth> GLAssetMirror::growth() const {
-    if (const std::optional<VertexLayout> layout = m_meshPool.crowded()) return Growth{Meter::MeshPage, *layout, 0, 0, {}};
-    if (const std::optional<GLTexturePages::Kind> kind = m_pages.crowded()) return Growth{Meter::TexturePage, {}, 0, 0, *kind};
+    if (const std::optional<VertexLayout> layout = m_meshPool.crowded()) return Growth{Meter::MeshPage, *layout, 0, 0, {}, 0};
     if (pastFillMark(m_materials.size(), m_blockPages.size() * MATERIALS_PER_PAGE)) {
-        return Growth{Meter::BlockPage, {}, 0, 0, {}};
+        return Growth{Meter::BlockPage, {}, 0, 0, {}, 0};
     }
     return std::nullopt;
 }
@@ -754,7 +771,7 @@ uint64_t GLAssetMirror::bytesOf(const Growth& growth) const {
     switch (growth.meter) {
         case Meter::MeshPage:  return m_meshPool.pageBytes(growth.layout, growth.vertices, growth.indices);
         case Meter::BlockPage: return BAND_BYTES;
-        default:               return m_pages.pageBytes(growth.kind);
+        default:               return GLTexturePages::pageBytes(growth.kind, growth.layers);
     }
 }
 
@@ -767,7 +784,7 @@ uint64_t GLAssetMirror::make(const Growth& growth) {
     switch (growth.meter) {
         case Meter::MeshPage:  m_meshPool.grow(growth.layout, growth.vertices, growth.indices); break;
         case Meter::BlockPage: growBlocks(); break;
-        default:               m_pages.grow(growth.kind); break;
+        default:               m_pages.grow(growth.kind, growth.layers); break;
     }
     return bytes;
 }

@@ -35,11 +35,12 @@ Every texture asset is a layer of a page (`GLTexturePages`). A page is an array 
 
 A material's block names the layer of each of its maps (`MaterialUBO::mapLayers`, read through `mapAt()` in `shaders/opengl/include/material.glsl`). The block is written again when the material is bound after a map has moved. Every program that reads a texture asset samples a `sampler2DArray` at the layer it is given.
 
-- **A kind's new page holds as many layers as its pages hold together**, up to `GLTexturePages::mostLayers`. So its layers double, and no layer is ever copied.
-- **A kind whose layers are taken past `FILL_MARK`** has its next page made ahead by the `Render/Uploads` job. A kind of one layer, or whose page holds one, grows none ahead, as most kinds hold one texture.
-- **A freed texture gives its layer back `RETIRE_FRAMES` frames later**, as a mesh gives back its range, and the next texture of its kind takes it then. A page that then holds none goes, unless its kind's layers would be taken past `FILL_MARK` without it. With a kind's last texture go all its pages. A texture made again in another kind moves to that kind's pages.
+- **Behind the loading screen a page is made for the textures that wait for it**, a layer each (`GLAssetMirror::layersFor`), up to `GLTexturePages::mostLayers`. So a page that is made there has no empty layers. A page of the last world that a shared texture keeps alive stays as large as it was. For this the job makes no page before the last of the world's files has been read, and what stands behind such a texture in the queue waits with it. Once the arrival's stage `Loads` is over it waits for no file, so a game that keeps asking for textures never holds the screen up.
+- **In play a new page holds as many layers as its kind's pages hold together**, or as many as wait, where that is more. So textures that come one by one share few pages, and no layer is ever copied.
+- **No page is made before a texture needs it**, as making one costs a frame next to nothing.
+- **A freed texture gives its layer back `RETIRE_FRAMES` frames later**, as a mesh gives back its range, and the next texture of its kind takes it then. A page that then holds none goes. A texture made again in another kind moves to that kind's pages.
 
-**Only the GPU writes a page.** A driver lays a texture out again, whole, when writes from the CPU and from the GPU take turns in it, and the first time it is drawn into. So a page that will be drawn into is drawn into when it is made, while it holds nothing. An upload goes through a stream of the pages' own, from which the GPU fills the layer. The stream is made with the pages. A region of it holds `REGION_BANDS` bands of `BAND_BYTES`, and an upload fills a layer a band at a time.
+**Only the GPU writes a page.** A driver lays a texture out again, whole, when writes from the CPU and from the GPU take turns in it, and the first time that it is drawn into or that blocks from a buffer go into it. That costs time for every byte of the page, unless the page holds nothing yet and the GPU does the first work with it alone. So a page is drawn into when it is made, or, for a block-compressed kind, has the smallest level of one layer copied to another. An upload goes through a stream of the pages' own, from which the GPU fills the layer. The stream is made with the pages. A region of it holds `REGION_BANDS` bands of `BAND_BYTES`, and an upload fills a layer a band at a time.
 
 The stream turns at the end of every frame. Only a frame that wrote to it places a fence there, as a fence ends a batch of commands, which the driver charges the frame for. What goes up ahead of need writes no more in a frame than a region holds, so it waits only for copies asked for frames before. What goes up at once turns the stream early where it must, and waits for the GPU region by region. So the stream stays a few bands long, whatever the size of an upload.
 
@@ -47,7 +48,7 @@ The stream turns at the end of every frame. Only a frame that wrote to it places
 
 ## Materials
 
-A material's block lies in a page of blocks, `MATERIALS_PER_PAGE` to a page. The next page is made ahead, as a texture kind's is. A block is written through a stream of the mirror's own, in the same way as a texture.
+A material's block lies in a page of blocks, `MATERIALS_PER_PAGE` to a page. The next page is made ahead, as a mesh layout's is. A block is written through a stream of the mirror's own, in the same way as a texture.
 
 ## Room for what grows
 

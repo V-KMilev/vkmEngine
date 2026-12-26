@@ -185,7 +185,7 @@ TEST("a world's assets go up behind the loading screen over frames, what it owes
     CHECK(coveredWhileOwed);
 }
 
-TEST("a world keeps its loading screen until each mesh and map of it has loaded and is up") {
+TEST("a world keeps its loading screen until each mesh and map of it has loaded and is up, its maps in a page made for them all") {
     Arriving arrival;
     Screen& screen     = arrival.screen;
     ResourceManager& r = screen.resources();
@@ -206,9 +206,17 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
     };
     TextureHandle map, layerMap;
     MeshHandle plant, further;
+    const auto dot = [&] {
+        TextureAsset texel = color();
+        texel.params.width  = 1;
+        texel.params.height = 1;
+        texel.pixelData.assign(4, 255);
+        return texel;
+    };
     const auto build = [&] {
         Scene& scene = screen.scene();
         yard(scene, r);
+        r.add(dot(), "test:read_first");
         map      = decoding(color(), "test:map");
         layerMap = decoding(color(), "test:layer_map");
         plant    = decoding(MeshAsset{}, "test:plant");
@@ -231,11 +239,8 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         scene.add(ground, Terrain{r.add(std::move(land), "test:land"), true});
     };
     const auto fill = [&](TextureHandle texture) {
-        TextureAsset dot = color();
-        dot.params.width  = 1;
-        dot.params.height = 1;
-        dot.pixelData.assign(4, 255);
-        REQUIRE(r.swapValue(texture, dot));
+        TextureAsset read = dot();
+        REQUIRE(r.swapValue(texture, read));
     };
     // As the loader lands a mesh, with its levels.
     const auto shape = [&](MeshHandle mesh, const std::vector<MeshHandle>& levels) {
@@ -274,11 +279,17 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         std::printf("  the screen waits for %u loads, then %s lands\n", arriving->left(), late[landed].what);
         CHECK(arriving->stage() == ArrivalStages::Stage::Loads);
         CHECK(arriving->left() == std::size(late) - landed);
+        // One that the game asks for meanwhile is no part of the world, and holds nothing up though it never lands.
+        if (landed == 0) decoding(color(), "test:asked_meanwhile");
         late[landed++].land();
         rested = 0;
         return false;
     });
 
     CHECK(landed == std::size(late));
-    CHECK(whole);
+    REQUIRE(whole);
+    // One page for the two that landed apart and the one that was there before them, and no layer empty.
+    const GLAssetMirror& mirror = screen.gl().mirror();
+    CHECK(mirror.getTexture(map)->place().page == mirror.getTexture(layerMap)->place().page);
+    CHECK(mirror.texturePages().layersOf(GLTexturePages::kindOf(dot().params)) == 3u);
 }
