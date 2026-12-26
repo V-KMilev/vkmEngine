@@ -676,30 +676,44 @@ bool cookUnwrapped(AssetFolder& folder, const std::string& name, const UnwrapPro
     const std::optional<TableRow> plain = folder.find(name, {});
     if (!plain || folder.failsStill(name, LIGHTMAP_USE)) return false;
 
-    const std::string file = AssetName::fileOf(name);
     FileCook cook{folder};
-    cook.inputs = plain->inputs;
-    cook.inputs.push_back(AssetName::settingsOf(file));
-    cook.stamps = folder.stampsNow(cook.inputs);
-    if (cookedKey(*plain, cook.stamps) != plain->cooked) return false;
-
+    // An export meanwhile that left this mesh as it was leaves its charts good.
+    const auto rowOfSameMesh = [&] {
+        std::optional<TableRow> now = folder.find(name, {});
+        if (now && now->cooked != plain->cooked) now.reset();
+        return now;
+    };
     bool ended = false;
     const UnwrapProgress watched = [&] {
-        ended = ended || !progress() || !areInputsAsStamped(cook);
+        ended = ended || !progress() || !rowOfSameMesh();
         return !ended;
     };
+    TableRow row = unwrappedRow(*plain);
+    // Its key is the plain mesh's, so the file is good whatever is exported meanwhile.
     run(cook, name, [&] {
-        const TableRow row{name, LIGHTMAP_USE, AssetType::Mesh, 0, plain->inputs};
-        cookMesh(cook, row, ImportSettings::of(folder.resolve(file), false), [&]() -> MeshAsset {
+        return makeKeyed(cook, row, [&](const std::filesystem::path& path) {
             MeshAsset mesh;
-            if (!AssetCook::readMesh(folder.cookedFile(plain->cooked), mesh)) return {};
-            if (!unwrapLightmap(mesh, name, watched)) return {};
+            if (!AssetCook::readMesh(folder.cookedFile(plain->cooked), mesh) || !unwrapLightmap(mesh, name, watched)) return false;
             optimizeMeshForGpu(mesh);
-            return mesh;
+            return put(cook, path, mesh, &AssetCook::writeMesh, &findMeshFault);
         });
-        return cook.complete;
     });
-    if (ended || folder.root() != cook.root) return false;
+
+    // The rows need the mesh's files as they are now. An export that is saved and not cooked yet ends it here, and the next ask finds the charts.
+    const std::string file = AssetName::fileOf(name);
+    const std::optional<TableRow> now = rowOfSameMesh();
+    if (ended || !now || folder.root() != cook.root) return false;
+    row.inputs  = now->inputs;
+    cook.inputs = row.inputs;
+    cook.inputs.push_back(AssetName::settingsOf(file));
+    cook.stamps = folder.stampsNow(cook.inputs);
+    if (inputsKey(*now, cook.stamps) != now->read) return false;
+    if (cook.complete) {
+        run(cook, name, [&] {
+            cookMesh(cook, row, ImportSettings::of(folder.resolve(file), false), [] { return MeshAsset{}; });
+            return cook.complete;
+        });
+    }
     folder.addRows(std::move(cook.rows), cook.stamps);
     if (!cook.complete) giveUp(cook, AssetType::Mesh, name, LIGHTMAP_USE);
     return cook.complete;

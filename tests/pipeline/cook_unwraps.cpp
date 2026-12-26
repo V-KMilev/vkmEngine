@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <new>
 #include <optional>
 #include <string>
 #include <vector>
@@ -186,7 +187,7 @@ TEST("a load takes a mesh with its charts from when they are cooked until its fi
     CHECK(loaded(BOX).indices.size() == 3u);
 }
 
-TEST("an unwrap holds up no cook and no load of its mesh, and leaves no trace when it is stopped or its mesh is saved") {
+TEST("an unwrap holds up no cook and no load of its mesh, leaves no trace when it is stopped or its mesh changes, and is not lost to an export that leaves the mesh as it was") {
     const fs::path root = openWithBox();
     const fs::path box  = root / "assets/box.obj";
     AssetFolder& folder = AssetFolder::project();
@@ -203,21 +204,40 @@ TEST("an unwrap holds up no cook and no load of its mesh, and leaves no trace wh
         CHECK(loaded(BOX).indices.size() == 36u);
         return false;
     });
-    endsAtOnce("its mesh saved", [&] {
-        saveAgain(box, [&] { writeText(box, boxText(2.0f)); });
-        return true;
-    });
+    const auto exportAgain = [&](const std::string& text) {
+        saveAgain(box, [&] { writeText(box, text); });
+        return Cook::cookFile(folder, "assets/box.obj");
+    };
+    endsAtOnce("its mesh changed", [&] { return exportAgain(boxText(2.0f)); });
     CHECK(loaded(BOX).bounds.max.y == 2.0f);
+
+    // One that broke off is tried again with the next export, and not before.
+    CHECK(!Cook::cookUnwrapped(folder, BOX, []() -> bool { throw std::bad_alloc(); }));
+    CHECK(folder.failsStill(BOX, LIGHTMAP_USE));
+    REQUIRE(exportAgain("# Again.\n" + boxText(2.0f)));
+    CHECK(!folder.failsStill(BOX, LIGHTMAP_USE));
 
     // The table is written once for all the meshes that a world asks for, and not after each.
     const std::string table = readText(folder.tableFile());
-    REQUIRE(Cook::cookUnwrapped(folder, BOX, [] { return true; }));
+    int asks = 0;
+    REQUIRE(Cook::cookUnwrapped(folder, BOX, [&] { return ++asks > 1 || exportAgain("# The same mesh.\n" + boxText(2.0f)); }));
     CHECK(readText(folder.tableFile()) == table);
     folder.saveChanges();
     CHECK(readText(folder.tableFile()) != table);
     CHECK(hasRow(BOX, LIGHTMAP_USE));
     // It is cooked already, so nothing is unwrapped.
     int again = 0;
+    CHECK(Cook::cookUnwrapped(folder, BOX, [&] { return ++again > 0; }));
+    CHECK(again == 0);
+
+    // An export saved while it runs, and cooked after it, finds the charts too.
+    REQUIRE(exportAgain(boxText(3.0f)));
+    CHECK(!Cook::cookUnwrapped(folder, BOX, [&] {
+        saveAgain(box, [&] { writeText(box, "# The same mesh.\n" + boxText(3.0f)); });
+        return true;
+    }));
+    CHECK(!hasRow(BOX, LIGHTMAP_USE));
+    REQUIRE(Cook::cookFile(folder, "assets/box.obj"));
     CHECK(Cook::cookUnwrapped(folder, BOX, [&] { return ++again > 0; }));
     CHECK(again == 0);
 }

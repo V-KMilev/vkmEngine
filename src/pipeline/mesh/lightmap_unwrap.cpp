@@ -72,6 +72,7 @@ Atlas packCharts(const MeshAsset& mesh, double area, const std::string& name, co
         ended = ended || (progress && !progress());
         return !ended;
     };
+    if (!watched()) return Atlas(nullptr, &xatlas::Destroy);
     Atlas atlas(xatlas::Create(), &xatlas::Destroy);
     xatlas::SetProgressCallback(atlas.get(), &report, const_cast<UnwrapProgress*>(&watched));
     const std::vector<uint32_t> pieces = cutIntoPieces(mesh);

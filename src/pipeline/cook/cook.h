@@ -52,7 +52,7 @@ bool cookFile(AssetFolder& folder, const std::string& file);
  *
  * @param folder   The folder with the file.
  * @param name     The full mesh, not a level of it.
- * @param progress As unwrapLightmap() calls it. The cook ends without it too, when the mesh's files are saved.
+ * @param progress As unwrapLightmap() calls it. The cook ends without it too, when a new export changed the mesh.
  * @return Whether the rows are up to date now. False when the cook was ended, when the mesh is not cooked yet, and, after logging why, when it cannot be unwrapped.
  */
 bool cookUnwrapped(AssetFolder& folder, const std::string& name, const UnwrapProgress& progress);
