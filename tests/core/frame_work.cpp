@@ -217,7 +217,7 @@ TEST("under the cover the work takes three quarters of the refresh, on the CPU a
     const double until = std::chrono::duration<double>(work.until() - began).count();
     CHECK_NEAR(until, double(FrameWork::COVER_SHARE) * double(REFRESH), 1e-6);
     CHECK(since(began) <= until + 1e-9);
-    CHECK(since(began) > until - 100e-6);
+    CHECK(since(began) >= until - 100e-6 - 1e-9);
 
     // A frame whose own work ends near the end, or past it.
     for (const double own : {COVER - 0.5 * SHARE, 1.1 * COVER}) {
@@ -242,6 +242,7 @@ TEST("under the cover the work takes three quarters of the refresh, on the CPU a
         done = frame(work, drawn, draws, true);
         timer.land();
     }
+    // A share that holds a whole number of units loses the last to rounding at the most.
     CHECK(done <= static_cast<uint64_t>(COVER / 100e-6));
     CHECK(done + 1 >= static_cast<uint64_t>(COVER / 100e-6));
 }
@@ -281,18 +282,20 @@ TEST("a GPU time that is zero or no number opens no budget, and without one the 
     Timer timer;
     FrameLane lane(&timer);
     Work job("job", {1e-6, 10e-6, UINT64_MAX, 1000}, &timer);
-    // Three measures tell a fit how far they fall from it.
-    for (int f = 0; f < 3; ++f) {
-        frame(work, lane, job);
-        timer.land();
-    }
-    REQUIRE(frame(work, lane, job) == fit);
     add(lane, job, 0, "job");
+    frame(work, lane, job);
+    // The first piece sizes the next one alone, so the job's cost is known two sizes later.
+    for (int size = 0; size < 3; ++size) {
         timer.land();
         frame(work, lane, job);
+    }
+    timer.land();
+    REQUIRE(frame(work, lane, job) == fit);
     const auto afterReading = [&](uint64_t units, double seconds) {
         job.give(units);
         job.costGpu(seconds);
+        timer.land();
+        frame(work, lane, job);
         job.give(UINT64_MAX);
         job.costGpu(10e-6);
         timer.land();
@@ -304,21 +307,14 @@ TEST("a GPU time that is zero or no number opens no budget, and without one the 
     // A clock reads none for a time under its step, as one unit's.
     CHECK(afterReading(1, 0.0) <= fit);
 
-TEST("a GPU span that reads no time after others that read some does not open the GPU's budget, as a clock reads none for a time under its step") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    constexpr double UNIT = 10e-6;
-    Work job("job", {1e-9, UNIT, UINT64_MAX, UINT64_MAX}, &timer);
-    lane.add(job, 0, "job");
-    const auto turn = [&] {
-        const uint64_t units = frame(work, lane, job);
-        timer.land();
-        return units;
-    };
-    for (int f = 0; f < 20; ++f) turn();
-    const uint64_t fit = static_cast<uint64_t>(SHARE / UNIT);
-    REQUIRE(turn() == fit);
+    // Where that is all that is known, a piece takes twice the units at the most, and the CPU's time bounds how many pieces there are.
+    Timer coarse;
+    FrameLane barelyTimed(&coarse);
+    Work brief("brief", {0.0, 0.0, UINT64_MAX, UINT64_MAX, 1, 10e-6}, &coarse);
+    add(barelyTimed, brief, 0, "brief");
+    REQUIRE(frame(work, barelyTimed, brief) == 1u);
+    coarse.land();
+    CHECK(frame(work, barelyTimed, brief) <= 2 * fit);
 
     const auto bounded = [&](uint64_t units) { return units >= fit - 1 && units <= fit; };
     Timer silent;
@@ -344,31 +340,7 @@ TEST("a GPU span that reads no time after others that read some does not open th
     CHECK(none.started() == 0u);
 }
 
-TEST("under the cover a piece takes units for as much as it costs besides, however near the budget that cost is or far past it: a frame lasts twice it at the most, and the work twice what its units cost") {
-    constexpr double UNIT = 10e-6;
-    const double units    = 50.0 * COVER / UNIT;
-    for (const double share : {0.1, 0.6, 0.9, 0.99, 1.2, 6.0}) {
-        const double piece = share * COVER;
-        FrameWork work(&now);
-        FrameLane lane;
-        Work job("job", {UNIT, 0.0, static_cast<uint64_t>(units), UINT64_MAX, 1, piece});
-        lane.add(job, 0, "job");
-
-        const FrameWork::TimePoint began = g_now;
-        double longest = 0.0;
-        while (job.done() < static_cast<uint64_t>(units)) {
-            const FrameWork::TimePoint from = g_now;
-            REQUIRE(frame(work, lane, job, true) > 0u);
-            longest = std::max(longest, since(from));
-        }
-        // A frame may end past the budget by a piece begun inside it.
-        CHECK(longest <= std::max(COVER + piece, 2.0 * piece));
-        // Its first pieces, which double while nothing tells its two costs apart, come on top.
-        CHECK(since(began) <= 2.0 * units * UNIT + 16.0 * piece);
-    }
-}
-
-TEST("in play a piece that costs most of the budget besides its units takes the units the rest holds, though its first measure cannot tell the two costs apart") {
+TEST("in play a piece that costs most of the budget besides its units takes the units the rest holds, and does so after a stall in its first piece or a later one, and after an item's small last piece") {
     constexpr double UNIT = 1e-6;
     for (const double share : {0.45, 0.6, 0.9}) {
         const double   piece = share * SHARE;
@@ -378,15 +350,26 @@ TEST("in play a piece that costs most of the budget besides its units takes the 
         Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece});
         add(lane, job, 0, "job");
 
-        for (int f = 0; f < 10; ++f) frame(work, lane, job);
-        // Then frames of as many, and a few that cut a piece in two, which tells its costs apart again.
-        uint64_t done = 0;
-        for (int f = 0; f < 100; ++f) {
-            const FrameWork::TimePoint from = g_now;
-            done += frame(work, lane, job);
-            CHECK(since(from) <= 2.0 * SHARE);
+        for (const bool stalls : {true, false, true}) {
+            if (stalls) {
+                job.costCpu(2.0 / double(holds));
+                frame(work, lane, job);
+                job.costCpu(UNIT);
+            }
+            // After a stall it begins again at one unit, and a piece takes twice the last one's units at the most: the rest holds under 2^10.
+            for (int f = 0; f < 12; ++f) frame(work, lane, job);
+            for (int f = 0; f < 20; ++f) {
+                const FrameWork::TimePoint from = g_now;
+                // Rounding loses the last unit at the most.
+                CHECK(frame(work, lane, job) + 1 >= holds);
+                CHECK(since(from) <= SHARE + 1e-9);
+            }
         }
-        CHECK(done >= 80 * holds);
+
+        job.give(1);
+        frame(work, lane, job);
+        job.give(UINT64_MAX);
+        CHECK(frame(work, lane, job) + 1 >= holds);
     }
 }
 
@@ -424,6 +407,7 @@ TEST("loading ends in few frames, none much longer than the budget, however dear
         const Loading loaded = load({UNIT, 0.0, static_cast<uint64_t>(units), UINT64_MAX, 1, piece}, {}, {});
         // A frame may end past the budget by a piece begun inside it.
         CHECK(loaded.longest <= std::max(COVER + piece, 2.0 * piece));
+        // Its first pieces, which tell its two costs apart, come on top.
         CHECK(loaded.lasted <= 2.0 * units * UNIT + 16.0 * piece);
     }
 
@@ -688,64 +672,30 @@ TEST("a job that cannot go on ends its turn and counts as waiting") {
     CHECK(blocked.asked() == asked + 1);
 }
 
-TEST("a piece is never given fewer units than its smallest, whatever its fit says, and one that cannot be halved is doubled") {
-    FrameWork work(&now);
-    FrameLane lane;
-    Work job("job", {0.02 * SHARE, 0.0, UINT64_MAX, UINT64_MAX, 5, 0.5 * SHARE});
-    lane.add(job, 0, "job");
-
-    // Its one measure cannot tell its two costs apart, and half of it is no piece.
-    CHECK(frame(work, lane, job) == 5u);
-    CHECK(frame(work, lane, job) == 10u);
-
-    // Dearer than the budget, its least past the units the budget holds.
-    job.costPiece(2.0 * SHARE);
-    for (int f = 0; f < 20; ++f) CHECK(frame(work, lane, job) >= 5u);
-    job.setLeast(1000);
-    for (int f = 0; f < 20; ++f) CHECK(frame(work, lane, job) >= 1000u);
-
-    // Of one measure, its least then past twice it.
-    FrameLane other;
-    Work dear("dear", {2.0 * SHARE, 0.0, UINT64_MAX, UINT64_MAX});
-    other.add(dear, 0, "dear");
-    frame(work, other, dear);
-    dear.setLeast(10);
-    CHECK(frame(work, other, dear) == 10u);
-}
-
-TEST("a job whose units come to cost many times as much makes one frame late where its pieces cost only their units, and at most the three measures a fit needs to tell its two costs apart where they cost a piece too: no frame after it lasts more than twice the budget, nor in play a refresh") {
+TEST("a job whose units come to cost many times as much makes one frame late, and a second by less than its pieces cost besides their units") {
     constexpr double UNIT = 2e-6;
     for (const bool covered : {false, true}) {
         const double budget = covered ? COVER : SHARE;
-        for (const double dearer : {2.0, 3.0, 5.3, 8.0}) {
-            double longest = 0.0;  // Of the frames after the first late one.
-            for (const double piece : {0.0, 0.1, 0.5}) {
-                // A fit's measures differ from frame to frame, so the jump comes at each of thirty.
-                for (int at = 100; at < 130; ++at) {
-                    FrameWork work(&now);
-                    FrameLane lane;
-                    Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece * budget});
-                    lane.add(job, 0, "job");
-                    for (int f = 0; f < at; ++f) frame(work, lane, job, covered);
-                    job.costCpu(dearer * UNIT);
-                    FrameWork::TimePoint from = g_now;
+        for (const double piece : {0.0, 0.1, 0.5}) {
+            for (const double dearer : {2.0, 3.0, 5.3, 8.0}) {
+                FrameWork work(&now);
+                FrameLane lane;
+                Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece * budget});
+                add(lane, job, 0, "job");
+                for (int f = 0; f < 100; ++f) frame(work, lane, job, covered);
+
+                job.costCpu(dearer * UNIT);
+                frame(work, lane, job, covered);
+                uint32_t late = 0;
+                for (int f = 0; f < 20; ++f) {
+                    const FrameWork::TimePoint from = g_now;
                     frame(work, lane, job, covered);
-                    uint32_t late = since(from) > budget ? 1u : 0u;
-                    for (int f = 0; f < 20; ++f) {
-                        from = g_now;
-                        frame(work, lane, job, covered);
-                        late   += since(from) > budget ? 1u : 0u;
-                        longest = std::max(longest, since(from));
-                    }
-                    // Under the cover a piece may last twice what its measures say fits.
-                    if (covered) continue;
-                    CHECK(late >= 1u);
-                    CHECK(late <= (piece > 0.0 ? 3u : 1u));
+                    const double past = since(from) - budget;
+                    CHECK(past <= piece * budget + 1e-9);
+                    late += past > 1e-9 ? 1u : 0u;
                 }
+                CHECK(late <= (piece > 0.0 ? 1u : 0u));
             }
-            // Twice what its measures say fits, at the most.
-            CHECK(longest <= 2.0 * budget);
-            if (!covered) CHECK(longest < double(REFRESH));
         }
     }
 }
