@@ -74,7 +74,13 @@ A name whose asset is there means that asset, and its copy on the graphics card 
 
 ## Putting a file in place
 
-What the engine writes whole goes into a temporary file beside its place, which then takes the name (`WholeFileWrite::putInPlace`). So it is with JSON, cooked files and copies of the engine's files.
+What the engine writes whole goes into a temporary file beside its place, which then takes the name (`WholeFileWrite::putInPlace`). So it is with JSON, terrains, cooked files, screenshots and every copy that the editor makes (`WholeFileWrite::copy`), such as those of an import.
+
+**What a person made is then flushed to the disk** (`WholeFileWrite::flushBehind`), because the system may keep a new file in memory for long. A worker does it, as the wait can be longer than many frames.
+
+**A file that may still be flushed is deleted with `Platform::removeFile`.** The flush holds the file open for a moment, and on Windows the standard function can leave the name in place until then.
+
+**A program that is killed in between leaves its temporary file behind.** The editor deletes such files among the project's files and its own as it begins with a project (`WholeFileWrite::removeLeftovers`), a game those in its player's folder as it starts, and a cook those in the cooked folder. Only a name that the engine itself gives counts, and only a file last written before the program that cleans began, because another program may still be at work on a newer one.
 
 **On Windows a file that another program has open may refuse to be replaced.** The write then tries again until that program lets go, for as long as the longest frame that the game's clock makes up for (`Config::MAX_FRAME_ACCUMULATOR`). So a game that saves on the frame loses next to nothing of its world's time to a file that is held open for a moment. Each further file that stays held costs its world another such wait. A folder in the file's place and a file that is read-only are refused at once, and the log says which it was.
 

@@ -307,6 +307,9 @@ TEST("a bench passes only once it has timed every view, steady, within its budge
     CHECK(countInLog("The bench fails: 1 asset(s) did not load") == 1);
 
     // A file stands where the report's folder would go.
+    const std::filesystem::path blocked = openProject("blocked");
+    writeText(reportOf(blocked).parent_path(), "not a folder");
+    CHECK(!benchPasses(planOf(blocked, 0.0f), FRAMES));
     CHECK(countInLog("Bench report '") == 1);
     // The first bench alone.
     CHECK(countInLog("The bench was closed before its last view: it wrote no report, and it fails") == 1);

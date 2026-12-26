@@ -108,7 +108,7 @@ class Graphics {
          *
          * A film that asks in every frame, faster than the files are written, slows the frames to their pace once ScreenshotWriter::MOST_WAITING is waiting.
          *
-         * @param path The directory must exist. A `.png` gets a PNG and a `.rgb` the bare rows (writeScreenshotFile); any other is refused.
+         * @param path A `.png` gets a PNG, and a `.rgb` the bare rows, in a directory that must exist (writeScreenshotFile); any other is refused.
          */
         void saveScreenshot(std::string path) { m_screenshotRequest = std::move(path); }
 

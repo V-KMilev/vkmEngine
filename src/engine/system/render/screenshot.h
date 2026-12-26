@@ -16,13 +16,13 @@ namespace Vkm::Engine {
 /**
  * @brief Write an 8-bit RGB image to @p path, in the form its extension names.
  *
- * A `.png` takes the encoder's lowest compression. A `.rgb` is the bare rows, so images written one after another into one pipe are raw video.
+ * A `.png` takes the encoder's lowest compression, and is there as a whole or not at all (WholeFileWrite). A `.rgb` is the bare rows, so images written one after another into one pipe are raw video.
  *
- * @param path   Where it goes, a `.png` or a `.rgb`; the directory must exist.
+ * @param path   Where it goes, a `.png` or a `.rgb`; the directory of a `.rgb` must exist.
  * @param width  Image width in texels.
  * @param height Image height in texels.
  * @param rgb    width * height * 3 bytes, top row first, rows unpadded.
- * @return Whether the file was written; false for any other extension.
+ * @return Whether the file was written. False, after logging why, for any other extension too.
  */
 bool writeScreenshotFile(
     const std::string& path,
@@ -47,7 +47,7 @@ class ScreenshotWriter {
 
     public:
         /**
-         * @brief Writes @p frame to @p path (writeScreenshotFile) on a worker, after every frame given before it, and logs the result.
+         * @brief Writes @p frame to @p path (writeScreenshotFile) on a worker, after every frame given before it, and logs that it is there.
          *
          * It waits while more than MOST_WAITING wait already, and the log says so once. So a film that is taken faster than it is written loses no frame and does not fill the memory.
          *

@@ -10,6 +10,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_platform/process/file_lock.h"
+#include "vkm_platform/process/file_remove.h"
 
 #include "base/free_name.h"
 #include "editor_settings.h"
@@ -175,11 +176,16 @@ std::set<std::string> scenesWithCopy(const fs::path& dir) {
 
 void discard(const fs::path& copy) {
     if (copy.empty()) return;
-    for (const fs::path& gone : {copy, terrainsOf(copy), sourceOf(copy), lockOf(copy)}) {
-        std::error_code ec;
-        fs::remove_all(gone, ec);
-        if (ec) LOG_WARNING("Could not remove %s: %s", gone.string().c_str(), ec.message().c_str());
+    const fs::path assets = terrainsOf(copy);
+    std::vector<fs::path> gone = listFiles(assets, Walk::Tree).value_or(std::vector<fs::path>{});
+    gone.insert(gone.end(), {copy, sourceOf(copy), lockOf(copy)});
+    std::error_code ec;
+    for (const fs::path& file : gone) {
+        Platform::removeFile(file, ec);
+        if (ec) LOG_WARNING("Could not remove %s: %s", file.string().c_str(), ec.message().c_str());
     }
+    fs::remove_all(assets, ec);
+    if (ec) LOG_WARNING("Could not remove %s: %s", assets.string().c_str(), ec.message().c_str());
 }
 
 } // namespace Vkm::Engine::SceneRecovery

@@ -62,7 +62,7 @@ void tidyNumbers(nlohmann::json& doc, const char* what);
 /**
  * @brief Write @p doc to @p path as a whole, or leave the old file.
  *
- * Missing folders are created.
+ * Missing folders are created. The file is then on its way to the disk (WholeFileWrite::flushBehind).
  *
  * @param path The file.
  * @param doc  Its numbers are tidied (tidyNumbers).
@@ -71,7 +71,16 @@ void tidyNumbers(nlohmann::json& doc, const char* what);
  */
 bool writeJsonFile(const std::filesystem::path& path, nlohmann::json& doc, const char* what);
 
-/// Like writeJsonFile(), but a file that already has this content is not touched.
+/**
+ * @brief Write what a tool can make again, such as the table of the assets, as a whole or not at all.
+ *
+ * A file that already has this content is not touched. A new one is not sent to the disk at once, as writeJsonFile() does.
+ *
+ * @param path As for writeJsonFile().
+ * @param doc  As for writeJsonFile().
+ * @param what As for writeJsonFile().
+ * @return As for writeJsonFile().
+ */
 bool writeJsonFileIfChanged(const std::filesystem::path& path, nlohmann::json& doc, const char* what);
 
 } // namespace Vkm::Engine

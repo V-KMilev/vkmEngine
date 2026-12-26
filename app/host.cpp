@@ -17,6 +17,7 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::App {
 
@@ -45,6 +46,7 @@ bool Host::start() {
             const std::string root = assets.root().string();
             LOG_ERROR("%s has no asset table, so none of its assets loads: cook it with `vkm cook %s`", root.c_str(), root.c_str());
         }
+        Engine::WholeFileWrite::removeLeftovers(Roots::playerRoot(m_project.name), Engine::Walk::Tree);
         if (!bootGameplayModule(m_module)) return false;
     }
     m_engine.emplace();

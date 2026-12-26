@@ -29,6 +29,7 @@
 #include "io/asset/asset_names.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
 #include "undo/settings_edit_command.h"
@@ -97,18 +98,20 @@ fs::path freeName(const fs::path& wanted) {
     return wanted.parent_path() / (firstFreeName(wanted.stem().string(), taken) + extension);
 }
 
+Placed copied(const fs::path& file, const fs::path& target) {
+    const std::error_code refused = WholeFileWrite::copy(file, target);
+    if (!refused) return {target, {}};
+    return {{}, "Could not copy " + file.string() + " into the project: " + refused.message()};
+}
+
 Placed placeFile(const fs::path& file, const fs::path& dir) {
     std::error_code ec;
-    fs::create_directories(dir, ec);
     fs::path target = dir / file.filename();
     if (fs::exists(target, ec)) {
         if (sameBytes(file, target)) return {target, {}};
         target = freeName(target);
     }
-    if (!fs::copy_file(file, target, ec)) {
-        return {{}, "Could not copy " + file.string() + " into the project: " + ec.message()};
-    }
-    return {target, {}};
+    return copied(file, target);
 }
 
 // Copies a file that the model names to the same place beside its copy. The result says why that failed, or is empty.
@@ -119,9 +122,9 @@ std::string placeBeside(const fs::path& file, const fs::path& model, const fs::p
     const fs::path to       = (folder / relative).lexically_normal();
     if (relative.empty() || Roots::below(to, folder).empty()) return "it lies outside the model's folder";
     if (!Utf8::isValid(relative.string())) return "it is not named in UTF-8";
-    fs::create_directories(to.parent_path(), ec);
-    if (!fs::exists(to, ec) && !fs::copy_file(file, to, ec)) return ec.message();
-    return {};
+    if (fs::exists(to, ec)) return {};
+    const std::error_code refused = WholeFileWrite::copy(file, to);
+    return refused ? refused.message() : std::string();
 }
 
 size_t placeModelFiles(const fs::path& model, const fs::path& folder) {
@@ -145,16 +148,15 @@ Placed placeModel(const fs::path& model, const fs::path& models) {
     std::error_code ec;
     fs::path folder = models / model.stem();
     if (fs::exists(folder, ec) && !sameBytes(model, folder / model.filename())) folder = freeName(folder);
-    fs::create_directories(folder, ec);
 
-    const fs::path placed = folder / model.filename();
-    if (!fs::exists(placed, ec) && !fs::copy_file(model, placed, ec)) {
-        return {{}, "Could not copy " + model.string() + " into the project: " + ec.message()};
-    }
+    const fs::path target = folder / model.filename();
+    Placed placed = fs::exists(target, ec) ? Placed{target, {}} : copied(model, target);
+    if (placed.file.empty()) return placed;
     const size_t left = placeModelFiles(model, folder);
-    if (left == 0) return {placed, {}};
+    if (left == 0) return placed;
     const std::string who = std::to_string(left) + " file(s) that " + model.filename().string();
-    return {placed, who + " names were not copied: the Console says why"};
+    placed.note = who + " names were not copied: the Console says why";
+    return placed;
 }
 
 Placed intoProject(const fs::path& file, Imported kind, const fs::path& assets) {

@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_remove.h"
 
 #include "cook/cook.h"
 #include "core/frame_context.h"
@@ -154,7 +155,9 @@ bool rewriteText(const fs::path& path, const std::string& from, const std::strin
     WholeFileWrite file(path, std::ios::binary, "A file naming a moved asset");
     if (!file) return false;
     file.stream().write(text->data(), static_cast<std::streamsize>(text->size()));
-    return file.commit();
+    if (!file.commit()) return false;
+    WholeFileWrite::flushBehind(path);
+    return true;
 }
 
 bool rewrite(const fs::path& path, const std::string& from, const std::string& to) {
@@ -388,12 +391,12 @@ Outcome remove(const std::string& file, const Project& project, ResourceManager&
     outcome.refused = namedBy(namersOf(file, project), file);
     if (!outcome.refused.empty()) return outcome;
     std::error_code ec;
-    if (!fs::remove(Roots::resolveProjectPath(file), ec) || ec) {
+    if (!Platform::removeFile(Roots::resolveProjectPath(file), ec) || ec) {
         const std::string why = ec ? ec.message() : "it is not there";
         outcome.refused = "Could not delete " + file + ": " + why;
         return outcome;
     }
-    fs::remove(Roots::resolveProjectPath(AssetName::settingsOf(file)), ec);
+    Platform::removeFile(Roots::resolveProjectPath(AssetName::settingsOf(file)), ec);
 
     AssetFolder& folder = AssetFolder::project();
     if (folder.dropFile(file)) folder.save();

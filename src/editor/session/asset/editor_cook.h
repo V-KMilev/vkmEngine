@@ -123,7 +123,11 @@ class EditorCook {
         };
 
     private:
-        /// The loop of the thread.
+        /**
+         * @brief The loop of the thread.
+         *
+         * First it deletes what a killed program left half written among the project's files and the editor's own (WholeFileWrite::removeLeftovers).
+         */
         void run();
 
         /// Run what the finished jobs left for the main thread, in order.

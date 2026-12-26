@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_remove.h"
 
 #include "debug/error/engine_error_log.h"
 #include "io/asset/asset_names.h"
@@ -206,7 +207,7 @@ bool ImportSettings::writeFor(const std::filesystem::path& file) const {
     nlohmann::json json = toJson();
     if (json.empty()) {
         std::error_code ec;
-        std::filesystem::remove(path, ec);
+        Platform::removeFile(path, ec);
         if (ec) LOG_ERROR("Could not remove '%s': %s", path.string().c_str(), ec.message().c_str());
         return !ec;
     }

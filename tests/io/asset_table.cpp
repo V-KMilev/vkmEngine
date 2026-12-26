@@ -317,7 +317,7 @@ TEST("the cooked files that no row names are deleted, but none that another proc
 
     // A file that an older cooker wrote, and a temporary one that a killed cook left, both before the last save.
     const fs::path older     = folder.cookedFile(0x0123456789abcdefULL);
-    const fs::path temporary = fs::path(before).concat(".0a1b2c3d.0.tmp");
+    const fs::path temporary = fs::path(before).concat(".vkm-0a1b2c3d.0.tmp");
     writeText(older, "older");
     writeText(temporary, "half");
     markBack(older);

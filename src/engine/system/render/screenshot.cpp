@@ -15,6 +15,7 @@
 #include "vkm_platform/threading/thread_pool.h"
 
 #include "base/profiler.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::Engine {
 
@@ -25,28 +26,46 @@ bool writeScreenshotFile(
     const std::vector<uint8_t>& rgb
 ) {
     const size_t bytes = static_cast<size_t>(width) * height * 3;
-    if (width == 0 || height == 0 || rgb.size() < bytes) return false;
+    if (width == 0 || height == 0 || rgb.size() < bytes) {
+        LOG_ERROR("Screenshot '%s': its %ux%u pixels are not all there", path.c_str(), width, height);
+        return false;
+    }
 
     const std::string extension = std::filesystem::path(path).extension().string();
     if (extension == ".rgb") {
         std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(bytes));
+        if (!out) LOG_ERROR("Screenshot '%s': cannot write it, in a folder that has to exist", path.c_str());
         return static_cast<bool>(out);
     }
-    if (extension != ".png") return false;
+    if (extension != ".png") {
+        LOG_ERROR("Screenshot '%s': name a .png or a .rgb", path.c_str());
+        return false;
+    }
+
+    WholeFileWrite file(path, std::ios::binary, "Screenshot");
+    if (!file) return false;
+    const auto append = [](void* stream, void* png, int size) {
+        static_cast<std::ofstream*>(stream)->write(static_cast<const char*>(png), size);
+    };
+    const int stride = static_cast<int>(width) * 3;
 
     stbi_write_png_compression_level = 1;
     stbi_write_force_png_filter      = 0;
-
-    const int stride = static_cast<int>(width) * 3;
-    return stbi_write_png(
-        path.c_str(),
+    const int written = stbi_write_png_to_func(
+        append,
+        &file.stream(),
         static_cast<int>(width),
         static_cast<int>(height),
         3,
         rgb.data(),
         stride
-    ) != 0;
+    );
+    if (!written) {
+        LOG_ERROR("Screenshot '%s': no memory to make the PNG in", path.c_str());
+        return false;
+    }
+    return file.commit();
 }
 
 void ScreenshotWriter::write(std::string path, FramePixels frame) {
@@ -96,11 +115,6 @@ void ScreenshotWriter::drain(Queue& queue) {
         const FramePixels& frame = shot.frame;
         if (writeScreenshotFile(shot.path, frame.width, frame.height, frame.rgb)) {
             LOG_INFO("Screenshot written to %s", shot.path.c_str());
-        } else {
-            LOG_WARNING(
-                "Screenshot could not be written to %s: name a .png or a .rgb, in a folder that exists",
-                shot.path.c_str()
-            );
         }
     }
 }

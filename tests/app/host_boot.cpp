@@ -1,5 +1,6 @@
 // What a host does first: its name, its log and the project it plays.
 
+#include <chrono>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -54,4 +55,24 @@ TEST("a host that plays a project and is given none says so, and not that a proj
     CHECK(countInLog("No project: name its folder on the command line") == 1);
     CHECK(countInLog("No gameplay module") == 0);
     Roots::setProjectRoot(was);
+}
+
+TEST("a host that plays deletes what a killed run left half written in the player's folder, and no save") {
+    openProject();
+    Vkm::Engine::Project project;
+    project.name = "Tower Climb";
+    const std::filesystem::path save = Roots::playerFile(project.name, "progress.json");
+    const std::filesystem::path left = Roots::playerFile(project.name, "ghosts/hill.json.vkm-0a1b2c3d.0.tmp");
+    for (const std::filesystem::path& file : {save, left}) {
+        writeText(file, "{}");
+        std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) - std::chrono::hours(1));
+    }
+    Vkm::App::HostRole role;
+    role.plays = true;
+    Vkm::Engine::ScriptModule module;
+    Vkm::App::Host host(role, project, module);
+    // The project has no module, so the host goes no further.
+    CHECK(!host.start());
+    CHECK(!std::filesystem::exists(left));
+    CHECK(std::filesystem::exists(save));
 }

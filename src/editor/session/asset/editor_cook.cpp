@@ -22,11 +22,14 @@
 #include "core/clock.h"
 #include "core/frame_context.h"
 #include "editor_core_context.h"
+#include "editor_settings.h"
 #include "editor_state.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/list_files.h"
+#include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "mesh/lightmap_unwrap.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
@@ -107,6 +110,14 @@ bool isGone(const AssetFolder& folder, const std::string& file) {
 void dropGone(AssetFolder& folder, const std::set<std::string>& served) {
     for (const std::string& file : served) {
         if (isGone(folder, file)) folder.dropFile(file);
+    }
+}
+
+// Not in the cook's own folder, which AssetFolder::removeUnnamedCooked() cleans.
+void removeLeftovers() {
+    WholeFileWrite::removeLeftovers(Roots::projectRoot(), Walk::Folder);
+    for (const fs::path& folder : {Roots::assets(), Roots::scenes(), Roots::prefabs(), EditorSettings::folder()}) {
+        WholeFileWrite::removeLeftovers(folder, Walk::Tree);
     }
 }
 
@@ -204,6 +215,7 @@ uint32_t EditorCook::unwrapsLeft() const {
 }
 
 void EditorCook::run() {
+    removeLeftovers();
     std::unique_lock<std::mutex> lock(m_lock);
     for (;;) {
         m_wake.wait(lock, [&] { return m_ending || !m_jobs.empty(); });

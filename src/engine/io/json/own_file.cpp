@@ -8,9 +8,7 @@
 #include <system_error>
 
 #include "vkm_log/logger.h"
-#include "vkm_platform/process/file_flush.h"
 #include "vkm_platform/process/file_replace.h"
-#include "vkm_platform/threading/thread_pool.h"
 
 #include "io/json/json_file.h"
 #include "io/whole_file_write.h"
@@ -56,10 +54,7 @@ nlohmann::json readOwnFile(const std::filesystem::path& path) {
 }
 
 bool writeOwnFile(const std::filesystem::path& path, nlohmann::json doc) {
-    if (!writeJsonFile(path, doc, "Player file")) return false;
-    // The system may keep a new file in memory alone for long after this. A worker flushes it, because that can take longer than many frames.
-    Platform::addTask([path] { Platform::flushToDisk(path); });
-    return true;
+    return writeJsonFile(path, doc, "Player file");
 }
 
 } // namespace Vkm::Engine

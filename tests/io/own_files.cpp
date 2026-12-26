@@ -233,9 +233,33 @@ TEST("an own file is written whole or not at all") {
     CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
     CHECK(readText(file) == "{ half");
 #endif
+}
+
+TEST("a copy takes the place of the file there as a whole, and one that fails leaves it, with nothing beside it") {
+    const fs::path source = scratch() / "download" / "crate.bin";
+    const fs::path folder = scratch() / "assets" / "models";
+    const fs::path file   = folder / "crate.bin";
+    writeText(source, "the new crate");
+    CHECK(!WholeFileWrite::copy(source, file));
+    CHECK(readText(file) == "the new crate");
+
+    // Another name of the file there shows whether the copy wrote into it.
+    writeText(file, "the old crate");
+    const fs::path old = scratch() / "old";
+    fs::create_hard_link(file, old);
+    CHECK(!WholeFileWrite::copy(source, file));
+    CHECK(readText(file) == "the new crate");
+    CHECK(readText(old) == "the old crate");
+
+    CHECK(WholeFileWrite::copy(scratch() / "none.bin", file));
+    CHECK(readText(file) == "the new crate");
+    const fs::path blocked = folder / "blocked";
+    fs::create_directories(blocked / "inside");
+    CHECK(WholeFileWrite::copy(source, blocked));
+    CHECK(fs::is_directory(blocked / "inside"));
     int entries = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(folder)) entries += entry.path() != blocked;
-    CHECK(entries == 1);
+    for (const auto& entry : fs::directory_iterator(folder)) entries += entry.path() != file && entry.path() != blocked;
+    CHECK(entries == 0);
 }
 
 TEST("a save is there when the call returns, and a worker flushes it afterwards, saying nothing about one that is deleted by then") {
@@ -250,6 +274,12 @@ TEST("a save is there when the call returns, and a worker flushes it afterwards,
     fs::remove(file);
     CHECK(Vkm::Platform::runQueued());
     CHECK(!fs::exists(file));
+    // The editor's saves go the same way. What a tool can make again does not wait for the disk.
+    json scene = {{"entities", json::array()}};
+    REQUIRE(writeJsonFile(scratch() / "level.json", scene, "Test file"));
+    CHECK(Vkm::Platform::runQueued());
+    REQUIRE(writeJsonFileIfChanged(scratch() / "table.json", scene, "Test file"));
+    CHECK(!Vkm::Platform::runQueued());
     CHECK(countInLog("flush") == 0);
 }
 

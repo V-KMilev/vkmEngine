@@ -73,3 +73,17 @@ TEST("a project's own file under the name of an engine's stays when the engine's
     CHECK(readText(root / EngineShapes::CUBE) == own);
     CHECK(!AssetFolder::project().contains(AssetName::mesh(EngineShapes::CUBE, 0)));
 }
+
+TEST("an engine's file that a killed copy or a power cut left short, or full of zeros, is copied again as a project takes it in") {
+    const std::filesystem::path root = openProject();
+    const std::filesystem::path file = root / EngineShapes::CUBE;
+    const std::string whole = readText(AssetFolder::engine().resolve(EngineShapes::CUBE));
+    const std::string half  = whole.substr(0, whole.size() / 2);
+    for (const std::string& left : {half, std::string(whole.size(), '\0'), half + std::string(whole.size() - half.size(), '\0')}) {
+        writeText(file, left);
+        CHECK(AssetFolder::project().copyFileFrom(AssetFolder::engine(), EngineShapes::CUBE));
+        CHECK(readText(file) == whole);
+        CHECK(AssetFolder::project().contains(AssetName::mesh(EngineShapes::CUBE, 0)));
+        REQUIRE(AssetFolder::project().dropFile(EngineShapes::CUBE));
+    }
+}

@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@
 #include "io/scene/scene_serializer.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "resource/resource_manager.h"
 #include "net/net_session.h"
 #include "view/camera_controller_system.h"
@@ -257,10 +259,9 @@ void SceneSession::writeSettingsCopy(const FrameContext& ctx, const EditorState&
     SceneRecovery::writeSource(m_copy.file, m_copy.source);
     if (!first) return;
     m_copy.claim = SceneRecovery::claim(m_copy.file);
-    std::error_code ec;
     const std::filesystem::path scene = state.document.path;
-    std::filesystem::copy_file(scene.empty() ? EngineDefaults::scene() : scene, m_copy.file, ec);
-    if (ec) LOG_WARNING("Could not keep a copy of the unsaved changes at %s", m_copy.file.string().c_str());
+    const std::error_code refused = WholeFileWrite::copy(scene.empty() ? EngineDefaults::scene() : scene, m_copy.file);
+    if (refused) LOG_WARNING("Could not keep a copy of the unsaved changes at %s: %s", m_copy.file.string().c_str(), refused.message().c_str());
 }
 
 void SceneSession::recover(FrameContext& ctx, EditorState& state, const std::string& path) {

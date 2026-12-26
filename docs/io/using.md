@@ -55,7 +55,7 @@ A game also has files of its own: its settings, a player's profile, a save. Put 
 - **A missing asset or prefab costs only itself,** and is reported.
 - **A name that found nothing is kept.** The field keeps the name while its handle is empty (`AssetRef::missingName`), and a save writes it back. So you can open a scene whose art is missing, save it, and lose nothing.
 - **A key that this build does not know is reported once,** and the next save leaves it out. A behavior that the game's module does not have is reported once too, but a save keeps it.
-- **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). A game's own files are flushed to the disk too. After a power cut it depends on the file system whether any other new file has its data.
+- **A crash of the program never leaves half a file.** Every JSON file is written whole to a temporary file, which then takes the old one's name (`WholeFileWrite`). What a person made, such as a scene, a prefab, a material or a game's own file, is then flushed to the disk by a worker, so a power cut a moment later leaves it whole. What a cook makes is not, because it can be made again.
 
 ## Prefabs
 
