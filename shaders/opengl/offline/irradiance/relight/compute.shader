@@ -145,7 +145,7 @@ vec3 indirectIrradiance(vec3 p, vec3 n) {
     } else if (irradianceVolumeWeight(p) > 0.0) {
         return vec3(0.0);
     }
-    return u_hasIBL == 1 ? textureLod(u_irradiance, n, 0.0).rgb : vec3(FLAT_AMBIENT);
+    return u_iblIntensity * (u_hasIBL == 1 ? textureLod(u_irradiance, n, 0.0).rgb : vec3(FLAT_AMBIENT));
 }
 
 /// The radiance that the probe at @p probe sees along @p dir, through @p face, from @p texel, and whether it sees a back.

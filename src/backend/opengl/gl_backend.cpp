@@ -772,10 +772,8 @@ void GLBackend::beginBakes(const GLBakeFrame& frame) {
     const RenderView& view = frame.view;
     m_fixedWorld.follow(*view.objects, m_mirror);
 
-    CaptureAmbient ambient;
-    ambient.sky      = m_ibl.version();
-    ambient.skyReady = m_ibl.isReady();
-    m_irradianceBaker.update(frame, ambient);
+    // No volume lights the volume.
+    m_irradianceBaker.update(frame, captureAmbient(view, nullptr));
 
     m_lightmapBaker.update(frame);
 
@@ -791,11 +789,16 @@ bool GLBackend::volumeDue(bool covered) const {
 void GLBackend::beginProbes(const GLBakeFrame& frame) {
     const bool lit = frame.view.lists.irradianceVolume && m_irradiance.isReady();
     const GLIrradianceVolume* volume = lit ? &m_irradiance : nullptr;
+    m_probes.update(frame, volume, captureAmbient(frame.view, volume));
+}
+
+CaptureAmbient GLBackend::captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const {
     CaptureAmbient ambient;
-    ambient.sky         = m_ibl.version();
-    ambient.skyReady    = m_ibl.isReady();
-    ambient.volumeLight = volume ? volume->lightId() : 0u;
-    m_probes.update(frame, volume, ambient);
+    ambient.sky          = m_ibl.version();
+    ambient.skyReady     = m_ibl.isReady();
+    ambient.skyIntensity = view.environment->sky.intensity;
+    ambient.volumeLight  = volume ? volume->lightId() : 0u;
+    return ambient;
 }
 
 void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& resources) {

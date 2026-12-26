@@ -101,12 +101,11 @@ void GLCaptureShadow::draw(const GLBakeFrame& frame, const ShadowKey& key, Shado
     glm::vec3 hi = shaded.receivers.max;
     // A box of no size has no footprint to draw a map over.
     if (shaded.margin <= 0.0f) return;
-    // Fixed casters by the boxes the key's shade digest is made of.
     m_overRegion.clear();
-    for (uint32_t i = 0; i < objects.casterCount; ++i) {
+    // By the boxes the key's shade digest is made of.
+    for (uint32_t i = 0; i < objects.fixedCasterCount; ++i) {
         const uint32_t o = objects.scene[i];
-        const bool fixed = i < objects.fixedCasterCount;
-        const Math::AABB caster = shaded.seen(fixed ? frame.fixed.boxOf(o) : objects.bounds[o]);
+        const Math::AABB caster = shaded.seen(frame.fixed.boxOf(o));
         if (!shaded.isShadedBy(caster)) continue;
         hi.z = std::max(hi.z, caster.max.z + shaded.margin);
         m_overRegion.push_back(o);
@@ -123,7 +122,7 @@ void GLCaptureShadow::draw(const GLBakeFrame& frame, const ShadowKey& key, Shado
         GLShadowAtlas::comparing()
     );
 
-    // Casters in their bind pose and at the level of detail they were given, as the capture draws them.
+    // Casters at the level of detail they were given, as the capture draws them.
     m_fbo.bind();
     m_fbo.attach(GL_DEPTH_ATTACHMENT, *shadow.map);
     m_fbo.clearDepth(GLDepth::SHADOW_CLEAR);

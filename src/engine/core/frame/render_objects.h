@@ -32,6 +32,9 @@ struct ObjectDraw {
 
     glm::vec3 color{1.0f};  ///< Its Mesh::color, white for whatever has no Mesh.
 
+    /// Whether the reflection probes and the irradiance volume picture it: what never moves, and water as it lies without its waves.
+    bool inCaptures() const { return fixed || water != 0; }
+
     bool operator==(const ObjectDraw& other) const {
         return mesh == other.mesh && material == other.material && skinCount == other.skinCount
             && water == other.water && viewmodel == other.viewmodel && fixed == other.fixed && color == other.color;
@@ -113,6 +116,15 @@ struct RenderObjects {
             mesh = &level.mesh;
         }
         return *mesh;
+    }
+
+    /// How many of the scene's meshes that touch @p box the probes and the volume leave out (ObjectDraw::inCaptures).
+    size_t leftOutIn(const Math::AABB& box) const {
+        size_t count = 0;
+        for (const uint32_t object : scene) {
+            if (!draws[object].inCaptures() && bounds[object].meets(box)) ++count;
+        }
+        return count;
     }
 };
 

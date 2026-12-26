@@ -7,7 +7,7 @@
 /// Diffuse irradiance, as radiance (E / PI).
 layout(binding = IBL_SLOT_IRRADIANCE) uniform samplerCube u_irradiance;
 uniform int   u_hasIBL;        ///< 0 until a sky or an HDR is baked.
-uniform float u_iblIntensity;
+uniform float u_iblIntensity;  ///< The sky's strength. The probes and the volume were captured under it.
 
 /// The radiance that lights a frame with no baked environment.
 const float FLAT_AMBIENT = 0.03;
@@ -20,7 +20,7 @@ vec3 multiBounceOcclusion(float visibility, vec3 albedo) {
     return max(vec3(visibility), ((visibility * a + b) * visibility + c) * visibility);
 }
 
-/// The environment's diffuse light at a point, over PI and at the environment's intensity.
+/// The environment's diffuse light at a point, over PI.
 struct Ambient {
     vec3  captured;    ///< The sky's, with the probes' over it where their boxes cover the point.
     vec3  irradiance;  ///< captured, with the volume's over it where its box covers the point.
@@ -31,13 +31,13 @@ struct Ambient {
 Ambient ambientAt(vec3 worldPos, vec3 Ng, vec3 n, ProbeLight probes) {
     const vec3 sky = u_hasIBL == 1 ? texture(u_irradiance, n).rgb : vec3(FLAT_AMBIENT);
     Ambient ambient;
-    ambient.captured   = (probes.irradiance + sky * (1.0 - probes.covered)) * u_iblIntensity;
+    ambient.captured   = probes.irradiance + sky * (u_iblIntensity * (1.0 - probes.covered));
     ambient.irradiance = ambient.captured;
     ambient.inVolume   = 0.0;
     if (u_hasIrradianceVolume == 1) {
         // Weighted where it is read, so that a box fitted inside a room covers its walls.
         const vec3 lookup = irradianceVolumeLookup(worldPos, Ng);
-        ambient.irradiance = blendIrradianceVolume(ambient.captured, lookup, n, u_iblIntensity);
+        ambient.irradiance = blendIrradianceVolume(ambient.captured, lookup, n);
         ambient.inVolume   = irradianceVolumeWeight(lookup);
     }
     return ambient;

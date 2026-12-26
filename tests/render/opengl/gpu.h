@@ -215,7 +215,7 @@ class Screen {
         Picture shot(const std::function<void(int frame)>& before = {});
 
         /**
-         * @brief Take a frame under way, then for each of @p changes make it, wait until ready, play @p settle frames and take another.
+         * @brief Take a frame under way, then for each of @p changes make it, freezeUntilReady(), play @p settle frames and take another.
          *
          * @param changes What to change before each frame after the first.
          * @param settle  Frames played after a change is ready, before its frame.
@@ -231,7 +231,7 @@ class Screen {
         void drawAt(Engine::GraphicsPreset tier);
 
         /**
-         * @brief From play's next frame, freeze the world until what it loads has landed and the renderer is ready again.
+         * @brief From play's next frame, freeze the world until what it loads has landed, and the renderer is ready again and has no light left to bake.
          *
          * Call it from `each` after a change that loads or bakes.
          */

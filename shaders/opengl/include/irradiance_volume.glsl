@@ -54,9 +54,9 @@ vec3 irradianceVolumeAt(vec3 worldPos, vec3 n) {
     return sampleIrradianceVolume(worldPos, n) / PI;
 }
 
-/// @p irradiance with the volume blended over it where it covers @p worldPos. @p scale is the one @p irradiance already has.
-vec3 blendIrradianceVolume(vec3 irradiance, vec3 worldPos, vec3 n, float scale) {
+/// @p irradiance with the volume blended over it where it covers @p worldPos.
+vec3 blendIrradianceVolume(vec3 irradiance, vec3 worldPos, vec3 n) {
     const float w = irradianceVolumeWeight(worldPos);
     if (w <= 0.0) return irradiance;
-    return mix(irradiance, irradianceVolumeAt(worldPos, n) * scale, w);
+    return mix(irradiance, irradianceVolumeAt(worldPos, n), w);
 }

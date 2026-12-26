@@ -132,6 +132,42 @@ EntityId addProbe(Scene& scene, const glm::vec3& at, float half) {
     return id;
 }
 
+// Six fixed walls round a hollow of @p size, and in it a volume, a probe and a mirror ball. Returns the ceiling.
+EntityId addClosedRoom(Scene& scene, ResourceManager& r, const glm::vec3& center, const glm::vec3& size) {
+    constexpr float THICK = 0.4f;
+    const Shapes shapes(r);
+    const MaterialHandle white = material(r, "test:plaster", glm::vec3(0.8f), 0.9f);
+    EntityId ceiling;
+    for (int axis = 0; axis < 3; ++axis) {
+        for (const float side : {-1.0f, 1.0f}) {
+            glm::vec3 at    = center;
+            glm::vec3 scale = size + 2.0f * THICK;
+            at[axis]   += side * 0.5f * (size[axis] + THICK);
+            scale[axis] = THICK;
+            const EntityId wall = place(scene, shapes.cube, white, at, scale);
+            scene.get<Mesh>(wall).movable = false;
+            if (axis == 1 && side > 0.0f) ceiling = wall;
+        }
+    }
+    place(scene, shapes.sphere, material(r, "test:mirror", glm::vec3(0.95f), 0.05f, 1.0f), center - glm::vec3(0.0f, 0.5f, 0.0f));
+
+    Transform filling;
+    filling.position = center;
+    const EntityId volume = scene.createEntity();
+    scene.add(volume, filling);
+    IrradianceVolume grid;
+    grid.halfExtents   = 0.5f * size + 0.5f * THICK;
+    grid.spacing       = 1.0f;
+    grid.blendDistance = 0.25f * THICK;
+    scene.add(volume, grid);
+    const EntityId probe = scene.createEntity();
+    scene.add(probe, filling);
+    ReflectionProbe captured;
+    captured.halfExtents = 0.5f * size;
+    scene.add(probe, captured);
+    return ceiling;
+}
+
 const glm::vec3 WARM(1.0f, 0.2f, 0.05f);
 } // namespace
 
@@ -531,6 +567,54 @@ TEST("a wall lights a ball in a volume alike wherever along it a lamp hangs or a
         CHECK(least > 20.0f);
         CHECK(most < 1.1f * least);
     }
+TEST("the sky's Intensity scales what the sky lights and nothing else: a closed room lit by a lamp stays as it is") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    screen.drawAt(GraphicsPreset::Performance);
+    const EntityId ceiling = addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f});
+    addLamp(scene, {-1.5f, 0.8f, -1.5f}, glm::vec3(1.0f), 6.0f, 6.0f);
+    addEye(scene, {2.0f, 0.3f, 2.0f}, {-0.3f, -0.5f, -0.3f});
+
+    float& intensity = scene.environment().sky.intensity;
+    const std::vector<Picture> frames = screen.shots({
+        [&] { intensity = 0.0f; },
+        [&] { intensity = 3.0f; },
+        [&] { scene.destroyEntity(ceiling); },
+        [&] { intensity = 1.0f; },
+    });
+    REQUIRE(frames.size() == 5u);
+    // Not checkSame(): the plaster in the probe's picture mirrors a trace of the sky, dimmed as the room is.
+    CHECK(differing(frames[1], frames[0]) <= SAME_SHARE);
+    CHECK(differing(frames[2], frames[0]) <= SAME_SHARE);
+    CHECK(luminance(frames[3].mean()) > luminance(frames[4].mean()) + 10.0f);
+}
+
+TEST("a probe and a volume picture what never moves, and leave out what may") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    screen.drawAt(GraphicsPreset::Performance);
+    addClosedRoom(scene, r, glm::vec3(0.0f), {5.0f, 3.0f, 5.0f});
+    MaterialAsset glow;
+    glow.albedo   = {0.0f, 0.0f, 0.0f, 1.0f};
+    glow.emission = {0.0f, 6.0f, 0.0f};
+    // Behind the eye, so only the probe and the volume bring its light into view.
+    const EntityId panel = place(
+        scene,
+        Shapes(r).cube,
+        r.add(std::move(glow), "test:panel"),
+        {0.0f, 0.0f, 2.3f},
+        {3.0f, 2.0f, 0.1f}
+    );
+    addEye(scene, {0.0f, 0.3f, 1.8f}, {0.0f, -0.4f, -1.0f});
+
+    const std::vector<Picture> frames = screen.shots({
+        [&] { scene.get<Mesh>(panel).movable = false; },
+        [&] { scene.destroyEntity(panel); },
+    });
+    REQUIRE(frames.size() == 3u);
+    checkSame(frames[0], frames[2]);
+    CHECK(frames[1].mean().y > frames[2].mean().y + 20.0f);
 }
 
 TEST_WITH_INFO_LOG("in play a room whose material changes in every frame has its volume and its probe baked once and shown, and again only once it rests") {

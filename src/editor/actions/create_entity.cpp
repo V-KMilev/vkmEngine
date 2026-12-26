@@ -163,6 +163,7 @@ EntityId character(CreateKit& kit) {
 
 EntityId staticBody(CreateKit& kit) {
     const EntityId entity = shape(kit, EngineShapes::CUBE);
+    kit.scene.get<Mesh>(entity).movable = false;
     Rigidbody body;
     body.motion = Physics::Motion::Static;
     kit.scene.add(entity, std::move(body));

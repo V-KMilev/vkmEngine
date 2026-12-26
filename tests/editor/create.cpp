@@ -259,6 +259,7 @@ TEST("Create gives each physics entity the shape and the look that it needs, in 
     }
     REQUIRE(scene.has<Mesh>(block));
     CHECK(scene.get<Mesh>(block).mesh == scene.get<Mesh>(cube).mesh);
+    CHECK(!scene.get<Mesh>(block).movable);
     CHECK(scene.get<Collider>(block).parts[0].shape == ColliderShape::Box);
     CHECK(scene.get<Collider>(block).parts[0].halfExtents == glm::vec3(0.5f));
     CHECK(!scene.has<Mesh>(zone));

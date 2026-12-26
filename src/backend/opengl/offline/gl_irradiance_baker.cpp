@@ -23,6 +23,7 @@
 #include "offline/gl_fixed_world.h"
 #include "offline/gl_shaded_region.h"
 #include "storage/light/gl_ibl.h"
+#include "ecs/settings/environment.h"
 #include "resource/asset/texture_asset.h"
 #include "system/render/probe_fill.h"
 #include "system/render/render_view.h"
@@ -294,7 +295,7 @@ void GLIrradianceBaker::firstGather(const GLBakeFrame& frame) {
     const IrradianceVolumeData& data = m_baking;
     m_capture.beginLighting(frame, boxOf(data));
     listLights(frame, data);
-    gather(0, data);
+    gather(frame, 0, data);
     Vkm::OpenGL::memoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     m_verdictsBack->capture(*m_verdicts);
     m_verdictsIn = false;
@@ -330,7 +331,7 @@ void GLIrradianceBaker::warm(const GLBakeFrame& frame) {
     captureProbe(0);
     m_capture.beginLighting(frame, box);
     listLights(frame, one);
-    gather(0, one);
+    gather(frame, 0, one);
     fill(m_scratch[0], 0, m_verdicts->span());
     // Its sun's key is the stand-ins' region and casts nothing.
     m_capture.forgetShadow();
@@ -367,7 +368,7 @@ void GLIrradianceBaker::gatherNext(const GLBakeFrame& frame) {
     }
     m_capture.beginLighting(frame, boxOf(data));
     listLights(frame, data);
-    gather(m_nextBounce, data);
+    gather(frame, m_nextBounce, data);
     repair(m_scratch[m_nextBounce % 2]);
     if (++m_nextBounce < BOUNCES) return;
 
@@ -406,7 +407,7 @@ void GLIrradianceBaker::fill(GLIrradianceVolume& grid, uint32_t targets, const V
     m_fill.dispatch(std::max(GLBindings::ComputeGroups::covering(targets, GLBindings::ComputeGroups::FILL), 1u));
 }
 
-void GLIrradianceBaker::gather(int bounce, const IrradianceVolumeData& data) {
+void GLIrradianceBaker::gather(const GLBakeFrame& frame, int bounce, const IrradianceVolumeData& data) {
     GLIrradianceVolume& target = m_scratch[bounce % 2];
     const GLIrradianceVolume* previous = bounce > 0 ? &m_scratch[(bounce - 1) % 2] : nullptr;
     const bool hasIBL = m_ibl.isReady();
@@ -414,6 +415,7 @@ void GLIrradianceBaker::gather(int bounce, const IrradianceVolumeData& data) {
     m_relight.setUniform1i("u_faceSize", FACE_SIZE);
     m_relight.setUniform1i("u_tilesPerRow", static_cast<int>(m_tilesPerRow));
     m_relight.setUniform1i("u_hasIBL", hasIBL ? 1 : 0);
+    m_relight.setUniform1f("u_iblIntensity", frame.view.environment->sky.intensity);
     static const char* const FACE_TO_WORLD[6] = {
         "u_faceToWorld[0]",
         "u_faceToWorld[1]",

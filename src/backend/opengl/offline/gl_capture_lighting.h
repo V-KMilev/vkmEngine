@@ -17,12 +17,14 @@ struct LightData;
  * @brief The ambient light that every capture takes alike: the sky's, and the volume's where one is lent.
  */
 struct CaptureAmbient {
-    uint32_t sky         = 0;      ///< GLIBL::version.
-    bool     skyReady    = false;
-    uint32_t volumeLight = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
+    uint32_t sky          = 0;      ///< GLIBL::version.
+    bool     skyReady     = false;
+    float    skyIntensity = 1.0f;   ///< SkySettings::intensity.
+    uint32_t volumeLight  = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
 
     bool operator==(const CaptureAmbient& other) const {
-        return sky == other.sky && skyReady == other.skyReady && volumeLight == other.volumeLight;
+        return sky == other.sky && skyReady == other.skyReady && skyIntensity == other.skyIntensity
+            && volumeLight == other.volumeLight;
     }
 };
 

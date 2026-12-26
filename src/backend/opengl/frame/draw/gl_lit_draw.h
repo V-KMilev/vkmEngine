@@ -32,6 +32,7 @@ struct FogInputs {
 /// The light that comes from all around, as the uniforms of shaders/opengl/include/ambient.glsl.
 struct AmbientInputs {
     bool                      ibl          = false;    ///< Lit by the bound irradiance and prefiltered cubes; off, by a flat ambient.
+    float                     iblIntensity = 1.0f;     ///< What the sky's cubes are scaled by (SkySettings::intensity); the probes and the volume hold the sky as strong as it was when they were lit.
     const GLIrradianceVolume* volume       = nullptr;  ///< The volume whose light it takes where the volume covers it; null for none.
     IrradianceVolumeData      volumeBox{};             ///< Where volume lies, as GLIrradianceVolume::placed puts it.
 

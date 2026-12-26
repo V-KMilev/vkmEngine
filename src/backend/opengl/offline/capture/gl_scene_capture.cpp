@@ -23,6 +23,7 @@
 #include "base/math/frustum.h"
 #include "core/frame/camera_data.h"
 #include "ecs/component/render/camera.h"
+#include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -64,7 +65,9 @@ void GLSceneCapture::begin(
     const RenderObjects& objects = *m_drawn;
     m_opaque.clear();
     for (const uint32_t object : objects.scene) {
-        const GLMaterial* material = frame.mirror.getMaterial(objects.draws[object].material);
+        const ObjectDraw& draw = objects.draws[object];
+        if (!draw.inCaptures()) continue;
+        const GLMaterial* material = frame.mirror.getMaterial(draw.material);
         if (material && material->type() != MaterialType::Transparent) m_opaque.push_back(object);
     }
 
@@ -72,8 +75,6 @@ void GLSceneCapture::begin(
     if (!m_lights) m_lights.emplace();
     m_shadow.bind(frame, region, *m_lights);
 
-    m_faceSize = faceSize;
-    m_volume   = nullptr;
 }
 
 void GLSceneCapture::beginLighting(const GLBakeFrame& frame, const Math::AABB& region) {
@@ -85,6 +86,9 @@ void GLSceneCapture::release(GLSpentTextures& spent) {
     m_camera.reset();
     m_lights.reset();
     m_shadow.release(spent);
+    m_skyIntensity = frame.view.environment->sky.intensity;
+    m_faceSize     = faceSize;
+    m_volume       = nullptr;
 }
 
 void GLSceneCapture::setAmbientVolume(const GLIrradianceVolume* volume, const IrradianceVolumeData& box) {
@@ -146,11 +150,13 @@ void GLSceneCapture::captureFace(
     const GLIBL& ibl = *m_ibl;
     if (ibl.isReady()) {
         ibl.bindEnvCube(GLBindings::IBLTextureSlots::ENV_CUBE);
-        drawSky(proj);
+        drawSky(proj, m_skyIntensity);
     }
 
-    // The sky's light at one, as the shader scales probe and volume reads by it and a capture would carry it twice. No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
+    // No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
     LitInputs lit;
+    lit.ambient.ibl          = ibl.isReady();
+    lit.ambient.iblIntensity = m_skyIntensity;
     if (lit.ambient.ibl) {
         ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
         ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
@@ -159,7 +165,6 @@ void GLSceneCapture::captureFace(
     lit.ambient.volume    = m_volume;
     lit.ambient.volumeBox = m_volumeBox;
 
-    // Every run static, as faceBatch poses none: a character bakes in bind pose.
     Vkm::OpenGL::setFaceCulling(true);
     Vkm::OpenGL::setCullFace(GL_BACK);
     m_placed->bind();

@@ -486,6 +486,14 @@ class GLBackend : public RenderBackend {
         void beginProbes(const GLBakeFrame& frame);
 
         /**
+         * @brief The ambient light a capture begun now takes.
+         *
+         * @param view   Supplies the sky's strength.
+         * @param volume What lights the captured surfaces; null for the sky alone.
+         */
+        CaptureAmbient captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const;
+
+        /**
          * @brief Whether the irradiance volume has a bake under way or to begin.
          *
          * With @p covered, only what the world coming up is owed.

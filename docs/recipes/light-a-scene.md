@@ -11,7 +11,7 @@ This recipe takes a level from the first sun to light that looks right indoors. 
 ## Indoors
 
 4. **Add lamps,** with **Entity > Create > Point Light** or **Spot Light**. A new one hangs 2 m above the floor that you look at, and lights it as the default sun does at noon. Under a ceiling too low for that, it hangs halfway up to it, and is as much weaker, so the floor is no brighter. A spot shines straight down until you turn it. Give each its color, its **Intensity**, and a **Radius** as far as its light should reach. Keep shadows for the few that need them.
-5. **Add a reflection probe to each room.** First turn **Movable** off on the walls, the floor and the furniture, as a probe takes its picture again only when something fixed changes. Then put the faces of its box on the walls. A floor and a window now reflect the room, and not the sky.
+5. **Add a reflection probe to each room.** First turn **Movable** off on the walls, the floor and the furniture, as a probe pictures only what never moves. Then put the faces of its box on the walls. A floor and a window now reflect the room, and not the sky.
 6. **Add one irradiance volume** for the rooms that you see. It holds the light that bounces from the walls. Let its box reach to the middle of them, and keep its **Blend Distance** under half a wall's thickness, or the walls take light from the sky. Keep its **Spacing** under the width of the smallest room, so that each room has probes of its own. Light now reaches the corners, and a closed room is dark. With a probe and no volume it glows, as if its walls stood under the open sky.
 
 Probes and volumes take their pictures by themselves, a little in each frame, so wait a moment after you move one.
@@ -29,7 +29,7 @@ Probes and volumes take their pictures by themselves, a little in each frame, so
 | A room lit by the lamp next door, in its corners or its reflections | That lamp's **Radius**, or its **In Captures**: a probe and the volume take a lamp without its shadows |
 | A closed room that glows | It has a reflection probe and no irradiance volume (step 6) |
 | The sky in the reflection of a room | The probe's box, which must hold the floor |
-| What moved away is still in a reflection | Its **Movable**: only a change of what is fixed takes a new picture |
+| A wall or a table is missing in a reflection | Its **Movable**, which must be off: a probe pictures only what never moves |
 | Light on a ceiling that nothing lights | The volume's box, or its **Blend Distance** (step 6) |
 | A light's color comes back after you change it | It is the sun, and the sky drives it: change the World |
 

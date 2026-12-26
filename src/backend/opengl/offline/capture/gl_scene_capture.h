@@ -34,7 +34,7 @@ struct GLBakeFrame;
 struct RenderObjects;
 
 /**
- * @brief Offline capture of the opaque scene and the sky into the six faces of a cube.
+ * @brief Offline capture of the opaque scene that never moves and the sky into the six faces of a cube.
  *
  * Forward PBR lit by direct lights, the global IBL and, where one is lent (setAmbientVolume), an irradiance volume. Probes, clusters and screen-space inputs are off, which also keeps a capture from reading itself. The shadowed sun casts through GLCaptureShadow's map.
  *
@@ -162,7 +162,7 @@ class GLSceneCapture {
         /**
          * @brief The batch of what one face sees: begin()'s opaque objects in its frustum.
          *
-         * Each in its bind pose and at the level of detail it was given (MeshOf::Base), as a capture outlives the eye's picks.
+         * Each at the level of detail it was given (MeshOf::Base), as a capture outlives the eye's picks.
          *
          * @param viewProjection The face's projection times its view.
          * @return The face's batch, until the next call.
@@ -182,15 +182,16 @@ class GLSceneCapture {
         GLInstanceBatcher m_faceBatcher;  ///< One cube face's draws: what its frustum holds.
         GLCaptureShadow   m_shadow;       ///< The sun's map over what is captured.
 
-        std::vector<uint32_t> m_opaque;      ///< begin()'s opaque scene-wide objects.
+        std::vector<uint32_t> m_opaque;      ///< begin()'s opaque scene-wide objects that never move.
         std::vector<uint32_t> m_faceOpaque;  ///< Those a probe face sees.
 
-        const GLAssetMirror*     m_mirror   = nullptr;  ///< begin()'s scene, drawn by the captures after it.
-        Vkm::OpenGL::StreamRing* m_stream   = nullptr;  ///< begin()'s streaming memory, which the captures after it draw through.
-        const RenderObjects*     m_drawn    = nullptr;  ///< begin()'s objects, which m_opaque indexes.
-        const GLObjectBuffer*    m_placed   = nullptr;  ///< Those objects as the GPU has them, which the captures after begin() draw.
-        const GLIBL*             m_ibl      = nullptr;
-        float                    m_faceSize = 0.0f;     ///< begin()'s face resolution: every face camera's viewport.
+        const GLAssetMirror*     m_mirror       = nullptr;  ///< begin()'s scene, drawn by the captures after it.
+        Vkm::OpenGL::StreamRing* m_stream       = nullptr;  ///< begin()'s streaming memory, which the captures after it draw through.
+        const RenderObjects*     m_drawn        = nullptr;  ///< begin()'s objects, which m_opaque indexes.
+        const GLObjectBuffer*    m_placed       = nullptr;  ///< Those objects as the GPU has them, which the captures after begin() draw.
+        const GLIBL*             m_ibl          = nullptr;
+        float                    m_skyIntensity = 1.0f;     ///< begin()'s SkySettings::intensity.
+        float                    m_faceSize     = 0.0f;     ///< begin()'s face resolution: every face camera's viewport.
 
         const GLIrradianceVolume* m_volume = nullptr;  ///< The captured surfaces' ambient; null for the sky.
         IrradianceVolumeData      m_volumeBox{};       ///< Where m_volume lies, as the captures read it.

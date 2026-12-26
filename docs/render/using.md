@@ -107,7 +107,7 @@ get<Mesh>().color = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.1f, 0.1f), m_hur
 
 `Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh, the material and its [color](#one-material-many-colors). It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
 
-**Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it.
+**Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it. Probes and volumes show it, as they leave out what may move.
 
 - Each time a mesh breaks its promise, the level's baked light is made again. The log names the first mesh that does, once a world: turn `movable` on for it. One that moved is found only after some frames.
 - A skinned mesh, water with waves and a viewmodel are never kept, whatever they promise.

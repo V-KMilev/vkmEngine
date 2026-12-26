@@ -326,7 +326,8 @@ void Screen::play(int frames, const std::function<void(int frame)>& each, int st
             // What a change asked to load lands here; this thread helps while the workers are busy.
             if (m_frozen) awaitAsyncLoads(resources());
             const RenderReadiness now = m_backend->readiness();
-            ready = now.ready() && !now.splashPending && !now.loadingPending ? ready + 1 : 0;
+            const bool lit = !m_frozen || now.rests;
+            ready = now.ready() && lit && !now.splashPending && !now.loadingPending ? ready + 1 : 0;
             if (ready == SETTLE_FRAMES) {
                 m_frozen = false;
                 clock.requestStep(steps);

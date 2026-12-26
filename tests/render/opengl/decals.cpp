@@ -126,11 +126,14 @@ TEST("a decal is lit as the floor beside it, whatever lights that floor") {
     ResourceManager& r = screen.resources();
     const Shapes shapes(r);
     const MaterialHandle plaster = material(r, "test:floor", glm::vec3(0.5f), 1.0f);
-    addFloor(scene, shapes, plaster);
     MaterialAsset glow;
     glow.albedo   = {0.0f, 0.0f, 0.0f, 1.0f};
     glow.emission = {4.0f, 0.0f, 0.0f};
-    place(scene, shapes.cube, r.add(std::move(glow), "test:glow"), {0.0f, 4.0f, 0.0f}, {16.0f, 0.2f, 16.0f});
+    const MaterialHandle red = r.add(std::move(glow), "test:glow");
+    for (const EntityId fixed : {
+        addFloor(scene, shapes, plaster),
+        place(scene, shapes.cube, red, {0.0f, 4.0f, 0.0f}, {16.0f, 0.2f, 16.0f}),
+    }) scene.get<Mesh>(fixed).movable = false;
 
     const glm::vec3 boxed(-3.0f, 0.0f, 0.0f);
     const glm::vec3 unboxed(3.0f, 0.0f, 0.0f);

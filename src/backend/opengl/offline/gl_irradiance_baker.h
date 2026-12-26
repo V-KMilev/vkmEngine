@@ -232,10 +232,11 @@ class GLIrradianceBaker {
          *
          * Each probe's verdict rides in sh0's alpha. The grids alternate, gather 0 in the first.
          *
+         * @param frame  The frame: the strength of its sky.
          * @param bounce Which gather: the first lights the surfels inside the box by nothing.
          * @param data   The volume's world box + grid resolution.
          */
-        void gather(int bounce, const IrradianceVolumeData& data);
+        void gather(const GLBakeFrame& frame, int bounce, const IrradianceVolumeData& data);
 
         /**
          * @brief Replace @p grid's refused probes by the bake's blends of trusted ones.

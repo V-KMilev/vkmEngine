@@ -27,7 +27,7 @@ One sun is enough. When a scene has more than one directional light, the one wit
 
 **The same sun lights the scene and the sky,** so a brighter sun gives a brighter sky. Two settings change only a part:
 
-- `sky.intensity` scales the picture of the sky and the ambient light.
+- `sky.intensity` says how bright the sky is, and with it the light that comes from it. Lamps and things that glow keep their light, in a room's reflections too.
 - `sky.sunDiscIntensity` says how bright the drawn sun is, for each unit of `sky.lightIntensity`. The disc is as large as the key light's `sourceRadius`.
 
 When the sun is below the horizon, the sky has a faint glow, a moon and stars.
@@ -48,15 +48,15 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 
 **Screen-space reflections** (`RenderSettings::ssr`) go over both on what is nearly a mirror, such as water or a polished floor. They show only what is on the screen.
 
-**Probes and the volume capture the scene by themselves,** so there is no button for it:
+**Probes and the volume capture the scene by themselves,** so there is no button for it. They picture what never moves: the meshes with `movable` off, the terrain and its plants, and water, as it lies without waves. A new mesh has `movable` on, so turn it off on walls and furniture. What may move is left out, as its picture would stay behind when it leaves. The card of a probe or a volume says how many meshes in the box it leaves out.
 
 - They do it when they are new, the nearest first. A scene can have more than 32 probes, and then the 32 that are nearest for their size are shown (`GLProbeArray::MAX_PROBES`).
-- They do it again when their place, their box or the fixed world around them has changed and then held still. So a wall that you build or move in the editor, or that a game builds, is taken in without asking, if its `movable` is off. A new mesh has `movable` on. It is in the picture too, as it stood when the picture was taken, but its changes take no new one.
 - When only the lights, the sky or what shades them from the sun changed, such as a tower that is gone, they are lit again.
+- They do it again when their place, their box or the fixed world around them has changed and then held still. So a wall that you build or move in the editor, or that a game builds, is taken in without asking.
 
 **A capture has the shadows of the sun alone.** A lamp or a spot shines through the walls in it, whatever its `shadows` say. So it also lights the next room, in what that room's probe and the volume see. Keep the lamp's `radius` inside its own room, or turn its `inCaptures` off.
 
-**A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests or a light that reaches it changes. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame.
+**A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests or a light that reaches it changes. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame. Water with waves, or with `movable` on, asks for no new picture when it is added or changed. It comes in as the pictures are next taken for another reason.
 
 **To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness. Keep `spacing` under the width of the smallest room, so that each room has probes of its own.
 

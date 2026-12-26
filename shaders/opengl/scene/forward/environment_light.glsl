@@ -83,9 +83,9 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
             coatSum += textureLod(u_probePref, coatLayer, ccRough * MAX_PROBE_LOD).rgb * w;
         }
     }
-    // Scaled where the environment is read, so a traced reflection is not.
-    prefiltered = (prefilteredSum + prefiltered * (1.0 - probes.covered)) * u_iblIntensity;
-    coat        = (coatSum + coat * (1.0 - probes.covered)) * u_iblIntensity;
+    const float sky = u_iblIntensity * (1.0 - probes.covered);
+    prefiltered = prefilteredSum + prefiltered * sky;
+    coat        = coatSum + coat * sky;
 
     // The volume read here, where it covers, rather than at a probe's center or infinity.
     const Ambient environment = ambientAt(sh.P, Ng, bentN, probes);

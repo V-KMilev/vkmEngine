@@ -27,7 +27,7 @@ Which bones move a vertex, and how much, is a second vertex stream in the skinne
 - **The palettes** of a frame go to the graphics card as one array (`RenderView::SceneLists::skinMatrices`). Each object says where its rig's part of it begins.
 - **The batches** are sorted by whether a draw is skinned before anything else, so a pass changes to the skinned program once. Only see-through things are drawn from the farthest to the nearest instead.
 - **A skinned program** is the static one built with `SKINNED`. All of them take the position from `instanceWorldPosition` (`shaders/opengl/include/instancing.glsl`), so the depth prepass, the forward pass and the shadows agree.
-- **Captures**, such as a reflection probe's, draw skinned meshes in their bind pose.
+- **Captures**, such as a reflection probe's, leave skinned meshes out, as they do all that moves.
 
 Two limits are there on purpose:
 

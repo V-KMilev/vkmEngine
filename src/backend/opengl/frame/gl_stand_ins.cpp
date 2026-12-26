@@ -389,6 +389,8 @@ void GLStandIns::lay(size_t from, size_t to) {
         if ((shown & (1u << object)) == 0) continue;
         m_objects.visible.push_back(object);
         if (object < POND) m_objects.scene.push_back(object);
+        // A capture pictures what is fixed alone.
+        m_objects.draws[object].fixed = m_bakes != NO_BAKES && object < POND;
     }
     m_objects.casterCount = m_bakes == NO_BAKES ? static_cast<uint32_t>(m_objects.scene.size()) : 0u;
     for (const uint32_t object : m_objects.visible) {

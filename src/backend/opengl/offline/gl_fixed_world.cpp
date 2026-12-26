@@ -256,8 +256,7 @@ uint64_t GLFixedWorld::digestOf(const Part& part, Reads reads) const {
 bool GLFixedWorld::isIn(const Part& part, const Object& object) {
     const ShadedRegion& shaded = part.shaded;
     if (part.sun != glm::vec3(0.0f)) return object.casts && shaded.isShadedBy(shaded.seen(object.box));
-    return glm::all(glm::lessThanEqual(object.box.min, part.region.max))
-        && glm::all(glm::greaterThanEqual(object.box.max, part.region.min));
+    return object.box.meets(part.region);
 }
 
 void GLFixedWorld::addTo(Part& part, const Object& object) {
