@@ -79,7 +79,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Belts**: a body whose surface runs along itself, as a conveyor's or a moving walkway's, carries what lies on it, a character too.
 - **Joints** at a point or a distance, which can hold an angle like a muscle - no limits or motors.
 - **Ragdolls** from a rig - no joint angle limits.
-- **Character controller**: slopes and low edges walked at full speed, steps, jumps, crouching, lying prone, slides and shoves, each a move the game turns on or off, coasting on a slide's or a shove's speed, climbing, riding moving ground, and what it stands on, at every end of a network game.
+- **Character controller**: slopes and low edges walked at full speed, steps, jumps, crouching, lying prone, slides and shoves, each a move the game turns on or off, coasting on a slide's or a shove's speed, climbing, riding moving ground, and what it stands on, at every end of a network game. A first-person eye goes smoothly down and up with it.
 - **Queries**: rays, sphere casts, overlaps.
 - **Smooth motion** at any frame rate, as bodies are drawn between ticks.
 

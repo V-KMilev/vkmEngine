@@ -19,6 +19,7 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/physics/buoyancy.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -342,6 +343,18 @@ void drawCard(Rows<CharacterController>& c, CardContext& card) {
     });
 }
 
+CardInfo cardInfo(Tag<CharacterEye>) {
+    const char* hint = "Lowers a first-person eye smoothly as its character crouches";
+    return {"Character Eye", AddSection::Physics, hint, EditorIcon::Camera};
+}
+
+void drawCard(Rows<CharacterEye>& c, CardContext& card) {
+    c.row<&CharacterEye::easeTime>("%.2f s");
+    if (!card.scene().has<CharacterController>(HierarchyOperations::parentOf(card.scene(), card.id))) {
+        cardNote(Note::Danger, "No Character Controller on its parent: it stays where it is.");
+    }
+}
+
 CardInfo cardInfo(Tag<Buoyancy>) {
     return {"Buoyancy", AddSection::Physics, "Floats on water and is carried by a river", EditorIcon::Water};
 }
@@ -472,6 +485,7 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
 VKM_COMPONENT_CARD(Rigidbody)
 VKM_COMPONENT_CARD(Collider)
 VKM_COMPONENT_CARD(CharacterController)
+VKM_COMPONENT_CARD(CharacterEye)
 VKM_COMPONENT_CARD(Buoyancy)
 VKM_COMPONENT_CARD(Joint)
 VKM_COMPONENT_CARD(Ragdoll)

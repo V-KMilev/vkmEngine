@@ -19,16 +19,19 @@
 #include "base/profiler.h"
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/settings/physics_settings.h"
 #include "net/net_session.h"
 #include "base/math/axes.h"
 #include "ecs/scene.h"
 #include "core/frame/body_pose.h"
+#include "system/physics/drawn_ahead.h"
 #include "system/physics/physics_events.h"
 #include "system/physics/query.h"
 
@@ -714,6 +717,44 @@ void readShown(Scene& scene, CharacterController& cc, const Rigidbody& rb, const
     cc.measuredSpeed     = glm::length(glm::vec2(walk.x, walk.z));
 }
 
+// How high the eye @p id is in its parent @p seconds after the last tick, as `gap`, and how fast it rises. Below no character with a capsule it stays where it is.
+Math::Settling<float> eyeAfter(
+    const Scene& scene,
+    EntityId id,
+    const CharacterEye& eye,
+    const Transform& at,
+    float seconds
+) {
+    const EntityId character = HierarchyOperations::parentOf(scene, id);
+    const CharacterController* cc = scene.tryGet<CharacterController>(character);
+    const Collider* shape = scene.tryGet<Collider>(character);
+    const std::optional<Capsule> capsule = cc && shape ? capsuleOf(*shape) : std::nullopt;
+    if (!capsule || capsule->radius <= 0.0f) return {at.position.y, 0.0f};
+
+    const float standing = cc->standingHalfHeight > 0.0f ? cc->standingHalfHeight : capsule->halfHeight;
+    const float half     = capsule->halfHeight + capsule->radius;
+    const float share    = half / (standing + capsule->radius);
+    const float feet     = capsule->center.y - half;
+    const float height   = feet + (eye.standing.value_or(at.position.y) - feet) * share - eye.drop;
+    if (eye.easeTime <= 0.0f) return {height, 0.0f};
+    const Math::Settling<float> left = Math::settled(
+        Math::Settling<float>{at.position.y - height, eye.speed},
+        Math::TENTH_LEFT / eye.easeTime,
+        seconds
+    );
+    return {height + left.gap, left.speed};
+}
+
+// At every end, as the stance travels.
+void easeEyes(Scene& scene, float dt) {
+    scene.forEach<CharacterEye, Transform>([&](EntityId id, CharacterEye& eye, Transform& at) {
+        if (!eye.standing) eye.standing = at.position.y;
+        const Math::Settling<float> after = eyeAfter(scene, id, eye, at, dt);
+        at.position.y = after.gap;
+        eye.speed     = after.speed;
+    });
+}
+
 } // namespace
 
 void CharacterControllerSystem::fixedUpdate(FrameContext& ctx) {
@@ -731,8 +772,23 @@ void CharacterControllerSystem::fixedUpdate(FrameContext& ctx) {
     }
 
     m_noCapsule.endPass();
-    // A tick that is run again has said its landings.
-    if (!ctx.net.isReplaying()) reportLandings(ctx);
+    // A tick that is run again has moved the eyes and said its landings.
+    if (ctx.net.isReplaying()) return;
+    easeEyes(scene, ctx.clock.fixedStep());
+    reportLandings(ctx);
+}
+
+void CharacterControllerSystem::gatherDrawnEyes(
+    const Scene& scene,
+    float ahead,
+    std::vector<DrawnPose>& poses
+) {
+    if (ahead <= 0.0f) return;
+    scene.forEach<CharacterEye, Transform>([&](EntityId id, const CharacterEye& eye, const Transform& at) {
+        Transform drawn = at;
+        drawn.position.y = eyeAfter(scene, id, eye, at, ahead).gap;
+        if (drawn.position.y != at.position.y) poses.push_back({id, drawn});
+    });
 }
 
 void CharacterControllerSystem::reportLandings(FrameContext& ctx) {

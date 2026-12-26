@@ -51,11 +51,13 @@ What the character does is on [the page for games](using.md#the-character-contro
 
 **What is a throw.** The body's `tickVelocity` is the speed that the tick left it with. What it has more of as the next one begins, the game gave it, and what of that takes it off its ground faster than a contact bounces is a throw (`throwIfGiven`). What an edge or another body does to it within the step is none, or a run over a curb would be one. So whatever puts a speed in place, as a snapshot does, sets both. A throw in the middle of a climb takes over nothing of the climb's rise.
 
+**The eye.** Each live tick moves a `CharacterEye` on toward its height, and a replay leaves it, as the ticks it runs again have moved it already. Nothing of it travels: each end works it out from the stance, which does. So a player's own end and the server have it alike in the same tick.
+
 **How a coast goes.** The ground slows it by gravity times the geometric mean of the two bodies' friction. So on ground without friction it goes on, and a slope down speeds it. A wall takes the part going into it, and a step is climbed the way it goes. Off a drop it sails, where a walk steps down. Holding on to a face ends it at once. Standing up or a jump does not.
 
 ## Drawn between ticks
 
-Bodies and animations move on ticks, and frames come at their own rate. Drawn where its last tick left it, a thing would jerk against a camera that moves in every frame. So `Engine::frame` carries each moving body, and what an `Animation` moves, to where it is at the moment of the frame. It does so for what this end simulates, before the frame's stages, and puts all of it back after them (`DrawnAhead`).
+Bodies and animations move on ticks, and frames come at their own rate. Drawn where its last tick left it, a thing would jerk against a camera that moves in every frame. So `Engine::frame` carries each moving body, and what an `Animation` or a `CharacterEye` moves, to where it is at the moment of the frame. It does so for what this end simulates, before the frame's stages, and puts all of it back after them (`DrawnAhead`).
 
 **A body that the step moves** goes where the tick's steps would take it if it touched nothing (vkmPhysics' `coasted`). It slows by its damping and turns about its center of mass. Gravity and its own `acceleration` pull it only if its last tick found nothing that held it, neither a contact nor a joint (`Rigidbody::held`). So a falling body is drawn where its steps will take it, and one at rest on a floor is not drawn sinking into it.
 

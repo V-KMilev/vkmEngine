@@ -76,7 +76,7 @@ A behavior's `camera()` and `screen()` use the same camera, and so does the ear 
 
 **A camera that follows a character** needs no code. Give it a `FollowCamera` (`src/engine/ecs/component/render/follow_camera.h`) and set its `target`. The camera must not have a parent, because `FollowCameraSystem` writes its `Transform` as a place in the world, in every frame in which the world moves:
 
-- **It stands** `distance` behind a point that is `height` above the target. With both at 0 and the character's eyes as the target, it is a first-person view.
+- **It stands** `distance` behind a point that is `height` above the target. With both at 0 and the character's eyes as the target, it is a first-person view. A `CharacterEye` on the eyes lowers it smoothly as the character crouches ([the character controller](../physics/using.md#the-character-controller)).
 - **It turns** with the pointer, while the action named by `lookAction` is held, or while the cursor is disabled. `minPitch` and `maxPitch` limit how far up and down it looks.
 - **Its rotation is the direction of view.** A game turns it by writing the rotation.
 - **It starts out looking the way the body was put.** When `teleport` or [`instantiateShared`](../net/using.md#spawning) put the body that carries the target, the camera turns to face as the body did then. So a new player looks the way their start faces. Any other camera starts as you placed it. One that you give another body while it follows one, as on the way into a vehicle, keeps its look, unless the one it followed was destroyed, as when a player comes back as a new character. The driver of a vehicle that was destroyed keeps the look too, unless your code put that driver somewhere since.

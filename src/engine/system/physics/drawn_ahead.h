@@ -15,14 +15,14 @@ class NetSession;
 class Scene;
 struct Rigidbody;
 
-/// An entity that an Animation moves, and the pose that it has at the moment of the frame.
+/// An entity that an Animation or a CharacterEye moves, and the pose that it has at the moment of the frame.
 struct DrawnPose {
     EntityId  entity;
     Transform local;
 };
 
 /**
- * @brief Draws moving bodies, and what an Animation moves, where they are at the moment of the frame, instead of where the last tick left them (docs/physics/inside.md, "Drawn between ticks").
+ * @brief Draws moving bodies, and what an Animation or a CharacterEye moves, where they are at the moment of the frame, instead of where the last tick left them (docs/physics/inside.md, "Drawn between ticks").
  */
 class DrawnAhead {
     public:
@@ -45,7 +45,7 @@ class DrawnAhead {
          * @param net      Says which bodies this end simulates.
          * @param ahead    Seconds since the last tick, at most @p tick. With 0 nothing moves.
          * @param tick     The tick's length in seconds.
-         * @param animated Each has a Transform, and comes once (AnimationSystem::gatherDrawnPoses).
+         * @param animated Each has a Transform. Of an entity that comes twice, the last pose is drawn (AnimationSystem::gatherDrawnPoses, CharacterControllerSystem::gatherDrawnEyes).
          */
         void carry(
             Scene& scene,
@@ -65,7 +65,7 @@ class DrawnAhead {
         void putBack(Scene& scene);
 
     private:
-        /// An entity that an Animation moves.
+        /// An entity that an Animation or a CharacterEye moves.
         struct Animated {
             EntityId  entity;
             Transform tick;   ///< Where its last tick put it.

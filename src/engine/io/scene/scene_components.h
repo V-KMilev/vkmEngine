@@ -32,6 +32,7 @@
     X(Rigidbody,           "Rigidbody")           \
     X(Collider,            "Collider")            \
     X(CharacterController, "CharacterController") \
+    X(CharacterEye,        "CharacterEye")        \
     X(Buoyancy,            "Buoyancy")            \
     X(Joint,               "Joint")               \
     X(Ragdoll,             "Ragdoll")             \

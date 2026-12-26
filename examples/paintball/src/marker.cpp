@@ -123,8 +123,7 @@ void Marker::startReload(Ammo& ammo, double now) {
 void Marker::fire() {
     // A tick that is run again takes its round again, and its ball is in the air already.
     if (isReplaying()) return;
-    Runner* runner = findBehavior<Runner>(entity());
-    const Shot fired{runner ? runner->eyeAtTick() : worldPosition(findPart(EYE)), aim() * speed};
+    const Shot fired{worldPosition(findPart(EYE)), aim() * speed};
     fly(fired, isAuthority() ? count(fired) : 0);
     // Its player sees and hears a press at once, at their own end.
     if (!isMine()) return;

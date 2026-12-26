@@ -295,6 +295,14 @@ Moves a character: it turns a wanted direction into velocity on a Rigidbody, and
 | `canSlide` | `bool` | `false` |  | Slides when asked at a crouch, so only with canCrouch on; off, asking does nothing |
 | `slideSpeed` | `float` | `7` | 0 to 100 | The speed a slide starts at, unless it moves faster already; it coasts from there |
 
+### CharacterEye
+
+The eye of a first-person character, on a child of its CharacterController: it has the same share of the capsule's height in every stance, and moves there smoothly as the stance changes. `#include "ecs/component/physics/character_eye.h"`.
+
+| Field | Type | Default | Range or names | What it is for |
+|---|---|---|---|---|
+| `easeTime` | `float` | `0.12` | 0 to 10 | Seconds until a change of stance has a tenth of its way left; 0 moves it at once |
+
 ### Collider
 
 The shape that an entity collides as, made of one part or more in the frame of its Transform. `#include "ecs/component/physics/collider.h"`.

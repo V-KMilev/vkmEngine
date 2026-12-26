@@ -20,6 +20,7 @@
 #include "core/services.h"
 #include "debug/draw/debug_draw.h"
 #include "system/animation/animation_system.h"
+#include "system/physics/character_controller_system.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/ui/ui_system.h"
 
@@ -45,7 +46,7 @@ struct Engine::Parts {
     Services               services;
     DebugDraw              debug;     ///< What FrameContext::debug points to in a host that shows frames.
     DrawnAhead             drawnAhead;
-    std::vector<DrawnPose> animated;  ///< What the Animations move, for drawnAhead.
+    std::vector<DrawnPose> animated;  ///< What the Animations and the CharacterEyes move, for drawnAhead.
 };
 
 Engine::Engine()
@@ -231,6 +232,7 @@ void Engine::runFrameStages() {
 
     const float ahead = m_frame.window ? m_frame.clock.secondsPastTick() : 0.0f;
     AnimationSystem::gatherDrawnPoses(m_frame.scene, m_frame.net, ahead, m_parts->animated);
+    CharacterControllerSystem::gatherDrawnEyes(m_frame.scene, ahead, m_parts->animated);
     m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep(), m_parts->animated);
     runStages(&System::update);
     m_parts->drawnAhead.putBack(m_frame.scene);

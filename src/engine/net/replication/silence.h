@@ -23,7 +23,6 @@ enum class NetSilence : uint8_t {
 };
 
 /**
- * @brief Whether each end runs an entity for itself, because it or one above it has a NetLocal or a Camera.
  * @brief Whether each end runs an entity for itself, because it or one above it has a NetLocal, a Camera, a CharacterEye or a UICanvas.
  *
  * @param scene  The world that holds the entity.

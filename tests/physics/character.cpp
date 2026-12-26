@@ -4,7 +4,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
+#include <functional>
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -14,9 +15,13 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/script/script_component.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
+#include "system/physics/character_controller_system.h"
+#include "system/physics/drawn_ahead.h"
 #include "system/physics/physics_events.h"
 
 #include "harness/bodies.h"
@@ -26,11 +31,36 @@
 #include "harness/match.h"
 #include "harness/scratch.h"
 
+namespace CharacterPlay {
+
+using namespace Vkm::Engine;
+
+// Crouches while its player walks back, and notes how high its eye is in each tick, where a shot would leave from.
+class Ducker : public Behavior<Ducker> {
+    public:
+        void onFixedUpdate(float) override {
+            if (!isSimulated()) return;
+            get<CharacterController>().wantedStance = axis("Move/Forward") < 0.0f ? Stance::Crouched : Stance::Standing;
+            if (isReplaying()) return;
+            (isMine() ? atPlayer : atServer)[worldTick()] = get<Transform>(findPartWith<CharacterEye>()).position.y;
+        }
+
+        static inline std::map<uint64_t, float> atPlayer;
+        static inline std::map<uint64_t, float> atServer;
+};
+
+} // namespace CharacterPlay
+
+VKM_BEHAVIOR(::CharacterPlay::Ducker)
+VKM_REFLECT_END()
+
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 namespace Physics = Vkm::Physics;
 
 namespace {
+
+constexpr float EYE = 1.62f;  ///< How high a standing character's eye is over its feet, 0.9 m under its origin.
 
 EntityId addCharacter(Scene& scene, const glm::vec3& feet, float radius = 0.3f) {
     const EntityId id = addBody(
@@ -47,6 +77,16 @@ CharacterController& controllerOf(Scene& scene, EntityId id) { return scene.get<
 float feetOf(Scene& scene, EntityId id) {
     const ColliderPart& part = scene.get<Collider>(id).parts[0];
     return positionOf(scene, id).y + part.center.y - part.halfHeight - part.radius;
+}
+
+EntityId addEye(Scene& scene, EntityId character) {
+    const EntityId eye = scene.createEntity();
+    Transform at;
+    at.position.y = EYE - 0.9f;
+    scene.add(eye, at);
+    scene.add(eye, CharacterEye{});
+    HierarchyOperations::setParent(scene, eye, character);
+    return eye;
 }
 
 // The landings that @p game hears from now on.
@@ -1116,90 +1156,93 @@ TEST("a character takes only the stances its game turned on, its feet in place, 
     }
 }
 
-TEST("a move the game left off does nothing when asked, and a character rises only to a stance it takes") {
+TEST("the eye of a character moves smoothly to its share of a lower stance and back, and a frame draws it on the way that the next tick goes on") {
+    struct Move {
+        Stance stance;
+        float  drop;
+        float  to;
+    };
+    constexpr int   REST = 10;
+    constexpr int   EACH = 60;
+    constexpr float DROP = 0.2f;
+    const float crouched = EYE * CharacterController{}.crouchHeight / 1.8f;
+    const Move moves[] = {
+        {Stance::Standing, 0.0f, EYE},
+        {Stance::Crouched, 0.0f, crouched},
+        {Stance::Crouched, DROP, crouched - DROP},
+        {Stance::Standing, 0.0f, EYE},
+    };
     Game game;
     Scene& scene = game.scene();
     addFloor(scene);
-    // A roof at 1.4 m over 5 < x < 7, between the crouched and the standing height.
-    addBody(scene, {6.0f, 1.65f, 0.0f}, box({1.0f, 0.25f, 2.0f}), Physics::Motion::Static);
-    const EntityId plain   = addCharacter(scene, {0.0f, 0.0f, -6.0f});
-    const EntityId upright = addCharacter(scene, {0.0f, 0.0f, -4.0f});
-    const EntityId flat    = addCharacter(scene, {3.0f, 0.0f, 0.0f});
-    controllerOf(scene, upright).canCrouch = false;
-    controllerOf(scene, flat).canCrouch    = false;
-    controllerOf(scene, flat).canGoProne   = true;
-    const auto halfOf = [&](EntityId id) { return scene.get<Collider>(id).parts[0].halfHeight; };
-    const float standing = halfOf(plain);
+    const EntityId person = addCharacter(scene, {0.0f, 0.0f, 0.0f});
+    const EntityId eye    = addEye(scene, person);
 
-    bool plainTall = false, unslid = false, staysProne = false;
-    game.run(160, [&](int frame) {
-        CharacterController& p = controllerOf(scene, plain);
-        CharacterController& f = controllerOf(scene, flat);
-        if (frame == 10) {
-            p.wantedStance = Stance::Prone;
-            p.moveInput    = {5.0f, 0.0f, 0.0f};
-            f.wantedStance = Stance::Prone;
-            f.moveInput    = {2.0f, 0.0f, 0.0f};
-            controllerOf(scene, upright).wantedStance = Stance::Crouched;
+    const Move* move = moves;
+    float last = EYE, way = 0.0f, drawn = EYE;
+    std::vector<float> left;
+    game.run(REST + 3 * EACH, [&](int frame) {
+        const float now = scene.get<Transform>(eye).position.y + 0.9f;
+        // The tick that a stance changes in goes another way than the frame before it was drawn.
+        if (move == moves || !left.empty()) CHECK_NEAR(now, drawn, 1e-5f);
+        if (move != moves) {
+            CHECK(std::abs(now - last) < 0.25f * std::abs(way));
+            left.push_back((move->to - now) / way);
         }
-        if (frame == 60) {
-            plainTall        = p.stance == Stance::Standing && halfOf(plain) == standing;
-            p.wantedStance   = Stance::Crouched;
-            p.slideRequested = true;
+        if (frame >= REST && (frame - REST) % EACH == 0) {
+            CHECK_NEAR(now, move->to, 1e-4f);
+            // A tenth of the way is left after easeTime, in the eighth tick.
+            if (move != moves) CHECK(left[6] > 0.1f);
+            if (move != moves) CHECK(left[7] < 0.1f);
+            if (frame == REST + 3 * EACH) return;
+            ++move;
+            way = move->to - now;
+            left.clear();
+            controllerOf(scene, person).wantedStance = move->stance;
+            scene.get<CharacterEye>(eye).drop        = move->drop;
         }
-        if (frame == 61) unslid = p.stance == Stance::Crouched && !p.sliding();
-        if (frame == 100) {
-            f.wantedStance = Stance::Standing;
-            f.moveInput    = glm::vec3(0.0f);
-        }
-        if (frame == 150) staysProne = f.stance == Stance::Prone && positionOf(scene, flat).x > 5.3f;
+        last = now;
+
+        std::vector<DrawnPose> eyes;
+        CharacterControllerSystem::gatherDrawnEyes(scene, game.clock().fixedStep(), eyes);
+        drawn = eyes.empty() ? now : eyes[0].local.position.y + 0.9f;
     });
 }
 
-TEST("a slide starts at its speed, the ground's grip slows it to the speed asked, and steering takes over from there") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    const EntityId slider  = addCharacter(scene, {-15.0f, 0.0f, 0.0f});
-    CharacterController& c = controllerOf(scene, slider);
-    c.canSlide  = true;
-    c.moveInput = {5.0f, 0.0f, 0.0f};
+TEST("a player's eye is as high in each tick at their own end as at the server, through a lag and corrections, and another player's gets down at every end") {
+    CharacterPlay::Ducker::atPlayer.clear();
+    CharacterPlay::Ducker::atServer.clear();
+    Match match;
+    std::vector<EntityId> eyes;
+    for (Game* game : {&match.server, &match.client}) {
+        Scene& scene = game->scene();
+        for (const EntityId walker : match.walkers) eyes.push_back(addEye(scene, scene.liveAt(walker.slot())));
+        addBehavior<CharacterPlay::Ducker>(scene, scene.liveAt(match.walkers[0].slot()));
+    }
+    Relay relay(match.port, {}, 20);
+    Walker::replayed = 0;
+    match.play(400, [&](int frame) {
+        // Down for a third of a second, again and again, and corrected all the while.
+        match.hold(Vkm::Platform::Key::S, frame > 150 && frame % 40 < 20);
+        if (frame > 150) match.server.scene().get<Transform>(match.walkers[0]).position.x += 0.05f;
+        if (frame == 200) controllerOf(match.server.scene(), match.walkers[1]).wantedStance = Stance::Crouched;
+    }, &relay);
 
-    const float asked = 1.0f;
-    float first = 0.0f, from = 0.0f, to = 0.0f, after = 0.0f;
-    int began = 0, ended = 0;
-    bool shortAll = true;
-    game.run(240, [&](int frame) {
-        if (frame == 60) {
-            c.wantedStance   = Stance::Crouched;
-            c.slideRequested = true;
-            c.moveInput      = {asked, 0.0f, 0.0f};
-            from             = positionOf(scene, slider).x;
-        }
-        if (frame == 61) first = c.measuredSpeed;
-        if (c.sliding() && !began) began = frame;
-        if (began && !ended) shortAll = shortAll && c.stance == Stance::Crouched;
-        if (began && !ended && !c.sliding()) {
-            ended = frame;
-            to    = positionOf(scene, slider).x;
-        }
-        if (frame == 230) after = c.measuredSpeed;
-    });
-
-    // The contact's grip takes g times the two bodies' friction, their geometric mean, off its speed each second.
-    const float friction = std::sqrt(bodyOf(scene, slider).friction * Rigidbody{}.friction);
-    const float grip     = glm::length(scene.physics().gravity) * friction;
-    const float slide    = c.slideSpeed;
-    const float tick     = game.clock().fixedStep();
-    CHECK(began == 61);
-    CHECK_NEAR(first, slide, grip * tick + 1e-3f);
-    CHECK(shortAll);
-    REQUIRE(ended > began);
-    CHECK_NEAR(static_cast<float>(ended - began) * tick, (slide - asked) / grip, 3.0f * tick);
-    // Each end is found to a tick, at a tick's travel or less.
-    CHECK_NEAR(to - from, (slide * slide - asked * asked) / (2.0f * grip), 2.0f * slide * tick);
-    CHECK_NEAR(after, asked, 1e-3f);
-    CHECK(!c.slideRequested);
+    CHECK(Walker::replayed > 100);
+    const float crouched = EYE * CharacterController{}.crouchHeight / 1.8f - 0.9f;
+    int compared = 0, between = 0;
+    for (const auto& [tick, height] : CharacterPlay::Ducker::atPlayer) {
+        const auto there = CharacterPlay::Ducker::atServer.find(tick);
+        if (there == CharacterPlay::Ducker::atServer.end()) continue;
+        CHECK_NEAR(height, there->second, 1e-4f);
+        ++compared;
+        between += height > crouched + 0.01f && height < EYE - 0.9f - 0.01f;
+    }
+    CHECK(compared > 200);
+    CHECK(between > 50);
+    // The other player's, at the server and at the client.
+    CHECK_NEAR(match.server.scene().get<Transform>(eyes[1]).position.y, crouched, 1e-3f);
+    CHECK_NEAR(match.client.scene().get<Transform>(eyes[3]).position.y, crouched, 1e-3f);
 }
 
 TEST("a slide starts at its speed, and the ground's grip slows it to the speed asked while steering only turns it") {

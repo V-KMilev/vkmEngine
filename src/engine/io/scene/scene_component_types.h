@@ -19,6 +19,7 @@
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/physics/buoyancy.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/joint.h"
 #include "ecs/component/physics/ragdoll.h"

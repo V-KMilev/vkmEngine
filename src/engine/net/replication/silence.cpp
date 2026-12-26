@@ -2,6 +2,7 @@
 
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/net/net_local.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
@@ -52,7 +53,6 @@ void reportIfSilenced(const Scene& scene, EntityId holder, const std::string& ty
 bool runsAtEachEnd(const Scene& scene, EntityId entity) {
     bool own = false;
     HierarchyOperations::forSelfAndAncestors(scene, entity, [&](EntityId at) {
-        own = scene.has<NetLocal>(at) || scene.has<Camera>(at);
         own = scene.has<NetLocal>(at) || scene.has<Camera>(at) || scene.has<CharacterEye>(at) || scene.has<UICanvas>(at);
         return !own;
     });
@@ -120,13 +120,12 @@ NetSilenceText explain(NetSilence reason) {
             return {
                 "each end runs its own",
                 "It or an entity above it is NetLocal, or a camera, which each end turns for its own "
-                    "player: every end works it out for itself, so the server never describes it and a "
-                    "client never draws it from a snapshot. What a behavior creates with spawn, "
-                    "instantiate or instantiateOn is NetLocal; what it creates with instantiateShared or "
-                    "scene().createEntity() is not."
                     "player, or a character's eye, which follows its stance, or a screen (UICanvas): every "
                     "end works it out for itself, so the server never describes it and a client never draws "
                     "it from a snapshot. What a behavior creates with spawn, "
+                    "instantiate or instantiateOn is NetLocal, and so is all below the root of what it "
+                    "creates with instantiateShared; that root, and what scene().createEntity() makes, "
+                    "is not."
             };
         case NetSilence::None:
             return {};

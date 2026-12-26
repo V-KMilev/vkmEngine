@@ -177,8 +177,8 @@ void DrawnAhead::putBack(Scene& scene) {
             Transform* at = due.moved ? scene.tryGet<Transform>(due.entity) : nullptr;
             if (at) restore(*at, due.drawn, due.tick);
         }
-        for (const Animated& one : m_animated) {
-            if (Transform* at = scene.tryGet<Transform>(one.entity)) restore(*at, one.drawn, one.tick);
+        for (auto one = m_animated.rbegin(); one != m_animated.rend(); ++one) {
+            if (Transform* at = scene.tryGet<Transform>(one->entity)) restore(*at, one->drawn, one->tick);
         }
     }
     m_due.clear();

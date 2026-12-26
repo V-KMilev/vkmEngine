@@ -228,6 +228,7 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **Anything at or below a `NetLocal`**: what every end works out for itself, such as scenery that moves by the clock. Move it by a behavior's `worldTime()` and every end moves it alike.
 - **What a behavior makes with `spawn`, `instantiate` or `instantiateOn`**, such as a spark or a mark, as they put a `NetLocal` on it. What every player should see is made by [`instantiateShared`](#spawning).
 - **A camera or a `UICanvas`, and anything below it.** Each end has its own view and its own screens for its own player, so neither needs a `NetLocal`.
+- **A `CharacterEye`, and anything below it.** Each end moves it with the character's stance, which is sent.
 - **Who is whose parent.** A `Transform` is sent as it counts from the parent, so every end must give the entity the same parent. Replicate a component of your own that names the parent, and let a behavior call `setParent` at every end when that changes ([hierarchy](../ecs/hierarchy.md#changing-it)).
 - **What `instantiateShared` makes below the root**, as it puts a `NetLocal` on each part there. Every end builds the parts from the same file, and then moves them for itself: a body among them falls and swings there, and its `Animation` plays from that end's own start. So players can see them differently. What all must see alike stands in the scene, where the parts of a prefab are told of as everything else is, or is the root of a prefab of its own.
 
