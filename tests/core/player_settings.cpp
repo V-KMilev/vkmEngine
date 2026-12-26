@@ -95,35 +95,20 @@ TEST("what the player chose is in one file at the next start, a choice the host 
     CHECK(readOwnFile(file).at("volume") == 0.5f);
 }
 
-TEST("a number is held to its range, and one that is not finite or that the renderer does not take counts as not chosen, and says so") {
+TEST("a choice whose file cannot be written is not tried again in each frame, and is written as the session ends") {
+    const std::filesystem::path file = scratch() / "settings.json";
     PlayerStore player;
-    choose(player, [](PlayerSettings& chosen) {
-        chosen.volume          = 2.0f;
-        chosen.fieldOfView     = 4.0f;
-        chosen.window.frameCap = -5;
-        setNamed(chosen.buses, "Music", -1.0f);
-    });
-    CHECK(player.settings().volume == 1.0f);
-    CHECK(player.settings().fieldOfView == Camera::MAX_FOV_Y);
-    CHECK(player.settings().window.frameCap == 0);
-    CHECK(findNamed(player.settings().buses, "Music")->value == 0.0f);
-    CHECK(countInLog("counts as not chosen") == 0);
+    player.persistIn(file);
+    choose(player, [](PlayerSettings& chosen) { chosen.volume = 0.5f; });
+    // A folder that has the file's name keeps it from being put in place.
+    std::filesystem::create_directory(file);
+    player.saveChanges();
+    player.saveChanges();
+    CHECK(countInLog("cannot publish") == 1);
 
-    choose(player, [](PlayerSettings& chosen) {
-        chosen.volume               = NAN;
-        chosen.mouseSensitivity     = 0.0f;
-        chosen.fieldOfView          = INFINITY;
-        chosen.graphics.msaaSamples = 3;
-        chosen.graphics.bloom       = false;
-        setNamed(chosen.buses, "Music", NAN);
-    });
-    CHECK(player.settings().volume == 1.0f);
-    CHECK(player.settings().mouseSensitivity == 1.0f);
-    CHECK(!player.settings().fieldOfView.has_value());
-    CHECK(player.settings().buses.empty());
-    CHECK(!player.settings().graphics.msaaSamples.has_value());
-    CHECK(player.settings().graphics.bloom == false);
-    CHECK(countInLog("counts as not chosen") == 5);
+    std::filesystem::remove(file);
+    player.save();
+    CHECK(readOwnFile(file).at("volume") == 0.5f);
 }
 
 TEST("a setting out of its range is held to it, and one that cannot be taken costs itself alone and says so") {

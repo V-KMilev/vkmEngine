@@ -187,7 +187,7 @@ void UISystem::update(FrameContext& ctx) {
     TextFields::settle(ctx);
     publishBlockers(ctx, shown && covered ? viewport : UIRect{});
     // A slider sets its choice in every frame of a drag, and its file is written once.
-    if (!ctx.input.held(InputActions::UI_CLICK)) ctx.player.save();
+    if (!ctx.input.held(InputActions::UI_CLICK)) ctx.player.saveChanges();
 }
 
 void UISystem::freeCursorForMenus(FrameContext& ctx) {
