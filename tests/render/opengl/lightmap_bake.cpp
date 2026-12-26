@@ -23,7 +23,6 @@
 #include "asset/gl_asset_mirror.h"
 #include "asset/gl_asset_programs.h"
 #include "asset/gl_spent_textures.h"
-#include "asset/gl_texture_pages.h"
 #include "asset/gl_upload_sizes.h"
 #include "base/math/aabb.h"
 #include "convention/gl_bindings.h"
@@ -82,7 +81,7 @@ struct Square {
 
 // What a page holds, read back: the lights' channels and the sky, 0 to 1.
 struct Texels {
-    std::vector<float> mask;  // RGBA
+    std::vector<float> mask;  // CHANNELS a texel; one with no layer is lit.
     std::vector<float> sky;
 
     bool operator==(const Texels& other) const { return mask == other.mask && sky == other.sky; }
@@ -182,8 +181,19 @@ class LightmapBake {
             return squares;
         }
 
-        Texels page(uint32_t layer, uint32_t level = 0) const {
-            return {readTexels(m_maps.shownPages(), level, layer, 4), readTexels(m_maps.shownSky(), level, layer, 1)};
+        Texels page(uint32_t page, uint32_t level = 0) const {
+            const uint32_t layers = m_maps.shownLayers();
+            const auto read = [&](int channel) {
+                return readTexels(m_maps.shownPages(), level, page * layers + GLLightmaps::layerOf(channel), 1);
+            };
+            Texels texels;
+            texels.sky = read(GLLightmaps::SKY);
+            texels.mask.assign(texels.sky.size() * GLLightmaps::CHANNELS, 1.0f);
+            for (int channel = 0; GLLightmaps::layerOf(channel) < layers; ++channel) {
+                const std::vector<float> lit = read(channel);
+                for (size_t i = 0; i < lit.size(); ++i) texels.mask[i * GLLightmaps::CHANNELS + channel] = lit[i];
+            }
+            return texels;
         }
 
         // Where the object now at @p o was given; past them all for a spare one.
@@ -315,7 +325,7 @@ class LightmapBake {
     private:
         Probes                  m_gpu;  // First: the programs below are built with its prelude.
         ResourceManager         m_resources;
-        MaterialHandle          m_look = material(m_resources, "test:look", glm::vec3(0.5f));
+        MaterialHandle          m_look     = material(m_resources, "test:look", glm::vec3(0.5f));
         GLAssetPrograms         m_uploads;
         GLSpentTextures         m_spent;
         GLAssetMirror           m_mirror{m_uploads, m_spent};
@@ -583,7 +593,7 @@ TEST("a thing's baked light is the same wherever on a page it lands and however 
     CHECK(sky <= ONE);
 }
 
-TEST("a baked light moved, even as a bake runs, ends as a bake from nothing has it, for far less than a whole bake") {
+TEST("a baked light that came or moved, even as a bake runs, ends as a bake from nothing has it, for far less than a whole bake") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
     const glm::vec3 across(10.0f, 100.0f, 10.0f);
@@ -616,6 +626,16 @@ TEST("a baked light moved, even as a bake runs, ends as a bake from nothing has 
     // The lamp alone, away and back: nothing of the sky is baked again.
     CHECK(4 * unitsOf({moved[0], stood[1], stays}) < units);
     bake.bake(meshes, moved);
+    CHECK(bake.page(0) == whole);
+
+    // The lamps come to the sun alone, whose pages hold no layer for them yet.
+    bake.startOver();
+    bake.bake(meshes, {moved[0]});
+    CHECK(bake.maps().shownLayers() == 2u);
+    const uint64_t alone = bake.maps().pageBytes();
+    bake.bake(meshes, moved);
+    CHECK(bake.maps().shownLayers() == 3u);
+    CHECK(2 * bake.maps().pageBytes() == 3 * alone);
     CHECK(bake.page(0) == whole);
 
     // They move once the bake is planned and its units counted (a pending bake counts one), and rest long before the bake ends.
@@ -819,7 +839,7 @@ TEST_WITH_INFO_LOG("a baked thing takes the texels a meter that its scene asks f
     ResourceManager& r = bake.resources();
     // One more than an array holds of plates that take a page each. The plan's layout judges it, before any page is made.
     const auto layOutPlates = [&](float across) {
-        bake.give(std::vector<Fixed>(GLTexturePages::MOST_LAYERS + 1, {r.add(plate(across), "test:wide")}), {});
+        bake.give(std::vector<Fixed>(GLLightmapBaker::MOST_PAGES + 1, {r.add(plate(across), "test:wide")}), {});
         bake.layOut();
     };
     // A page each even at the least detail.

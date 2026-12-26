@@ -28,8 +28,8 @@ void setInputs(Vkm::OpenGL::Shader& program, const LitInputs& inputs) {
     program.setUniform1i("u_hasAO", inputs.ao ? 1 : 0);
     program.setUniform1i("u_useClusters", inputs.clusters ? 1 : 0);
     // The baked programs alone read the lightmaps; the plain and layered ones are built without transmission.
-    if (program.hasUniform("u_hasLightmaps")) {
-        program.setUniform1i("u_hasLightmaps", inputs.lightmaps ? 1 : 0);
+    if (program.hasUniform("u_lightmapLayers")) {
+        program.setUniform1i("u_lightmapLayers", static_cast<int32_t>(inputs.lightmapLayers));
     }
     if (program.hasUniform("u_hasSceneColor")) {
         program.setUniform1i("u_hasSceneColor", inputs.sceneColor ? 1 : 0);

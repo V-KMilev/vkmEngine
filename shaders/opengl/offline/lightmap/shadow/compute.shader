@@ -1,4 +1,4 @@
-/** How much of a baked light's source each texel of a lightmap page sees past the fixed casters (GLLightmapBaker), into the light's channel: 1 lit, 0 in its shadow; for the sky, the share of the directions the casters hide. Percentage-closer soft shadows (Fernando 2005) at a bake's tap counts, each compare a bilinearly weighed gather of four depths. A point light's faces are drawn wider than 90 degrees, so that a disk near a face's edge stays on it. */
+/** How much of a baked light's source each texel of a lightmap page sees past the fixed casters (GLLightmapBaker), into the layer of the light's channel: 1 lit, 0 in its shadow; for the sky, into its own, the share of the directions the casters hide. Percentage-closer soft shadows (Fernando 2005) at a bake's tap counts, each compare a bilinearly weighed gather of four depths. A point light's faces are drawn wider than 90 degrees, so that a disk near a face's edge stays on it. */
 layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE) in;
 
 #include "basis.glsl"
@@ -9,15 +9,14 @@ layout(binding = LIGHTMAP_BAKE_SLOT_POSITION) uniform sampler2D      u_position;
 layout(binding = LIGHTMAP_BAKE_SLOT_NORMAL)   uniform sampler2D      u_normal;
 layout(binding = LIGHTMAP_BAKE_SLOT_DEPTH)    uniform sampler2DArray u_depth;
 
-layout(binding = 0, rgba8) uniform image2DArray u_mask;
-layout(binding = 1, r16f)  uniform image2DArray u_skyLeft;  ///< The sky summed so far, the bake's own.
-layout(binding = 2, r8)    uniform writeonly image2DArray u_sky;  ///< The sky as the page keeps it.
+layout(binding = 0, r8)   uniform writeonly image2DArray u_pages;
+layout(binding = 1, r16f) uniform image2DArray u_skyLeft;  ///< The sky summed so far, the bake's own.
 
 uniform int   u_page;
+uniform int   u_layer;          ///< The page's layer that is written: the light's channel's, or the sky's.
 uniform int   u_row;            ///< The page's row that the scratch's first row is.
 uniform ivec2 u_held;           ///< The texels of the scratch that its receivers take, from its first.
 uniform ivec2 u_origin;         ///< The first texel of the rows this dispatch bakes.
-uniform int   u_channel;
 uniform int   u_kind;           ///< A LIGHTMAP_KIND_*.
 uniform mat4  u_viewProj[6];    ///< Depth runs from 0 near to 1 far (GLDepth::shadowProjection).
 uniform vec3  u_lightPos;
@@ -95,8 +94,8 @@ float litShare(vec2 uv, float ref, vec2 slope, int layer, float radius, int taps
     return lit / float(taps);
 }
 
-/// The sky at @p texel, whose surface is at @p P facing @p N: each direction above its horizon that a caster hides takes its cosine's share off what is left.
-void bakeSky(ivec3 texel, vec3 P, vec3 N) {
+/// The sky at @p at of the page, whose surface is at @p P facing @p N: each direction above its horizon that a caster hides takes its cosine's share off what is left.
+void bakeSky(ivec2 at, vec3 P, vec3 N) {
     float hidden = 0.0;
     for (int layer = 0; layer < 6; ++layer) {
         const vec3  toSky  = u_skyward[layer];
@@ -108,9 +107,9 @@ void bakeSky(ivec3 texel, vec3 P, vec3 N) {
         const vec2 slope  = receiverSlope(lifted, N, layer, 4.0 * u_texel);
         hidden += (1.0 - litShare(ndc.xy * 0.5 + 0.5, ndc.z, slope, layer, SKY_RADIUS, SKY_TAPS)) * facing;
     }
-    const float left = max(imageLoad(u_skyLeft, texel).r - hidden * u_skyShare, 0.0);
-    imageStore(u_skyLeft, texel, vec4(left));
-    imageStore(u_sky, texel, vec4(left));
+    const float left = max(imageLoad(u_skyLeft, ivec3(at, u_page)).r - hidden * u_skyShare, 0.0);
+    imageStore(u_skyLeft, ivec3(at, u_page), vec4(left));
+    imageStore(u_pages, ivec3(at, u_layer), vec4(left));
 }
 
 void main() {
@@ -119,11 +118,11 @@ void main() {
     const vec4 position = texelFetch(u_position, texel, 0);
     if (position.w == 0.0) return;
 
-    const ivec3 paged = ivec3(texel.x, texel.y + u_row, u_page);
-    const vec3  P     = position.xyz;
-    const vec3  N     = normalize(texelFetch(u_normal, texel, 0).xyz);
+    const ivec2 at = texel + ivec2(0, u_row);
+    const vec3  P  = position.xyz;
+    const vec3  N  = normalize(texelFetch(u_normal, texel, 0).xyz);
     if (u_kind == LIGHTMAP_KIND_SKY) {
-        bakeSky(paged, P, N);
+        bakeSky(at, P, N);
         return;
     }
 
@@ -182,7 +181,5 @@ void main() {
         const float radius = penumbra(receiver, sum / count);
         lit = litShare(uv, ndc.z, slope, layer, radius, tapsOver(radius));
     }
-    vec4 mask = imageLoad(u_mask, paged);
-    mask[u_channel] = lit;
-    imageStore(u_mask, paged, mask);
+    imageStore(u_pages, ivec3(at, u_layer), vec4(lit));
 }

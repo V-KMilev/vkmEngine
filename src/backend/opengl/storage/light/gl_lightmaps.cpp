@@ -205,19 +205,30 @@ void GLLightmaps::bindBakingObjects(const RenderObjects& objects, const std::vec
     );
 }
 
-void GLLightmaps::makeLevels(uint32_t page) {
+uint64_t GLLightmaps::pageBytes() const {
+    const Set& set  = m_baking ? *m_baking : *m_shown;
+    uint64_t texels = 0;
+    for (int level = 0; level < LEVELS; ++level) texels += uint64_t(PAGE_SIZE >> level) * (PAGE_SIZE >> level);
+    return texels * set.pageCount * pageLayers(set.lightChannels);
+}
+
+uint32_t GLLightmaps::pageLayers(const std::vector<BakedLight>& lights) {
+    int last = SKY;
+    for (const BakedLight& light : lights) last = std::max(last, light.channel);
+    return layerOf(last) + 1;
+}
+
+void GLLightmaps::makeLevels(uint32_t layer) {
     // Unscissored, as a blit is cut by the scissor; a linear read of a level halved is the mean of each four.
     Vkm::OpenGL::setScissorTest(false);
-    for (const Vkm::OpenGL::Texture* target : {m_baking->pages.get(), m_baking->sky.get()}) {
-        for (uint32_t level = 1; level < static_cast<uint32_t>(LEVELS); ++level) {
-            m_levelFrom.attachLayer(GL_COLOR_ATTACHMENT0, *target, level - 1, page);
-            m_levelTo.attachLayer(GL_COLOR_ATTACHMENT0, *target, level, page);
-            const auto from = static_cast<int32_t>(PAGE_SIZE >> (level - 1));
-            const auto to   = static_cast<int32_t>(PAGE_SIZE >> level);
-            Vkm::OpenGL::FrameBuffer::blit(
-                m_levelFrom, m_levelTo, 0, 0, from, from, 0, 0, to, to, GL_COLOR_BUFFER_BIT, GL_LINEAR
-            );
-        }
+    for (uint32_t level = 1; level < static_cast<uint32_t>(LEVELS); ++level) {
+        m_levelFrom.attachLayer(GL_COLOR_ATTACHMENT0, *m_baking->pages, level - 1, layer);
+        m_levelTo.attachLayer(GL_COLOR_ATTACHMENT0, *m_baking->pages, level, layer);
+        const auto from = static_cast<int32_t>(PAGE_SIZE >> (level - 1));
+        const auto to   = static_cast<int32_t>(PAGE_SIZE >> level);
+        Vkm::OpenGL::FrameBuffer::blit(
+            m_levelFrom, m_levelTo, 0, 0, from, from, 0, 0, to, to, GL_COLOR_BUFFER_BIT, GL_LINEAR
+        );
     }
 }
 
@@ -244,7 +255,6 @@ void GLLightmaps::clear() {
 
 void GLLightmaps::letGo(std::unique_ptr<Set> set, Vkm::OpenGL::StreamRing& stream, GLSpentTextures& spent) {
     spent.add(std::move(*set->pages));
-    spent.add(std::move(*set->sky));
     if (set->entries) stream.retire(std::move(set->entries->buffer));
 }
 
@@ -277,24 +287,21 @@ std::unique_ptr<GLLightmaps::Set> GLLightmaps::makeSet(
     set->lightChannels  = std::move(lightChannels);
     set->pageCount      = pageCount;
     const uint32_t side = pageCount > 0 ? PAGE_SIZE : 1;
-    Vkm::OpenGL::TextureShape shape = {
+    const Vkm::OpenGL::TextureShape shape = {
         GL_TEXTURE_2D_ARRAY,
-        GL_RGBA8,
+        GL_R8,
         side,
         side,
-        std::max(pageCount, 1u),
+        std::max(pageCount * pageLayers(set->lightChannels), 1u),
         pageCount > 0 ? uint32_t(LEVELS) : 1u
     };
     Vkm::OpenGL::Sampling trilinear;
     trilinear.minFilter = GL_LINEAR_MIPMAP_LINEAR;
     set->pages          = std::make_unique<Vkm::OpenGL::Texture>("lightmap_pages", shape, trilinear);
-    shape.format        = GL_R8;
-    set->sky            = std::make_unique<Vkm::OpenGL::Texture>("lightmap_sky", shape, trilinear);
-    // The baker opens a bake's pages, one a piece. None baked is lit: a texel no light was baked into casts nothing, and one the sky was not baked for sees all of it.
+    // The baker opens a bake's pages, a layer a piece. None baked is lit: a texel no light was baked into casts nothing, and one the sky was not baked for sees all of it.
     if (pageCount > 0) return set;
-    const uint8_t lit[4] = {255, 255, 255, 255};
-    set->pages->clear(0, GL_RGBA, GL_UNSIGNED_BYTE, lit);
-    set->sky->clear(0, GL_RED, GL_UNSIGNED_BYTE, lit);
+    constexpr uint8_t LIT = 255;
+    set->pages->clear(0, GL_RED, GL_UNSIGNED_BYTE, &LIT);
     return set;
 }
 
@@ -308,8 +315,7 @@ void GLLightmaps::bindObjects() const {
 }
 
 void GLLightmaps::bindPages() const {
-    m_shown->pages->bindSlot(GLBindings::LightmapTextureSlots::MASK);
-    m_shown->sky->bindSlot(GLBindings::LightmapTextureSlots::SKY);
+    m_shown->pages->bindSlot(GLBindings::LightmapTextureSlots::PAGES);
 }
 
 uint64_t GLLightmaps::shapeOf(const LightData& light) {

@@ -23,7 +23,6 @@
 #include "asset/gl_material.h"
 #include "asset/gl_mesh.h"
 #include "asset/gl_spent_textures.h"
-#include "asset/gl_texture_pages.h"
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
 #include "base/fnv1a.h"
@@ -271,7 +270,7 @@ uint64_t GLLightmapBaker::run(const GLBakeFrame& frame, uint64_t most) {
             break;
         case Part::Place:     units = m_lightmaps.placeBaking(scene, frame.mirror, GLHeldObjects::PIECE); break;
         case Part::Scratch:   makeScratch(); break;
-        case Part::Open:      openPage(); break;
+        case Part::Open:      openLayer(); break;
         case Part::Look:      units = look(scene); break;
         case Part::Maps:      makeMaps(frame.spent); break;
         case Part::Layer:     units = clearMaps(); break;
@@ -296,7 +295,7 @@ GLLightmapBaker::Part GLLightmapBaker::nextPart(const RenderObjects& scene) {
     if (!m_begun) return Part::Begin;
     if (m_lightmaps.placing()) return Part::Place;
     if (!scratchMade()) return Part::Scratch;
-    if (m_opened < m_layout.pages) return Part::Open;
+    if (m_opened < layerCount()) return Part::Open;
     // A drawing's maps, layer after layer, then each run it lights: its receivers and their spread, then its texels.
     while (m_step < m_steps.size()) {
         if (m_layer < layersOf(planned().kind)) {
@@ -414,9 +413,8 @@ void GLLightmapBaker::warm(const GLBakeFrame& frame, const std::vector<uint32_t>
         return Vkm::OpenGL::Texture(name, {GL_TEXTURE_2D_ARRAY, format, 1, 1, 1, 1}, nearest());
     };
     const Vkm::OpenGL::Texture maps    = layered("lightmap_warm_maps", GL_DEPTH_COMPONENT32F);
-    const Vkm::OpenGL::Texture pages   = layered("lightmap_warm_pages", GL_RGBA8);
+    const Vkm::OpenGL::Texture pages   = layered("lightmap_warm_pages", GL_R8);
     const Vkm::OpenGL::Texture skyLeft = layered("lightmap_warm_sky_left", GL_R16F);
-    const Vkm::OpenGL::Texture sky     = layered("lightmap_warm_sky", GL_R8);
     const std::vector<GLLightmaps::ObjectLightmap> none(frame.view.objects->draws.size());
     const Vkm::OpenGL::Buffer places("lightmap_warm_places", static_cast<uint32_t>(none.size() * sizeof(none[0])), none.data());
     Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::INSTANCE_LIGHTMAP, places.span());
@@ -426,7 +424,7 @@ void GLLightmapBaker::warm(const GLBakeFrame& frame, const std::vector<uint32_t>
     // Over no texel: the program's first run is the driver's, whatever it bakes.
     m_shadow.setUniform2iv("u_held", glm::ivec2(0));
     m_shadow.setUniform2iv("u_origin", glm::ivec2(0));
-    shade(*position, *normal, maps, pages, &skyLeft, sky, 1, 1);
+    shade(*position, *normal, maps, pages, &skyLeft, 1, 1);
 }
 
 uint32_t GLLightmapBaker::arrivalLeft() const {
@@ -609,17 +607,16 @@ void GLLightmapBaker::plan(const GLBakeFrame& frame) {
                 --m_planned;
                 return;
             }
-            constexpr uint32_t MOST = GLTexturePages::MOST_LAYERS;
             const float asked = sceneDetail(view);
             if (m_layout.detail < asked) {
                 LOG_WARNING(
-                    "Baked light at %g texels a meter, not the %g asked for: more would pass the %u layers of the lightmaps' array",
+                    "Baked light at %g texels a meter, not the %g asked for: more would pass the %u pages of the lightmaps' array",
                     m_layout.detail,
                     asked,
-                    MOST
+                    MOST_PAGES
                 );
             }
-            if (left > 0) LOG_WARNING("%u receiver(s) take no baked light: at %g texels a meter they pass the %u layers of the lightmaps' array", left, m_layout.detail, MOST);
+            if (left > 0) LOG_WARNING("%u receiver(s) take no baked light: at %g texels a meter they pass the %u pages of the lightmaps' array", left, m_layout.detail, MOST_PAGES);
             m_squares = {};
             return;
         }
@@ -749,7 +746,7 @@ bool GLLightmapBaker::placeCell(std::vector<Square>::iterator from, std::vector<
             y += row;
             row = 0;
             if (y + side > across) {
-                held = m_layout.pages < GLTexturePages::MOST_LAYERS;
+                held = m_layout.pages < MOST_PAGES;
                 if (!held) break;
                 ++m_layout.pages;
                 y     = 0;
@@ -824,10 +821,11 @@ void GLLightmapBaker::planWalk(const RenderView& view, bool covered) {
     // A cell's drawings together, as its runs stay drawn between them.
     m_drawings.clear();
     m_steps.clear();
-    m_total = 2u * m_layout.pages;
+    m_pageLayers = GLLightmaps::pageLayers(m_channels);
+    m_total      = 2u * layerCount();
     const auto lights = static_cast<uint32_t>(m_plan.size());
     const auto every  = [](const Run&) { return true; };
-    if (!m_partial) m_plan.push_back({{}, -1, LightKind::Sky});
+    if (!m_partial) m_plan.push_back({{}, GLLightmaps::SKY, LightKind::Sky});
     for (uint32_t c = 0; c < m_layout.cells.size(); ++c) {
         const Cell& cell = m_layout.cells[c];
         for (uint32_t i = 0; i < lights; ++i) {
@@ -930,24 +928,21 @@ void GLLightmapBaker::lookFrom(const LightData& light, const RenderObjects& scen
     m_view.viewProj[m_layer] = GLDepth::shadowProjection(projection * lightView);
 }
 
-void GLLightmapBaker::openPage() {
-    // A page and its sky start lit: where no light is baked a texel casts nothing, and one the sky is not baked for sees all of it. A partial bake's are cleared too before they take the shown ones, as the driver would make a layer only copied into drawable on the CPU later. The page last, which the lights baked again are cleared in.
-    for (const Vkm::OpenGL::Texture* layers : {&m_lightmaps.bakingSky(), &m_lightmaps.bakingPages()}) {
-        m_pageTarget.attachLayer(GL_COLOR_ATTACHMENT0, *layers, 0, m_opened);
-        m_pageTarget.clearColor(0, glm::vec4(1.0f));
-    }
-    // A partial bake's then takes the shown ones, the channels baked again as lit as a new set's.
+void GLLightmapBaker::openLayer() {
+    const uint32_t page  = m_opened / m_pageLayers;
+    const uint32_t layer = m_opened % m_pageLayers;
+    // A layer starts lit: where no light is baked a texel casts nothing, and one the sky is not baked for sees all of it. One that takes the shown set's is cleared too, as the driver would make a layer only copied into drawable on the CPU later.
+    Vkm::OpenGL::Texture& pages = m_lightmaps.bakingPages();
+    m_pageTarget.attachLayer(GL_COLOR_ATTACHMENT0, pages, 0, m_opened);
+    m_pageTarget.clearColor(0, glm::vec4(1.0f));
     if (m_partial) {
-        m_lightmaps.bakingPages().copyFrom(m_lightmaps.shownPages(), 0, m_opened, m_opened, 1);
-        m_lightmaps.bakingSky().copyFrom(m_lightmaps.shownSky(), 0, m_opened, m_opened, 1);
-        std::array<bool, GLLightmaps::CHANNELS> lit{};
-        for (const Planned& light : m_plan) lit[static_cast<size_t>(light.channel)] = true;
-        Vkm::OpenGL::setColorMask(lit[0], lit[1], lit[2], lit[3]);
-        m_pageTarget.clearColor(0, glm::vec4(1.0f));
-        Vkm::OpenGL::setColorMask(true, true, true, true);
-    }
-    if (!m_partial) {
-        m_pageTarget.attachLayer(GL_COLOR_ATTACHMENT0, *m_skyLeft, 0, m_opened);
+        const uint32_t shown = m_lightmaps.shownLayers();
+        const bool again = std::any_of(m_plan.begin(), m_plan.end(), [layer](const Planned& light) {
+            return GLLightmaps::layerOf(light.channel) == layer;
+        });
+        if (!again && layer < shown) pages.copyFrom(m_lightmaps.shownPages(), 0, page * shown + layer, m_opened, 1);
+    } else if (layer == GLLightmaps::layerOf(GLLightmaps::SKY)) {
+        m_pageTarget.attachLayer(GL_COLOR_ATTACHMENT0, *m_skyLeft, 0, page);
         m_pageTarget.clearColor(0, glm::vec4(1.0f));
     }
     ++m_opened;
@@ -956,10 +951,10 @@ void GLLightmapBaker::openPage() {
 
 uint64_t GLLightmapBaker::finish(const GLBakeFrame& frame, uint64_t most) {
     const uint32_t first = m_leveled;
-    const auto end = static_cast<uint32_t>(std::min<uint64_t>(m_layout.pages, first + most));
+    const auto end = static_cast<uint32_t>(std::min<uint64_t>(layerCount(), first + most));
     for (; m_leveled < end; ++m_leveled) m_lightmaps.makeLevels(m_leveled);
     m_done += end - first;
-    if (m_leveled < m_layout.pages) return end - first;
+    if (m_leveled < layerCount()) return end - first;
     m_lightmaps.finishBake(frame.stream, frame.spent);
     m_baking = false;
     const double ms = (secondsNow() - m_started) * 1000.0;
@@ -1090,7 +1085,7 @@ uint64_t GLLightmapBaker::shadeBand(uint64_t most) {
     const uint32_t   rows = rowsFor(held.x, m_row, held.y, most);
     passUniforms();
     m_shadow.setUniform2iv("u_origin", glm::ivec2(0, m_row));
-    shade(*m_position, *m_normal, *m_maps, m_lightmaps.bakingPages(), m_skyLeft.get(), m_lightmaps.bakingSky(), held.x, rows);
+    shade(*m_position, *m_normal, *m_maps, m_lightmaps.bakingPages(), m_skyLeft.get(), held.x, rows);
     m_done += rows;
     m_row  += rows;
     if (m_row == held.y) {
@@ -1109,7 +1104,7 @@ void GLLightmapBaker::passUniforms() {
     m_shadow.setUniform1i("u_page", static_cast<int>(run.page));
     m_shadow.setUniform1i("u_row", static_cast<int>(run.from));
     m_shadow.setUniform2iv("u_held", glm::ivec2(run.held));
-    m_shadow.setUniform1i("u_channel", planned.channel);
+    m_shadow.setUniform1i("u_layer", static_cast<int>(run.page * m_pageLayers + GLLightmaps::layerOf(planned.channel)));
     m_shadow.setUniform3fv("u_lightPos", light.position);
     m_shadow.setUniform3fv("u_lightDir", way);
     m_shadow.setUniform1f("u_source", lamp ? light.sourceRadius : std::tan(light.sourceRadius));
@@ -1138,16 +1133,14 @@ void GLLightmapBaker::shade(
     const Vkm::OpenGL::Texture& maps,
     const Vkm::OpenGL::Texture& pages,
     const Vkm::OpenGL::Texture* skyLeft,
-    const Vkm::OpenGL::Texture& sky,
     uint32_t width,
     uint32_t rows
 ) {
     position.bindSlot(GLBindings::LightmapBakeSlots::POSITION);
     normal.bindSlot(GLBindings::LightmapBakeSlots::NORMAL);
     maps.bindSlot(GLBindings::LightmapBakeSlots::DEPTH);
-    pages.bindImage(0, GL_READ_WRITE);
+    pages.bindImage(0, GL_WRITE_ONLY);
     if (skyLeft) skyLeft->bindImage(1, GL_READ_WRITE);
-    sky.bindImage(2, GL_WRITE_ONLY);
     namespace Groups = GLBindings::ComputeGroups;
     m_shadow.dispatch(Groups::covering(width, Groups::IMAGE), Groups::covering(rows, Groups::IMAGE));
     Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);

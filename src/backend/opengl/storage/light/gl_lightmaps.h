@@ -30,7 +30,7 @@ struct RenderObjects;
 /**
  * @brief The lightmaps that fixed meshes read their fixed lights' shadows and their sky from: the pages, where each object lands in them, and each light's channel.
  *
- * A page is an RGBA8 layer with a baked light in each channel, and a layer of the sky array: the share of the sky each texel sees past the fixed meshes. An object with no page, or a light with no channel, is lit as without them (shaders/opengl/include/lightmap.glsl).
+ * A page is a run of layers of one R8 array: the share of the sky each texel sees past the fixed meshes, then a layer for each channel that a light was baked into. An object with no page, or a light with no channel, is lit as without them (shaders/opengl/include/lightmap.glsl).
  */
 class GLLightmaps {
     public:
@@ -59,6 +59,7 @@ class GLLightmaps {
         static constexpr uint32_t PAGE_SIZE = 2048;  ///< A page's side, in texels.
         static constexpr int      LEVELS    = 2;     ///< A page's mip levels, for a far read. A texel of the last still lies in one receiver's square and its gutter.
         static constexpr int      CHANNELS  = 4;     ///< A page's channels: the most baked lights that reach one place.
+        static constexpr int      SKY       = -1;    ///< What stands for the sky where a channel is asked for.
 
         static constexpr auto ENTRY_BYTES = static_cast<uint32_t>(sizeof(ObjectLightmap));  ///< An object's entry on the GPU.
 
@@ -80,7 +81,7 @@ class GLLightmaps {
          *
          * @param covered Whether the loading screen covers the frame.
          * @param stream  The frame's streaming memory, which takes the sets' entries.
-         * @param spent   Takes their pages and their skies.
+         * @param spent   Takes their pages.
          */
         void beginFrame(bool covered, Vkm::OpenGL::StreamRing& stream, GLSpentTextures& spent);
 
@@ -133,9 +134,9 @@ class GLLightmaps {
         void bindObjects() const;
 
         /**
-         * @brief Binds the pages at LIGHTMAP_SLOT_MASK and the sky at LIGHTMAP_SLOT_SKY.
+         * @brief Binds the pages at LIGHTMAP_SLOT_PAGES.
          *
-         * Other passes share those units, so the reader binds them.
+         * Other passes share that unit, so the reader binds them.
          */
         void bindPages() const;
 
@@ -143,7 +144,7 @@ class GLLightmaps {
         bool any() const { return m_shown->pageCount > 0; }
 
         /**
-         * @brief What a light's baked mask depends on: its kind, place, direction, reach and source width; not its color or brightness.
+         * @brief What a light's baked shadow depends on: its kind, place, direction, reach and source width; not its color or brightness.
          *
          * @param light One of the frame's lights.
          * @return A hash of those.
@@ -159,7 +160,7 @@ class GLLightmaps {
         static void bakedLights(const std::vector<LightData>& lights, std::vector<uint32_t>& baked);
 
         /**
-         * @brief Each of @p lights' mask channels, in order: a baked light's, -1 for the rest.
+         * @brief Each of @p lights' channels, in order: a baked light's, -1 for the rest.
          *
          * A light whose shape changed since its bake shines live until a new bake lands.
          *
@@ -228,18 +229,20 @@ class GLLightmaps {
         /// The pages of the bake's set, or of the shown one with no bake under way.
         uint32_t pageCount() const { return (m_baking ? *m_baking : *m_shown).pageCount; }
 
-        /// The GPU bytes of a page, with its sky and levels.
-        static constexpr uint64_t pageBytes() {
-            uint64_t texels = 0;
-            for (int level = 0; level < LEVELS; ++level) texels += uint64_t(PAGE_SIZE >> level) * (PAGE_SIZE >> level);
-            return texels * 5;  // RGBA8 and R8
-        }
+        /// The GPU bytes of those pages, with their levels.
+        uint64_t pageBytes() const;
 
-        /// The shown set's page array, which a partial bake copies from.
+        /// Which of a page's layers holds @p channel, or SKY.
+        static constexpr uint32_t layerOf(int channel) { return static_cast<uint32_t>(channel - SKY); }
+
+        /// The layers a page takes with @p lights baked: the sky's, then one for each channel up to their last.
+        static uint32_t pageLayers(const std::vector<BakedLight>& lights);
+
+        /// The layers a page of the shown set takes; 0 while no object reads one.
+        uint32_t shownLayers() const { return any() ? pageLayers(m_shown->lightChannels) : 0; }
+
+        /// The shown set's pages, which a partial bake copies from.
         const Vkm::OpenGL::Texture& shownPages() const { return *m_shown->pages; }
-
-        /// The shown set's sky array, which a partial bake copies from.
-        const Vkm::OpenGL::Texture& shownSky() const { return *m_shown->sky; }
 
         /**
          * @brief Binds at SSBO_INSTANCE_LIGHTMAP, for one of the bake's draws, the place of each receiver by its key alone, whatever it draws now.
@@ -254,14 +257,11 @@ class GLLightmaps {
         /// Lets go of what the bake's draws read, as no bake is under way.
         void releaseBaking() { m_drawn = Vkm::OpenGL::Buffer(); }
 
-        /// The bake's page array, which it writes into.
+        /// The bake's pages, which it writes into.
         Vkm::OpenGL::Texture& bakingPages() { return *m_baking->pages; }
 
-        /// The bake's sky array, which it writes into.
-        Vkm::OpenGL::Texture& bakingSky() { return *m_baking->sky; }
-
-        /// Makes the further levels of the bake's page @p page and of its sky, each texel the mean of the four under it.
-        void makeLevels(uint32_t page);
+        /// Makes the further levels of layer @p layer of the bake's pages, each texel the mean of the four under it.
+        void makeLevels(uint32_t layer);
 
         /**
          * @brief Shows the bake's set, its levels made (makeLevels()), and lets go of the one shown before it.
@@ -269,7 +269,7 @@ class GLLightmaps {
          * The next prepare() places the entries placeBaking() left.
          *
          * @param stream The frame's streaming memory, which takes that set's entries.
-         * @param spent  Takes its pages and its sky.
+         * @param spent  Takes its pages.
          */
         void finishBake(Vkm::OpenGL::StreamRing& stream, GLSpentTextures& spent);
 
@@ -294,8 +294,7 @@ class GLLightmaps {
         /// One set of lightmaps: its pages, the lights' channels in them and where each object lies.
         struct Set {
             std::vector<BakedLight>               lightChannels;    ///< The lights baked, by slot.
-            std::unique_ptr<Vkm::OpenGL::Texture> pages;            ///< A 1x1 layer, lit, for none.
-            std::unique_ptr<Vkm::OpenGL::Texture> sky;              ///< R8, a layer a page; 1 all sky.
+            std::unique_ptr<Vkm::OpenGL::Texture> pages;            ///< pageLayers() a page, 1 lit or all sky; one texel for no page.
             uint32_t                              pageCount   = 0;  ///< Pages an object reads.
             std::optional<Entries>                entries;          ///< None for a set of no page, and for a partial bake's, which takes the shown set's.
             GLHeldObjects                         held;             ///< The objects whose entries it has.
@@ -373,7 +372,7 @@ class GLLightmaps {
         Vkm::OpenGL::Buffer m_none;   ///< The one empty entry a set of no page binds: an SSBO cannot be empty, and a draw reads it by index.
         Vkm::OpenGL::Buffer m_drawn;  ///< What the bake's draws read, at their receivers' indices alone (bindBakingObjects()), until releaseBaking().
 
-        Vkm::OpenGL::FrameBuffer m_levelFrom{"lightmaps.levelFrom"};  ///< Reads the level of a page, or of its sky, that makeLevels() makes the next from.
+        Vkm::OpenGL::FrameBuffer m_levelFrom{"lightmaps.levelFrom"};  ///< Reads the level of a layer that makeLevels() makes the next from.
         Vkm::OpenGL::FrameBuffer m_levelTo{"lightmaps.levelTo"};      ///< Draws into that next.
 };
 

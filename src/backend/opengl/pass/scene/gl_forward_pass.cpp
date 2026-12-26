@@ -46,9 +46,9 @@ LitInputs frameInputs(GLFrameContext& ctx) {
         ctx.mirror.decalMaps().bind(ctx.mirror.neutralMaps());
     }
 
-    lit.clusters  = true;
-    lit.lightmaps = ctx.lightmaps.any();
-    lit.mode      = view.display.mode;
+    lit.clusters       = true;
+    lit.lightmapLayers = ctx.lightmaps.shownLayers();
+    lit.mode           = ctx.view.display.mode;
     return lit;
 }
 

@@ -50,6 +50,7 @@ struct LitInputs {
     FogInputs          fog;
     bool               ao              = false;            ///< The bound GTAO saw what is drawn.
     bool               clusters        = false;            ///< Lit by the bound cluster grid's lights and probes; off, by every light and no probe.
+    uint32_t           lightmapLayers  = 0;                ///< The layers a page takes of the bound lightmaps that a baked program reads; 0 for none.
     RenderMode         mode            = RenderMode::Lit;  ///< The debug view it shades for.
     bool               wire            = false;            ///< The Wireframe view's lines alone.
     bool               alphaToCoverage = false;            ///< A cutout's alpha goes to the samples' coverage.

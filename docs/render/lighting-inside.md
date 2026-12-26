@@ -62,8 +62,8 @@ The irradiance volume and the reflection probes are pictures of the scene (`GLSc
 
 `GLLightmapBaker` bakes the shadows of the baked lights and the sky's share into lightmaps (`GLLightmaps`). It bakes on the GPU, in pieces in the captures' lane ([Work ahead of need](../core/work-ahead-of-need.md)), and holds the sizing and the schedule. Its parts run in order, each counted in the meter of its kind of work (`GLLightmapBaker::next`).
 
-- **A pass goes over a run**: the rows of a page that one cell's receivers take. So a bake takes as long as its world is large. A pass is taken in whole bands of `GLLightmapBaker::BAND_ROWS` rows, the programs' group, so no group reaches rows that another took. The pages' further levels are made a page at a time, and the new set is shown with the last.
-- **A baked light that came or moved** bakes its channel again, with the lights that share it, over a copy of the shown pages. Each page and its sky are cleared before the copy, so the driver never has to make it drawable on the CPU.
+- **A pass goes over a run**: the rows of a page that one cell's receivers take. So a bake takes as long as its world is large. A pass is taken in whole bands of `GLLightmapBaker::BAND_ROWS` rows, the programs' group, so no group reaches rows that another took. The pages' further levels are made a layer at a time, and the new set is shown with the last.
+- **A baked light that came or moved** bakes its channel again, with the lights that share it, over a copy of the shown pages. Each layer is cleared before the copy, so the driver never has to make it drawable on the CPU.
 - **A draw binds the places of only the receivers it draws** (`GLLightmaps::bindBakingObjects`). So it costs the same however many objects the frame holds.
 - **Receivers and casters are drawn as the meshes they were given**, not at the eye's level of detail. So the bake does not depend on where the eye stood.
 - **A receiver reads its square** only while it is as it was baked: fixed, in place, and drawing its mesh or one on that mesh's charts (`MeshAsset::chartsOf`, `GLMesh::readsChartsOf`).
@@ -71,6 +71,8 @@ The irradiance volume and the reflection probes are pictures of the scene (`GLSc
 - **A probe measures the sky's share** at its center from its own capture (`shaders/opengl/offline/probe_sky`), so it agrees with the lightmaps.
 
 **The maps are sized in meters.** A receiver takes as many texels as its surface holds at the scene's detail (`BakedLightSettings::detail`). The receivers are halved at their median into cells, until a map twice as fine as their texels shows each cell whole. The sun and the sky light each cell through maps of its own, so a wider world takes more cells, and none is coarser. A sun's map reaches past its cell as far as the widest penumbra that falls on it. The sky's maps span only the depth of their cell, and what stands above the cell is drawn at its top. A lamp's map is twice as fine as the receivers' texels where its light ends.
+
+**A page takes a byte a texel for the sky, and one for each channel in use.** Its layers lie one after another in one array (`GLLightmaps::layerOf`). So a level that the sun alone lights takes two bytes a texel, and one where four lights meet takes five. A light that comes to a channel past the shown pages' last bakes into pages with a layer more. A pixel reads the layer of each baked light that reaches it.
 
 **Lights share channels** where their reach does not meet (`GLLightmapBaker::assignChannels`). A light that is shown as it stands keeps its channel. The others take their last one, or the first that no light they meet has.
 
