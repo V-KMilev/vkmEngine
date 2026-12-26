@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import shell
 from .engine import TOOL_DIR, development
-from .shell import die, megabytes, note, say, show, size_of, typed
+from .shell import die, listen_for_stop, megabytes, note, say, show, size_of, typed
 
 
 # The cook's flags that ask the engine about a project, or make a project this engine's (app/cook/questions.cpp).
@@ -231,6 +231,7 @@ def cmd_new(args) -> int:
         existed = dest.exists()
         if existed and any(dest.iterdir()):
             die(f"'{dest}' already exists and is not empty")
+        listen_for_stop()
         try:
             copy_project(template, made_from, dest)
         except BaseException:  # A Ctrl+C or a stop leaves nothing half made either.

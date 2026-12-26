@@ -6,6 +6,9 @@ import json
 import os
 import re
 import shutil
+import signal
+import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -14,7 +17,7 @@ from unittest import mock
 import _vkm
 from _vkm import vkm
 
-from vkmcli import build, doctor, engine, package, project  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli import build, doctor, engine, package, project, shell  # noqa: E402 - _vkm put tools/ on the path
 
 
 def described(folder) -> project.Project:
@@ -137,6 +140,26 @@ class Commands(unittest.TestCase):
                 self.assertIn(f"vkm: could not make {where / name}: ", ran.stdout)
         self.assertFalse((where / "mygame").exists())
         self.assertEqual(list((where / "empty").iterdir()), [], "the folder that was there before")
+
+    def test_a_copy_that_is_stopped_leaves_nothing_half_made(self):
+        dest = _vkm.scratch("new_stopped") / "mygame"
+
+        def copy_half(_template, _made_from, into):
+            into.mkdir()
+            (into / "half").touch()
+            # As the editor's Stop does.
+            if os.name == "nt":
+                self.assertTrue(shell.set_stop_event(os.getpid()), "vkm listens for no stop")
+            else:
+                os.kill(os.getpid(), signal.SIGTERM)
+            for _ in range(500):
+                time.sleep(0.01)
+
+        # As vkm's main() hears it.
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, lambda *_: sys.exit(143)))
+        with mock.patch.object(project, "copy_project", copy_half), self.assertRaises((KeyboardInterrupt, SystemExit)):
+            project.cmd_new(types.SimpleNamespace(name=str(dest), template="default"))
+        self.assertFalse(dest.exists())
 
     def test_a_project_is_not_copied_into_itself(self):
         game = _vkm.scratch("new_inside") / "game"
