@@ -22,7 +22,7 @@ T& sceneValue(Scene& scene);
 /**
  * @brief An edit of the scene's Environment or PhysicsSettings.
  *
- * Edits of the same value in one gesture merge.
+ * Edits of the same value in one gesture merge. The weather of an Environment is there at once, also while the game plays (WeatherForecast::atOnce).
  *
  * @tparam T Environment or PhysicsSettings.
  */

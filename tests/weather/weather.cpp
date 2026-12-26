@@ -175,7 +175,59 @@ TEST("the clouds drift on a still day and faster with the wind, and gather over 
     CHECK(others == 0);
 }
 
-TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops") {
+TEST("in a change the clouds close before it rains or snows, and it ends before they open, also when it turns back on its way") {
+    WeatherSettings clear, storm, snowy, shower;
+    storm.set(WeatherPreset::Storm);
+    snowy.set(WeatherPreset::Snow);
+    shower.rain = 1.0f;  // It asks for no clouds, and brings them.
+
+    int open = 0, early = 0;
+    const auto run = [&](const WeatherCourse& course) {
+        bool fallen = !course.ground.isBare();
+        for (double past = 0.0; past < static_cast<double>(course.to.changeSeconds); past += 0.05) {
+            const WeatherData weather = WeatherData::on(course, course.start + past);
+            fallen |= weather.falls();
+            open   += weather.falls() && weather.clouds.cover < 0.999f;
+            early  += !fallen && !weather.ground.isBare();
+        }
+    };
+    float jump = 0.0f;
+    const std::pair<WeatherSettings, WeatherSettings> changes[] = {{clear, storm}, {clear, snowy}, {clear, shower}, {storm, clear}};
+    for (const auto& [from, to] : changes) {
+        const WeatherCourse course{from, to, 100.0, glm::dvec2(0.0), WeatherGround::under(from)};
+        run(course);
+        for (double seconds = 101.0; seconds < 120.0; ++seconds) {
+            const WeatherData midway = WeatherData::on(course, seconds);
+            const WeatherCourse back{midway.now, from, seconds, midway.wind.travel, midway.ground};
+            jump = std::max(jump, std::abs(WeatherData::on(back, seconds).clouds.cover - midway.clouds.cover));
+            run(back);
+        }
+    }
+    CHECK(open == 0);
+    CHECK(early == 0);
+    CHECK(jump < 1e-3f);
+}
+
+TEST("a preset sets the weather and leaves the wind's direction and the seconds, and is known again until a value but the fog's color moves") {
+    WeatherSettings weather = windy(3.0f, 120.0f, 7.0f);
+    CHECK(!weather.preset());
+    for (size_t i = 0; i < static_cast<size_t>(WeatherPreset::Count); ++i) {
+        const auto preset = static_cast<WeatherPreset>(i);
+        weather.set(preset);
+        CHECK(weather.preset() == preset);
+    }
+    CHECK(weather.windDirection == 120.0f);
+    CHECK(weather.changeSeconds == 7.0f);
+    CHECK(WeatherSettings{}.preset() == WeatherPreset::Clear);
+    weather.fogColor = {0.6f, 0.5f, 0.4f};
+    CHECK(weather.preset());
+    weather.set(WeatherPreset::Fog);
+    CHECK(weather.fogColor == glm::vec3(1.0f));
+    weather.rain += 0.1f;
+    CHECK(!weather.preset());
+}
+
+TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops, and dry up") {
     WeatherCourse course;
     course.from.changeSeconds = course.to.changeSeconds = 0.0f;
     course.to.rain            = 1.0f;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "core/render_mode.h"
@@ -11,6 +12,8 @@ class Window;
 } // namespace Vkm::Platform
 
 namespace Vkm::Engine {
+
+class Clock;
 
 /**
  * @brief What an authoring host tells the engine about the frame it draws over.
@@ -32,6 +35,8 @@ struct HostChrome {
 
     /**
      * @brief What of the world's effects an authoring host plays while the world stands still.
+     *
+     * The weather moves with them.
      */
     struct EffectPreview {
         bool                  playing  = true;
@@ -78,6 +83,14 @@ struct HostChrome {
      * @return In framebuffer pixels; zero-sized only if the window is.
      */
     ViewportRect viewportIn(const Platform::Window* window) const;
+
+    /**
+     * @brief How long this frame's preview of the world's effects lasts (EffectPreview).
+     *
+     * @param clock The engine's, which says whether the world stands still.
+     * @return Seconds, zero while the preview is paused. None unless an authoring host plays one over a world that stands still.
+     */
+    std::optional<float> previewSeconds(const Clock& clock) const;
 };
 
 } // namespace Vkm::Engine

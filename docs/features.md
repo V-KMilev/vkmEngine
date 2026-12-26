@@ -60,10 +60,15 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Waves** of an ocean, ripples, foam on crests and shores, calm water where you want it, and a surge that your code sends - water with waves lies level and casts no shadow.
 - **Flow** along a mesh, for rivers.
 - **The height of the water** for your code, the same on a server, and bodies that **float**.
+
 ## Weather
 
 [Weather](weather.md)
 
+- **One weather for the scene**, which a game changes in one line, by its name or its values, which glides from one to the next or is there at once, and which the server of a network game decides for all - a scene without any pays nothing for it.
+- **A weather that changes by itself**, every few minutes, by the chance that you give each of the ready-made ones.
+- **The weather at a place** for your code: whether rain or snow falls there or a roof keeps it off, the wind with its gusts, and how wet or white the ground is.
+- **Events** for your code as the weather begins to change and as lightning strikes.
 - **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
 - **Storms**: lightning that lights the clouds, the streets and the rain, with bolts behind the scenery and thunder that comes later - a flash casts no shadows.
 - **The sound of the weather**, duller indoors: rain from single drops to a roar, which drums on the roof over you, wind with its gusts, thunder near and far, and steps in snow - one set of recordings, or your own instead.

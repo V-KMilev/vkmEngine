@@ -1,6 +1,7 @@
 #include "panels/inspector/cards.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <imgui.h>
@@ -114,8 +115,24 @@ void drawFogCard(CardContext& card, const Environment& env) {
     });
 }
 
+bool pickWeather(WeatherSettings& weather) {
+    using Presets = Reflect::EnumNames<WeatherPreset>;
+    const std::optional<WeatherPreset> now = weather.preset();
+    if (!beginCombo("##preset", now ? Reflect::enumName(*now) : "Your own")) return false;
+    bool picked = false;
+    for (size_t i = 0; i < Presets::count; ++i) {
+        const auto preset = static_cast<WeatherPreset>(i);
+        if (!ImGui::Selectable(Presets::values[i], now == preset)) continue;
+        weather.set(preset);
+        picked = true;
+    }
+    ImGui::EndCombo();
+    return picked;
+}
+
 void drawWeatherCard(CardContext& card, const Environment& env) {
     worldCard(card, {"Weather", EditorIcon::Fog, "Edit Weather"}, env, [&](Rows<Environment>& c) {
+        c.rowWith<&Environment::weather>([](WeatherSettings& weather, const FieldInfo&, MixedParts) { return pickWeather(weather); });
         c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
             weather.row<&WeatherSettings::clouds>();
             weather.row<&WeatherSettings::rain>();

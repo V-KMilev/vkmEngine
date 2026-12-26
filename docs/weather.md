@@ -14,9 +14,12 @@
 ## Changing it
 
 
+A behavior asks for other weather in the same place (`ecs/settings/environment.h`), by its name or by its values:
 
 ```cpp
 WeatherSettings& weather = scene().environment().weather;
+weather.set(WeatherPreset::Storm);
+weather.windDirection = 90.0f;
 weather.changeSeconds = 30.0f;
 ```
 
@@ -55,3 +58,4 @@ weather.changeSeconds = 30.0f;
 - `src/engine/ecs/settings/weather_settings.h` is what a scene asks for. The files named `weather_` beside it are one change of the weather, how it changes by itself, and what it leaves on the ground.
 - `src/engine/system/weather/` follows what is asked for. What it makes, the weather of the moment, is in `src/engine/core/frame/weather/`.
 - `src/backend/opengl/offline/gl_clouds.h`, `src/backend/opengl/pass/scene/gl_weather_pass.h` and `src/backend/opengl/frame/snow/` draw the clouds, what falls and what lies. [Inside the weather](weather/inside.md#key-files) names the rest.
+- `src/engine/system/audio/weather_sounds.h` plays the recordings, which lie in `assets/weather/`.

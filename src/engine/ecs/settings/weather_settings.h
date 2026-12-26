@@ -1,10 +1,27 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
 #include <glm/glm.hpp>
 
+#include "base/reflect/enum_names.h"
 #include "base/reflect/reflect.h"
 
 namespace Vkm::Engine {
+
+/**
+ * @brief A weather to ask for by its name.
+ */
+enum class WeatherPreset : uint8_t {
+    Clear,  ///< No weather, as a scene has it at first.
+    Cloudy,
+    Rain,
+    Storm,
+    Snow,
+    Count  ///< The number of presets; not a preset.
+};
 
 /**
  * @brief The weather that is asked for, to which the scene's own glides (WeatherSystem).
@@ -22,6 +39,23 @@ struct WeatherSettings {
     float gusts         = 0.5f;
 
     float changeSeconds = 20.0f;
+
+    /**
+     * @brief Take the clouds, the wind and what falls from a preset.
+     *
+     * @param preset Which. The wind's direction and the seconds of a change stay as they are.
+     */
+    void set(WeatherPreset preset);
+
+    /// The preset that this is, whatever the color of its fog, or none.
+    std::optional<WeatherPreset> preset() const;
+
+    /**
+     * @brief Bring each value into its range, and the wind's direction into one turn, so that a game may add to any without end.
+     *
+     * @return The name of a value that was no number, such as what a division by zero leaves, and is now what it is by default. Empty when each was one.
+     */
+    std::string_view limit();
 
     /**
      * @brief The wind's velocity between its gusts.
@@ -45,6 +79,8 @@ struct WeatherSettings {
 };
 
 } // namespace Vkm::Engine
+
+VKM_ENUM_NAMES(::Vkm::Engine::WeatherPreset, "Clear", "Cloudy", "Rain", "Storm", "Snow")
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
     VKM_F(clouds, 0.0f, 1.0f, "How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only")

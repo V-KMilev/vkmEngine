@@ -6,6 +6,7 @@
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
+#include "ecs/settings/weather_course.h"
 #include "io/scene/scene_component_types.h"
 #include "editor_state.h"
 
@@ -24,14 +25,27 @@ T& sceneValue(Scene& scene) {
 template Environment& sceneValue<Environment>(Scene& scene);
 template PhysicsSettings& sceneValue<PhysicsSettings>(Scene& scene);
 
+namespace {
+
+template <typename T>
+void writeSceneValue(Scene& scene, const T& value) {
+    T& live = sceneValue<T>(scene);
+    if constexpr (std::is_same_v<T, Environment>) {
+        if (live.weather != value.weather) scene.state<WeatherForecast>().atOnce = true;
+    }
+    live = value;
+}
+
+} // namespace
+
 template <typename T>
 void SceneValueEditCommand<T>::redo(Scene& scene, EditorState&) {
-    sceneValue<T>(scene) = m_after;
+    writeSceneValue(scene, m_after);
 }
 
 template <typename T>
 void SceneValueEditCommand<T>::undo(Scene& scene, EditorState&) {
-    sceneValue<T>(scene) = m_before;
+    writeSceneValue(scene, m_before);
 }
 
 template <typename T>

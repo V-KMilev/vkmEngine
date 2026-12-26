@@ -123,10 +123,10 @@ void pasteValues(EditorCoreContext& ec, const T& source, const char* label) {
  */
 template<typename S>
 void setSceneValue(EditorCoreContext& ec, const S& value, const char* label) {
-    S& live = sceneValue<S>(ec.frame.scene);
-    const S before = live;
-    live = value;
-    ec.state.document.commands.push(std::make_unique<SceneValueEditCommand<S>>(before, live, label));
+    Scene& scene = ec.frame.scene;
+    auto step    = std::make_unique<SceneValueEditCommand<S>>(sceneValue<S>(scene), value, label);
+    step->redo(scene, ec.state);
+    ec.state.document.commands.push(std::move(step));
 }
 
 /**

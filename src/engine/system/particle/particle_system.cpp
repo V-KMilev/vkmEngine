@@ -127,8 +127,6 @@ static_assert(
     "a particle set off a surface leaves it, anywhere a body may be"
 );
 
-constexpr float MAX_PREVIEW_STEP = 0.1f;  ///< The longest step of a preview, in seconds.
-
 float rateOf(float rate) { return std::isfinite(rate) ? std::max(rate, 0.0f) : 0.0f; }
 
 constexpr float SWIRL_REACH = 1.5f;  ///< The largest value that swirlAt() gives on any axis.
@@ -153,11 +151,6 @@ glm::vec3 swirlAt(const glm::vec3& position, const std::array<float, 6>& phase) 
         std::sin(q.z + phase[2]) + 0.5f * std::sin(2.1f * q.x + phase[3]),
         std::sin(q.x + phase[4]) + 0.5f * std::sin(1.7f * q.y + phase[5]),
     };
-}
-
-float previewSeconds(const FrameContext& ctx) {
-    if (ctx.chrome.effectPreview.paused) return 0.0f;
-    return std::min(ctx.clock.deltaTime() * ctx.clock.hostScale(), MAX_PREVIEW_STEP);
 }
 
 bool isUnder(const Scene& scene, const std::vector<EntityId>& roots, EntityId id) {
@@ -269,13 +262,14 @@ void ParticleSystem::update(FrameContext& ctx) {
     }
 
     const HostChrome::EffectPreview& preview = ctx.chrome.effectPreview;
-    const bool previewing = ctx.clock.simDelta() <= 0.0f && ctx.chrome.authoring && preview.playing;
+    const std::optional<float> previewed = ctx.chrome.previewSeconds(ctx.clock);
+    const bool previewing = previewed.has_value();
     if (previewing != m_previewing || (previewing && preview.restarts != m_previewRestarts)) {
         restart();
         m_previewing      = previewing;
         m_previewRestarts = preview.restarts;
     }
-    const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
+    const float dt = previewed.value_or(ctx.clock.simDelta());
     if (dt <= 0.0f) {
         for (auto& [slot, pool] : m_live.pools) {
             // A move while nothing is simulated is no travel of the emitter's.
