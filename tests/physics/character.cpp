@@ -279,6 +279,60 @@ TEST("a character knocked off its ground faster than a contact bounces is thrown
     }
 }
 
+TEST("a pad slower than a character's run throws it as high where the run meets a curb, a low edge, a ramp or a stair, up or down") {
+    constexpr float PAD = 4.0f;
+    struct Ground {
+        std::function<void(Scene&)> lay;
+        glm::vec3                   from{0.0f};
+        float                       run = 6.0f;
+    };
+    const auto block = [](float height) {
+        return [height](Scene& scene) {
+            addBody(scene, {5.0f, height / 2.0f, 0.0f}, box({2.0f, height / 2.0f, 2.0f}), Physics::Motion::Static);
+        };
+    };
+    const auto ramp = [](Scene& scene) {
+        const glm::quat tip = glm::angleAxis(glm::radians(25.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        addBody(scene, {5.0f, 0.0f, 0.0f}, box({2.5f, 0.5f, 2.0f}), Physics::Motion::Static, tip);
+    };
+    // Eight steps down from 1.6 m, each 0.2 high and 0.3 deep, below a landing.
+    const auto stair = [](Scene& scene) {
+        for (int step = 0; step < 8; ++step) {
+            const float half = step == 0 ? 0.65f : 0.15f;
+            const float top  = 1.6f - 0.2f * static_cast<float>(step);
+            addBody(scene, {0.8f + 0.3f * static_cast<float>(step) - (step == 0 ? 0.5f : 0.0f), top / 2.0f, 0.0f}, box({half, top / 2.0f, 1.0f}), Physics::Motion::Static);
+        }
+    };
+    const Ground grounds[] = {{[](Scene&) {}}, {block(0.3f)}, {block(0.08f)}, {ramp}, {stair, {0.0f, 1.62f, 0.0f}, 3.0f}};
+    for (const Ground& ground : grounds) {
+        // In each tick from before it meets it until it is on it.
+        for (int when = 18; when < 50; when += 2) {
+            Game game;
+            Scene& scene = game.scene();
+            addFloor(scene);
+            ground.lay(scene);
+            const EntityId runner = addCharacter(scene, ground.from);
+            controllerOf(scene, runner).moveInput = {ground.run, 0.0f, 0.0f};
+
+            float from  = 0.0f, peak = 0.0f;
+            bool thrown = false;
+            game.run(when + 30, [&](int frame) {
+                if (frame == when) {
+                    from = feetOf(scene, runner);
+                    bodyOf(scene, runner).linearVelocity.y += PAD;
+                }
+                if (frame <= when) return;
+                if (frame == when + 1) thrown = controllerOf(scene, runner).jumping;
+                peak = std::max(peak, feetOf(scene, runner));
+            });
+            CHECK(thrown);
+            CHECK(peak - from > PAD * PAD / (2.0f * 9.81f) - 0.05f);
+            // An edge can turn its run upward too, and nothing else adds to the pad.
+            CHECK(peak - from < (PAD * PAD + ground.run * ground.run) / (2.0f * 9.81f));
+        }
+    }
+}
+
 TEST("a character mounts a curb just under or at its step height and stops at one just over, narrow or wide") {
     for (const float radius : {0.2f, 2.0f}) {
         Game game;

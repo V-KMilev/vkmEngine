@@ -88,6 +88,17 @@ void measureMove(Rigidbody& rb, const BodyPose& pose, float step) {
     rb.angularVelocity = Physics::rotationBetween(rb.tickRotation, pose.rotation) / step;
 }
 
+// A character that the game gave a speed off its ground since the last tick is thrown, as by a pad or a blast, however fast it runs. A speed too low for a contact to bounce at leaves it on its ground.
+void throwIfGiven(CharacterController& cc, Rigidbody& rb) {
+    const float given = glm::dot(rb.linearVelocity - rb.tickVelocity, cc.groundNormal);
+    if (!cc.grounded || given <= Physics::RESTITUTION_THRESHOLD) return;
+    // What its walk rises or sinks by, up a step or down a stair, is no part of the throw, as it is none of a jump.
+    rb.linearVelocity.y -= rb.tickVelocity.y - cc.groundVelocity.y;
+    cc.jumping  = true;
+    cc.stepping = false;
+    cc.grounded = false;
+}
+
 // Of a pair that touches in several steps of a tick, the hardest touch has the point and the speed of the hit.
 void hardestTouchesOnly(std::vector<Physics::Touch>& touches) {
     std::stable_sort(touches.begin(), touches.end(), [](const Physics::Touch& x, const Physics::Touch& y) {
@@ -332,7 +343,9 @@ void PhysicsSystem::gatherBody(
 
     // In a replay the pose has already moved, so the live tick's velocity is kept.
     if (motion == Physics::Motion::Kinematic && simulated && !net.isReplaying()) measureMove(rb, pose, tick);
-    Physics::Body body = stepBodyOf(scene, id, rb, posed, pose.position, pose.rotation, m_parts);
+    CharacterController* walker = scene.tryGet<CharacterController>(id);
+    if (walker && simulated) throwIfGiven(*walker, rb);
+    Physics::Body body = stepBodyOf(scene, id, rb, inactive, pose.position, pose.rotation, m_parts);
     body.simulated = simulated;
 
     if (const Physics::Unfit why = Physics::unfit(body, m_parts, params); why != Physics::Unfit::None) {
@@ -528,6 +541,7 @@ void PhysicsSystem::writeBody(Scene& scene, size_t k, bool replaying) {
     }
 
     rb.linearVelocity  = body.linearVelocity;
+    rb.tickVelocity    = body.linearVelocity;
     rb.angularVelocity = body.angularVelocity;
     rb.sleeping        = body.sleeping;
     rb.sleepTimer      = body.sleepTimer;

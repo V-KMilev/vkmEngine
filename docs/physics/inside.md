@@ -49,6 +49,8 @@ What the character does is on [the page for games](using.md#the-character-contro
 
 **The view's glide.** The view takes a jump, a ceiling, a wall and a teleport with the body. The body, with all that the game reads, is where the tick put it.
 
+**What is a throw.** The body's `tickVelocity` is the speed that the tick left it with. What it has more of as the next one begins, the game gave it, and what of that takes it off its ground faster than a contact bounces is a throw (`throwIfGiven`). What an edge or another body does to it within the step is none, or a run over a curb would be one. So whatever puts a speed in place, as a snapshot does, sets both. A throw in the middle of a climb takes over nothing of the climb's rise.
+
 **How a coast goes.** The ground slows it by gravity times the geometric mean of the two bodies' friction. So on ground without friction it goes on, and a slope down speeds it. A wall takes the part going into it, and a step is climbed the way it goes. Off a drop it sails, where a walk steps down. Holding on to a face ends it at once. Standing up or a jump does not.
 
 ## Drawn between ticks

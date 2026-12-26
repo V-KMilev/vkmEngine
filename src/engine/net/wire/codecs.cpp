@@ -101,6 +101,7 @@ void netEncode(const Rigidbody& value, Network::BitWriter& out) {
 
 void netDecode(Rigidbody& value, Network::BitReader& in) {
     value.linearVelocity  = Quantize::readVelocity(in);
+    value.tickVelocity    = value.linearVelocity;
     value.angularVelocity = Quantize::readVelocity(in);
     value.sleeping        = in.readBool();
     value.teleports       = in.readU8();

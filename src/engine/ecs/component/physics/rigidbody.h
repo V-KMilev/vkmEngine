@@ -50,6 +50,7 @@ struct Rigidbody {
     glm::vec3 tickPosition = {0.0f, 0.0f, 0.0f};        ///< Where the last live tick left the body, in world space. A Kinematic body's velocity is measured from here. Not saved.
     glm::quat tickRotation = {1.0f, 0.0f, 0.0f, 0.0f};  ///< The rotation there.
     bool      tickPosed    = false;                     ///< Whether the two hold a pose. False before the first tick and after markTeleport().
+    glm::vec3 tickVelocity = {0.0f, 0.0f, 0.0f};        ///< Its linearVelocity as the last tick left it: what it has more as the next begins, the game gave it. Not saved.
     uint8_t   teleports    = 0;                         ///< How many times markTeleport() was called, counting round. It travels, so every end draws the jump as a cut. Not saved.
     bool      couldMove    = false;                     ///< Whether a tick has run the body while it was not Static, so it may no longer stand where its file has it. Not saved.
 

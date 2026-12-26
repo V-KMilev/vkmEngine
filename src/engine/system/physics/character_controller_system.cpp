@@ -367,39 +367,12 @@ float unseenSpeed(const Stride& stride) {
     return Physics::CONTACT_TOLERANCE / stride.dt;
 }
 
-float leavingSpeed(
-    const CharacterController& cc,
-    const Rigidbody& rb,
-    bool touching,
-    const glm::vec3& normal,
-    const glm::vec3& carry,
-    float slopeLimit
-) {
-    const glm::vec3 overNow = rb.linearVelocity - carry;
-    float leaving = touching ? glm::dot(overNow, normal) : rb.linearVelocity.y;
-    if (touching && glm::dot(rb.blockNormal, Math::WORLD_UP) >= slopeLimit) {
-        leaving = glm::min(leaving, glm::dot(overNow, rb.blockNormal));
-    }
-    if (cc.grounded) {
-        const float offLast = glm::dot(rb.linearVelocity - cc.groundVelocity, cc.groundNormal);
-        leaving = touching ? glm::min(leaving, offLast) : offLast;
-    }
-    return leaving;
-}
-
 // How fast its falling speeds up, in m/s^2.
 float pullOn(const Scene& scene, const Rigidbody& rb) {
     return glm::max(-glm::dot(scene.physics().gravity, Math::WORLD_UP) * rb.gravityScale, 0.0f);
 }
 
-// A body that rises faster than its footing lifts it was thrown. At a step's riser, or at anything walkable besides its ground that its walk runs into, as an edge met deep in it or a ramp, that is the whole speed the last tick set, as what the walk ran into may turn all of it upward.
-bool isThrown(const Scene& scene, const Rigidbody& rb, Footing from, float leaving, float set, float dt) {
-    if (from == Footing::Thrown) return leaving > pullOn(scene, rb) * dt;
-    const bool footed = from == Footing::Grounded || from == Footing::Stepping;
-    return footed && leaving > glm::max(set, Physics::RESTITUTION_THRESHOLD);
-}
-
-// How fast the feet go up or down a step: a whole step in stepClimbTime, and no slower than @p level rises up the steepest slope it walks, so that they keep up with a stair no steeper, down as up.
+// How fast the feet go up a step: a whole step in stepClimbTime, and no slower than @p level rises up the steepest slope it walks, so that they keep up with a stair no steeper.
 float stepRate(const CharacterController& cc, const Probe& probe, const glm::vec3& level) {
     const float lean = std::sqrt(glm::max(1.0f - probe.slopeLimit * probe.slopeLimit, 0.0f));
     const float rise = glm::length(glm::vec2(level.x, level.z)) * lean / glm::max(probe.slopeLimit, glm::epsilon<float>());
@@ -447,19 +420,20 @@ std::optional<Step> stepMet(const CharacterController& cc, const Rigidbody& rb, 
     return findStep(body.probe, glm::normalize(along), cc.stepHeight);
 }
 
-// A climb starts from the footing that the last tick left, and what it runs into decides how fast a lift is a throw. A coast goes the way the last tick left it, as the contact has taken its speed into the step.
-Footing footingNow(const CharacterController& cc, const Rigidbody& rb, const Body& body, Stride& stride, float leaving) {
+// A climb starts from the footing that the last tick left. A coast goes the way the last tick left it, as the contact has taken its speed into the step. @p rising is how fast it leaves what it touches.
+Footing footingNow(
+    const CharacterController& cc,
+    const Rigidbody& rb,
+    const Body& body,
+    Stride& stride,
+    float rising
+) {
     if (cc.climbing) return Footing::Climbing;
+    if (stride.from == Footing::Thrown && rising > pullOn(body.probe.scene, rb) * stride.dt) return Footing::Thrown;
     const glm::vec3 way = wayOf(cc, stride);
     const bool climbs   = stride.from == Footing::Stepping && climbGoesOn(cc, rb, body, stride);
     // Up there, a further step is climbed on.
-    std::optional<Step> met;
-    if (!climbs || upThere(cc, body.probe)) met = stepMet(cc, rb, body, stride, way);
-    const bool ranInto = stride.from == Footing::Stepping || met || stride.rolledOn;
-    const float rise   = stride.from == Footing::Stepping ? stepRate(cc, body.probe, cc.stepVelocity) : 0.0f;
-    const float set    = ranInto ? std::hypot(cc.measuredSpeed, rise) : 0.0f;
-    if (isThrown(body.probe.scene, rb, stride.from, leaving, set, stride.dt)) return Footing::Thrown;
-    stride.step = met;
+    if (!climbs || upThere(cc, body.probe)) stride.step = stepMet(cc, rb, body, stride, way);
     if (stride.step || climbs) return Footing::Stepping;
     return stride.touching ? Footing::Grounded : Footing::Airborne;
 }
@@ -503,8 +477,8 @@ Stride standOn(Scene& scene, CharacterController& cc, const Rigidbody& rb, const
     // Steering is relative to the ground, so its velocity is taken off here and added again afterwards.
     Carry carry;
     if (stride.touching && body.probed) carry = carriedBy(scene, rb.supportBody, body.probe.feet, normal);
-    const float leaving = leavingSpeed(cc, rb, stride.touching, normal, carry.velocity, body.probe.slopeLimit);
-    stride.footing  = footingNow(cc, rb, body, stride, leaving);
+    const float rising = stride.touching ? glm::dot(rb.linearVelocity - carry.velocity, normal) : rb.linearVelocity.y;
+    stride.footing  = footingNow(cc, rb, body, stride, rising);
     stride.grounded = stride.footing == Footing::Grounded || stride.footing == Footing::Stepping;
     if (stride.footing == Footing::Stepping) {
         // A climb is on the step that it climbs, which carries it.
@@ -830,7 +804,8 @@ void CharacterControllerSystem::steer(
     // A tick that is run again was seen already.
     if (!ctx.net.isReplaying()) glideOn(cc, rb, body, stride);
     noteWay(cc, rb, body, stride);
-    // Off its ground, or coasting, the body rubs what it touches as any body does.
+    rb.tickVelocity = rb.linearVelocity;
+    // Coasting, the body rubs its ground as any body does.
     cc.walkVelocity = cc.walkOf(rb.linearVelocity);
 }
 
