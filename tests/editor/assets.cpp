@@ -228,6 +228,7 @@ TEST("a dropped model comes in as one step with the files it names, and without 
     const std::string material = "assets/models/tile/tile.obj:mat0";
     CHECK(lists(table.namesOf(AssetType::Mesh), mesh));
     CHECK(lists(table.namesOf(AssetType::Material), material));
+    table.saveChanges();
     table.open();
     const std::optional<TableRow> meshRow     = table.find(mesh, "");
     const std::optional<TableRow> materialRow = table.find(material, "");
@@ -505,7 +506,9 @@ TEST("the Assets window lists an asset once it is added or renamed, a prefab too
     openRow("Prefabs");
     CHECK(look().words.find("No prefabs yet") != std::string::npos);
     const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    desk.state.document.commands.endGesture();
     REQUIRE(saveAsPrefab(desk.ec, crate));
+    desk.state.document.commands.endGesture();
     const std::string saved = fs::path(listPrefabs().front()).stem().string();
     const Seen prefabs = look();
     CHECK(prefabs.words.find("No prefabs yet") == std::string::npos);

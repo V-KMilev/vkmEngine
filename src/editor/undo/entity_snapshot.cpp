@@ -5,9 +5,7 @@
 
 #include "ecs/scene.h"
 #include "ecs/hierarchy_operations.h"
-#include "ecs/prefab_instances.h"
 #include "ecs/references.h"
-#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/script/script_component.h"
 #include "io/scene/scene_component_types.h"
 #include "undo/command.h"
@@ -26,8 +24,6 @@ SubtreeSnapshot SubtreeSnapshot::capture(const Scene& scene, EntityId root) {
         s.rootParent = node->parent();
         s.rootNext   = node->nextSibling();
     }
-    const EntityId owner = Prefab::instanceRootOf(scene, s.rootParent);
-    if (owner) s.prefab = scene.get<PrefabInstance>(owner).source;
     s.entities = HierarchyOperations::collectSubtree(scene, root);
     s.parents.reserve(s.entities.size());
     for (const EntityId id : s.entities) {

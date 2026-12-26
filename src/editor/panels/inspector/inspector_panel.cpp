@@ -295,8 +295,7 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
     ImGui::BeginDisabled(unbuilt);
     if (ImGui::Button("Apply to Prefab")) chosen = InstanceChoice::Apply;
     ImGui::EndDisabled();
-    const char* applyTip = "Write this instance, overrides and all, over its prefab: every instance takes them. "
-        "Undo cannot bring the old prefab back.";
+    const char* applyTip = "Write this instance, overrides and all, over its prefab: every instance takes them";
     if (unbuilt) applyTip = "The prefab could not be opened, so there is nothing to write over it";
     if (playing) applyTip = "Stop the play session first";
     ImGui::SetItemTooltip("%s", applyTip);

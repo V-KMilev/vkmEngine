@@ -38,7 +38,6 @@ class DestroySubtreeCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this) + m_snap.heapBytes(); }
-        bool addresses(EntityId entity) const override { return m_snap.contains(entity); }
         void forEachScript(const std::function<void(ScriptComponent&)>& fn) override {
             m_snap.forEachScript(fn);
         }
@@ -73,7 +72,6 @@ class CreateSubtreeCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this) + m_snap.heapBytes(); }
-        bool addresses(EntityId entity) const override { return m_snap.contains(entity); }
         void forEachScript(const std::function<void(ScriptComponent&)>& fn) override {
             m_snap.forEachScript(fn);
         }
@@ -108,10 +106,7 @@ class SubtreeReplaceCommand : public Command {
         void undo(Scene& scene, EditorState& state) override { swap(scene, state, m_after, m_before); }
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this) + m_before.heapBytes() + m_after.heapBytes(); }
-        bool addresses(EntityId entity) const override {
-            return m_before.contains(entity) || m_after.contains(entity);
-        }
-        /// Not when it holds the whole instance, which is built again when it comes back.
+        /// Not when either version is a whole instance, which is built again when it comes back.
         bool restoresBuild(EntityId entity) const override;
         void forEachScript(const std::function<void(ScriptComponent&)>& fn) override {
             m_before.forEachScript(fn);
@@ -166,10 +161,6 @@ class ReparentCommand : public Command {
         void undo(Scene&, EditorState&) override;
         const char* label() const override { return m_label; }
         size_t bytes() const override { return sizeof(*this); }
-        /// Undo or redo could put the child under either parent.
-        bool addresses(EntityId entity) const override {
-            return m_child == entity || m_before.place.parent == entity || m_after.place.parent == entity;
-        }
 
     private:
         EntityId    m_child;

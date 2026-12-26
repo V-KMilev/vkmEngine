@@ -6,6 +6,7 @@
 #include <charconv>
 #include <filesystem>
 #include <initializer_list>
+#include <ios>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,6 +37,7 @@
 #include "io/scene/scene_components.h"
 #include "io/scene/scene_serializer.h"
 #include "io/scene/unread_keys.h"
+#include "io/whole_file_write.h"
 
 namespace Vkm::Engine::Prefab {
 
@@ -134,6 +136,12 @@ struct ReadPrefab {
 // By resolved path. g_readLock protects them, because a scene's load reads prefabs off the frame.
 std::unordered_map<std::string, ReadPrefab> g_read;
 std::mutex                                  g_readLock;
+
+// Before a write. Some file systems store the time of a write so coarsely that the change would not be noticed.
+void forgetRead(const std::filesystem::path& file) {
+    const std::lock_guard<std::mutex> lock(g_readLock);
+    g_read.erase(file.string());
+}
 
 ReadPrefab readPrefab(const std::string& path) {
     if (path.empty()) {
@@ -522,15 +530,21 @@ bool save(Scene& scene, EntityId root, const std::string& path, const ResourceMa
     for (size_t i = 1; i < subtree.size(); ++i) doc["entities"][i]["uid"] = numbering.uids[i];
     doc["nextUid"] = numbering.next;
 
-    // Even if the write fails. Some file systems store the time of a write so coarsely that the change would not be noticed.
-    {
-        const std::lock_guard<std::mutex> lock(g_readLock);
-        g_read.erase(file.string());
-    }
+    forgetRead(file);
     if (!writeJsonFile(file, doc, "Prefab")) return false;
 
     makeInstance(scene, subtree, numbering.uids, path);
     LOG_INFO("Saved prefab '%s' (%zu entities)", path.c_str(), subtree.size());
+    return true;
+}
+
+bool writeText(const std::string& path, const std::string& text) {
+    const std::filesystem::path file = Roots::resolveProjectPath(path);
+    forgetRead(file);
+    WholeFileWrite out(file, std::ios::binary, "Prefab");
+    out.stream() << text;
+    if (!out.commit()) return false;
+    WholeFileWrite::flushBehind(file);
     return true;
 }
 

@@ -20,7 +20,7 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hierarchy.h"
-#include "ecs/hierarchy_operations.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
 #include "io/project/roots.h"
@@ -244,18 +244,29 @@ TEST("the scene shows as saved exactly while it is as its file, whatever steps a
     createNewMaterial(desk.resources(), desk.state);
     moveTo(desk, cube, 3.0f);
     undo(desk.ec);
-
-    const EntityId still = createEntity(desk.ec, EntityKind::Cube);
-    history.endGesture();
-    REQUIRE(!history.isDirty());
-    CHECK(history.undoDepth() == 1);
     CHECK(history.isDirty());
 
+    const auto rename = [&](const char* name) {
+        {
+            EditScope<Name> named(desk.ec, cube, "Rename");
+            *named = makeName(name);
+        }
+        history.endGesture();
+    };
     desk.session.save(desk.ec.frame, desk.state);
     REQUIRE(!history.isDirty());
-    history.forget({still});
-    CHECK(history.undoDepth() == 0);
+    const size_t depth = history.undoDepth();
+    // The newest step is then that of the save again, but the cube keeps its new name.
+    rename("Crate");
     history.forget({cube});
+    CHECK(history.undoDepth() == depth);
+    CHECK(history.isDirty());
+
+    rename("Box");
+    desk.session.save(desk.ec.frame, desk.state);
+    REQUIRE(!history.isDirty());
+    history.forget({cube});
+    CHECK(history.undoDepth() == depth);
     CHECK(!history.isDirty());
 }
 

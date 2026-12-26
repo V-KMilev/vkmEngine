@@ -46,11 +46,11 @@ A prefab is an entity, with all under it, kept in a file to be used many times. 
 - **A field that picks an entity is disabled inside an instance,** because an override cannot name an entity.
 - **A behavior's values are the prefab's.** One that you change inside an instance plays, but the scene does not save it, as its card says. **Apply to Prefab** keeps it, for every instance.
 
-**Save as Prefab** writes the selection into a new file of the project's `prefabs/` and makes it an instance. Of an instance it makes a second prefab, and the first stays as it is. A prefab cannot refer to an entity outside it, so this save and an Apply clear such a reference, in the instance too, and say so. Undo does not bring it back, but once you **Unpack** the instance you can set it again. An instance that you place from the Assets window has the turn and the scale that the prefab's root was saved with.
+**Save as Prefab** writes the selection into a new file of the project's `prefabs/` and makes it an instance. Of an instance it makes a second prefab, and the first stays as it is. A prefab cannot refer to an entity outside it, so this save and an Apply clear such a reference, in the instance too, and say so. Once you **Unpack** the instance you can set it again. An instance that you place from the Assets window has the turn and the scale that the prefab's root was saved with.
 
-**To edit a prefab, change an instance and use Apply to Prefab** on its **Prefab Instance** card. Every other instance in the open scene then takes the change and keeps its own overrides. Undo cannot take an Apply back. The card also takes the overrides back (**Revert All**), or turns the instance into plain entities (**Unpack**).
+**To edit a prefab, change an instance and use Apply to Prefab** on its **Prefab Instance** card. Every other instance in the open scene then takes the change and keeps its own overrides. Undo takes an Apply back, in the prefab's file too. The card also takes the overrides back (**Revert All**), or turns the instance into plain entities (**Unpack**).
 
-Save as Prefab and Apply to Prefab also save the materials and the terrains that the prefab uses, and leave every other unsaved change as it is. An undo can bring back a part that the prefab no longer has, such as one that you deleted before an Apply. The scene does not save it, so the editor says how to keep it.
+Save as Prefab and Apply to Prefab also save the materials and the terrains that the prefab uses, and leave every other unsaved change as it is. An undo of either brings back the prefab's file as it was, and leaves those of the materials and the terrains. A new prefab's file goes, but not while a saved scene names it. A file that another program has changed since stays as it is, and the editor says so.
 
 ## Assets
 

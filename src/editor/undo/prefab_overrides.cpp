@@ -160,7 +160,6 @@ class PrefabOverrideCommand : public Command {
             return sizeof(*this) + capacityBytes(m_before) + capacityBytes(m_after);
         }
         bool tryMerge(Command& incoming) override;
-        bool addresses(EntityId entity) const override { return m_target.root == entity; }
 
     private:
         void install(Scene& scene, EditorState& state, const std::vector<PrefabOverride>& entries);

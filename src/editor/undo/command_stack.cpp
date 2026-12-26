@@ -133,13 +133,10 @@ void CommandStack::unpark() {
     ++m_revision;
 }
 
-void CommandStack::forget(
-    const std::vector<EntityId>& entities,
-    bool (Command::*asked)(EntityId) const
-) {
+void CommandStack::forget(const std::vector<EntityId>& rebuilt) {
     const auto outlived = [&](const Step& step) {
-        for (const EntityId entity : entities) {
-            if ((step.command.get()->*asked)(entity)) return true;
+        for (const EntityId part : rebuilt) {
+            if (step.command->restoresBuild(part)) return true;
         }
         return false;
     };
@@ -158,10 +155,10 @@ void CommandStack::forget(
         m_live.saved   = m_live.top();
         m_live.changed = dirty;
         LOG_DEBUG(
-            "Forgot %zu step(s) addressing %zu entit%s (undo %zu, redo %zu)",
+            "Forgot %zu step(s) of the last build of %zu entit%s (undo %zu, redo %zu)",
             dropped,
-            entities.size(),
-            entities.size() == 1 ? "y" : "ies",
+            rebuilt.size(),
+            rebuilt.size() == 1 ? "y" : "ies",
             toUndo.size(),
             toRedo.size()
         );

@@ -96,6 +96,17 @@ namespace Prefab {
     bool save(Scene& scene, EntityId root, const std::string& path, const ResourceManager& resources);
 
     /**
+     * @brief Write the file of a prefab as a text that it had before.
+     *
+     * The instances follow with refresh().
+     *
+     * @param path Relative to the project or absolute.
+     * @param text The whole file.
+     * @return False, after logging why, when the file could not be written. The old one then stays.
+     */
+    bool writeText(const std::string& path, const std::string& text);
+
+    /**
      * @brief The document of a prefab.
      *
      * The file is parsed again only after it has changed, and in a packaged game never. Any thread may call this.
