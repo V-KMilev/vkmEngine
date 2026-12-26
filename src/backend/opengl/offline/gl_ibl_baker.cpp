@@ -12,6 +12,7 @@
 
 #include "convention/gl_bindings.h"
 #include "offline/capture/gl_cube_convolver.h"
+#include "offline/gl_clouds.h"
 #include "storage/light/gl_atmosphere.h"
 #include "storage/light/gl_ibl.h"
 #include "gl_screen_triangle.h"
@@ -106,60 +107,61 @@ void GLIBLBaker::begin(const GLTexturePlace& image, std::string name) {
 }
 
 void GLIBLBaker::paintSky(
+    int face,
     const SkyParams& sky,
     const GLAtmosphere& atmosphere,
+    const GLClouds& clouds,
     GLCubeConvolver::Target& target
 ) {
     m_sky.bind();
-    GLAtmosphere::setSky(m_sky, sky, sky.sunIlluminance);
+    GLAtmosphere::setSky(m_sky, sky, 1.0f);
     m_sky.setUniform3fv("u_sunDir",        sky.sunDir);
     m_sky.setUniform3fv("u_nightRadiance", sky.nightRadiance);
     m_sky.setUniform3fv("u_moonDir",       sky.moonDir);
     m_sky.setUniform1f("u_moonHalo",       sky.moonHalo);
+    m_sky.setUniform1f("u_throughRain",    sky.throughRain);
     atmosphere.bindTransmittance(GLBindings::BakeTextureSlots::TRANSMITTANCE);
     atmosphere.bindMultiScattering(GLBindings::BakeTextureSlots::MULTISCATTERING);
-    // Its faces share the convolver's unit cube and 90-degree projection.
+    const bool fades = false;
+    clouds.set(m_sky, sky.cloudLight, fades);
+    // It shares the convolver's unit cube and 90-degree projection.
     m_sky.setUniformMatrix4fv("u_projection", m_convolver.projection());
-    for (int face = 0; face < 6; ++face) {
-        m_sky.setUniformMatrix4fv("u_view", m_convolver.faceView(face));
-        target.attachSourceFace(face);
-        m_convolver.cube().draw();
-    }
+    m_sky.setUniformMatrix4fv("u_view", m_convolver.faceView(face));
+    target.attachSourceFace(face);
+    m_convolver.cube().draw();
 }
 
 FrameJob::Piece GLIBLBaker::nextPiece() const {
-    if (m_next > 0) return GLCubeConvolver::pieceOf(m_steps[static_cast<size_t>(m_next - 1)]);
-    constexpr auto FACE = static_cast<uint64_t>(GLIBL::ENV_SIZE);
-    return {PAINT_METER, 6 * FACE * FACE, true};
+    if (!painting()) return GLCubeConvolver::pieceOf(m_steps[static_cast<size_t>(m_next - FACES)]);
+    constexpr auto SIZE = static_cast<uint64_t>(GLIBL::ENV_SIZE);
+    return {PAINT_METER, (m_fromImage ? FACES : 1) * SIZE * SIZE, true};
 }
 
-bool GLIBLBaker::advance(GLIBL& ibl, const GLAtmosphere& atmosphere) {
+bool GLIBLBaker::advance(GLIBL& ibl, const GLAtmosphere& atmosphere, const GLClouds& clouds) {
     if (!baking()) return false;
 
-    const int step = m_next++;
     ibl.makeBack();
     bakeState();
     ibl.bindCaptureFbo();
     BackTarget target(ibl);
-    if (step > 0) {
-        m_convolver.run(m_steps[static_cast<size_t>(step - 1)], target);
+    if (!painting()) {
+        m_convolver.run(m_steps[static_cast<size_t>(m_next++ - FACES)], target);
     } else if (m_fromImage) {
         m_convolver.paint(m_image, target);
         LOG_INFO("IBL baking from '%s'", m_imageName.c_str());
         m_image = {};
+        m_next  = FACES;
     } else {
-        paintSky(m_target, atmosphere, target);
+        paintSky(m_next++, m_target, atmosphere, clouds, target);
     }
 
-    if (baking()) return false;
-    ibl.swap();
-    return true;
+    return !baking();
 }
 
-void GLIBLBaker::warm(const SkyParams& sky, const GLAtmosphere& atmosphere) {
+void GLIBLBaker::warm(const SkyParams& sky, const GLAtmosphere& atmosphere, const GLClouds& clouds) {
     TexelTarget target;
     bakeState();
-    paintSky(sky, atmosphere, target);
+    for (int face = 0; face < FACES; ++face) paintSky(face, sky, atmosphere, clouds, target);
     const Vkm::OpenGL::Texture image("ibl_warm_image", {GL_TEXTURE_2D_ARRAY, GL_RGBA16F, 1, 1, 1, 1});
     m_convolver.paint({&image, 0}, target);
     // The mirror level, which the prefilter's program draws, and the irradiance's faces.

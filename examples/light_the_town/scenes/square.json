@@ -17858,7 +17858,8 @@
       "changeSeconds": 20.0,
       "gusts": 0.5,
       "windDirection": 0.0,
-      "windSpeed": 0.0
+      "windSpeed": 0.0,
+      "clouds": 0.0
     }
   },
   "physics": {

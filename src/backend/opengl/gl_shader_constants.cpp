@@ -16,6 +16,8 @@
 #include "frame/gl_object_buffer.h"
 #include "frame/light/gl_shadow_shape.h"
 #include "frame/water/gl_water.h"
+#include "frame/gl_weather.h"
+#include "offline/gl_clouds.h"
 #include "offline/gl_irradiance_baker.h"
 #include "offline/gl_lightmap_baker.h"
 #include "pass/light/gl_gtao_pass.h"
@@ -38,6 +40,7 @@
 #include "core/frame/water/swell.h"
 #include "core/frame/water/wave_spectrum.h"
 #include "core/frame/water/wave_surface.h"
+#include "core/frame/weather/clouds.h"
 #include "core/frame/weather/wind.h"
 #include "io/project/render_settings.h"
 #include "resource/asset/material_asset.h"
@@ -97,7 +100,17 @@ void writeWeather(std::ostream& out) {
     out << "const int   GUST_WAVES              = " << Wind::GUST_WAVES << ";\n"
         << "const float WIND_STRONG             = " << number(Wind::STRONG) << ";\n"
         << "const float WIND_MOST               = " << number(Wind::MOST) << ";\n"
-        << "const float WIND_FLUTTER            = " << number(Wind::FLUTTER) << ";\n";
+        << "const float WIND_FLUTTER            = " << number(Wind::FLUTTER) << ";\n"
+        << "const float CLOUD_FOOT              = " << number(Clouds::FOOT) << ";\n"
+        << "const float CLOUD_TOP               = " << number(Clouds::TOP) << ";\n"
+        << "const float CLOUD_MIDDLE            = " << number(Clouds::MIDDLE) << ";\n"
+        << "const float CLOUD_GLOW              = " << number(Clouds::GLOW) << ";\n"
+        << "const float CLOUD_THROUGH           = " << number(Clouds::THROUGH) << ";\n"
+        << "const float CLOUD_AIR               = " << number(Clouds::AIR) << ";\n"
+        << "const float CLOUD_COVER_TILE        = " << number(GLWeather::CLOUD_TILE) << ";\n"
+        << "const float CLOUD_BODY_TILE         = " << number(GLClouds::BODY_TILE) << ";\n"
+        << "const float CLOUD_EDGE_TILES        = " << number(GLClouds::EDGE_TILES) << ";\n"
+        << "const float CLOUD_SUN_MOST          = " << number(GLClouds::SUN_MOST) << ";\n";
 }
 
 void writePasses(std::ostream& out) {

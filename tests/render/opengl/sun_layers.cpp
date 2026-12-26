@@ -154,6 +154,28 @@ TEST("frames that plan no shadow, as those behind the loading screen, cost the s
     CHECK(castersOf(walk.plan) == (std::set<uint32_t>{MIDDLE, MIDDLE + 1}));
 }
 
+TEST("under a closed cover the sun draws no tile of what moves, while its layers are kept for when the sky opens") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    Lit lit;
+    GLShadowPlan plan;
+    lit.build(plan, world.objects, stage.mirror);
+    const size_t clear = plan.jobs2D().size();
+
+    lit.weather().clouds.cover = 1.0f;
+    lit.standAt({40.0f, 6.0f, 14.0f});
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear - NUM_CASCADES);
+    CHECK(!plan.layerJobs().empty());
+
+    lit.weather().clouds.cover = 0.9f;
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear);
+    CHECK(plan.layerJobs().empty());
+}
+
 TEST("a fixed caster whose mesh is replaced by a smaller one, as ground dug away out of view, casts as its old copy until the new one is up or it is given another level of detail, and from that frame none of the sun's layers shows the old one") {
     Stage stage;
     const auto shaped = [&](const glm::vec3& size) {

@@ -146,6 +146,23 @@ TEST("the air has moved by as much as the wind blew, whenever it is asked, throu
     CHECK(course.at(107.0).now == course.to);
 }
 
+TEST("the clouds drift on a still day and faster with the wind, and gather over the seconds of the change") {
+    WeatherCourse course;
+    course.from      = windy(0.0f, 0.0f, 0.0f);
+    course.to        = windy(10.0f, 90.0f, 8.0f);
+    course.to.clouds = 0.8f;
+    course.start     = 100.0;
+    const auto drift = [&](double seconds) { return course.at(seconds + 1.0).clouds.travel - course.at(seconds).clouds.travel; };
+    const glm::dvec2 still = drift(50.0);
+    CHECK(glm::length(still) > 1.0);
+    // The wind blows toward +X.
+    CHECK(drift(200.0).x > still.x + 10.0);
+    CHECK_NEAR(drift(200.0).y, still.y, 1e-3);
+    CHECK(course.at(100.0).clouds.cover == 0.0f);
+    CHECK_NEAR(course.at(104.0).clouds.cover, 0.4f, 1e-4f);
+    CHECK(course.at(108.0).clouds.cover == 0.8f);
+}
+
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {
     Wind wind;
     wind.velocity = {3.0f, -8.0f};

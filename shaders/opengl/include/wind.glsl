@@ -1,10 +1,6 @@
-/** The wind, and how it bends a plant. WeatherBlock is WeatherUBO (frame/gl_weather.h). The gusts are Wind::at's (core/frame/weather/wind.cpp), term for term, and Wind::roomToSway holds the most that windBends moves a point. */
+/** The wind, and how it bends a plant. The gusts are Wind::at's (core/frame/weather/wind.cpp), term for term, and Wind::roomToSway holds the most that windBends moves a point. */
 
-layout(std140, binding = UBO_WEATHER) uniform WeatherBlock {
-    vec4 wind;                 ///< xy the way it blows along X and Z, z its speed between the gusts, w how much a gust adds.
-    vec4 gusts[GUST_WAVES];
-    vec4 flutter;
-} u_weather;
+#include "weather.glsl"
 
 /// The wind's speed at @p point on the XZ plane, its gusts included.
 float windSpeedAt(vec2 point) {

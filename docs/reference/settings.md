@@ -62,6 +62,7 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 | `anisotropy` | `float` | `0.7` | -0.95 to 0.95 | How much it scatters forward, toward the light |
 | `albedo` | `glm::vec3` | `{0.8, 0.85, 1}` |  | The tint of the light it scatters |
 | `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
+| `clouds` | `float` | `0` | 0 to 1 | How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only |
 | `windDirection` | `float` | `0` | -360 to 360 | Degrees round from +Z toward +X: the way the wind blows |
 | `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |
 | `changeSeconds` | `float` | `20` | 0 to 600 | How long the weather takes to become this one |

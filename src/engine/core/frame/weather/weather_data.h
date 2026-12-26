@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/frame/weather/clouds.h"
 #include "core/frame/weather/wind.h"
 #include "ecs/settings/weather_settings.h"
 
@@ -13,6 +14,7 @@ namespace Vkm::Engine {
 struct WeatherData {
     WeatherSettings now;  ///< On its way to what is asked for (Environment::weather), or there.
     Wind            wind;
+    Clouds          clouds;
 };
 
 } // namespace Vkm::Engine

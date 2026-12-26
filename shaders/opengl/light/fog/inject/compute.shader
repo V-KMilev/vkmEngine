@@ -118,7 +118,7 @@ void main() {
         float lit  = light.color.w * (sun
             ? phase(dot(V, light.direction.xyz))
             : lampScatter(light, type, worldP, V, from, to, radius, at));
-        if (lit <= 0.0) continue;
+        if (lit <= 0.0 || (sun && coverClosed())) continue;
         int   reads = sun ? SUN_READS : 1;
         float open  = 0.0;
         for (int k = 0; k < reads; ++k) {

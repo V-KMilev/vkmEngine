@@ -20,6 +20,7 @@
 #include "base/math/aabb.h"
 #include "core/frame/camera_data.h"
 #include "core/frame/render_objects.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/component/light/light.h"
 #include "ecs/settings/environment.h"
 #include "frame/light/gl_shadow_plan.h"
@@ -91,9 +92,12 @@ class Lit {
             uint32_t tileRes = TILE_RES
         ) {
             show(objects);
-            plan.build(m_view, mirror, tileRes);
+            plan.build(m_view, mirror, tileRes, m_view.weather.clouds.sunlight() > 0.0f);
             plan.finishCull();
         }
+
+        /// The weather over them: none unless a test asks for some.
+        Engine::WeatherData& weather() { return m_view.weather; }
 
         /// The view, of the objects last shown.
         const Engine::RenderView& view() const { return m_view; }

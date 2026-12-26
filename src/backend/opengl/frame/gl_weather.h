@@ -26,12 +26,14 @@ struct ShownClouds {
 /**
  * @brief The weather as the shaders read it.
  *
- * Matches WeatherBlock in shaders/opengl/include/wind.glsl, in std140.
+ * Matches WeatherBlock in shaders/opengl/include/weather.glsl, in std140.
  */
 struct WeatherUBO {
     glm::vec4                               wind    = glm::vec4(0.0f);  ///< xy: the way the wind blows along X and Z, of length 1. z: its speed between the gusts, in m/s; 0 is still air. w: Wind::gusts.
     std::array<glm::vec4, Wind::GUST_WAVES> gusts{};                    ///< Wind::gustWaves().
-    glm::vec4                               flutter = glm::vec4(0.0f);  ///< xyz: how far on the leaves' flutter is, in radians.
+    glm::vec4                               flutter = glm::vec4(0.0f);  ///< How far on the leaves' flutter is, in radians: along X and Z in a light wind, then in the hardest.
+    glm::vec4                               clouds  = glm::vec4(0.0f);  ///< cloudDrift(), over the scene's zero.
+    glm::vec4                               cover   = glm::vec4(0.0f);  ///< x: Clouds::cover. y: Clouds::shade().
 };
 
 /**
@@ -40,6 +42,9 @@ struct WeatherUBO {
  * A bake shares its programs with the frame, and must not keep a tree as a gust bent it.
  */
 class GLWeather {
+    public:
+        static constexpr float CLOUD_TILE = 16 * 5200.0f;  ///< What the pattern of where clouds stand repeats after, in meters.
+
     public:
         GLWeather();
         ~GLWeather();
@@ -61,6 +66,15 @@ class GLWeather {
 
         /// Bind still air.
         void bindStill() const;
+
+        /**
+         * @brief How far the two halves of the pattern of where clouds stand have drifted, for cloudOver() in shaders/opengl/include/clouds.glsl.
+         *
+         * @param travel How far they have been carried (Clouds::travel), in meters along X and Z.
+         * @param eye    From where the pattern is counted. The small clouds drift slower than the large ones, over an eye that both have in common.
+         * @return In tiles of the pattern: the large clouds' xy, the small ones' zw.
+         */
+        static glm::vec4 cloudDrift(const glm::dvec2& travel, const glm::dvec2& eye);
 
     private:
         Vkm::OpenGL::Block<WeatherUBO> m_block{"weather"};

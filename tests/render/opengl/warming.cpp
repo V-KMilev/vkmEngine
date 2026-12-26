@@ -158,7 +158,8 @@ class Watch {
 
 EntityId everything(Scene& scene, ResourceManager& r) {
     const Yard seen = yard(scene, r);
-    scene.environment().fog.enabled = true;
+    scene.environment().fog.enabled    = true;
+    scene.environment().weather.clouds = 0.5f;
     const Shapes shapes(r);
 
     MaterialAsset clear;

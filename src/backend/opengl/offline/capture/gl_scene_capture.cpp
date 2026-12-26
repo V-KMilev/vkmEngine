@@ -20,6 +20,7 @@
 #include "frame/gl_object_buffer.h"
 #include "asset/gl_asset_mirror.h"
 #include "offline/gl_bake_frame.h"
+#include "offline/gl_clouds.h"
 #include "base/math/frustum.h"
 #include "core/frame/camera_data.h"
 #include "ecs/component/render/camera.h"
@@ -106,6 +107,7 @@ void GLSceneCapture::drawSky(const glm::mat4& projection, float intensity) {
     m_skybox.setUniform1f("u_iblIntensity", intensity);
     m_skybox.setUniform1i("u_hasSun", 0);
     m_skybox.setUniform1i("u_hasFog", 0);
+    GLClouds::setNone(m_skybox);
     // The skybox projects by its own matrix: an orthographic camera's sky takes a perspective one.
     m_skybox.setUniformMatrix4fv("u_skyProjection", projection);
     m_cube.draw();

@@ -117,6 +117,7 @@ void drawFogCard(CardContext& card, const Environment& env) {
 void drawWeatherCard(CardContext& card, const Environment& env) {
     worldCard(card, {"Weather", EditorIcon::Fog, "Edit Weather"}, env, [&](Rows<Environment>& c) {
         c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+            weather.row<&WeatherSettings::clouds>();
             weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
             weather.row<&WeatherSettings::windDirection>("%.0f deg");
             weather.row<&WeatherSettings::gusts>();

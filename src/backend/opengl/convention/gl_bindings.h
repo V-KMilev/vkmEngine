@@ -16,7 +16,7 @@ namespace Vkm::Engine {
  */
 #define VKM_GL_BINDINGS(X)                                                                                                                                                \
     X(UBOBindingPoints,       MATERIAL,              0,  UBO_MATERIAL,                        Per-material PBR properties)                                                \
-    X(UBOBindingPoints,       WEATHER,               1,  UBO_WEATHER,                         The scene weather: its wind (WeatherBlock))                                 \
+    X(UBOBindingPoints,       WEATHER,               1,  UBO_WEATHER,                         The scene weather (WeatherBlock))                                           \
     X(UBOBindingPoints,       CAMERA,                2,  UBO_CAMERA,                          CameraBlock: matrices + position + viewport + planes)                       \
     X(UBOBindingPoints,       SHADOW,                3,  UBO_SHADOW,                          Shadow casters (cascades / spot / cube))                                    \
     X(UBOBindingPoints,       PROBES,                4,  UBO_PROBES,                          Reflection-probe boxes + layers (ProbeBlock))                               \
@@ -75,6 +75,10 @@ namespace Vkm::Engine {
     X(BakeTextureSlots,       TRANSMITTANCE,         1,  BAKE_SLOT_TRANSMITTANCE,             The atmosphere transmittance table (u_transmittance))                       \
     X(BakeTextureSlots,       MULTISCATTERING,       2,  BAKE_SLOT_MULTISCATTERING,           The atmosphere multiple-scattering table (u_multiScattering))               \
     X(SkyTextureSlots,        VIEW,                  0,  SKY_SLOT_VIEW,                       The sky-view table the skybox draws the sky from (u_skyViewLut))            \
+    X(CloudTextureSlots,      BODY,                  0,  CLOUD_SLOT_BODY,                     The body of the clouds a dome is drawn from (u_body))                         \
+    X(CloudTextureSlots,      EDGE,                  1,  CLOUD_SLOT_EDGE,                     What frays their edges (u_edge))                                              \
+    X(CloudTextureSlots,      DOMES,                 3,  CLOUD_SLOT_DOMES,                    The domes of clouds laid over a sky (u_cloudDomes))                           \
+    X(CloudTextureSlots,      COVER,                 13, CLOUD_SLOT_COVER,                    Where clouds stand (u_cloudCover) - GRADING unit: the composite reads no light)\
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \

@@ -33,7 +33,7 @@ void GLAtmospherePass::execute(GLFrameContext& ctx) {
     namespace Groups = GLBindings::ComputeGroups;
 
     if (settings.showSkybox) {
-        GLAtmosphere::setSky(m_skyView, sky, sky.sunIlluminance);
+        GLAtmosphere::setSky(m_skyView, sky, 1.0f);
         m_skyView.setUniform1f("u_sunZenithCos", sky.sunDir.y);
         ctx.atmosphere.bindSkyViewImage(0, GL_WRITE_ONLY);
         m_skyView.dispatch(
@@ -46,7 +46,7 @@ void GLAtmospherePass::execute(GLFrameContext& ctx) {
     // The skybox draws the sky at its intensity, so the air a surface fades into does too.
     const float depth = std::min(ctx.view.camera.zFar, GLAtmosphere::AERIAL_PERSPECTIVE_REACH);
     ctx.atmosphere.setAerialDepth(depth);
-    GLAtmosphere::setSky(m_aerialPerspective, sky, sky.sunIlluminance * settings.intensity);
+    GLAtmosphere::setSky(m_aerialPerspective, sky, settings.intensity);
     m_aerialPerspective.setUniform3fv("u_sunDir", sky.sunDir);
     m_aerialPerspective.setUniform1f("u_airDepth", depth);
     ctx.atmosphere.bindAerialPerspectiveImage(0, GL_WRITE_ONLY);

@@ -28,6 +28,11 @@ struct SkyParams {
     glm::vec3 moonDir{0.0f, 1.0f, 0.0f};  ///< Direction TO the moon, normalized.
     float     moonHalo = 0.0f;            ///< Radiance of the glow around the moon, not the disc itself.
 
+    glm::vec3 cloudLight{0.0f};    ///< The light of the sun or the moon on the clouds.
+    glm::vec4 closed{0.0f};        ///< rgb: the light that a closed cover of clouds sends down. w: Clouds::closed().
+    float     throughRain = 1.0f;  ///< The share of the light low in the sky that comes through the rain.
+    uint64_t  clouds      = 0;     ///< The light of which dome of clouds is in it (GLClouds::lights()); 0 for none.
+
     /**
      * @brief Whether two skies bake the same: every term exact, but the sun and moon directions compared by sunStep, or a moving sun would bake every frame.
      *
@@ -45,7 +50,8 @@ struct SkyParams {
         return sunIlluminance == other.sunIlluminance
             && air            == other.air
             && nightRadiance  == other.nightRadiance
-            && moonHalo       == other.moonHalo;
+            && moonHalo       == other.moonHalo
+            && clouds         == other.clouds;
     }
 };
 
@@ -91,17 +97,13 @@ class GLAtmosphere {
         static void setAir(Vkm::OpenGL::ShaderBase& shader, const Atmosphere::Coefficients& air);
 
         /**
-         * @brief Sets the air, its Mie phase and the sun's light on @p shader, for a program that marches the sky (integrateAir) and declares `u_sunIlluminance`.
+         * @brief Sets the air, its Mie phase, the sun's light and the cover of clouds over them on @p shader, for a program that marches the sky (integrateAir) and declares `u_sunIlluminance`.
          *
-         * @param shader      The bound program.
-         * @param sky         Supplies the air and its phase.
-         * @param illuminance The sun's light above the air, as this program is to see it.
+         * @param shader    The bound program.
+         * @param sky       The sky.
+         * @param intensity Scales the light of both: 1 for a program whose readers scale the sky themselves.
          */
-        static void setSky(
-            Vkm::OpenGL::ShaderBase& shader,
-            const SkyParams& sky,
-            const glm::vec3& illuminance
-        );
+        static void setSky(Vkm::OpenGL::ShaderBase& shader, const SkyParams& sky, float intensity);
 
         /**
          * @brief Allocates the transmittance and multiple-scattering tables and their FBO, once.

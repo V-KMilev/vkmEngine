@@ -16,7 +16,8 @@ WeatherSettings WeatherSettings::mix(const WeatherSettings& from, const WeatherS
     mixed.windSpeed = glm::length(velocity);
     // Still air keeps the direction it is turning to.
     if (mixed.windSpeed > 0.0f) mixed.windDirection = glm::degrees(std::atan2(velocity.x, velocity.y));
-    mixed.gusts = glm::mix(from.gusts, to.gusts, share);
+    mixed.gusts  = glm::mix(from.gusts, to.gusts, share);
+    mixed.clouds = glm::mix(from.clouds, to.clouds, share);
     return mixed;
 }
 

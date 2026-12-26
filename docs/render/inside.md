@@ -25,11 +25,11 @@ RenderSystem::update(FrameContext)
         |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels
         |-- Compiling: the chrome alone, and the frame ends there
         |-- the assets' lane (FrameWork::run): the uploads ahead of need, before the draws that read them
-        |-- GLSky::follow     a bake of the sky's light begun where one is owed
+        |-- GLSky::followClouds, GLSky::follow     a new dome of clouds and a bake of the sky's light begun where one is owed, and the light shown faded to a bake that is done
         |-- GLBackend::advance   a world behind the loading screen brought on to its next stage, here and after each lane below
         |-- the frame's kind (kindOf): Hidden, World, or Blank where no camera is active
         |-- World (GLBackend::drawWorld): the objects sent up, shadow plan, opaque batch, the passes in order, the chrome last
-        |-- the backend's lane: the sky's bake, the stand-ins, then what a covered world goes up by and its warming
+        |-- the backend's lane: the clouds, the sky's bake, the stand-ins, then what a covered world goes up by and its warming
         |-- the bakes (GLBackend::runBakes): once the world is warmed or in play, what the volume, the lightmaps and the probes begin, then their lane
         |-- Hidden (behind the loading screen, under the splash until its last fade, or while the stand-ins are owed): the chrome over what the lanes drew
         |-- Blank: the game's UI over black, and the chrome over it

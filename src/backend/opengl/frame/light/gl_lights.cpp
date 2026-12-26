@@ -35,7 +35,7 @@ void GLLights::update(
         gpu.position = glm::vec4(light.position, static_cast<float>(light.type));
         const float shine = !forCapture ? light.intensity * light.wave
             : !light.inCaptures     ? 0.0f
-            : light.intensity;
+            : light.intensity * light.captureShare;
         gpu.color     = glm::vec4(light.color, shine);
         gpu.direction = glm::vec4(light.direction, light.radius);
         // w: the light's shadow slot, or -1: a directional's cascade base, a spot's tile, a point's cube.

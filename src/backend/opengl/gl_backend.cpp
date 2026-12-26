@@ -152,6 +152,7 @@ GLBackend::GLBackend()
     m_assetLane.add(m_mirror.uploadsJob(), 2, "Render/Uploads");
     m_assetLane.add(m_mirror.fillsJob(), 2, "Render/Fills");
     m_lane.add({*this, &GLBackend::columnsNext, &GLBackend::columnsRun}, 0, "Render/Columns");
+    m_lane.add({m_sky.clouds(), &GLClouds::next, &GLClouds::run}, 1, "Render/Clouds");
     m_lane.add({m_sky, &GLSky::next, &GLSky::run}, 1, "Render/Sky");
     m_lane.add({*this, &GLBackend::standInsNext, &GLBackend::standInsRun}, 3, "Render/StandIns");
     m_lane.add({*this, &GLBackend::objectsNext, &GLBackend::objectsRun}, 3, "Render/Objects");
@@ -384,6 +385,7 @@ void GLBackend::endFrame(const RenderView& view) {
 }
 
 void GLBackend::followSky(const RenderView& view) {
+    m_sky.followClouds(*view.environment, view.weather.clouds, view.camera.position, view.sceneHeight(), view.frameSeconds);
     const GLAssetTexture* skyImage = m_mirror.getTexture(view.skyImage);
     const GLTexturePlace place = skyImage ? skyImage->place() : GLTexturePlace{};
     const bool coming = view.skyImage && !skyImage && !m_mirror.textureFailed(view.skyImage);
@@ -413,7 +415,7 @@ uint64_t GLBackend::standInsRun(uint64_t most) {
 
 void GLBackend::drawStandIns() {
     const RenderView& standIns = m_standIns.view();
-    const WorldSource source{standIns, m_standIns.mirror(), m_standIns.objects(), m_standIns.plan(), m_standIns.lightmaps()};
+    const WorldSource source{standIns, m_standIns.mirror(), m_standIns.objects(), m_standIns.plan(), m_standIns.lightmaps(), {}};
     drawWorld(source, m_standIns.listed(), GLFrameContext::Draw::StandIns, false);
     // Its water and its light are not the world's.
     m_water.forget();
@@ -521,7 +523,7 @@ GLBackend::FrameKind GLBackend::kindOf(const RenderView& view) const {
 }
 
 GLBackend::WorldSource GLBackend::worldOf(const RenderView& view) {
-    return {view, m_mirror, m_objects, m_shadowPlan, m_lightmaps};
+    return {view, m_mirror, m_objects, m_shadowPlan, m_lightmaps, m_sky.clouds().shown()};
 }
 
 void GLBackend::drawWorld(
@@ -561,6 +563,7 @@ void GLBackend::drawWorld(
     // The source's own sky: the scene's, or the stand-ins' where the scene has none.
     const std::optional<SkyParams> sky = m_sky.procedural(*view.environment);
     ctx.sky        = sky ? &*sky : nullptr;
+    ctx.clouds     = draw != GLFrameContext::Draw::StandIns ? &m_sky.clouds() : nullptr;
     ctx.continues  = continues;
     // From the Environment's angles, as the key light is (SkySystem), so sky and shadows agree.
     ctx.sunDir     = view.environment->sunDirection();
@@ -604,7 +607,7 @@ GLTarget& GLBackend::sizeTargets(const RenderView& view) {
 void GLBackend::planShadows(const WorldSource& source) {
     // First: the plan gives each light the atlas slot the lights SSBO carries (spot.w).
     PROFILE_SCOPE("Shadow/Plan");
-    source.plan.build(source.view, source.mirror, m_shadowAtlas.tileResolution());
+    source.plan.build(source.view, source.mirror, m_shadowAtlas.tileResolution(), source.clouds.letSunThrough());
     // Reported once, until the atlas takes a plan again.
     const bool laidOut = m_shadowAtlas.layout(source.plan.tileSizes());
     if (!laidOut && !m_layoutRefusedLogged) {
@@ -623,6 +626,7 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     const std::vector<LightData>& lights = view.lists.lights;
     const bool forCapture = false;
     m_weather.update(view.weather, view.worldSeconds);
+    m_sky.clouds().bindCover();
     m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
 }

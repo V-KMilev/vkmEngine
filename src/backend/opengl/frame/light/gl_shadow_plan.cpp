@@ -64,10 +64,11 @@ void GLShadowPlan::invalidate() {
     m_batchesCube.clear();
 }
 
-void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes) {
+void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes, bool sunShines) {
     // A cull still in flight, from a frame that threw between the plan and the pass, writes the batches.
     finishCull();
     reset(view, tileRes);
+    m_sunShines = sunShines;
     orderLights(view);
     fitLights(view, mirror);
     cullCasters(view, mirror);
@@ -486,7 +487,7 @@ void GLShadowPlan::fitSun(
     }
     m_sunLayers.fit(sun, *view.objects, mirror, m_data);
     m_lightSlot[lightIndex] = m_data.csmBase;  // any >= 0 flags "this light has a shadow"
-    m_viewmodelShaded       = !view.objects->viewmodelCasters.empty();
+    m_viewmodelShaded       = m_sunShines && !view.objects->viewmodelCasters.empty();
 }
 
 void GLShadowPlan::fitMovers(const LightData& light, float halfWidth, uint32_t& next2D) {
@@ -519,7 +520,7 @@ void GLShadowPlan::fitMovers(const LightData& light, float halfWidth, uint32_t& 
 
     const glm::vec2 half = glm::vec2(0.5f * static_cast<float>(m_tileRes));
     const glm::vec2 grid = glm::round(center / texel) - half;
-    m_jobs2D.push_back({lightVP, slot, TileCasters::Movers, grid});
+    if (m_sunShines) m_jobs2D.push_back({lightVP, slot, TileCasters::Movers, grid});
 }
 
 void GLShadowPlan::fitViewmodel(const LightData& light, const RenderObjects& objects, uint32_t slot) {

@@ -27,6 +27,7 @@ class GLShadowPlan;
 class GLIBL;
 class GLLightmaps;
 class GLAtmosphere;
+class GLClouds;
 class GLClusterGrid;
 class GLDecalBins;
 class GLDecalLayers;
@@ -98,6 +99,8 @@ struct GLFrameContext {
     float exposure = 0.0f;  ///< The stops the frame is exposed by (GLExposurePass::stops): a pass that scales by the exposure reads this, never RenderSettings::exposure.
 
     const SkyParams* sky = nullptr;  ///< The procedural sky this frame shows, lit by its sun. Null under an HDR sky or none, which have no atmosphere.
+
+    const GLClouds* clouds = nullptr;  ///< The clouds over that sky. Null for the stand-ins, which have none of their own.
 
     // Pass products: null until the pass that makes them has run this frame.
 

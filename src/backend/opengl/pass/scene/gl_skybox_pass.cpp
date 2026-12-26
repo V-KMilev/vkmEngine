@@ -15,6 +15,7 @@
 #include "storage/light/gl_ibl.h"
 #include "gl_screen_triangle.h"
 #include "convention/gl_bindings.h"
+#include "offline/gl_clouds.h"
 #include "ecs/component/render/camera.h"
 #include "core/frame/camera_data.h"
 #include "ecs/settings/environment.h"
@@ -76,6 +77,14 @@ void GLSkyboxPass::execute(GLFrameContext& ctx) {
         m_shader.setUniform1f("u_moonIntensity", env.night.moonIntensity);
         m_shader.setUniform1f("u_moonHalo", ctx.sky->moonHalo);
         m_shader.setUniform3fv("u_nightRadiance", ctx.sky->nightRadiance);
+        m_shader.setUniform4fv("u_closedSky", ctx.sky->closed);
+    }
+
+    if (ctx.clouds && ctx.sky) {
+        const bool fades = true;
+        ctx.clouds->set(m_shader, ctx.sky->cloudLight, fades);
+    } else {
+        GLClouds::setNone(m_shader);
     }
 
     if (ctx.skyView) {

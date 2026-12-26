@@ -50,6 +50,10 @@ void buildLights(RenderView& view, const Scene& scene, const HiddenSet* hidden) 
     view.lists.lights.reserve(scene.count<Light>());
     view.lists.keyIndex.reset();
 
+    // In steps, so that what is baked under the sun is lit again a few times on the way to another weather and not in every frame.
+    constexpr float SHARE_STEPS = 16.0f;
+    const float skyShare = std::round(view.weather.clouds.sunlight() * SHARE_STEPS) / SHARE_STEPS;
+
     const EntityId key = findKeyLight(scene);
     scene.forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform& transform) {
         if (isHidden(hidden, id)) return;
@@ -71,6 +75,7 @@ void buildLights(RenderView& view, const Scene& scene, const HiddenSet* hidden) 
         data.outerConeAngle = light.outerConeAngle;
 
         data.inCaptures     = light.inCaptures;
+        data.captureShare   = light.type == LightType::Directional ? skyShare : 1.0f;
         data.shadows        = light.shadows;
         data.shadowDistance = light.shadowDistance;
         data.shadowPriority = light.shadowPriority;
@@ -483,6 +488,11 @@ void RenderView::build(const Scene& scene, const FrameProducts& products, DecalT
     environment = &scene.environment();
     worldEpoch  = scene.epoch();
 
+    const WeatherData* over = scene.findState<WeatherData>();
+    weather = over ? *over : WeatherData{};
+    // An image sky has the clouds in its picture.
+    if (!environment->sky.procedural) weather.clouds.cover = 0.0f;
+
     // These draw without a camera too.
     ui      = products.ui;
     cover   = products.cover;
@@ -510,8 +520,6 @@ void RenderView::build(const Scene& scene, const FrameProducts& products, DecalT
     buildIrradianceVolume(*this, scene);
     const WaterData* water = scene.findState<WaterData>();
     lists.waves = water ? water->waves() : WaveFrame{};
-    const WeatherData* over = scene.findState<WeatherData>();
-    weather = over ? *over : WeatherData{};
 
     // A buffer holding no slices posed nothing, so it is passed on as null.
     const PoseBuffer* poses = products.poses;

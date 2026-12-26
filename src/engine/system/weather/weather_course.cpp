@@ -21,6 +21,8 @@ WeatherData WeatherCourse::at(double seconds) const {
     data.wind.velocity = data.now.windVelocity();
     data.wind.gusts    = data.now.gusts;
     data.wind.travel   = travel + before * (during - eased) + after * (eased + past - during);
+    data.clouds.cover  = data.now.clouds;
+    data.clouds.travel = static_cast<double>(Clouds::ALOFT) * data.wind.travel + seconds * Clouds::ALWAYS;
     return data;
 }
 

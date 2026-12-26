@@ -15,6 +15,7 @@ namespace Vkm::Engine {
 namespace {
 
 constexpr glm::dvec3 FLUTTERS_A_SECOND = {1.3, 1.7, 1.1};  // Along X, Y and Z. No two alike, so a leaf never swings along one line.
+constexpr double     SMALL_CLOUDS      = 0.85;             // How far the small clouds drift while the large ones drift 1.
 
 glm::vec4 windOf(const Wind& wind) {
     const float speed = glm::length(wind.velocity);
@@ -34,9 +35,16 @@ void GLWeather::update(const WeatherData& weather, double seconds) {
     WeatherUBO data;
     data.wind    = windOf(weather.wind);
     data.gusts   = weather.wind.gustWaves();
-    data.flutter = glm::vec4(glm::fract(seconds * FLUTTERS_A_SECOND) * glm::two_pi<double>(), 0.0);
+    data.flutter = glm::vec4(glm::fract(weather.seconds * FLUTTERS_A_SECOND) * glm::two_pi<double>());
+    data.clouds  = cloudDrift(weather.clouds.travel, glm::dvec2(0.0));
+    data.cover   = glm::vec4(weather.clouds.cover, weather.clouds.shade(), 0.0f, 0.0f);
     m_block.send(data);
     m_block.bind(GL_UNIFORM_BUFFER, GLBindings::UBOBindingPoints::WEATHER);
+}
+
+glm::vec4 GLWeather::cloudDrift(const glm::dvec2& travel, const glm::dvec2& eye) {
+    const auto tiles = [](const glm::dvec2& meters) { return glm::fract(meters / static_cast<double>(CLOUD_TILE)); };
+    return glm::vec4(tiles(travel - eye), tiles(SMALL_CLOUDS * travel - eye));
 }
 
 void GLWeather::bindStill() const {

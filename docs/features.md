@@ -64,6 +64,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [Weather](weather.md)
 
+- **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
 - **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.
 
 ## Terrain

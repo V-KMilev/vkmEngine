@@ -99,11 +99,12 @@ class GLShadowPlan {
          *
          * Call before GLLights::update and uploadAndBind, and only for a frame whose shadow pass runs.
          *
-         * @param view    Its lights, its camera, and its objects, which the cull reads until finishCull().
-         * @param mirror  Already synced, and unchanged until finishCull().
-         * @param tileRes The largest tile's edge as the atlas built it (GLShadowAtlas::tileResolution), not as asked.
+         * @param view      Its lights, its camera, and its objects, which the cull reads until finishCull().
+         * @param mirror    Already synced, and unchanged until finishCull().
+         * @param tileRes   The largest tile's edge as the atlas built it (GLShadowAtlas::tileResolution), not as asked.
+         * @param sunShines Whether any of the sunlight comes through the clouds. Without it the sun's layers alone are kept, so that they are there as the sky opens.
          */
-        void build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes);
+        void build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes, bool sunShines);
 
         /// Cull every tile and draw every sun layer again in the next plan: for a new world or program.
         void invalidate();
@@ -390,7 +391,7 @@ class GLShadowPlan {
          *
          * @param light     The sun.
          * @param halfWidth Half the width it covers, in meters.
-         * @param next2D    The next free 2D slot, advanced past the one taken.
+         * @param next2D    The next free 2D slot, advanced past the one taken. Its tile is drawn while the sun shines.
          */
         void fitMovers(const LightData& light, float halfWidth, uint32_t& next2D);
 
@@ -459,7 +460,8 @@ class GLShadowPlan {
         float     m_focalPixels  = 1.0f;  ///< projection[1][1] times half the scene's height.
         bool      m_orthographic = false;
 
-        bool m_soft = true;  ///< RenderSettings::softShadows: a sun with a size filters its movers' tile and the viewmodel's.
+        bool m_soft      = true;  ///< RenderSettings::softShadows: a sun with a size filters its movers' tile and the viewmodel's.
+        bool m_sunShines = true;  ///< As build() was told.
 
         GLSunLayerCache m_sunLayers;
 

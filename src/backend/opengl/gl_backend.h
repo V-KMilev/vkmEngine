@@ -292,6 +292,7 @@ class GLBackend : public RenderBackend {
             GLObjectBuffer&   objects;
             GLShadowPlan&     plan;
             GLLightmaps&      lightmaps;
+            ShownClouds       clouds;  ///< None over the stand-ins.
         };
 
     private:

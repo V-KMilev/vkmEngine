@@ -287,12 +287,15 @@ float surfaceShadow(Light light, vec3 worldPos, vec3 Ng, float ndotl, float sunB
     return 1.0;
 }
 
-/// A light's shadow at a point with no surface, in one compare a map; lit for a light with no shadow slot.
+/// A light's shadow at a point with no surface, in one compare a map, and for a directional one the clouds' shade; lit by a light with no shadow slot.
 float pointShadow(Light light, vec3 worldPos) {
     int slot = int(light.spot.w);
-    if (slot < 0) return 1.0;
     int type = shadowTypeOf(light);
-    if (type == LIGHT_DIRECTIONAL) return sampleCSMOver(worldPos, vec3(0.0), 1.0, false, 1.0, false);
+    if (type == LIGHT_DIRECTIONAL) {
+        float lit = slot < 0 ? 1.0 : sampleCSMOver(worldPos, vec3(0.0), 1.0, false, 1.0, false);
+        return lit > 0.0 ? lit * cloudShade(worldPos, -light.direction.xyz) : 0.0;
+    }
+    if (slot < 0) return 1.0;
     if (type == LIGHT_SPOT)        return sample2DSlot(slot, worldPos, vec3(0.0), 1.0, false);
     if (type == LIGHT_POINT)       return sampleCube(light, worldPos, vec3(0.0), 1.0, false);
     return 1.0;

@@ -26,6 +26,7 @@ uniform vec3  u_nightRadiance;  ///< The skyglow floor.
 
 #include "atmosphere.glsl"
 #include "night_sky.glsl"
+#include "cloudy_sky.glsl"
 
 /// The sky-view table along @p dir, its azimuth measured from the sun's; overhead the sun has none, and any azimuth reads the same.
 vec3 skyView(vec3 dir) {
@@ -37,13 +38,20 @@ vec3 skyView(vec3 dir) {
     return textureLod(u_skyViewLut, lutUv(unit, SKY_VIEW_LUT_SIZE), 0.0).rgb;
 }
 
+/// The procedural sky without its clouds.
+vec3 skyAlong(vec3 dir, float night) {
+    return skyView(dir) + glowUnderCover(skyNightGlow(dir, u_moonDir, u_nightRadiance, u_moonHalo, night));
+}
+
 void main() {
     vec3  dir   = normalize(vDir);
     vec3  color = vec3(0.0);
     float night = skyNightFactor(u_sunDir);
+    float through = 1.0;  // What the clouds let through of the lights behind them.
     if (u_hasSky == 1) {
         if (u_skyView == 1) {
-            color = skyView(dir) + skyNightGlow(dir, u_moonDir, u_nightRadiance, u_moonHalo, night);
+            color = skyAlong(dir, night);
+            if (u_cloudTo.w > 0.0) color = cloudsOver(color, dir, skyAlong(vec3(0.0, 1.0, 0.0), night), through);
         } else {
             color = texture(u_envCube, dir).rgb;
         }
@@ -53,15 +61,15 @@ void main() {
     if (u_hasSky == 1 && u_hasSun == 1) {
         // Fades with the daylight, or it would burn through the night sky from below the horizon.
         float sun = skyDisc(dir, u_sunDir, u_sunCosOuter, u_sunCosInner);
-        color += sun * (1.0 - night) * u_sunDiscIntensity * u_sunColor;
+        color += through * sun * (1.0 - night) * u_sunDiscIntensity * u_sunColor;
 
         if (night > 0.0) {
             // Not clipped at the horizon: that would draw attention to an edge the atmosphere already softens.
             float stars = skyStarField(dir, STAR_DENSITY);
-            color += stars * skyStarFactor(u_sunDir) * STAR_INTENSITY * vec3(0.92, 0.95, 1.0);
+            color += through * stars * skyStarFactor(u_sunDir) * STAR_INTENSITY * vec3(0.92, 0.95, 1.0);
 
             float moon = skyDisc(dir, u_moonDir, MOON_COS_OUTER, MOON_COS_INNER);
-            color += moon * night * u_moonIntensity * vec3(0.95, 0.95, 0.88);
+            color += through * moon * night * u_moonIntensity * vec3(0.95, 0.95, 0.88);
         }
     }
 
