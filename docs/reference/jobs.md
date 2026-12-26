@@ -86,7 +86,7 @@ Added in `src/engine/system/terrain/terrain_system.cpp`.
 | Priority | Job | Its next piece |
 |---|---|---|
 | 0 | `TerrainSystem/Pages` | The pages job's next piece: a page of the plants' space, while one is wanted. |
-| 1 | `TerrainSystem/Chunks` | The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (taskRoom). |
+| 1 | `TerrainSystem/Chunks` | The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (hasRoom). |
 | 2 | `TerrainSystem/Tiles` | The tiles job's next piece: its oldest task to publish, else tiles to look at while it has room and the plants' space has its pages. |
 
 ## VisibilitySystem: m_lane

@@ -362,7 +362,7 @@ class TerrainSystem : public System {
         /// Makes a page of the plants' space.
         uint64_t makePage(uint64_t most);
 
-        /// The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (taskRoom).
+        /// The chunks job's next piece: its oldest task to publish, else a due chunk to begin while it has room (hasRoom).
         std::optional<FrameJob::Piece> nextChunk();
 
         /// Publishes the oldest chunk made, or begins the next due chunk, as nextChunk() named.
@@ -375,11 +375,11 @@ class TerrainSystem : public System {
         uint64_t runTile(uint64_t most);
 
         /**
-         * @brief The tasks each job may have unpublished at once: the pool's workers, at least one.
+         * @brief Whether a job may begin another task beside those of @p tasks that are unpublished.
          *
-         * Each job has its own room, so one never holds back the other.
+         * In play it has room for a task on each of the pool's workers, at least one. Under the cover it has room for all of them, so that no worker stands still until the next frame. Each job has its own room, so one never holds back the other.
          */
-        static size_t taskRoom();
+        bool hasRoom(const Tasks& tasks) const;
 
     private:
         std::map<uint32_t, Made>  m_made;                   ///< By terrain entity slot.
@@ -394,6 +394,7 @@ class TerrainSystem : public System {
         uint64_t                  m_meshesLeft  = 0;        ///< ResourceManager::revision of the meshes after this system's last frame.
         uint64_t                  m_meshesMoved = 0;        ///< The meshes' revision when anything else last changed one. The plant layers are read again when it moves.
         bool                      m_planted     = false;    ///< A terrain has a plant layer this frame.
+        bool                      m_covered     = false;    ///< Whether the cover hides this frame (FrameWork::covered).
         ResourceManager*          m_resources   = nullptr;  ///< The frame's, while its lane runs.
 
         Tasks                     m_chunkTasks;  ///< The chunks job's.

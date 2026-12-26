@@ -185,6 +185,7 @@ void TerrainSystem::update(FrameContext& ctx) {
     reshare();
 
     m_resources = &resources;
+    m_covered   = ctx.work.covered();
     ctx.work.run(m_lane);
     m_resources = nullptr;
     if (!m_planted && m_space.draws() == 0) m_space.clear();
@@ -710,7 +711,7 @@ uint64_t TerrainSystem::makePage(uint64_t) {
 
 std::optional<FrameJob::Piece> TerrainSystem::nextChunk() {
     if (const std::optional<FrameJob::Piece> publish = nextPublish(m_chunkTasks)) return publish;
-    if (m_chunkTasks.begun.size() >= taskRoom()) return std::nullopt;
+    if (!hasRoom(m_chunkTasks)) return std::nullopt;
     if (!nextInTurn(m_chunkTurn, &Ground::beginsChunks)) return std::nullopt;
     return FrameJob::Piece{BEGIN};
 }
@@ -730,7 +731,7 @@ std::optional<FrameJob::Piece> TerrainSystem::nextTile() {
     if (const std::optional<FrameJob::Piece> publish = nextPublish(m_tileTasks)) return publish;
     // A tile asking more than it holds would wait on room the pages job makes first.
     if (m_planted && m_space.wantsPage()) return std::nullopt;
-    if (m_tileTasks.begun.size() >= taskRoom()) return std::nullopt;
+    if (!hasRoom(m_tileTasks)) return std::nullopt;
     if (!nextInTurn(m_tileTurn, &Ground::looksAtTiles)) return std::nullopt;
     return FrameJob::Piece{BEGIN};
 }
@@ -742,8 +743,8 @@ uint64_t TerrainSystem::runTile(uint64_t most) {
     return lookAt(*m_resources, made, most);
 }
 
-size_t TerrainSystem::taskRoom() {
-    return std::max<size_t>(Platform::workerCount(), 1);
+bool TerrainSystem::hasRoom(const Tasks& tasks) const {
+    return m_covered || tasks.begun.size() < std::max<size_t>(Platform::workerCount(), 1);
 }
 
 } // namespace Vkm::Engine

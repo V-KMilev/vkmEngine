@@ -40,6 +40,8 @@ The system's lane has three jobs, in this order: the pages of the plants' space,
 
 A piece is the frame thread's part of the work: a page made, a chunk read and its task begun, tiles looked at until one needs a task, or a result published. A result is counted in the plants it lists, and holds one chunk's tiles at the most (`TerrainSystem::MAX_TILE_DRAWS` each). The levels and the plants themselves are made on the thread pool.
 
+**Under the cover the pool never runs dry.** There a job begins all the tasks that its frame has time for. In play it has as many under way as the pool has workers, which leaves the workers free for the rest of the frame.
+
 Each job has its own room on the pool, so the chunks begun under strokes in every frame never hold back the plants. The terrains take turns: each job goes on from the terrain after the one it served last. So strokes in every frame hold back neither another terrain nor the rest of their own. The chunk under each terrain's stroke is made in the frame of the stroke, past the budget.
 
 ## In the cull

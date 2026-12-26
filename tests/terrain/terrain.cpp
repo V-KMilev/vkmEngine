@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "vkm_platform/threading/thread_pool.h"
+
 #include "base/math/aabb.h"
 #include "core/clock.h"
 #include "core/frame/arrival/render_readiness.h"
@@ -1190,6 +1192,27 @@ TEST("a stroke makes again the chunk under its center the frame it lands, and th
         CHECK(nearer);
         CHECK(once);
         CHECK(all == raised);
+    }
+}
+
+TEST("under the cover a frame begins every chunk of a terrain, and in play one for each of the pool's workers") {
+    uint32_t side = 1;
+    while (size_t{side} * side <= Vkm::Platform::workerCount()) side *= 2;
+    const uint32_t squares = side * TerrainChunks::CELLS;
+    for (const bool covered : {false, true}) {
+        World world;
+        addGround(world.scene, world.resources.add(flat(squares + 1, static_cast<float>(squares)), "test:field"));
+        TerrainSystem terrains;
+        // What is owed after a frame of plenty of time, in which no task ends.
+        const auto owed = [&] {
+            const HeldWorkers held;
+            world.clock.beginFrame();
+            world.work.beginFrame(world.clock.frameBegan(), 60.0f, covered);
+            terrains.update(world);
+            return world.terrain->owed;
+        };
+        const uint32_t begun = owed();
+        CHECK(begun - owed() == (covered ? side * side : Vkm::Platform::workerCount()));
     }
 }
 
