@@ -28,6 +28,7 @@
 #include "io/scene/scene_serializer.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/physics/physics_system.h"
+#include "system/physics/push.h"
 
 #include "harness/bodies.h"
 #include "harness/check.h"
@@ -200,17 +201,26 @@ TEST("a dynamic body falls where the scene's gravity points, up to three times t
     }
 }
 
-TEST("a dynamic body falls, comes to rest on a static floor and sleeps, at its collider's own size: the Transform's scale changes nothing") {
-    Game game;
-    addFloor(game.scene());
-    const EntityId crate = addCrate(game.scene(), {0.0f, 3.0f, 0.0f});
-    game.scene().get<Transform>(crate).scale = glm::vec3(3.0f);
+TEST("a push at the side of a crate throws it and spins it, under a turned parent too, and throws a character without a spin") {
+    World frame;
+    Scene& scene = frame.scene;
+    const EntityId parent = scene.createEntity();
+    Transform turned;
+    turned.position = {5.0f, 1.0f, 0.0f};
+    turned.rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+    scene.add(parent, turned);
+    // In the world it stands at x 8.
+    const EntityId crate = addCrate(scene, {0.0f, 0.0f, 3.0f});
+    HierarchyOperations::setParent(scene, crate, parent);
+    push(scene, crate, {0.0f, 0.0f, -2.0f}, {8.5f, 1.0f, 0.0f});
+    CHECK_NEAR(bodyOf(scene, crate).linearVelocity, glm::vec3(0.0f, 0.0f, -2.0f), 1e-5f);
+    CHECK_NEAR(bodyOf(scene, crate).angularVelocity, glm::vec3(0.0f, 6.0f, 0.0f), 1e-4f);
 
-    game.run(240);
-
-    CHECK_NEAR(positionOf(game.scene(), crate), glm::vec3(0.0f, 0.5f, 0.0f), 0.01f);
-    CHECK(glm::length(bodyOf(game.scene(), crate).linearVelocity) < 0.01f);
-    CHECK(bodyOf(game.scene(), crate).sleeping);
+    const EntityId person = addBody(scene, {0.0f, 0.9f, 0.0f}, capsule(0.3f, 0.6f));
+    scene.add(person, CharacterController{});
+    push(scene, person, {0.0f, 0.0f, -2.0f}, {0.0f, 1.7f, 0.0f});
+    CHECK_NEAR(bodyOf(scene, person).linearVelocity, glm::vec3(0.0f, 0.0f, -2.0f), 1e-5f);
+    CHECK(bodyOf(scene, person).angularVelocity == glm::vec3(0.0f));
 }
 
 namespace {

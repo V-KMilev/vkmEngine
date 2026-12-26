@@ -29,11 +29,10 @@ void Coin::onTriggerEnter(EntityId other) {
 ```cpp
 std::vector<EntityId> nearby;
 overlapSphere(at, radius, nearby);
-for (EntityId e : nearby)
-    if (Rigidbody* b = tryGet<Rigidbody>(e)) b->linearVelocity += outFrom(at, e) * push / b->mass;
+for (EntityId e : nearby) push(e, outFrom(at, e) * power, at);
 ```
 
-`overlapSphere` finds whatever the sphere touches, and not only what has its center inside. A `QueryFilter` limits it to some layers ([Queries](../physics/using.md#queries)).
+`overlapSphere` finds whatever the sphere touches, and not only what has its center inside. A `QueryFilter` limits it to some layers ([Queries](../physics/using.md#queries)). To show it, `instantiate(blast, Transform{at});` with a `PrefabRef blast;` field on the [ready-made explosion](../editor/using.md#creating).
 
 ## Find one thing, by its behavior or its name
 

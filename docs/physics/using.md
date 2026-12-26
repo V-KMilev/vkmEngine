@@ -20,7 +20,7 @@ The components are plain data under `src/engine/ecs/component/physics/`. The [re
 
 **Belts.** `surfaceVelocity` makes the body's surface run along itself, as a conveyor's or a moving walkway's does. It is in the body's own axes, so a belt turned in the editor runs its own way, and the body may be static. It carries what lies on it as fast as their friction allows, and keeps it awake: a crate that a stop holds on a running belt never sleeps, and rests once the belt is set to zero. A character on a belt is carried at the belt's speed and walks relative to it. Like `friction`, it is not sent over the network: each end reads it from the scene.
 
-**What holds it.** After each tick, `supportNormal` is the direction of the contact that points most upward, and `blockNormal` of the one that is most horizontal. `supportBody` is what pushes the body upward there, or null when nothing touches it. So a character that stands at a wall is held by the floor and blocked by the wall.
+**What holds it.** After each tick, `supportNormal` is the direction of the contact that points most upward, and `blockNormal` of the one that is most horizontal. `supportBody` is what pushes the body upward there, or null when nothing touches it. On a raft that only water holds, it is what lies on top, and `supportNormal` points down. So a character that stands at a wall is held by the floor and blocked by the wall.
 
 **Stacks.** Crates set down on one another with gaps of a few millimeters settle where they come to rest, without dropping into each other first. A stack of crates that may sleep stands up to a height that grows with their size, and more `subSteps` ([the scene's settings](#the-scenes-settings)) or a heavier crate at the bottom let it stand taller. A taller one may fall over by itself, and so may one of half that height with `canSleep` off (vkmPhysics' `docs/how-it-works.md`, "What keeps a stack standing"). A body sinks into what it stands on by a little for each of its own weights it carries, so give what a character stands on at least a thirtieth of the character's mass (`Physics::MAX_CONTACT_LOAD`).
 
@@ -34,6 +34,16 @@ The components are plain data under `src/engine/ecs/component/physics/`. The [re
 - a speed above a kilometer a second, or a surface that runs faster.
 
 vkmPhysics' `docs/how-it-works.md` has every limit and its reason, under "The domain".
+
+### Pushing
+
+`push` gives a body an impulse at a point of the world, as a shot, a kick or a blast does (`system/physics/push.h`; every behavior has it):
+
+```cpp
+if (auto hit = cast(eye, forward, range)) push(hit->entity, forward * power, hit->point);
+```
+
+The body speeds up by the impulse over its mass, and a push that does not go through its center of mass spins it too. Only a `Dynamic` body takes one. A character never spins: the speed throws it or shoves it ([the character controller](#the-character-controller)).
 
 ### Teleporting
 

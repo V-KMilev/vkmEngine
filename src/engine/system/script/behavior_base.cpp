@@ -39,6 +39,7 @@
 #include "net/net_role.h"
 #include "resource/resource_manager.h"
 #include "system/audio/audio_events.h"
+#include "system/physics/push.h"
 #include "system/physics/teleport.h"
 #include "system/script/behaviors.h"
 #include "core/clock.h"
@@ -329,6 +330,10 @@ void BehaviorBase::destroyAfter(EntityId target, float seconds) {
 
 void BehaviorBase::teleport(EntityId target, const Transform& to) {
     Vkm::Engine::teleport(frame().scene, target, to);
+}
+
+void BehaviorBase::push(EntityId target, const glm::vec3& impulse, const glm::vec3& at) {
+    Vkm::Engine::push(frame().scene, target, impulse, at);
 }
 
 bool BehaviorBase::playAnimation(

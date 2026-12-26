@@ -1011,6 +1011,17 @@ class BehaviorBase {
         void teleport(const Transform& to) { teleport(m_entity, to); }
 
         /**
+         * @brief Push @p target at a point of the world, as a shot, a kick or a blast does.
+         *
+         * See push() in system/physics/push.h.
+         *
+         * @param target  The entity to push. With no Dynamic body, nothing happens.
+         * @param impulse The push, a force times the time it acts, kg m/s.
+         * @param at      Where it pushes, in world space.
+         */
+        void push(EntityId target, const glm::vec3& impulse, const glm::vec3& at);
+
+        /**
          * @brief Call @p fn once after @p seconds, unless this behavior is destroyed first.
          *
          * A repeated tick does nothing.
