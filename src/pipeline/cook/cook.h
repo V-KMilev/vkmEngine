@@ -58,7 +58,7 @@ bool cookFile(AssetFolder& folder, const std::string& file);
 bool cookUnwrapped(AssetFolder& folder, const std::string& name, const UnwrapProgress& progress);
 
 /**
- * @brief The key (cookedKey) that a sound, a font, a `.material` or a `.terrain` would be cooked with now.
+ * @brief The key (TableRow::cooked) that a sound, a font, a `.material` or a `.terrain` would be cooked with now.
  *
  * It reads the file at each call.
  *

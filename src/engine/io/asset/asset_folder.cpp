@@ -31,7 +31,7 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr int TABLE_VERSION = 1;
+constexpr int TABLE_VERSION = 2;
 
 constexpr const char*      TABLE_FILE       = "table";
 constexpr const char*      CLAIM_FILE       = "table.lock";
@@ -56,7 +56,10 @@ nlohmann::json rowJson(const TableRow& row, bool withInputs) {
         {"cooked", hex(row.cooked)},
     };
     if (!row.use.empty()) json["use"] = row.use;
-    if (withInputs) json["inputs"] = row.inputs;
+    if (withInputs) {
+        json["inputs"] = row.inputs;
+        json["read"]   = hex(row.read);
+    }
     return json;
 }
 
@@ -66,7 +69,8 @@ std::optional<TableRow> rowFrom(const nlohmann::json& json) {
     row.name = json.value("name", std::string{});
     row.use  = json.value("use", std::string{});
     if (row.name.empty() || !Reflect::enumFromNameChecked(json.value("kind", std::string{}), row.kind)
-        || !fromHex(json.value("cooked", std::string{}), row.cooked)) {
+        || !fromHex(json.value("cooked", std::string{}), row.cooked)
+        || (json.contains("inputs") && !fromHex(json.value("read", std::string{}), row.read))) {
         return std::nullopt;
     }
     row.inputs = json.value("inputs", std::vector<std::string>{});
@@ -78,7 +82,8 @@ bool readsInput(const TableRow& row, const std::string& file) {
 }
 
 bool sameRow(const TableRow& a, const TableRow& b) {
-    return a.name == b.name && a.use == b.use && a.kind == b.kind && a.cooked == b.cooked && a.inputs == b.inputs;
+    return a.name == b.name && a.use == b.use && a.kind == b.kind && a.cooked == b.cooked && a.inputs == b.inputs
+        && a.read == b.read;
 }
 
 template<typename Rows>
@@ -186,20 +191,19 @@ std::string rowUse(AssetType kind, const TextureUse& use) {
     return kind == AssetType::Texture ? use.spelled() : std::string{};
 }
 
-uint64_t cookedKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps) {
-    const std::string file = AssetName::fileOf(row.name);
-    const uint16_t tag[2] = {cookedKindOf(row.kind), AssetCook::COOKER_VERSION};
-    uint64_t key = fnv1a64Bytes(tag, sizeof(tag));
-    if (AssetName::isModel(file)) key = fnv1a64(file, key);
-    key = fnv1a64(AssetName::partOf(row.name), key);
-    key = fnv1a64(row.use, key);
+uint64_t cookedKey(AssetType kind, const std::string& use, const std::vector<uint64_t>& from) {
+    const uint16_t tag[2] = {cookedKindOf(kind), AssetCook::COOKER_VERSION};
+    const uint64_t key    = fnv1a64(use, fnv1a64Bytes(tag, sizeof(tag)));
+    return fnv1a64Bytes(from.data(), from.size() * sizeof(uint64_t), key);
+}
+
+uint64_t inputsKey(const TableRow& row, const std::unordered_map<std::string, FileStamp>& stamps) {
+    std::vector<uint64_t> from;
     for (const std::string& input : row.inputs) {
         const auto read = stamps.find(input);
-        key = read == stamps.end()
-            ? fnv1a64("vkm:absent", key)
-            : fnv1a64Bytes(&read->second.hash, sizeof(read->second.hash), key);
+        from.push_back(read == stamps.end() ? 0 : read->second.hash);
     }
-    return key;
+    return cookedKey(row.kind, row.use, from);
 }
 
 std::optional<FileStamp> FileStamp::of(const std::filesystem::path& path) {
@@ -474,7 +478,7 @@ std::unordered_map<std::string, FileStamp> AssetFolder::stampsNow(const std::vec
 }
 
 bool AssetFolder::isCurrent(const TableRow& row) {
-    return keyNow(row) == row.cooked && AssetCook::isCookedCurrent(row.kind, cookedFile(row.cooked));
+    return isAsRead(row) && AssetCook::isCookedCurrent(row.kind, cookedFile(row.cooked));
 }
 
 std::error_code AssetFolder::putCooked(
@@ -514,21 +518,12 @@ void AssetFolder::replaceFileRows(
 ) {
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        const auto isSame = [&](const std::string& name) {
-            const auto plain = m_rows.find({name, {}});
-            return plain != m_rows.end() && std::any_of(rows.begin(), rows.end(), [&](const TableRow& made) {
-                return made.name == name && made.cooked == plain->second.cooked;
-            });
-        };
-        const bool charts = eraseWhere(m_rows, [&](const TableRow& row) {
-            return row.use == LIGHTMAP_USE && AssetName::fileOf(row.name) == file && !isSame(row.name);
-        });
-        const bool plain = eraseWhere(m_rows, [&](const TableRow& row) {
-            return row.use.empty() && AssetName::fileOf(row.name) == file;
+        const bool had = eraseWhere(m_rows, [&](const TableRow& row) {
+            return row.kind != AssetType::Texture && AssetName::fileOf(row.name) == file;
         });
         m_failed.erase({file, {}});
         // The new rows may lack a name that these had, and addRows() sees only names that come.
-        if (charts || plain) namesChanged();
+        if (had) namesChanged();
     }
     addRows(std::move(rows), stamps);
 }
@@ -547,7 +542,7 @@ bool AssetFolder::failsStill(const std::string& name, const std::string& use) {
         const std::shared_lock<std::shared_mutex> lock(m_lock);
         if (const auto it = m_failed.find({name, use}); it != m_failed.end()) failed = it->second;
     }
-    return failed && keyNow(*failed) == failed->cooked;
+    return failed && isAsRead(*failed);
 }
 
 bool AssetFolder::isIncomplete(const std::string& file) const {

@@ -134,9 +134,9 @@ TEST("vkm_cook needs no display, cooks nothing twice, and cooks again the file t
     CHECK(first.exit == 0);
     // Set back: a coarse file clock can give them the table's time, and a file written since the table's last save is never deleted.
     for (const auto& [file, written] : cookedFiles()) std::filesystem::last_write_time(file, written - std::chrono::hours(1));
-    // The mesh and the material of each of the two shapes.
+    // The mesh of each of the two shapes, and one material, as theirs are alike.
     const auto baked = cookedFiles();
-    CHECK(baked.size() == 4u);
+    CHECK(baked.size() == 3u);
     const std::filesystem::path crateFile = cookedFileOf(crate);
     const std::filesystem::path ballFile  = cookedFileOf(ball);
     CHECK(baked.count(crateFile) == 1u);
@@ -152,7 +152,7 @@ TEST("vkm_cook needs no display, cooks nothing twice, and cooks again the file t
     CHECK(third.exit == 0);
     const auto rebaked = cookedFiles();
     const std::filesystem::path newBall = cookedFileOf(ball);
-    CHECK(rebaked.size() == 4u);
+    CHECK(rebaked.size() == 3u);
     CHECK(newBall != ballFile);
     CHECK(rebaked.count(newBall) == 1u);
     REQUIRE(rebaked.count(crateFile) == 1u);

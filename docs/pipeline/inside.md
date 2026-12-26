@@ -24,13 +24,22 @@ The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art
 - **An exception in a cook is a failure of that cook,** so whoever asked for it gets an answer.
 - **A cook that failed is not run again** until a file that it read changes, whoever asks ([io](../io/inside.md#loading-an-asset)). Only when the disk refused a cooked file does the next request cook again.
 
-**A cooked file is named by a key made of what it was cooked from** (`cookedKey`). The key hashes `COOKER_VERSION`, the kind, the part, the use and the bytes of each file that the cook read. It holds no times. So a new export moves the key, a file that was only touched keeps it, and two images of the same bytes share one cooked file. A model's key holds the file's name as well, because its parts name each other in what they store: a mesh names its rig, and a material its images.
+**A cooked file is named by what it is made from,** so what did not change keeps its file, and is not cooked again. The key is a hash of `COOKER_VERSION`, the kind, the use and that source (`cookedKey`):
 
-**A key never names bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
+| Of | The source |
+|---|---|
+| A sound, a font, a `.material`, a `.terrain`, an image | The bytes of its file. For an image those of its `.import` and of the normal map it is paired with too, and an image inside a model counts by its own bytes. |
+| A mesh, a material, the rig or a clip of a model | A parse gives them all at once, so each is made, and its key is the hash of the file made. |
+| A mesh with lightmap coordinates | The cooked file of the plain mesh, and the mesh's name |
+| A level of detail | The cooked file of the mesh that it is made from, and the share of the triangles |
 
-**A row lists the files that its cook read or looked for, and no others.** A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks the clips and the levels again, and no full mesh.
+So a new export of a model makes its parts from the parse, which is quick, and finds that most of them are the files it has. Only a mesh that changed is unwrapped or thinned out again, and only an image that changed is compressed again. Two images of the same bytes share one cooked file.
 
-**The table's check and the cook's own skip ask the same two things:** the key, and whether the cooked file can still be read (`AssetCook::isCookedCurrent`). So they cannot disagree.
+**A row never stands for bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
+
+**A row lists the files that its cook read or looked for, and no others,** with one hash of their bytes (`TableRow::read`). A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks the clips again, and no mesh.
+
+**A row is current** while its files still give that hash and its cooked file can be read (`AssetFolder::isCurrent`). A row that is not leads to a cook, which may find the cooked file made and only write the row again.
 
 **Every name is UTF-8,** because the table, the scenes and the settings are JSON, which holds no other text. A file or a folder with any other name is no asset (`AssetName::kindOf`). A walk over a folder leaves it out and says to rename it (`listFiles`), an import refuses it, and a model that reads such a file beside it does not load.
 

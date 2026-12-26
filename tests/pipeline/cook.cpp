@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -413,6 +414,44 @@ TEST("every part of a model follows the model saved again, also where its buffer
     CHECK(second != picture);
     writeImage(assets / "wall.png", 8, 8, 4, wallTexels(64));
     CHECK(second == loadedPixels("assets/wall.png"));
+}
+
+TEST("a new export of a model cooks only the part that it changed, and the others keep their charts and their picture") {
+    const fs::path file = openCookingProject() / "assets/crates.glb";
+    const std::string kept    = "assets/crates.glb:mesh0";
+    const std::string changed = "assets/crates.glb:mesh1";
+    const std::string png     = pngBytes(8, 8, 4, wallTexels(0));
+    const auto crates = [&](float height) {
+        Gltf gltf;
+        for (const float each : {1.0f, height}) {
+            const int mesh = addMesh(gltf, boxFaces(glm::vec3(0.0f), glm::vec3(1.0f, each, 1.0f)));
+            gltf.add("nodes", {{"mesh", mesh}});
+        }
+        gltf.add("scenes", {{"nodes", {0, 1}}});
+        gltf.add("images", {{"bufferView", gltf.view(png.data(), png.size())}, {"mimeType", "image/png"}});
+        return gltf.binary();
+    };
+    const auto cooked = [&] {
+        std::set<fs::path> files;
+        for (const auto& [path, time] : markFiles(file.parent_path().parent_path())) files.insert(path);
+        return files;
+    };
+    writeText(file, crates(2.0f));
+    for (const std::string& mesh : {kept, changed}) {
+        loadedMesh(mesh);
+        REQUIRE(unwrapped(mesh));
+    }
+    const std::vector<uint8_t> picture = loadedPixels("assets/crates.glb:img0");
+    const std::set<fs::path>   before  = cooked();
+
+    saveAgain(file, [&] { writeText(file, crates(3.0f)); });
+    CHECK(loadedMesh(kept).chartsOf == kept);
+    CHECK(loadedMesh(changed).bounds.max.y == 3.0f);
+    CHECK(loadedMesh(changed).lightmapUVs.empty());
+    CHECK(loadedPixels("assets/crates.glb:img0") == picture);
+    std::set<fs::path> after = cooked();
+    CHECK(after.erase(cookedOf(changed)) == 1u);
+    CHECK(after == before);
 }
 
 TEST("art saved broken is served to nobody, in this session or the next, and is said once in each until it is mended") {

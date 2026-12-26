@@ -31,7 +31,7 @@ The assets of a model are parts of its file, and each part has a [name](../io/us
 | `<file>:clip<i>` | An animation. In FBX, only the takes that animate something. |
 | `<file>:img<i>` | An image that the file carries inside it. An image that lies beside the file is named by its own path. |
 
-The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good.
+The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good. The parts that the export left as they were are not cooked again, so a small change to a large model is quick.
 
 - **A vertex keeps its four strongest bones.**
 - **Morph targets and the colors of vertices are not read.** The log names a model whose vertices have colors.
