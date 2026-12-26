@@ -864,6 +864,8 @@ bool NetClient::drive(Scene& scene, uint32_t slot, uint8_t generation) {
     // The slot can have had another entity until now.
     endNow(scene, slot);
     const EntityId before = std::exchange(m_localEntity, slot != 0 ? m_names.claim(scene, slot) : EntityId{});
+    // One that ends with it does so at once, as it was this end's own until now.
+    endNow(scene, m_names.slotOf(scene, before));
 
     if (before != m_localEntity && scene.isAlive(before)) {
         strikeOut(m_names.slotOf(scene, before), m_waiting.size() - 1);

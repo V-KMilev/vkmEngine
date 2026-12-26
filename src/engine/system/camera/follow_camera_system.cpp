@@ -108,17 +108,25 @@ float standOff(Scene& scene, FollowCamera& follow, const Boom& boom, const glm::
     return clear;
 }
 
-// The body that carries its target, when the camera is to look the way that was put: as it starts to follow it, and after a teleport of it. Null otherwise.
+// The body that carries its target, when the camera is to look the way that was put: as it starts to follow one, and after a teleport of it. Null otherwise.
 const Rigidbody* newlyPutCarrier(const Scene& scene, FollowCamera& follow) {
     const EntityId carrier = HierarchyOperations::findInSelfOrAncestors<Rigidbody>(scene, follow.target);
-    const Rigidbody* body = scene.tryGet<Rigidbody>(carrier);
-    const uint8_t count = body ? body->teleports : uint8_t{0};
+    const Rigidbody* body  = scene.tryGet<Rigidbody>(carrier);
+    const uint8_t count    = body ? body->teleports : uint8_t{0};
     // A count that falls is a prediction the server took back.
-    const bool rose = static_cast<int8_t>(count - follow.teleports) > 0;
-    // A body given in place of another keeps the look, as from a vehicle back to its driver, who was put somewhere long ago.
-    const bool isNew = carrier == follow.carrier ? rose : !follow.following;
-    follow.carrier   = carrier;
-    follow.teleports = count;
+    const auto putSince = [count](uint8_t then) { return static_cast<int8_t>(count - then) > 0; };
+    if (carrier == follow.carrier) {
+        const bool isNew = putSince(follow.teleports);
+        follow.teleports = count;
+        return isNew ? body : nullptr;
+    }
+
+    // A body given in place of another keeps the look, as from a vehicle back to its driver, who was put somewhere long ago. In place of one that is gone, as at a respawn, it is followed anew, unless it is that driver.
+    const bool gone  = follow.carrier && !scene.isAlive(follow.carrier);
+    const bool back  = carrier && carrier == follow.before && !putSince(follow.putBefore);
+    const bool isNew = !follow.following || (gone && !back);
+    follow.before    = std::exchange(follow.carrier, carrier);
+    follow.putBefore = std::exchange(follow.teleports, count);
     return isNew ? body : nullptr;
 }
 

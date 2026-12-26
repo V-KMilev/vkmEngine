@@ -15,7 +15,7 @@ namespace Vkm::Engine {
  *
  * FollowCameraSystem writes its Transform, and takes the direction of view from the rotation there, so write that to turn the view. The camera must not have a parent.
  *
- * It looks the way the body that carries its target was put to face (Rigidbody::teleportFacing), once as it starts to follow that body and once at each teleport, which is a cut. Given another body in place of the one it follows, it keeps its look. The pointer turns it at the player's mouse sensitivity, slowed by the camera's zoom (docs/render/using.md, "Cameras").
+ * It looks the way the body that carries its target was put to face (Rigidbody::teleportFacing), once as it starts to follow that body and once at each teleport, which is a cut. Given another body in place of the one it follows, it keeps its look, unless that one was destroyed, as at a respawn as a new character. The pointer turns it at the player's mouse sensitivity, slowed by the camera's zoom (docs/render/using.md, "Cameras").
  */
 struct FollowCamera {
     EntityId    target;
@@ -35,6 +35,8 @@ struct FollowCamera {
     glm::vec3 glideFrom{0.0f};     ///< Where the camera stood as it started following. Not saved.
     EntityId  carrier;             ///< The body its target was on or below in the last frame that it followed one. Not saved.
     uint8_t   teleports  = 0;      ///< That body's Rigidbody::teleports then. Not saved.
+    EntityId  before;              ///< The carrier that it followed before this one, such as the driver of a vehicle. Not saved.
+    uint8_t   putBefore  = 0;      ///< The teleports of that one as it left it. Not saved.
 };
 
 } // namespace Vkm::Engine

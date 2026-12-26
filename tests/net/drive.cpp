@@ -303,12 +303,12 @@ TEST("a player whose character is destroyed drives the next one at once where it
             CHECK(match.client.scene().has<PrefabInstance>(mine));
             CHECK(match.client.scene().get<CharacterController>(mine).wantedStance == Stance::Standing);
             CHECK(match.clientNet().simulates(match.client.scene(), mine));
+            if (!how.sameSlot) CHECK(!copyAt(match.client, old));
             drawn.see(positionOf(match.client.scene(), mine).x);
             if (frame == 4 * SECOND) match.hold(Key::D, false);
             if (frame < 5 * SECOND) return;
             CHECK_NEAR(positionOf(match.client.scene(), mine), positionOf(server, next), ROUNDED);
             CHECK(positionOf(server, next).x > 1.0f);
-            if (!how.sameSlot) CHECK(!copyAt(match.client, old));
         }, &relay);
         CHECK(heard > dies);
         CHECK(drawn.most < EASED);

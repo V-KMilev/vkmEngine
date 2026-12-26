@@ -100,7 +100,7 @@ void onFixedUpdate(float) override {
 }
 ```
 
-The player's camera goes over to the next one and keeps its look. For it to look the way the next one was put, turn it as you point it there: `get<Transform>(camera()).rotation = *get<Rigidbody>().teleportFacing;`.
+The player's camera goes over to the next one and looks the way `startPlace` puts it, as the old one is destroyed. When the old one stays, as a body that lies there, the camera keeps its look, so turn it as you point it there: `get<Transform>(camera()).rotation = *get<Rigidbody>().teleportFacing;`.
 
 **A kart that is entered and left.** `Kart` is a component of the game's own that holds the `driver`, the character that got in. It need not replicate. In a behavior of the kart, which adds it in `onStart`:
 
