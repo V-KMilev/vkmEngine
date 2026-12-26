@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,7 @@
 #include "ecs/component/ui/ui_element.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/scene.h"
+#include "io/project/roots.h"
 
 #include "harness/check.h"
 #include "harness/example.h"
@@ -71,6 +73,9 @@ TEST("a run through Light the Town is held against the best one, and a restart g
     player.walk(HARBOR, true);
     CHECK(player.words("HUD/Banner") == "THE HARBOR IS LIT");
     untilLit(player);
+    for (const char* level : {"THE SQUARE", "THE HARBOR"}) {
+        CHECK(std::filesystem::exists(Roots::playerFile(town.project.name, "ghosts/" + std::string(level) + ".json")));
+    }
     CHECK(player.words("End Screen/Title") == "THE TOWN IS LIT");
     CHECK(player.words("End Screen/New Best") == "NEW BEST");
     const std::string first = player.words("End Screen/Time");
@@ -123,7 +128,9 @@ TEST("a run through Light the Town is held against the best one, and a restart g
     untilLit(player);
     CHECK(player.words("End Screen/New Best").substr(0, 11) == "NEW BEST  -");
     const std::string second = player.words("End Screen/Time");
+    CHECK(player.words("End Screen/Level 1/Name") == "THE SQUARE");
     CHECK(player.words("End Screen/Level 1/Lanterns") == "0 / 5");
+    CHECK(player.words("End Screen/Level 2/Name") == "THE HARBOR");
 
     // The record takes the sooner time, and the most lanterns of any run.
     player.go("End Screen/Main Menu", "Main Menu");

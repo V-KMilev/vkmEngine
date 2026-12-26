@@ -357,7 +357,7 @@ More in [a game's own files](../../docs/io/using.md#a-games-own-files).
 
 ## The ghost
 
-`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a `Pose` `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit sooner than its best, it writes the run in `ghost.json`, another file of the player's; its time is the progress file's. The run keeps its own rate beside its poses, so a ghost keeps its pace when `rate` is tuned. Then it runs the best back, pose by pose:
+`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a `Pose` `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit in less time than the ghost took, or for the first time, it writes the run in a file of the player's for that level alone, such as `ghosts/THE SQUARE.json`. The run keeps its own rate beside its poses, so a ghost keeps its pace when `rate` is tuned. Then it runs the best back, pose by pose:
 
 <!-- snippet: src/ghost.cpp -->
 ```cpp

@@ -1,7 +1,6 @@
 #pragma once
 
-#include <map>
-#include <string>
+#include <filesystem>
 #include <vector>
 
 #include "system/script/behavior_api.h"
@@ -17,25 +16,16 @@ struct Pose {
     float     speed = 0.0f;
 };
 
-/// A run's poses, and how many of them a second holds.
+/// A run's poses, and how many of them a second holds: a level's ghost file.
 struct GhostRun {
     float             rate = 0.0f;
     std::vector<Pose> poses;
 };
 
 /**
- * @brief The player's ghost file: each level's best run, by its title.
+ * @brief The level's best run, run again: a translucent lamplighter that follows its poses, kept `rate` times a second in a file of the player's for each level and played back by playBySpeed.
  *
- * Its time is the progress file's.
- */
-struct Ghosts {
-    std::map<std::string, GhostRun> levels;
-};
-
-/**
- * @brief The level's best run, run again: a translucent lamplighter that follows its poses, kept `rate` times a second in the player's ghost file and played back by playBySpeed.
- *
- * It records the player's run as it plays the best, and keeps it when the level is lit sooner. It hides near the player, between them and the camera, with no best yet, and when the player turns the game's Ghosts choice off (choice()).
+ * It records the player's run as it plays the best, and keeps it when the level is lit sooner, or for the first time. It hides near the player, between them and the camera, with no best yet, and when the player turns the game's Ghosts choice off (choice()).
  */
 class Ghost : public Engine::Behavior<Ghost> {
     public:
@@ -47,10 +37,11 @@ class Ghost : public Engine::Behavior<Ghost> {
         float clear = 1.0f;
 
     private:
-        Engine::EntityId m_player;
-        bool             m_recording = true;  ///< Until the level is lit
-        GhostRun         m_best;
-        GhostRun         m_run;               ///< This run so far
+        Engine::EntityId      m_player;
+        bool                  m_recording = true;  ///< Until the level is lit
+        GhostRun              m_best;
+        GhostRun              m_run;               ///< This run so far
+        std::filesystem::path m_file;              ///< Where the best is kept, on the player's machine
 };
 
 } // namespace Town
@@ -64,10 +55,6 @@ VKM_REFLECT_END()
 VKM_REFLECT_BEGIN(::Town::GhostRun)
     VKM_F(rate, "Poses a second")
     VKM_F(poses, "From the run's first moment on")
-VKM_REFLECT_END()
-
-VKM_REFLECT_BEGIN(::Town::Ghosts)
-    VKM_F(levels, "Each level's best run, by its title")
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::Town::Ghost)
