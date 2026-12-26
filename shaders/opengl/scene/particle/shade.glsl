@@ -31,11 +31,15 @@ layout(location = OUT_COLOR)          out vec4 FragColor;
 layout(location = OUT_REFLECT_WEIGHT) out vec4 ReflectWeight;
 layout(location = OUT_REFLECT_ENV)    out vec4 ReflectEnv;
 
-/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing. Nothing of it shows on the side of a see-through surface that another draw shows.
-float softFade(float size, bool viewmodel) {
+/// Whether this draw shows the fragment, by the side of the see-through surface it lies on. A fragment that another draw shows goes before it costs anything.
+bool shownHere() {
     float surface = seeThroughDepth(gl_FragCoord.xy, u_camera.viewport);
     bool  behind  = fartherDepth(gl_FragCoord.z, surface) != surface;
-    if (behind != (u_shown == PARTICLES_BEHIND)) return 0.0;
+    return behind == (u_shown == PARTICLES_BEHIND);
+}
+
+/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing.
+float softFade(float size, bool viewmodel) {
     if (viewmodel) return 1.0;
     float sceneDepth = texelFetch(u_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     float sceneView  = linearSceneDepth(sceneDepth, u_camera.invProjection);

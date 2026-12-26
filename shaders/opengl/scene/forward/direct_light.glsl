@@ -87,6 +87,10 @@ vec3 directLight(Shading sh, Surface s, float lampRoughness, bool litFromBehind,
             visibility = surfaceShadow(light, sh.P, sh.Ng, ndotlGeo, sunBeyond, sh.viewmodel);
         }
 
+        // Read last, as most of what the sun does not reach needs no clouds.
+        if (type == LIGHT_DIRECTIONAL && visibility > 0.0) visibility *= cloudShade(sh.P, L);
+        if (visibility <= 0.0) continue;
+
         // Micro-shadowing (Chan): the material's AO is the cone a cavity stays open over, so that a grazing light leaves creases dark. Front-lit only.
         float NoLs = dot(sh.N, L);
         if (s.ao < 1.0 && NoLs > 0.0) {

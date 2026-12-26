@@ -39,6 +39,7 @@ vec4 sheetRead(sampler2DArray sheet, int layer) {
 }
 
 void main() {
+    if (!shownHere()) discard;
     vec4  color   = vColor;
     vec4  sprite  = vec4(1.0);
     float falloff = 1.0;
