@@ -269,19 +269,18 @@ void BenchSystem::startView(Engine::FrameContext& ctx) {
 }
 
 void BenchSystem::openScene(Engine::FrameContext& ctx) {
-    using End = Engine::SceneChange::OpenEnd;
-    const auto opened = [this](Engine::FrameContext& at, End end) {
-        if (end == End::Came) {
+    const auto opened = [this](Engine::FrameContext& at, bool came) {
+        if (came) {
             m_world = at.scene.epoch();
-        } else if (end == End::Failed) {
-            LOG_ERROR(
-                "The bench could not time view '%s': its scene '%s' did not load",
-                m_plan.views[m_view].name.c_str(),
-                m_scene->c_str()
-            );
-            m_passed = false;
-            finish(at);
+            return;
         }
+        LOG_ERROR(
+            "The bench could not time view '%s': its scene '%s' did not load",
+            m_plan.views[m_view].name.c_str(),
+            m_scene->c_str()
+        );
+        m_passed = false;
+        finish(at);
     };
     ctx.sceneChange.open(*m_scene, ctx.scene.epoch(), opened);
 }

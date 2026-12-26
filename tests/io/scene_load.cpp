@@ -214,15 +214,6 @@ int stepsOf(const std::string& scene) {
     return buildStepped(load);
 }
 
-std::string said(SceneChange::OpenEnd end) {
-    switch (end) {
-        case SceneChange::OpenEnd::Came:    return " came";
-        case SceneChange::OpenEnd::Failed:  return " failed";
-        case SceneChange::OpenEnd::GivenUp: return " given up";
-    }
-    return {};
-}
-
 } // namespace
 
 TEST("a scene loaded off the frame has read its file, its prefabs and its assets before the frame builds it") {
@@ -426,7 +417,7 @@ TEST("a read still queued as its engine goes runs after it and touches nothing o
     CHECK(next.resources().get(drawn(next.scene()).mesh).indices.size() == 36u);
 }
 
-TEST("an open is told once how it ended: arrived, failed, or given up before its load began or while it ran") {
+TEST("an open is told once whether its world came, and one that another ask replaced is told nothing") {
     const std::filesystem::path root = openProject();
     for (const int count : {1, 2}) {
         Scene scene;
@@ -437,17 +428,17 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
     }
     std::vector<std::string> heard;
     const auto asker = [&heard](const std::string& name) {
-        return [&heard, name](FrameContext&, SceneChange::OpenEnd end) { heard.push_back(name + said(end)); };
+        return [&heard, name](FrameContext&, bool came) { heard.push_back(name + (came ? " came" : " failed")); };
     };
     World bare;
     const auto frame = [&] { bare.sceneChange.update(bare); };
 
-    bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("arrived"));
+    bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("the first"));
     frame();
     CHECK(bare.scene.entityCount() == 1u);
-    bare.sceneChange.open("scenes/none.json", bare.scene.epoch(), asker("failed"));
+    bare.sceneChange.open("scenes/none.json", bare.scene.epoch(), asker("one of no file"));
     frame();
-    // Given up when a load or another open replaces it, or when the world it was asked from is gone.
+    // Replaced by a load or another open before it is read, or asked from a world that is gone.
     bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("replaced by a load"));
     bare.sceneChange.load("scenes/two.json", bare.scene.epoch());
     frame();
@@ -459,8 +450,7 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
     frame();
     frame();
     CHECK(heard == std::vector<std::string>{
-        "arrived came", "failed failed", "replaced by a load given up", "replaced by an open given up",
-        "the open after it came", "from a world gone given up"
+        "the first came", "one of no file failed", "the open after it came"
     });
 
     // With the workers held, its read stays in flight, and another file replaces it while it runs.
@@ -472,23 +462,21 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
         HeldWorkers held;
         covered.sceneChange.open("scenes/one.json", covered.scene.epoch(), asker("in flight"));
         covered.sceneChange.update(covered);
-        CHECK(heard.empty());
         covered.sceneChange.open("scenes/two.json", covered.scene.epoch(), asker("after it"));
         covered.sceneChange.update(covered);
-        CHECK(heard == std::vector<std::string>{"in flight given up"});
         held.release();
     }
     const auto ended = [&] {
         beginWork(covered);
         covered.sceneChange.update(covered);
-        return heard.size() > 1;
+        return !heard.empty();
     };
     WAIT_FOR(ended());
     for (int i = 0; i < 3; ++i) {
         beginWork(covered);
         covered.sceneChange.update(covered);
     }
-    CHECK(heard == std::vector<std::string>{"in flight given up", "after it came"});
+    CHECK(heard == std::vector<std::string>{"after it came"});
     CHECK(covered.scene.entityCount() == 2u);
 }
 

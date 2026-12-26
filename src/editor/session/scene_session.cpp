@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -97,13 +96,6 @@ void startGameIn(Project& project, EditorState& state, const std::string& path) 
     const std::string scene = Roots::toProjectRelative(path);
     project.entryScene = scene;
     state.shell.toasts.push(ToastKind::Done, "The game now starts in " + scene);
-}
-
-// An open that was given up reports nothing, because another one took its place.
-SceneChange::Opened unlessGivenUp(std::function<void(FrameContext&, bool)> opened) {
-    return [opened = std::move(opened)](FrameContext& ctx, SceneChange::OpenEnd end) {
-        if (end != SceneChange::OpenEnd::GivenUp) opened(ctx, end == SceneChange::OpenEnd::Came);
-    };
 }
 
 } // namespace
@@ -310,7 +302,7 @@ void SceneSession::recover(FrameContext& ctx, EditorState& state, const std::str
         if (changed.empty()) state.shell.toasts.push(ToastKind::Info, "Recovered the unsaved changes - save to keep them");
         else state.shell.toasts.push(ToastKind::Warning, "Recovered the unsaved changes, but " + since, ConsoleView::Log);
     };
-    ctx.sceneChange.open(copy.string(), world, unlessGivenUp(opened));
+    ctx.sceneChange.open(copy.string(), world, opened);
 }
 
 bool SceneSession::reloadCode(FrameContext& ctx, CommandStack& history, ScriptModule& module) {
@@ -337,7 +329,7 @@ void SceneSession::loadPath(FrameContext& ctx, EditorState& state, const std::st
     const auto opened = [this, &state, opening](FrameContext& frame, bool loaded) {
         finishOpen(frame, state, opening, loaded);
     };
-    ctx.sceneChange.open(path, ctx.scene.epoch(), unlessGivenUp(opened));
+    ctx.sceneChange.open(path, ctx.scene.epoch(), opened);
 }
 
 void SceneSession::openEntryScene(FrameContext& ctx, EditorState& state, const std::string& entryScene) {
@@ -362,7 +354,7 @@ void SceneSession::openEntryScene(FrameContext& ctx, EditorState& state, const s
         if (!offerRecovery(state, path)) offerSceneWithoutFile(state);
         warnOfOtherCopies(state);
     };
-    ctx.sceneChange.open(entryScene, world, unlessGivenUp(opened));
+    ctx.sceneChange.open(entryScene, world, opened);
 }
 
 void SceneSession::openDefaultScene(
@@ -390,7 +382,7 @@ void SceneSession::openDefaultScene(
         if (failed.empty() || !offerRecovery(state, failed)) offerSceneWithoutFile(state);
         if (why == DefaultFor::StandIn) warnOfOtherCopies(state);
     };
-    ctx.sceneChange.open(file.string(), ctx.scene.epoch(), unlessGivenUp(arrived));
+    ctx.sceneChange.open(file.string(), ctx.scene.epoch(), arrived);
 }
 
 void SceneSession::finishOpen(FrameContext& ctx, EditorState& state, const Opening& opening, bool loaded) {

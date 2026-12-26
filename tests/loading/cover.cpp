@@ -433,20 +433,6 @@ TEST("a game that asks for a scene that does not load plays on, and the next sce
         CHECK(countInLog(NAMELESS) == nameless + 1);
         behaviors.shutdown(frame);
     }
-
-        seeker.restless = true;
-        };
-            CHECK(!frame.sceneChange.covered());
-            CHECK(!frame.sceneChange.replacing());
-            rest();
-        }
-        CHECK(seeker.started == 1);
-        CHECK(seeker.ended == 0);
-
-
-        CHECK(!frame.sceneChange.replacing());
-        endFrame(frame);
-    }
 }
 
 TEST("a scene that failed for a world's game is read again as a host opens it and for the next world's game, and a host's own open that failed is no reason not to read it") {
@@ -463,7 +449,7 @@ TEST("a scene that failed for a world's game is read again as a host opens it an
     };
     const auto opens = [&] {
         const uint64_t old = frame.scene.epoch();
-        frame.sceneChange.open("scenes/level.json", old, [](FrameContext&, SceneChange::OpenEnd) {});
+        frame.sceneChange.open("scenes/level.json", old, [](FrameContext&, bool) {});
         frame.sceneChange.update(frame);
         return frame.scene.epoch() != old;
     };
@@ -513,7 +499,7 @@ TEST("a restart of a world that a host opened is the handler's where there is on
         frame.sceneChange.update(frame);
         return frame.scene.epoch() != old;
     };
-    frame.sceneChange.open("scenes/level.json", frame.scene.epoch(), [](FrameContext&, SceneChange::OpenEnd) {});
+    frame.sceneChange.open("scenes/level.json", frame.scene.epoch(), [](FrameContext&, bool) {});
     frame.sceneChange.update(frame);
     CHECK(!restarted());
     CHECK(restarts == 1);
