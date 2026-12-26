@@ -1,8 +1,11 @@
 #include "offline/gl_capture_lighting.h"
 
+#include <algorithm>
+
 #include "base/fnv1a.h"
 #include "base/reflect/field_count.h"
 #include "convention/gl_sun_step.h"
+#include "frame/light/gl_shadow_shape.h"
 #include "offline/gl_bake_frame.h"
 #include "offline/gl_fixed_world.h"
 #include "offline/gl_shaded_region.h"
@@ -15,6 +18,16 @@ namespace {
 
 bool canLight(const LightData& light, const Math::AABB& region) {
     return light.type == LightType::Directional || region.distanceTo(light.position) <= light.radius;
+}
+
+uint64_t shadeDigest(const GLBakeFrame& frame, const Math::AABB& box) {
+    const std::vector<LightData>& lights = frame.view.lists.lights;
+    const Math::AABB region = captureRegion(box);
+    uint64_t digest = frame.fixed.shadeDigest(box, shadingSun(lights));
+    for (const LightData& light : lights) {
+        if (castsLampCube(light, region)) digest += frame.fixed.digest(lampBounds(light), GLFixedWorld::Reads::Cuts);
+    }
+    return digest;
 }
 
 } // namespace
@@ -30,6 +43,7 @@ uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB& 
     const auto mix  = [&digest](const auto& field) { digest = fnv1a64Bytes(&field, sizeof(field), digest); };
     for (const LightData& light : lights) {
         if (!light.inCaptures || !canLight(light, region)) continue;
+        const bool casts = light.shadows != LightShadows::None;
         mix(light.type);
         mix(light.color);
         mix(light.intensity);
@@ -43,10 +57,12 @@ uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB& 
             case LightType::Point:
                 mix(light.position);
                 mix(light.radius);
+                mix(casts);
                 break;
             case LightType::Spot:
                 mix(light.position);
                 mix(light.radius);
+                mix(casts);
                 mix(light.direction);
                 mix(light.innerConeAngle);
                 mix(light.outerConeAngle);
@@ -63,11 +79,30 @@ glm::vec3 shadingSun(const std::vector<LightData>& lights) {
     return sun && sun->inCaptures ? sunStep(sun->direction) : glm::vec3(0.0f);
 }
 
+bool castsLampCube(const LightData& light, const Math::AABB& region) {
+    return light.type != LightType::Directional && light.shadows != LightShadows::None
+        && light.inCaptures && canLight(light, region);
+}
+
+Math::AABB lampBounds(const LightData& light) {
+    const float range = shadowRange(light);
+    return {light.position - range, light.position + range};
+}
+
+bool isShadeUp(const GLBakeFrame& frame, const Math::AABB& box) {
+    const std::vector<LightData>& lights = frame.view.lists.lights;
+    const Math::AABB region = captureRegion(box);
+    return frame.fixed.isShadeUp(box, shadingSun(lights))
+        && std::all_of(lights.begin(), lights.end(), [&](const LightData& light) {
+            return !castsLampCube(light, region) || frame.fixed.isUp(lampBounds(light));
+        });
+}
+
 CaptureLighting lightOver(const GLBakeFrame& frame, const CaptureAmbient& ambient, const Math::AABB& box) {
     const std::vector<LightData>& lights = frame.view.lists.lights;
     CaptureLighting light;
     light.lights  = lightingDigest(lights, captureRegion(box));
-    light.shade   = frame.fixed.shadeDigest(box, shadingSun(lights));
+    light.shade   = shadeDigest(frame, box);
     light.ambient = ambient;
     return light;
 }
@@ -82,7 +117,7 @@ void FollowedLight::follow(const GLBakeFrame& frame, const CaptureAmbient& ambie
         m_shade = {};
         return;
     }
-    m_shade.see(frame.fixed.shadeDigest(box, shadingSun(lights)), frame.view.frameSeconds);
+    m_shade.see(shadeDigest(frame, box), frame.view.frameSeconds);
     if (frame.covered || m_shade.settled()) m_now.shade = m_shade.last();
 }
 

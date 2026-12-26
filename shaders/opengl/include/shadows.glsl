@@ -1,20 +1,17 @@
-/** Shadow sampling: the shadow block, the atlas and cube samplers and the lookups per light type, so that a surface and the fog see the same shadows. Every 2D lookup names its level, as the maps have level 0 alone and control flow varies per fragment. SHADOW_TILES_2D and MAX_SHADOW_CASTERS_CUBE come from the shader prelude (docs/render/lighting-inside.md, "Limits and the shader prelude"). */
+/** Shadow sampling: the shadow block, the atlas and cube samplers and the lookups per light type, so that a surface and the fog see the same shadows. Every 2D lookup names its level, as the maps have level 0 alone and control flow varies per fragment. SHADOW_TILES_2D and the biases come from the shader prelude (docs/render/lighting-inside.md, "Limits and the shader prelude"). */
 
 #include "constants.glsl"
 #include "camera.glsl"
 #include "basis.glsl"
 #include "depth.glsl"
+#include "lights.glsl"
 
-/// Shadow2DGPU and ShadowCubeGPU (src/backend/opengl/frame/light/gl_shadow_block.h).
+/// Shadow2DGPU (src/backend/opengl/frame/light/gl_shadow_block.h).
 struct Shadow2D {
     mat4 lightVP;
     vec4 atlas;
     vec4 params;
     vec4 shape;
-};
-struct ShadowCube {
-    vec4 posRange;
-    vec4 params;
 };
 
 layout(std140, binding = UBO_SHADOW) uniform ShadowBlock {
@@ -24,14 +21,13 @@ layout(std140, binding = UBO_SHADOW) uniform ShadowBlock {
     int  layerCount;     ///< How many of them have a sun layer, of what is fixed under the sun.
     int  moverCount;     ///< How many of them have anything in their tile.
     int  viewmodelSlot;  ///< The 2D slot that a viewmodel reads in place of those tiles; -1 for none.
-    Shadow2D   layers[NUM_CASCADES];  ///< A layer of u_sunLayers each, read wrapping.
-    Shadow2D   s2d[SHADOW_TILES_2D];
-    ShadowCube scube[MAX_SHADOW_CASTERS_CUBE];
+    Shadow2D layers[NUM_CASCADES];  ///< A layer of u_sunLayers each, read wrapping.
+    Shadow2D s2d[SHADOW_TILES_2D];
 } u_shadow;
 
 layout(binding = SHADOW_SLOT_ATLAS_2D) uniform sampler2DShadow u_shadowAtlas;
 layout(binding = SHADOW_SLOT_SUN_LAYERS) uniform sampler2DShadow u_sunLayers;
-/// Every point light's cube, a layer each.
+/// The cube of each light that casts through one, a layer each.
 layout(binding = SHADOW_SLOT_CUBE) uniform samplerCubeArrayShadow u_shadowCube;
 
 /// Keeps @p uv a texel inside the tile, as a texel over its edge belongs to another light.
@@ -223,22 +219,22 @@ float cubeTexel(float axis) {
 }
 
 /// The depth a cube stores for the receiver's plane along @p dir from the light, slid @p slide meters toward the light. Where the light grazes the plane, the hit is held near the tap's own distance.
-float cubeReference(vec3 dir, vec3 onPlane, vec3 N, float slide, float nearPlane, float farPlane) {
+float cubeReference(vec3 dir, vec3 onPlane, vec3 N, float slide, float farPlane) {
     float dn = dot(dir, N);
     float t  = abs(dn) > 1e-4 ? clamp(dot(onPlane, N) / dn, 0.5, 2.0) : 1.0;
     vec3  q  = dir * t;
     float r  = length(q);
-    float axis = majorAxis(q) * max(r - slide, nearPlane) / max(r, 1e-6);
-    return perspectiveDepth(nearPlane, farPlane, axis);
+    float axis = majorAxis(q) * max(r - slide, SHADOW_NEAR) / max(r, 1e-6);
+    return perspectiveDepth(SHADOW_NEAR, farPlane, axis);
 }
 
 /// The cube's compare along @p dir from the light, against the receiver's plane there (cubeReference).
-float cubeTap(vec3 dir, vec3 rel, vec3 N, float layer, float slide, float nearPlane, float farPlane) {
-    return texture(u_shadowCube, vec4(dir, layer), cubeReference(dir, rel, N, slide, nearPlane, farPlane));
+float cubeTap(vec3 dir, vec3 rel, vec3 N, float layer, float slide, float farPlane) {
+    return texture(u_shadowCube, vec4(dir, layer), cubeReference(dir, rel, N, slide, farPlane));
 }
 
 /// PCF of a point light's cube about @p rel, with filterAxis's taps on the grid of the face that the point falls on. A tap past the face's edge reads across it.
-float filterCube(vec3 rel, vec3 N, float layer, float slide, float nearPlane, float farPlane) {
+float filterCube(vec3 rel, vec3 N, float layer, float slide, float farPlane) {
     // The face's two axes that its texels run along, and its own.
     vec3 a = abs(rel);
     mat3 face;
@@ -261,49 +257,43 @@ float filterCube(vec3 rel, vec3 N, float layer, float slide, float nearPlane, fl
     for (int j = 0; j < 2; ++j) {
         for (int i = 0; i < 2; ++i) {
             vec3 dir = face * (vec3((center + vec2(atX[i], atY[j])) / size * 2.0 - 1.0, 1.0) * axis);
-            lit += wX[i] * wY[j] * cubeTap(dir, rel, N, layer, slide, nearPlane, farPlane);
+            lit += wX[i] * wY[j] * cubeTap(dir, rel, N, layer, slide, farPlane);
         }
     }
     return lit;
 }
 
-/// A point light's shadow in one compare, slid by its depth bias, for a point with no surface.
-float sampleCubeHard(int slot, vec3 worldPos) {
-    ShadowCube sc = u_shadow.scube[slot];
-    vec3 rel = worldPos - sc.posRange.xyz;
-    if (length(rel) > sc.posRange.w) return 1.0;
-    float slide = biasSlide(sc.params.x, cubeTexel(majorAxis(rel)), 1.0);
-    float ref   = cubeReference(rel, rel, vec3(0.0), slide, sc.params.y, sc.posRange.w);
-    return texture(u_shadowCube, vec4(rel, float(slot)), ref);
-}
-
-/// A point light's shadow, biased as a tile is, in the cube's texels at the receiver. The cube array has one level, so the derivatives that its compare implies choose nothing.
-float sampleCube(int slot, vec3 worldPos, vec3 N, float ndotl) {
-    ShadowCube sc = u_shadow.scube[slot];   // A UBO array takes any index.
-    float farPlane  = sc.posRange.w;
-    vec3  rel       = worldPos - sc.posRange.xyz;
+/// The shadow of a light that casts through a cube, biased as a tile is, in the cube's texels at the receiver. Filtered on a @p surface, else one compare. The cube array has one level, so the derivatives that its compare implies choose nothing.
+float sampleCube(Light light, vec3 worldPos, vec3 N, float ndotl, bool surface) {
+    float farPlane = light.bake.w;
+    vec3  rel      = worldPos - light.position.xyz;
     if (length(rel) > farPlane) return 1.0;
 
     float texel = cubeTexel(majorAxis(rel));
-    rel += N * (sc.params.z * texel * biasSin(ndotl));
-    float slide = biasSlide(sc.params.x, texel, ndotl);
-    return filterCube(rel, N, float(slot), slide, sc.params.y, farPlane);
+    rel += N * (SHADOW_NORMAL_BIAS * texel * biasSin(ndotl));
+    float slide = biasSlide(SHADOW_BIAS, texel, ndotl);
+    if (!surface) return cubeTap(rel, rel, N, light.spot.w, slide, farPlane);
+    return filterCube(rel, N, light.spot.w, slide, farPlane);
 }
 
 /// A light's shadow on a surface; lit for a light with no shadow slot. @p Ng is the geometric normal, which the biases follow; the sun's shadow fades at its reach into @p sunBeyond, and @p onViewmodel takes what moves from the viewmodel's tile.
-float surfaceShadow(int type, int slot, vec3 worldPos, vec3 Ng, float ndotl, float sunBeyond, bool onViewmodel) {
+float surfaceShadow(Light light, vec3 worldPos, vec3 Ng, float ndotl, float sunBeyond, bool onViewmodel) {
+    int slot = int(light.spot.w);
     if (slot < 0) return 1.0;
+    int type = shadowTypeOf(light);
     if (type == LIGHT_DIRECTIONAL) return sampleCSMOver(worldPos, Ng, ndotl, true, sunBeyond, onViewmodel);
     if (type == LIGHT_SPOT)        return sample2DSlot(slot, worldPos, Ng, ndotl, true);
-    if (type == LIGHT_POINT)       return sampleCube(slot, worldPos, Ng, ndotl);
+    if (type == LIGHT_POINT)       return sampleCube(light, worldPos, Ng, ndotl, true);
     return 1.0;
 }
 
 /// A light's shadow at a point with no surface, in one compare a map; lit for a light with no shadow slot.
-float pointShadow(int type, int slot, vec3 worldPos) {
+float pointShadow(Light light, vec3 worldPos) {
+    int slot = int(light.spot.w);
     if (slot < 0) return 1.0;
+    int type = shadowTypeOf(light);
     if (type == LIGHT_DIRECTIONAL) return sampleCSMOver(worldPos, vec3(0.0), 1.0, false, 1.0, false);
     if (type == LIGHT_SPOT)        return sample2DSlot(slot, worldPos, vec3(0.0), 1.0, false);
-    if (type == LIGHT_POINT)       return sampleCubeHard(slot, worldPos);
+    if (type == LIGHT_POINT)       return sampleCube(light, worldPos, vec3(0.0), 1.0, false);
     return 1.0;
 }

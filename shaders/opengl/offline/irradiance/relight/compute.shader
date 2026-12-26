@@ -93,7 +93,7 @@ float coneShare(Light light, float solid, float cosOff) {
     return min(cone / max(seen, 1e-12), 1.0) * (1.0 - smoothstep(large - small, large + small + 1e-4, apart));
 }
 
-/// Irradiance on @p s from light @p i. A lamp's inverse square, cosine and cone are the mean over @p s. Its reach and the shadowed sun's map are read at the middle.
+/// Irradiance on @p s from light @p i. A lamp's inverse square, cosine and cone are the mean over @p s. Its reach and every shadow are read at the middle, in one compare, as @p s is far wider than a shadow's texels.
 vec3 lightIrradiance(uint i, Patch s) {
     Light light = u_lights.lights[i];
     int   type  = int(light.position.w);
@@ -102,7 +102,7 @@ vec3 lightIrradiance(uint i, Patch s) {
     if (type == LIGHT_DIRECTIONAL) {
         const float ndotl = dot(s.normal, -light.direction.xyz);
         if (ndotl <= 0.0) return vec3(0.0);
-        if (int(light.spot.w) >= 0) color *= sample2DSlot(u_shadow.csmBase, s.middle, s.normal, ndotl, true);
+        if (int(light.spot.w) >= 0) color *= sample2DSlot(u_shadow.csmBase, s.middle, s.normal, ndotl, false);
         return color * ndotl;
     }
 
@@ -113,6 +113,7 @@ vec3 lightIrradiance(uint i, Patch s) {
     const float solid = solidAngle(s, light.position.xyz);
     const float area  = 2.0 * length(cross(s.rising, s.falling));
     if (type == LIGHT_SPOT) atten *= coneShare(light, solid, dot(light.direction.xyz, -toLamp) / max(dist, 1e-4));
+    if (int(light.spot.w) >= 0) atten *= sampleCube(light, s.middle, s.normal, dot(s.normal, toLamp) / max(dist, 1e-4), false);
     return color * atten * solid / max(area, 1e-12);
 }
 

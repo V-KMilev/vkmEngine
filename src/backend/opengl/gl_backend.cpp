@@ -112,9 +112,9 @@ bool meetsLimits() {
 } // namespace
 
 GLBackend::GLBackend()
-    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_casterDepth, m_skyProgram)
+    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_skyProgram)
     , m_cubeConvolver(m_unitCube)
-    , m_irradianceBaker(m_sceneCapture, m_irradiance, m_ibl)
+    , m_irradianceBaker(m_sceneCapture, m_volumeShadow, m_irradiance, m_ibl)
     , m_passes{{
         {"Water",        m_waterPass},
         {"DepthPrepass", m_depthPrepass},
@@ -608,8 +608,8 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     const float height = static_cast<float>(view.sceneHeight());
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
-    const bool steady = false;
-    m_lights.update(lights, source.plan.lightSlots(), steady, source.lightmaps.channels(lights));
+    const bool forCapture = false;
+    m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
 }
 
@@ -757,7 +757,9 @@ void GLBackend::runBakes(const RenderView& view) {
     }
     // What only a bake draws with is let go of (docs/render/gpu-memory.md). A light needs a second of play to rest, which a covered world's captures do not wait for.
     if (covered ? capturesLeft() == 0 : bakesRest()) {
-        m_sceneCapture.release(m_spent);
+        m_sceneCapture.release();
+        m_volumeShadow.release(m_spent);
+        m_probeShadow.release(m_spent);
         m_lightmaps.releaseBaking();
         m_probes.releaseCapture();
     }
@@ -818,7 +820,9 @@ void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& r
             m_sky.arrive();
             m_worldUnseen = true;
             m_exposurePass.forget();        // adapted to the last world's light
-            m_sceneCapture.forgetShadow();  // the captures' sun maps show another world's casters
+            // The captures' shadow maps show the last world's casters.
+            m_volumeShadow.forget();
+            m_probeShadow.forget();
         }
         m_warming.forget();
         m_kind = FrameKind::Empty;

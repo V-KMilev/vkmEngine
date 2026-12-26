@@ -21,6 +21,7 @@
 namespace Vkm::Engine {
 
 struct RenderView;
+class GLCaptureShadow;
 class GLCubeConvolver;
 class GLIBL;
 class GLIrradianceVolume;
@@ -50,11 +51,18 @@ class GLProbeManager {
          * @brief Make the arrays, with room for one probe, and the baker.
          *
          * @param capture   Scene capture the baker draws probes through; the backend's, outliving this.
+         * @param shadow    The lights of the captures and what casts for them (GLProbeBaker); the backend's, outliving this.
          * @param convolver Cube convolver the baker filters them with; the backend's, outliving this.
          * @param ibl       The global environment, the captures' backdrop; the backend's, outliving this.
          * @param spent     Takes the textures the arrays let go of; the backend's, outliving this.
          */
-        GLProbeManager(GLSceneCapture& capture, GLCubeConvolver& convolver, const GLIBL& ibl, GLSpentTextures& spent);
+        GLProbeManager(
+            GLSceneCapture& capture,
+            GLCaptureShadow& shadow,
+            GLCubeConvolver& convolver,
+            const GLIBL& ibl,
+            GLSpentTextures& spent
+        );
         ~GLProbeManager();
 
         GLProbeManager(const GLProbeManager& other) = delete;
@@ -143,8 +151,7 @@ class GLProbeManager {
         void releaseCapture() { m_array.releaseCapture(); }
 
     private:
-        static constexpr uint8_t MAKE_METER = GLProbeBaker::FACE_METER + 1;  ///< A target of grown arrays made, in its bytes.
-        static constexpr uint8_t COPY_METER = MAKE_METER + 1;                ///< Layers copied into grown arrays, in their bytes.
+        static constexpr uint8_t COPY_METER = GLProbeBaker::MAKE_METER + 1;  ///< The meter of layers copied into grown arrays, in their bytes; the baker's own come before it.
 
         /// Where a probe stands and the box it reflects.
         struct Placement {

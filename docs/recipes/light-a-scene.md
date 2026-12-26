@@ -26,7 +26,7 @@ Probes and volumes take their pictures by themselves, a little in each frame, so
 |---|---|
 | Nothing but black | The exposure, then whether the lamp points where you think: a light shines along its own -Z |
 | A wall lit by a lamp behind it | The lamp's **Shadows**: they are off, or more lamps cast shadows than fit ([the limits](../render/lighting.md#lights)) |
-| A room lit by the lamp next door, in its corners or its reflections | That lamp's **Radius**, or its **In Captures**: a probe and the volume take a lamp without its shadows |
+| A room lit by the lamp next door, in its corners or its reflections | That lamp's **Shadows**, which are off |
 | A closed room that glows | It has a reflection probe and no irradiance volume (step 6) |
 | The sky in the reflection of a room | The probe's box, which must hold the floor |
 | A wall or a table is missing in a reflection | Its **Movable**, which must be off: a probe pictures only what never moves |

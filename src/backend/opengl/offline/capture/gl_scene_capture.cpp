@@ -34,27 +34,16 @@ constexpr float CAPTURE_NEAR = 0.05f;
 
 } // namespace
 
-GLSceneCapture::GLSceneCapture(
-    const GLUnitCube& cube,
-    GLForwardPrograms& programs,
-    GLCasterDepth& casters,
-    Vkm::OpenGL::Shader& sky
-)
+GLSceneCapture::GLSceneCapture(const GLUnitCube& cube, GLForwardPrograms& programs, Vkm::OpenGL::Shader& sky)
     : m_programs(programs)
     , m_skybox(sky)
     , m_surfels("offline/irradiance/surfels")
     , m_surfelsLayered("offline/irradiance/surfels", {"LAYERED"})
-    , m_cube(cube)
-    , m_shadow(casters) {}
+    , m_cube(cube) {}
 
 GLSceneCapture::~GLSceneCapture() = default;
 
-void GLSceneCapture::begin(
-    const GLBakeFrame& frame,
-    const GLIBL& ibl,
-    float faceSize,
-    const Math::AABB& region
-) {
+void GLSceneCapture::begin(const GLBakeFrame& frame, const GLIBL& ibl, float faceSize) {
     m_mirror = &frame.mirror;
     m_stream = &frame.stream;
     m_ibl    = &ibl;
@@ -72,20 +61,6 @@ void GLSceneCapture::begin(
     }
 
     if (!m_camera) m_camera.emplace();
-    if (!m_lights) m_lights.emplace();
-    m_shadow.bind(frame, region, *m_lights);
-
-}
-
-void GLSceneCapture::beginLighting(const GLBakeFrame& frame, const Math::AABB& region) {
-    if (!m_lights) m_lights.emplace();
-    m_shadow.bind(frame, region, *m_lights);
-}
-
-void GLSceneCapture::release(GLSpentTextures& spent) {
-    m_camera.reset();
-    m_lights.reset();
-    m_shadow.release(spent);
     m_skyIntensity = frame.view.environment->sky.intensity;
     m_faceSize     = faceSize;
     m_volume       = nullptr;

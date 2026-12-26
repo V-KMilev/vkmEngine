@@ -21,8 +21,8 @@ GLLights::~GLLights() = default;
 void GLLights::update(
     const std::vector<LightData>& lights,
     LightSlots shadowSlots,
-    bool steady,
     LightSlots maskChannels
+    bool forCapture,
 ) {
     LightsBuffer data{};
 
@@ -33,7 +33,7 @@ void GLLights::update(
         GpuLight& gpu = data.lights[i];
 
         gpu.position = glm::vec4(light.position, static_cast<float>(light.type));
-        const float shine = !steady ? light.intensity * light.wave
+        const float shine = !forCapture ? light.intensity * light.wave
             : !light.inCaptures     ? 0.0f
             : light.intensity;
         gpu.color     = glm::vec4(light.color, shine);
@@ -54,9 +54,9 @@ void GLLights::update(
         const float channel = static_cast<float>(maskChannels[static_cast<uint32_t>(i)]);
         gpu.bake = glm::vec4(
             channel,
-            spotCastsThroughCube(light) ? 1.0f : 0.0f,
+            forCapture || spotCastsThroughCube(light) ? 1.0f : 0.0f,
             sphere ? light.sourceRadius : 0.0f,
-            0.0f
+            sphere ? shadowRange(light) : 0.0f
         );
     }
 

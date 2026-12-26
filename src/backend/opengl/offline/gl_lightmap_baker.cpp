@@ -915,7 +915,7 @@ void GLLightmapBaker::lookFrom(const LightData& light, const RenderObjects& scen
     const float across = 2.0f * std::tan(0.5f * fov);
     // The share of the map past each edge of what it lights.
     const float rim    = 0.5f - (cube ? 1.0f : std::tan(light.outerConeAngle)) / across;
-    const float range  = std::max(light.radius, 2.0f * SHADOW_NEAR);
+    const float range  = shadowRange(light);
     // Half a receiver's texel where the light ends, and a rim that a filter fits on.
     const float texels = std::max(across * range * 2.0f * m_layout.detail, (PAD + 1.0f) / rim);
     m_view.side  = mapSide(texels);

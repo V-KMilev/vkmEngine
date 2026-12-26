@@ -51,10 +51,10 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 **Probes and the volume capture the scene by themselves,** so there is no button for it. They picture what never moves: the meshes with `movable` off, the terrain and its plants, and water, as it lies without waves. A new mesh has `movable` on, so turn it off on walls and furniture. What may move is left out, as its picture would stay behind when it leaves. The card of a probe or a volume says how many meshes in the box it leaves out.
 
 - They do it when they are new, the nearest first. A scene can have more than 32 probes, and then the 32 that are nearest for their size are shown (`GLProbeArray::MAX_PROBES`).
-- When only the lights, the sky or what shades them from the sun changed, such as a tower that is gone, they are lit again.
 - They do it again when their place, their box or the fixed world around them has changed and then held still. So a wall that you build or move in the editor, or that a game builds, is taken in without asking.
+- When only the lights, the sky or what shades them changed, such as a tower between them and the sun that is gone, they are lit again.
 
-**A capture has the shadows of the sun alone.** A lamp or a spot shines through the walls in it, whatever its `shadows` say. So it also lights the next room, in what that room's probe and the volume see. Keep the lamp's `radius` inside its own room, or turn its `inCaptures` off.
+**A light that casts shadows casts them in a capture too,** from what never moves. So a wall keeps a lamp's light out of the next room, in what that room's probe and the volume see. In a capture every lamp has its shadow, even one that finds no room for it in the frame ([Lights](#lights)). A light whose `shadows` are `None` shines through walls in both.
 
 **A capture waits for what keeps changing.** A probe or a volume whose box holds a fixed mesh with a material that is animated in every frame keeps its first capture until the mesh rests or a light that reaches it changes. One that such a mesh shades keeps its light. A first capture waits for the fixed meshes in its box, and for those that shade it, until they are on the graphics card. So turn on `movable` for a mesh that gets a new asset in every frame. Water with waves, or with `movable` on, asks for no new picture when it is added or changed. It comes in as the pictures are next taken for another reason.
 

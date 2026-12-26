@@ -32,7 +32,7 @@ void gatherParticleLight(vec3 p, float size, out vec3 ambient, out vec3 sum, out
         vec3  L;
         float atten = punctualAttenuation(light, type, p, size, L);
         if (atten <= 0.0) continue;
-        vec3 radiance = lightCol * atten * pointShadow(shadowTypeOf(light, type), int(light.spot.w), p) / PI;
+        vec3 radiance = lightCol * atten * pointShadow(light, p) / PI;
         sum    += radiance;
         toward += L * luma(radiance);
     }

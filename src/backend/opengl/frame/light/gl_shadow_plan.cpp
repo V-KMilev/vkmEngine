@@ -555,8 +555,7 @@ void GLShadowPlan::fitSpot(const LightData& light, uint32_t lightIndex, uint32_t
     const glm::vec3 dir = glm::normalize(light.direction);
     const glm::vec3 up  = Math::stableUp(dir);
 
-    // At or below near, far <= near would make the matrix infinite.
-    const float range = std::max(light.radius, SHADOW_NEAR * 2.0f);
+    const float range = shadowRange(light);
     const float fov   = spotMapFov(light);
 
     const glm::mat4 lView   = glm::lookAt(light.position, light.position + dir, up);
@@ -629,8 +628,7 @@ void GLShadowPlan::fitPoint(const LightData& light, uint32_t lightIndex, uint32_
     }
     const uint32_t slot = nextCube++;
 
-    // Past the near plane, as in fitSpot().
-    const float range    = std::max(light.radius, SHADOW_NEAR * 2.0f);
+    const float range    = shadowRange(light);
     const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, SHADOW_NEAR, range);
 
     ShadowCubeJob job;
@@ -641,10 +639,6 @@ void GLShadowPlan::fitPoint(const LightData& light, uint32_t lightIndex, uint32_
         job.faceVP[f] = proj * Vkm::OpenGL::cubeFaceView(f, light.position);
     }
     m_jobsCube.push_back(job);
-
-    ShadowCubeGPU& e = m_data.scube[slot];
-    e.posRange = glm::vec4(light.position, range);
-    e.params   = glm::vec4(Light::SHADOW_BIAS, SHADOW_NEAR, Light::SHADOW_NORMAL_BIAS, 0.0f);
 
     m_lightSlot[lightIndex] = static_cast<int>(slot);
 }

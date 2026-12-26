@@ -50,6 +50,7 @@
 #include "offline/gl_capture_lighting.h"
 #include "offline/gl_fixed_world.h"
 #include "offline/capture/gl_caster_depth.h"
+#include "offline/capture/gl_capture_shadow.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "gl_screen_triangle.h"
 #include "storage/light/gl_shadow_atlas.h"
@@ -656,6 +657,8 @@ class GLBackend : public RenderBackend {
         Vkm::OpenGL::Shader m_skyProgram{"scene/skybox"};
         GLCasterDepth       m_casterDepth{m_shadowPrograms};
         GLSceneCapture      m_sceneCapture;
+        GLCaptureShadow     m_volumeShadow{m_casterDepth};  ///< What lights the irradiance volume's captures.
+        GLCaptureShadow     m_probeShadow{m_casterDepth};   ///< What lights the reflection probes'.
         GLCubeConvolver     m_cubeConvolver;
 
         GLIBL         m_ibl;
@@ -670,8 +673,8 @@ class GLBackend : public RenderBackend {
         GLLightmapBaker    m_lightmapBaker{m_casterDepth, m_lightmaps};  ///< Fills m_lightmaps when the fixed world changes.
         GLFixedWorld       m_fixedWorld;       ///< The fixed meshes in each bake's region.
 
-        GLProbeManager m_probes{m_sceneCapture, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
-        GLFrameReader  m_frameReader;                                              ///< Frames read back for screenshots.
+        GLProbeManager m_probes{m_sceneCapture, m_probeShadow, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
+        GLFrameReader  m_frameReader;                                                             ///< Frames read back for screenshots.
 
         FrameKind m_kind   = FrameKind::Empty;  ///< The last frame's; Empty again once its world is replaced.
         bool      m_raises = false;             ///< Whether the last frame raised a world (raises()).

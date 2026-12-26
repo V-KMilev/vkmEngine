@@ -25,8 +25,9 @@ float distanceAttenuation(float dist, float radius, float size) {
     return distanceWindow(dist, radius) / max(dist * dist, max(size * size / 3.0, 1e-4));
 }
 
-/// The type a light's shadow is read as: a spot too wide for one map casts through a cube, as a point light.
-int shadowTypeOf(Light light, int type) {
+/// The type a light's shadow is read as: a spot that casts through a cube is read as a point light.
+int shadowTypeOf(Light light) {
+    int type = int(light.position.w);
     return type == LIGHT_SPOT && light.bake.y > 0.5 ? LIGHT_POINT : type;
 }
 

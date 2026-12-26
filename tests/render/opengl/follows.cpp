@@ -96,6 +96,23 @@ EntityId addBlock(Screen& screen, const glm::vec3& albedo) {
     return block;
 }
 
+// Hangs a lamp far outside the room's window, and a small fixed board close before it, outside all that the room's captures read.
+EntityId boardLamp(Screen& screen) {
+    Scene& scene = screen.scene();
+    const EntityId lamp = addLamp(scene, {12.0f, 1.6f, 0.25f}, {0.4f, 1.0f, 0.4f}, 300.0f, 20.0f);
+    scene.get<Light>(lamp).shadows = LightShadows::Live;
+    const MaterialHandle look = material(screen.resources(), "test:board", glm::vec3(0.5f));
+    const EntityId board = place(
+        scene,
+        Shapes(screen.resources()).cube,
+        look,
+        {11.4f, 1.6f, 0.25f},
+        {0.1f, 0.7f, 0.7f}
+    );
+    scene.get<Mesh>(board).movable = false;
+    return board;
+}
+
 struct Step {
     const char*                  what;
     std::function<void(Screen&)> make;
@@ -151,14 +168,17 @@ void drawsAsMadeSo(const std::vector<Step>& steps) {
 TEST("a baked room changed in play draws as one that was so from the start") {
     EntityId block;
     EntityId tower;
+    EntityId board;
     drawsAsMadeSo({
         {"the room", [&](Screen& screen) {
             plainRoom(screen);
             block = addBlock(screen, {0.9f, 0.03f, 0.03f});
             tower = raiseTower(screen);
+            board = boardLamp(screen);
         }},
         {"a fixed block goes", [&](Screen& screen) { screen.scene().destroyEntity(block); }},
         {"a tower far outside the room, between its window and the sun, goes", [&](Screen& screen) { screen.scene().destroyEntity(tower); }},
+        {"a board far outside the room, between its window and a lamp, goes", [&](Screen& screen) { screen.scene().destroyEntity(board); }},
         {"a fixed wall is built", [](Screen& screen) { buildWall(screen.scene(), screen.resources()); }},
         {"the sun moves", [](Screen& screen) { screen.scene().environment().sky.sunElevation = 20.0f; }},
     });

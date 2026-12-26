@@ -567,6 +567,8 @@ TEST("a wall lights a ball in a volume alike wherever along it a lamp hangs or a
         CHECK(least > 20.0f);
         CHECK(most < 1.1f * least);
     }
+}
+
 TEST("the sky's Intensity scales what the sky lights and nothing else: a closed room lit by a lamp stays as it is") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -587,6 +589,37 @@ TEST("the sky's Intensity scales what the sky lights and nothing else: a closed 
     CHECK(differing(frames[1], frames[0]) <= SAME_SHARE);
     CHECK(differing(frames[2], frames[0]) <= SAME_SHARE);
     CHECK(luminance(frames[3].mean()) > luminance(frames[4].mean()) + 10.0f);
+}
+
+TEST("a wall holds a lamp's light back in what a probe and a volume keep: a closed room beside a lamp stays dark") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    screen.drawAt(GraphicsPreset::Performance);
+    scene.environment().sky.intensity = 0.0f;
+    addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f});
+    const EntityId lamp = addLamp(scene, {4.5f, 0.0f, 0.0f}, glm::vec3(1.0f), 0.0f, 12.0f);
+    scene.get<Transform>(lamp).rotation = glm::quatLookAt(glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    addEye(scene, {2.0f, 0.3f, 2.0f}, {-0.3f, -0.5f, -0.3f});
+
+    const auto shines = [&](LightType type, LightShadows shadows) {
+        return [&scene, lamp, type, shadows] {
+            Light& light = scene.get<Light>(lamp);
+            light.type           = type;
+            light.intensity      = 60.0f;
+            light.innerConeAngle = glm::radians(30.0f);
+            light.outerConeAngle = glm::radians(40.0f);
+            light.shadows        = shadows;
+        };
+    };
+    const std::vector<Picture> frames = screen.shots({
+        shines(LightType::Point, LightShadows::Live),
+        shines(LightType::Spot, LightShadows::Live),
+        shines(LightType::Point, LightShadows::None),
+    });
+    REQUIRE(frames.size() == 4u);
+    checkSame(frames[1], frames[0]);
+    checkSame(frames[2], frames[0]);
+    CHECK(luminance(frames[3].mean()) > luminance(frames[0].mean()) + 10.0f);
 }
 
 TEST("a probe and a volume picture what never moves, and leave out what may") {

@@ -85,15 +85,7 @@ vec3 directLight(Shading sh, Surface s, bool litFromBehind, out uint count) {
         }
 #endif
         if (live) {
-            visibility = surfaceShadow(
-                shadowTypeOf(light, type),
-                int(light.spot.w),
-                sh.P,
-                sh.Ng,
-                ndotlGeo,
-                sunBeyond,
-                sh.viewmodel
-            );
+            visibility = surfaceShadow(light, sh.P, sh.Ng, ndotlGeo, sunBeyond, sh.viewmodel);
         }
 
         // Micro-shadowing (Chan): the material's AO is the cone a cavity stays open over, so that a grazing light leaves creases dark. Front-lit only.

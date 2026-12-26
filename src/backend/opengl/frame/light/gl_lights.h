@@ -27,7 +27,8 @@ struct LightData;
  *               w = shadowSlot (-1 = no shadow): a cube's for a spot that casts through one
  *  - bake:      x = the lightmap mask channel its shadow on fixed meshes is read from, -1 for
  *               none (GLLightmaps); y = 1 for a spot that casts through a cube
- *               (spotCastsThroughCube); z = sourceRadius (Point/Spot; 0 otherwise); w unused
+ *               (spotCastsThroughCube, and every spot in a capture); z = sourceRadius
+ *               (Point/Spot; 0 otherwise); w = its maps' far plane (shadowRange; Point/Spot)
  */
 struct GpuLight {
     glm::vec4 position;
@@ -71,8 +72,8 @@ class GLLights {
         void update(
             const std::vector<LightData>& lights,
             LightSlots shadowSlots = {},
-            bool steady = false,
             LightSlots maskChannels = {}
+            bool forCapture = false,
         );
 
     private:

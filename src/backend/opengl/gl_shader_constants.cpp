@@ -14,6 +14,7 @@
 #include "frame/draw/gl_draw_list.h"
 #include "frame/draw/gl_occlusion_cull.h"
 #include "frame/gl_object_buffer.h"
+#include "frame/light/gl_shadow_shape.h"
 #include "frame/water/gl_water.h"
 #include "offline/gl_irradiance_baker.h"
 #include "offline/gl_lightmap_baker.h"
@@ -60,7 +61,9 @@ std::string number(float value) {
 void writeLimits(std::ostream& out) {
     out << "const int   MAX_LIGHTS              = " << Config::MAX_LIGHTS              << ";\n"
         << "const int   SHADOW_TILES_2D         = " << SHADOW_TILES_2D                 << ";\n"
-        << "const int   MAX_SHADOW_CASTERS_CUBE = " << MAX_SHADOW_CASTERS_CUBE         << ";\n"
+        << "const float SHADOW_NEAR             = " << number(SHADOW_NEAR)             << ";\n"
+        << "const float SHADOW_BIAS             = " << number(Light::SHADOW_BIAS)      << ";\n"
+        << "const float SHADOW_NORMAL_BIAS      = " << number(Light::SHADOW_NORMAL_BIAS) << ";\n"
         << "const int   NUM_CASCADES            = " << NUM_CASCADES                    << ";\n"
         << "const int   CLUSTER_X               = " << GLClusterGrid::CLUSTER_X        << ";\n"
         << "const int   CLUSTER_Y               = " << GLClusterGrid::CLUSTER_Y        << ";\n"

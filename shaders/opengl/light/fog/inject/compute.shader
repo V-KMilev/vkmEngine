@@ -123,8 +123,7 @@ void main() {
         float open  = 0.0;
         for (int k = 0; k < reads; ++k) {
             if (sun) at = worldP - V * mix(from, to, (float(k) + 0.5) / float(SUN_READS));
-            // spot.w: a directional's cascade base or a light's shadow slot.
-            open += pointShadow(shadowTypeOf(light, type), int(light.spot.w), at);
+            open += pointShadow(light, at);
         }
         inScatter += light.color.xyz * (lit * open / float(reads));
     }
