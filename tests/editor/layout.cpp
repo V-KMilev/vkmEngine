@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -18,8 +19,13 @@ using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
 TEST("the first layout, and the layout reset, open the right side on the Inspector, Terrain and Render Settings docked behind it, and the bottom on the Assets") {
-    Pointer pointer;
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    std::optional<Pointer> pointer;
+    const auto startEditor = [&] {
+        pointer.reset();
+        pointer.emplace();
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    };
+    startEditor();
     const char* const panels[] = {
         HIERARCHY_WINDOW,
         TERRAIN_WINDOW,
@@ -33,7 +39,7 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
 
     // The layout before the dockspace, then each panel. The Inspector and the Assets begin last on their sides, so a front tab is the layout's choice and not the order's.
     std::set<std::string> showing;
-    const auto frame = [&](bool reset, const char* forward) {
+    const auto frame = [&](bool reset, std::optional<EditorWindow> asked) {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
         ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
@@ -45,10 +51,10 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
         ImGui::End();
         showing.clear();
         for (const char* panel : panels) {
-            if (forward && std::string(panel) == forward) ImGui::SetNextWindowFocus();
             if (ImGui::Begin(panel, nullptr, ImGuiWindowFlags_NoFocusOnAppearing)) showing.insert(panel);
             ImGui::End();
         }
+        focusWindows(asked);
         ImGui::Render();
     };
     const auto opensOnInspectorAndAssets = [&] {
@@ -65,25 +71,32 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
     };
 
     CHECK(!isBehind(TERRAIN_WINDOW));
-    for (int i = 0; i < 3; ++i) frame(false, nullptr);
+    for (int i = 0; i < 3; ++i) frame(false, std::nullopt);
     CHECK(opensOnInspectorAndAssets());
     CHECK(theRestAreBehind());
 
-    frame(false, RENDER_SETTINGS_WINDOW);
-    frame(false, nullptr);
+    frame(false, EditorWindow::RenderSettings);
+    frame(false, std::nullopt);
     CHECK(showing.count(RENDER_SETTINGS_WINDOW) == 1);
     CHECK(showing.count(INSPECTOR_WINDOW) == 0);
     const ImGuiWindow* render = ImGui::FindWindowByName(RENDER_SETTINGS_WINDOW);
     REQUIRE(render->DockNode);
     CHECK(render->DockNode == ImGui::FindWindowByName(INSPECTOR_WINDOW)->DockNode);
 
-    frame(false, TERRAIN_WINDOW);
-    frame(false, CONSOLE_WINDOW);
-    frame(false, nullptr);
+    frame(false, EditorWindow::Terrain);
+    frame(false, EditorWindow::Console);
+    frame(false, std::nullopt);
     CHECK(showing.count(TERRAIN_WINDOW) == 1);
     CHECK(showing.count(CONSOLE_WINDOW) == 1);
     CHECK(theRestAreBehind());
-    frame(true, nullptr);
-    for (int i = 0; i < 2; ++i) frame(false, nullptr);
+    frame(true, std::nullopt);
+    for (int i = 0; i < 2; ++i) frame(false, std::nullopt);
     CHECK(opensOnInspectorAndAssets());
+
+    // A build that starts by itself asks for the Console in the first frame of all.
+    startEditor();
+    frame(false, EditorWindow::Console);
+    for (int i = 0; i < 3; ++i) frame(false, std::nullopt);
+    CHECK(showing.count(CONSOLE_WINDOW) == 1);
+    CHECK(showing.count(ASSETS_WINDOW) == 0);
 }

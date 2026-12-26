@@ -245,10 +245,6 @@ CameraControllerSystem::Stance stanceFor(const EditorCoreContext& ec) {
     return ec.opening ? Stance::Still : Stance::Flies;
 }
 
-void forwardIf(std::optional<EditorWindow> asked, EditorWindow window) {
-    if (asked == window) ImGui::SetNextWindowFocus();
-}
-
 // The caller must end it, whatever this returns. It does not take the focus, so a group of tabs that is shown again opens on the tab chosen last.
 bool beginPanel(const char* name, ImVec2 padding, bool behind) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
@@ -262,17 +258,9 @@ bool beginPanel(const char* name, ImVec2 padding, bool behind) {
 }
 
 template<typename Draw>
-void drawPanel(
-    Shell& shell,
-    EditorWindow window,
-    const char* name,
-    ImVec2 padding,
-    std::optional<EditorWindow> forward,
-    Draw&& draw
-) {
+void drawPanel(Shell& shell, EditorWindow window, const char* name, ImVec2 padding, Draw&& draw) {
     const bool behind = isBehind(name);
     shell.behind.set(static_cast<size_t>(window), behind);
-    forwardIf(forward, window);
     if (beginPanel(name, padding, behind)) draw();
     ImGui::End();
 }
@@ -519,14 +507,15 @@ void EditorSystem::drawShown(EditorContext& ec) {
     runEditorKeys(ec, isPressed);
     const bool workspace = drawRootWindow(ec);
 
-    // Taken before any window begins, so that the window asked for comes to the front in this frame.
-    const std::optional<EditorWindow> forward = m_state.shell.requests.consume<EditorWindow>();
+    // Taken before any window begins, so that the window asked for is drawn in this frame.
+    const std::optional<EditorWindow> asked = m_state.shell.requests.consume<EditorWindow>();
     // Without the dockspace in this frame, ImGui would undock the panels.
-    if (workspace) drawPanels(ec, forward);
+    if (workspace) drawPanels(ec);
     // Some toasts say that something has ended, such as "Opened", which is true only when the world is there.
     if (!ec.opening) drawToasts(ec);
     if (!workspace) drawRunWindow();
-    drawFloatingWindows(ec, forward);
+    drawFloatingWindows(ec);
+    focusWindows(asked);
 }
 
 bool EditorSystem::drawRootWindow(EditorContext& ec) {
@@ -618,7 +607,7 @@ void EditorSystem::drawWorkspace(EditorContext& ec) {
     ImGui::PopStyleVar();
 }
 
-void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> forward) {
+void EditorSystem::drawPanels(EditorContext& ec) {
     // The highlight of a row in the Hierarchy comes close to the panel's edge.
     const ImVec2 sidePad(EditorStyle::px(EditorStyle::ROW_INSET), EditorStyle::px(EditorStyle::PAD));
     const ImVec2 panelPad(EditorStyle::px(EditorStyle::TITLE_INSET), EditorStyle::px(EditorStyle::PAD));
@@ -629,21 +618,21 @@ void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> for
     followTerrainSelection(m_state, ec.frame.scene);
 
     if (shown.showHierarchy) {
-        drawPanel(m_state.shell, EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Hierarchy, HIERARCHY_WINDOW, sidePad, [&] {
             PROFILE_SCOPE("Panel/Hierarchy");
             windows.hierarchy.draw(ec);
         });
     }
     drawViewport(ec);
     if (shown.showInspector) {
-        drawPanel(m_state.shell, EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Inspector, INSPECTOR_WINDOW, panelPad, [&] {
             PROFILE_SCOPE("Panel/Inspector");
             windows.inspector.draw(ec);
         });
     }
-    drawAssetWindow(ec, forward);
+    drawAssetWindow(ec);
     if (shown.showTerrain) {
-        drawPanel(m_state.shell, EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, forward, [&] {
+        drawPanel(m_state.shell, EditorWindow::Terrain, TERRAIN_WINDOW, panelPad, [&] {
             PROFILE_SCOPE("Panel/Terrain");
             // While another world opens, the terrain in the scene still belongs to the old one.
             ImGui::BeginDisabled(ec.opening);
@@ -651,51 +640,43 @@ void EditorSystem::drawPanels(EditorContext& ec, std::optional<EditorWindow> for
             ImGui::EndDisabled();
         });
     }
-    drawRenderSettings(ec, panelPad, forward);
-    drawBottomRow(ec, panelPad, forward);
-    leadFocusWithView();
+    drawRenderSettings(ec, panelPad);
+    drawBottomRow(ec, panelPad);
 }
 
-void EditorSystem::drawAssetWindow(EditorContext& ec, std::optional<EditorWindow>& forward) {
+void EditorSystem::drawAssetWindow(EditorContext& ec) {
     AssetEditors& editors = ProjectWindows::of(m_state.project).assetEditors;
-    if (const std::optional<AssetToEdit> asked = m_state.shell.requests.consume<AssetToEdit>()) {
-        if (editors.open(asked->type, asked->key, ec.frame.resources)) {
-            forward = EditorWindow::AssetWindow;
-        }
-    }
+    const std::optional<AssetToEdit> asked = m_state.shell.requests.consume<AssetToEdit>();
+    const bool opened = asked && editors.open(asked->type, asked->key, ec.frame.resources);
     PROFILE_SCOPE("Panel/AssetEditors");
-    editors.draw(ec, forward == EditorWindow::AssetWindow);
+    editors.draw(ec, opened);
     m_previewHovered = ec.previewHovered;
 }
 
-void EditorSystem::drawRenderSettings(
-    EditorContext& ec,
-    ImVec2 padding,
-    std::optional<EditorWindow> forward
-) {
+void EditorSystem::drawRenderSettings(EditorContext& ec, ImVec2 padding) {
     if (!m_state.person.panels.showRenderSettings) {
         // A previewed tier ends with its panel; in play the choices are the player's.
         if (!m_play.isPlaying()) ec.frame.player.reset();
         return;
     }
-    drawPanel(m_state.shell, EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::RenderSettings, RENDER_SETTINGS_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/RenderSettings");
         ProjectWindows::of(m_state.project).renderSettings.draw(ec, m_play.isPlaying());
     });
 }
 
-void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optional<EditorWindow> forward) {
+void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding) {
     if (const std::optional<ConsoleView> view = m_state.shell.requests.consume<ConsoleView>()) {
         m_console.show(*view);
     }
     if (!m_state.person.panels.showAssets) return;
 
     ProjectWindows& windows = ProjectWindows::of(m_state.project);
-    drawPanel(m_state.shell, EditorWindow::Assets, ASSETS_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Assets, ASSETS_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/AssetBrowser");
         windows.assetBrowser.draw(ec);
     });
-    drawPanel(m_state.shell, EditorWindow::Animation, ANIMATION_WINDOW, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Animation, ANIMATION_WINDOW, padding, [&] {
         PROFILE_SCOPE("Panel/Animation");
         windows.animation.draw(ec);
     });
@@ -704,16 +685,10 @@ void EditorSystem::drawBottomRow(EditorContext& ec, ImVec2 padding, std::optiona
     char console[48];
     if (errors > 0) snprintf(console, sizeof(console), "Console (%zu)%s", errors, CONSOLE_WINDOW);
     else            snprintf(console, sizeof(console), "Console%s", CONSOLE_WINDOW);
-    drawPanel(m_state.shell, EditorWindow::Console, console, padding, forward, [&] {
+    drawPanel(m_state.shell, EditorWindow::Console, console, padding, [&] {
         m_console.draw(ec.frame.errors, m_build);
         m_consoleKeys = m_console.ownsKeys();
     });
-}
-
-void EditorSystem::leadFocusWithView() {
-    if (m_viewLeads) return;
-    if (ImGuiWindow* view = ImGui::FindWindowByName(VIEWPORT_WINDOW)) ImGui::FocusWindow(view);
-    m_viewLeads = true;
 }
 
 void EditorSystem::drawViewport(EditorContext& ec) {
@@ -826,19 +801,17 @@ void EditorSystem::drawRunWindow() {
     ImGui::End();
 }
 
-void EditorSystem::drawFloatingWindows(EditorContext& ec, std::optional<EditorWindow> forward) {
+void EditorSystem::drawFloatingWindows(EditorContext& ec) {
     if (const std::optional<PreferencesPage> page = m_state.shell.requests.consume<PreferencesPage>()) {
         m_preferences.show(*page);
     }
     const Panels& shown = m_state.person.panels;
     if (shown.showPreferences) {
         PROFILE_SCOPE("Panel/Preferences");
-        forwardIf(forward, EditorWindow::Preferences);
         m_preferences.draw(ec);
     }
     if (shown.showProjectSettings && m_state.project.open) {
         PROFILE_SCOPE("Panel/ProjectSettings");
-        forwardIf(forward, EditorWindow::ProjectSettings);
         ProjectSettingsPanel& settings = ProjectWindows::of(m_state.project).projectSettings;
         settings.draw(ec);
         m_bindingAction = settings.isListening();
