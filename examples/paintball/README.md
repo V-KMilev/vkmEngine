@@ -177,13 +177,12 @@ get<Transform>().rotation = level(command().view);
 
 On the server `axis`, `held` and `pressed` read the command the player sent, so the server moves each player as they asked. `wantedStance` asks the controller for a stance, and `stance` says how it holds itself, lower while a roof leaves no room to rise; `inStance` picks the speed for it. The toggle reads `prone`, this tick's `stance`, which the prediction rolls back with the body, so a replayed tick toggles as the first did. `slideRequested` asks for a slide, which the controller starts only on the ground and crouched, at its `slideSpeed`; the ground's grip slows it, steering turns it a little, and it ends once it is no faster than the walk asked, or as Crouch is let go. `Moves`, predicted like `Ammo`, holds the next slide back a second from a slide's end, and says when the body has got down or up. Each tick the eye eases to the height of the stance, standing, crouched, in a slide or prone, and getting down or up it takes `proneTime`, as the body does. `Moves` keeps that height, so a shot leaves from it at every end, whatever its frame rate, and a frame draws the eye carried on from the last tick as the next would carry it, as the engine draws a body. Prone, only the head and shoulders are in the capsule: the legs reach back out of it, so a ball strikes the capsule, and the legs can pass into a wall behind.
 
-Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones and those of a player who is out, which hold the marker their own way. It fades with the clips, so the arms never snap. The last hit throws the body back once, and when the `Animator` says that this clip has `ended`, the body stands with a hand up until it is back in:
+Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones and those of a player who is out, which hold the marker their own way. It fades with the clips, so the arms never snap. The last hit throws the body back once, and as that clip runs out the body stands with a hand up until it is back in:
 
 <!-- snippet: src/runner.cpp -->
 ```cpp
 overlayPose(bare ? AnimationClipHandle{} : AnimationClipHandle{hold}, fade);
-if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
-else if (out)            playAnimation(handUp, fade);
+if (out)                 playAnimationThen(putOut, handUp, fade);
 else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
 else if (walk.airborne)  playAnimation(fall, fade);
 else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);

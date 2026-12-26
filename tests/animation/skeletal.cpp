@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <utility>
@@ -241,26 +242,61 @@ TEST("a clip that holds stays on its last pose, and plays again once another has
     CHECK_NEAR(held, 90.0f, 0.01f);
 }
 
-TEST("a clip that has run out plays again when another has played in between, also while it still fades out, and when it is asked to loop") {
-    World world;
-    const AnimationClipHandle idle = world.resources.add(emptyClip(10.0f), "test:idle");
-    const AnimationClipHandle shot = world.resources.add(emptyClip(1.0f), "test:shot");
-    Animator animator;
-    Animator::crossFadeTo(animator, shot, 0.0f, AnimationEnd::Hold);
-    advancePlayback(animator, 1.0f, 0.0f, 2.0f);
-    CHECK(!animator.playing);
+TEST("a clip leads into the next as it runs out, each tick's pose on the way, asked for once or in every tick, and starts again once the next was asked for") {
+    for (const bool everyTick : {false, true}) {
+        std::printf("  asked %s\n", everyTick ? "in every tick" : "once");
+        World world;
+        const SkeletonHandle rig = addRig(world.resources);
+        const AnimationClipHandle lift  = addTurn(world.resources, "test:lift", 0.0f, 90.0f);
+        const AnimationClipHandle lower = addTurn(world.resources, "test:lower", 90.0f, 0.0f);
+        const EntityId holder = addCharacter(world.scene, rig, lower);
+        Animator& animator = world.scene.get<Animator>(holder);
 
-    Animator::crossFadeTo(animator, idle, 1.0f, AnimationEnd::Loop);
-    advancePlayback(animator, 10.0f, 1.0f, 0.25f);
-    Animator::crossFadeTo(animator, shot, 1.0f, AnimationEnd::Hold);
-    advancePlayback(animator, 1.0f, 10.0f, 0.25f);
-    CHECK(animator.playing);
-    CHECK_NEAR(animator.time, 0.25f, 1e-6f);
+        // Lift takes a second, and lower then repeats. In tick 200 lower is asked for by itself, and lift again after it.
+        SkeletalAnimationSystem rigs;
+        std::vector<float> turned;
+        for (int tick = 1; tick <= 300; ++tick) {
+            if (tick == 200) Animator::crossFadeTo(animator, lower, 0.0f, AnimationEnd::Loop);
+            else if (everyTick || tick == 1 || tick == 201) Animator::crossFadeThen(animator, lift, lower, 0.0f);
+            world.tick(rigs);
+            turned.push_back(turnOf(world.poses, holder, UPPER));
+        }
 
-    advancePlayback(animator, 1.0f, 0.0f, 2.0f);
-    CHECK(!animator.playing);
-    Animator::crossFadeTo(animator, shot, 0.0f, AnimationEnd::Loop);
-    CHECK(animator.playing);
+        const auto at = [&](int tick) { return turned[static_cast<size_t>(tick - 1)]; };
+        CHECK(at(20) < at(40));
+        CHECK(at(80) > at(100));
+        CHECK(at(140) > at(160));
+        CHECK(at(220) < at(240));
+        CHECK(at(280) > at(299));
+        // Both clips turn by 1.5 degrees in a tick, and meet at 90.
+        for (int tick = 50; tick <= 70; ++tick) CHECK_NEAR(at(tick), at(tick - 1), 1.6f);
+    }
+}
+
+TEST("a clip that leads into the next starts again at each press, while it plays, as it has run out, while it fades out and after") {
+    constexpr float FADE  = 0.2f;
+    constexpr int   LATER = 20;  // Ticks after the second press, past the fade and where the two clips stand far apart.
+    // Lift runs out in tick 64.
+    for (const int press : {30, 65, 70, 100}) {
+        std::printf("  pressed again in tick %d\n", press);
+        World world;
+        const SkeletonHandle rig = addRig(world.resources);
+        const AnimationClipHandle lift  = addTurn(world.resources, "test:lift", 0.0f, 90.0f);
+        const AnimationClipHandle lower = addTurn(world.resources, "test:lower", 90.0f, 0.0f);
+        const EntityId holder = addCharacter(world.scene, rig, lower);
+        Animator& animator = world.scene.get<Animator>(holder);
+
+        SkeletalAnimationSystem rigs;
+        for (int tick = 1; tick <= press + LATER; ++tick) {
+            if (tick == 1 || tick == press) {
+                Animator::crossFadeTo(animator, lower, FADE, AnimationEnd::Loop);
+                Animator::crossFadeThen(animator, lift, lower, FADE);
+            }
+            world.tick(rigs);
+        }
+        // Lift turns by 90 degrees in a second.
+        CHECK_NEAR(turnOf(world.poses, holder, UPPER), 90.0f * world.clock.fixedStep() * (LATER + 1), 0.01f);
+    }
 }
 
 TEST("Animator::speedClipFor picks the fastest clip that a speed clears, and keeps it until the speed falls well below it") {

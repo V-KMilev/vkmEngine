@@ -346,6 +346,16 @@ bool BehaviorBase::playAnimation(
     return true;
 }
 
+bool BehaviorBase::playAnimationThen(AnimationClipHandle clip, AnimationClipHandle next, float fadeSeconds) {
+    if (isReplaying()) return false;  // The next live tick would change it back.
+    Animator* animator = frame().scene.tryGet<Animator>(findPartWith<Animator>());
+    const ResourceManager& resources = frame().resources;
+    if (!animator || !resources.isAlive(clip) || !resources.isAlive(next)) return false;
+    Animator::crossFadeThen(*animator, clip, next, fadeSeconds);
+    animator->pace = 1.0f;
+    return true;
+}
+
 bool BehaviorBase::playBySpeed(float speed, Stance stance, float fadeSeconds) {
     Animator* animator = frame().scene.tryGet<Animator>(findPartWith<Animator>());
     const SpeedClip* chosen = animator ? Animator::speedClipFor(*animator, speed, stance) : nullptr;

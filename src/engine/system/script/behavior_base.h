@@ -1043,6 +1043,20 @@ class BehaviorBase {
         );
 
         /**
+         * @brief Play @p clip once on the nearest Animator on this entity or below it, and as it runs out fade into @p next, which repeats: a hit, then standing up.
+         *
+         * A behavior can ask in every tick: it goes on, also with @p next, until another clip was asked for in between (Animator::crossFadeThen). To play it again for each press of a key, call `playAnimation(next)` first.
+         *
+         * A repeated tick does nothing.
+         *
+         * @param clip        With none, or one that is no longer loaded, nothing changes.
+         * @param next        The same.
+         * @param fadeSeconds How long each of the two fades takes.
+         * @return Whether an Animator took the clips.
+         */
+        bool playAnimationThen(AnimationClipHandle clip, AnimationClipHandle next, float fadeSeconds = DEFAULT_FADE);
+
+        /**
          * @brief Fade the nearest Animator on this entity or below it to its clip for @p speed in @p stance (Animator::speedClipFor), and repeat that clip at the pace its feet keep up at (Animator::paceFor).
          *
          * A repeated tick does nothing.

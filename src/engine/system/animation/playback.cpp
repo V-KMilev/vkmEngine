@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace Vkm::Engine {
@@ -87,6 +88,13 @@ PlaybackStep advancePlayback(Animator& animator, float duration, float fromDurat
     animator.fadeRemaining = heads.fadeRemaining;
     if (fading && animator.fadeRemaining <= 0.0f) Animator::endFade(animator);
     return step;
+}
+
+void startNextClip(Animator& animator) {
+    if (!animator.next || !animator.ended || animator.ended != animator.clip) return;
+    const AnimationClipHandle spent = std::exchange(animator.ended, {});
+    Animator::crossFadeTo(animator, animator.next, animator.nextFade, AnimationEnd::Loop);
+    animator.ledFrom = spent;
 }
 
 float overlayWeight(const PoseOverlay& overlay, float seconds) {

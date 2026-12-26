@@ -41,6 +41,8 @@ BoneAdjust BoneAdjust::aimed(const SkeletonAsset& rig, int32_t bone, int32_t tip
 }
 
 void Animator::crossFadeTo(Animator& animator, AnimationClipHandle clip, float seconds, AnimationEnd end) {
+    animator.next    = {};
+    animator.ledFrom = {};
     const bool looping = end == AnimationEnd::Loop;
     const bool holds   = clip == animator.ended && !looping;
     if (clip == animator.clip && (animator.playing || holds)) return;
@@ -88,6 +90,17 @@ void Animator::crossFadeTo(Animator& animator, AnimationClipHandle clip, float s
     animator.pace    = 1.0f;
     animator.looping = looping;
     animator.playing = true;
+}
+
+void Animator::crossFadeThen(Animator& animator, AnimationClipHandle clip, AnimationClipHandle next, float seconds) {
+    if (animator.ledFrom && animator.ledFrom == clip && animator.clip == next) return;
+    const bool goesOn = animator.clip == clip;
+    // Another was asked for in between, so it plays from its start, also where it has just run out or still fades out.
+    if (!goesOn) animator.ended = {};
+    crossFadeTo(animator, clip, seconds, AnimationEnd::Hold);
+    if (!goesOn) animator.time = 0.0f;
+    animator.next     = next;
+    animator.nextFade = seconds;
 }
 
 void Animator::endFade(Animator& animator) {

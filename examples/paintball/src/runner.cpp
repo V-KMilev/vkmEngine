@@ -133,13 +133,10 @@ Math::Settling<float> Runner::eyeAfter(const CharacterController& walk, const Mo
 // Every end poses the body by its speed and stance, with the marker in its arms. One that is out takes the hit, then stands with a hand up.
 void Runner::pose(const CharacterController& walk, float fade) {
     const Player* player = tryGet<Player>();
-    const Animator* animator = tryGet<Animator>(findPartWith<Animator>());
-    const bool out    = player && player->state == PlayerState::Out;
-    const bool bare   = out || walk.stance == Stance::Prone;
-    const bool struck = out && animator && animator->clip != handUp && animator->ended != putOut;
+    const bool out  = player && player->state == PlayerState::Out;
+    const bool bare = out || walk.stance == Stance::Prone;
     overlayPose(bare ? AnimationClipHandle{} : AnimationClipHandle{hold}, fade);
-    if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
-    else if (out)            playAnimation(handUp, fade);
+    if (out)                 playAnimationThen(putOut, handUp, fade);
     else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
     else if (walk.airborne)  playAnimation(fall, fade);
     else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);
