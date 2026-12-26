@@ -337,8 +337,8 @@ LitInputs GLPreview::drawAsset(
 
     // The studio's room where the sky's cubes are read, or the scene's sky at its own strength; none of the frame's inputs, which describe its eye.
     LitInputs lit;
-    lit.ibl          = studio || sky;
-    lit.iblIntensity = studio ? 1.0f : scene.skyIntensity;
+    lit.ambient.ibl          = studio || sky;
+    lit.ambient.iblIntensity = studio ? 1.0f : scene.skyIntensity;
     if (studio) {
         m_studio.bind();
     } else if (sky) {

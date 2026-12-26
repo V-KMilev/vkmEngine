@@ -112,7 +112,7 @@ void GLCompositePass::execute(GLFrameContext& ctx) {
         ctx.sceneHDR.bindTexture(GLTarget::Attachment::Depth, GLBindings::PostTextureSlots::SCENE_DEPTH);
         ctx.sceneHDR.bindTexture(GLTarget::Attachment::GBuffer, GLBindings::PostTextureSlots::SCENE_GBUFFER);
         bindAO(ctx, m_shader);
-        bindFog(ctx, m_shader);
+        bindFog(ctx).set(m_shader);
     }
 
     ctx.screenTri.draw();

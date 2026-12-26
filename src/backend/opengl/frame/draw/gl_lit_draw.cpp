@@ -23,19 +23,10 @@ namespace Vkm::Engine {
 namespace {
 
 void setInputs(Vkm::OpenGL::Shader& program, const LitInputs& inputs) {
-    program.setUniform1i("u_hasIBL", inputs.ibl ? 1 : 0);
-    program.setUniform1f("u_iblIntensity", inputs.iblIntensity);
-    if (inputs.volume) {
-        inputs.volume->bindForShading(program, inputs.volumeBox);
-    } else {
-        program.setUniform1i("u_hasIrradianceVolume", 0);
-    }
+    inputs.ambient.set(program);
+    inputs.fog.set(program);
     program.setUniform1i("u_hasAO", inputs.ao ? 1 : 0);
     program.setUniform1i("u_useClusters", inputs.clusters ? 1 : 0);
-    program.setUniform1i("u_hasFog", inputs.fog ? 1 : 0);
-    if (inputs.fog) program.setUniform1f("u_fogDepth", *inputs.fog);
-    program.setUniform1i("u_hasAir", inputs.air ? 1 : 0);
-    if (inputs.air) program.setUniform1f("u_airDepth", *inputs.air);
     // The baked programs alone read the lightmaps; the plain and layered ones are built without transmission.
     if (program.hasUniform("u_hasLightmaps")) {
         program.setUniform1i("u_hasLightmaps", inputs.lightmaps ? 1 : 0);
@@ -54,6 +45,24 @@ void setInputs(Vkm::OpenGL::Shader& program, const LitInputs& inputs) {
 }
 
 } // namespace
+
+void FogInputs::set(Vkm::OpenGL::ShaderBase& program) const {
+    program.setUniform1i("u_hasFog", fog ? 1 : 0);
+    if (fog) program.setUniform1f("u_fogDepth", *fog);
+    if (!program.hasUniform("u_hasAir")) return;
+    program.setUniform1i("u_hasAir", air ? 1 : 0);
+    if (air) program.setUniform1f("u_airDepth", *air);
+}
+
+void AmbientInputs::set(Vkm::OpenGL::ShaderBase& program) const {
+    program.setUniform1i("u_hasIBL", ibl ? 1 : 0);
+    program.setUniform1f("u_iblIntensity", iblIntensity);
+    if (volume) {
+        volume->bindForShading(program, volumeBox);
+    } else {
+        program.setUniform1i("u_hasIrradianceVolume", 0);
+    }
+}
 
 void drawLit(
     const LitDrawing& drawing,

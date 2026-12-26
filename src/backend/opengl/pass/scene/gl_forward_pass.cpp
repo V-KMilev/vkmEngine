@@ -10,10 +10,7 @@
 #include "storage/gl_decal_bins.h"
 #include "storage/gl_decal_layers.h"
 #include "storage/gl_target.h"
-#include "storage/light/gl_atmosphere.h"
 #include "storage/light/gl_cluster_grid.h"
-#include "storage/light/gl_fog_volume.h"
-#include "storage/light/gl_irradiance_volume.h"
 #include "storage/light/gl_lightmaps.h"
 #include "storage/light/gl_shadow_atlas.h"
 #include "asset/gl_asset_mirror.h"
@@ -24,7 +21,6 @@
 #include "frame/gl_skin_palette.h"
 #include "frame/water/gl_water.h"
 #include "core/render_mode.h"
-#include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -33,31 +29,15 @@ namespace {
 
 // GTAO is bound, but the inputs say none: GTAO saw only the opaque bucket.
 LitInputs frameInputs(GLFrameContext& ctx) {
-    const RenderView& view = ctx.view;
     LitInputs lit;
 
     // The sky's cubes, once baked; the BRDF table is integrated at start, so it is there with or without a sky.
-    lit.ibl = ctx.ibl.isReady();
-    if (lit.ibl) {
-        ctx.ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
-        ctx.ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
-    }
+    lit.ambient = bindAmbient(ctx);
+    if (lit.ambient.ibl) ctx.ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
     ctx.ibl.bindBrdf(GLBindings::IBLTextureSlots::BRDF_LUT);
-    lit.iblIntensity = view.environment->sky.intensity;
-    if (ctx.irradiance.isReady() && view.lists.irradianceVolume) {
-        lit.volume    = &ctx.irradiance;
-        lit.volumeBox = ctx.irradiance.placed(*view.lists.irradianceVolume);
-    }
 
     // Every bucket fogs itself at its own depth, so the opaque scene the refraction copies and the transparents blend over is fogged already.
-    if (ctx.fog) {
-        ctx.fog->bindIntegratedSlot(GLBindings::PostTextureSlots::FOG_VOLUME);
-        lit.fog = ctx.fog->depth();
-    }
-    if (ctx.aerialPerspective) {
-        ctx.aerialPerspective->bindAerialPerspective(GLBindings::PostTextureSlots::AERIAL_PERSPECTIVE);
-        lit.air = ctx.aerialPerspective->aerialDepth();
-    }
+    lit.fog = bindFog(ctx);
     if (ctx.ao) ctx.ao->bindTexture(GLTarget::Attachment::Color, GLBindings::PostTextureSlots::AO);
     // The opaque bucket reads what the decal boxes laid; the others lay the decals of their cells.
     if (ctx.decalLayers) ctx.decalLayers->bindImages();

@@ -151,14 +151,13 @@ void GLSceneCapture::captureFace(
 
     // The sky's light at one, as the shader scales probe and volume reads by it and a capture would carry it twice. No probes, so a probe's bake does not read itself; no clusters, AO, fog or air, which are the eye's.
     LitInputs lit;
-    lit.ibl = ibl.isReady();
-    if (lit.ibl) {
+    if (lit.ambient.ibl) {
         ibl.bindIrradiance(GLBindings::IBLTextureSlots::IRRADIANCE);
         ibl.bindPrefilter(GLBindings::IBLTextureSlots::PREFILTER);
     }
     ibl.bindBrdf(GLBindings::IBLTextureSlots::BRDF_LUT);
-    lit.volume    = m_volume;
-    lit.volumeBox = m_volumeBox;
+    lit.ambient.volume    = m_volume;
+    lit.ambient.volumeBox = m_volumeBox;
 
     // Every run static, as faceBatch poses none: a character bakes in bind pose.
     Vkm::OpenGL::setFaceCulling(true);

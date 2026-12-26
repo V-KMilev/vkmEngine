@@ -349,8 +349,8 @@ void GLParticlePass::execute(GLFrameContext& ctx) {
 
     for (Vkm::OpenGL::Shader* program : {&m_shader, &m_strip}) {
         program->bind();
-        bindFog(ctx, *program);
-        bindAmbient(ctx, *program);
+        bindFog(ctx).set(*program);
+        bindAmbient(ctx).set(*program);
     }
 
     // For the lit particles (shaders/opengl/scene/particle/light.glsl).

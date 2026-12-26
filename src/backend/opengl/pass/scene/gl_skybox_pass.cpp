@@ -52,10 +52,8 @@ void GLSkyboxPass::execute(GLFrameContext& ctx) {
     ctx.sceneRender.bind();
     Vkm::OpenGL::setDepthWrite(false);
 
-    // The sky holds its own air.
-    const bool air = false;
     m_shader.bind();
-    bindFog(ctx, m_shader, air);
+    bindFog(ctx).set(m_shader);
     m_shader.setUniformMatrix4fv("u_skyProjection", skyProjection(view.camera));
     m_shader.setUniform1i("u_hasSky", sky ? 1 : 0);
     m_shader.setUniform1i("u_skyView", ctx.skyView ? 1 : 0);

@@ -56,7 +56,7 @@ void GLFogPass::execute(GLFrameContext& ctx) {
     ctx.shadowAtlas.bindCubes(GLBindings::ShadowTextureSlots::CUBE);
 
     m_volume.bindScatterImage(0, GL_WRITE_ONLY);
-    bindAmbient(ctx, m_inject);
+    bindAmbient(ctx).set(m_inject);
     m_inject.setUniform1f("u_density",        env.fog.density);
     m_inject.setUniform1f("u_height",         env.fog.height);
     m_inject.setUniform1f("u_heightFalloff",  env.fog.heightFalloff);
