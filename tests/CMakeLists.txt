@@ -124,7 +124,7 @@ target_link_libraries(vkm_physics_hash PRIVATE
 )
 vkm_utf8_code_page(vkm_physics_hash)
 add_dependencies(vkm_physics_hash stress_module)
-vkm_determinism_tests(${_projects}/stress 503777ac02cf0f52)
+vkm_determinism_tests(${_projects}/stress e1ba6d794b96bf84)
 
 # Every file of tests/cli/ is a ctest, except a helper, whose name starts with `_`.
 find_package(Python3 3.8 COMPONENTS Interpreter QUIET)

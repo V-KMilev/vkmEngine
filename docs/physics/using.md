@@ -142,7 +142,7 @@ A behavior hears of its own entity's contacts through its hooks, such as `onColl
 - The events of a tick come in the same order on every computer.
 - They are queued, so a listener runs after the tick and never while the bodies move ([events](../core/events.md)).
 - A tick that a client runs again for the network sends no events a second time.
-- A trigger notices a body that crosses it within one tick, however fast: Began comes in that tick and Ended in the next. What the physics does not move itself is not followed: a kinematic body, and on a client whatever the server moves. Such a body can still cross a trigger with no event, and one that is a trigger, such as a swung blade, can pass a slow body. A trigger that spins fast can miss what only brushes its edge.
+- A trigger notices a body that crosses it within one tick, however fast: Began comes in that tick and Ended in the next. It is the same when the trigger is what moves, so a blade that a behavior or a clip swings notices each body that it passes. When both turn fast, it can miss what only brushes its edge. So can a blade that turns by more than some 45 degrees in one tick, over a body and past it.
 - A very fast body can pass through a dynamic body with no event. The physics looks for what touches there only where the bodies are as a step begins, so it misses the other once the body moves farther in a step than the two are thick. Static and kinematic bodies stop it all the same. Shoot a bullet with `cast` instead ([queries](#queries)), with `hitTriggers` in its filter to meet triggers too.
 
 To see the contacts, play in the editor and turn on **Contacts** under View > Show. After **Eject** they show without that.
