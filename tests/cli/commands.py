@@ -392,6 +392,20 @@ class Commands(unittest.TestCase):
         self.assertEqual({f.stem for f in files}, {row["cooked"] for row in table["assets"]})
         self.assertEqual({Path(src).name for src in cook.values()} - {cook[table_file]}, {f.name for f in files})
 
+    def test_a_game_on_windows_brings_the_cpp_runtime_that_a_library_of_its_own_needs(self):
+        game = _vkm.scratch("cpp_runtime")
+        system = game / "Windows" / "System32"
+        system.mkdir(parents=True)
+        # The runtime is there for the developer alone.
+        for dll in (game / "voice.dll", system / "KERNEL32.dll", system / "VCRUNTIME140.dll"):
+            dll.write_bytes(b"MZ")
+        listed = "DLL Name: KERNEL32.dll\nDLL Name: VCRUNTIME140.dll\n"
+        with mock.patch.object(package, "program", str), mock.patch.object(package, "capture", lambda _: (0, listed)), \
+                mock.patch.dict(os.environ, SystemRoot=str(system.parent)):
+            self.assertEqual(package.borrowed_on_windows(game), ["voice.dll -> VCRUNTIME140.dll"])
+            shutil.copy2(system / "VCRUNTIME140.dll", game)
+            self.assertEqual(package.borrowed_on_windows(game), [])
+
     def test_a_packaged_executable_is_called_by_the_games_name_alone(self):
         block = package.version_resource("Harbor", "1.2", "harbor.exe")
         # The description, the internal name and the product's name. Task Manager and the taskbar show the description.

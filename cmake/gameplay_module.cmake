@@ -2,7 +2,7 @@
 #
 # Builds the calling project's src/ into the one library a host loads, in the project's bin/ or in VKM_MODULE_DIR. Both folders are named in Roots' VKM_PROJECT_FOLDERS too, and tests/cli checks that the two agree. VKM_ENGINE_PACKAGE is the CMake name of the package whose targets a module links. vkmEngineConfig.cmake sets it, and in the engine's tree it is the engine's own project.
 
-# The module's name, its file name on this platform, and the stamp its build writes after linking. They are stated only here, and engine.json carries them to the hosts and to vkm.
+# The module's name, its file name on this platform, and the stamp that its build writes last (vkm_finish_gameplay_module). They are stated only here, and engine.json carries them to the hosts and to vkm.
 set(VKM_MODULE_NAME game)
 if(WIN32)
     set(VKM_MODULE_PREFIX "")
@@ -34,10 +34,10 @@ function(vkm_gameplay_module_options target)
     target_precompile_headers(${target} PRIVATE <system/script/behavior_api.h>)
     target_compile_definitions(${target} PRIVATE VKM_LOG_CATEGORY="GAME")
 
-    # No search path, because the host has already loaded the engine, and the loader matches it by name.
+    # The game's own libraries are beside the module. The engine's need no path, because the host has loaded them already and the loader matches them by name.
     set_target_properties(${target} PROPERTIES
-        SKIP_BUILD_RPATH         ON
-        BUILD_WITH_INSTALL_RPATH OFF
+        BUILD_WITH_INSTALL_RPATH ON
+        INSTALL_RPATH            "$ORIGIN"
     )
 
     # For a code editor, which reads from compile_commands.json how each file is compiled.
@@ -73,6 +73,68 @@ function(vkm_check_engine_version project_dir)
     endif()
 endfunction()
 
+# vkm_shared_libraries_of(<target> <out>)
+#
+# Sets <out> to the shared libraries that <target> links, itself or through another library, without the engine's own. A library that is linked as a file and not as a target is none of them, because its name does not say where a Windows DLL is.
+function(vkm_shared_libraries_of target out)
+    set(_shared)
+    set(_seen)
+    get_target_property(_linked ${target} LINK_LIBRARIES)
+    while(NOT _linked STREQUAL "")
+        list(POP_FRONT _linked _library)
+        # How a static library names one that only its own code uses.
+        string(REGEX REPLACE "^\\$<LINK_ONLY:(.+)>$" "\\1" _library "${_library}")
+        if(NOT TARGET "${_library}" OR _library MATCHES "^${VKM_ENGINE_PACKAGE}::" OR _library IN_LIST _seen)
+            continue()
+        endif()
+        list(APPEND _seen ${_library})
+
+        get_target_property(_type ${_library} TYPE)
+        if(_type STREQUAL "SHARED_LIBRARY")
+            list(APPEND _shared ${_library})
+        endif()
+        foreach(_links LINK_LIBRARIES INTERFACE_LINK_LIBRARIES IMPORTED_LINK_DEPENDENT_LIBRARIES)
+            get_target_property(_more ${_library} ${_links})
+            if(_more)
+                list(APPEND _linked ${_more})
+            endif()
+        endforeach()
+    endwhile()
+    set(${out} ${_shared} PARENT_SCOPE)
+endfunction()
+
+# vkm_finish_gameplay_module(<target>)
+#
+# Puts the project's own shared libraries beside its module after each link, and then writes the stamp, which names them for `vkm package`. The stamp comes last, so the editor loads only what is complete (ReloadWatcher).
+function(vkm_finish_gameplay_module target)
+    vkm_shared_libraries_of(${target} _libraries)
+    set(_names)
+    foreach(_library IN LISTS _libraries)
+        # On Linux the loader asks for a library by the name inside it, which an imported target need not tell.
+        set(_name "$<TARGET_FILE_NAME:${_library}>")
+        if(NOT WIN32)
+            set(_inside "$<TARGET_SONAME_FILE_NAME:${_library}>")
+            set(_name "$<IF:$<BOOL:${_inside}>,${_inside},${_name}>")
+        endif()
+        list(APPEND _names "${_name}")
+        # The module links again when the library changes, and so brings it again. On Windows the link alone would look only at the import library.
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:${_library}>)
+        # A program that runs holds the file on Windows, so one that did not change is left alone.
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:${_library}> $<TARGET_FILE_DIR:${target}>/${_name}
+            VERBATIM
+        )
+    endforeach()
+
+    list(JOIN _names "\n" _names)
+    set(_list ${CMAKE_CURRENT_BINARY_DIR}/${target}.libraries)
+    file(GENERATE OUTPUT ${_list} CONTENT "${_names}")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy ${_list} $<TARGET_FILE_DIR:${target}>/${VKM_MODULE_STAMP}
+        VERBATIM
+    )
+endfunction()
+
 function(vkm_add_gameplay_module target)
     if(ARGN)
         message(FATAL_ERROR "vkm_add_gameplay_module(${target}): takes a name alone, not '${ARGN}'")
@@ -103,9 +165,6 @@ function(vkm_add_gameplay_module target)
         LIBRARY_OUTPUT_DIRECTORY ${_dir}
         ARCHIVE_OUTPUT_DIRECTORY ${_dir}
     )
-    # Written after linking, so the editor reloads only a finished library (ReloadWatcher).
-    add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E touch $<TARGET_FILE_DIR:${target}>/${VKM_MODULE_STAMP}
-        VERBATIM
-    )
+    # At the end of the project's CMakeLists.txt, once it has said what else the module links. A deferred call reads its arguments only then, so the name is written into it here.
+    cmake_language(EVAL CODE "cmake_language(DEFER CALL vkm_finish_gameplay_module [[${target}]])")
 endfunction()

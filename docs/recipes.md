@@ -10,6 +10,7 @@ Short answers to "how do I". Each page does one task, step by step, and links to
 | Light a level, outdoors and indoors | [Light a scene](recipes/light-a-scene.md) |
 | Bring in a person who walks and runs | [Add a character](recipes/add-a-character.md) |
 | Let several people play together | [Make it multiplayer](recipes/make-it-multiplayer.md) |
+| Use a library that somebody else wrote, such as one for voice chat | [Bring a library](recipes/bring-a-library.md) |
 | Give the game to players | [Ship a game](recipes/ship-a-game.md) |
 | Find out why the game does what you did not mean, or crashes | [When something goes wrong](recipes/when-something-goes-wrong.md) |
 

@@ -106,7 +106,7 @@ A new engine release may change the form of cooked files. That costs you one coo
 
 ## A package
 
-`vkm package` makes the folder that players get. Of your project it takes the gameplay module and what the cook listed in `cooked/package.json`, and nothing else:
+`vkm package` makes the folder that players get. Of your project it takes the gameplay module, [the shared libraries](../recipes/bring-a-library.md) that `CMakeLists.txt` names, and what the cook listed in `cooked/package.json`. The cook lists these, and nothing else:
 
 - `project.json`, the scenes and the prefabs;
 - the cooked file of every asset that a scene, a prefab or `project.json` names;

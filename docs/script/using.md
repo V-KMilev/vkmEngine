@@ -245,7 +245,7 @@ For a loop over many things, `Vkm::Platform::parallelFor(count, fn)` shares the 
 
 ## The gameplay module
 
-The engine holds no gameplay: **the project brings its code**, built into `game.dll` / `libgame.so` in its own `bin/` ([building](../tools/building.md#build-and-run)). The editor, the runtime and the server load it the same way. A module has up to three functions that they call (`system/script/module/module_entry.h`). `VKM_GAME_MODULE()` writes the two that are required. A networked game writes the third itself, marked `VKM_MODULE_ENTRY`:
+The engine holds no gameplay: **the project brings its code**, built into `game.dll` / `libgame.so` in its own `bin/` ([building](../tools/building.md#build-and-run)). The shared libraries of others that it uses lie beside it ([Bring a library](../recipes/bring-a-library.md)). The editor, the runtime and the server load it the same way. A module has up to three functions that they call (`system/script/module/module_entry.h`). `VKM_GAME_MODULE()` writes the two that are required. A networked game writes the third itself, marked `VKM_MODULE_ENTRY`:
 
 | Entry | Required? | Purpose |
 |-------|-----------|---------|

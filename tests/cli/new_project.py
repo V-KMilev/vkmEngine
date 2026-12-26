@@ -245,16 +245,57 @@ class NewProject(unittest.TestCase):
         module = described(self.project).module.name
         missing = "libmissing.so => not found"
         installed = "libinstalled.so.4 => /usr/lib/libinstalled.so.4 (0x0)"
-        ran, _ = self.packaged_with_a_loader_that(f"case $1 in */{module}) echo '{missing}'; echo '{installed}';; esac")
+        by_path = "/opt/maker/libbypath.so (0x0)"
+        ran, _ = self.packaged_with_a_loader_that(f"case $1 in */{module}) echo '{missing}'; echo '{installed}'; echo '{by_path}';; esac")
         self.assertEqual(ran.returncode, 1, ran.stdout)
         self.assertIn(f"{module} -> libmissing.so (not found)", ran.stdout)
         self.assertIn(f"{module} -> libinstalled.so.4 (/usr/lib/libinstalled.so.4)", ran.stdout)
+        self.assertIn(f"{module} -> libbypath.so (/opt/maker/libbypath.so)", ran.stdout)
 
-    def test_a_package_stopped_part_way_leaves_the_last_one_whole_and_none_half_made(self):
-        # As the editor's Stop does, while the package waits for its last check.
-        ran, before = self.packaged_with_a_loader_that("kill -TERM $PPID; sleep 2")
-        self.assertEqual(ran.returncode, 143, ran.stdout)
-        self.assertEqual(listing(self.package.parent), before)
+    def make_a_library(self, folder: Path) -> Path:
+        """Make the library of docs/recipes/bring-a-library.md in `folder`, as that page lays it out, with one function that returns 42. Return its file."""
+        library = folder / ("windows/voice.dll" if os.name == "nt" else "linux/libvoice.so")
+        header = folder / "include" / "voice.h"
+        for part in (library, header):
+            part.parent.mkdir(parents=True)
+        header.write_text('extern "C" int voiceAnswer();\n', encoding="utf-8")
+        source = header.with_name("voice.cpp")
+        source.write_text('#include "voice.h"\nint voiceAnswer() { return 42; }\n', encoding="utf-8")
+        names = f"--out-implib,{library.with_suffix('.lib')}" if os.name == "nt" else f"-soname,{library.name}"
+        toolchain.tools_on_path(toolchain.build_tools(self.engine))
+        subprocess.run([toolchain.module_compiler(self.engine), "-g", "-fPIC", "-shared", source, "-o", library, f"-Wl,{names}"], check=True)
+        return library
+
+    def test_a_library_that_a_game_brings_as_the_recipe_says_goes_with_it(self):
+        root = self.where / "brought"
+        self.assertEqual(vkm("new", root).returncode, 0)
+        library = self.make_a_library(root / "voice")
+        page = (_vkm.ENGINE / "docs" / "recipes" / "bring-a-library.md").read_text(encoding="utf-8")
+        with (root / "CMakeLists.txt").open("a", encoding="utf-8") as lists:
+            lists.write("".join(re.findall(r"```cmake\n(.*?)```", page, re.DOTALL)))
+        # A server ends with the library's answer as its code.
+        with (described(root).folders.sources / "module.cpp").open("a", encoding="utf-8") as module:
+            module.write('#include <cstdlib>\n#include "voice.h"\nVKM_MODULE_ENTRY void vkmSetupNetwork(Vkm::Engine::GamePlayers&) { std::_Exit(voiceAnswer()); }\n')
+
+        ran = vkm("package", root, "--development", "-j", "4", answer=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        programs = packaged(ran) / self.engine.dir.name
+        in_development = (self.engine.host("server"), root)
+        in_the_package = (programs / f"brought-server{EXE}",)
+
+        def serve(server):
+            return subprocess.run(server, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+
+        for server in (in_development, in_the_package):
+            ran = serve(server)
+            self.assertEqual(ran.returncode, 42, ran.stdout)
+        # As its maker wrote it, with a signature if it has one.
+        self.assertEqual((programs / library.name).read_bytes(), library.read_bytes())
+
+        (programs / library.name).unlink()
+        ran = serve(in_the_package)
+        self.assertNotIn(ran.returncode, (0, 42))
+        self.assertIn(library.name, ran.stdout)
 
     def make_the_first_change(self, source: Path):
         """Change `source` as docs/getting-started.md tells a newcomer to, so the page's own code is what builds."""

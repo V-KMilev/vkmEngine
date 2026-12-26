@@ -118,6 +118,14 @@ def module_file(project: Project, engine: Engine) -> Path:
     return tree(project, engine) / engine.module if engine.shipping else project.module
 
 
+def module_libraries(module: Path, engine: Engine) -> list[Path]:
+    """Return the shared libraries of the game's own, which its build put beside `module` (vkm_finish_gameplay_module in cmake/gameplay_module.cmake). A module that something else built has no stamp, and so names none."""
+    stamp = module.with_name(engine.module_stamp)
+    if not stamp.is_file():
+        return []
+    return [module.with_name(name) for name in stamp.read_text(encoding="utf-8").splitlines()]
+
+
 def build_module(project: Project, engine: Engine, jobs: int | None = None) -> int:
     """Compile a project's sources into its module, in the project's build tree for `engine`."""
     if not (project.root / "CMakeLists.txt").is_file():

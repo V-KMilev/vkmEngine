@@ -10,7 +10,7 @@ This recipe turns your project into a folder that a player can download and run,
 vkm package
 ```
 
-The game is now in `dist/`, in a folder such as `mygame-0.1.0-linux-x64`, for the system you built it on. On Linux it may not start on an older system than yours, because it uses the C library that it finds there. It holds the program `bin/mygame`, your scenes, the cooked art that they use, and every library's license.
+The game is now in `dist/`, in a folder such as `mygame-0.1.0-linux-x64`, for the system you built it on. On Linux it may not start on an older system than yours, because it uses the C library that it finds there. It holds the program `bin/mygame`, your scenes, the cooked art that they use, and the license of each part of the engine. A [library that your code brings](bring-a-library.md) is beside the program.
 
 4. **Run that game,** and play it once from start to end. It can differ from the one you know in three ways:
     - **It has no art that only your code names.** The log says which asset is missing. Name it in a field of a behavior, and set the field in the editor ([A package](../pipeline/importing.md#a-package)).

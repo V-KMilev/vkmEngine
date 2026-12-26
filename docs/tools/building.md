@@ -58,7 +58,7 @@ A module built with another tree's flags may be refused, or may disagree with th
 | any other: `build-clang/`, `build-asan/`, a cross build | `bin/<the project's folder>/` beside its programs, as engine.json's `projectModules` says | the same |
 | `build-shipping/` | nothing: it builds no project | a package's own `bin/` |
 
-**These projects build the way a game does.** Each one's `CMakeLists.txt` also works alone, through `find_package(vkmEngine)`, as a project of `vkm new` does. The engine's own build adds them with `cmake/tree_project.cmake`, and holds them to the engine's warnings. Both ways call `vkm_add_gameplay_module()` (`cmake/gameplay_module.cmake`). It compiles every `.cpp` under `src/` with the behavior API precompiled, and refuses an engine of another minor release than the project's `engineVersion`.
+**These projects build the way a game does.** Each one's `CMakeLists.txt` also works alone, through `find_package(vkmEngine)`, as a project of `vkm new` does. The engine's own build adds them with `cmake/tree_project.cmake`, and holds them to the engine's warnings. Both ways call `vkm_add_gameplay_module()` (`cmake/gameplay_module.cmake`). It compiles every `.cpp` under `src/` with the behavior API precompiled, puts [the shared libraries of the game's own](../recipes/bring-a-library.md) beside the module, and refuses an engine of another minor release than the project's `engineVersion`.
 
 ## CMake targets
 
