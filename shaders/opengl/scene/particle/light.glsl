@@ -1,5 +1,8 @@
 /** The light reaching a particle, for the billboards' and strips' vertex stages: the environment from all round and its cluster's lights, each through pointShadow, with no surface to offset from. Needs camera.glsl, cluster_grid.glsl, shadows.glsl and ambient.glsl first. */
 
+#include "open_sky.glsl"
+#include "flash.glsl"
+
 /// The light at a billboard, as a ball takes it: ambient from all round, plus the lights that agree on a way, and that way.
 struct ParticleLight {
     vec3 ambient;
@@ -13,7 +16,9 @@ vec3 meanAmbient(uint probes, vec3 p) {
     vec3 sum = environmentIrradiance(probes, volume, p, vec3(1.0, 0.0, 0.0)) + environmentIrradiance(probes, volume, p, vec3(-1.0, 0.0, 0.0))
         + environmentIrradiance(probes, volume, p, vec3(0.0, 1.0, 0.0)) + environmentIrradiance(probes, volume, p, vec3(0.0, -1.0, 0.0))
         + environmentIrradiance(probes, volume, p, vec3(0.0, 0.0, 1.0)) + environmentIrradiance(probes, volume, p, vec3(0.0, 0.0, -1.0));
-    return sum / 6.0;
+    sum /= 6.0;
+    if (u_weather.flash.w > 0.0) sum += openToSky(p) * flashOn(vec3(0.0));
+    return sum;
 }
 
 /// The light on a ball of radius @p size at @p p: the environment's mean, the cluster's lights summed, and the way that sum comes from, each light weighted by its luminance.

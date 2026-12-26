@@ -119,6 +119,7 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
         c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
             weather.row<&WeatherSettings::clouds>();
             weather.row<&WeatherSettings::rain>();
+            weather.row<&WeatherSettings::lightning>();
             weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
             weather.row<&WeatherSettings::windDirection>("%.0f deg");
             weather.row<&WeatherSettings::gusts>();
@@ -138,6 +139,7 @@ void drawAcousticsCard(CardContext& card, const Environment& env) {
             ImGui::BeginDisabled(!acoustics.value().enabled);
             acoustics.slider<&AcousticsSettings::reverb>();
             ImGui::EndDisabled();
+            acoustics.slider<&AcousticsSettings::weather>();
         });
     });
 }

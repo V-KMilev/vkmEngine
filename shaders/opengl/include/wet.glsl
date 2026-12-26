@@ -2,10 +2,8 @@
 
 #include "rain_rings.glsl"
 
-const float WALL_OFFSET  = 0.3;   ///< How far before a wall its share of the rain is read, in meters: over the wall itself the map holds its top.
-const float FIXED_WITHIN = 0.15;  ///< A point is the ground itself, and no mover on it, while it lies this near the map's height, in meters.
-
-const float RING_SLOPE   = 0.2;   ///< How steep the water of a downpour stands, on the average.
+const float RING_SLOPE  = 0.2;   ///< How steep the water of a downpour stands, on the average.
+const float STILL_SLOPE = 0.15;  ///< Over how steep a skin water that no rain falls on spreads a lamp's light, or a fire would lie in a puddle as a hard white ball. The sun glints in it.
 
 /// The share of the ground on which crowns stand upright: x in a shower, y what a cloudburst adds, whose large drops beat the film itself to spray.
 const vec2 CROWNS = vec2(0.0045, 0.030);
@@ -31,9 +29,8 @@ float groundNoise(vec2 p, int field) {
 
 /// Wets the surface @p s of normal @p N at @p p, on geometry that faces @p Ng, by the share of the rain that reaches it.
 void wetSurface(inout Surface s, inout vec3 N, vec3 p, vec3 Ng) {
-    const vec3  before = p + vec3(Ng.x, 0.0, Ng.z) * WALL_OFFSET;
     const float facing = mix(0.4, 1.0, smoothstep(0.0, 0.7, Ng.y)) * smoothstep(-0.5, -0.1, Ng.y);
-    const float open   = openToSky(before) * facing;
+    const float open   = surfaceOpenToSky(p, Ng) * facing;
     if (open <= 0.0) return;
     float wet = u_weather.rain.y * open;
 

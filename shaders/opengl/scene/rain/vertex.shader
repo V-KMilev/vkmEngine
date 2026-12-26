@@ -6,6 +6,7 @@
 #include "shadows.glsl"
 #include "ambient.glsl"
 #include "open_sky.glsl"
+#include "flash.glsl"
 #include "tiling_noise.glsl"
 
 uniform int   u_splashes;  ///< 1 for the droplets off the ground, 0 for the drops in the air.
@@ -38,6 +39,7 @@ vec3 dropLight(vec3 p) {
     const float depth  = max(viewDepthOf(p), u_camera.zNear);
     const int   ci     = clusterIndex(screenUvOf(p), depth, u_camera.zNear, u_camera.zFar);
     vec3 light = environmentIrradiance(clusterProbes(ci), volumeLightAt(p, vec3(0.0)), p, normalize(vec3(onward.x, 0.6, onward.z)));
+    if (u_weather.flash.w > 0.0) light += flashAlong(onward, 1.0);
     for (int i = nextLight(ci, 0); i < u_lights.lightCount; i = nextLight(ci, i + 1)) {
         const Light lamp = u_lights.lights[i];
         vec3  L;

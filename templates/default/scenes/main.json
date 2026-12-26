@@ -379,7 +379,8 @@
   "environment": {
     "acoustics": {
       "enabled": true,
-      "reverb": 1.0
+      "reverb": 1.0,
+      "weather": 1.0
     },
     "bakedLight": {
       "detail": 8.0
@@ -451,7 +452,9 @@
       "changeSeconds": 20.0,
       "clouds": 0.0,
       "gusts": 0.5,
+      "lightning": 0.0,
       "rain": 0.0,
+      "sound": 1.0,
       "windDirection": 0.0,
       "windSpeed": 0.0
     }

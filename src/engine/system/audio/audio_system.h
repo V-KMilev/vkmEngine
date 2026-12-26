@@ -16,6 +16,7 @@
 #include "ecs/entity.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "system/audio/audio_events.h"
+#include "system/audio/weather_sounds.h"
 #include "system/physics/query.h"
 
 namespace Vkm::Engine {
@@ -26,7 +27,7 @@ struct AudioSource;
 struct Project;
 
 /**
- * @brief Plays the AudioSource components as the AudioListener hears them.
+ * @brief Plays the AudioSource components and the scene's weather as the AudioListener hears them.
  *
  * A hidden source is silent.
  *
@@ -237,6 +238,14 @@ class AudioSystem : public System {
         );
 
         /**
+         * @brief Play the scene's weather while the world is played.
+         *
+         * @param ctx    Gives the scene and the clock.
+         * @param listen The acoustics of this frame.
+         */
+        void playWeather(FrameContext& ctx, Listen& listen);
+
+        /**
          * @brief The device's bus for a sound that names @p bus.
          *
          * @param project Its soundBuses and defaultSoundBus.
@@ -302,6 +311,12 @@ class AudioSystem : public System {
         bool m_warnedNoListener = false;
 
         std::unordered_set<std::string> m_warnedStereoClips;  ///< By name, because another asset can take over a handle's slot.
+
+        WeatherSounds m_weather;
+        float         m_covered   = 0.0f;  ///< The share of the sky over the ear that the colliders hid when last measured.
+        float         m_sheltered = 0.0f;  ///< How dull the weather is heard, easing toward what that asks for.
+        float         m_roof      = 0.0f;  ///< How close a roof was over the ear when last measured, as roofOver() says it.
+        float         m_roofed    = 0.0f;  ///< How loud the rain is heard on that roof, easing toward it.
 
         Audio::Acoustics::Ear m_ear;    ///< Measures the room around the ear.
         QueryParts            m_world;  ///< Read it only through world(), because it is out of date in the next frame. A member so that it keeps its memory.

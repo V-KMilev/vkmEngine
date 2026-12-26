@@ -71,7 +71,9 @@ void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, ui
     m_sunShines = sunShines;
     orderLights(view);
     fitLights(view, mirror);
-    if (view.weather.rain.shows()) m_sunLayers.fitOpenSky(m_eye, *view.objects, mirror, m_data);
+    if (view.weather.meetsGround()) m_sunLayers.fitOpenSky(m_eye, *view.objects, mirror, m_data);
+    // The atlas lets go of it (GLShadowAtlas::releaseOpenSky).
+    if (!seesOpenSky()) m_sunLayers.forgetOpenSky();
     cullCasters(view, mirror);
 }
 

@@ -26,6 +26,7 @@ WeatherData WeatherCourse::at(double seconds) const {
     data.rain.ground   = ground.after(to.rain, under);
     data.clouds.cover  = std::max(data.now.clouds, Rain::gathers(data.now.rain));
     data.clouds.travel = static_cast<double>(Clouds::ALOFT) * data.wind.travel + seconds * Clouds::ALWAYS;
+    data.lightning     = Lightning::at(data.now.lightning, seconds);
     return data;
 }
 

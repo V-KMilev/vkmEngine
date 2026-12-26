@@ -64,6 +64,7 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 | `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
 | `clouds` | `float` | `0` | 0 to 1 | How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only |
 | `rain` | `float` | `0` | 0 to 1 | How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs |
+| `lightning` | `float` | `0` | 0 to 1 | How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds |
 | `windDirection` | `float` | `0` | -360 to 360 | Degrees round from +Z toward +X: the way the wind blows |
 | `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |
 | `changeSeconds` | `float` | `20` | 0 to 600 | How long the weather takes to become this one |
@@ -71,12 +72,13 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 
 ### AcousticsSettings
 
-How the world's colliders change sounds: a sound is muffled by what stands between it and the ear, and rings in the room that the ear is in. `#include "ecs/settings/acoustics_settings.h"`.
+How the world sounds. `#include "ecs/settings/acoustics_settings.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `enabled` | `bool` | `true` |  | Sound follows the colliders: muffled behind them, ringing in rooms |
 | `reverb` | `float` | `1` | 0 to 2 | Scales the room's reverberation; 0 keeps the muffling alone |
+| `weather` | `float` | `1` | 0 to 2 | How loud the rain, the wind and the thunder are: 0 for a game that plays its own. Steps in snow then sound of the ground |
 
 ### WaveSettings
 

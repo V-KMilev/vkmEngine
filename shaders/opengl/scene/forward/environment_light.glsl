@@ -6,6 +6,8 @@
 #include "lightmap.glsl"
 #include "output.glsl"
 #include "lobes.glsl"
+#include "open_sky.glsl"
+#include "flash.glsl"
 
 layout(binding = IBL_SLOT_PREFILTER) uniform samplerCube u_prefilter;  ///< Roughness-prefiltered specular.
 
@@ -90,12 +92,14 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     // The volume read here, where it covers, rather than at a probe's center or infinity. It is read a pixel nearer to the eye: of a surface that goes on behind a wall, a pixel at the seam is shaded at its middle, which can lie behind the wall.
     const vec3    nearer      = sh.V * length(fwidth(sh.P));
     const Ambient environment = ambientFrom(probes, volumeLightAt(sh.P + nearer, Ng), bentN);
-    const vec3    irradiance  = environment.irradiance;
+    vec3  irradiance    = environment.irradiance;
+    float skySeen       = -1.0;  // As the lightmap has it; below 0 without one.
     float skyVisibility = 1.0;
 #ifdef BAKED
     // The baked sky a fixed surface sees occludes as GTAO does, the stronger winning, GTAO adding what moves.
     if (sh.lightmapPage >= 0) {
         const float texelSky = lightmapSky(sh.lightmapUV, sh.lightmapPage);
+        skySeen       = texelSky;
         skyVisibility = bakedSkyVisibility(texelSky, probes, environment.inVolume);
         ao            = min(ao, skyVisibility);
     }
@@ -108,6 +112,14 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     float normalization = environment.inVolume > 0.0 ? min(luma(irradiance) / max(luma(environment.captured), 1e-4), 1.0) : 1.0;
     prefiltered *= normalization;
     coat        *= normalization;
+
+    if (u_weather.flash.w > 0.0) {
+        // What stands in a room takes what its probe sees of the sky.
+        const float open = skySeen >= 0.0 ? skySeen : max(surfaceOpenToSky(sh.P, Ng), probes.sky);
+        irradiance  += open * flashOn(bentN);
+        prefiltered += open * flashAlong(Rd, s.roughness);
+        coat        += open * flashAlong(Rc, ccRough);
+    }
 
     vec3 diffuseIBL  = environmentDiffuse(s, irradiance, kD);
     vec3 specularIBL = prefiltered * FssEss + FmsEms * irradiance;

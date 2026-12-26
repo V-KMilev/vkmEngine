@@ -6,6 +6,8 @@
 #include "shadows.glsl"  // pointShadow
 #include "camera.glsl"
 #include "ambient.glsl"  // environmentIrradiance
+#include "open_sky.glsl"
+#include "flash.glsl"
 
 layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE, local_size_z = 1) in;
 
@@ -135,6 +137,8 @@ void main() {
     vec3  around  = 0.5 * (up + down);
     float forward = clamp(1.5 * mix(u_anisotropy, BACK_G, BACK_SHARE), 0.0, 1.0);
     inScatter += mix(around, environmentIrradiance(NO_PROBES, volume, worldP, -V), forward);
+
+    if (u_weather.flash.w > 0.0) inScatter += openToSky(worldP) * flashOn(vec3(0.0));
 
     // Held to a half float's range: one infinite froxel would poison the column behind it.
     vec3 scattering = min(u_albedo * density * inScatter, vec3(HALF_MAX));

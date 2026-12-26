@@ -65,6 +65,8 @@ What the engine can do, area by area, one line for each feature. A limit follows
 [Weather](weather.md)
 
 - **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
+- **Storms**: lightning that lights the clouds, the streets and the rain, with bolts behind the scenery and thunder that comes later - a flash casts no shadows.
+- **The sound of the weather**, duller indoors: rain from single drops to a roar, which drums on the roof over you, wind with its gusts, thunder near and far, and steps in snow - one set of recordings, or your own instead.
 - **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.
 
 ## Terrain

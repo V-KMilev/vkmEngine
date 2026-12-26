@@ -627,7 +627,7 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
     const bool forCapture = false;
-    m_weather.update(view.weather, view.worldSeconds);
+    m_weather.update(view.weather, view.worldSeconds, view.camera.position);
     m_sky.clouds().bindCover();
     m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();

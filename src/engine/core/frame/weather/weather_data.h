@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/frame/weather/clouds.h"
+#include "core/frame/weather/lightning.h"
 #include "core/frame/weather/rain.h"
 #include "core/frame/weather/wind.h"
 #include "ecs/settings/weather_settings.h"
@@ -17,6 +18,10 @@ struct WeatherData {
     Wind            wind;
     Clouds          clouds;
     Rain            rain;
+    Lightning       lightning;
+
+    /// Whether the picture asks what lies open to the sky: for the rain to fall on, or for a flash to light.
+    bool meetsGround() const { return rain.shows() || lightning.often > 0.0f; }
 };
 
 } // namespace Vkm::Engine

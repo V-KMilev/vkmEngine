@@ -29,6 +29,8 @@ uniform vec3  u_bowLight;  ///< The sunlight on the drops in the air, which send
 #include "atmosphere.glsl"
 #include "night_sky.glsl"
 #include "cloudy_sky.glsl"
+#include "tiling_noise.glsl"
+#include "bolt.glsl"
 
 const float BOW_BRIGHT = 0.055;  ///< The radiance of a rainbow, per unit of the light on its drops.
 
@@ -87,6 +89,8 @@ void main() {
             color += through * moon * night * u_moonIntensity * vec3(0.95, 0.95, 0.88);
         }
     }
+
+    if (u_weather.strike.z > 0.0) color += boltAlong(dir);
 
     vec4 fog = localFogAt(
         gl_FragCoord.xy / u_camera.viewport,

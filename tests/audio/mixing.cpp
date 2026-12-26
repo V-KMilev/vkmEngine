@@ -32,6 +32,7 @@
 #include "system/audio/audio_events.h"
 #include "system/audio/audio_system.h"
 
+#include "audio/ear.h"
 #include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
@@ -46,10 +47,8 @@ namespace Physics = Vkm::Physics;
 
 namespace {
 
-constexpr uint32_t RATE      = 48000;
-constexpr uint32_t PER_FRAME = RATE / 60;
-constexpr float    WHOLE_HZ  = 4.0f * RATE / PER_FRAME;                         ///< Four periods a frame, so a frame's level is the tone's at any phase.
-constexpr float    ROUNDING  = 8.0f * std::numeric_limits<float>::epsilon();  ///< A ratio of two levels as the mix and the measure round it, relative.
+constexpr float WHOLE_HZ = 4.0f * RATE / PER_FRAME;                       ///< Four periods a frame, so a frame's level is the tone's at any phase.
+constexpr float ROUNDING = 8.0f * std::numeric_limits<float>::epsilon();  ///< A ratio of two levels as the mix and the measure round it, relative.
 
 AudioClipHandle tone(
     ResourceManager& resources,
@@ -67,45 +66,6 @@ AudioClipHandle tone(
     AudioClipAsset clip;
     REQUIRE(Clip::make(RATE, channels, std::move(samples), clip) == "");
     return resources.add(std::move(clip), name);
-}
-
-struct Ear {
-    std::vector<float> left, right;  // The last frame's.
-
-    explicit Ear(Game& game) : m_game(game) {
-        REQUIRE(game.systems().audio.device().openOffline(RATE, 2));
-    }
-
-    void hear() {
-        std::vector<float> both(PER_FRAME * 2);
-        m_game.systems().audio.device().render(both.data(), PER_FRAME);
-        left.resize(PER_FRAME);
-        right.resize(PER_FRAME);
-        for (uint32_t i = 0; i < PER_FRAME; ++i) {
-            left[i]  = both[2 * i];
-            right[i] = both[2 * i + 1];
-        }
-    }
-
-    static float level(const std::vector<float>& channel) {
-        double sum = 0.0;
-        for (const float s : channel) sum += double(s) * s;
-        return channel.empty() ? 0.0f : static_cast<float>(std::sqrt(sum / channel.size()));
-    }
-    float leftLevel() const  { return level(left); }
-    float rightLevel() const { return level(right); }
-
-    private:
-        Game& m_game;
-};
-
-EntityId addEye(Scene& scene, const glm::vec3& at = glm::vec3(0.0f)) {
-    const EntityId eye = scene.createEntity();
-    Transform pose;
-    pose.position = at;
-    scene.add(eye, pose);
-    scene.add(eye, Camera{});
-    return eye;
 }
 
 EntityId addSource(Scene& scene, AudioClipHandle clip, const glm::vec3& at, bool spatial = true) {

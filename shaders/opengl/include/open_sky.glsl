@@ -6,6 +6,9 @@ layout(binding = WEATHER_SLOT_OPEN_SKY) uniform sampler2D u_openSky;  ///< Read 
 const float COVER_BEGINS = 0.15;
 const float COVER_WHOLE  = 0.45;
 
+/// How far before a wall it is read how open it lies, in meters: over the wall itself the map holds its top.
+const float WALL_OFFSET = 0.3;
+
 /// The share of the map's reach around the eye over which it fades into open sky.
 const float OPEN_SKY_FADE = 0.1;
 
@@ -52,4 +55,9 @@ float openToSky(vec3 p) {
         open += 0.25 * mix(mix(lit.w, lit.z, f.x), mix(lit.x, lit.y, f.x), f.y);
     }
     return mix(1.0, open, knows);
+}
+
+/// How open the surface at @p p lies, on geometry that faces @p Ng.
+float surfaceOpenToSky(vec3 p, vec3 Ng) {
+    return openToSky(p + vec3(Ng.x, 0.0, Ng.z) * WALL_OFFSET);
 }

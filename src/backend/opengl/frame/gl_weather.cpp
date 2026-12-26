@@ -14,9 +14,11 @@ namespace Vkm::Engine {
 
 namespace {
 
-constexpr glm::dvec3 FLUTTERS_A_SECOND = {1.3, 1.7, 1.1};  // Along X, Y and Z. No two alike, so a leaf never swings along one line.
-constexpr double     RING_CLOCK        = 1024.0;           // Where the clock of the rings on the puddles begins anew, in seconds: a whole number of their lives.
-constexpr double     SMALL_CLOUDS      = 0.85;             // How far the small clouds drift while the large ones drift 1.
+constexpr glm::dvec4 FLUTTERS_A_SECOND = {1.3, 1.7, 3.9, 5.1};  // Along X and Z in a light wind, then in the hardest. No two alike, so a leaf never swings along one line.
+constexpr int64_t    SHAPES            = 4096;                  // How many strikes have a bolt and a glow of their own shape.
+constexpr double     RING_CLOCK        = 1024.0;                // Where the clock of the rings on the puddles begins anew, in seconds: a whole number of their lives.
+constexpr float      LIT_WITHIN        = 1500.0f;               // From this far, a strike lights the ground half as much as from overhead, in meters.
+constexpr double     SMALL_CLOUDS      = 0.85;                  // How far the small clouds drift while the large ones drift 1.
 
 glm::vec4 windOf(const Wind& wind) {
     const float speed = glm::length(wind.velocity);
@@ -32,7 +34,7 @@ GLWeather::GLWeather() {
 
 GLWeather::~GLWeather() = default;
 
-void GLWeather::update(const WeatherData& weather, double seconds) {
+void GLWeather::update(const WeatherData& weather, double seconds, const glm::vec3& eye) {
     WeatherUBO data;
     data.wind    = windOf(weather.wind);
     data.gusts   = weather.wind.gustWaves();
@@ -40,6 +42,14 @@ void GLWeather::update(const WeatherData& weather, double seconds) {
     data.clouds  = cloudDrift(weather.clouds.travel, glm::dvec2(0.0));
     data.cover   = glm::vec4(weather.clouds.cover, weather.clouds.shade(), 0.0f, 0.0f);
     data.rain    = glm::vec4(weather.rain.fall, weather.rain.ground.wet, weather.rain.ground.pools, std::fmod(seconds, RING_CLOCK));
+    if (weather.lightning.glow > 0.0f) {
+        const Lightning::Strike& strike = weather.lightning.strike;
+        const glm::vec2 away = strike.from({eye.x, eye.z});
+        const float apart = glm::length(away) / LIT_WITHIN;
+        const float shape = static_cast<float>(1 + strike.stretch % SHAPES);
+        data.flash  = glm::vec4(glm::normalize(glm::vec3(away.x, Clouds::MIDDLE - eye.y, away.y)), weather.lightning.glow / (1.0f + apart * apart));
+        data.strike = glm::vec4(away, weather.lightning.glow, strike.falls ? shape : -shape);
+    }
     m_block.send(data);
     m_block.bind(GL_UNIFORM_BUFFER, GLBindings::UBOBindingPoints::WEATHER);
 }

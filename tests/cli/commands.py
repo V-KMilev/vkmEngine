@@ -384,7 +384,7 @@ class Commands(unittest.TestCase):
 
     def test_a_package_carries_of_the_engines_cooked_files_what_a_game_reads_and_none_only_the_editor_reads(self):
         tree = _vkm.ENGINE
-        # The reader of each engine image, the UI font, and the stand-ins the renderer draws in every game.
+        # The reader of each engine image, the UI font, the weather's sounds, and the stand-ins the renderer draws in every game.
         images = (tree / "src" / "engine" / "io" / "asset" / "engine_assets.h").read_text(encoding="utf-8")
         read = re.findall(r'\{"([^"]+)", TextureUsage::(\w+), EngineReader::(\w+)\}', images)
         self.assertTrue(read, "engine_assets.h's EngineImages")
@@ -397,8 +397,10 @@ class Commands(unittest.TestCase):
         model  = re.search(r'\bMODEL\s*=\s*"([^"]+)"', stand_ins.group(1))
         meshes = re.search(r'\bMESHES\s*=\s*(\d+)', stand_ins.group(1))
         self.assertTrue(model and meshes, "EngineStandIns's MODEL and MESHES")
+        sounds = re.findall(r'"([^"]+\.flac)"', images)
+        self.assertTrue(sounds, "the weather's sounds in engine_assets.h")
         drawn = materials + [f"{model.group(1)}:mesh{i}" for i in range(int(meshes.group(1)))]
-        game = {(name, use) for name, use, reader in read if reader == "Game"} | {(name, "") for name in [font.group(1), *drawn]}
+        game = {(name, use) for name, use, reader in read if reader == "Game"} | {(name, "") for name in [font.group(1), *sounds, *drawn]}
         editor = {(name, use) for name, use, reader in read if reader == "Editor"}
 
         # The table cut for a package, beside the list.

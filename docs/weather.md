@@ -7,6 +7,8 @@
 - **The weather that is there** glides to it over `changeSeconds`. A scene begins in the weather it asks for.
 - **The clouds** are one layer of them, high over the scene. They hide the sun, shade the ground and make the light of the sky gray.
 - **The rain** falls from the clouds, wherever nothing stands over the ground. It wets what it falls on.
+- **The lightning** flashes in the clouds or strikes the ground, and lights up what lies open to the sky. Its thunder comes later, by the time that sound takes.
+- **The sounds** of the rain, the wind, the thunder and the steps in snow are recordings that come with the engine. Indoors the weather is duller, and the rain drums on the roof.
 - **What sways** is a value of the material (`MaterialAsset::sway`). A wall has none, a tree a little and grass a lot.
 
 ## Changing it
@@ -31,6 +33,7 @@ weather.changeSeconds = 30.0f;
 ## What it talks to
 
 - **[script](script.md)** asks for the weather and reads the wind.
+- **[audio](audio.md)** plays the weather's sounds and the steps in snow, and finds out how far the ear is sheltered.
 - **[terrain](terrain.md)** grows plants with materials that sway.
 - **[particle](particle.md)** lets the air carry its particles.
 
@@ -40,7 +43,11 @@ weather.changeSeconds = 30.0f;
 |---|---|
 | See every field | [Settings](reference/settings.md) |
 | Plant what sways | [Make a terrain](recipes/make-a-terrain.md) |
+| Know how the weather is heard | [Inside audio](audio/inside.md#the-weather) |
 | Know how the shadows of what sways are kept apart | [Inside the lighting](render/lighting-inside.md#shadow-atlas) |
 
 ## Where the code is
 
+- `src/engine/ecs/settings/weather_settings.h` is what a scene asks for. The files named `weather_` beside it are one change of the weather, how it changes by itself, and what it leaves on the ground.
+- `src/engine/system/weather/` follows what is asked for. What it makes, the weather of the moment, is in `src/engine/core/frame/weather/`.
+- `src/backend/opengl/offline/gl_clouds.h`, `src/backend/opengl/pass/scene/gl_weather_pass.h` and `src/backend/opengl/frame/snow/` draw the clouds, what falls and what lies. [Inside the weather](weather/inside.md#key-files) names the rest.

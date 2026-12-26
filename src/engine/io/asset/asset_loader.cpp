@@ -741,6 +741,10 @@ TextureAsset readTexture(AssetFolder& folder, const std::string& name, const Tex
     return texture;
 }
 
+AudioClipAsset readSound(AssetFolder& folder, const std::string& name) {
+    return readOrEmpty<AudioClipAsset>(folder, name, {});
+}
+
 WorldAssets::WorldAssets(const ResourceManager& resources)
     : m_reads(std::make_unique<WorldReads>())
 {

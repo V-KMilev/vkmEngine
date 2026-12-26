@@ -26,6 +26,25 @@ They cost a frame little, as the sky is not drawn anew in each: see [how the clo
 
 Wet ground is a matter of the picture alone: nothing slips on it.
 
+`lightning` says how often it strikes. At 1 that is every few seconds, and at 0.3 now and then. It brings no clouds and no rain of its own, as lightning also flashes in the broken clouds of a warm evening. So ask for `rain` or `clouds` beside it.
+
+- **A flash** lights up the clouds round it, and the ground, the walls and the rain under the open sky, the more so the nearer it is. A room gets that light only by its windows.
+- **About half of the strikes** fall to the ground, and show a forked bolt behind the scenery. The others stay in the clouds.
+- **The thunder** follows after about three seconds for each kilometer. A near one bangs, and a far one is quieter and rumbles.
+- **It is easy on the eyes.** No second holds more than three flashes, which is the limit that guards people whom flashing light makes ill.
+
+Every strike follows from the world's clock. So a player who joins sees the same ones as the others, and nothing is sent for them.
+
+## The sounds
+
+The rain, the wind and the thunder are heard as the weather makes them, with no sound of yours. The rain goes from single drops to one roar as it falls harder. The wind swells with its gusts, and is loudest in a hurricane. How loud they are is `weather` in the scene's acoustics (`AcousticsSettings`), in the editor **Weather** under **World > Acoustics**. They play on the project's [`defaultSoundBus`](../audio/using.md#the-players-volume), so the player's volume counts for them too. Set `weather` to 0 when your game plays its own weather.
+
+**Indoors** they are quieter and duller. The engine finds that out from the [colliders](../audio/using.md#acoustics) over the ear, as it does for every wall: in an open hall it is a little duller, and in a closed room a lot. A street between houses still counts as outdoors. Under a roof you also hear the rain drum on it, louder on a low roof than on a high one.
+
+They are heard while the world is played. A menu that pauses the game does not stop them, as [no sound stops then](../audio/using.md#pause). The editor is quiet before Play.
+
+The recordings go into every package. They are from the [BigSoundBank](https://bigsoundbank.com) by Joseph Sardin, given to everyone under CC0, so your game owes no credit for them. Their numbers there are 1290, 0124 and 1293 for the rain, 0154 for the wind, 3115, 3116 and 3180 to 3183 for the thunder, and 2890 for the steps in snow.
+
 ## The wind
 
 **Plants.** Give each material of a plant the same **Sway**, its trunk, its branches and its leaves alike, so that its parts stay joined. About 0.04 suits a tree, 0.15 a shrub and 0.8 grass. A plant bends about the origin of its mesh, so that must lie where it stands on the ground. A taller plant leans farther with the same value, and the harder it blows, the farther each one leans and swings: in a hurricane, grass lies low over the ground. The wind knows no walls, so a plant in a room needs a material with Sway 0. What sways may still be a mesh with Movable off, and its shadow sways with it. What hangs does not sway, such as a flag or an awning, as a mesh bends above its foot alone. By its Sway the weather also knows a mesh for a plant, which keeps no rain and no snow off, and on which no deep snow piles up.

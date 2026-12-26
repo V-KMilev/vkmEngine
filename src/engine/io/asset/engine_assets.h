@@ -71,6 +71,40 @@ inline constexpr const char* ENGINE_UI_FONT         = "assets/fonts/Roboto-Mediu
 inline constexpr const char* ENGINE_UI_FONT_LICENSE = "assets/fonts/Roboto-LICENSE.txt";  ///< Goes into every package with the font.
 inline constexpr const char* ENGINE_ICON            = "assets/logo/vkm_engine_icon.png";  ///< A window's icon when the project names none (Project::icon). Read as a PNG, not cooked.
 
+/// The recordings of the weather, which every package carries (WeatherSounds, FootstepSystem).
+namespace EngineSounds {
+
+inline constexpr const char* RAIN      = "assets/weather/rain.flac";       ///< Single drops.
+inline constexpr const char* DOWNPOUR  = "assets/weather/downpour.flac";   ///< So many drops that they are one roar.
+inline constexpr const char* RAIN_ROOF = "assets/weather/rain_roof.flac";  ///< On a roof, heard from under it.
+inline constexpr const char* WIND      = "assets/weather/wind.flac";
+
+/// Those that begin again without a seam.
+inline constexpr std::array LOOPS = {RAIN, DOWNPOUR, RAIN_ROOF, WIND};
+
+/// Each bangs.
+inline constexpr std::array THUNDER_NEAR = {
+    "assets/weather/thunder_near_1.flac",
+    "assets/weather/thunder_near_2.flac",
+};
+
+/// Each rumbles.
+inline constexpr std::array THUNDER_FAR = {
+    "assets/weather/thunder_far_1.flac",
+    "assets/weather/thunder_far_2.flac",
+    "assets/weather/thunder_far_3.flac",
+    "assets/weather/thunder_far_4.flac",
+};
+
+inline constexpr std::array STEPS_SNOW = {
+    "assets/weather/step_snow_1.flac",
+    "assets/weather/step_snow_2.flac",
+    "assets/weather/step_snow_3.flac",
+    "assets/weather/step_snow_4.flac",
+};
+
+} // namespace EngineSounds
+
 /**
  * @brief The engine's shapes.
  *

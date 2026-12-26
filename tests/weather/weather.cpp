@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <limits>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -166,7 +171,7 @@ TEST("the clouds drift on a still day and faster with the wind, and gather over 
 TEST("rain comes from clouds, wets the ground in seconds and fills its puddles over minutes, and they outlast the wet once it stops, and dry up") {
     WeatherCourse course;
     course.from.changeSeconds = course.to.changeSeconds = 0.0f;
-    course.to.rain = 1.0f;
+    course.to.rain            = 1.0f;
     CHECK(course.at(0.0).clouds.cover == 1.0f);
     const auto ground = [&](double seconds) { return course.at(seconds).rain.ground; };
     CHECK(ground(0.0).wet == 0.0f);
@@ -217,4 +222,40 @@ TEST("a gust adds and a lull takes no more than the gusts' share, and the patter
     CHECK(most <= 1.5f * speed);
     CHECK(most - least > 0.7f * speed);
     CHECK(apart < 0.02f);
+}
+
+TEST("lightning strikes by the clock alone, more often in a heavier storm, and never flashes more than three times in a second") {
+    constexpr int A_SECOND = 200;
+    constexpr double AN_HOUR = 3600.0;
+    int strikes = 0, fewer = 0, falls = 0;
+    std::vector<double> flashes;  // When each stroke came.
+    float last = 0.0f;
+    double farthest = 0.0;
+    int64_t seen = -1, seenLess = -1;
+    for (int i = 0; i < static_cast<int>(AN_HOUR) * A_SECOND; ++i) {
+        const double seconds  = static_cast<double>(i) / A_SECOND;
+        const Lightning storm = Lightning::at(1.0f, seconds);
+        const Lightning less  = Lightning::at(0.3f, seconds);
+        if (storm.strike.stretch != seen && storm.glow > 0.0f) {
+            ++strikes;
+            falls += storm.strike.falls;
+            farthest = std::max(farthest, static_cast<double>(glm::length(storm.strike.from({50000.0, -9000.0}))));
+        }
+        fewer += less.strike.stretch != seenLess && less.glow > 0.0f;
+        if (storm.glow > last) flashes.push_back(seconds);
+        if (storm.glow > 0.0f) seen = storm.strike.stretch;
+        if (less.glow > 0.0f) seenLess = less.strike.stretch;
+        last = storm.glow;
+    }
+    const double most = AN_HOUR / Lightning::APART * static_cast<double>(Lightning::MOST);
+    std::printf("  %d strikes in an hour, %d in a lighter storm, %d of them fall, the farthest %.0f m off\n", strikes, fewer, falls, farthest);
+    CHECK_NEAR(static_cast<double>(strikes), most, 0.1 * most);
+    CHECK_NEAR(static_cast<double>(fewer), 0.3 * most, 0.1 * most);
+    CHECK_NEAR(static_cast<double>(falls), 0.5 * strikes, 0.1 * strikes);
+    CHECK(farthest <= std::sqrt(0.5) * Lightning::TILE);
+    size_t crowded = 0;
+    for (size_t i = 3; i < flashes.size(); ++i) crowded += flashes[i] - flashes[i - 3] <= 1.0;
+    CHECK(flashes.size() > static_cast<size_t>(strikes));
+    CHECK(crowded == 0u);
+    CHECK(Lightning::at(0.0f, 100.0).strike.stretch == -1);
 }
