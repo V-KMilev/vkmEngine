@@ -441,7 +441,8 @@ void NetServer::sendWorld(Seat& seat) {
 }
 
 void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
-    if (!isProjectJsonPath(m_game.worldPath)) {
+    const bool hasFile = isProjectJsonPath(m_game.worldPath);
+    if (!hasFile) {
         LOG_ERROR(
             "The world was replaced with no scene its players can be told to load ('%s'); they are let go",
             m_game.worldPath.c_str()
@@ -459,10 +460,16 @@ void NetServer::changeWorld(Scene& scene, ResourceManager& resources) {
         Seat& seat = *m_seats[i];
         // The client has the world as it was loaded, so it must be told which of those entities are gone.
         for (const EntityId loaded : m_game.loaded) seat.baseline.seed(loaded);
-        const EntityId entity = isProjectJsonPath(m_game.worldPath) ? spawnFor(scene, resources, seat.id) : EntityId{};
+        const EntityId entity = hasFile ? spawnFor(scene, resources, seat.id) : EntityId{};
         if (!entity) {
             const Network::PeerId peer = seat.peer;
-            dropSeat(scene, resources, peer, "it has no place in the new world");
+            // With no scene to go to, the game never said that it has no place for this one.
+            if (hasFile) {
+                Network::BitWriter writer(m_payload, Network::MAX_PAYLOAD);
+                writeKind(writer, NetMessage::Declined);
+                sendPayload(seat, writer);
+            }
+            dropSeat(scene, resources, peer, hasFile ? "it has no place in the new world" : "the new world has no scene file that it could be told to load");
             m_host.drop(peer);
             continue;
         }

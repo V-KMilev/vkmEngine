@@ -21,6 +21,7 @@
 #include "ecs/component/animation/animator.h"
 #include "ecs/component/effect/decal.h"
 #include "ecs/component/light/light.h"
+#include "ecs/component/net/net_local.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -374,20 +375,22 @@ class OfflineAsker : public Behavior<OfflineAsker> {
 class Onlooker : public Behavior<Onlooker> {
     public:
         struct Heard {
-            bool  simulated = false;
-            bool  mine      = false;
-            float move      = 0.0f;
+            bool     simulated = false;
+            bool     mine      = false;
+            float    move      = 0.0f;
+            PlayerId driver    = NO_PLAYER;
         };
 
         void onFixedUpdate(float) override {
             for (size_t i = 0; i < of.size(); ++i) {
-                heard[i] = {isSimulated(of[i]), isMine(of[i]), input().axis(command(of[i]), "Move/Right")};
+                const float move = input().axis(command(of[i]), "Move/Right");
+                heard[i] = {isSimulated(of[i]), isMine(of[i]), move, net().playerOf(of[i])};
             }
         }
 
     public:
-        std::array<EntityId, 2> of;
-        std::array<Heard, 2>    heard;
+        std::array<EntityId, 4> of;
+        std::array<Heard, 4>    heard;
 };
 
 class ViewSteerer : public Behavior<ViewSteerer> {
@@ -483,6 +486,7 @@ class Dancer : public Behavior<Dancer> {
     public:
         void onFixedUpdate(float) override {
             plays       = playAnimation(dance, 0.3f, AnimationEnd::Hold, lasting);
+            playsGone   = playAnimation(gone) || playAnimationThen(dance, gone) || playAnimationThen(gone, dance);
             overlays    = overlayPose(pose, 0.0f);
             overlayGone = overlayPose(gone);
         }
@@ -1180,30 +1184,50 @@ TEST("offline, every question a networked behavior asks answers yes, and the tic
     CHECK(asking.worldCount == 10u);
 }
 
-TEST("a behavior asks of another entity what it asks of its own: who simulates it, whose it is and what drives it, as each end of a match has it") {
+TEST("a behavior asks of another entity what it asks of its own: who simulates it, whose it is and what drives it, as each end of a match has it, also of a player's gun and of who rides on them") {
     std::vector<Onlooker*> ends;  // The server's, the first player's and the second's.
-    Match match([&](Scene& scene) { ends.push_back(&addBehavior<Onlooker>(scene, scene.createEntity())); });
-    for (Onlooker* one : ends) one->of = {match.walkers[0], match.walkers[1]};
+    EntityId gun, rider;          // On the first player.
+    Match match([&](Scene& scene) {
+        ends.push_back(&addBehavior<Onlooker>(scene, scene.createEntity()));
+        EntityId player;
+        scene.forEach<CharacterController>([&](EntityId id, const CharacterController&) {
+            if (!player) player = id;
+        });
+        for (EntityId* on : {&gun, &rider}) {
+            *on = scene.createEntity();
+            scene.add(*on, Transform{});
+            HierarchyOperations::setParent(scene, *on, player);
+        }
+        scene.add(gun, NetLocal{});
+    });
+    for (Onlooker* one : ends) one->of = {match.walkers[0], match.walkers[1], gun, rider};
     match.playTwo(120, [&](int frame) {
         if (frame == 60) {
             match.hold(Key::D);
             match.hold(Key::A, true, &match.second);
         }
         if (frame < 120) return;
-        const auto hears = [&](size_t end, size_t player, bool simulated, bool mine, float move) {
-            const Onlooker::Heard& heard = ends[end]->heard[player];
+        const auto hears = [&](size_t end, size_t of, bool simulated, bool mine, float move, PlayerId driver) {
+            const Onlooker::Heard& heard = ends[end]->heard[of];
             CHECK(heard.simulated == simulated);
             CHECK(heard.mine == mine);
             CHECK(heard.move == move);
+            CHECK(heard.driver == driver);
         };
         // The server runs both and is neither player.
-        hears(0, 0, true, false, 1.0f);
-        hears(0, 1, true, false, -1.0f);
+        hears(0, 0, true, false, 1.0f, 1);
+        hears(0, 1, true, false, -1.0f, 2);
         // A player's end has its own alone, and nobody else's keys.
-        hears(1, 0, true, true, 1.0f);
-        hears(1, 1, false, false, 0.0f);
-        hears(2, 0, false, false, 0.0f);
-        hears(2, 1, true, true, -1.0f);
+        hears(1, 0, true, true, 1.0f, 1);
+        hears(1, 1, false, false, 0.0f, NO_PLAYER);
+        hears(2, 0, false, false, 0.0f, NO_PLAYER);
+        hears(2, 1, true, true, -1.0f, 2);
+        // Each end has a gun of its own, and the server tells of the rider.
+        hears(0, 2, true, false, 1.0f, 1);
+        hears(1, 2, true, true, 1.0f, 1);
+        hears(2, 2, true, false, 0.0f, NO_PLAYER);
+        hears(0, 3, true, false, 0.0f, NO_PLAYER);
+        hears(1, 3, false, false, 0.0f, NO_PLAYER);
     }, 1);
 }
 

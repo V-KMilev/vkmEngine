@@ -6,6 +6,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -422,6 +423,9 @@ class NetClient {
          */
         void buildInto(Scene& scene, ResourceManager& resources, EntityId root, const NetSpawn& spawn);
 
+        /// Log, once for each file, that this end's copy of a spawned prefab is not the server's.
+        void compareFile(const NetSpawn& spawn);
+
         /**
          * @brief Compare this end's prediction with the server's answer for the same tick.
          *
@@ -523,8 +527,9 @@ class NetClient {
 
         WorldToLoad m_world;
 
-        bool     m_warnedTickJump = false;  ///< Cleared by the next good tick.
-        uint32_t m_toldMalformed  = 0;      ///< One bit for each NetMessage that tellMalformed() has logged, as the server decides how often they come.
+        bool                  m_warnedTickJump = false;  ///< Cleared by the next good tick.
+        std::set<std::string> m_toldFiles;               ///< The prefabs that compareFile() has logged.
+        uint32_t              m_toldMalformed  = 0;      ///< One bit for each NetMessage that tellMalformed() has logged, as the server decides how often they come.
 
         Prediction m_prediction;
 

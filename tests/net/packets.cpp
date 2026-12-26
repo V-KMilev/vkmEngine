@@ -13,6 +13,7 @@
 
 #include "base/container/slot_allocator.h"
 #include "base/fnv1a.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/net/net_spawn.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -277,7 +278,7 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([](BitWriter& out) { RefuseBody{NetRefusal::Declined}.write(out); });
     record([](BitWriter& out) { WelcomeBody{1, 2, true}.write(out); });
     record([](BitWriter& out) { WorldBody{1, 2, "scenes/yard.json"}.write(out); });
-    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 1}.write(out); });
+    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1}.write(out); });
     record([](BitWriter& out) { CommandPreamble{1, 2, 3.5}.write(out); });
 
     InputCommand command;
@@ -295,7 +296,8 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     Scene scene;
     const EntityId first = scene.createEntity(), second = scene.createEntity();
     scene.add(first, Transform{glm::vec3(1.0f, -2.0f, 0.5f), glm::quat(0.0f, 0.0f, 1.0f, 0.0f), glm::vec3(2.0f)});
-    scene.add(first, NetSpawn{"prefabs/crate.json", Transform{}, {{4, 9}}});
+    scene.add(first, NetSpawn{"prefabs/crate.json", Transform{}, {{4, 9}}, 8});
+    scene.add(first, NetJumps{3});
     scene.add(first, WireRecord::EveryField{}).owner = second;
     Rigidbody body;
     body.linearVelocity  = glm::vec3(1.0f, 0.0f, -2.0f);
@@ -318,6 +320,6 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([&](BitWriter& out) { writeSnapshot(scene, silence, 2, 2, {}, told, out); });
 
     // When the bytes change, raise NET_PROTOCOL and record both.
-    CHECK(NET_PROTOCOL == 20);
-    CHECK(bytes == 0xc843790e9c09212cull);
+    CHECK(NET_PROTOCOL == 21);
+    CHECK(bytes == 0x7fa9ceba8167f37eull);
 }

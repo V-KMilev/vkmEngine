@@ -34,6 +34,7 @@ enum class NetMessage : uint8_t {
     Snapshot = 1,  ///< Server to client: what differs in the world from what this client last confirmed.
     World    = 2,  ///< Server to client: load this scene.
     Command  = 3,  ///< Client to server: what the player did, and in which ticks.
+    Declined = 4,  ///< Server to client: the game has no place for this player in its new world. A goodbye follows, which carries no reason.
     Count
 };
 

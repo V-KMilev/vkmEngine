@@ -117,6 +117,16 @@ namespace Prefab {
     std::shared_ptr<const nlohmann::json> document(const std::string& path);
 
     /**
+     * @brief A hash of what a prefab's file says, by which two copies of a game know that theirs is the same.
+     *
+     * Line ends and spacing do not change it.
+     *
+     * @param path Relative to the project or absolute.
+     * @return The hash, or 0 when the file could not be read or was refused.
+     */
+    uint32_t fingerprint(const std::string& path);
+
+    /**
      * @brief Whether a prefab has an entity.
      *
      * @param path The prefab file.

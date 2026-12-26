@@ -331,6 +331,17 @@ class NetSession {
         PlayerId playerOf(EntityId entity) const;
 
         /**
+         * @brief The entity that a player drives where they use @p entity, such as the character whose gun it is.
+         *
+         * No player drives a part that every end has for itself (runsAtEachEnd), so what is above it counts. An entity that the server tells of counts itself, as a rider in a kart does.
+         *
+         * @param scene  The world @p entity is in.
+         * @param entity May be null.
+         * @return What to ask isMine(), playerOf() and commandFor() about: @p entity itself when a player drives it.
+         */
+        EntityId ownerOf(const Scene& scene, EntityId entity) const;
+
+        /**
          * @brief Whether a player drives an entity, so that a spawn gives each player another one.
          *
          * @param entity The character that a spawn is about to give out.

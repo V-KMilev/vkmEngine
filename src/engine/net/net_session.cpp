@@ -22,6 +22,7 @@
 #include "ecs/component/net/net_spawn.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "input/input_command.h"
@@ -86,10 +87,11 @@ const char* toString(NetEnd ending) {
         case NetEnd::NoSocket:        return "could not open a socket";
         case NetEnd::NoAnswer:        return "the server did not answer";
         case NetEnd::Full:            return "the server is full";
-        case NetEnd::Declined:        return "the game declined the connection";
+        case NetEnd::Declined:        return "the game has no place for this player";
         case NetEnd::OtherBuild:      return "the server runs another version of the game";
         case NetEnd::ServerClosed:    return "the server closed the game";
         case NetEnd::ServerSilent:    return "the server stopped answering";
+        case NetEnd::GivenUp:         return "the server does not have this game any more: it was silent for too long, or the server was started again";
         case NetEnd::BadWelcome:      return "the server's welcome did not say who this end is";
         case NetEnd::BadWorld:        return "the server named a world this end will not open";
         case NetEnd::WorldFailed:     return "the server's scene did not load here";
@@ -416,6 +418,15 @@ PlayerId NetSession::playerOf(EntityId entity) const {
     return entity && entity == localEntity() ? localPlayer() : NO_PLAYER;
 }
 
+EntityId NetSession::ownerOf(const Scene& scene, EntityId entity) const {
+    EntityId whole;
+    HierarchyOperations::forSelfAndAncestors(scene, entity, [&](EntityId at) {
+        whole = at;
+        return !isDriven(at) && runsAtEachEnd(scene, at);
+    });
+    return whole;
+}
+
 bool NetSession::isDriven(EntityId entity) const { return playerOf(entity) != NO_PLAYER; }
 
 bool NetSession::letDrive(PlayerId player, EntityId entity) {
@@ -730,6 +741,7 @@ EntityId NetSession::instantiateShared(
     if (Rigidbody* body = scene.tryGet<Rigidbody>(root)) body->teleportFacing = at.rotation;
     if (!m_impl->server()) return root;
 
+    said.fingerprint = Prefab::fingerprint(prefab);
     // With the slots named, every client builds each entity in the same slot, where that is free.
     said.slots = Prefab::builtSlotsOf(scene, root);
     if (said.slots.size() > NET_SPAWN_MAX_SLOTS) {

@@ -600,6 +600,10 @@ bool NetClient::receive(Scene& scene, ResourceManager& resources) {
                     LOG_INFO("The server closed the game");
                     return end(NetEnd::ServerClosed);
                 }
+                if (m_event.ending == Network::Ending::Gone) {
+                    LOG_ERROR("Lost the server: %s", toString(NetEnd::GivenUp));
+                    return end(NetEnd::GivenUp);
+                }
                 return onSilence();
         }
     }
@@ -623,6 +627,10 @@ bool NetClient::onPayload(Scene& scene, ResourceManager& resources) {
     }
     if (kind == NetMessage::Snapshot) onSnapshot(scene, resources, reader);
     if (kind == NetMessage::World)    return onWorld(reader);
+    if (kind == NetMessage::Declined) {
+        LOG_INFO("The server let this end go: %s", toString(NetEnd::Declined));
+        return end(NetEnd::Declined);
+    }
     return true;
 }
 
@@ -1035,6 +1043,8 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
     if (!Prefab::instantiateInto(scene, resources, PrefabInstance{spawn.prefab, {}}, root, {slots})) {
         // Prefab::preload has reported it. The root stays, as the server still has an entity at this slot.
         scene.remove<PrefabInstance>(root);
+    } else {
+        compareFile(spawn);
     }
     runPartsAtEachEnd(scene, root);
 
@@ -1057,6 +1067,16 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
             root.slot()
         );
     }
+}
+
+void NetClient::compareFile(const NetSpawn& spawn) {
+    if (Prefab::fingerprint(spawn.prefab) == spawn.fingerprint) return;
+    if (!m_toldFiles.insert(spawn.prefab).second) return;
+    LOG_ERROR(
+        "'%s' is another file here than at the server, so what is built from it can move otherwise here and "
+            "be pulled back all the time; give both the same copy of the game",
+        spawn.prefab.c_str()
+    );
 }
 
 std::string NetClient::describe() const {

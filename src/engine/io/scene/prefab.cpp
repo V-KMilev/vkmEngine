@@ -21,6 +21,7 @@
 
 #include "vkm_log/logger.h"
 
+#include "base/fnv1a.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -130,7 +131,8 @@ bool acceptsPrefab(const std::string& path, const json& doc) {
 
 struct ReadPrefab {
     std::optional<FileStamp>    stamp;
-    std::shared_ptr<const json> doc;    ///< Null when the file could not be read or was refused.
+    std::shared_ptr<const json> doc;              ///< Null when the file could not be read or was refused.
+    uint32_t                    fingerprint = 0;  ///< See Prefab::fingerprint().
 };
 
 // By resolved path. g_readLock protects them, because a scene's load reads prefabs off the frame.
@@ -172,7 +174,8 @@ ReadPrefab readPrefab(const std::string& path) {
     }
     SceneSerializer::warnUnread(unread, path.c_str());
 
-    ReadPrefab accepted{stamp, std::make_shared<const json>(std::move(doc))};
+    const uint32_t fingerprint = fnv1a32(doc.dump());
+    ReadPrefab accepted{stamp, std::make_shared<const json>(std::move(doc)), fingerprint};
     if (stamp) {
         const std::lock_guard<std::mutex> lock(g_readLock);
         g_read[resolved] = accepted;
@@ -771,6 +774,10 @@ bool reloadComponent(
 
 std::shared_ptr<const json> document(const std::string& path) {
     return readPrefab(path).doc;
+}
+
+uint32_t fingerprint(const std::string& path) {
+    return readPrefab(path).fingerprint;
 }
 
 namespace {

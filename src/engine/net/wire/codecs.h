@@ -86,7 +86,7 @@ void netDecode(NetJumps& value, Network::BitReader& in);
 bool isSayable(const NetSpawn& spawn);
 
 /**
- * @brief How a NetSpawn is written and read: the path of the prefab, its exact pose, and the slots of its entities.
+ * @brief How a NetSpawn is written and read: the path of the prefab, its fingerprint, its exact pose, and the slots of its entities.
  *
  * A spawn that isSayable() refuses is read as one with no path, which builds nothing.
  */

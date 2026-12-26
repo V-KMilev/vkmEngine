@@ -772,7 +772,7 @@ class BehaviorBase {
         /**
          * @brief Whether this entity belongs to the player at this machine.
          *
-         * Check it before you use the camera or the cursor for this entity. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`. No player drives the entity of a HUD or a menu, so its behavior asks GameNet::localEntity().
+         * Check it before you use the camera or the cursor for this entity. A part of what the player drives, such as a gun, is theirs too (NetSession::ownerOf). No player drives the entity of a HUD or a menu, so its behavior asks GameNet::localEntity().
          *
          * @return Never true on a server. Offline, true for every entity unless the game's spawn code gave the player one (NetSession::isMine).
          */
@@ -784,7 +784,7 @@ class BehaviorBase {
          * @param other The entity.
          * @return As for isMine().
          */
-        bool isMine(EntityId other) const { return frame().net.isMine(other); }
+        bool isMine(EntityId other) const { return frame().net.isMine(frame().net.ownerOf(frame().scene, other)); }
 
         /**
          * @brief Whether the current tick is repeated, after a wrong prediction.
@@ -839,7 +839,7 @@ class BehaviorBase {
         /**
          * @brief The input that drives this entity in the current tick.
          *
-         * A gun in a player's hands is not what the player drives, so it asks for the player: `command(player)`.
+         * A part of what a player drives, such as a gun, gets the player's (NetSession::ownerOf).
          *
          * @return The command. Nothing is pressed for an entity that this end has no player for.
          */
@@ -853,7 +853,9 @@ class BehaviorBase {
          * @param other The entity.
          * @return As for command().
          */
-        const InputCommand& command(EntityId other) const { return frame().net.commandFor(other); }
+        const InputCommand& command(EntityId other) const {
+            return frame().net.commandFor(frame().net.ownerOf(frame().scene, other));
+        }
 
         /**
          * @brief Create an entity called @p name, only on this machine: a server tells no client of it (NetLocal).

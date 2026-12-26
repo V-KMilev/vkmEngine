@@ -189,6 +189,7 @@ bool isSayable(const NetSpawn& spawn) {
 void netEncode(const NetSpawn& value, Network::BitWriter& out) {
     const bool sayable = isSayable(value);
     writeProjectPath(sayable ? std::string_view(value.prefab) : std::string_view{}, out);
+    out.writeU32(value.fingerprint);
 
     out.writeF32(value.at.position.x);
     out.writeF32(value.at.position.y);
@@ -212,6 +213,7 @@ void netEncode(const NetSpawn& value, Network::BitWriter& out) {
 void netDecode(NetSpawn& value, Network::BitReader& in) {
     // Every field is read even when the spawn is refused, so that what follows it is read from the right place.
     std::string prefab = readProjectPath(in);
+    const uint32_t fingerprint = in.readU32();
 
     // Read in a loop, as C++ does not define the order in which arguments are evaluated.
     float values[10];
@@ -230,6 +232,7 @@ void netDecode(NetSpawn& value, Network::BitReader& in) {
     said.at.rotation = glm::quat(values[3], values[4], values[5], values[6]);
     said.at.scale    = glm::vec3(values[7], values[8], values[9]);
     said.slots       = std::move(slots);
+    said.fingerprint = fingerprint;
 
     // A refused spawn is left empty.
     value = NetSpawn{};

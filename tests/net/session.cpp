@@ -28,6 +28,7 @@
 #include "core/input_map.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/net/net_local.h"
+#include "ecs/component/net/net_spawn.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/ui/ui_canvas.h"
@@ -77,7 +78,7 @@ int childrenOf(Scene& scene, EntityId parent) {
 
 EntityId sameSlot(Scene& scene, EntityId id) { return scene.liveAt(id.slot()); }
 
-// Below the root of a prefab that the scene places, where the server never tells of it.
+// Below the root of a prefab that the scene places.
 EntityId addPlacedCrate(Scene& scene, const glm::vec3& at) {
     const EntityId root = scene.createEntity();
     scene.add(root, Transform{});
@@ -457,23 +458,24 @@ TEST("a body the server makes static while it moves stands at every client where
     }, 100);
 }
 
+TEST("a body in a prefab placed in the scene stands at a client where the server has it, also after the client pushed it") {
+    const float from = -1.5f;
     EntityId falls, pushed;
     Match match([&](Scene& scene) {
         falls  = addPlacedCrate(scene, {8.0f, 3.0f, 0.0f});
         pushed = addPlacedCrate(scene, {-2.0f, 0.5f, from});
     });
-    float pushedTo = 0.0f;
     match.play(240, [&](int frame) {
-        Scene& client = match.client.scene();
         if (frame == 40) match.hold(Key::W);
         if (frame == 80) match.hold(Key::W, false);
-        const float at = positionOf(client, sameSlot(client, crate)).z;
-        // At rest again, and long after a lease would have ended.
-        if (frame == 160) pushedTo = at;
+        // At rest again, and long after a lease has ended.
         if (frame < 240) return;
-        CHECK(from - pushedTo > 1.0f);
-        CHECK_NEAR(at, pushedTo, 0.01f);
         REQUIRE(match.clientNet().isPlaying());
+        Scene& client = match.client.scene();
+        Scene& server = match.server.scene();
+        CHECK(from - positionOf(server, pushed).z > 1.0f);
+        for (const EntityId one : {falls, pushed}) {
+            CHECK_NEAR(positionOf(client, sameSlot(client, one)), positionOf(server, one), CARRIED);
         }
     });
 }
@@ -486,6 +488,7 @@ TEST("a kinematic part of a prefab that the server moves is drawn between ticks 
         towed = addPlacedCrate(scene, at);
         own   = addPlacedCrate(scene, at + glm::vec3(0.0f, 0.0f, 4.0f));
         for (const EntityId part : {towed, own}) bodyOf(scene, part).motion = Physics::Motion::Kinematic;
+        scene.add(own, NetLocal{});
     });
     match.play(120, [&](int frame) {
         Scene& server = match.server.scene();
@@ -728,41 +731,29 @@ TEST("a client that loads a world of its own plays it offline, whether it was in
 }
 
 TEST("a lost connection holds the client's world still and says what happened") {
-    Match match;
-    Relay relay(match.port);
-    glm::vec3 heldAt(0.0f);
-    EntityId mine;
-    match.play(1200, [&](int frame) {
-        if (frame == 30) mine = match.clientNet().localEntity();
-        if (frame == 60) relay.cut();
-        if (frame == 1100) heldAt = positionOf(match.client.scene(), mine);
-        if (frame < 1200) return;
-        CHECK(match.clientNet().isDisconnected());
-        CHECK(match.clientNet().ending() == NetEnd::ServerSilent);
-        CHECK(!match.clientNet().simulates(match.client.scene(), mine));
-        CHECK(positionOf(match.client.scene(), mine) == heldAt);
-        CHECK(match.serverNet().playerCount() == 0);
-    }, &relay);
-    CHECK(mine);
-}
-
-TEST("datagrams cut short stop neither the server nor its client") {
-    // Cut behind the network library's header, the datagrams still reach the engine's decoders.
-    Match match;
-    Relay relay(match.port, [](size_t index, bool, std::vector<uint8_t>& bytes) {
-        if (index % 11 == 3) bytes.resize(bytes.size() / 2);
-        return true;
-    });
-    float walked = 0.0f;
-    match.play(300, [&](int frame) {
-        if (frame == 150) match.hold(Key::D);
-        if (frame < 300) return;
-        walked = positionOf(match.server.scene(), match.walkers[0]).x + 2.0f;
-        CHECK(match.clientNet().isPlaying());
-        CHECK(match.serverNet().playerCount() == 1);
-    }, &relay);
-
-    CHECK(walked > 2.0f);
+    // Either nothing passes any more, or the server hears nothing of the client until it has given up on it.
+    for (const bool cut : {true, false}) {
+        std::printf("  %s\n", cut ? "cut" : "the client unheard");
+        Match match;
+        bool heard = true;
+        Relay relay(match.port, [&](size_t, bool up, std::vector<uint8_t>&) { return heard || !up; });
+        glm::vec3 heldAt(0.0f);
+        EntityId mine;
+        match.play(1200, [&](int frame) {
+            if (frame == 30) mine = match.clientNet().localEntity();
+            if (frame == 60 && cut) relay.cut();
+            if (frame == 60) heard = false;
+            if (match.serverNet().playerCount() == 0) heard = true;
+            if (frame == 1100) heldAt = positionOf(match.client.scene(), mine);
+            if (frame < 1200) return;
+            CHECK(match.clientNet().isDisconnected());
+            CHECK(match.clientNet().ending() == (cut ? NetEnd::ServerSilent : NetEnd::GivenUp));
+            CHECK(!match.clientNet().simulates(match.client.scene(), mine));
+            CHECK(positionOf(match.client.scene(), mine) == heldAt);
+            CHECK(match.serverNet().playerCount() == 0);
+        }, &relay);
+        CHECK(mine);
+    }
 }
 
 namespace {
@@ -977,45 +968,38 @@ TEST("a join that the game gives nothing is declined from the world's first tick
     CHECK(stillAsks(second));
 }
 
-TEST("a server that serves again seats its players from number one again") {
-    Match match;
-    PlayerId first = NO_PLAYER, again = NO_PLAYER;
-    match.play(140, [&](int frame) {
-        if (frame == 40) first = match.clientNet().localPlayer();
-        if (frame == 50) REQUIRE(match.server.serve(match.port, 4, TICK_RATE));
-        if (frame == 60) REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
-        if (frame == 140) again = match.clientNet().localPlayer();
-    });
-    CHECK(first == 1);
-    CHECK(again == 1);
+TEST("a change of scene asks for each player's character in the order they joined, tells only the one who gets none there that there is no place, and closes for all where the new scene has no file") {
+    for (const char* path : {"scenes/next.json", ""}) {
+        std::printf("  '%s'\n", path);
+        const bool hasFile = path[0] != '\0';
+        Match match;
+        std::vector<PlayerId> asked;
+        match.serverNet().onSpawn(
+            [&](Scene&, ResourceManager&, PlayerId id) {
+                asked.push_back(id);
+                const bool isFirstThere = asked.size() == 3;
+                return isFirstThere ? EntityId{} : match.walkers[id - 1];
+            },
+            {}
+        );
+        match.playTwo(21, [&](int frame) {
+            if (frame == 20) {
+                CHECK(asked == std::vector<PlayerId>{1, 2});
+                match.server.scene().clear();
+                match.lay(match.server, 1);
+                match.serverNet().setWorld(1, match.server.scene(), path);
+            }
+            if (frame < 21) return;
+            CHECK(match.serverNet().playerCount() == (hasFile ? 1u : 0u));
+            if (hasFile) CHECK(match.serverNet().playerOf(match.walkers[1]) == 2);
+            CHECK(match.clientNet().ending() == (hasFile ? NetEnd::Declined : NetEnd::ServerClosed));
+            CHECK(match.second.engine().net().ending() == (hasFile ? NetEnd::None : NetEnd::ServerClosed));
+        }, 1);
+        CHECK(asked == (hasFile ? std::vector<PlayerId>{1, 2, 1, 2} : std::vector<PlayerId>{1, 2}));
+    }
 }
 
-TEST("a change of scene asks for each player's character in the order they joined, and lets only the one go who gets none there") {
 TEST("a client that joins again is seated afresh, and as the first player where the server serves again") {
-    Match match;
-    std::vector<PlayerId> asked;
-    match.serverNet().onSpawn(
-        [&](Scene&, ResourceManager&, PlayerId id) {
-            asked.push_back(id);
-            const bool isFirstThere = asked.size() == 3;
-            return isFirstThere ? EntityId{} : match.walkers[id - 1];
-        },
-        {}
-    );
-    match.playTwo(21, [&](int frame) {
-        if (frame == 20) {
-            CHECK(asked == std::vector<PlayerId>{1, 2});
-            match.server.scene().clear();
-            match.lay(match.server, 1);
-            match.serverNet().setWorld(1, match.server.scene(), "scenes/next.json");
-        }
-        if (frame < 21) return;
-        CHECK(match.serverNet().playerCount() == 1);
-        CHECK(match.serverNet().playerOf(match.walkers[1]) == 2);
-    }, 1);
-    CHECK(asked == std::vector<PlayerId>{1, 2, 1, 2});
-}
-
     Match match;
     match.play(240, [&](int frame) {
         if (frame == 60) match.clientNet().close();
@@ -1074,66 +1058,7 @@ TEST("Rewind puts the other players back where the shooter saw them, for one que
     CHECK(onClientRewound == onClient);
 }
 
-TEST("shared spawns, many in one frame, build the prefab on the server and every client, a later joiner too") {
-    openProject();
-    {
-        World author;
-        const EntityId root = addCrate(author.scene, {0.0f, 0.0f, 0.0f});
-        const EntityId lid  = addBody(
-            author.scene,
-            {0.0f, 0.6f, 0.0f},
-            box({0.5f, 0.1f, 0.5f}),
-            Physics::Motion::Kinematic
-        );
-        HierarchyOperations::setParent(author.scene, lid, root);
-        REQUIRE(Prefab::save(author.scene, root, "prefabs/chest.json", author.resources));
-    }
-    Match match;
-    std::vector<EntityId> spawned;
-    match.playTwo(160, [&](int frame) {
-        if (frame == 40) {
-            Transform at;
-            for (int i = 0; i < 20; ++i) {
-                at.position = {6.0f + 2.0f * (i % 5), 2.0f, 6.0f + 2.0f * (i / 5)};
-                spawned.push_back(match.serverNet().instantiateShared(
-                    match.server.scene(),
-                    match.server.resources(),
-                    "prefabs/chest.json",
-                    at
-                ));
-                REQUIRE(spawned.back());
-            }
-            CHECK(!match.clientNet().instantiateShared(
-                match.client.scene(),
-                match.client.resources(),
-                "prefabs/chest.json",
-                at
-            ));
-            CHECK(
-                !match.serverNet().instantiateShared(
-                    match.server.scene(),
-                    match.server.resources(),
-                    "../outside.json",
-                    at
-                )
-            );
-        }
-        if (frame < 160) return;
-        for (Game* end : {&match.client, &match.second}) {
-            REQUIRE(end->engine().net().isPlaying());
-            Scene& scene = end->scene();
-            for (const EntityId chest : spawned) {
-                const EntityId copy = sameSlot(scene, chest);
-                REQUIRE(scene.isAlive(copy));
-                CHECK(scene.has<Collider>(copy));
-                CHECK(childrenOf(scene, copy) == 1);
-                CHECK_NEAR(positionOf(scene, copy), positionOf(match.server.scene(), chest), CARRIED);
-            }
-        }
-    }, 100);
-}
-
-TEST("a component that the server took off a spawned prefab is off at every client from the frame it is built in, at a later joiner, and at one that hears of the root only then") {
+TEST("shared spawns build the prefab at every client, a later joiner too, without what the server took off them, and names a file that is another one there") {
     openProject();
     {
         World author;
@@ -1161,6 +1086,8 @@ TEST("a component that the server took off a spawned prefab is off at every clie
             for (int i = 0; i < 20; ++i) {
                 spawned.push_back(spawnBy(match.server, "prefabs/crate.json", 2.0f * static_cast<float>(i % 5), 6.0f + 2.0f * static_cast<float>(i / 5)));
                 if (i % 2 == 0) server.remove<CharacterController>(spawned.back());
+                // As if the players had another crate than the server.
+                ++server.get<NetSpawn>(spawned.back()).fingerprint;
             }
             spawned.push_back(spawnBy(match.server, "prefabs/post.json", -4.0f, 10.0f));
             spawned.push_back(spawnBy(match.server, "prefabs/post.json", -6.0f, 10.0f));
@@ -1197,6 +1124,9 @@ TEST("a component that the server took off a spawned prefab is off at every clie
             }
         }
     }, 100);
+    // Once at each of the two clients, for all twenty.
+    CHECK(countInLog("'prefabs/crate.json' is another file here") == 2);
+    CHECK(countInLog("is another file here") == 2);
 }
 
 TEST("a client drives the character that the server spawns from a prefab at once, and keeps its own entities") {
