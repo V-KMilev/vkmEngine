@@ -168,7 +168,7 @@ void GLIrradianceBaker::update(const GLBakeFrame& frame, const CaptureAmbient& a
 }
 
 bool GLIrradianceBaker::needsBake() const {
-    return m_asked && !(m_bakedFrom == m_wanted.last()) && (m_wanted.settled() || !m_bakedFrom);
+    return m_asked && m_wanted.isDue(m_bakedFrom);
 }
 
 void GLIrradianceBaker::invalidate() {

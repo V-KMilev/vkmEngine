@@ -120,7 +120,7 @@ class GLLightmapBaker {
         float detail() const { return m_layout.detail; }
 
         /// Whether a bake is under way, or owed: the fixed world, the detail or a light changed, the world and the detail at rest or not.
-        bool pending() const { return m_baking || m_baked != m_settle.last() || m_dueChannels != 0; }
+        bool pending() const { return m_baking || m_bakedFrom != m_settle.last() || m_dueChannels != 0; }
 
         /**
          * @brief How far the lightmaps' work has come, for RenderReadiness.
@@ -281,9 +281,6 @@ class GLLightmapBaker {
 
         /// The channel @p light may take, -1 for none.
         int freeChannel(const RenderView& view, const Watched& light) const;
-
-        /// Whether the fixed world as last seen is to be baked whole in play: never baked, or another one and at rest since.
-        bool fullBakeDue() const { return m_baked != m_settle.last() && (!m_baked || m_settle.settled()); }
 
         /// Begin a bake of the world as last seen, whole or of m_dueChannels alone as @p partial says.
         void begin(bool partial);
@@ -507,7 +504,6 @@ class GLLightmapBaker {
         // The bake under way: its plan, and how far it has come.
         bool                 m_baking       = false;
         bool                 m_partial      = false;  ///< Whether it bakes some channels alone, over the shown set.
-        uint64_t             m_bakingSource = 0;      ///< What it is made from.
         uint32_t             m_planned      = 0;      ///< The plan's parts taken.
         bool                 m_begun        = true;   ///< Whether the planned set has begun.
         Layout               m_layout;                ///< Its receivers, or with none under way the shown set's.
@@ -547,8 +543,8 @@ class GLLightmapBaker {
         std::vector<GLLightmaps::BakedLight>   m_channels;             ///< The lights' channels, until the set begins.
         std::vector<uint32_t>                  m_chunk;                ///< The casters or receivers a piece draws.
 
-        CaptureSettle<uint64_t> m_settle;  ///< The fixed world and the detail.
-        std::optional<uint64_t> m_baked;   ///< What the lightmaps shown were made from; none before the first bake.
+        CaptureSettle<uint64_t> m_settle;     ///< The fixed world and the detail.
+        std::optional<uint64_t> m_bakedFrom;  ///< What the last bake begun is made from; none before the first.
 
         std::vector<uint32_t> m_lights;           ///< GLLightmaps::bakedLights.
         std::vector<Watched>  m_watched;          ///< One for each of m_lights.

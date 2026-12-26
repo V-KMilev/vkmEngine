@@ -212,7 +212,7 @@ void GLLightmapBaker::invalidate(GLSpentTextures& spent) {
     m_layout  = {};
     m_baking  = false;
     m_partial = false;
-    m_baked.reset();
+    m_bakedFrom.reset();
     m_dueChannels = 0;
     m_due         = ArrivalDue::None;
 }
@@ -227,11 +227,11 @@ void GLLightmapBaker::update(const GLBakeFrame& frame) {
     if (!m_baking) judgeLights(view, !frame.covered);
     if (!frame.covered) {
         m_due = ArrivalDue::None;
-        const bool whole = fullBakeDue();
+        const bool whole = m_settle.isDue(m_bakedFrom);
         if ((whole || m_dueChannels != 0) && !m_baking && frame.fixed.isUp()) begin(!whole);
     } else if (m_due == ArrivalDue::Asked) {
         // One under way took part of what it shows before the world was whole, so it starts over, this once.
-        const bool whole = m_baking || m_baked != m_settle.last();
+        const bool whole = m_baking || m_bakedFrom != m_settle.last();
         if (m_baking) {
             m_lightmaps.dropBake(frame.stream, frame.spent);
             // Its targets are sized for the pages it planned.
@@ -515,7 +515,7 @@ void GLLightmapBaker::watchLights(const RenderView& view) {
 void GLLightmapBaker::judgeLights(const RenderView& view, bool atRest) {
     m_dueChannels = 0;
     // A whole bake owed takes every light.
-    if (m_baked == m_settle.last() && m_lightmaps.any()) assignChannels(view, true, atRest);
+    if (m_bakedFrom == m_settle.last() && m_lightmaps.any()) assignChannels(view, true, atRest);
 }
 
 void GLLightmapBaker::assignChannels(const RenderView& view, bool overShown, bool atRest) {
@@ -561,9 +561,9 @@ int GLLightmapBaker::freeChannel(const RenderView& view, const Watched& light) c
 }
 
 void GLLightmapBaker::begin(bool partial) {
-    m_bakingSource = m_settle.last();
-    m_partial      = partial;
-    m_baking       = true;
+    m_bakedFrom = m_settle.last();
+    m_partial   = partial;
+    m_baking    = true;
     // Its units counted once it is planned; until then the one a pending bake counts.
     m_total = 1;
     // A partial bake's receivers lie where the shown set's do.
@@ -598,7 +598,6 @@ void GLLightmapBaker::plan(const GLBakeFrame& frame) {
             if (!m_squares.empty()) return;
             m_lightmaps.beginBake(*view.objects, frame.mirror, {}, 0, {});
             m_lightmaps.finishBake(frame.stream, frame.spent);
-            m_baked  = m_bakingSource;
             m_baking = false;
             return;
         case 1: {
@@ -968,7 +967,6 @@ uint64_t GLLightmapBaker::finish(const GLBakeFrame& frame, uint64_t most) {
         LOG_INFO("Lightmaps baked again for %zu light(s), over %u page(s), in %.0f ms over %u frame(s)", m_plan.size(), m_layout.pages, ms, m_frames);
         return end - first;
     }
-    m_baked = m_bakingSource;
     LOG_INFO(
         "Lightmaps baked: %u receiver(s) on %u page(s) at %g texels a meter, the sky and %zu light(s), in %.0f ms over "
         "%u frame(s)",
