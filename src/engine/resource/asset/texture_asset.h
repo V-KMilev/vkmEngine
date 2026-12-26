@@ -99,6 +99,9 @@ struct TextureAsset : public Resource {
  */
 std::string findTextureFault(const TextureAsset& texture);
 
+/// findTextureFault() of a texture that has @p pixelBytes bytes of pixels, which need not be loaded.
+std::string findTextureFault(const TextureParams& params, uint64_t pixelBytes);
+
 using TextureHandle = Handle<TextureAsset>;
 
 } // namespace Vkm::Engine

@@ -60,6 +60,12 @@ void markUsed(const Loader& loader, const Handle<Asset>& handle);
 template<typename Asset>
 void prefetch(WorldReads& reads, const std::string& name);
 
+// How a texture's file is read. No other kind's read looks at it.
+struct TextureRead {
+    TextureUse use;
+    bool       unseen = false;  ///< AsyncLoadQueue::isUnseen() of the graph that asked.
+};
+
 template<typename Asset>
 struct KindDefaults {
     static Handle<Asset> find(const ResourceManager& resources, const std::string& name, const TextureUse&) {
@@ -78,7 +84,7 @@ struct PlainKind : KindDefaults<Asset> {
 
     static constexpr bool ON_POOL = READS_ON_POOL;
 
-    static bool read(const Path& path, const TextureUse&, Body& body) { return READ(path, body); }
+    static bool read(const Path& path, const TextureRead&, Body& body) { return READ(path, body); }
     static Asset stub(const TextureUse&) { return {}; }
     static Asset make(const Loader&, const std::string&, Body body) { return body; }
 };
@@ -108,9 +114,10 @@ template<> struct CookedKind<FontAsset>          : PlainKind<FontAsset, &AssetCo
 // Its cooked file does not hold all of the use (TextureAsset::setUse).
 template<>
 struct CookedKind<TextureAsset> : PlainKind<TextureAsset, &AssetCook::readTexture, true> {
-    static bool read(const Path& path, const TextureUse& use, Body& texture) {
-        if (!AssetCook::readTexture(path, texture)) return false;
-        texture.setUse(use);
+    static bool read(const Path& path, const TextureRead& as, Body& texture) {
+        const auto readFile = as.unseen ? &AssetCook::readTextureParams : &AssetCook::readTexture;
+        if (!readFile(path, texture)) return false;
+        texture.setUse(as.use);
         return true;
     }
 
@@ -139,7 +146,7 @@ struct CookedKind<MaterialAsset> : KindDefaults<MaterialAsset> {
 
     static constexpr bool ON_POOL = false;
 
-    static bool read(const Path& path, const TextureUse&, Body& document) {
+    static bool read(const Path& path, const TextureRead&, Body& document) {
         std::string text;
         if (!AssetCook::readMaterial(path, text)) return false;
         try {
@@ -175,7 +182,7 @@ struct CookedKind<TerrainAsset> : KindDefaults<TerrainAsset> {
 
     static constexpr bool ON_POOL = false;
 
-    static bool read(const Path& path, const TextureUse&, Body& body) {
+    static bool read(const Path& path, const TextureRead&, Body& body) {
         std::vector<uint8_t> bytes;
         if (!AssetCook::readTerrain(path, bytes)) return false;
         body = TerrainFile::decode(bytes.data(), bytes.size());
@@ -334,10 +341,10 @@ bool canServe(const Loader& loader, AssetType type, const std::string& name, con
 }
 
 template<typename Asset>
-std::optional<ReadBody<Asset>> readCooked(AssetFolder& folder, const TableRow& row, const TextureUse& use) {
+std::optional<ReadBody<Asset>> readCooked(AssetFolder& folder, const TableRow& row, const TextureRead& as) {
     const Path path = folder.cookedFile(row.cooked);
     ReadBody<Asset> read{{}, row.cooked};
-    if (CookedKind<Asset>::read(path, use, read.body)) return read;
+    if (CookedKind<Asset>::read(path, as, read.body)) return read;
     // The header was good and the body was not. Without the file, the next load cooks it again.
     if (g_cooker.load()) {
         std::error_code ec;
@@ -357,13 +364,13 @@ std::optional<ReadBody<Asset>> readBody(const Loader& loader, const std::string&
 
 // It must not throw, or the asset that waits for this read would stay in loading.
 template<typename Asset>
-Asset readOrEmpty(AssetFolder& folder, const std::string& name, const TextureUse& use) {
+Asset readOrEmpty(AssetFolder& folder, const std::string& name, const TextureRead& as) {
     std::string why;
     try {
-        Served served = currentRow(folder, ASSET_TYPE<Asset>, name, use);
+        Served served = currentRow(folder, ASSET_TYPE<Asset>, name, as.use);
         why = std::move(served.why);
         std::optional<ReadBody<Asset>> read;
-        if (served.row) read = readCooked<Asset>(folder, *served.row, use);
+        if (served.row) read = readCooked<Asset>(folder, *served.row, as);
         if (read) {
             read->body.setCooked(read->cooked);
             return std::move(read->body);
@@ -372,7 +379,7 @@ Asset readOrEmpty(AssetFolder& folder, const std::string& name, const TextureUse
         why = "its cooked file does not read (" + thrownWords() + ")";
     }
     // Empty when a cooked file could not be read, which was logged.
-    if (!why.empty()) LOG_ERROR("%s: %s", described(ASSET_TYPE<Asset>, name, use).c_str(), why.c_str());
+    if (!why.empty()) LOG_ERROR("%s: %s", described(ASSET_TYPE<Asset>, name, as.use).c_str(), why.c_str());
     return {};
 }
 
@@ -386,8 +393,9 @@ std::function<void()> readOnPool(
     AssetFolder* folder = &loader.folder();
     const uint64_t uid = loader.resources().get(handle).uid();
     std::weak_ptr<AsyncLoadQueue> loads = loader.resources().loads();
-    return [folder, loads, handle, uid, name, use]() {
-        Asset read = readOrEmpty<Asset>(*folder, name, use);
+    const TextureRead as{use, loader.resources().loads()->isUnseen()};
+    return [folder, loads, handle, uid, name, as]() {
+        Asset read = readOrEmpty<Asset>(*folder, name, as);
         if (const std::shared_ptr<AsyncLoadQueue> queue = loads.lock()) {
             CookedKind<Asset>::push(*queue, {handle, uid, std::move(read)});
         }
@@ -425,7 +433,7 @@ template<typename Asset>
 Handle<Asset> addLoading(const Loader& loader, const std::string& name, const TextureUse& use) {
     if (!canServe(loader, ASSET_TYPE<Asset>, name, use)) return {};
     if (loader.readsNow()) {
-        Asset read = readOrEmpty<Asset>(loader.folder(), name, use);
+        Asset read = readOrEmpty<Asset>(loader.folder(), name, {use, loader.resources().loads()->isUnseen()});
         if (hasContent(read)) {
             CookedKind<Asset>::loadNamed(loader, name, read);
             return addAsRead(loader, std::move(read), name);
@@ -716,7 +724,7 @@ void startReads(DeferredReads& reads) {
 }
 
 TextureAsset readTexture(AssetFolder& folder, const std::string& name, const TextureUse& use) {
-    TextureAsset texture = readOrEmpty<TextureAsset>(folder, name, use);
+    TextureAsset texture = readOrEmpty<TextureAsset>(folder, name, {use});
     if (!hasContent(texture)) reportError("Asset", name, "could not be read - it is left empty");
     return texture;
 }

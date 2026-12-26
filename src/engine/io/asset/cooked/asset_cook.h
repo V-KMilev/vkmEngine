@@ -71,6 +71,9 @@ constexpr std::streamoff HEADER_BYTES = 4 + sizeof(uint32_t) + sizeof(uint16_t) 
 [[nodiscard]] bool readAudioClip    (const std::filesystem::path& path, AudioClipAsset&     out);
 [[nodiscard]] bool readFont         (const std::filesystem::path& path, FontAsset&          out);
 
+/// readTexture() with no pixels read, for a host that shows none: @p out has its params alone.
+[[nodiscard]] bool readTextureParams(const std::filesystem::path& path, TextureAsset& out);
+
 /**
  * @brief Write and read the cooked file of a material.
  *

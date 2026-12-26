@@ -53,7 +53,7 @@ std::vector<uint8_t> texels() {
 
 } // namespace
 
-TEST("a mesh and a texture loaded in the background stay empty until a frame lands them") {
+TEST("a mesh and a texture loaded in the background stay empty until a frame lands them, and a server reads only the texture's size and format") {
     const auto root = openCookingProject();
     writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
     writeImage(root / "assets/wall.png", 8, 8, 4, texels());
@@ -94,6 +94,21 @@ TEST("a mesh and a texture loaded in the background stay empty until a frame lan
     CHECK(wall.params.mipLevels == 4);
     CHECK(wall.isSrgb());
     CHECK(wall.version() > textureVersion);
+
+    Game server(60, Vkm::App::Shows::Nothing);
+    ResourceManager& unseen   = server.resources();
+    const TextureHandle sized = loadTexture("assets/wall.png", {}, unseen);
+    waitForDecodes(unseen, 0, 1);
+    std::vector<TextureLoadCompletion> read = unseen.loads()->drainTextures();
+    REQUIRE(read.size() == 1u);
+    CHECK(read.front().decoded.pixelData.empty());
+    unseen.loads()->pushTexture(std::move(read.front()));
+
+    server.run(1);
+    CHECK(!unseen.get(sized).loading);
+    CHECK(unseen.get(sized).params.width == 8);
+    CHECK(unseen.get(sized).params.mipLevels == 4);
+    CHECK(unseen.get(sized).isSrgb());
 }
 
 TEST("a decode for an asset replaced or removed while it ran is dropped, and the others land") {

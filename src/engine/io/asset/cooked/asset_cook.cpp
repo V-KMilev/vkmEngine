@@ -297,7 +297,11 @@ bool writeTexture(const std::filesystem::path& path, const TextureAsset& texture
     return writeCookedFile(path, COOKED_KIND<TextureAsset>, body, "Cooked texture");
 }
 
-bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
+namespace {
+
+enum class TexturePart { Whole, Params };
+
+bool readTexturePart(const std::filesystem::path& path, TexturePart part, TextureAsset& out) {
     const std::string p = path.string();
     std::ifstream is;
     uint64_t payloadBytes = 0;
@@ -312,7 +316,8 @@ bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
         || !r.raw(tp.internalFormat)
         || !r.raw(tp.wrapS) || !r.raw(tp.wrapT) || !r.raw(tp.filterOverride)
         || !r.raw(generateMipmaps) || !r.raw(tp.mipLevels) || !r.raw(pixelBytes)
-        || !r.bulk(texture.pixelData, pixelBytes) || r.left() != 0) {
+        || r.left() != pixelBytes
+        || (part == TexturePart::Whole && !r.bulk(texture.pixelData, pixelBytes))) {
         LOG_ERROR("Cooked texture '%s': its counts and its length disagree", p.c_str());
         return false;
     }
@@ -323,11 +328,21 @@ bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
         return false;
     }
 
-    if (!isSound(findTextureFault(texture), "texture", path)) return false;
+    if (!isSound(findTextureFault(tp, pixelBytes), "texture", path)) return false;
 
     out.params    = tp;
     out.pixelData = std::move(texture.pixelData);
     return true;
+}
+
+} // namespace
+
+bool readTexture(const std::filesystem::path& path, TextureAsset& out) {
+    return readTexturePart(path, TexturePart::Whole, out);
+}
+
+bool readTextureParams(const std::filesystem::path& path, TextureAsset& out) {
+    return readTexturePart(path, TexturePart::Params, out);
 }
 
 bool writeSkeleton(const std::filesystem::path& path, const SkeletonAsset& skeleton) {
