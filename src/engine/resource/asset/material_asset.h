@@ -131,7 +131,7 @@ VKM_ENUM_NAMES(::Vkm::Engine::MaterialType, "Opaque", "Transparent", "Unlit", "A
 
 // The fields that are not textures. Textures are saved apart, by name.
 VKM_REFLECT_BEGIN(::Vkm::Engine::MaterialAsset)
-    VKM_F(type)
+    VKM_F(type, "Transparent blends by the albedo's alpha, AlphaMask cuts holes by it, and Unlit shows the color without any light on it")
     VKM_F(alphaCutoff, 0.0f, 1.0f, "Fragments with albedo alpha below it are dropped: foliage, leaves")
     VKM_F(doubleSided, "A back face draws too, lit as its own: cloth, leaves, single-plane cards")
     VKM_F(albedo, "Base color, and opacity in alpha, which a Transparent one blends by")

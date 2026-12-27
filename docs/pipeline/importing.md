@@ -73,7 +73,7 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. What sta
 
 A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card and for a file of clips, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
-**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
+**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name, and [the list of them](../reference/materials.md) is all you need to write one by hand. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 
 **`<name>.terrain`** is a terrain ([terrain](../terrain.md#the-asset)).
 

@@ -321,7 +321,7 @@ One shape of a collider, in the entity's local frame but for its scale, which th
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `shape` | `ColliderShape` | `ColliderShape::Box` | Box, Capsule, Mesh, Terrain | Which of its fields it reads: a box's, a capsule's or a mesh's |
+| `shape` | `ColliderShape` | `ColliderShape::Box` | Box, Capsule, Mesh, Terrain | Which of its fields it reads: a box's, a capsule's or a mesh's. A sphere is a capsule whose half height is 0. |
 | `center` | `glm::vec3` | `{0, 0, 0}` |  | Offset from the entity's origin |
 | `halfExtents` | `glm::vec3` | `{0.5, 0.5, 0.5}` | 0.01 to 1000 | A box's half sizes |
 | `radius` | `float` | `0.5` | 0.01 to 1000 | A capsule's radius |
@@ -533,7 +533,7 @@ The rectangle of a part of the UI. `#include "ecs/component/ui/ui_element.h"`.
 | `position` | `glm::vec2` | `{0, 0}` |  | Offset from the anchor, in reference pixels |
 | `size` | `glm::vec2` | `{100, 100}` | -8192 to 8192 | Reference pixels, added to Relative Size's share |
 | `relativeSize` | `glm::vec2` | `{0, 0}` | 0 to 1 | Its share of the parent's size, added to Size |
-| `fit` | `Fit` | `Fit::None` | None, Width, Height, Both | Takes its size from its words or its children, and adds Size to it |
+| `fit` | `UIElement::Fit` | `Fit::None` | None, Width, Height, Both | Takes its size from its words or its children, and adds Size to it |
 | `opacity` | `float` | `1` | 0 to 1 | How opaque it and its subtree draw; at 0 it takes no clicks |
 | `blocksPointer` | `bool` | `true` |  | Stops a click reaching what is behind it |
 | `clipChildren` | `bool` | `false` |  | Bounds what is under it, drawn and clicked, to its rect |
@@ -582,7 +582,7 @@ Ties the UISlider, UIToggle or UIChoice on its entity to one of the player's cho
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `choice` | `Choice` | `Choice::Volume` | Volume, MouseSensitivity, InvertY, FieldOfView, Quality, Shadows, SoftShadows, AntiAliasing, TextureFiltering, AmbientOcclusion, Reflections, Bloom, RenderScale, Fullscreen, VSync, FrameCap, ShowStats, Game | The player's choice its control shows and sets |
+| `choice` | `UISetting::Choice` | `Choice::Volume` | Volume, MouseSensitivity, InvertY, FieldOfView, Quality, Shadows, SoftShadows, AntiAliasing, TextureFiltering, AmbientOcclusion, Reflections, Bloom, RenderScale, Fullscreen, VSync, FrameCap, ShowStats, Game | The player's choice its control shows and sets |
 | `readout` | `EntityId` | `{}` |  | Its UI Text shows the quantity in its unit, such as 65%: best the control's child; none for no number. The other choices show themselves |
 | `name` | `std::string` | `{}` |  | For Volume: one of the project's soundBuses, or empty for the master volume. For Game: one of the project's choices. The others have no name |
 
@@ -605,7 +605,7 @@ Places the children of an element one after another, in the order of the sibling
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `axis` | `Axis` | `Axis::Vertical` | Vertical, Horizontal | Vertical lays the children top to bottom, Horizontal left to right |
+| `axis` | `UIStack::Axis` | `Axis::Vertical` | Vertical, Horizontal | Vertical lays the children top to bottom, Horizontal left to right |
 | `spacing` | `float` | `0` | 0 to 1000 | Reference pixels between one child and the next |
 
 ### UIStats
@@ -636,8 +636,8 @@ Text in the rectangle of its element, on one line or more. `#include "ecs/compon
 | `font` | `std::string` |  |  | The font file it is drawn in; none is the engine's |
 | `pixelSize` | `float` | `32` | 1 to 512 | Text height in reference pixels |
 | `color` | `glm::vec4` | `{1, 1, 1, 1}` |  |  |
-| `align` | `Align` | `Align::Left` | Left, Center, Right | Where each line sits across the element's rect |
-| `valign` | `VAlign` | `VAlign::Top` | Top, Middle, Bottom | Where the block of lines sits in the rect, which does not bound it |
+| `align` | `UIText::Align` | `Align::Left` | Left, Center, Right | Where each line sits across the element's rect |
+| `valign` | `UIText::VAlign` | `VAlign::Top` | Top, Middle, Bottom | Where the block of lines sits in the rect, which does not bound it |
 | `shadow` | `glm::vec4` | `{0, 0, 0, 0}` |  | A drop shadow, so it reads over the scene; none while clear |
 | `wrap` | `bool` | `false` |  | Breaks a line too wide for the element |
 | `capitals` | `bool` | `false` |  | Draws every letter as a capital, whatever the text holds; the sharp s as SS |

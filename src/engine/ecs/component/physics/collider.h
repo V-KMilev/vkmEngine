@@ -102,7 +102,7 @@ VKM_ENUM_NAMES(::Vkm::Engine::ColliderShape, "Box", "Capsule", "Mesh", "Terrain"
 
 // Every shape's fields are reflected, so changing the shape and back keeps the values.
 VKM_REFLECT_BEGIN(::Vkm::Engine::ColliderPart)
-    VKM_F(shape, "Which of its fields it reads: a box's, a capsule's or a mesh's")
+    VKM_F(shape, "Which of its fields it reads: a box's, a capsule's or a mesh's. A sphere is a capsule whose half height is 0.")
     VKM_F(center, "Offset from the entity's origin")
     VKM_F(halfExtents, Physics::MIN_SIZE, Physics::MAX_EXTENT, "A box's half sizes")
     VKM_F(radius, Physics::MIN_SIZE, Physics::MAX_EXTENT, "A capsule's radius")

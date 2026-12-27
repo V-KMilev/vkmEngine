@@ -65,7 +65,7 @@ So a new effect is a new pass, inside the backend. Another graphics API would be
 | Change how meshes, textures and materials are kept on the graphics card | [What the graphics card holds](render/gpu-memory.md) |
 | Change how a surface is lit, or how shadows and probes are made | [Inside the lighting](render/lighting-inside.md) |
 | Add a pass, or a setting that a pass reads | [Add a render pass](recipes/add-a-render-pass.md), [Add a render setting](recipes/add-a-setting.md) |
-| See every field and setting | [Components](reference/components.md#render), [lights](reference/components.md#light), [settings](reference/settings.md) |
+| See every field and setting | [Components](reference/components.md#render), [lights](reference/components.md#light), [materials](reference/materials.md), [settings](reference/settings.md) |
 
 ## Where the code is
 

@@ -56,7 +56,7 @@ Give a body a `Buoyancy`, and it floats in whatever water it is in. The water se
 
 - Water with waves casts no shadow, and lies level even when its entity is tilted.
 - Reflection probes, the preview of a material, and a skinned mesh show water as an ordinary surface. So does a body past `ObjectDraw::MAX_WATERS`. No water takes baked light.
-- The grid of a very large body gets wider cells, so its shortest waves are drawn coarser. The log says so once.
+- Waves are drawn on at most `GLWater::MOST_GRID_CELLS` cells a side. A wider body gets wider cells, so its shortest waves are drawn coarser, and the log says so once. Where only a part of a sea is ever seen, make the water no larger than that.
 - Waterline foam reaches `Water::MOST_WATERLINE` at most. It shows at one water level a frame, that of the nearest water that asks for it. What is drawn with cut-out holes (`AlphaMask`), such as foliage, makes none.
 
 ## What it talks to
