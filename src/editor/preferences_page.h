@@ -8,6 +8,7 @@ enum class PreferencesPage {
     Gizmo,
     Display,
     KeysAndMouse,
+    Agents,
     Count
 };
 

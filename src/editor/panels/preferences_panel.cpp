@@ -7,13 +7,16 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include "window_names.h"
 #include "core/system.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
+#include "io/project/roots.h"
 #include "ui/editor_keys.h"
 #include "ui/editor_dialogs.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
@@ -29,11 +32,14 @@ namespace {
 
 constexpr float KEY_BUTTON = 120.0f;  ///< In design pixels. "Press key..." fits in it.
 
+constexpr const char* AGENTS_HELP = "https://vkmengine.com/docs/editor/agents/#connect-one-from-outside";  ///< On the web: docs/editor/agents.md, "Connect one from outside".
+
 constexpr SettingsPage PAGES[] = {
     {"Camera", EditorIcon::Camera},
     {"Gizmo", EditorIcon::Move},
     {"Display", EditorIcon::Display},
     {"Keys & Mouse", EditorIcon::Keyboard},
+    {"AI Agents", EditorIcon::Terminal},
 };
 static_assert(std::size(PAGES) == static_cast<size_t>(PreferencesPage::Count), "a rail row for every page");
 
@@ -75,6 +81,15 @@ void drawFixedControls(const CameraControllerSystem& view) {
     const char* arrows = "Up and Down step the rows; Left folds or climbs, Right opens or steps in";
     row("Arrows in the Hierarchy", arrows);
     ImGui::EndTable();
+}
+
+// As most agents read it from a file of theirs.
+std::string agentServer() {
+    const nlohmann::ordered_json server = {
+        {"command", Roots::vkmTool().generic_string()},
+        {"args", {"mcp", Roots::projectRoot().generic_string()}},
+    };
+    return nlohmann::ordered_json{{"mcpServers", {{"vkm", server}}}}.dump(2);
 }
 
 std::string sharedWith(const EditorKeybinds& keybinds, const char* label, const KeyBind& bind) {
@@ -142,7 +157,8 @@ void PreferencesPanel::draw(EditorContext& ec) {
             drawKeybinds(state);
             footer.button = "Reset to Defaults";
             break;
-        case PreferencesPage::Count: break;
+        case PreferencesPage::Agents: drawAgentsPage(state); break;
+        case PreferencesPage::Count:  break;
     }
     // No shortcut works while a row waits, so stop waiting when the row is not on the screen.
     if (m_page != PreferencesPage::KeysAndMouse) m_wait.stop();
@@ -188,6 +204,18 @@ void PreferencesPanel::drawDisplayPage(EditorState& state) {
         cap = std::clamp(typed, static_cast<int>(info.min), static_cast<int>(info.max));
         return true;
     });
+}
+
+void PreferencesPanel::drawAgentsPage(EditorState& state) {
+    Rows<Preferences> rows(state.person.prefs, {}, nullptr);
+    rows.row<&Preferences::letAgentsIn>();
+    ImGui::Spacing();
+    cardNote(Note::Info, "An agent of yours, in its own window, connects through an MCP server. This is the one to give it for this project:");
+    const std::string server = agentServer();
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", server.c_str());
+    ImGui::Spacing();
+    if (actionButton("Copy", ButtonRole::Plain, buttonWidth("Copy"))) ImGui::SetClipboardText(server.c_str());
 }
 
 void PreferencesPanel::drawKeybindRow(const EditorKeybinds& keybinds, const char* label, KeyBind& bind) {

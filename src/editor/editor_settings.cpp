@@ -58,6 +58,7 @@ constexpr const char* USER_FILE       = "editor_user.json";
 constexpr const char* LAYOUT_FILE     = "imgui.ini";         ///< ImGui's dock layout.
 constexpr const char* PROJECTS_FOLDER = "projects";
 constexpr const char* RECOVERY_FOLDER = "recovery";
+constexpr const char* AGENTS_FOLDER   = "agents";
 
 std::filesystem::path inFolder(const char* name) {
     const std::filesystem::path kept = folder();
@@ -171,6 +172,10 @@ std::filesystem::path folder() {
 
 std::filesystem::path layoutFile() {
     return inFolder(LAYOUT_FILE);
+}
+
+std::filesystem::path agentDoors() {
+    return inFolder(AGENTS_FOLDER);
 }
 
 std::filesystem::path recoveryFolder() {

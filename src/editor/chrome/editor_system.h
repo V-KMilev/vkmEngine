@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include "activity.h"
+#include "agent/agent_door.h"
 #include "actions/asset_users.h"
 #include "core/system.h"
 #include "editor_state.h"
@@ -373,6 +374,7 @@ class EditorSystem : public System {
         UnsavedChangesDialog m_unsavedChanges;
         ConsolePanel         m_console;
         PreferencesPanel     m_preferences;
+        AgentDoor            m_agents;
 
         EditorState        m_state;
         NavigationAxes     m_navigationAxes;

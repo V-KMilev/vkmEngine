@@ -126,10 +126,10 @@ def wait(child: subprocess.Popen) -> int:
 
 
 def run(cmd, **kw) -> int:
-    """Run a command with its output on stderr, and stop it when vkm is stopped meanwhile. Say so when it fails."""
+    """Run a command with its output on stderr, unless `kw` names another `stdout`, and stop it when vkm is stopped meanwhile. Say so when it fails."""
     if VERBOSE:
         show(cmd)
-    child = subprocess.Popen([str(c) for c in cmd], stdout=sys.stderr, **kw)
+    child = subprocess.Popen([str(c) for c in cmd], **{"stdout": sys.stderr, **kw})
     try:
         rc = wait(child)
     finally:

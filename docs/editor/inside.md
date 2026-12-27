@@ -2,7 +2,7 @@
 
 How the editor is built: where its code is, who owns its state, what happens in its frame, and what it tells the engine. Read it before you change the editor, and read its last rules before you send the change.
 
-Two pages go on from here: [Worlds and undo](worlds-and-undo.md), and [Cards and previews](cards-and-previews.md).
+Three pages go on from here: [Worlds and undo](worlds-and-undo.md), [Cards and previews](cards-and-previews.md), and [AI agents](agents.md).
 
 `EditorSystem` is the system of the Editor stage, after Render, so its windows are drawn over the finished scene. ImGui, the UI library, lays them out and draws them. `EditorSystem` owns the panels, the layout, the editor's state and the reading and writing of scenes. It is the one system that holds others ([architecture](../core/architecture.md#what-everything-else-stands-on)). Panels change the world through `EditorContext` (`ui/editor_context.h`), never through each other.
 
@@ -17,6 +17,7 @@ There are two libraries with one include root, `src/editor/`. The core, `vkm_edi
 | `undo/`, core | `Command`, `CommandStack`, the commands and the prefab overrides |
 | `session/`, core | the scene's session, Play, the queue of world changes, the copy against a crash. `project/` has the open project and its builds, `asset/` the project's files. |
 | `input/`, core | the keys and `InputOwnership` |
+| `agent/`, core | what an AI agent can do in the editor, and how it gets in |
 | `view/`, core | the editor's view: `CameraControllerSystem`, `ViewFraming`, `ViewPlacement`, the pick by triangle |
 | `ui/`, UI | the widgets, the look (`style/`), dialogs, the file picker, the Create menu, `EditorContext` |
 | `preview/`, UI | the pictures of assets and their caches |

@@ -2,11 +2,16 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #include "vkm_log/logger.h"
 #include "vkm_platform/process/discrete_gpu.h"
 
+#include "agent/agent_door.h"
+#include "agent/mcp_server.h"
 #include "chrome/editor_system.h"
 #include "cook/cook.h"
 #include "core/clock.h"
@@ -24,6 +29,18 @@
 #include "host_window.h"
 
 namespace {
+
+constexpr std::string_view AGENT_FLAG = "--agent";  ///< `vkm mcp` gives it after the project (tools/vkmcli/play.py).
+
+// The AI agent that started this program talks to it over its input and output, until it closes them. The tools run in the editor that has the project open.
+int serveAgent(const char* project) {
+    Vkm::Engine::AgentCaller editor(project);
+    Vkm::Engine::McpServer server([&editor](const auto&... call) { return editor.call(call...); });
+    for (std::string line; std::getline(std::cin, line);) {
+        if (const auto answer = server.answer(line)) std::cout << *answer << std::endl;
+    }
+    return EXIT_SUCCESS;
+}
 
 int edit(int argc, char** argv, Vkm::App::Host& host) {
     if (!Vkm::App::refuseExtraArgs(argc, argv)) return EXIT_FAILURE;
@@ -64,6 +81,8 @@ int edit(int argc, char** argv, Vkm::App::Host& host) {
 VKM_PLATFORM_PREFER_DISCRETE_GPU()
 
 int main(int argc, char** argv) {
+    if (argc == 3 && argv[2] == AGENT_FLAG) return serveAgent(argv[1]);
+
     const std::filesystem::path own = Vkm::Engine::EditorSettings::folder();
 
     Vkm::App::HostRole editor;

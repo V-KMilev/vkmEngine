@@ -1187,8 +1187,8 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
 
     def test_only_the_named_walkers_include_every_scene_component(self):
         # Each of them compiles again when any component changes (docs/tools/building.md, "What a change rebuilds").
-        walkers = {'src/editor/undo/component_commands.cpp', 'src/editor/undo/entity_snapshot.cpp',
-                   'src/editor/undo/prefab_overrides.cpp', 'tests/io/scenes.cpp'}
+        walkers = {'src/editor/agent/scene_tools.cpp', 'src/editor/undo/component_commands.cpp',
+                   'src/editor/undo/entity_snapshot.cpp', 'src/editor/undo/prefab_overrides.cpp', 'tests/io/scenes.cpp'}
         files = source_files('src', 'app', 'tests', 'examples', 'templates')
         found = {p.relative_to(ROOT).as_posix() for p in files if 'io/scene/scene_component_types.h' in includes(p)}
         self.assertEqual(found, walkers)

@@ -25,6 +25,8 @@ struct Preferences {
     bool                 vsync      = true;
     int                  fpsCap     = 0;
     Platform::WindowMode windowMode = Platform::WindowMode::Windowed;
+
+    bool letAgentsIn = false;
 };
 
 } // namespace Vkm::Engine
@@ -39,4 +41,5 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::Preferences)
     VKM_F(vsync, "Sync to the display's refresh")
     VKM_F(fpsCap, 0.0f, 1000.0f, "Frames a second the window is held to; 0 is unlimited")
     VKM_F(windowMode)
+    VKM_F(letAgentsIn, "Lets AI agents that you run on this computer see the open project and work in it")
 VKM_REFLECT_END()

@@ -313,6 +313,7 @@ EditorContext EditorSystem::beginFrame(FrameContext& ctx) {
 
     ec.opening = worldOpens(ctx, coverInView(ctx));
     m_activity.follow(ctx, m_state.project.cook->unwrapsLeft());
+    m_agents.update(ec);
     return ec;
 }
 
@@ -606,7 +607,7 @@ void EditorSystem::drawWorkspace(EditorContext& ec) {
     ImGui::SetCursorScreenPos(ImVec2(corner.x, corner.y + size.y));
     {
         PROFILE_SCOPE("Panel/StatusBar");
-        EditorStatusBar::draw(ec, m_console, m_activity);
+        EditorStatusBar::draw(ec, m_console, m_activity, m_agents);
     }
     ImGui::PopStyleVar();
 }
