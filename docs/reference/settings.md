@@ -58,6 +58,7 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 | `rain` | `float` | `0` | 0 to 1 | How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs |
 | `snow` | `float` | `0` | 0 to 1 | How hard it snows: 0.1 a few flakes, 0.5 a steady snowfall, 1 a blizzard. It gathers clouds as rain does, and lies on what is open |
 | `snowDepth` | `float` | `0` | 0 to 1 | How deep snow lies on open ground, in meters, whether or not more falls: 0.1 hides the grass, 0.5 buries a bench. It grows and melts over minutes |
+| `ice` | `float` | `0` | 0 to 1 | How far still water is frozen over: 0.7 closes it within minutes, and it carries who walks there, 1 is thick and white. Under 0.5 it stays open in places. The more waves a water takes, the later it freezes, and the open sea never does |
 | `lightning` | `float` | `0` | 0 to 1 | How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds |
 | `fogHeight` | `float` | `0` | -1000 to 1000 | The world height up to which the fog is thickest |
 | `fogFalloff` | `float` | `120` | 0.1 to 1000 | Over how many meters above Fog Height it thins to a third: 3 lies low over the ground, 120 stands high over the houses |

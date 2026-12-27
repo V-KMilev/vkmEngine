@@ -9,19 +9,20 @@ namespace Vkm::Engine {
 namespace {
 
 struct Preset {
-    float clouds, fog, rain, snow, snowDepth, lightning, windSpeed, gusts;
+    float     clouds, fog, rain, snow, snowDepth, ice, lightning, windSpeed, gusts;
+    glm::vec3 fogColor;
 };
 
 // By WeatherPreset.
 constexpr Preset PRESETS[] = {
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,  0.5f},
-    {0.6f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f,  0.5f},
-    {0.6f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,  0.5f},
-    {1.0f, 0.0f, 0.6f, 0.0f, 0.0f, 0.0f, 6.0f,  0.5f},
-    {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.8f, 16.0f, 0.8f},
-    {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.4f, 45.0f, 0.8f},
-    {1.0f, 0.0f, 0.0f, 0.6f, 0.2f, 0.0f, 3.0f,  0.5f},
-    {1.0f, 0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 25.0f, 0.8f},
+    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,  0.5f},
+    {0.6f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f,  0.5f},
+    {0.6f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,  0.5f},
+    {1.0f, 0.0f, 0.6f, 0.0f, 0.0f, 0.0f, 0.0f, 6.0f,  0.5f},
+    {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.8f, 16.0f, 0.8f},
+    {1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.4f, 45.0f, 0.8f},
+    {1.0f, 0.0f, 0.0f, 0.6f, 0.2f, 0.7f, 0.0f, 3.0f,  0.5f},
+    {1.0f, 0.0f, 0.0f, 1.0f, 0.5f, 1.0f, 0.0f, 25.0f, 0.8f},
 };
 static_assert(std::size(PRESETS) == static_cast<size_t>(WeatherPreset::Count));
 
@@ -39,6 +40,7 @@ void WeatherSettings::set(WeatherPreset preset) {
     rain      = of.rain;
     snow      = of.snow;
     snowDepth = of.snowDepth;
+    ice       = of.ice;
     lightning = of.lightning;
     windSpeed = of.windSpeed;
     gusts     = of.gusts;
@@ -89,6 +91,7 @@ WeatherSettings WeatherSettings::mix(const WeatherSettings& from, const WeatherS
     mixed.rain      = between(from.rain, to.rain, share);
     mixed.snow      = between(from.snow, to.snow, share);
     mixed.snowDepth = between(from.snowDepth, to.snowDepth, share);
+    mixed.ice       = between(from.ice, to.ice, share);
     mixed.lightning = between(from.lightning, to.lightning, share);
 
     // Where there is no fog, its shape is that of the one that comes or goes.

@@ -25,6 +25,7 @@
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "core/frame/body_pose.h"
+#include "core/frame/water/iced_water.h"
 
 namespace Vkm::Engine {
 
@@ -68,7 +69,7 @@ void forEachPart(Scene& scene, const QueryFilter& filter, Within&& within, Fn&& 
         if (!filter.sees(rbStorage->dataAt(i), collider) || !transforms->contains(key)) continue;
 
         const EntityId id = scene.liveAt(key);
-        if (isIgnored(id, filter, ignoredRagdoll)) continue;
+        if (isIgnored(id, filter, ignoredRagdoll) || !collidesNow(scene, id, &collider)) continue;
 
         // Without a parent, the Transform is the world pose.
         const Transform& transform = transforms->get(key);

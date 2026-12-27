@@ -7,6 +7,7 @@
 
 #include "ecs/component/landscape/water.h"
 #include "ecs/entity.h"
+#include "core/frame/water/iced_water.h"
 #include "core/frame/water/wave_frame.h"
 
 namespace Vkm::Engine {
@@ -18,6 +19,7 @@ struct WaterSample {
     float     surface = 0.0f;                ///< World height of the water's surface over the point.
     glm::vec3 normal  = {0.0f, 1.0f, 0.0f};  ///< The surface's, unit.
     glm::vec3 flow    = glm::vec3(0.0f);     ///< How fast the water runs there, world m/s.
+    float     frozen  = 0.0f;                ///< How far it is frozen over (IcedWater::frozen).
     EntityId  body;                          ///< The surface's entity.
 };
 
@@ -36,7 +38,8 @@ struct WaterCell {
  */
 struct WaterBody {
     EntityId               entity;
-    Water                  water;                      ///< Its values now.
+    Water                  water;                      ///< Its values now (IcedWater::moves).
+    float                  frozen  = 0.0f;             ///< IcedWater::frozen.
     glm::vec3              origin  = glm::vec3(0.0f);  ///< Where its model puts its mesh's origin.
     glm::vec2              corner  = glm::vec2(0.0f);  ///< The grid's least X and Z, from the origin.
     float                  cell    = 1.0f;             ///< Meters across a cell.

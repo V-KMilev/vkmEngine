@@ -154,7 +154,7 @@ RenderObjects laidOut(MeshHandle cube, MeshHandle posed, const std::array<Materi
     Water shore;
     shore.ripples   = 0.0f;
     shore.waterline = 1.0f;
-    objects.waters  = {pond, sea, shore};
+    objects.waters  = {{pond, 0.0f}, {sea, 0.0f}, {shore, 0.0f}};
     return objects;
 }
 

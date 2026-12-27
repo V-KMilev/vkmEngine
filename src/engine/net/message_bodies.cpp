@@ -22,7 +22,7 @@ void writeCourse(const WeatherCourse& course, Network::BitWriter& out) {
     Detail::encodeComponent(course.from, out, EntityNamer(none));
     Detail::encodeComponent(course.to, out, EntityNamer(none));
     for (const double value : {course.start, course.travel.x, course.travel.y}) out.writeF64(value);
-    for (const float value : {course.ground.wet, course.ground.pools, course.ground.snow, course.ground.deep}) out.writeF32(value);
+    for (const float value : {course.ground.wet, course.ground.pools, course.ground.snow, course.ground.deep, course.ground.ice}) out.writeF32(value);
 }
 
 bool readCourse(WeatherCourse& course, Network::BitReader& in) {
@@ -33,7 +33,7 @@ bool readCourse(WeatherCourse& course, Network::BitReader& in) {
         *value = in.readF64();
         sound = std::isfinite(*value) && sound;
     }
-    for (float* value : {&course.ground.wet, &course.ground.pools, &course.ground.snow, &course.ground.deep}) {
+    for (float* value : {&course.ground.wet, &course.ground.pools, &course.ground.snow, &course.ground.deep, &course.ground.ice}) {
         *value = in.readF32();
         sound = std::isfinite(*value) && sound;
         *value = std::clamp(*value, 0.0f, value == &course.ground.deep ? WeatherSettings::DEEPEST_SNOW : 1.0f);

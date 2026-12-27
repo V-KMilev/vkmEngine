@@ -1,5 +1,6 @@
 # Weather
 
+The weather is one setting of the scene, and everything outdoors follows it. Clouds drift, fog closes the view, rain and snow fall and stay on the ground, and water freezes over. Lightning strikes, and the grass, the trees and the smoke follow the wind. The rain, the wind and the thunder are heard. A game changes it in one line, and it turns into the new weather over some seconds. Read this page before you give a level its weather, or before you change how a part of it is made.
 
 ## The ideas
 
@@ -8,6 +9,7 @@
 - **The clouds** are one layer of them, high over the scene. They hide the sun, shade the ground and make the light of the sky gray.
 - **The air** is what one sees through: fog, and what rain, snow and a gale fill it with.
 - **The rain** falls from the clouds, wherever nothing stands over the ground. It wets what it falls on.
+- **The snow** falls in the same places. It whitens what faces up, lies deep, and keeps the tracks of what moves through it. In the cold, still water closes with **ice**.
 - **The lightning** flashes in the clouds or strikes the ground, and lights up what lies open to the sky. Its thunder comes later, by the time that sound takes.
 - **The wind** blows over the whole scene with one speed and one direction. **Gusts** swell and drop in it and move with it, so one rolls over a meadow and reaches the trees behind it later.
 - **The sounds** of the rain, the wind, the thunder and the steps in snow are recordings that come with the engine. Indoors the weather is duller, and the rain drums on the roof.
@@ -45,6 +47,7 @@ weather.changeSeconds = 30.0f;
 
 - **[script](script.md)** asks for the weather and reads the wind.
 - **[render](render.md)** draws all of it on the graphics card, and bends what sways.
+- **[water](water.md)** freezes over, and its ice carries what comes onto it.
 - **[audio](audio.md)** plays the weather's sounds and the steps in snow, and finds out how far the ear is sheltered.
 - **[terrain](terrain.md)** grows plants with materials that sway.
 - **[particle](particle.md)** lets the air carry its particles.
@@ -54,6 +57,8 @@ weather.changeSeconds = 30.0f;
 
 | To | Read |
 |---|---|
+| Set the clouds, the fog, the rain, the snow, the ice, the storm, the wind and the sounds of a level | [Weather in a level](weather/using.md) |
+| Let it change by itself, begin a match in a weather, and hear of a change or a strike | [Weather in a level](weather/using.md#how-it-changes) |
 | See every field | [Settings](reference/settings.md) |
 | Plant what sways | [Make a terrain](recipes/make-a-terrain.md) |
 | Know how the clouds, the rain, the snow, the air and a flash are made | [Inside the weather](weather/inside.md) |

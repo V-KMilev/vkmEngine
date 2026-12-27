@@ -66,6 +66,12 @@ Math::AABB poseLocalBounds(const MeshAsset& mesh, const PoseSlice* slice) {
     return {slice->origins.min - pad, slice->origins.max + pad};
 }
 
+// The swell moves water across and up.
+Math::AABB roomToSwell(const Math::AABB& box, const glm::vec2& swell) {
+    const glm::vec3 reach(swell.x, swell.y, swell.x);
+    return {box.min - reach, box.max + reach};
+}
+
 float farthestOf(const Math::AABB& box, const glm::vec3& eye) {
     return glm::length(glm::max(glm::abs(eye - box.min), glm::abs(eye - box.max)));
 }
@@ -186,11 +192,11 @@ const SparseSet<Mesh>& meshesOf(const Scene& scene) {
     return meshes ? *meshes : s_noMeshes;
 }
 
-void listWaters(std::vector<Water>& out, const SparseSet<Water>* waters) {
+void listWaters(std::vector<IcedWater>& out, const SparseSet<Water>* waters, float ice) {
     out.clear();
     if (!waters) return;
     out.reserve(waters->size());
-    for (uint32_t w = 0; w < waters->size(); ++w) out.push_back(waters->dataAt(w));
+    for (uint32_t w = 0; w < waters->size(); ++w) out.push_back(IcedWater::of(waters->dataAt(w), ice));
 }
 
 } // namespace
@@ -201,6 +207,7 @@ struct VisibilitySystem::Cull {
     const SparseSet<Transform>&      transforms;
     const SparseSet<WorldTransform>* worldTransforms = nullptr;  ///< Null when no entity ever had one.
     const SparseSet<Water>*          waters          = nullptr;  ///< Null when no entity ever had one.
+    const std::vector<IcedWater>*    iced            = nullptr;  ///< RenderObjects::waters: each of `waters` as it lies now.
 
     VisibilityContext context{};
     Math::Frustum     viewmodelFrustum{};  ///< The viewmodel's own projection, as a held weapon sits nearer than the world's near plane.
@@ -305,7 +312,6 @@ void VisibilitySystem::update(FrameContext& ctx) {
         PROFILE_SCOPE("Visibility/Cull");
         Platform::parallelFor(cull.meshCount(), [&](size_t i) { cullMesh(cull, static_cast<uint32_t>(i)); });
     }
-    listWaters(objects.waters, cull.waters);
     listChunks(cull);
     listPlants(cull);
     const bool warned = gatherLists(cull.total());
@@ -363,6 +369,11 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     Cull cull{ctx, meshesOf(scene), *scene.storage<Transform>()};
     cull.worldTransforms = scene.storage<WorldTransform>();
     cull.waters          = scene.storage<Water>();
+
+    const WeatherData& weather = scene.state<WeatherData>();
+    m_result.objects.windy = weather.wind.blows();
+    listWaters(m_result.objects.waters, cull.waters, weather.ground.ice);
+    cull.iced = &m_result.objects.waters;
 
     const CameraData& eye = m_result.camera;
     cull.context          = cullContext(eye, viewportHeight);
@@ -571,15 +582,12 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
     // Only an unskinned mesh draws as water. Its waves carry it past its box by its share of the swell.
     const bool  isWater = cull.waters && cull.waters->contains(slot);
     const bool  water   = isWater && !skinned && cull.waters->indexOf(slot) < ObjectDraw::MAX_WATERS;
-    const float share   = water ? std::max(cull.waters->get(slot).waves, 0.0f) : 0.0f;
-    const bool  waves   = share > 0.0f;
+    const float share   = water ? std::max((*cull.iced)[cull.waters->indexOf(slot)].moves.waves, 0.0f) : 0.0f;
+    // By its own waves, also while ice holds them still: the weather changes nothing of the fixed world.
+    const bool waves = water && cull.waters->get(slot).waves > 0.0f;
     out.posedWater  = isWater && !water;
     out.facts.water = water;
-    if (waves) {
-        const glm::vec3 reach = share * glm::vec3(cull.swell.x, cull.swell.y, cull.swell.x);
-        out.bounds.min -= reach;
-        out.bounds.max += reach;
-    }
+    if (waves) out.bounds = roomToSwell(out.bounds, share * cull.swell);
 
     const bool throughAnEye = cull.sources.throughAnEye;
     const bool viewmodel    = throughAnEye && mesh.seenBy == SeenBy::Viewmodel;

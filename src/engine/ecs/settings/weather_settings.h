@@ -39,6 +39,7 @@ struct WeatherSettings {
     float rain      = 0.0f;
     float snow      = 0.0f;
     float snowDepth = 0.0f;
+    float ice       = 0.0f;
     float lightning = 0.0f;
 
     float     fogHeight  = 0.0f;
@@ -53,7 +54,7 @@ struct WeatherSettings {
     float changeSeconds = 20.0f;
 
     /**
-     * @brief Take the clouds, the fog, the wind, what falls and the snow that lies from a preset.
+     * @brief Take the clouds, the fog and its color, the wind, what falls, the snow that lies and the ice from a preset.
      *
      * @param preset Which. The fog's shape, the wind's direction and the seconds of a change stay as they are.
      */
@@ -99,7 +100,8 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
     VKM_F(fog, 0.0f, 1.0f, "How thick it lies: 0.2 a mist, 0.5 hides what is 120 m off, 1 what is 15 m off. A thick one hides the sun. The lights shine through it, and a gale whirls it up over the ground")
     VKM_F(rain, 0.0f, 1.0f, "How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs")
     VKM_F(snow, 0.0f, 1.0f, "How hard it snows: 0.1 a few flakes, 0.5 a steady snowfall, 1 a blizzard. It gathers clouds as rain does, and lies on what is open")
-    VKM_F(snowDepth, 0.0f, 1.0f, "How deep snow lies on open ground, in meters, whether or not more falls: 0.1 hides the grass, 0.5 buries a bench. It grows and melts over minutes")
+    VKM_F(snowDepth, 0.0f, WeatherSettings::DEEPEST_SNOW, "How deep snow lies on open ground, in meters, whether or not more falls: 0.1 hides the grass, 0.5 buries a bench. It grows and melts over minutes")
+    VKM_F(ice, 0.0f, 1.0f, "How far still water is frozen over: 0.7 closes it within minutes, and it carries who walks there, 1 is thick and white. Under 0.5 it stays open in places. The more waves a water takes, the later it freezes, and the open sea never does")
     VKM_F(lightning, 0.0f, 1.0f, "How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds")
     VKM_F(fogHeight, -1000.0f, 1000.0f, "The world height up to which the fog is thickest")
     VKM_F(fogFalloff, 0.1f, 1000.0f, "Over how many meters above Fog Height it thins to a third: 3 lies low over the ground, 120 stands high over the houses")

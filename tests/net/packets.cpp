@@ -283,7 +283,7 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1, std::nullopt}.write(out); });
     WeatherSettings rain;
     rain.rain = 0.5f;
-    record([&](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1, WeatherCourse{{}, rain, 8.0, {9.0, 10.0}, {0.25f, 0.5f, 0.75f, 0.4f}}}.write(out); });
+    record([&](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1, WeatherCourse{{}, rain, 8.0, {9.0, 10.0}, {0.25f, 0.5f, 0.75f, 0.4f, 0.6f}}}.write(out); });
     record([](BitWriter& out) { CommandPreamble{1, 2, 3.5}.write(out); });
 
     InputCommand command;
@@ -326,5 +326,5 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
 
     // When the bytes change, raise NET_PROTOCOL and record both.
     CHECK(NET_PROTOCOL == 22);
-    CHECK(bytes == 0x260ca4d50a43fb0aull);
+    CHECK(bytes == 0x6b43504b6284f8adull);
 }

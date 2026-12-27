@@ -38,6 +38,7 @@
 #include "base/math/axes.h"
 #include "vkm_platform/threading/thread_pool.h"
 #include "core/frame/body_pose.h"
+#include "core/frame/water/iced_water.h"
 #include "system/physics/physics_events.h"
 #include "ecs/component/physics/ragdoll.h"
 
@@ -213,7 +214,7 @@ Physics::Body stepBodyOf(
     }
     body.partCount = static_cast<uint32_t>(parts.size()) - body.firstPart;
     body.trigger   = collider && collider->isTrigger;
-    body.collides  = collider && collider->enabled && !inactive;
+    body.collides  = !inactive && collidesNow(scene, id, collider);
     return body;
 }
 

@@ -79,6 +79,7 @@ WaterSample WaterData::at(const glm::vec3& point) const {
         best.surface = surface;
         best.normal  = normal;
         best.flow    = cell.along * body.water.flow;
+        best.frozen  = body.frozen;
         best.body    = body.entity;
     }
     return best;

@@ -20,6 +20,8 @@ constexpr double WHITENS = 60.0;
 constexpr double DEEPENS = 90.0;
 constexpr double MELTS   = 180.0;
 constexpr double WASHES  = 40.0;  // Snow, in a downpour.
+constexpr double FREEZES = 120.0;
+constexpr double THAWS   = 180.0;
 
 constexpr float SOAKS = static_cast<float>(WETS / DRIES);  // A rain this hard wets the ground whole: it brings as much as dries off in the same time.
 constexpr float WHOLE = 0.02f;                             // Snow this deep leaves nothing bare, in meters.
@@ -37,7 +39,7 @@ WeatherGround WeatherGround::under(const WeatherSettings& weather) {
     const float open  = 1.0f - weather.snow;
     const float white = std::max(1.0f - open * open, glm::smoothstep(0.0f, WHOLE, weather.snowDepth));
     const float keeps = 1.0f - weather.rain;
-    return {glm::smoothstep(0.0f, SOAKS, weather.rain), weather.rain, keeps * white, keeps * weather.snowDepth};
+    return {glm::smoothstep(0.0f, SOAKS, weather.rain), weather.rain, keeps * white, keeps * weather.snowDepth, weather.ice};
 }
 
 WeatherGround WeatherGround::after(const WeatherSettings& weather, double seconds) const {
@@ -48,6 +50,7 @@ WeatherGround WeatherGround::after(const WeatherSettings& weather, double second
         toward(pools, last.pools, seconds, FILLS, DRAINS),
         toward(snow, last.snow, seconds, WHITENS, melts),
         toward(deep, last.deep, seconds, DEEPENS, melts),
+        toward(ice, last.ice, seconds, FREEZES, THAWS),
     };
 }
 

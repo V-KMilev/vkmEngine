@@ -299,9 +299,64 @@ TEST("snow comes from clouds, whitens the ground over a minute or two and melts 
     CHECK(WeatherGround::under(thin).snow == 1.0f);
 }
 
-TEST("the air of a clear day hides nothing, and a thicker fog, harder rain and snow, and a gale in either hide more") {
-    const auto sightIn = [](const WeatherSettings& weather) {
-        const WeatherData::Haze haze = WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), {}}, 0.0).haze();
+TEST("still water freezes over within minutes and thaws over some, and leaves the ground bare") {
+    WeatherSettings mild, cold;
+    cold.ice = 1.0f;
+    const auto iceAfter = [](const WeatherSettings& weather, float from, double seconds) {
+        return WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), {0.0f, 0.0f, 0.0f, 0.0f, from}}, seconds).ground;
+    };
+    CHECK(iceAfter(cold, 0.0f, 10.0).ice < 0.2f);
+    CHECK(iceAfter(cold, 0.0f, 600.0).ice > 0.95f);
+    CHECK(iceAfter(mild, 1.0f, 60.0).ice > 0.5f);
+    CHECK(iceAfter(mild, 1.0f, 3600.0).ice == 0.0f);
+    CHECK(iceAfter(cold, 0.0f, 600.0).isBare());
+    WeatherSettings snowy;
+    snowy.set(WeatherPreset::Blizzard);
+    CHECK(WeatherGround::under(snowy).ice == 1.0f);
+}
+
+TEST("a fog that comes or goes keeps its shape and its color, and one that becomes another glides to its own") {
+    WeatherSettings clear, low;
+    low.fog        = 0.4f;
+    low.fogHeight  = 2.0f;
+    low.fogFalloff = 3.0f;
+    low.fogIndoors = 1.0f;
+    low.fogColor   = {0.6f, 0.5f, 0.4f};
+    for (const WeatherSettings& halfway : {WeatherSettings::mix(clear, low, 0.5f), WeatherSettings::mix(low, clear, 0.5f)}) {
+        WeatherSettings thinner = low;
+        thinner.fog = 0.2f;
+        CHECK(halfway == thinner);
+    }
+    WeatherSettings high = low;
+    high.fogHeight  = 10.0f;
+    high.fogFalloff = 100.0f;
+    high.fogIndoors = 0.0f;
+    high.fogColor   = {1.0f, 1.0f, 1.0f};
+    const WeatherSettings between = WeatherSettings::mix(low, high, 0.25f);
+    CHECK_NEAR(between.fogHeight, 4.0f, 1e-5f);
+    CHECK_NEAR(between.fogFalloff, 27.25f, 1e-4f);
+    CHECK_NEAR(between.fogIndoors, 0.75f, 1e-5f);
+    CHECK_NEAR(between.fogColor.y, 0.625f, 1e-5f);
+}
+
+TEST("a thick fog closes the sky and a layer low over the ground does not, and only one that a roof keeps out asks where roofs are") {
+    WeatherSettings fog;
+    const auto weather = [&fog] { return WeatherData::on({fog, fog, 0.0, glm::dvec2(0.0), {}}, 0.0); };
+    fog.fog = 0.7f;
+    CHECK(weather().clouds.cover == 1.0f);
+    CHECK(weather().meetsGround());
+    fog.fogIndoors = 1.0f;
+    CHECK(!weather().meetsGround());
+    fog.fogFalloff = 1.0f;
+    CHECK(weather().clouds.cover == 0.0f);
+}
+
+TEST("the air of a clear day hides nothing, and a thicker fog, harder rain and snow, and a gale in either hide more, and a gale whirls up a fog") {
+    const auto hazeIn = [](const WeatherSettings& weather) {
+        return WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), {}}, 0.0).haze();
+    };
+    const auto sightIn = [&](const WeatherSettings& weather) {
+        const WeatherData::Haze haze = hazeIn(weather);
         return 3.912f / std::max(haze.falling + haze.fog, 1e-6f);
     };
     CHECK(!WeatherData{}.haze().any());
@@ -377,4 +432,6 @@ TEST("lightning strikes by the clock alone, more often in a heavier storm, and n
     CHECK(flashes.size() > static_cast<size_t>(strikes));
     CHECK(crowded == 0u);
     CHECK(Lightning::at(0.0f, 100.0).strike.stretch == -1);
+    // The first one is over by then, so a storm that comes up now does not tell of it.
+    CHECK(Lightning::at(1.0f, 2.0).strike.stretch == -1);
 }

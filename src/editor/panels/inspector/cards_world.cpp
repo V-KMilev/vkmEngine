@@ -120,6 +120,7 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
             weather.row<&WeatherSettings::rain>();
             weather.row<&WeatherSettings::snow>();
             weather.slider<&WeatherSettings::snowDepth>("%.2f m");
+            weather.row<&WeatherSettings::ice>();
             weather.row<&WeatherSettings::lightning>();
             weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
             weather.row<&WeatherSettings::windDirection>("%.0f deg");

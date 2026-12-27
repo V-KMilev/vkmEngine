@@ -90,7 +90,7 @@ GLWater::~GLWater() = default;
 
 bool GLWater::onGrid(const RenderObjects& objects, uint32_t object) {
     const uint16_t water = objects.draws[object].water;
-    return water != 0 && objects.waters[water - 1u].waves > 0.0f;
+    return water != 0 && objects.waters[water - 1u].moves.waves > 0.0f;
 }
 
 void GLWater::prepare(
@@ -121,7 +121,7 @@ void GLWater::prepare(
             const uint16_t water = objects.draws[object].water;
             if (water == 0) continue;
             m_shown = true;
-            const Water& body     = objects.waters[water - 1u];
+            const Water& body     = objects.waters[water - 1u].moves;
             const Math::AABB& box = objects.bounds[object];
             const float apart     = box.distanceTo(view.camera.position);
             if (body.waterline > 0.0f && apart < nearest) {
@@ -310,13 +310,13 @@ void GLWater::upload(const WaveFrame& waves, bool rippling) {
     m_block.bind(GL_UNIFORM_BUFFER, GLBindings::UBOBindingPoints::WAVES);
 }
 
-void GLWater::uploadBodies(const std::vector<Water>& waters, Vkm::OpenGL::StreamRing& stream) {
+void GLWater::uploadBodies(const std::vector<IcedWater>& waters, Vkm::OpenGL::StreamRing& stream) {
     // Never empty, so the table always exists to be bound.
     m_packed.assign(std::max<size_t>(waters.size(), 1), WaterBodyGPU{});
     for (size_t i = 0; i < waters.size(); ++i) {
-        const Water& water = waters[i];
+        const Water& water = waters[i].moves;
         m_packed[i].shares = glm::vec4(water.waves, water.ripples, water.flow, water.foam);
-        m_packed[i].shore  = glm::vec4(water.waterline, 0.0f, 0.0f, 0.0f);
+        m_packed[i].shore  = glm::vec4(water.waterline, waters[i].frozen, 0.0f, 0.0f);
     }
     const auto bytes = static_cast<uint32_t>(m_packed.size() * sizeof(WaterBodyGPU));
     m_bodies = stream.write(m_packed.data(), bytes);

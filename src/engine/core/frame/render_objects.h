@@ -9,7 +9,7 @@
 
 #include "base/container/paged_array.h"
 #include "base/math/aabb.h"
-#include "ecs/component/landscape/water.h"
+#include "core/frame/water/iced_water.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 
@@ -79,7 +79,7 @@ struct RenderObjects {
     PagedArray<Math::AABB> bounds;  ///< World boxes, posed for a posed mesh.
     PagedArray<ObjectDraw> draws;
 
-    std::vector<Water> waters;  ///< Every Water, in its storage's order.
+    std::vector<IcedWater> waters;  ///< Every Water, in its storage's order.
 
     PagedArray<uint32_t> skinFirst;  ///< Per object: where its bones start in RenderView::SceneLists::skinMatrices; 0 when ObjectDraw::skinCount is.
 

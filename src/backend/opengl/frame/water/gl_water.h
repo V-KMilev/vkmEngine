@@ -22,9 +22,9 @@
 #include "convention/gl_bindings.h"
 #include "frame/draw/gl_instance_batcher.h"
 #include "base/math/aabb.h"
+#include "core/frame/water/iced_water.h"
 #include "core/frame/water/swell.h"
 #include "debug/error/fault_latch.h"
-#include "ecs/component/landscape/water.h"
 #include "ecs/settings/wave_settings.h"
 #include "resource/asset/material_asset.h"
 
@@ -67,7 +67,7 @@ struct WaveUBO {
 /// WaterBody in shaders/opengl/include/waves.glsl, in std430.
 struct WaterBodyGPU {
     glm::vec4 shares;  ///< x = of the waves, y = of the ripples, z = flow along +U in m/s, w = foam.
-    glm::vec4 shore;   ///< x = meters of waterline foam; yzw unused.
+    glm::vec4 shore;   ///< x = meters of waterline foam, y = how far it is frozen over (IcedWater); zw unused.
 };
 
 /**
@@ -198,7 +198,7 @@ class GLWater {
         void drawMaps(const RenderView& view, bool swelling, const Shore& shore, const WaterDrawing& drawing);
 
         /// Write each Water's values into @p stream and bind them.
-        void uploadBodies(const std::vector<Water>& waters, Vkm::OpenGL::StreamRing& stream);
+        void uploadBodies(const std::vector<IcedWater>& waters, Vkm::OpenGL::StreamRing& stream);
 
         /// Lay out the grid of object @p object over @p box, its mesh's, at @p spacing meters between vertices.
         void layGrid(const RenderObjects& objects, uint32_t object, const Math::AABB& box, float spacing);

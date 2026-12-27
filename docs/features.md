@@ -72,6 +72,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Rain**, from a drizzle to a hurricane's: drops that slant with the wind and glint before the lamps, splashes, spray, roofs that drip, and ground that darkens, fills with puddles and dries again - dry under a roof, but not under figures and plants.
 - **Snow**, from a few flakes to a blizzard: it whitens what faces up, in patches first, lies up to a meter deep, drifts, and melts again - nobody sinks in.
 - **Tracks** in the snow of whatever moves through it, feet and wheels alike, which new snow fills - each player sees those made near them.
+- **Ice** that closes still water, carries who walks there, and thaws again.
 - **Storms**: lightning that lights the clouds, the streets and the rain, with bolts behind the scenery and thunder that comes later - a flash casts no shadows.
 - **The sound of the weather**, duller indoors: rain from single drops to a roar, which drums on the roof over you, wind with its gusts, thunder near and far, and steps in snow - one set of recordings, or your own instead.
 - **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.

@@ -28,6 +28,7 @@ A frame runs from top to bottom. The world moves on in **ticks**, steps of equal
 | [particle](particle.md) | Fire, smoke, sparks and trails |
 | [terrain](terrain.md) | Ground you sculpt and paint, and the plants on it |
 | [water](water.md) | Seas, rivers and pools, and what floats on them |
+| [weather](weather.md) | The clouds, the fog, the rain, the snow, the ice and the wind over the scene, and how the weather turns from one into another |
 | [render](render.md) | Draws the world: cameras, light, shadows, sky and effects |
 | [net](net.md) | Lets people play together through a server |
 | [resource](resource.md) | Keeps the loaded meshes, textures, sounds and other assets |

@@ -35,6 +35,7 @@
 #include "core/frame/hidden_set.h"
 #include "core/frame/pose_buffer.h"
 #include "core/frame/visibility.h"
+#include "core/frame/water/iced_water.h"
 #include "core/player_settings.h"
 
 namespace Vkm::Engine {
@@ -332,7 +333,7 @@ void drawColliders(const View& view, MeshEdges& edges) {
 
     // As in physics, without the scale.
     view.forEach<Collider>(DebugCategory::Colliders, [&](EntityId id, const Collider& col, const Transform& tf) {
-        if (!col.enabled) return;
+        if (!collidesNow(scene, id, &col)) return;
         const BodyPose pose    = worldPoseOf(scene, id, tf);
         const glm::quat& rot   = pose.rotation;
         const DebugStyle style = view.style(id, collider, DebugCategory::Colliders, 1.5f);

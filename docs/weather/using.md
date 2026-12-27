@@ -1,5 +1,6 @@
 # Weather in a level
 
+What the clouds, the fog, the rain, the snow, the ice, the lightning, the wind and their sounds do in a scene, and what each asks of your level. Read this page as you set the weather of a level, or when something does not get shaded, wet or moved as you expect. What the weather is and how a game changes it is on [its first page](../weather.md).
 
 ## The clouds
 
@@ -60,7 +61,21 @@ Wet ground is a matter of the picture alone: nothing slips on it.
 
 A step in snow [sounds of it](../audio/using.md#footsteps), but nobody sinks in or walks more slowly. So let a character's feet stand on the ground under it, and keep `snowDepth` below the knee where people walk: 0.2 shows good footprints.
 
+## The ice
 
+`ice` says how far still water is frozen over. Past 0.5 it closes, shows its first white cracks and carries whoever walks there, and at 1 it is thick and white. The presets Snow and Blizzard freeze it.
+
+- **It takes its time:** a pond closes in patches, at 0.7 within two or three minutes and at 1 sooner. It thaws within a few. At 0.5 itself it takes ten minutes, so ask for 0.7 or more where people are to walk. A scene that begins in frost begins frozen.
+- **Water with waves** freezes later, the more waves it takes. The open sea, which takes all of them, never does.
+- **What moves in the water** stops as it closes: the waves, the ripples, the flow and the foam. What floats there is borne up onto the ice, and what sinks stays below.
+- **Snow lies on it** in patches, as the wind sweeps it. Rain makes it darker and smoother.
+- **Water under a roof** freezes too, such as a bath in a house.
+
+**To walk on it,** the water needs a static Rigidbody and a Collider of its mesh: that collider is the ice, and it is there only while the water is closed. **Create > Water** gives a pool both. When it thaws, whatever stood there falls in.
+
+A solid Collider on a water is always its ice, so it stops nothing while the water is open. Only the one of a Dynamic body is not, such as that of a crate that carries a tank.
+
+**Whoever stands in the water** as it closes is lifted onto the ice if more than half of them is out of it. Who is deeper stays below and can still come up through it. So let a game see to it that nobody swims in a pond that freezes.
 
 ## The storm
 
@@ -89,3 +104,4 @@ The recordings go into every package. They are from the [BigSoundBank](https://b
 
 **Particles.** The air carries those that have `drag`: the more drag, the sooner they fly as fast as the wind. `ParticleEmitter::wind` is their share of it. Set it to 0 for an effect indoors, as the wind knows no walls. An emitter of leaves gives a gale something to carry.
 
+**The sea** has a wind of its own, in the [waves' settings](../water.md#waves), because its waves were raised by a wind that blew for days. The weather's wind raises no waves, but it changes how the sea looks. The harder it blows, the rougher and the whiter it gets, and in a hurricane most of it is foam. A water whose `foam` is 0 stays without, and so does a pond, which takes no waves.

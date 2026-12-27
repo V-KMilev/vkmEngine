@@ -1,4 +1,4 @@
-/** Water: its surface moved by its share of the waves and ripples, running at its flow, foamed where the waves squeeze it and where something stands in it, and lit with the light it scatters back out. It has no optional lobes. */
+/** Water: its surface moved by its share of the waves and ripples, running at its flow, foamed where the waves squeeze it and where something stands in it, lit with the light it scatters back out, and frozen over in the cold. It has no optional lobes. */
 
 #include "constants.glsl"
 
@@ -25,7 +25,7 @@ const bool FEATURES = false;
 #include "../direct_light.glsl"
 #include "../environment_light.glsl"
 #include "open_sky.glsl"
-#include "rain_rings.glsl"
+#include "ice.glsl"
 
 /// The water's scattering color, its strength in it; foam scatters none.
 vec3 g_scatter = vec3(0.0);
@@ -96,14 +96,24 @@ void main() {
     authored    = mix(authored, FOAM_ROUGHNESS, foam);
     s.metallic  = mix(s.metallic, 0.0, foam);
 
+    sh.N = normalize(TBN * s.normal);
+    const float frozen = b_waterBodies[vBody].shore.y;
+    const float ice    = frozen > 0.0 ? iceCovers(vWorldPos.xz, frozen) : 0.0;
+    if (ice > 0.0) {
+        layIce(s, sh.N, vWorldPos, normalize(vNormal), frozen, ice);
+        g_scatter *= 1.0 - ice;
+        authored   = mix(authored, s.roughness, ice);
+    }
+
     if (writeSurfaceView(s)) return;
     const float covered = coveredWay(sh.P, Ng, sh.V);
     if (writeUnlit(s, covered)) return;
 
-    sh.N = normalize(TBN * s.normal);
-    if (u_weather.rain.x > 0.0) {
-        const vec2 rings = rainOnWater(vWorldPos, Ng) * openToSky(vWorldPos);
-        sh.N = normalize(sh.N - vec3(rings.x, 0.0, rings.y));
+    float fineSlope = 0.0;
+    if (u_weather.rain.x > 0.0 && ice < 1.0) {
+        const float open = openToSky(vWorldPos) * (1.0 - ice);
+        fineSlope = layRings(s, sh.N, vWorldPos, Ng, open);
+        coverWithFroth(s, open * frothAt(vWorldPos, vec3(0.0, 1.0, 0.0)));
     }
     s.roughness = specularAA(sh.N, s.roughness);
     const vec2 dfg = shadingResponse(sh, s);

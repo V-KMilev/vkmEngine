@@ -496,6 +496,300 @@ TEST("deep snow stands up a wall and buries what is low, on the ground and on a 
     CHECK(std::abs(deep.water - bare.water) < 20.0f);
 }
 
+TEST("a narrow thing carries its cap of deep snow from afar too, as light toward the eye as the snow on the ground") {
+    Court court(0.05f);
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    court.stand(dark, {OPEN, 1.5f, -2.0f}, {5.0f, 3.0f, 0.2f});
+    // So far off the snow hangs on corners 0.4 m apart, and each of these stands otherwise to them: the one in the middle has its only one 2 cm from the edge that faces away.
+    constexpr float HIGH = 1.1f;
+    constexpr glm::vec3 POSTS[] = {{-1.9f, 0.15f, 0.6f}, {-1.0f, 0.1f, 0.5f}, {0.0f, 0.18f, 0.4f}, {0.9f, -0.1f, 0.5f}, {1.75f, 0.2f, 0.6f}};  // Their middles on X and Z, and how wide they are.
+    for (const glm::vec3& post : POSTS) court.stand(dark, {OPEN + post.x, 0.5f * HIGH, post.y}, {post.z, HIGH, post.z});
+    Environment& environment = court.scene.environment();
+    environment.weather.clouds    = 0.0f;
+    environment.weather.snowDepth = 0.35f;
+    environment.sky.sunAzimuth    = 20.0f;  // Behind the eye, so that what faces the wrong way is dark.
+    environment.sky.sunElevation  = 35.0f;
+    addSun(court.scene);
+    court.scene.get<Camera>(court.eye).fovY = glm::radians(12.0f);
+    Transform& pose = court.scene.get<Transform>(court.eye);
+    pose.position = {OPEN, 1.7f, 15.0f};
+    pose.rotation = glm::quatLookAt(glm::normalize(glm::vec3(OPEN, 1.0f, 0.0f) - pose.position), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const Picture frame = court.after(0.0f, 0.0f);
+    const auto at = [&](const glm::vec3& world) { return frame.mean(Rect::around(pixelOf(court.scene, court.eye, world), 1)).y; };
+    const float ground = at({OPEN, 0.35f, 2.0f});
+    std::printf("  the snow on the ground %.0f, the wall behind %.0f, the caps", ground, at({OPEN + 0.45f, 1.4f, -1.9f}));
+    float least = ground;
+    for (const glm::vec3& post : POSTS) {
+        const float cap = at({OPEN + post.x, HIGH + 0.05f, post.y + 0.5f * post.z - 0.03f});
+        least = std::min(least, cap);
+        std::printf(" %.0f", cap);
+    }
+    std::printf("\n");
+    CHECK(least > 0.7f * ground);
+}
+
+TEST("the snow on a stack of hollow crates close behind another is whole from afar, though snow lies in the crates and between them too") {
+    Court court(0.05f);
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    court.stand(dark, {OPEN, 2.5f, 4.0f}, {9.0f, 5.0f, 0.2f});
+    constexpr float SIDE = 0.66f, HIGH = 0.56f, BOARD = 0.04f, ASIDE = 0.3f;
+    const auto crate = [&](const glm::vec3& foot) {
+        for (const float at : {0.5f * BOARD, HIGH - 0.5f * BOARD}) court.stand(dark, foot + glm::vec3(0.0f, at, 0.0f), {SIDE, BOARD, SIDE});
+        for (const float side : {-0.5f, 0.5f}) {
+            const float out = side * (SIDE - BOARD);
+            court.stand(dark, foot + glm::vec3(out, 0.5f * HIGH, 0.0f), {BOARD, HIGH, SIDE});
+            court.stand(dark, foot + glm::vec3(0.0f, 0.5f * HIGH, out), {SIDE, HIGH, BOARD});
+        }
+    };
+    // So far off the snow hangs on corners 0.2 m apart, and each pair of stacks stands otherwise to them.
+    constexpr int PAIRS = 5;
+    const auto middle = [](int pair) { return OPEN - 2.48f + 1.24f * static_cast<float>(pair); };
+    for (int pair = 0; pair < PAIRS; ++pair) {
+        const float z = 1.0f - 0.04f * static_cast<float>(pair);
+        for (int i = 0; i < 2; ++i) crate({middle(pair), HIGH * static_cast<float>(i), z});
+        for (int i = 0; i < 3; ++i) crate({middle(pair) + ASIDE, HIGH * static_cast<float>(i), z + SIDE + 0.02f});
+    }
+    court.scene.environment().weather.snowDepth = 0.35f;
+    court.scene.get<Camera>(court.eye).fovY = glm::radians(24.0f);
+    Transform& pose = court.scene.get<Transform>(court.eye);
+    pose.position = {OPEN, 1.7f, -8.0f};
+    // Along +Z: a cell counts its corners from there, so its last ones carry the stack behind.
+    pose.rotation = glm::quatLookAt(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    const Picture frame = court.after(0.0f, 0.0f);
+    // Each column of a cap a hand over its lid, but for the round rim at its two ends. X runs to the left.
+    int torn = 0;
+    for (int pair = 0; pair < PAIRS; ++pair) {
+        for (const glm::vec3& lid : {glm::vec3(0.0f, 2.0f * HIGH, 0.7f), glm::vec3(ASIDE, 3.0f * HIGH, 1.4f)}) {
+            const auto pixel = [&](float x) { return glm::uvec2(pixelOf(court.scene, court.eye, lid + glm::vec3(middle(pair) + x, 0.1f, 0.0f))); };
+            for (glm::uvec2 at = pixel(0.22f); at.x < pixel(-0.22f).x; ++at.x) torn += frame.at(at.x, at.y).y < 90.0f;
+        }
+    }
+    std::printf("  %d columns of a cap are torn\n", torn);
+    CHECK(torn == 0);
+}
+
+TEST("as deep snow comes to lie, its surface fades in over the whitened ground, and does not come in one step") {
+    Court court(0.05f);
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    // Slats, between which the ground shows until a surface closes over them.
+    for (float x = -3.0f; x < 3.0f; x += 0.14f) court.stand(dark, {OPEN + x, 0.4f, 0.0f}, {0.1f, 0.04f, 4.0f});
+    court.lookDown();
+    WeatherSettings& weather = court.scene.environment().weather;
+    weather.snow = 1.0f;
+    std::vector<Picture> seen;
+    // The ground is white already, and what lies on it grows by a millimeter a frame.
+    court.screen.play(26, [&](int frame) {
+        if (frame == 1) {
+            weather.snow      = 0.0f;
+            weather.snowDepth = 1.0f;
+        }
+        if (frame > 2) seen.push_back(court.screen.picture());
+    }, 6);
+    const float all = meanApart(seen.front(), seen.back());
+    float most = 0.0f;
+    for (size_t i = 1; i < seen.size(); ++i) most = std::max(most, meanApart(seen[i - 1], seen[i]));
+    std::printf("  %.1f apart in all, and by %.1f at the most from one frame to the next\n", all, most);
+    CHECK(all > 1.0f);
+    CHECK(most < 0.4f * all);
+}
+
+TEST("deep snow that begins in play lies without a hole on the ground and on all that stands there, once the renderer rests") {
+    Court court(0.05f);
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    // Straight from above, so that only what faces up shows.
+    const glm::vec3 middle(OPEN + 2.0f, 0.0f, 0.0f);
+    Transform& pose = court.scene.get<Transform>(court.eye);
+    pose.position = middle + glm::vec3(0.0f, 9.0f, 0.0f);
+    pose.rotation = glm::quatLookAt(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+    Camera& lens = court.scene.get<Camera>(court.eye);
+    lens.projection  = ProjectionType::Orthographic;
+    lens.orthoHeight = 2.4f;
+
+    const auto stand = [&](const glm::vec3& at, const glm::vec3& size) { court.stand(dark, middle + at, size); };
+    // A wall with steps before it, none of which casts a shadow.
+    stand({-2.5f, 1.0f, -1.6f}, {3.0f, 2.0f, 0.2f});
+    for (int i = 0; i < 3; ++i) {
+        const float high = 0.17f * static_cast<float>(3 - i);
+        const EntityId step = place(court.scene, court.shapes.cube, dark, middle + glm::vec3(-2.5f, 0.5f * high, -1.35f + 0.3f * static_cast<float>(i)), {1.2f, high, 0.3f});
+        court.scene.get<Mesh>(step).castShadows = false;
+    }
+    // A table of slats, and a chair whose seat the snow buries.
+    for (int i = 0; i < 7; ++i) stand({-0.4f + 0.14f * static_cast<float>(i), 0.75f, 1.2f}, {0.1f, 0.04f, 0.8f});
+    stand({1.2f, 0.4f, 1.2f}, {0.45f, 0.06f, 0.45f});
+    stand({1.45f, 0.5f, 1.2f}, {0.06f, 1.0f, 0.45f});
+    // An awning over the half of a planter.
+    stand({2.6f, 2.4f, -1.2f}, {2.4f, 0.06f, 1.4f});
+    stand({2.6f, 0.2f, -0.5f}, {1.0f, 0.4f, 0.5f});
+
+    WeatherSettings& weather = court.scene.environment().weather;
+    Picture bare, white;
+    playThrough(court.screen, {
+        // All of it at once, as a frozen world takes the new weather whole.
+        {[&] { bare = court.screen.picture(); weather.snowDepth = 0.5f; court.screen.freezeUntilReady(); }},
+        {[&] { white = court.screen.picture(); }}
+    }, 1);
+    const float all = white.mean().y;
+    float darkest = 255.0f;
+    int holes = 0;
+    for (uint32_t y = 0; y < HEIGHT; ++y) {
+        for (uint32_t x = 0; x < WIDTH; ++x) {
+            const float light = white.at(x, y).y;
+            darkest = std::min(darkest, light);
+            holes += light < 0.6f * all;
+        }
+    }
+    std::printf("  %.0f bare and %.0f white, %.0f at the darkest, %d pixels of a hole\n", bare.mean().y, all, darkest, holes);
+    CHECK(all > bare.mean().y + 100.0f);
+    CHECK(holes == 0);
+}
+
+TEST("deep snow lies up against a house and comes in at its door, and goes neither through its walls nor over the floor far in, though the house may move") {
+    Court court(0.05f, true);
+    const MaterialHandle red = material(court.screen.resources(), "test:red", {0.5f, 0.05f, 0.05f}, 0.8f);
+    // A room of 4 by 3 m whose door is in the wall at z = 0, and beside the door an awning over the half of a planter.
+    const float middle = OPEN + 3.0f;
+    const auto stand = [&](const glm::vec3& at, const glm::vec3& size) { court.stand(red, glm::vec3(middle, 0.0f, 0.0f) + at, size); };
+    for (const float side : {-1.0f, 1.0f}) {
+        stand({side * 1.9f, 1.3f, -1.5f}, {0.2f, 2.6f, 3.2f});
+        stand({side * 1.3f, 1.3f, 0.0f}, {1.4f, 2.6f, 0.2f});
+    }
+    stand({0.0f, 1.3f, -3.0f}, {4.0f, 2.6f, 0.2f});
+    stand({0.0f, 2.7f, -1.5f}, {4.4f, 0.2f, 3.6f});
+    stand({3.4f, 2.4f, 0.6f}, {2.4f, 0.06f, 1.4f});
+    stand({3.4f, 0.2f, 1.3f}, {1.0f, 0.4f, 0.5f});
+    court.scene.environment().weather.snowDepth = 0.5f;
+
+    // Each looks from one place at another, and says how much of what is seen there between two places is bare floor, the one thing that is neither white nor red.
+    struct Look { glm::vec3 eye, at, one, other; };
+    const auto standAt = [&](const Look& look) {
+        Transform& pose = court.scene.get<Transform>(court.eye);
+        pose.position = glm::vec3(middle, 0.0f, 0.0f) + look.eye;
+        pose.rotation = glm::quatLookAt(glm::normalize(look.at - look.eye), glm::vec3(0.0f, 1.0f, 0.0f));
+    };
+    const glm::vec3 inside(0.0f, 1.6f, -2.7f), before(0.0f, 1.6f, 4.0f), aside(3.4f, 1.6f, 4.0f);
+    const std::array<Look, 7> looks{{
+        {inside, {0.0f, 0.3f, 0.0f}, {-0.55f, 0.5f, -0.1f}, {0.55f, 0.0f, -0.1f}},      // the doorway, from jamb to jamb
+        {inside, {0.0f, 0.3f, 0.0f}, {-1.7f, 0.0f, -0.12f}, {-0.9f, 0.0f, -0.3f}},      // the foot of the wall beside it
+        {inside, {0.0f, 0.3f, 0.0f}, {0.9f, 0.0f, -0.12f}, {1.7f, 0.0f, -0.3f}},
+        {inside, {0.0f, 0.3f, 0.0f}, {-0.5f, 0.0f, -1.2f}, {0.5f, 0.0f, -1.6f}},        // the floor farther in
+        {before, {0.0f, 0.5f, 0.0f}, {-2.0f, 0.8f, 0.1f}, {-0.6f, 0.0f, 1.0f}},         // the foot of the wall from outside
+        {before, {0.0f, 0.5f, 0.0f}, {0.6f, 0.8f, 0.1f}, {2.0f, 0.0f, 1.0f}},
+        {aside, {3.4f, 0.5f, 0.0f}, {2.6f, 0.8f, 1.2f}, {4.2f, 0.0f, 2.0f}}             // round the planter
+    }};
+    std::vector<std::function<void()>> turns;
+    for (const Look& look : looks) turns.push_back([&] { standAt(look); });
+    const std::vector<Picture> frames = court.screen.shots(turns);
+    REQUIRE(frames.size() == looks.size() + 1);
+    std::array<float, looks.size()> bare{};
+    for (size_t i = 0; i < looks.size(); ++i) {
+        standAt(looks[i]);
+        const auto at = [&](const glm::vec3& place) { return glm::uvec2(pixelOf(court.scene, court.eye, glm::vec3(middle, 0.0f, 0.0f) + place)); };
+        const glm::uvec2 from = glm::min(at(looks[i].one), at(looks[i].other));
+        const glm::uvec2 to   = glm::max(at(looks[i].one), at(looks[i].other)) + 1u;
+        int floor = 0;
+        for (uint32_t y = from.y; y < to.y; ++y) {
+            for (uint32_t x = from.x; x < to.x; ++x) {
+                const glm::vec3 seen = frames[i + 1].at(x, y);
+                floor += seen.x < 100.0f && seen.x - seen.y < 20.0f;
+            }
+        }
+        bare[i] = static_cast<float>(floor) / static_cast<float>((to.x - from.x) * (to.y - from.y));
+    }
+    std::printf(
+        "  bare floor in the doorway %.3f, beside it %.2f and %.2f, farther in %.2f; outside by the walls %.3f and %.3f, round the planter %.3f\n",
+        bare[0], bare[1], bare[2], bare[3], bare[4], bare[5], bare[6]
+    );
+    CHECK(bare[0] == 0.0f);
+    for (const size_t in : {1u, 2u, 3u}) CHECK(bare[in] == 1.0f);
+    for (const size_t out : {4u, 5u, 6u}) CHECK(bare[out] == 0.0f);
+}
+
+TEST("no deep snow slides through a thin wall, however far off the wall stands and however it is turned") {
+    constexpr float THIN = 0.1f, HIGH = 2.6f, WIDE = 6.0f, LONG = 14.0f;
+    const glm::vec3 middle(OPEN + 5.5f, 0.5f * HIGH, 0.0f), up(0.0f, 1.0f, 0.0f);
+    for (const float degrees : {0.0f, 30.0f}) {
+        Court court(0.05f);
+        const MaterialHandle red = material(court.screen.resources(), "test:red", {0.5f, 0.05f, 0.05f}, 0.8f);
+        const glm::quat turn = glm::angleAxis(glm::radians(degrees), up);
+        const auto stand = [&](const glm::vec3& at, const glm::vec3& size) { place(court.scene, court.shapes.cube, red, middle + turn * at, size, turn); };
+        // A closed room, with the eye at its near end. The farther off a wall is, the farther apart stand the places between which the snow slides.
+        for (const float side : {-0.5f, 0.5f}) {
+            stand({side * WIDE, 0.0f, 0.0f}, {THIN, HIGH, LONG + THIN});
+            stand({0.0f, 0.0f, side * LONG}, {WIDE + THIN, HIGH, THIN});
+        }
+        stand({0.0f, 0.5f * HIGH, 0.0f}, {WIDE + 2.0f * THIN, THIN, LONG + 2.0f * THIN});
+        court.scene.environment().weather.snowDepth = 1.0f;
+        Transform& pose = court.scene.get<Transform>(court.eye);
+        pose.position = middle + turn * glm::vec3(0.0f, 0.3f, 0.5f * LONG - 0.5f);
+        pose.rotation = turn * glm::quatLookAt(glm::normalize(glm::vec3(0.0f, -0.1f, -1.0f)), up);
+
+        const Picture frame = court.after(0.0f, 0.0f);
+        int white = 0;
+        for (uint32_t y = 0; y < frame.height; ++y) {
+            for (uint32_t x = 0; x < frame.width; ++x) white += frame.at(x, y).y > 100.0f;
+        }
+        std::printf("  %d white pixels in the closed room that is turned by %.0f degrees\n", white, degrees);
+        // The map holds the snow in steps as wide as this wall, so a fleck of it may show at one.
+        CHECK(static_cast<float>(white) < 0.002f * static_cast<float>(frame.width * frame.height));
+    }
+}
+
+TEST("ice covers a pond in patches, then whole, and hides its water, under a roof too, and rain darkens it") {
+    struct Pond { glm::vec3 color; float unfrozen; };  // On average over it, and the share of it that shows its water.
+    struct Seen { Pond open, roofed; };
+    const auto with = [](float ice, float rain) {
+        Court court(0.05f);
+        const MaterialHandle water = material(court.screen.resources(), "test:water", glm::vec3(0.0f, 0.0f, 0.4f), 0.8f);
+        const MeshHandle surface   = court.screen.resources().add(engineShape(EngineShapes::PLANE), "test:plane");
+        for (const float x : {OPEN, ROOFED}) {
+            const EntityId pond = place(court.scene, surface, water, {x, 0.02f, 3.0f}, {5.0f, 1.0f, 5.0f});
+            court.scene.add(pond, Water{});
+        }
+        court.scene.environment().weather.ice = ice;
+        const Picture frame = court.after(rain, 0.0f);
+        const auto look = [&](float middle) {
+            glm::vec3 sum(0.0f);
+            int unfrozen = 0, places = 0;
+            for (float x = -2.3f; x < 2.4f; x += 0.1f) {
+                for (float z = 0.7f; z < 5.4f; z += 0.1f) {
+                    const glm::uvec2 pixel(pixelOf(court.scene, court.eye, {middle + x, 0.02f, z}));
+                    if (pixel.x >= WIDTH) continue;
+                    const glm::vec3 color = frame.at(pixel.x, pixel.y);
+                    sum += color;
+                    // Its water has blue alone. The bluest ice has 0.7 as much red.
+                    unfrozen += color.x < 0.5f * color.z;
+                    ++places;
+                }
+            }
+            return Pond{sum / static_cast<float>(places), static_cast<float>(unfrozen) / static_cast<float>(places)};
+        };
+        return Seen{look(OPEN), look(ROOFED)};
+    };
+    const Seen water  = with(0.001f, 0.0f);  // As it begins to freeze.
+    const Seen nearly = with(0.4f, 0.0f);
+    const Seen closed = with(0.5f, 0.0f);
+    const Seen thick  = with(1.0f, 0.0f);
+    const Seen soaked = with(1.0f, 0.2f);
+    std::printf(
+        "  red and blue in the open: %.0f %.0f open, %.0f %.0f closed, %.0f %.0f thick, and %.0f red in rain; under the roof: %.0f, %.0f and %.0f red\n",
+        water.open.color.x, water.open.color.z, closed.open.color.x, closed.open.color.z, thick.open.color.x, thick.open.color.z, soaked.open.color.x,
+        water.roofed.color.x, closed.roofed.color.x, thick.roofed.color.x
+    );
+    std::printf("  %.2f of it is water at first, %.2f before it closes and %.2f then\n", water.open.unfrozen, nearly.open.unfrozen, closed.open.unfrozen);
+    CHECK(water.open.unfrozen == 1.0f);
+    CHECK(water.roofed.unfrozen == 1.0f);
+    // It closes at 0.5, so a fifth of it is not frozen at 0.4. Half of that may lie under the soft edges of the ice.
+    CHECK(nearly.open.unfrozen > 0.1f);
+    CHECK(closed.open.unfrozen == 0.0f);
+    CHECK(thick.open.color.x > closed.open.color.x);
+    CHECK(thick.roofed.color.x > water.roofed.color.x + 10.0f);
+    CHECK(water.open.color.z - water.open.color.x > 2.0f * (thick.open.color.z - thick.open.color.x));
+    // The rain fills its frost, though the sky that lies in the film on it makes up for some of that.
+    CHECK(darker(soaked.open.color.x, thick.open.color.x) > STRAYS);
+}
+
 TEST("what moves leaves a track in deep snow where it stood and none where it was over it, which lasts until the wind has filled it") {
     Court court(0.05f);
     court.lookDown();
