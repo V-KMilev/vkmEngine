@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -41,6 +42,12 @@ class GLSpentTextures {
             if (texture.id() == 0) return;
             m_spent.push_back({std::move(texture), std::move(view)});
             ++m_added;
+        }
+
+        /// Take the texture that @p owner holds, if any, and leave it empty.
+        void retire(std::unique_ptr<Vkm::OpenGL::Texture>& owner) {
+            if (owner) add(std::move(*owner));
+            owner.reset();
         }
 
         /// End a frame: a texture added RETIRE_FRAMES frame ends ago is due, and the next frame may free one.

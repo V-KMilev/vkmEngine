@@ -196,10 +196,7 @@ GLLightmapBaker::GLLightmapBaker(GLCasterDepth& casters, GLLightmaps& lightmaps)
 GLLightmapBaker::~GLLightmapBaker() = default;
 
 void GLLightmapBaker::releaseScratch(GLSpentTextures& spent) {
-    for (std::unique_ptr<Vkm::OpenGL::Texture>* target : {&m_position, &m_normal, &m_maps, &m_skyLeft}) {
-        if (*target) spent.add(std::move(**target));
-        target->reset();
-    }
+    for (auto* target : {&m_position, &m_normal, &m_maps, &m_skyLeft}) spent.retire(*target);
 }
 
 void GLLightmapBaker::invalidate(GLSpentTextures& spent) {

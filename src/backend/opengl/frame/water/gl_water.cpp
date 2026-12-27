@@ -188,10 +188,7 @@ void GLWater::release(Vkm::OpenGL::StreamRing& stream, GLSpentTextures& spent) {
         buffer->reset();
     }
     m_swellVersion = 0;
-    for (auto* texture : {&m_rows, &m_fields, &m_height, &m_under, &m_underDepth, &m_over, &m_overDepth, &m_half, &m_shore}) {
-        if (*texture) spent.add(std::move(**texture));
-        texture->reset();
-    }
+    for (auto* texture : {&m_rows, &m_fields, &m_height, &m_under, &m_underDepth, &m_over, &m_overDepth, &m_half, &m_shore}) spent.retire(*texture);
 }
 
 void GLWater::layGrid(const RenderObjects& objects, uint32_t object, const Math::AABB& box, float spacing) {

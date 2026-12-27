@@ -104,8 +104,7 @@ void GLLampCubes::forget() {
 }
 
 void GLLampCubes::release(GLSpentTextures& spent) {
-    if (m_depth) spent.add(std::move(*m_depth));
-    m_depth.reset();
+    spent.retire(m_depth);
     m_cubes.clear();
     forget();
 }

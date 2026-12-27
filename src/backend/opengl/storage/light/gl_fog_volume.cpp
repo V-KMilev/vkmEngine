@@ -29,10 +29,8 @@ void GLFogVolume::resize(uint32_t x, uint32_t y, uint32_t z) {
 }
 
 void GLFogVolume::release(GLSpentTextures& spent) {
-    for (std::unique_ptr<Vkm::OpenGL::Texture>* texture : {&m_scatter, &m_integrated}) {
-        if (*texture) spent.add(std::move(**texture));
-        texture->reset();
-    }
+    spent.retire(m_scatter);
+    spent.retire(m_integrated);
 }
 
 void GLFogVolume::bindScatterImage(uint32_t unit, GLenum access) const {
