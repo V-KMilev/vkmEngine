@@ -8616,7 +8616,7 @@
           "flow": 0.0,
           "foam": 0.0,
           "ripples": 0.6,
-          "waterline": 0.2,
+          "waterline": 0.0,
           "waves": 0.0
         }
       },

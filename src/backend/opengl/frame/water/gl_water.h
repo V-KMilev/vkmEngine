@@ -190,7 +190,6 @@ class GLWater {
             glm::vec2 middle{0.0f};   ///< On the XZ plane, snapped to whole texels.
             float     top    = 0.0f;  ///< The highest the water reaches.
             float     bottom = 0.0f;  ///< SHORE_DEPTH under its lowest.
-            glm::mat4 shoreVP{1.0f};  ///< Looking straight down from the top, screen up toward -Z.
             glm::vec4 area{0.0f};     ///< xy its corner (least X, most Z), z its edge, w 1.
         };
 
@@ -234,6 +233,9 @@ class GLWater {
             const ShoreSquare& square,
             const GLAssetMirror& mirror
         );
+
+        /// Looking straight down on @p square from over all of m_shoreObjects, screen up toward -Z.
+        glm::mat4 shoreLook(const ShoreSquare& square) const;
 
         /// Draw the water's height over @p square, which the depths' draw reads in place of the sum.
         void drawShoreHeight(const ShoreSquare& square, const Shore& shore);

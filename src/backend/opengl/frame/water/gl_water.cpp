@@ -47,6 +47,7 @@ constexpr int SHORE_WATER = 128;  ///< Texels across the water's height over the
 constexpr float SHORE_REACH = 2.0f;  ///< How far round a point the distance transform looks, in waterline widths; waterlineFoam (water.glsl) keeps inside it.
 
 constexpr float SHORE_DEPTH = 2.0f;  ///< Meters under the water's lowest the shore still draws: deeper counts past any reach.
+constexpr float SHORE_ROOM  = 1.0f;  ///< Meters over the highest top from which the shore is looked down on, so none is cut off.
 
 constexpr float SHORE_TEXEL = SHORE_EDGE / static_cast<float>(SHORE_SIZE);  ///< Meters a texel of the shore's square spans.
 constexpr int   SHORE_MOST  = static_cast<int>(SHORE_REACH * Water::MOST_WATERLINE / SHORE_TEXEL);  ///< The reach of the widest waterline, in texels: whole, as the texel divides it.
@@ -485,13 +486,7 @@ GLWater::ShoreSquare GLWater::shoreSquare(const RenderView& view, const Shore& s
     square.middle = middle;
     square.top    = shore.level + reach;
     square.bottom = shore.level - reach - SHORE_DEPTH;
-
-    // Looking straight down from the top, screen up toward -Z: row 0 is the square's most Z.
-    const glm::vec3 above = glm::vec3(middle.x, square.top, middle.y);
-    const glm::vec3 down  = glm::vec3(0.0f, -1.0f, 0.0f);
-    const glm::mat4 look  = glm::lookAt(above, above + down, glm::vec3(0.0f, 0.0f, -1.0f));
-    square.shoreVP = glm::ortho(-half, half, -half, half, 0.0f, square.top - square.bottom) * look;
-    square.area    = glm::vec4(middle.x - half, middle.y + half, SHORE_EDGE, 1.0f);
+    square.area   = glm::vec4(middle.x - half, middle.y + half, SHORE_EDGE, 1.0f);
     return square;
 }
 
@@ -516,6 +511,20 @@ void GLWater::gatherShoreObjects(
     }
 }
 
+glm::mat4 GLWater::shoreLook(const ShoreSquare& square) const {
+    // Over the tops too, as one over the water says that the surface is inside of what stands there.
+    float top = square.top;
+    for (const uint32_t object : m_shoreObjects) top = std::max(top, m_objects->bounds[object].max.y);
+    top += SHORE_ROOM;
+
+    // Screen up toward -Z: row 0 is the square's most Z.
+    const float half = 0.5f * SHORE_EDGE;
+    const glm::vec3 above = glm::vec3(square.middle.x, top, square.middle.y);
+    const glm::vec3 down  = glm::vec3(0.0f, -1.0f, 0.0f);
+    const glm::mat4 look = glm::lookAt(above, above + down, glm::vec3(0.0f, 0.0f, -1.0f));
+    return glm::ortho(-half, half, -half, half, 0.0f, top - square.bottom) * look;
+}
+
 void GLWater::drawShoreHeight(const ShoreSquare& square, const Shore& shore) {
     const uint32_t waterGroups = Groups::covering(static_cast<uint32_t>(SHORE_WATER), Groups::IMAGE);
     m_shoreWater.setUniform4fv("u_area", square.area);
@@ -536,8 +545,9 @@ void GLWater::drawShoreDepths(const ShoreSquare& square, const Shore& shore, con
     }
 
     // The depth looks down in the shadow convention: under the water it keeps the least depth, the topmost thing; over it the most, the lowest.
+    const glm::mat4 shoreVP = GLDepth::shadowProjection(shoreLook(square));
     for (Vkm::OpenGL::Shader* program : {&m_shoreDraw, &m_shoreDrawSkinned}) {
-        program->setUniformMatrix4fv("u_shoreVP", GLDepth::shadowProjection(square.shoreVP));
+        program->setUniformMatrix4fv("u_shoreVP", shoreVP);
         program->setUniform1f("u_level", shore.level);
         program->setUniform4fv("u_area", square.area);
     }
