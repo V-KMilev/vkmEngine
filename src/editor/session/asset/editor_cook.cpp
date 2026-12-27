@@ -306,6 +306,25 @@ void EditorCook::applyLook(EditorCoreContext& ec, Found found) {
     }
 }
 
+std::vector<std::string> EditorCook::namesOf(AssetType type) const {
+    std::vector<std::string> table = AssetFolder::project().namesOf(type);
+    if (m_filesRevision == 0) return table;
+    std::vector<std::string> names;
+    const std::string assets = std::string(Roots::Folder::assets) + "/";
+    for (std::string& name : table) {
+        const std::string file = AssetName::fileOf(name);
+        const bool under = file.rfind(assets, 0) == 0;
+        if (!under || std::binary_search(m_files.begin(), m_files.end(), file)) names.push_back(std::move(name));
+    }
+    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
+    for (const std::string& file : m_files) {
+        if (AssetName::kindOf(file) == type) names.push_back(file);
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
+}
+
 namespace {
 
 constexpr const char* RELOAD = "Reload From Disk";

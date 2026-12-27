@@ -23,6 +23,7 @@
 #include "io/scene/prefab.h"
 #include "ecs/prefab_instances.h"
 #include "resource/resource_manager.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"

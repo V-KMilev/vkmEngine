@@ -15,6 +15,7 @@
 #include "io/project/roots.h"
 
 #include "ui/editor_dialogs.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/cards.h"

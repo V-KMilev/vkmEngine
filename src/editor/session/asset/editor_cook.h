@@ -101,6 +101,16 @@ class EditorCook {
         /// A counter that changes when files() does.
         uint64_t filesRevision() const { return m_filesRevision; }
 
+        /**
+         * @brief The name of every asset of the project, loaded or not.
+         *
+         * An asset of a file that is gone is left out, once a look has listed the files.
+         *
+         * @param type The kind of the assets.
+         * @return The names, sorted.
+         */
+        std::vector<std::string> namesOf(AssetType type) const;
+
     private:
         /// A job that waits for its turn.
         struct Queued {

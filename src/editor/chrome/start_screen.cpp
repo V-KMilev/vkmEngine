@@ -25,6 +25,7 @@
 #include "preview/picture_image.h"
 #include "session/asset/editor_cook.h"
 #include "system/render/editor_render_hooks.h"
+#include "search.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"

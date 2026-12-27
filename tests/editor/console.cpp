@@ -14,8 +14,8 @@
 #include "vkm_log/log_file.h"
 
 #include "debug/error/engine_error_log.h"
+#include "log_tail.h"
 #include "panels/console/console_panel.h"
-#include "panels/console/log_tail.h"
 #include "session/project/build_controller.h"
 
 #include "editor/desk.h"

@@ -12,7 +12,7 @@
 #include <imgui.h>
 
 #include "console_view.h"
-#include "panels/console/log_tail.h"
+#include "log_tail.h"
 
 namespace Vkm::Engine {
 

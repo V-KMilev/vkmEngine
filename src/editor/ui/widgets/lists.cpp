@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "search.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
@@ -23,14 +24,6 @@ constexpr float  SEARCH_LIST_WIDTH = 360.0f;  ///< The widest a list grows when 
 constexpr float RAIL_GAP = 20.0f;  ///< Between a rail and what stands beside it, in design pixels.
 
 } // namespace
-
-bool matchesFilter(std::string_view text, std::string_view filter) {
-    const auto same = [](char a, char b) {
-        return tolower(static_cast<unsigned char>(a)) == tolower(static_cast<unsigned char>(b));
-    };
-    return filter.empty()
-        || std::search(text.begin(), text.end(), filter.begin(), filter.end(), same) != text.end();
-}
 
 void nothingMatches() { ImGui::TextDisabled("Nothing matches the search."); }
 

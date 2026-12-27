@@ -21,6 +21,7 @@
 #include "editor_state.h"
 #include "resource/resource_manager.h"
 #include "ui/asset/asset_drag.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/buttons.h"
@@ -47,30 +48,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-std::vector<std::string> projectNames(
-    AssetType type,
-    const std::vector<std::string>& table,
-    const std::vector<std::string>& files,
-    bool walked
-) {
-    if (!walked) return table;
-    std::vector<std::string> names;
-    const std::filesystem::path folder = Roots::assets().lexically_relative(Roots::projectRoot());
-    const std::string assets = folder.generic_string() + "/";
-    for (const std::string& name : table) {
-        const std::string file = AssetName::fileOf(name);
-        const bool under = file.rfind(assets, 0) == 0;
-        if (!under || std::binary_search(files.begin(), files.end(), file)) names.push_back(name);
-    }
-    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
-    for (const std::string& file : files) {
-        if (AssetName::kindOf(file) == type) names.push_back(file);
-    }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
-}
-
 // Plus one, because 0 means never read.
 uint64_t namesAt(const EditorCook& cook) {
     return AssetFolder::project().namesRevision() + (cook.filesRevision() << 32) + 1;
@@ -83,12 +60,7 @@ const std::vector<std::string>& AssetBrowserPanel::libraryNames(EditorContext& e
     const EditorCook& cook = *ec.state.project.cook;
     const uint64_t now = namesAt(cook);
     if (m_libraryAt[at] != now) {
-        m_library[at]   = projectNames(
-            type,
-            AssetFolder::project().namesOf(type),
-            cook.files(),
-            cook.filesRevision() > 0
-        );
+        m_library[at]   = cook.namesOf(type);
         m_libraryAt[at] = now;
     }
     return m_library[at];

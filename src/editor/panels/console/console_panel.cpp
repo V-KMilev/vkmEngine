@@ -15,6 +15,7 @@
 
 #include "debug/error/engine_error_log.h"
 #include "session/project/build_controller.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
 #include "ui/widgets/buttons.h"
