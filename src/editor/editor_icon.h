@@ -11,7 +11,7 @@ enum class EditorIcon {
     Entity, Mesh, Camera, LightDir, LightPoint, LightSpot, Anim,
     Probe, Volume, Decal, Particle, UIWidget, Audio, Audio2D, Listener,
     UICanvas, UIText, UIImage, UIButton, UIScroll, UISlider, UIToggle, UIChoice,
-    Cube, Sphere, Plane, Pyramid, Cone, Triangle,
+    Cube, Sphere, Cylinder, Plane, Pyramid, Cone, Triangle,
     Empty, Import, Colliders, Material, Texture, Skeleton,
     Character, Ragdoll, Joint, Prefab, Socket,
     Frame, Perspective, Orthographic,

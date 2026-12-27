@@ -19,7 +19,7 @@ namespace EditorActions {
 enum class EntityKind {
     Empty, Camera,
     DirectionalLight, PointLight, SpotLight, ReflectionProbe, IrradianceVolume,
-    Cube, Sphere, Plane, Cone, Pyramid, Triangle,
+    Cube, Sphere, Cylinder, Plane, Cone, Pyramid, Triangle,
     Character, StaticBody, Trigger,
     ParticleEmitter, Decal, Campfire, Torch, Smoke, Explosion,
     AudioSource, AudioListener,

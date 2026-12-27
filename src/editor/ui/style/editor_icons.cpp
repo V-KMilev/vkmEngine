@@ -70,6 +70,7 @@ constexpr IconGlyph ICON_GLYPHS[] = {
     {EditorIcon::UIChoice,     0xe293},  // chevrons-left-right
     {EditorIcon::Cube,         0xe061},  // box
     {EditorIcon::Sphere,       0xe076},  // circle
+    {EditorIcon::Cylinder,     0xe525},  // cylinder
     {EditorIcon::Plane,        0xe167},  // square
     {EditorIcon::Pyramid,      0xe52c},  // pyramid
     {EditorIcon::Cone,         0xe523},  // cone

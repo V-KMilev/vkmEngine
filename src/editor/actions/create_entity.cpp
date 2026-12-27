@@ -270,6 +270,7 @@ constexpr std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)> KIND
     {K::IrradianceVolume, "Irradiance Volume", I::Volume,     G::Lights,    nullptr,   made<Transform, IrradianceVolume>},
     {K::Cube,             "Cube",              I::Cube,       G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CUBE); }},
     {K::Sphere,           "Sphere",            I::Sphere,     G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::SPHERE); }},
+    {K::Cylinder,         "Cylinder",          I::Cylinder,   G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CYLINDER); }},
     {K::Plane,            "Plane",             I::Plane,      G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::PLANE); }},
     {K::Cone,             "Cone",              I::Cone,       G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::CONE); }},
     {K::Pyramid,          "Pyramid",           I::Pyramid,    G::Shapes,    nullptr,   [](CreateKit& kit) { return shape(kit, EngineShapes::PYRAMID); }},
