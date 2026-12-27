@@ -33,9 +33,7 @@ enum class ColliderShape : uint8_t {
 };
 
 /**
- * @brief One shape of a collider, in the entity's local frame.
- *
- * The physics ignores the entity's scale.
+ * @brief One shape of a collider, in the entity's local frame but for its scale, which the physics ignores.
  */
 struct ColliderPart {
     ColliderShape       shape       = ColliderShape::Box;

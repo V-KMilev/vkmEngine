@@ -28,7 +28,8 @@ constexpr const char* INSTRUCTIONS =
     "These tools work in the game project that a person has open in the editor of vkmEngine, a game engine in C++. "
     "The person sees what you do, and works in the same scene.\n"
     "Begin with 'project', then read the page of 'manual' for what you are about to do: the engine is not one you know.\n"
-    "You write the game's code, in the project's src/, with your own tools, and so any other file.\n"
+    "You write the game's code, in the project's src/, with your own tools, and so any other file. "
+    "Change the open scene with 'edit' and save it with 'scene', and never write its file yourself: the editor has it open.\n"
     "An entity goes by its number, the same as in the scene's file. "
     "Lengths are in meters, x is right, y is up, and forward is -z.";
 

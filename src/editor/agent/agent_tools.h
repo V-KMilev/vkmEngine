@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,10 +20,16 @@ struct AgentCall {
     LogTail&           log;  ///< The lines of this run that the agent has not read yet.
 };
 
+struct AgentAnswer;
+
+/// A tool's work, or what is left of it.
+using AgentWork = std::function<AgentAnswer(AgentCall& call)>;
+
 /// What a tool answered.
 struct AgentAnswer {
     std::string text;
-    bool        refused = false;  ///< The tool did not do what was asked, and the text says why.
+    bool        refused = false;    ///< The tool did not do what was asked, and the text says why.
+    AgentWork   later   = nullptr;  ///< Set while the tool still works. Call it in each frame that follows until it gives an answer without one.
 };
 
 /// Why a tool did not do what an agent asked, in words that tell the agent what to do instead.
@@ -35,8 +42,9 @@ struct AgentTool {
     const char* name;
     const char* what;  ///< Tells the agent what the tool does and when to use it.
 
-    nlohmann::json (*schema)();  ///< Its arguments, as a JSON Schema.
-    std::string (*answer)(AgentCall& call, const nlohmann::json& given);  ///< Throws an AgentRefusal when it cannot do what was asked.
+    nlohmann::json (*schema)() = nullptr;  ///< Its arguments, as a JSON Schema.
+    AgentAnswer (*answer)(AgentCall& call, const nlohmann::json& given) = nullptr;  ///< Throws an AgentRefusal when it cannot do what was asked. Null where `alone` is set.
+    AgentAnswer (*alone)(const nlohmann::json& given) = nullptr;                    ///< In place of `answer`, for a tool that needs no editor.
 };
 
 inline constexpr size_t LONGEST_ANSWER = 32 * 1024;  ///< Of a tool, in bytes. About ten thousand tokens, and a longer one crowds out what the agent knew before it.
@@ -59,8 +67,20 @@ const AgentTool* agentToolNamed(const std::string& name);
  * @param call  What the tool works with.
  * @param name  One of agentTools().
  * @param given Its arguments, as the agent wrote them.
- * @return Its answer, cut at the end of a line when it is longer than LONGEST_ANSWER. An error of the editor is reported too.
+ * @return Its answer, with what the editor told the person meanwhile. It is cut at the end of a line when it is longer than LONGEST_ANSWER. An error of the editor is reported too.
  */
 AgentAnswer runAgentTool(AgentCall& call, const std::string& name, const nlohmann::json& given);
+
+/// Run a tool that needs no editor (AgentTool::alone), as runAgentTool() does.
+AgentAnswer runAlone(const AgentTool& tool, const nlohmann::json& given);
+
+/**
+ * @brief Throw an AgentRefusal when @p given does not read as a value of @p shape does, with words on what belongs there.
+ *
+ * @param given What an agent wrote. A key that it leaves out is fine.
+ * @param shape A ReflectJson::shapeOf(). Null takes anything.
+ * @param where The path of the value, for the words, as ReflectJson::childPath() makes it. Empty for a tool's own arguments.
+ */
+void refuseUnfit(const nlohmann::json& given, const nlohmann::json& shape, const std::string& where);
 
 } // namespace Vkm::Engine

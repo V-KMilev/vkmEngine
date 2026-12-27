@@ -89,7 +89,7 @@ TEST("a quit asked over an open Save Scene As waits for it: canceled it brings t
         pointer.key(key, false);
         for (int i = 0; i < 3; ++i) frame();
     };
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
 
     // The prompt's Save asks for the name of the untitled scene.
     changes.request(WorldChange::New);
@@ -276,10 +276,10 @@ TEST("Enter at the unsaved-changes prompt saves, wherever the keyboard last stoo
     Desk& desk = bench.desk;
     ScriptModule module;
     const std::string level = (root / Roots::Folder::scenes / "level.json").string();
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
     desk.session.saveAs(desk.ec.frame, desk.state, level);
     const std::string saved = readText(level);
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Sphere);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Sphere, {});
 
     // As in the editor: the keyboard moves between items, and resolve() runs before each frame.
     Pointer pointer;

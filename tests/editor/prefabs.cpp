@@ -89,9 +89,9 @@ void rename(Desk& desk, EntityId id, const char* name) {
 }
 
 EntityId makeLamp(Desk& desk, const char* name) {
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight, {});
     rename(desk, lamp, name);
-    createEntity(desk.ec, EntityKind::Sphere, lamp);
+    createEntity(desk.ec, EntityKind::Sphere, {}, lamp);
     desk.state.document.commands.endGesture();
     return lamp;
 }
@@ -140,7 +140,7 @@ EntityId bulbOf(const Scene& scene, EntityId lamp) {
 }
 
 EntityId addTo(Desk& desk, EntityId parent) {
-    const EntityId added = createEntity(desk.ec, EntityKind::Empty, parent);
+    const EntityId added = createEntity(desk.ec, EntityKind::Empty, {}, parent);
     desk.state.document.commands.endGesture();
     return added;
 }
@@ -268,8 +268,8 @@ TEST("a prefab keeps what its entities name inside it, and what one names outsid
     openProject();
     Scene& scene = desk.scene();
     const EntityId post  = makeLamp(desk, "Post");
-    const EntityId gate  = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId hinge = createEntity(desk.ec, EntityKind::Sphere, gate);
+    const EntityId gate  = createEntity(desk.ec, EntityKind::Cube, {});
+    const EntityId hinge = createEntity(desk.ec, EntityKind::Sphere, {}, gate);
     scene.add(hinge, Joint{}).connected = gate;
     scene.add(gate, Joint{}).connected = post;
     const auto heldBy = [&](EntityId entity) { return scene.get<Joint>(entity).connected; };
@@ -308,7 +308,7 @@ TEST("a prefab whose root draws a mesh stands on the surface that it is placed a
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     REQUIRE(crate);
     scene.get<Transform>(crate).scale    = {1.0f, 2.0f, 4.0f};
     scene.get<Transform>(crate).rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -438,7 +438,7 @@ TEST("a behavior in an instance has values and a link of its own, which undo and
     Vkm::Engine::addBehavior<EditorPrefabs::Lamplighter>(scene, lamp);
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
-    const EntityId post  = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId post  = createEntity(desk.ec, EntityKind::Empty, {});
     desk.state.document.commands.endGesture();
     const auto keeper = [&](EntityId of) -> const EditorPrefabs::Lamplighter& { return lamplighterOf(scene, of); };
     const auto overridden = [&] {
@@ -485,7 +485,7 @@ TEST("a link to a part deleted before an Apply is the prefab's and no override, 
     Vkm::Engine::addBehavior<EditorPrefabs::Lamplighter>(scene, lamp).waitsAt = bulbOf(scene, lamp);
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
-    const EntityId post  = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId post  = createEntity(desk.ec, EntityKind::Empty, {});
     desk.state.document.commands.endGesture();
     const auto waitsAt = [&](EntityId of) { return lamplighterOf(scene, of).waitsAt; };
     const auto wait = [&](EntityId of, EntityId at) {
@@ -515,13 +515,13 @@ TEST("Apply builds the other instances again where they stand, each with its ove
     Scene& scene = desk.scene();
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
-    const EntityId yard  = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId yard  = createEntity(desk.ec, EntityKind::Empty, {});
     const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
-    const EntityId last  = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId last  = createEntity(desk.ec, EntityKind::Empty, {});
     for (const EntityId child : {other, last}) HierarchyOperations::setParent(scene, child, yard);
     setIntensity(desk, other, 42.0f);
     const EntityId bulb  = bulbOf(scene, other);
-    const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId frame = createEntity(desk.ec, EntityKind::Cube, {});
     Joint joint;
     joint.connected = bulb;
     addComponent(desk.ec, {frame}, joint, "Joint", "Add Joint");
@@ -583,7 +583,7 @@ TEST("undo and redo walk over an Apply to the first step and back, and an instan
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     const EntityId shade = addTo(desk, lamp);
-    const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId frame = createEntity(desk.ec, EntityKind::Cube, {});
     addComponent(desk.ec, {frame}, Joint{}, "Joint", "Add Joint");
     desk.state.document.commands.endGesture();
     const EntityId placed = placeLamp(desk, {4.0f, 0.0f, 0.0f});
@@ -933,7 +933,7 @@ TEST("a part of an instance stays where its prefab has it, and what is put on on
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     const EntityId bulb     = bulbOf(scene, lamp);
-    const EntityId outsider = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId outsider = createEntity(desk.ec, EntityKind::Cube, {});
     desk.state.document.commands.endGesture();
     const std::string before = desk.sceneText();
     const size_t depth = desk.state.document.commands.undoDepth();
@@ -958,7 +958,7 @@ TEST("a part of an instance stays where its prefab has it, and what is put on on
     CHECK(parentOf(parentOf(shade)) == lamp);
     CHECK(stored() == 4u);
 
-    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId holder = createEntity(desk.ec, EntityKind::Empty, {});
     reparent(desk.ec, {lamp}, {holder}, "Reparent");
     CHECK(parentOf(lamp) == holder);
     CHECK(!saveAsPrefab(desk.ec, holder));
@@ -988,7 +988,7 @@ TEST("Duplicate and Paste copy an instance with its overrides and additions, and
     const EntityId bulb = bulbOf(scene, lamp);
     const EntityId sign = addTo(desk, bulb);
     scene.add(sign, Joint{}).connected = bulb;
-    const EntityId hook = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId hook = createEntity(desk.ec, EntityKind::Empty, {});
     scene.add(hook, Joint{}).connected = bulb;
     for (const bool pasted : {false, true}) {
         desk.state.document.selection.select(lamp);
@@ -1040,7 +1040,7 @@ TEST("Unpack keeps the entities and what names them, and the scene stores them i
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     setIntensity(desk, lamp, 42.0f);
     const EntityId bulb  = bulbOf(desk.scene(), lamp);
-    const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId frame = createEntity(desk.ec, EntityKind::Cube, {});
     Joint joint;
     joint.connected = bulb;
     addComponent(desk.ec, {frame}, joint, "Joint", "Add Joint");

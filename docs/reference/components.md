@@ -317,7 +317,7 @@ The shape that an entity collides as, made of one part or more in the frame of i
 
 ### ColliderPart
 
-One shape of a collider, in the entity's local frame. It is a value that a component above holds. `#include "ecs/component/physics/collider.h"`.
+One shape of a collider, in the entity's local frame but for its scale, which the physics ignores. It is a value that a component above holds. `#include "ecs/component/physics/collider.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|

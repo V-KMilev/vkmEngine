@@ -202,7 +202,7 @@ void TerrainEditorPanel::drawEmptyState(EditorContext& ec) {
         1
     );
     if (emptyStateAction("Create Terrain")) {
-        EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
+        EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain, ec.state.shell.viewAim);
     }
 }
 

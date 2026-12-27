@@ -104,14 +104,15 @@ nlohmann::json projectToJson(const Project& project) {
     return doc;
 }
 
-Project projectFromJson(const nlohmann::json& doc) {
+namespace {
+
+// As loadProject() reads it, which has given the warnings. A missing name stays missing, so that a save writes the one that the project got from its folder.
+Project readAgain(const nlohmann::json& doc) {
     Project project;
     ReflectJson::fromJsonAgain(doc, project);
     if (const auto actions = doc.find("actions"); actions != doc.end()) project.actions = readableActions(*actions);
     return inRange(project);
 }
-
-namespace {
 
 // What reads as it should already is left as written, with all that this engine does not read beside it.
 void writeChanges(
@@ -147,8 +148,7 @@ bool saveProject(const fs::path& projectRoot, const Project& project) {
     const fs::path file = projectRoot / Project::FILE;
     nlohmann::json doc;
     if (!readForWrite(file, doc, "project")) return false;
-    // A name that the project got from its folder is missing in what is read, so it is written.
-    writeChanges(doc, projectToJson(projectFromJson(doc)), projectToJson(project), projectToJson(Project{}));
+    writeChanges(doc, projectToJson(readAgain(doc)), projectToJson(project), projectToJson(Project{}));
     return writeJsonFile(file, doc, "project");
 }
 

@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "agent/agent_components.h"
 #include "agent/agent_tools.h"
 #include "core/frame_context.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -22,7 +23,6 @@
 #include "io/scene/component_serializer.h"
 #include "io/scene/entity_mapping.h"
 #include "io/scene/held_json.h"
-#include "io/scene/scene_component_types.h"
 #include "io/scene/scene_serializer.h"
 #include "search.h"
 #include "system/script/behavior_base.h"
@@ -32,20 +32,13 @@ namespace Vkm::Engine::SceneTools {
 
 namespace {
 
-struct ComponentRow {
-    std::string_view name;
-    bool (*isOn)(const Scene& scene, EntityId id);
-};
-
-#define VKM_COMPONENT_ROW(type, name) {name, [](const Scene& scene, EntityId id) { return scene.has<type>(id); }},
-constexpr ComponentRow COMPONENTS[] = {VKM_COMPONENT_ROW(Hierarchy, "Hierarchy") VKM_SCENE_COMPONENTS(VKM_COMPONENT_ROW)};
-#undef VKM_COMPONENT_ROW
+constexpr size_t MOST_LINES = LONGEST_ANSWER - 1024;  ///< In bytes, of entities in one answer. The rest is for the last line and for what stands before and after them.
 
 // The behaviors stand for the component that holds them.
 std::vector<std::string_view> partsOf(const Scene& scene, EntityId id) {
     std::vector<std::string_view> parts;
-    for (const ComponentRow& row : COMPONENTS) {
-        if (row.isOn(scene, id)) parts.push_back(row.name);
+    for (const AgentComponent& component : agentComponents()) {
+        if (component.isOn(scene, id)) parts.push_back(component.name);
     }
     if (const ScriptComponent* script = scene.tryGet<ScriptComponent>(id)) {
         for (const auto& behavior : script->behaviors) parts.push_back(behavior->typeName());
@@ -54,34 +47,28 @@ std::vector<std::string_view> partsOf(const Scene& scene, EntityId id) {
     return parts;
 }
 
-EntityId entityAt(const Scene& scene, uint32_t number) {
-    const EntityId id = scene.liveAt(number);
-    if (!id) throw AgentRefusal("no entity has the number " + std::to_string(number) + "; 'find' lists those that there are");
-    return id;
-}
-
-void refuseUnknownPart(const std::string& name) {
-    const auto called = [&name](const ComponentRow& row) { return row.name == name; };
-    if (std::any_of(std::begin(COMPONENTS), std::end(COMPONENTS), called) || BehaviorRegistry::contains(name)) return;
-    std::string known;
-    for (const ComponentRow& row : COMPONENTS) known += (known.empty() ? "" : ", ") + std::string(row.name);
-    throw AgentRefusal("no component or behavior is called '" + name + "'. The components are: " + known + ". 'project' lists the behaviors.");
-}
-
 // Worked out now, because an earlier call may have moved it in this frame.
 glm::vec3 placeOf(const Scene& scene, EntityId id) {
     return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, id)[3]);
 }
 
+bool searches(const FindArguments& given) {
+    return given.name || given.component || given.place;
+}
+
 bool fits(const Scene& scene, EntityId id, const FindArguments& given) {
+    const EntityId under = given.under.value_or(0) != 0 ? scene.liveAt(*given.under) : EntityId{};
+    if (!searches(given)) return HierarchyOperations::parentOf(scene, id) == under;
+    if (under && !HierarchyOperations::isAncestorOf(scene, under, id)) return false;
     if (given.name && !matchesFilter(entityName(scene, id).buf, *given.name)) return false;
-    if (given.under && !HierarchyOperations::isAncestorOf(scene, scene.liveAt(*given.under), id)) return false;
     if (given.component) {
         const std::vector<std::string_view> parts = partsOf(scene, id);
         if (std::find(parts.begin(), parts.end(), *given.component) == parts.end()) return false;
     }
     return !given.place || (scene.has<Transform>(id) && glm::distance(placeOf(scene, id), *given.place) <= *given.within);
 }
+
+} // namespace
 
 std::string lineOf(const Scene& scene, EntityId id) {
     std::string line = std::to_string(id.slot()) + " " + entityName(scene, id).buf;
@@ -99,26 +86,37 @@ std::string lineOf(const Scene& scene, EntityId id) {
         line += text;
     }
     if (const EntityId parent = HierarchyOperations::parentOf(scene, id)) line += ", in " + std::to_string(parent.slot());
+    if (const size_t below = HierarchyOperations::collectSubtree(scene, id).size() - 1) line += ", " + std::to_string(below) + " below it";
     if (const PrefabInstance* instance = scene.tryGet<PrefabInstance>(id)) line += ", prefab " + instance->source;
     return line + "\n";
 }
 
-} // namespace
+void refuseUnknownPart(const std::string& name) {
+    if (agentComponent(name) || BehaviorRegistry::contains(name)) return;
+    std::string known;
+    for (const AgentComponent& component : agentComponents()) known += (known.empty() ? "" : ", ") + std::string(component.name);
+    throw AgentRefusal("no component or behavior is called '" + name + "'. The components are: " + known + ". 'project' lists the behaviors.");
+}
 
 std::string find(AgentCall& call, const FindArguments& given) {
     const Scene& scene = call.ec.world();
     if (given.place.has_value() != given.within.has_value()) throw AgentRefusal("'place' and 'within' go together");
     if (given.component) refuseUnknownPart(*given.component);
-    if (given.under) entityAt(scene, *given.under);
+    if (given.under.value_or(0) != 0) entityNumbered(scene, *given.under);
 
-    std::string lines;
-    size_t count = 0;
+    std::vector<EntityId> found;
     scene.forEachEntity([&](EntityId id) {
-        if (!fits(scene, id, given)) return;
-        lines += lineOf(scene, id);
-        ++count;
+        if (fits(scene, id, given)) found.push_back(id);
     });
-    return std::to_string(count) + " of " + std::to_string(scene.entityCount()) + " entities:\n" + lines;
+    if (given.place) {
+        const auto away = [&](EntityId id) { return glm::distance(placeOf(scene, id), *given.place); };
+        std::stable_sort(found.begin(), found.end(), [&away](EntityId a, EntityId b) { return away(a) < away(b); });
+    }
+    // Each line looks at all that is below its entity, so none is made that does not fit.
+    std::string lines;
+    for (const EntityId id : found) lines += lineOf(scene, id);
+    const std::string where = searches(given) ? "" : given.under.value_or(0) != 0 ? " right below it" : " at the top of the scene";
+    return std::to_string(found.size()) + " of " + std::to_string(scene.entityCount()) + " entities" + where + ":\n" + lines;
 }
 
 std::string read(AgentCall& call, const ReadArguments& given) {
@@ -130,7 +128,7 @@ std::string read(AgentCall& call, const ReadArguments& given) {
     const EntityNamer namer(numberOf);
     std::string out;
     for (const uint32_t number : given.entities) {
-        const EntityId id = entityAt(scene, number);
+        const EntityId id = entityNumbered(scene, number);
         nlohmann::json components = nlohmann::json::object();
         SceneSerializer::saveComponents(scene, id, components, {call.ec.frame.resources, namer});
         // An entity is its plain number to an agent, in a behavior too.

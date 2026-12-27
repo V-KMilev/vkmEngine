@@ -56,12 +56,6 @@ fs::file_time_type writtenAt(const fs::path& file) {
     return ec ? fs::file_time_type::min() : at;
 }
 
-nlohmann::json settingsToJson(const Project& project) {
-    nlohmann::json doc = ReflectJson::toJson(project);
-    doc["actions"] = actionsToJson(project.actions);
-    return doc;
-}
-
 Project settingsFromJson(const nlohmann::json& doc, const fs::path& file) {
     Project project;
     ReflectJson::fromJson(doc, project, file.string());
@@ -121,7 +115,7 @@ bool isUnsaved(const fs::path& copy, const std::string& scenePath, const Project
 void writeSource(const fs::path& copy, const Source& source) {
     nlohmann::json doc{{"scene", source.scene}, {"hash", source.fileHash}, {"assets", source.assets}};
     if (source.edited != source.saved) {
-        doc["settings"] = {{"saved", settingsToJson(source.saved)}, {"edited", settingsToJson(source.edited)}};
+        doc["settings"] = {{"saved", projectToJson(source.saved)}, {"edited", projectToJson(source.edited)}};
     }
     writeJsonFile(sourceOf(copy), doc, "The source of a kept copy");
 }

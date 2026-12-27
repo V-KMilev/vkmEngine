@@ -484,7 +484,7 @@ TEST("a save writes over no file that changed outside or no longer reads: it say
     raise(3.0f);
     roughen(0.75f);
     desk.state.document.path = (at.root / Roots::Folder::scenes / "level.json").string();
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
     desk.startPlay();
     const std::string theirs = R"({"roughness": 0.125})";
     for (const fs::path& file : {wallFile, floorFile}) saveAgain(file, [&] { writeText(file, theirs); });

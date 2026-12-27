@@ -201,7 +201,7 @@ void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
             }
             break;
         case BrowserKind::Verb::NewTerrain:
-            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
+            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain, ec.state.shell.viewAim);
             break;
         case BrowserKind::Verb::ImportModel: ec.state.shell.requests.post(Request::ImportModel); break;
         case BrowserKind::Verb::ImportTexture:

@@ -141,15 +141,6 @@ std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
 nlohmann::json projectToJson(const Project& project);
 
 /**
- * @brief The project that a project.json with @p doc in it gives.
- *
- * It is as loadProject() reads it, but without the warnings, and a missing name stays missing.
- *
- * @param doc What projectToJson() wrote, or a part of it. A setting that is missing or does not read has its default.
- */
-Project projectFromJson(const nlohmann::json& doc);
-
-/**
  * @brief Write @p project to the project.json in @p projectRoot.
  *
  * Only what differs from what the file reads as is changed. A field back at its default is taken out, and an edited list or action is written whole.

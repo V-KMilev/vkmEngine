@@ -138,12 +138,12 @@ TEST("Stop puts all that play changed back as Play found it, with the history an
         Graphics& graphics = desk.ec.frame.graphics;
         PlayerStore& player = desk.ec.frame.player;
         if (frame == 1) {
-            crate = createEntity(desk.ec, EntityKind::Cube);
+            crate = createEntity(desk.ec, EntityKind::Cube, {});
             moveTo(desk, crate, {0.0f, 3.0f, 0.0f});
             addComponent(desk.ec, {crate}, Rigidbody{}, "Rigidbody", "Add Rigidbody");
             addComponent(desk.ec, {crate}, Collider{}, "Collider", "Add Collider");
             paint  = forkMaterial(desk.ec, crate, scene.get<Mesh>(crate).material);
-            ground = createEntity(desk.ec, EntityKind::Terrain);
+            ground = createEntity(desk.ec, EntityKind::Terrain, {});
             desk.state.document.commands.endGesture();
             desk.state.document.selection.select(crate);
             land      = scene.get<Terrain>(ground).terrain;
@@ -167,7 +167,7 @@ TEST("Stop puts all that play changed back as Play found it, with the history an
             resources.edit(land).heights[0] += 2.0f;
             resources.commit(land);
             moveTo(desk, ground, {0.0f, -1.0f, 0.0f});
-            made = createEntity(desk.ec, EntityKind::Sphere);
+            made = createEntity(desk.ec, EntityKind::Sphere, {});
             desk.state.document.selection.select(crate);
         }
         if (frame == 30) {
@@ -213,9 +213,9 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     Scene& scene = desk.scene();
     // The crate takes a slot that was used before, so its id is past the slot's first generation.
     scene.destroyEntity(scene.createEntity());
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId ball  = createEntity(desk.ec, EntityKind::Sphere);
-    const EntityId gone  = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
+    const EntityId ball  = createEntity(desk.ec, EntityKind::Sphere, {});
+    const EntityId gone  = createEntity(desk.ec, EntityKind::Sphere, {});
     deleteEntity(scene, desk.state, gone);
     desk.state.document.commands.endGesture();
     desk.state.document.selection.select(ball);
@@ -232,7 +232,7 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     CHECK(entityIds(scene) == atPlay);
     CHECK(desk.state.document.selection.entities().size() == 2);
     CHECK(desk.state.document.selection.active() == crate);
-    CHECK(createEntity(desk.ec, EntityKind::Cube) != gone);
+    CHECK(createEntity(desk.ec, EntityKind::Cube, {}) != gone);
 }
 
 TEST("in play, undo takes back only the session's own edits, and neither the scene nor a prefab can be saved") {
@@ -249,7 +249,7 @@ TEST("in play, undo takes back only the session's own edits, and neither the sce
     REQUIRE(desk.state.document.path == file);
     const std::string onDisk = readText(file);
 
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     desk.state.document.commands.endGesture();
     moveTo(desk, crate, {1.0f, 0.0f, 0.0f});
 
@@ -288,10 +288,10 @@ TEST("a game's restart plays the world again as Play found it, with what the gam
     openProject();
     FrameContext& ctx = desk.ec.frame;
     bench.behaviors->init(ctx);
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     const std::string authored = desk.sceneText();
     desk.play.play(ctx, desk.state);
-    const EntityId made = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId made = createEntity(desk.ec, EntityKind::Sphere, {});
     ctx.carried.value<int>() = 7;
     choose(ctx.player, [](PlayerSettings& chosen) { chosen.volume = 0.5f; });
 
@@ -318,9 +318,9 @@ TEST("Play and Stop write nothing to the project, so a terrain sculpted and a ma
     const std::filesystem::path root = openProject();
     Scene& scene = desk.scene();
     ResourceManager& resources = desk.resources();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     const MaterialHandle paint = forkMaterial(desk.ec, crate, scene.get<Mesh>(crate).material);
-    const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
+    const EntityId ground = createEntity(desk.ec, EntityKind::Terrain, {});
     const TerrainHandle land = scene.get<Terrain>(ground).terrain;
     desk.state.document.commands.endGesture();
     resources.edit(land).heights[0] += 2.0f;
@@ -345,7 +345,7 @@ TEST("a world the game reads in play leaves the authored one, its assets and its
     const std::string level = (openProject() / "level.json").string();
     Scene& scene = desk.scene();
     ResourceManager& resources = desk.resources();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     const MaterialHandle paint = forkMaterial(desk.ec, crate, scene.get<Mesh>(crate).material);
     desk.state.document.commands.endGesture();
     const std::string authored = desk.sceneText();

@@ -54,7 +54,7 @@ glm::vec2 onScreen(const FrameContext& ctx, const glm::vec3& world) {
 }
 
 EntityId placed(Desk& desk, EntityKind kind, const glm::vec3& at, const glm::vec3& scale = glm::vec3(1.0f)) {
-    const EntityId id = createEntity(desk.ec, kind);
+    const EntityId id = createEntity(desk.ec, kind, {});
     {
         EditScope<Transform> pose(desk.ec, id, "Edit Transform");
         pose->position = at;
@@ -395,7 +395,7 @@ TEST("a terrain stroke held over many frames is one undo step") {
         Desk& desk = editor.desk();
         Pointer::aimAt(desk.ec);
         if (frame == 1) {
-            ground = createEntity(desk.ec, EntityKind::Terrain);
+            ground = createEntity(desk.ec, EntityKind::Terrain, {});
             desk.state.document.commands.endGesture();
             land = desk.scene().get<Terrain>(ground).terrain;
             flat = desk.resources().get(land).heights;

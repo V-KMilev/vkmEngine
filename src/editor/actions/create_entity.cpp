@@ -403,7 +403,7 @@ void layPool(Scene& scene, const ResourceManager& resources, EntityId entity) {
 
 } // namespace
 
-EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
+EntityId createEntity(EditorCoreContext& ec, EntityKind kind, const ViewAim& aim, EntityId parent) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
@@ -413,11 +413,10 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
 
     Transform* placed = scene.tryGet<Transform>(entity);
     if (placed && !parent && kind != EntityKind::Terrain && kind != EntityKind::Sea) {
-        if (kind == EntityKind::Camera && state.shell.viewAim.known) {
-            placed->position = state.shell.viewAim.ray.origin;
-            placed->rotation = state.shell.viewAim.rotation;
+        if (kind == EntityKind::Camera && aim.known) {
+            placed->position = aim.ray.origin;
+            placed->rotation = aim.rotation;
         } else {
-            const ViewAim& aim   = state.shell.viewAim;
             const bool atSurface = ViewPlacement::place(scene, resources, entity, aim);
             const Light* light   = scene.tryGet<Light>(entity);
             const bool isLamp    = light && light->type != LightType::Directional;

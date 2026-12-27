@@ -51,14 +51,15 @@ const std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)>& entityK
 /**
  * @brief Create an entity as one undo step, and select it.
  *
- * Without a parent it goes where the view looks, but a terrain and a sea go to the origin.
+ * Without a parent it goes where @p aim looks, but a terrain and a sea go to the origin.
  *
  * @param ec     The frame.
  * @param kind   The kind to make.
+ * @param aim    A view, or an unknown one for the origin.
  * @param parent The parent. With none, a UI element goes under the selected canvas or element, or else under the first canvas that shows and is in no prefab instance, which is made when there is none. The rest goes to the top of the scene.
  * @return The new entity, or null with a toast when an effect's prefab could not be built.
  */
-EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = {});
+EntityId createEntity(EditorCoreContext& ec, EntityKind kind, const ViewAim& aim, EntityId parent = {});
 
 /**
  * @brief Whether placeAsset() makes an entity from an asset of @p type.

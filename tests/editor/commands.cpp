@@ -24,11 +24,11 @@ TEST("Unparent takes every picked entity to the top in one step, or none when a 
     Desk& desk = bench.desk;
     desk.state.project.open = true;
     const Scene& scene   = desk.scene();
-    const EntityId stack = EditorActions::createEntity(desk.ec, EntityKind::Empty);
-    const EntityId left  = EditorActions::createEntity(desk.ec, EntityKind::Empty, stack);
-    const EntityId right = EditorActions::createEntity(desk.ec, EntityKind::Empty, stack);
-    const EntityId lamp  = EditorActions::createEntity(desk.ec, EntityKind::Empty);
-    EditorActions::createEntity(desk.ec, EntityKind::Empty, lamp);
+    const EntityId stack = EditorActions::createEntity(desk.ec, EntityKind::Empty, {});
+    const EntityId left  = EditorActions::createEntity(desk.ec, EntityKind::Empty, {}, stack);
+    const EntityId right = EditorActions::createEntity(desk.ec, EntityKind::Empty, {}, stack);
+    const EntityId lamp  = EditorActions::createEntity(desk.ec, EntityKind::Empty, {});
+    EditorActions::createEntity(desk.ec, EntityKind::Empty, {}, lamp);
     REQUIRE(EditorActions::saveAsPrefab(desk.ec, lamp));
     const EntityId bulb = scene.get<Hierarchy>(lamp).firstChild();
     REQUIRE(bulb);

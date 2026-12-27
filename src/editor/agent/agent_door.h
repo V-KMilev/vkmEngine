@@ -58,6 +58,9 @@ class AgentDoor {
             std::unique_ptr<Platform::LocalConnection> connection;
             std::string                                name;  ///< Empty until its first call.
             std::unique_ptr<LogTail>                   log;   ///< The lines of this run that it has not read yet.
+            AgentWork                                  work;  ///< What is left of the tool that it called last. Empty between two calls.
+            std::chrono::steady_clock::time_point      end;   ///< AgentCall::end of that call.
+            std::optional<std::string>                 scene; ///< Document::path as of its last answer, which gave it the numbers of that scene's entities. None before that.
         };
 
     private:
@@ -73,7 +76,10 @@ class AgentDoor {
         /// Let in who has called.
         void welcome();
 
-        /// Run the tools that @p guest has called, and send it the answers.
+        /// Go on with the tool of each agent, and forget those that have gone.
+        void serveAll(EditorCoreContext& ec, BuildController& build);
+
+        /// Go on with the tool that @p guest has called, or run the next one.
         void serve(EditorCoreContext& ec, Guest& guest);
 
     private:

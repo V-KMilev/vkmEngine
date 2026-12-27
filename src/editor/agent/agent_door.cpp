@@ -183,21 +183,27 @@ void AgentDoor::close() {
 
 void AgentDoor::welcome() {
     while (auto connection = m_listener->accept()) {
-        m_guests.push_back({std::move(connection), {}, std::make_unique<LogTail>()});
+        m_guests.push_back({std::move(connection), {}, std::make_unique<LogTail>(), {}});
         m_guests.back().log->open(Log::filePath(), Log::runStart());
     }
 }
 
 void AgentDoor::serve(EditorCoreContext& ec, Guest& guest) {
-    while (const auto line = guest.connection->receive()) {
+    AgentCall call{ec, *guest.log};
+    const auto send = [&guest](AgentAnswer answer) {
+        guest.work = std::move(answer.later);
+        if (!guest.work) guest.connection->send(lineOf({{TEXT, answer.text}, {REFUSED, answer.refused}}));
+    };
+    if (guest.work) send(guest.work(call));
+    while (!guest.work) {
+        const auto line = guest.connection->receive();
+        if (!line) return;
         try {
             const json asked = parseJson(*line);
             const std::string name = asked.at(AGENT);
             if (guest.name.empty()) LOG_INFO("%s works in this project now", name.c_str());
             guest.name = name;
-            AgentCall call{ec, *guest.log};
-            const AgentAnswer answer = runAgentTool(call, asked.at(TOOL), asked.at(GIVEN));
-            guest.connection->send(lineOf({{TEXT, answer.text}, {REFUSED, answer.refused}}));
+            send(runAgentTool(call, asked.at(TOOL), asked.at(GIVEN)));
         } catch (const json::exception& error) {
             LOG_ERROR("Hanging up on what is no AgentCaller: %s", error.what());
             guest.connection->close();

@@ -384,7 +384,7 @@ TEST("an asset given to an entity is one step, and a pairing that does not fit i
     AssetFolder::project().open();
     Scene& scene = desk.scene();
     ResourceManager& resources = desk.resources();
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {});
     desk.state.document.commands.endGesture();
     const MaterialHandle brick = copyMaterial(
         resources,
@@ -403,7 +403,7 @@ TEST("an asset given to an entity is one step, and a pairing that does not fit i
     CHECK(scene.get<Mesh>(cube).material == brick);
 
     // Every drop target asks assignsTo first, so assignAsset never gets a pairing that is refused.
-    const EntityId speaker = createEntity(desk.ec, EntityKind::AudioSource);
+    const EntityId speaker = createEntity(desk.ec, EntityKind::AudioSource, {});
     desk.state.document.commands.endGesture();
     CHECK(!assignsTo(AssetType::AudioClip, scene, cube));
     CHECK(!assignsTo(AssetType::Texture, scene, cube));
@@ -526,7 +526,7 @@ TEST("the Assets window lists an asset once it is added or renamed, a prefab too
 
     openRow("Prefabs");
     CHECK(look().words.find("No prefabs yet") != std::string::npos);
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     desk.state.document.commands.endGesture();
     REQUIRE(saveAsPrefab(desk.ec, crate));
     desk.state.document.commands.endGesture();
@@ -567,7 +567,7 @@ TEST("an asset in use is never deleted, and one nothing uses goes with the histo
     CHECK(!AssetUse::isUsed(AssetType::Texture, image.key, scene, resources));
     CHECK(!AssetUse::isUsed(AssetType::Font, lettered.key, scene, resources));
 
-    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId holder = createEntity(desk.ec, EntityKind::Empty, {});
     Mesh drawn;
     drawn.material = used;
     scene.add(holder, drawn);
