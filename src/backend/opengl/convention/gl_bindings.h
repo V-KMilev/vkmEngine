@@ -51,6 +51,11 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      DECAL_MATERIALS,       25, SSBO_DECAL_MATERIALS,                The frame decal materials: factors and layer of the decal arrays)           \
     X(SSBOBindingPoints,      DECAL_CELLS,           26, SSBO_DECAL_CELLS,                    Per decal cell: a bit per decal that may reach it and its summary bits)     \
     X(SSBOBindingPoints,      OUTLINE_RIMS,          27, SSBO_OUTLINE_RIMS,                   The frame outline rims: object and width and color (GLOutlinePass))         \
+    X(SSBOBindingPoints,      LEVEL_WATERS,          28, SSBO_LEVEL_WATERS,                   The waters round the eye that lie level (GLLevelWaters))                    \
+    X(SSBOBindingPoints,      SNOW_DRAWN,            28, SSBO_SNOW_DRAWN,                     What of it a frame draws (GLSnow) - no program reads the waters too)        \
+    X(SSBOBindingPoints,      SNOW_GROUND,           29, SSBO_SNOW_GROUND,                    What snow lies on round the eye (GLSnowGround))                             \
+    X(SSBOBindingPoints,      SNOW_KNOTS,            30, SSBO_SNOW_KNOTS,                     What the surface of deep snow hangs on (GLSnow))                            \
+    X(SSBOBindingPoints,      SNOW_BLOCKS,           31, SSBO_SNOW_BLOCKS,                    The cells between those (GLSnow))                                           \
     X(ShadowTextureSlots,     ATLAS_2D,              11, SHADOW_SLOT_ATLAS_2D,                Tiled 2D depth atlas (sampler2DShadow))                                     \
     X(ShadowTextureSlots,     CUBE,                  12, SHADOW_SLOT_CUBE,                    Point-light depth cubes: a layer each (samplerCubeArrayShadow))             \
     X(ShadowTextureSlots,     SUN_LAYERS,            5,  SHADOW_SLOT_SUN_LAYERS,              The sun cascades fixed casters: a layer each (sampler2DShadow))             \
@@ -81,6 +86,7 @@ namespace Vkm::Engine {
     X(CloudTextureSlots,      COVER,                 13, CLOUD_SLOT_COVER,                    Where clouds stand (u_cloudCover) - GRADING unit: the composite reads no light)\
     X(WeatherTextureSlots,    OPEN_SKY,              17, WEATHER_SLOT_OPEN_SKY,               The heights rain falls on (u_openSky) - ENV_CUBE unit: a cube stands beside it)\
     X(WeatherTextureSlots,    SHELTER,               0,  WEATHER_SLOT_SHELTER,                What keeps off what falls (u_shelter) - a free material unit)              \
+    X(WeatherTextureSlots,    SNOW,                  31, WEATHER_SLOT_SNOW,                   How high deep snow stands (u_snow) - RIPPLES unit: drawn after the water)  \
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
@@ -223,6 +229,8 @@ namespace GLBindings {
 #undef VKM_GL_BINDING_SSBO
         return highest;
     }
+
+    static_assert(highestSSBOBinding() < 32, "Desktop drivers that have 32 storage-buffer binding points would be refused");
 
     // The boundaries between the families, checked: a unit goes wrong only by meeting another.
     static_assert(

@@ -15,6 +15,7 @@ namespace Vkm::Engine {
 class GLAssetMirror;
 class GLDecalBins;
 class GLWater;
+class GLSnow;
 class GLForwardPrograms;
 class GLInstanceBatcher;
 class GLIrradianceVolume;
@@ -70,6 +71,7 @@ struct LitRuns {
     bool                   baked   = false;    ///< A static run reads the lightmaps: the frame's opaque bucket.
     const GLWater*         water   = nullptr;  ///< Draws a water run with the water program; null draws it as its material.
     bool                   grids   = false;    ///< Draws the water under waves after the runs, on its grids: the opaque bucket's call.
+    const GLSnow*          snow    = nullptr;  ///< Draws the deep snow after them all: the opaque bucket's call.
     bool                   culled  = true;     ///< Back faces culled, but a double-sided material's; off, every face drawn.
     bool                   blended = false;    ///< Blended: a double-sided material culled too, its far side drawn first.
     const GLOcclusionCull* shown   = nullptr;  ///< The batch's occlusion cull while one runs; each draw submits what it shows.

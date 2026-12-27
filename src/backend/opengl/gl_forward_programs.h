@@ -63,6 +63,9 @@ class GLForwardPrograms {
         /// The water program (InstanceDraw::water): shaders/opengl/scene/forward/water.
         Vkm::OpenGL::Shader& water();
 
+        /// The program that draws deep snow (GLSnow::draw): the plain one, whose vertex stage places it.
+        Vkm::OpenGL::Shader& snow();
+
     private:
         /// Every variant: whole and plain, static, posed and baked; the static and the posed laying decals from their cells; layered; and water.
         struct Programs {

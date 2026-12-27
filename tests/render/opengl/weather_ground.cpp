@@ -1,14 +1,18 @@
 // What the weather brings to the ground in the picture: rain and snow in the open, by its edge alone under a roof, and none through a house.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "core/frame/weather/wind.h"
+#include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/settings/environment.h"
@@ -66,6 +70,44 @@ struct Court {
         return left;
     }
 };
+
+struct Step {
+    std::function<void()> change;
+    int                   frames = 0;     ///< That pass at the least before the next step.
+    bool                  rests  = true;  ///< Whether the next one waits until the renderer has worked out what this changed, and a frame has shown it.
+};
+
+// Plays @p steps, in frames of @p ticks.
+void playThrough(Screen& screen, const std::vector<Step>& steps, int ticks) {
+    constexpr int SHOWN = 3;
+    int passed = 0, rested = 0;
+    size_t next = 0;
+    screen.play(100 * SHOWN * static_cast<int>(steps.size()), [&](int) {
+        ++passed;
+        rested = screen.readiness().rests ? rested + 1 : 0;
+        const Step last = next > 0 ? steps[next - 1] : Step{};
+        if ((last.rests && rested < SHOWN) || passed < last.frames) return;
+        if (next == steps.size()) return screen.finish();
+        steps[next++].change();
+        passed = rested = 0;
+    }, ticks);
+}
+
+float darker(float wet, float dry) {
+    return 1.0f - wet / dry;
+}
+
+// The gray stone drinks away nearly half of its color, and the film on it adds a sixth of the sky. That leaves it a tenth darker, of which this is the half.
+constexpr float DARKENS = 0.05f;
+constexpr float STRAYS  = 0.03f;  // The clouds that rain are a little darker, and what stays dry with them.
+
+// How much of the red wall a place of the gray floor mirrors, in steps of 255.
+float redness(const glm::vec3& floor) {
+    return floor.x - floor.y;
+}
+
+constexpr float MIRRORS = 30.0f;  // Less than a third of what wet ground mirrors of that wall, and still red to anybody.
+constexpr float DRY     = 5.0f;   // Dry ground mirrors no more of it.
 
 // The share of a wall of one color that thin bright lines cross: haze that drifts before it is wider than they are.
 float streaksOn(const Picture& frame, const Rect& wall) {
@@ -330,7 +372,38 @@ TEST("fog hides what stands in the open, and not what stands under a roof with t
     CHECK(roofed > 0.8f);
 }
 
-TEST("snow whitens what faces up in the open and no wall, and leaves the ground bare under a roof but for a little that is blown in") {
+TEST("none of the snow that a gale blows over a roof shows on its underside, but what blows before the roof does, and so does a fog that lies indoors") {
+    struct Seen { float underside, post; };
+    // How bright the air is before black things: the underside of the roof 3 m from its front edge, and a post at that edge.
+    const auto from = [](float z, float fogIndoors) {
+        Court court(0.5f);
+        // Black at every angle.
+        const MaterialHandle black = material(court.screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f);
+        court.stand(black, {ROOFED, 3.88f, 0.0f}, {7.0f, 0.04f, 12.0f});
+        court.stand(black, {ROOFED + 1.5f, 2.0f, 6.1f}, {0.5f, 4.0f, 0.1f});
+        WeatherSettings& weather = court.scene.environment().weather;
+        weather.fog        = fogIndoors;
+        weather.fogIndoors = 1.0f;
+        weather.windSpeed  = 30.0f;
+        const glm::vec3 at(ROOFED, 1.0f, z), underside(ROOFED, 3.86f, 3.0f);
+        Transform& pose = court.scene.get<Transform>(court.eye);
+        pose.position = at;
+        pose.rotation = glm::quatLookAt(glm::normalize(underside - at), glm::vec3(0.0f, 1.0f, 0.0f));
+        const Picture frame = court.after(0.0f, 1.0f);
+        const auto light = [&](const glm::vec3& point) { return luminance(frame.mean(Rect::around(pixelOf(court.scene, court.eye, point), 6))); };
+        return Seen{light(underside), light({ROOFED + 1.5f, 2.5f, 6.15f})};
+    };
+    const float under   = from(5.5f, 0.0f).underside;
+    const float indoors = from(5.5f, 0.7f).underside;
+    const Seen  outside = from(12.0f, 0.0f);
+    std::printf("  %.1f on the underside from under it and %.1f with fog indoors; from the open %.1f, and %.1f on the post\n", under, indoors, outside.underside, outside.post);
+    CHECK(under < 1.0f);
+    CHECK(indoors > 20.0f);
+    CHECK(outside.post > 20.0f);
+    CHECK(outside.underside > 0.7f * outside.post);
+}
+
+TEST("snow whitens what faces up in the open and no wall, and under a roof the ground by its edge alone, less the farther in") {
     const auto left = [](float snow) {
         Court court(0.05f);
         const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
@@ -338,21 +411,67 @@ TEST("snow whitens what faces up in the open and no wall, and leaves the ground 
         const MaterialHandle gray = material(court.screen.resources(), "test:gray", glm::vec3(0.5f), 0.8f);
         showPosed(court.scene, court.screen.resources(), place(court.scene, court.shapes.cube, gray, {OPEN - 2.0f, 0.5f, 3.0f}));
         const Picture frame = court.after(0.0f, snow);
-        // Along the roof's edge, 0.2 m inside it.
-        float edge = 0.0f;
-        constexpr int STEPS = 12;
-        for (int i = 0; i < STEPS; ++i) {
-            edge += frame.mean(Rect::around(pixelOf(court.scene, court.eye, {ROOFED + 3.3f, 0.0f, 0.5f * static_cast<float>(i)}), 2)).y / STEPS;
-        }
+        // Along the roof's edge, so far inside it.
+        const auto inside = [&](float in) {
+            float light = 0.0f;
+            constexpr int STEPS = 8;
+            for (int i = 0; i < STEPS; ++i) {
+                light += frame.mean(Rect::around(pixelOf(court.scene, court.eye, {ROOFED + 3.5f - in, 0.0f, 0.5f * static_cast<float>(i)}), 2)).y / STEPS;
+            }
+            return light;
+        };
         const float wall = frame.mean(Rect::around(pixelOf(court.scene, court.eye, {OPEN, 1.8f, -1.9f}), 20)).y;
-        return glm::vec4(court.floorAt(frame, OPEN, 3.0f).y, court.floorAt(frame, ROOFED, 3.0f).y, edge, wall);
+        const float top  = frame.mean(Rect::around(pixelOf(court.scene, court.eye, {OPEN - 2.0f, 1.0f, 3.0f}), 6)).y;
+        return std::array{court.floorAt(frame, OPEN, 3.0f).y, wall, inside(0.2f), inside(1.2f), inside(1.8f), top};
     };
-    const glm::vec4 lighter = left(1.0f) - left(0.0f);
-    std::printf("  lighter by %.0f in the open, %.0f under the roof, %.0f by its edge and %.0f on the wall\n", lighter.x, lighter.y, lighter.z, lighter.w);
-    CHECK(lighter.x > 60.0f);
-    CHECK(lighter.y < 0.05f * lighter.x);
-    CHECK(lighter.z < 0.25f * lighter.x);
-    CHECK(lighter.w < 0.1f * lighter.x);
+    const auto bare  = left(0.0f);
+    const auto white = left(1.0f);
+    const auto lighter = [&](size_t place) { return white[place] - bare[place]; };
+    const float figure = darker(white[5], bare[5]);
+    std::printf("  lighter by %.0f in the open and %.0f on the wall, and by %.0f, %.0f and %.0f farther and farther under the roof, and a figure darker by %.2f\n", lighter(0), lighter(1), lighter(2), lighter(3), lighter(4), figure);
+    CHECK(lighter(0) > 60.0f);
+    CHECK(lighter(1) < 0.1f * lighter(0));
+    CHECK(lighter(3) < 0.75f * lighter(2));
+    CHECK(lighter(4) < 0.05f * lighter(0));
+    CHECK(std::abs(figure) < STRAYS);
+}
+
+TEST("deep snow stands up a wall and buries what is low, on the ground and on a table, and lies neither on a post, which is too small for it, nor in the air between a bench's back and a wall, nor under a roof nor on water") {
+    struct Seen { float low, high, roofed, buried, onTable, overPost, behindBack, water; };
+    const auto with = [](float deep) {
+        Court court(0.05f);
+        const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+        for (const float x : {OPEN, ROOFED}) court.stand(dark, {x, 1.5f, -2.0f}, {5.0f, 3.0f, 0.2f});
+        court.stand(dark, {OPEN - 2.0f, 0.75f, 4.5f}, {0.9f, 0.04f, 0.9f});
+        court.stand(dark, {OPEN - 2.0f, 0.97f, 4.4f}, {0.3f, 0.4f, 0.2f});
+        court.stand(dark, {OPEN + 1.5f, 0.1f, 2.5f}, {0.4f, 0.2f, 0.4f});
+        court.stand(dark, {OPEN - 1.0f, 0.75f, 2.5f}, {0.2f, 1.5f, 0.2f});
+        court.stand(dark, {OPEN + 1.5f, 0.6f, -1.65f}, {1.2f, 1.2f, 0.06f});
+        const EntityId pond = place(court.scene, court.screen.resources().add(engineShape(EngineShapes::PLANE), "test:plane"), dark, {OPEN, 0.02f, 5.5f}, {2.5f, 1.0f, 2.5f});
+        court.scene.add(pond, Water{});
+        court.scene.environment().weather.snowDepth = deep;
+        const Picture frame = court.after(0.0f, 0.0f);
+        const auto at = [&](const glm::vec3& world) { return frame.mean(Rect::around(pixelOf(court.scene, court.eye, world), 3)).y; };
+        return Seen{
+            at({OPEN, 0.2f, -1.9f}), at({OPEN, 1.0f, -1.9f}), at({ROOFED, 0.2f, -1.9f}),
+            at({OPEN + 1.5f, 0.1f, 2.7f}), at({OPEN - 2.0f, 0.97f, 4.5f}), at({OPEN - 1.0f, 1.65f, 2.5f}),
+            at({OPEN + 1.5f, 1.4f, -1.7f}), at({OPEN, 0.02f, 5.0f})
+        };
+    };
+    const Seen bare = with(0.0f);
+    const Seen deep = with(0.5f);
+    std::printf(
+        "  lighter by %.0f and %.0f on the wall, %.0f under the roof, %.0f on what is low, %.0f on what lies on the table, %.0f over the post, %.0f behind the bench's back and %.0f on the water\n",
+        deep.low - bare.low, deep.high - bare.high, deep.roofed - bare.roofed, deep.buried - bare.buried, deep.onTable - bare.onTable, deep.overPost - bare.overPost, deep.behindBack - bare.behindBack, deep.water - bare.water
+    );
+    CHECK(deep.low - bare.low > 60.0f);
+    CHECK(deep.buried - bare.buried > 60.0f);
+    CHECK(deep.onTable - bare.onTable > 60.0f);
+    CHECK(deep.high - bare.high < 20.0f);
+    CHECK(std::abs(deep.roofed - bare.roofed) < 20.0f);
+    CHECK(std::abs(deep.overPost - bare.overPost) < 20.0f);
+    CHECK(std::abs(deep.behindBack - bare.behindBack) < 20.0f);
+    CHECK(std::abs(deep.water - bare.water) < 20.0f);
 }
 
 TEST("flakes fall before a dark wall, and hide some of it") {

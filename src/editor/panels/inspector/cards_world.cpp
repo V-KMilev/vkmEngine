@@ -1,5 +1,6 @@
 #include "panels/inspector/cards.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -11,6 +12,7 @@
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
 #include "ecs/scene.h"
+#include "core/frame/visibility.h"
 #include "core/frame/water/swell.h"
 #include "core/frame/water/water_data.h"
 #include "editor_state.h"
@@ -117,6 +119,7 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
             weather.row<&WeatherSettings::fog>();
             weather.row<&WeatherSettings::rain>();
             weather.row<&WeatherSettings::snow>();
+            weather.slider<&WeatherSettings::snowDepth>("%.2f m");
             weather.row<&WeatherSettings::lightning>();
             weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
             weather.row<&WeatherSettings::windDirection>("%.0f deg");

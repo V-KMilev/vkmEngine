@@ -13,6 +13,9 @@ layout(location = ATTR_LIGHTMAP_UV) in vec2 aLightmapUV;  ///< The static layout
 #ifdef BAKED
 #include "lightmap.glsl"
 #endif
+#ifdef DEEP_SNOW
+#include "snow_surface.glsl"
+#endif
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -24,6 +27,9 @@ flat out uint vFade;          ///< How the eye's draw fades it (fade.glsl).
 flat out uint vLandsOn;       ///< Which decals land on it (objectLandsOn).
 flat out vec3 vTint;          ///< What its albedo is multiplied by (objectColor).
 flat out uint vHoldsWater;    ///< Whether puddles stand on it (objectHoldsWater).
+#ifdef DEEP_SNOW
+flat out uint vIsSnow;        ///< Snow that lies deep, and no mesh.
+#endif
 #ifdef BAKED
 out vec2      vLightmapUV;    ///< Where in its lightmap page.
 flat out int  vLightmapPage;  ///< Which page, -1 for none.
@@ -32,7 +38,32 @@ flat out int  vLightmapPage;  ///< Which page, -1 for none.
 // Bit-exact with the depth prepass, so that the two agree under GLDepth::EYE_TEST_EQUAL.
 invariant gl_Position;
 
+#ifdef DEEP_SNOW
+void layOutSnow() {
+    vec4 place;
+    const bool drawn = snowPlace(place, vNormal);
+    vWorldPos   = place.xyz;
+    vUV         = vec2(0.0);
+    vTangent    = vec3(1.0, 0.0, 0.0);
+    vHandedness = 1.0;
+    vViewmodel  = 0u;
+    vFade       = snowFade();
+    vLandsOn    = 0u;
+    vTint       = vec3(1.0);
+    vHoldsWater = 0u;
+    vIsSnow     = 1u;
+    gl_Position = snowClip(place, drawn);
+}
+#endif
+
 void main() {
+#ifdef DEEP_SNOW
+    if (onSnow()) {
+        layOutSnow();
+        return;
+    }
+    vIsSnow = 0u;
+#endif
     const mat4 model = instanceModel();
     vec4 worldPos = instanceWorldPosition();
 #ifdef SKINNED

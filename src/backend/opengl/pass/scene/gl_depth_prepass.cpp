@@ -11,6 +11,7 @@
 #include "convention/gl_depth.h"
 #include "frame/gl_object_buffer.h"
 #include "frame/gl_skin_palette.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/water/gl_water.h"
 #include "system/render/render_view.h"
 
@@ -27,10 +28,12 @@ void GLDepthPrepass::execute(GLFrameContext& ctx) {
     ctx.sceneRender.clearForFrame();
     ctx.sceneRender.bindGBufferPass();
     bindInputs(ctx);
+    if (ctx.snow.lies()) ctx.snow.look();
 
     if (!ctx.occlusion) {
         drawBatch(ctx, ctx.opaqueBatch, nullptr, GLOcclusionCull::Set::Shown);
         drawGrids(ctx);
+        drawSnow(ctx);
         return;
     }
 
@@ -39,6 +42,7 @@ void GLDepthPrepass::execute(GLFrameContext& ctx) {
     drawGrids(ctx);
     ctx.occlusion->cullAgainst(ctx.sceneRender, ctx.view.sceneWidth(), ctx.view.sceneHeight());
     drawBatch(ctx, ctx.opaqueBatch, ctx.occlusion, GLOcclusionCull::Set::Revealed);
+    drawSnow(ctx);
 }
 
 void GLDepthPrepass::layDepth(GLFrameContext& ctx, const GLInstanceBatcher& batch) {
@@ -103,6 +107,12 @@ void GLDepthPrepass::drawGrids(GLFrameContext& ctx) {
         ctx.water.drawGrid(grid, m_waterShader);
     }
     Vkm::OpenGL::setFaceCulling(true);
+}
+
+void GLDepthPrepass::drawSnow(GLFrameContext& ctx) {
+    if (!ctx.snow.lies()) return;
+    m_shader.bind();
+    ctx.snow.draw(m_shader);
 }
 
 } // namespace Vkm::Engine

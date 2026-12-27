@@ -40,8 +40,8 @@ TEST("the GPU's wind is Wind::at's, and it moves no point of a plant out of the 
             weather.seconds       = 0.3 * moment;
             weather.wind.velocity = velocity;
             weather.wind.gusts    = 1.0f;
-            weather.wind.travel   = seconds * glm::dvec2(weather.wind.velocity);
-            block.update(weather, seconds, glm::vec3(0.0f));
+            weather.wind.travel   = weather.seconds * glm::dvec2(velocity);
+            block.update(weather, {}, glm::vec3(0.0f), false);
             const std::vector<glm::vec4> read = probes.run("wind", rows);
             for (int i = 0; i < POINTS; ++i) {
                 const glm::vec3  at(rows[i]);

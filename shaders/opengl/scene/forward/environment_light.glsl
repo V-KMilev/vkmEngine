@@ -11,6 +11,10 @@
 
 layout(binding = IBL_SLOT_PREFILTER) uniform samplerCube u_prefilter;  ///< Roughness-prefiltered specular.
 
+#ifdef DEEP_SNOW
+const vec3 SNOW_BOUNCES = vec3(0.35);  ///< Snow that lies deep lights its own hollows as if it were no brighter: as bright as it is, it would show no shape under a closed sky.
+#endif
+
 /// The diffuse light @p irradiance gives @p s, @p kD its share once the specular has taken its own; the program's own.
 vec3 environmentDiffuse(Surface s, vec3 irradiance, vec3 kD);
 
@@ -41,9 +45,8 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     // Horizon occlusion drops reflections a normal map turns below the geometric surface.
     float horizon = min(1.0 + dot(R, Ng), 1.0);
 
-    // Where a rough lobe peaks: GGX's dominant direction bends from R toward N as roughness grows (Lagarde and de Rousiers, 4.9.3), so that a rough floor at grazing does not reflect the bright horizon. The coat reflects off its smooth top (Rc).
-    float rdA = s.roughness * s.roughness;
-    vec3  Rd  = normalize(mix(N, R, (1.0 - rdA) * (sqrt(1.0 - rdA) + rdA)));
+    // The coat reflects off its smooth top (Rc).
+    vec3 Rd = lobePeak(N, R, s.roughness * s.roughness);
 
     // The single-scatter part, dimmed by a coat's Fresnel and a sheen's share, plus the coat's mirror, each by its share of the one trace. Not occluded: a trace that hits has found the occluder itself.
     vec3  reflectWeight = FssEss;
@@ -124,7 +127,11 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     vec3 diffuseIBL  = environmentDiffuse(s, irradiance, kD);
     vec3 specularIBL = prefiltered * FssEss + FmsEms * irradiance;
 
-    vec3 ambient = diffuseIBL * multiBounceOcclusion(ao, s.albedo) + specularIBL * specOcc;
+    vec3 bounces = s.albedo;
+#ifdef DEEP_SNOW
+    if (vSnowDeep > -0.5) bounces = min(bounces, SNOW_BOUNCES);
+#endif
+    vec3 ambient = diffuseIBL * multiBounceOcclusion(ao, bounces) + specularIBL * specOcc;
     specularPart = specularIBL * specOcc;
 
     // A sheen takes its share before the base: its directional albedo of the irradiance, as a lobe as broad as cloth's gathers nearly what a diffuse one does.

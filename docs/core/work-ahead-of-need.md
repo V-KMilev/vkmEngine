@@ -28,7 +28,7 @@ The lanes run in the order of the frame, so the earlier ones are served first:
    - The images' lane sends up the pictures that the splash and the loading screen draw. It runs first, as these pictures cover the checks and the uploads after it.
    - The programs' lane checks the programs built at startup, as the driver finishes them. Under the splash it stops once a check took longer than the budget, as the driver then builds each program only when it is asked for.
    - The assets' lane sends assets up, before the frame's draws that read them.
-   - The backend's own lane runs after the frame's draw: the sky's bake, the stand-ins, then a covered world's objects and its warming.
+   - The backend's own lane runs after the frame's draw: the sky's bake, the clouds and the ground under the snow, the stand-ins, then a covered world's objects and its warming.
    - The captures' lane runs last (`GLBackend::runBakes`), so it captures what the lane before it made ready in the same frame.
 4. `SceneChange`'s, after the stages. So a scene's build under the loading screen takes what the others leave.
 5. The Engine's own, last, which builds the prefabs that a server spawned (`Net/Spawns`).

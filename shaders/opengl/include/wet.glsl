@@ -50,9 +50,9 @@ float rainReaches(vec3 p, vec3 Ng) {
 /// Wets the surface @p s of normal @p N at @p p, on geometry that faces @p Ng, where open ground is as wet as @p ground. Puddles stand on it where it @p holds them. Returns the slope over which a light spreads as the water is too fine to be seen: x the sun's, y a lamp's.
 vec2 wetSurface(inout Surface s, inout vec3 N, vec3 p, vec3 Ng, float ground, bool holds) {
     const float facing = mix(0.4, 1.0, smoothstep(0.0, 0.7, Ng.y)) * smoothstep(-0.5, -0.1, Ng.y);
-    const float open   = surfaceOpenToSky(p, Ng) * facing;
-    float wet = ground * open;
-    if (wet <= 0.0) return 0.0;
+    if (ground * facing <= 0.0) return vec2(0.0);
+    const float open = rainReaches(p, Ng);
+    if (open <= 0.0) return vec2(0.0);
 
     // Level ground holds water: first its joints and hollows, then its low places.
     const float stands = standsOut(s, N, Ng) - 0.75;

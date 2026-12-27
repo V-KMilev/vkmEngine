@@ -36,8 +36,10 @@ struct WeatherUBO {
     glm::vec4                               cover   = glm::vec4(0.0f);  ///< x: Clouds::cover of ShownClouds::newest. y: its Clouds::shade(). zw: how far the air has moved along X and Z, in tiles of BLOWN_TILE.
     glm::vec4                               before  = glm::vec4(0.0f);  ///< xy: the same of ShownClouds::last. z: ShownClouds::left. w: unused.
     glm::vec4                               rain    = glm::vec4(0.0f);  ///< x: how hard it rains. y: WeatherGround::wet. z: WeatherGround::pools. w: the clock of the rings on the puddles, in seconds.
-    glm::vec4                               snow    = glm::vec4(0.0f);  ///< x: WeatherGround::snow. yzw: unused.
-    glm::vec4                               air     = glm::vec4(0.0f);  ///< WeatherData::haze(): x falling, y fog, z blown. w: Wind::strength().
+    glm::vec4                               snow    = glm::vec4(0.0f);  ///< x: WeatherGround::snow. y: 1 where GLSnow::knowsGround(). zw: unused.
+    glm::vec4                               air     = glm::vec4(0.0f);  ///< x: Haze::falling. y: Haze::blown. z: Wind::strength(). w: Haze::onlyOutdoors().
+    glm::vec4                               fog     = glm::vec4(0.0f);  ///< x: Haze::fog. y: WeatherSettings::fogHeight. z: 1 over WeatherSettings::fogFalloff. w: Haze::indoors.
+    glm::vec4                               tint    = glm::vec4(0.0f);  ///< rgb: WeatherSettings::fogColor. w: unused.
     glm::vec4                               flash   = glm::vec4(0.0f);  ///< xyz: toward the strike in the clouds, of length 1. w: how brightly it lights the eye's place; 0 for no flash.
     glm::vec4                               strike  = glm::vec4(0.0f);  ///< xy: the way to it along X and Z, in meters. z: how bright it is itself. w: a number of its own, above 0 for one that falls to the ground and below 0 for one that stays in the clouds.
 };
@@ -69,8 +71,9 @@ class GLWeather {
          * @param weather The scene's, at the frame's moment.
          * @param clouds  Those that the sky shows of it, whose shade lies on the ground.
          * @param eye     Where it is seen from.
+         * @param ground  GLSnow::knowsGround().
          */
-        void update(const WeatherData& weather, double seconds, const glm::vec3& eye);
+        void update(const WeatherData& weather, const ShownClouds& clouds, const glm::vec3& eye, bool ground);
 
         /// Bind still air.
         void bindStill() const;

@@ -17,11 +17,13 @@ constexpr double DRIES   = 90.0;
 constexpr double FILLS   = 45.0;
 constexpr double DRAINS  = 240.0;
 constexpr double WHITENS = 60.0;
+constexpr double DEEPENS = 90.0;
 constexpr double MELTS   = 180.0;
 constexpr double WASHES  = 40.0;  // Snow, in a downpour.
 
-constexpr float SOAKS = 0.15f;          // A rain this hard wets the ground whole.
-constexpr float SEEN  = 1.0f / 255.0f;  // A picture shows no smaller share of anything.
+constexpr float SOAKS = static_cast<float>(WETS / DRIES);  // A rain this hard wets the ground whole: it brings as much as dries off in the same time.
+constexpr float WHOLE = 0.02f;                             // Snow this deep leaves nothing bare, in meters.
+constexpr float SEEN  = 1.0f / 255.0f;                     // A picture shows no smaller share of anything, nor a depth of so many meters.
 
 float toward(float from, float to, double seconds, double rises, double sinks) {
     const double left = std::exp(-std::max(seconds, 0.0) / (to > from ? rises : sinks));
@@ -32,16 +34,20 @@ float toward(float from, float to, double seconds, double rises, double sinks) {
 } // namespace
 
 WeatherGround WeatherGround::under(const WeatherSettings& weather) {
-    const float open = 1.0f - weather.snow;
-    return {glm::smoothstep(0.0f, SOAKS, weather.rain), weather.rain, (1.0f - open * open) * (1.0f - weather.rain)};
+    const float open  = 1.0f - weather.snow;
+    const float white = std::max(1.0f - open * open, glm::smoothstep(0.0f, WHOLE, weather.snowDepth));
+    const float keeps = 1.0f - weather.rain;
+    return {glm::smoothstep(0.0f, SOAKS, weather.rain), weather.rain, keeps * white, keeps * weather.snowDepth};
 }
 
 WeatherGround WeatherGround::after(const WeatherSettings& weather, double seconds) const {
     const WeatherGround last = under(weather);
+    const double melts = glm::mix(MELTS, WASHES, static_cast<double>(weather.rain));
     return {
         toward(wet, last.wet, seconds, WETS, DRIES),
         toward(pools, last.pools, seconds, FILLS, DRAINS),
-        toward(snow, last.snow, seconds, WHITENS, glm::mix(MELTS, WASHES, static_cast<double>(weather.rain))),
+        toward(snow, last.snow, seconds, WHITENS, melts),
+        toward(deep, last.deep, seconds, DEEPENS, melts),
     };
 }
 

@@ -155,6 +155,7 @@ GLBackend::GLBackend()
     m_lane.add({*this, &GLBackend::columnsNext, &GLBackend::columnsRun}, 0, "Render/Columns");
     m_lane.add({m_sky.clouds(), &GLClouds::next, &GLClouds::run}, 1, "Render/Clouds");
     m_lane.add({m_sky, &GLSky::next, &GLSky::run}, 1, "Render/Sky");
+    m_lane.add({*this, &GLBackend::snowNext, &GLBackend::snowRun}, 1, "Render/Snow");
     m_lane.add({*this, &GLBackend::standInsNext, &GLBackend::standInsRun}, 3, "Render/StandIns");
     m_lane.add({*this, &GLBackend::objectsNext, &GLBackend::objectsRun}, 3, "Render/Objects");
     m_lane.add({*this, &GLBackend::placesNext, &GLBackend::placesRun}, 3, "Render/Places");
@@ -418,9 +419,11 @@ void GLBackend::drawStandIns() {
     const RenderView& standIns = m_standIns.view();
     const WorldSource source{standIns, m_standIns.mirror(), m_standIns.objects(), m_standIns.plan(), m_standIns.lightmaps(), {}};
     drawWorld(source, m_standIns.listed(), GLFrameContext::Draw::StandIns, false);
-    // Its water and its light are not the world's.
+    // Its water, its light and what lies open there are not the world's. Its snow is drawn a slice after it is worked out.
     m_water.forget();
     m_exposurePass.forget();
+    m_shadowPlan.forgetOpenSky();
+    if (!m_standIns.underWay()) m_snow.forget();
 
     const uint8_t bakes = m_standIns.bakes();
     if (bakes == GLStandIns::NO_BAKES) return;
@@ -446,6 +449,17 @@ uint64_t GLBackend::warmingRun(uint64_t most) {
     const std::vector<uint32_t>& slice = m_warming.slice(*view.objects, most);
     drawWorld(worldOf(view), slice, GLFrameContext::Draw::Warming, false);
     return slice.size();
+}
+
+std::optional<FrameJob::Piece> GLBackend::snowNext() {
+    // It followed the world that the frame drew.
+    return m_kind == FrameKind::World ? m_snow.next() : std::nullopt;
+}
+
+uint64_t GLBackend::snowRun(uint64_t most) {
+    const uint64_t done = m_snow.run({m_mirror, m_stream, m_objects, m_skinPalette, m_spent}, most);
+    passState();
+    return done;
 }
 
 std::optional<FrameJob::Piece> GLBackend::volumeNext() {
@@ -616,8 +630,8 @@ void GLBackend::planShadows(const WorldSource& source) {
     }
     m_layoutRefusedLogged = !laidOut;
     source.plan.placeTiles(m_shadowAtlas);
-}
     if (!source.plan.seesOpenSky()) m_shadowAtlas.releaseOpenSky(m_spent);
+}
 
 void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     PROFILE_SCOPE("Render/FrameUBOs");
@@ -627,7 +641,8 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
     const bool forCapture = false;
-    m_weather.update(view.weather, view.worldSeconds, view.camera.position);
+    m_weather.update(view.weather, source.clouds, view.camera.position, m_snow.knowsGround());
+    if (m_snow.knowsGround()) m_snow.bindGround();
     m_sky.clouds().bindCover();
     m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
@@ -665,7 +680,9 @@ void GLBackend::uploadObjects(const WorldSource& source, bool paced) {
     const RenderView& view = source.view;
     // Every object's transform, once: index lists name objects in it.
     PROFILE_SCOPE("Render/Objects");
-    source.objects.upload(*view.objects, view.settings->occlusionCulling, m_stream, paced);
+    // GLSnowGround reads their boxes too.
+    const bool boxed = view.settings->occlusionCulling || !view.weather.ground.isBare();
+    source.objects.upload(*view.objects, boxed, m_stream, paced);
 }
 
 std::optional<FrameJob::Piece> GLBackend::programsNext() {
@@ -748,6 +765,7 @@ GLFrameContext GLBackend::frameContext(const WorldSource& source, GLTarget& scen
         m_skinPalette,
         source.objects,
         m_water,
+        m_snow,
         source.lightmaps,
         m_alphaMask,
         m_transparent,
@@ -832,6 +850,7 @@ void GLBackend::onWorldReplaced(const RenderView& view) {
         m_sky.arrive();
         m_worldUnseen = true;
         m_exposurePass.forget();        // adapted to the last world's light
+        m_snow.forget();
         // The captures' shadow maps show the last world's casters.
         m_volumeShadow.forget();
         m_probeShadow.forget();
@@ -899,6 +918,7 @@ uint32_t GLBackend::rebuildChangedPrograms(Vkm::OpenGL::ShaderFiles files) {
     if (rebuilt > 0) {
         m_shadowAtlas.invalidate();
         m_shadowPlan.invalidate();
+        m_snow.forget();
     }
     return rebuilt;
 }
@@ -914,8 +934,8 @@ RenderReadiness GLBackend::readiness() const {
     readiness.uploads        = m_mirror.deferred();
     readiness.readsWorld     = m_readsWorld;
     // What was let go of and is still to free is work under way too.
-    readiness.rests          = m_programsReady && m_kind != FrameKind::Empty && !m_sky.awaited()
-        && bakesRest() && m_spent.count() == 0 && m_stream.sized();
+    readiness.rests          = m_programsReady && m_kind != FrameKind::Empty && !m_sky.awaited() && !m_sky.clouds().areChanging()
+        && bakesRest() && m_spent.count() == 0 && m_stream.sized() && !m_snow.next();
     if (!m_programsReady) {
         const Vkm::OpenGL::ShaderCount count = Vkm::OpenGL::countShaders();
         readiness.programs = count.live;

@@ -12,6 +12,10 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
 in float vHandedness;
+#if defined(PLAIN) && !defined(SKINNED) && !defined(BAKED)
+#define DEEP_SNOW
+flat in uint vIsSnow;
+#endif
 #ifdef BAKED
 in vec2      vLightmapUV;
 flat in int  vLightmapPage;
@@ -32,8 +36,10 @@ const bool FEATURES = true;
 #include "open_sky.glsl"
 #include "weathered.glsl"
 
+#ifndef PLAIN
 layout(binding = POST_SLOT_SCENE_COLOR) uniform sampler2D u_sceneColor;  ///< The opaque scene and sky, copied for refraction; the transparent bucket only.
 uniform int u_hasSceneColor;
+#endif
 
 vec3 lightReflected(
     Shading sh,
@@ -56,6 +62,7 @@ vec3 environmentDiffuse(Surface s, vec3 irradiance, vec3 kD) {
     return irradiance * s.albedo * kD;
 }
 
+#ifndef PLAIN
 /// Screen-space refraction of @p color: what the surface reflects, @p reflected, stays whole and only the rest blends toward the scene behind, dimmed by the reflected share @p FssEss, so that glass keeps its highlights.
 vec3 refraction(Shading sh, Surface s, vec3 color, vec3 reflected, vec3 FssEss) {
     vec3 rdir = refract(-sh.V, sh.N, 1.0 / max(u_material.ior, 1.0));
@@ -68,6 +75,7 @@ vec3 refraction(Shading sh, Surface s, vec3 color, vec3 reflected, vec3 FssEss) 
     transmitted *= 1.0 - FssEss;
     return mix(color - reflected, transmitted, s.transmission * (1.0 - s.metallic)) + reflected;
 }
+#endif
 
 void main() {
     // The samples it covers, as the prepass laid their depth.
@@ -97,8 +105,13 @@ void main() {
     sh.N      = normalize(TBN * s.normal);
     // None lands on a viewmodel, whose surface lies where its own projection draws it, not where the boxes are.
     if (vLandsOn != 0u) layDecals(s, sh.N, sh.P, Ng, vLandsOn);
-    float fineSlope = 0.0;
-    if (max(u_weather.rain.y, u_weather.snow.x) > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT) fineSlope = weatherSurface(s, sh.N, sh.P, Ng, vHoldsWater != 0u);
+    vec2 fineSlope = vec2(0.0);
+    const bool weathers = max(u_weather.rain.y, u_weather.snow.x) > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT;
+#ifdef DEEP_SNOW
+    if (vIsSnow != 0u) snowItself(s, sh.N, sh.P, Ng);
+    else
+#endif
+    if (weathers) fineSlope = weatherSurface(s, sh.N, sh.P, Ng, vHoldsWater != 0u);
     // Whether a trace stands in is the surface's: the specular AA below widens the lobe, but leaves a mirror a mirror.
     const float authored = s.roughness;
 
@@ -130,8 +143,10 @@ void main() {
     // Before refraction: its scene copy is already fogged.
     const vec4 fog   = fragmentFog(covered);
     vec3       color = fogged(ambient + Lo + s.emission, fog, tracedAs);
+#ifndef PLAIN
     if (transmits(s) && u_hasSceneColor == 1) {
         color = refraction(sh, s, color, (ambientSpecular + g_directSpecular) * fog.a, FssEss);
     }
+#endif
     writeColor(color, s.opacity, maskCoverage);
 }

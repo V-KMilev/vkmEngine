@@ -34,17 +34,20 @@ GLWeather::GLWeather() {
 
 GLWeather::~GLWeather() = default;
 
-void GLWeather::update(const WeatherData& weather, double seconds, const glm::vec3& eye) {
+void GLWeather::update(const WeatherData& weather, const ShownClouds& clouds, const glm::vec3& eye, bool ground) {
     const WeatherData::Haze haze = weather.haze();
     WeatherUBO data;
     data.wind    = windOf(weather.wind);
     data.gusts   = weather.wind.gustWaves();
     data.flutter = glm::vec4(glm::fract(weather.seconds * FLUTTERS_A_SECOND) * glm::two_pi<double>());
     data.clouds  = cloudDrift(weather.clouds.travel, glm::dvec2(0.0));
-    data.cover   = glm::vec4(weather.clouds.cover, weather.clouds.shade(), glm::vec2(glm::fract(weather.wind.travel / static_cast<double>(BLOWN_TILE))));
-    data.rain    = glm::vec4(weather.now.rain, weather.ground.wet, weather.ground.pools, std::fmod(seconds, RING_CLOCK));
-    data.snow    = glm::vec4(weather.ground.snow, 0.0f, 0.0f, 0.0f);
-    data.air     = glm::vec4(haze.falling, haze.fog, haze.blown, weather.wind.strength());
+    data.cover   = glm::vec4(clouds.newest.cover, clouds.newest.shade(), glm::vec2(glm::fract(weather.wind.travel / static_cast<double>(BLOWN_TILE))));
+    data.before  = glm::vec4(clouds.last.cover, clouds.last.shade(), clouds.left, 0.0f);
+    data.rain    = glm::vec4(weather.now.rain, weather.ground.wet, weather.ground.pools, std::fmod(weather.seconds, RING_CLOCK));
+    data.snow    = glm::vec4(weather.ground.snow, ground ? 1.0f : 0.0f, 0.0f, 0.0f);
+    data.air     = glm::vec4(haze.falling, haze.blown, weather.wind.strength(), haze.onlyOutdoors());
+    data.fog     = glm::vec4(haze.fog, weather.now.fogHeight, 1.0f / weather.now.fogFalloff, haze.indoors);
+    data.tint    = glm::vec4(weather.now.fogColor, 0.0f);
     if (weather.lightning.glow > 0.0f) {
         const Lightning::Strike& strike = weather.lightning.strike;
         const glm::vec2 away = strike.from({eye.x, eye.z});

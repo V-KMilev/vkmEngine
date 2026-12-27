@@ -290,6 +290,9 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     m_view.weather.now.rain = 0.5f;
     m_view.weather.now.snow = 0.5f;
     m_view.weather.ground   = WeatherGround::under(m_view.weather.now);
+    // Half rain leaves the snow no depth.
+    m_view.weather.ground.snow = 1.0f;
+    m_view.weather.ground.deep = 0.5f;
 
     const glm::vec3 eye(0.0f, 2.0f, 4.0f);
     const float aspect = static_cast<float>(std::max(m_view.sceneWidth(), 1u))

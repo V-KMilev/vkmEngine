@@ -44,10 +44,19 @@ Wet ground is a matter of the picture alone: nothing slips on it.
 
 `snow` says how hard it snows, from a few flakes to a blizzard at 1. It brings its clouds as rain does, and hides far things sooner: in the hardest wind, from 30 m/s on, one sees 20 meters. Rain and snow may fall together.
 
+`snowDepth` says how deep it lies, in meters, whether or not more falls. So a clear winter's day has a depth and no `snow`. At 0.01 it lies in patches, and from 0.02 on it covers the ground.
+
 - **The flakes** sink slowly, sway, and are carried off by the wind. At 0.1 a few fall. A roof keeps them off as it does the rain.
 - **What faces up turns white,** the ground first in its joints and in patches, and then whole. How hard it snows says how white it ends up: at 0.2 patches stay, however long it lasts. Between them the ground is wet.
+- **Snow is blown in** under what keeps it off, by about a meter and a half at the most. So the ground under a cafe table is white, and the back of a deep porch is bare. No wall lets any through.
+- **What moves** holds snow too, such as a crate or a cart. A mesh with a skeleton does not, so snow leaves your characters as you made them.
 - **It takes its time.** The ground is white after a minute or two. Afterwards the snow melts over some minutes, and sooner in the rain. A scene that begins in snow begins white.
 - **It covers decals** too. So a game that is about paint on the ground is better played without it.
+- **Deep snow has a surface of its own.** It buries what is low, runs up to walls, lies on roofs and slopes down to level water. It drifts, so it is deeper in some places than in others. What is narrower than about 30 centimeters, such as a post or a rail, stands in it and carries none.
+- **It lies on whatever stands still,** whether its Movable is on or off. What is new there is only coated in white until it has rested for two seconds. What moves on, such as a crate that is pushed or a cart, leaves a hollow where it stood, and is only coated in white from then on.
+- **A strong wind blows it** over the ground in streams, at the height of a knee.
+
+A step in snow [sounds of it](../audio/using.md#footsteps), but nobody sinks in or walks more slowly. So let a character's feet stand on the ground under it, and keep `snowDepth` below the knee where people walk: 0.2 shows good footprints.
 
 
 

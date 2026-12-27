@@ -57,7 +57,10 @@ constexpr int MOST = 3000;  // The most frames a test plays; it only stops a han
 // Textures by their labels: what each effect draws into, what only a bake draws with, and what only water or fog does.
 constexpr const char* EFFECTS[] = {"gtao_depth", "reflection_chain", "bloom_chain"};
 constexpr const char* BAKING[]  = {"capture_shadow", "lamp_cubes", "probe_env", "probe_depth"};
-constexpr const char* WEATHER[] = {"water_ripples", "water_ripple_rows", "water_shore", "fog_scatter"};
+constexpr const char* WEATHER[] = {
+    "water_ripples", "water_ripple_rows", "water_shore", "fog_scatter", "cloud_cover", "cloud_domes",
+    "weather_shelters", "shadow_open_sky", "shadow_open_sky_movers", "snow_heights", "snow_tracks", "snow_tops"
+};
 
 constexpr const char* SUN_LAYERS = "shadow_sun_layers";
 
@@ -201,14 +204,26 @@ TEST("a world at rest holds only what it draws with") {
     std::vector<uint32_t> scratch;
     std::vector<uint32_t> dry;
     std::vector<uint32_t> wet;
+    std::vector<uint32_t> after;
     uint32_t surfels = 0;
-    bool added = false;
+    std::vector<EntityId> added;
+    const auto become = [&](WeatherPreset weather) {
+        scene.environment().weather.set(weather);
+        scene.environment().weather.ice = 0.0f;  // A frozen water maps no shore.
+        screen.freezeUntilReady();
+    };
     screen.play(MOST, [&](int) {
         // At rest nothing let go of is still to be freed, and nothing asked for is still to be made.
         if (!screen.readiness().rests) return;
-        if (added) {
-            wet = heldOf(WEATHER);
+        if (!wet.empty()) {
+            after = heldOf(WEATHER);
             screen.finish();
+            return;
+        }
+        if (!added.empty()) {
+            wet = heldOf(WEATHER);
+            for (const EntityId one : added) scene.destroyEntity(one);
+            become(WeatherPreset::Clear);
             return;
         }
         scratch = heldOf(BAKING);
@@ -218,11 +233,15 @@ TEST("a world at rest holds only what it draws with") {
         Water water;
         water.waterline = 1.0f;
         const MaterialHandle look = material(r, "test:water", {0.1f, 0.3f, 0.35f}, 0.05f);
-        scene.add(place(scene, Shapes(r).cube, look, {0.0f, 0.0f, 0.0f}, {4.0f, 0.1f, 4.0f}), water);
-        scene.environment().fog.enabled = true;
-        added = true;
+        const Shapes shapes(r);
+        added = {
+            place(scene, shapes.cube, look, {0.0f, 0.0f, 0.0f}, {4.0f, 0.1f, 4.0f}),
+            place(scene, shapes.cube, look, {3.0f, 0.0f, 0.0f}, glm::vec3(0.5f))
+        };
+        scene.add(added.front(), water);
+        become(WeatherPreset::Blizzard);
     });
-    REQUIRE(!wet.empty());
+    REQUIRE(!after.empty());
     for (size_t map = 0; map < std::size(BAKING); ++map) {
         std::printf("  %s\n", BAKING[map]);
         CHECK(scratch[map] == 0u);
@@ -233,6 +252,7 @@ TEST("a world at rest holds only what it draws with") {
         std::printf("  %s\n", WEATHER[map]);
         CHECK(dry[map] == 0u);
         CHECK(wet[map] > 0u);
+        CHECK(after[map] == 0u);
     }
 }
 

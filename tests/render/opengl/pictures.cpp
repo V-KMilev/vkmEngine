@@ -678,6 +678,45 @@ TEST("a shore draws as it did: a painted terrain and its plants, the sea's waves
     matchesReference(screen, "shore");
 }
 
+TEST("deep snow draws as it did: on steps, on a table of slats, round a chair, a post and a leaning board, and blown in under a porch over a planter") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Shapes shapes(r);
+    Environment& environment = scene.environment();
+    environment.sky.sunElevation  = 25.0f;
+    environment.sky.sunAzimuth    = 60.0f;
+    environment.weather.snowDepth = 0.4f;
+    addFloor(scene, shapes, add(r, "test:floor", plain({0.1f, 0.1f, 0.1f}, 0.8f)));
+    const MaterialHandle wall = add(r, "test:wall", plain({0.45f, 0.2f, 0.15f}, 0.8f));
+    const MaterialHandle wood = add(r, "test:wood", plain({0.25f, 0.3f, 0.35f}, 0.6f));
+    const auto lean = [](float degrees) { return glm::angleAxis(glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); };
+    place(scene, shapes.cube, wall, {0.0f, 1.5f, -1.7f}, {9.0f, 3.0f, 0.2f});
+    for (int i = 0; i < 3; ++i) {
+        const float high = 0.2f * static_cast<float>(3 - i);
+        place(scene, shapes.cube, wall, {-1.9f, 0.5f * high, -1.45f + 0.3f * static_cast<float>(i)}, {1.1f, high, 0.3f});
+    }
+    place(scene, shapes.cube, wood, {-0.9f, 0.7f, -1.3f}, {0.4f, 1.6f, 0.05f}, lean(-20.0f));
+    for (int i = 0; i < 7; ++i) place(scene, shapes.cube, wood, {-0.8f + 0.14f * static_cast<float>(i), 0.75f, 0.1f}, {0.1f, 0.04f, 0.8f});
+    for (const float x : {-0.75f, 0.0f}) place(scene, shapes.cube, wood, {x, 0.37f, 0.1f}, {0.06f, 0.74f, 0.7f});
+    const glm::quat turned = glm::angleAxis(glm::radians(-25.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    place(scene, shapes.cube, wood, {0.3f, 0.42f, 0.35f}, {0.5f, 0.06f, 0.5f}, turned);
+    place(scene, shapes.cube, wood, glm::vec3(0.3f, 0.5f, 0.35f) + turned * glm::vec3(0.25f, 0.0f, 0.0f), {0.06f, 1.1f, 0.5f}, turned);
+    place(scene, shapes.cube, wood, {-1.5f, 0.5f, 0.5f}, {0.12f, 1.0f, 0.12f});
+    place(scene, shapes.cube, wood, {2.7f, 2.1f, -0.6f}, {3.6f, 0.06f, 2.2f}, lean(8.0f));
+    place(scene, shapes.cube, wall, {1.8f, 0.25f, 0.3f}, {0.9f, 0.5f, 0.45f});
+    addSun(scene);
+    const EntityId eye = addEye(scene, {0.4f, 1.6f, 2.5f}, {0.3f, 0.45f, -0.4f});
+    // From near, how finely the drift's foot under the porch is cut shows too.
+    const std::vector<Picture> frames = screen.shots({[&] {
+        Transform& pose = scene.get<Transform>(eye);
+        pose.position = {2.6f, 1.2f, 0.3f};
+        pose.rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.0f, -1.2f, -0.9f)), glm::vec3(0.0f, 1.0f, 0.0f));
+    }});
+    matchesReference(frames[0], "snow", screen.device());
+    matchesReference(frames[1], "snow_near", screen.device());
+}
+
 TEST("a screen draws as it did: its UI's images, shapes, text, clipping and stacks over a held weapon and a level handing over") {
     Screen screen;
     Scene& scene = screen.scene();

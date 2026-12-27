@@ -100,6 +100,22 @@ class GLShadowAtlas {
          */
         void beginSunLayer(uint32_t layer, const SunLayerRect& rect, const std::vector<SunLayerRect>& stale);
 
+        /**
+         * @brief Copies OPEN_SKY_LAYER, for what moves to be drawn over the copy, which bind2D() binds from now on.
+         *
+         * @param signature What the following draws put in it.
+         */
+        void beginMovers(uint64_t signature);
+
+        /// Restricts draws to @p rect of that copy.
+        void drawMoversIn(const SunLayerRect& rect);
+
+        /// Whether that copy already shows the movers that @p signature names, over the layer as it is.
+        bool showsMovers(uint64_t signature) const { return m_moversSignature == signature; }
+
+        /// Has bind2D() bind OPEN_SKY_LAYER itself: nothing moves over it.
+        void withoutMovers() { m_moversSignature = 0; }
+
         /// Lets go of the sun's layers into @p spent, as a world comes up that has no use for them: the next beginSunLayer() makes them again.
         void releaseSunLayers(GLSpentTextures& spent);
 
@@ -260,8 +276,10 @@ class GLShadowAtlas {
         Vkm::OpenGL::FrameBuffer m_fboCube{"shadow_atlas.fboCube"};
 
         std::unique_ptr<Vkm::OpenGL::Texture> m_atlas2D;
-        std::unique_ptr<Vkm::OpenGL::Texture> m_sunLayers;  ///< A layer per cascade, side by side; none until a sun first draws something fixed, nor after releaseSunLayers().
-        std::unique_ptr<Vkm::OpenGL::Texture> m_cubes;      ///< A layer per point caster.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_sunLayers;   ///< A layer per cascade, side by side; none until a sun first draws something fixed, nor after releaseSunLayers().
+        std::unique_ptr<Vkm::OpenGL::Texture> m_openSky;     ///< OPEN_SKY_LAYER; none while nothing asks what lies open to the sky.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_moversOver;  ///< A copy of m_openSky with what moves drawn over it; none until something does.
+        std::unique_ptr<Vkm::OpenGL::Texture> m_cubes;       ///< A layer per point caster.
 
         // A sampler, not the texture's compare mode, so one pass reads a shadow map while another reads depth.
         std::unique_ptr<Vkm::OpenGL::Sampler> m_cmpSampler;

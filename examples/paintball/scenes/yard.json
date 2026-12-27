@@ -37946,6 +37946,7 @@
       "lightning": 0.0,
       "rain": 0.0,
       "snow": 0.0,
+      "snowDepth": 0.0,
       "windDirection": 0.0,
       "windSpeed": 0.0
     }

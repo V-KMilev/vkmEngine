@@ -31,6 +31,7 @@
 #include "storage/light/gl_atmosphere.h"
 #include "frame/gl_camera.h"
 #include "frame/gl_weather.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/gl_gpu_timer.h"
 #include "frame/gl_frame_times.h"
 #include "frame/gl_frame_reader.h"
@@ -553,6 +554,16 @@ class GLBackend : public RenderBackend {
          */
         uint64_t warmingRun(uint64_t most);
 
+        /// The next piece, in tiles, of the ground under the snow (GLSnow::next()).
+        std::optional<FrameJob::Piece> snowNext();
+
+        /**
+         * @brief Works out that piece of at most @p most tiles.
+         *
+         * @return The tiles done.
+         */
+        uint64_t snowRun(uint64_t most);
+
         /// The irradiance volume's next piece (GLIrradianceBaker::next()).
         std::optional<FrameJob::Piece> volumeNext();
 
@@ -672,6 +683,7 @@ class GLBackend : public RenderBackend {
         GLClusterGrid m_clusterGrid;                           ///< The Forward+ grid: which lights and probes reach each cluster, filled by compute.
 
         GLWater            m_water;            ///< Its block, bodies, swell, ripples, shore and grids.
+        GLSnow             m_snow;             ///< Its map and grids, where it lies deep.
         GLLightmaps        m_lightmaps;        ///< The fixed lights' shadows on fixed meshes.
         GLIrradianceVolume m_irradiance;       ///< Baked SH irradiance (GI).
         GLIrradianceBaker  m_irradianceBaker;  ///< Its bake and relight.
@@ -714,7 +726,7 @@ class GLBackend : public RenderBackend {
         GLGpuTimer         m_assetTimer;
         FrameLane          m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
         GLGpuTimer         m_gpuTimer;
-        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the stand-ins' and a covered world's.
+        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the snow's, the stand-ins' and a covered world's.
         GLGpuTimer         m_bakeTimer;
         FrameLane          m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
 

@@ -14,6 +14,7 @@
 #include "pass/gl_frame_context.h"
 #include "asset/gl_spent_textures.h"
 #include "convention/gl_bindings.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/light/gl_shadow_plan.h"
 #include "gl_screen_triangle.h"
 #include "storage/gl_target.h"
@@ -63,6 +64,7 @@ GLWeatherPass::~GLWeatherPass() = default;
 
 void GLWeatherPass::execute(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
+    ctx.snow.follow(ctx);
     if (!view.weather.falls() && view.weather.ground.wet <= 0.0f) return;
 
     // The near ones are few and quick on the screen, the far ones a fine veil.

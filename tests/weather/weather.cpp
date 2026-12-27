@@ -274,6 +274,19 @@ TEST("snow comes from clouds, whitens the ground over a minute or two and melts 
     CHECK(whiteAfter(bare, 1.0f, 60.0) > 0.5f);
     CHECK(whiteAfter(bare, 1.0f, 900.0) < 0.05f);
     CHECK(whiteAfter(rainy, 1.0f, 60.0) < 0.5f * whiteAfter(bare, 1.0f, 60.0));
+    // It whitens the ground before it lies deep, and lies as deep as it was asked to whether or not more falls.
+    WeatherSettings deep;
+    deep.snowDepth = 0.4f;
+    const auto lies = [](const WeatherSettings& weather, const WeatherGround& from, double seconds) {
+        return WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), from}, seconds).ground;
+    };
+    CHECK(lies(deep, {}, 45.0).deep < 0.9f * deep.snowDepth * lies(deep, {}, 45.0).snow);
+    CHECK_NEAR(lies(deep, {}, 1800.0).deep, deep.snowDepth, 1e-3f);
+    CHECK(lies(deep, {}, 1800.0).snow == 1.0f);
+    const WeatherGround drifts = lies(deep, {}, 1800.0);
+    CHECK(lies(bare, drifts, 60.0).deep > 0.5f * deep.snowDepth);
+    CHECK(lies(rainy, drifts, 60.0).deep < 0.5f * lies(bare, drifts, 60.0).deep);
+    CHECK(lies(bare, drifts, 3600.0).isBare());
     // A little snow leaves patches, however long it lasts.
     WeatherSettings light = snowy;
     light.snow = 0.2f;

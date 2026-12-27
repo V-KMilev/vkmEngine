@@ -28,8 +28,8 @@ vec2 weatherSurface(inout Surface s, inout vec3 N, vec3 p, vec3 Ng, bool holds) 
     const Snow  snow  = u_weather.snow.x > 0.0 ? snowOn(s, N, p, Ng) : NO_SNOW;
     const float melts = smoothstep(0.0, SNOW_WETS, u_weather.snow.x) * smoothstep(SNOW_LIES.x, SNOW_LIES.y, Ng.y);
 #endif
-    float fine = 0.0;
-    if (snow.covers < 1.0) fine = wetSurface(s, N, p, Ng, max(u_weather.rain.y, smoothstep(0.0, SNOW_WETS, u_weather.snow.x)), holds);
+    vec2 fine = vec2(0.0);
+    if (snow.covers < 1.0) fine = wetSurface(s, N, p, Ng, max(u_weather.rain.y, melts), holds);
     if (snow.covers > 0.0) coverIn(snow, s, N);
     return fine * (1.0 - snow.covers);
 }

@@ -38,6 +38,7 @@ class GLObjectBuffer;
 class GLOcclusionCull;
 class GLSpentTextures;
 class GLWater;
+class GLSnow;
 struct SkyParams;
 
 /**
@@ -72,6 +73,7 @@ struct GLFrameContext {
     GLSkinPalette&            skinPalette;
     const GLObjectBuffer&     objects;
     GLWater&                  water;
+    GLSnow&                   snow;
     const GLLightmaps&        lightmaps;    ///< The fixed meshes' lightmaps: its pages are bound by the pass that reads them.
 
     const std::vector<uint32_t>& alphaMask;  ///< The camera's objects by draw bucket, as indices into RenderView::objects; the opaque bucket is opaqueBatch.

@@ -151,11 +151,6 @@ TEST("the clouds let through to the ground, on average over it, the share of the
         WeatherData weather;
         weather.clouds.cover  = cover;
         weather.clouds.travel = {-3000.0, 45000.0};
-        clouds.follow({weather.clouds, glm::dvec2(0.0), toSun}, PICTURE, 0.0f, spent);
-        runAll(clouds);
-        block.update(weather, 0.0, glm::vec3(0.0f));
-        clouds.bindCover();
-        const auto aim = [&](Vkm::OpenGL::ComputeShader& shader) { shader.setUniform3fv("u_toSun", toSun); };
         float sum = 0.0f;
         for (const glm::vec4& read : lightOn(points, probes, clouds, weather, glm::vec3(0.0f))) sum += read.x;
         const float mean = sum / static_cast<float>(points.size());

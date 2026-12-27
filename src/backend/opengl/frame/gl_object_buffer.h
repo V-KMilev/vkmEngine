@@ -49,7 +49,7 @@ class GLObjectBuffer {
          * @brief Take the frame's objects into the copies.
          *
          * @param objects The objects this frame's index lists address.
-         * @param boxed   Whether world boxes are written, for the GPU occlusion cull.
+         * @param boxed   Whether world boxes are written, for the GPU occlusion cull and the snow.
          * @param stream  GLFrameContext::stream.
          * @param paced   Leave the first fill to fill(), behind the loading screen.
          */
