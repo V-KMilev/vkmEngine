@@ -52,7 +52,7 @@ SkyParams paramsOf(const Environment& env, const Clouds& clouds) {
     sky.nightRadiance  = env.night.radiance;
     sky.moonDir        = env.moonDirection();
     sky.moonHalo       = env.night.moonIntensity * MOON_HALO_SHARE;
-    sky.cloudLight     = lightThrough(lightOnClouds(env), clouds.closed());
+    sky.cloudLight     = (1.0f - clouds.dark) * lightThrough(lightOnClouds(env), clouds.closed());
     sky.closed         = glm::vec4(Clouds::GLOW * std::max(towardCloudLight(env).y, 0.0f) * sky.cloudLight, clouds.closed());
     sky.throughRain    = std::exp(-RAIN_HIDES * clouds.dark);
     return sky;

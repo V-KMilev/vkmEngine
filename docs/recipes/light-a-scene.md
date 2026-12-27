@@ -6,7 +6,7 @@ This recipe takes a level from the first sun to light that looks right indoors. 
 
 1. **Place the sun.** Click the **World** row at the top of the Hierarchy. In its sky, set **Sun Elevation** and **Sun Azimuth**. The sky, the light and the air change together. The scene needs one **Directional Light**: without it, nothing is in direct sunlight and the sun casts no shadow. A new scene has one. Set the color and the strength of the sun here too, and not on the light, because a procedural sky writes them.
 2. **Set the exposure** in **Window > Render Settings**, until the sunlit ground looks right. Change the strength of a light only to compare it with another light.
-3. **Let the air show,** if the level is large: turn on **Enabled** under **Volumetric Fog** in the World, and raise **Density** slowly.
+3. **Let the air show,** if the level is large: raise **Fog** slowly, on the **Weather** card of the World. A cave or a hall has none of it until you raise **Fog Indoors** too, under **More**.
 
 ## Indoors
 

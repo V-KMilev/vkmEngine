@@ -37,6 +37,7 @@ flat out float vExtra;    ///< The share of its color it gives off, or how far i
 flat out vec3 vAmbient;   ///< The light at its center, for an alpha one.
 flat out vec3 vLightColor;
 flat out vec3 vLightDir;
+out float vCovered;
 
 void main() {
     Particle p = u_particles.particles[u_firstInstance + gl_InstanceID];
@@ -80,6 +81,7 @@ void main() {
     }
     vViewmodel  = p.params.w > 0.5 ? 1 : 0;
     gl_Position = clipOnLayer(vViewmodel == 1, vec4(world, 1.0));
+    vCovered    = coveredWay(center, toEye, toEye);
 
     vAmbient    = vec3(1.0);
     vLightColor = vec3(0.0);

@@ -54,7 +54,7 @@ TEST("a scene saved as the editor saves it is the world the game opens, on the p
     back.position = {0.0f, 2.0f, 8.0f};
     authored.add(eye, back);
     authored.add(eye, Camera{});
-    authored.environment().fog.density *= 3.0f;
+    authored.environment().weather.fog = 0.3f;
     authored.physics().gravity = {0.0f, -4.0f, 0.0f};
     const std::filesystem::path scenes = root / Roots::Folder::scenes;
     REQUIRE(SceneSerializer::save(authored, resources, (scenes / "level.json").string()));

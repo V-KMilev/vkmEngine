@@ -17,9 +17,10 @@ namespace Vkm::Engine {
 struct Wind {
     static constexpr size_t GUST_WAVES = 4;
 
-    static constexpr float STRONG  = 12.0f;  ///< The speed at which a plant leans half as far as it ever does, in m/s: a strong breeze, which moves large branches.
-    static constexpr float MOST    = 1.0f;   ///< The most a plant leans, in radians.
-    static constexpr float FLUTTER = 0.25f;  ///< How far the leaves a meter or more from the stem flutter, as a share of how far the plant leans there.
+    static constexpr float STRONG  = 12.0f;  ///< A strong breeze, which moves large branches, in m/s. The wind pushes a plant by the square of its speed below it, and by the speed alone far above it, where the leaves lie along the air.
+    static constexpr float HARDEST = 30.0f;  ///< The speed that drives rain and snow as hard as any, in m/s.
+    static constexpr float MOST    = 5.0f;   ///< The hardest push on a plant: ten times that of a strong breeze.
+    static constexpr float FLUTTER = 0.3f;   ///< The push that shakes a leaf which is as far from the stem as from the ground. One closer to the stem gets less.
 
     glm::vec2  velocity = glm::vec2(0.0f);   ///< Between the gusts: world X and Z, in m/s.
     float      gusts    = 0.0f;              ///< How much a gust adds and a lull takes, as a share of the speed.
@@ -39,6 +40,9 @@ struct Wind {
      * @return The velocity along X and Z, in m/s.
      */
     glm::vec2 at(const glm::vec2& point) const;
+
+    /// How near the wind between the gusts is to HARDEST, by the square of its speed, as the push of the air grows: 0 in still air, 1 from there on.
+    float strength() const;
 
     /// Whether the air moves at all.
     bool blows() const { return velocity != glm::vec2(0.0f); }

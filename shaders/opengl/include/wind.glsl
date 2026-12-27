@@ -1,20 +1,25 @@
 /** The wind, and how it bends a plant. The gusts are Wind::at's (core/frame/weather/wind.cpp), term for term, and Wind::roomToSway holds the most that windBends moves a point. */
 
+#include "constants.glsl"
 #include "weather.glsl"
 
-/// How much faster than between its gusts the wind blows at @p point on the XZ plane: 1 in still air.
-float gustAt(vec2 point) {
+const float LAG       = 0.25;  ///< A plant bends by the wind averaged over this long, in seconds: no stem follows a shorter gust.
+const float LEAF_WAVE = 4.0;   ///< How far out of step two leaves shake that are a meter apart, in radians.
+
+/// How much faster than between its gusts the wind blows round @p point on the XZ plane, on average over @p wide meters: 1 in still air.
+float gustAround(vec2 point, float wide) {
     float gust = 0.0;
     for (int i = 0; i < GUST_WAVES; ++i) {
         const vec4 wave = u_weather.gusts[i];
-        gust += wave.w * sin(dot(wave.xy, point) - wave.z);
+        // Of a wave as long as that, nothing is left.
+        const float left = max(1.0 - wide * length(wave.xy) / (2.0 * PI), 0.0);
+        gust += left * wave.w * sin(dot(wave.xy, point) - wave.z);
     }
     return 1.0 + u_weather.wind.w * gust;
 }
 
-/// The wind's speed at @p point, its gusts included.
-float windSpeedAt(vec2 point) {
-    return u_weather.wind.z * gustAt(point);
+float gustAt(vec2 point) {
+    return gustAround(point, 0.0);
 }
 
 /// Where the wind moves @p at, a point of a plant in still air. The plant stands on @p foot and bends by @p sway (MaterialAsset::sway).

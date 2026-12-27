@@ -43,6 +43,10 @@ glm::vec2 Wind::at(const glm::vec2& point) const {
     return velocity * (1.0f + gusts * gust);
 }
 
+float Wind::strength() const {
+    return std::min(glm::dot(velocity, velocity) / (HARDEST * HARDEST), 1.0f);
+}
+
 Math::AABB Wind::roomToSway(const Math::AABB& box, const glm::mat4& model, float sway) {
     const float foot   = model[3].y;
     const float height = box.max.y - foot;

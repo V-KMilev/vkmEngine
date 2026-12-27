@@ -90,3 +90,52 @@ TEST("a strike of lightning lights what lies open for a moment, and its bolt sta
     CHECK(flares(ceiling) < 0.5f * flares(open));
     CHECK(brightest(0.0f) > brightest(60.0f) + 20.0f);
 }
+
+TEST("a bolt a kilometer off stands out in a storm at night, and is lost in a fog that hides the sun") {
+    const Lightning::Strike bolt = firstBolt();
+    const glm::vec2 place = bolt.from(glm::dvec2(0.0));
+    const glm::vec2 way   = glm::normalize(place);
+    const glm::vec3 ahead(way.x, 0.0f, way.y);
+    const glm::vec3 from = glm::vec3(place.x, 2.0f, place.y) - 1000.0f * ahead;
+
+    // By how much the brightest of the sky where the bolt stands outshines the sky beside it, on average over some rows of the picture.
+    const auto standsOut = [&](WeatherSettings weather) {
+        weather.lightning     = 1.0f;
+        weather.changeSeconds = 0.0f;
+        Screen screen;
+        Scene& scene = screen.scene();
+        scene.environment().weather          = weather;
+        scene.environment().sky.sunElevation = -30.0f;
+        const EntityId eye = addEye(scene, from, from + 100.0f * ahead + glm::vec3(0.0f, 10.0f, 0.0f));
+
+        // As the strike begins, the whole air is as white as the bolt.
+        std::optional<Picture> during;
+        screen.play(static_cast<int>((bolt.start + Lightning::LASTS) / TICK), [&](int) {
+            const Lightning& now = scene.state<WeatherData>().lightning;
+            if (now.strike.start != bolt.start || now.glow <= 0.0f || now.glow > 0.3f) return;
+            during = screen.picture();
+            screen.finish();
+        });
+        REQUIRE(during.has_value());
+
+        // High up, where the fog about the bolt is thin and the fog on the way there is not.
+        constexpr uint32_t ROWS = 20;
+        const glm::uvec2 high = pixelOf(scene, eye, from + 1000.0f * ahead + glm::vec3(0.0f, 500.0f, 0.0f));
+        float brightest = 0.0f;
+        for (uint32_t y = high.y - ROWS; y < high.y; ++y) {
+            float most = 0.0f;
+            for (uint32_t x = high.x - 30; x <= high.x + 30; ++x) most = std::max(most, luminance(during->at(x, y)));
+            brightest += most / ROWS;
+        }
+        return brightest - luminance(during->mean({high.x + 60, high.y - ROWS, high.x + 90, high.y}));
+    };
+
+    WeatherSettings storm, fog;
+    storm.set(WeatherPreset::Storm);
+    fog.clouds = 1.0f;
+    fog.fog    = 0.6f;
+    const float seen = standsOut(storm), lost = standsOut(fog);
+    std::printf("  the bolt outshines the sky beside it by %.0f in the storm and by %.0f in the fog\n", seen, lost);
+    CHECK(seen > 40.0f);
+    CHECK(lost < 5.0f);
+}

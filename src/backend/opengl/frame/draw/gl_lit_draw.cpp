@@ -48,7 +48,6 @@ void setInputs(Vkm::OpenGL::Shader& program, const LitInputs& inputs) {
 
 void FogInputs::set(Vkm::OpenGL::ShaderBase& program) const {
     program.setUniform1i("u_hasFog", fog ? 1 : 0);
-    if (fog) program.setUniform1f("u_fogDepth", *fog);
     if (!program.hasUniform("u_hasAir")) return;
     program.setUniform1i("u_hasAir", air ? 1 : 0);
     if (air) program.setUniform1f("u_airDepth", *air);

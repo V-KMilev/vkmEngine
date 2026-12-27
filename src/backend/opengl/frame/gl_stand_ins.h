@@ -162,7 +162,7 @@ class GLStandIns {
         std::unique_ptr<World> m_world;  ///< While a round is drawn.
 
         RenderObjects               m_objects;
-        Environment                 m_environment;     ///< The waves, sky and fog the items are drawn under.
+        Environment                 m_environment;     ///< The waves and the sky the items are drawn under.
         WaveFrame                   m_wind;            ///< The waves at rest, for the items drawn under waves.
         std::vector<glm::mat4>      m_palette;         ///< One bone, at rest.
         std::vector<LightData>      m_lights;          ///< Lit in every slice, so each item draws its shadows.

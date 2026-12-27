@@ -12,6 +12,8 @@ uniform int u_spriteLayer;
 uniform int u_blend;     ///< ParticleBlend (PARTICLE_*), how the run being drawn blends.
 uniform int u_textured;  ///< 1 while the run shows a texture, 0 for the soft shape.
 
+in float vCovered;  ///< coveredWay before it.
+
 /// How much shows at @p reach out from the middle, 1 the edge: softness 1 fades over the whole way, 0 keeps a thin anti-aliased rim.
 float edgeFalloff(float softness, float reach) {
     return 1.0 - smoothstep(1.0 - max(softness, 0.04), 1.0, reach);
@@ -51,7 +53,7 @@ float softFade(float size, bool viewmodel) {
 /// Writes @p rgb at @p alpha, fogged: an emitting particle's light only fades through the fog, a lit one takes the fog's light as a surface does.
 void writeParticle(vec3 rgb, float alpha) {
     if (alpha == 0.0) discard;
-    vec4  fog    = fragmentFog();
+    vec4  fog    = fragmentFog(vCovered);
     bool  emits  = u_blend == PARTICLE_ADDITIVE;
     float covers = emits ? 0.0 : alpha;
     FragColor     = vec4((rgb * fog.a + (emits ? vec3(0.0) : fog.rgb)) * alpha, covers);

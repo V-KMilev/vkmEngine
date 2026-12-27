@@ -87,9 +87,7 @@ float shapeAt(vec2 at) {
 }
 
 void main() {
-    const float covers = vAlpha * shapeAt(vAt);
-    const vec4  fog    = fragmentFog();
-    FragColor     = vec4((vColor * fog.a + fog.rgb) * covers, covers);
-    ReflectWeight = vec4(0.0, 0.0, 0.0, covers);
-    ReflectEnv    = vec4(0.0, 0.0, 0.0, covers);
+    FragColor     = vColor * shapeAt(vAt);
+    ReflectWeight = vec4(0.0, 0.0, 0.0, FragColor.a);
+    ReflectEnv    = vec4(0.0, 0.0, 0.0, FragColor.a);
 }

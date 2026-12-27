@@ -37880,19 +37880,6 @@
     "bakedLight": {
       "detail": 8.0
     },
-    "fog": {
-      "albedo": [
-        0.95,
-        0.8,
-        0.64
-      ],
-      "anisotropy": 0.6,
-      "density": 0.0035,
-      "enabled": true,
-      "height": 0.0,
-      "heightFalloff": 0.05,
-      "maxDistance": 220.0
-    },
     "night": {
       "moonIntensity": 1.2,
       "moonlightColor": [
@@ -37946,6 +37933,15 @@
     "weather": {
       "changeSeconds": 20.0,
       "clouds": 0.0,
+      "fog": 0.2376,
+      "fogColor": [
+        0.95,
+        0.8,
+        0.64
+      ],
+      "fogFalloff": 20.0,
+      "fogHeight": 0.0,
+      "fogIndoors": 1.0,
       "gusts": 0.5,
       "lightning": 0.0,
       "rain": 0.0,

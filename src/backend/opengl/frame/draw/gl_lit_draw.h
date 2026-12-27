@@ -22,8 +22,8 @@ class GLOcclusionCull;
 
 /// What lies between the eye and a point, as the uniforms of shaders/opengl/include/fog.glsl.
 struct FogInputs {
-    std::optional<float> fog;  ///< The view depth the bound froxel fog reaches; none for no fog.
-    std::optional<float> air;  ///< The view depth the bound aerial perspective reaches; none for none.
+    bool                 fog = false;  ///< The froxel fog is bound.
+    std::optional<float> air;          ///< The view depth the bound aerial perspective reaches; none for none.
 
     /// Tell @p program, which may read the fog alone, as the sky holds its own air.
     void set(Vkm::OpenGL::ShaderBase& program) const;

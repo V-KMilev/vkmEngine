@@ -97,7 +97,8 @@ void main() {
     s.metallic  = mix(s.metallic, 0.0, foam);
 
     if (writeSurfaceView(s)) return;
-    if (writeUnlit(s)) return;
+    const float covered = coveredWay(sh.P, Ng, sh.V);
+    if (writeUnlit(s, covered)) return;
 
     sh.N = normalize(TBN * s.normal);
     if (u_weather.rain.x > 0.0) {
@@ -119,5 +120,5 @@ void main() {
     vec3 ambient = environmentLight(sh, s, dfg, ambientSpecular, FssEss);
     if (writeLightView(ambient, Lo, count)) return;
 
-    writeColor(fogged(ambient + Lo + s.emission, fragmentFog(), authored), s.opacity, maskCoverage);
+    writeColor(fogged(ambient + Lo + s.emission, fragmentFog(covered), authored), s.opacity, maskCoverage);
 }

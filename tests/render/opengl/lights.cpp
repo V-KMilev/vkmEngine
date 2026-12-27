@@ -22,6 +22,7 @@
 #include "ecs/component/render/camera.h"
 #include "ecs/settings/environment.h"
 #include "storage/light/gl_cluster_grid.h"
+#include "storage/light/gl_fog_volume.h"
 #include "storage/light/gl_shadow_atlas.h"
 #include "system/render/render_limits.h"
 
@@ -135,7 +136,7 @@ TEST("the floor, a decal, smoke and the fog take a lamp alike wherever it stands
     const Shapes shapes(screen.resources());
     const MaterialHandle plaster = material(screen.resources(), "test:floor", glm::vec3(0.5f));
     scene.environment().sky.sunElevation = -30.0f;
-    scene.environment().fog.enabled      = true;
+    scene.environment().weather.fog      = 0.5f;
     addFloor(scene, shapes, plaster);
     Transform low;
     low.position = {-1.5f, 0.0f, 0.0f};
@@ -198,8 +199,9 @@ TEST("the fog's glow round a light holds as the light or the eye comes nearer, a
     Screen screen;
     Scene& scene = screen.scene();
     Environment& around = scene.environment();
-    around.fog.enabled   = true;
-    around.sky.intensity = 0.0f;
+    around.weather.fog        = 0.5f;
+    around.weather.fogIndoors = 1.0f;  // Under the board too.
+    around.sky.intensity      = 0.0f;
     const EntityId eye = addEye(scene, glm::vec3(0.0f), {0.0f, 0.0f, -1.0f});
     const auto stand   = [&](const glm::vec3& at) { scene.get<Transform>(eye).position = at; };
     const auto back    = [](const glm::vec3& at, float away) { return at + glm::vec3(0.0f, 0.0f, away); };
@@ -212,11 +214,11 @@ TEST("the fog's glow round a light holds as the light or the eye comes nearer, a
     // On the ray of the middle of one of the fog's cells, @p slice slices deep.
     const Camera lens = scene.get<Camera>(eye);
     const auto deep = [&](float slice) {
-        const float depth  = lens.zNear * std::pow(around.fog.maxDistance / lens.zNear, slice / FogSettings::FROXELS_Z);
-        const float across = std::tan(0.5f * lens.fovY) * depth / FogSettings::FROXELS_Y;
+        const float depth  = GLFogVolume::FIRST * std::pow(GLFogVolume::REACH / GLFogVolume::FIRST, slice / GLFogVolume::SLICES);
+        const float across = std::tan(0.5f * lens.fovY) * depth / GLFogVolume::DOWN;
         return glm::vec3(across, across, -depth);
     };
-    const EntityId lamp = addLamp(scene, deep(31.5f), glm::vec3(1.0f), 1.0f, 5.0f);
+    const EntityId lamp = addLamp(scene, deep(16.5f), glm::vec3(1.0f), 1.0f, 5.0f);
     addBeam(scene, beamAt + glm::vec3(0.0f, -3.0f, 0.0f), 5.0f, 7.5f, 1500.0f, 10.0f);
     // Between four of the fog's cells, farther from the middle of each than it reaches.
     const EntityId small = addLamp(scene, back(reachAt, -95.0f), glm::vec3(1.0f), 10000.0f, 1.0f);
@@ -239,20 +241,16 @@ TEST("the fog's glow round a light holds as the light or the eye comes nearer, a
         std::function<void(float)> come;   ///< Takes how much of the way is behind, 0 to 1.
     };
     const std::vector<Sight> sights = {
-        {"a lamp that comes nearer by one of the fog's cells", pixelOf(scene, eye, deep(31.5f)), 0.95f, [&](float way) {
+        {"a lamp that comes nearer by one of the fog's cells", pixelOf(scene, eye, deep(16.5f)), 0.95f, [&](float way) {
             stand(glm::vec3(0.0f));
-            scene.get<Transform>(lamp).position = deep(31.5f - way);
+            scene.get<Transform>(lamp).position = deep(16.5f - way);
         }},
         {"a spot's narrow beam seen from the side", middle, 0.95f, [&](float way) { stand(back(beamAt, 6.0f - 1.2f * way)); }},
         {"a lamp of a short reach, far off", middle, 0.95f, [&](float way) {
             stand(reachAt);
             scene.get<Transform>(small).position = back(reachAt, 4.0f * way - 95.0f);
         }},
-        // Scattered alike toward every side, so that the light right beside the lamp counts for much.
-        {"a lamp close to a wall", middle, 0.5f, [&](float way) {
-            around.fog.anisotropy = 0.0f;
-            stand(back(wallAt, 8.4f - 1.6f * way));
-        }},
+        {"a lamp close to a wall", middle, 0.5f, [&](float way) { stand(back(wallAt, 8.4f - 1.6f * way)); }},
     };
     constexpr int STEPS = 8;
     const auto beforeBoard = [&](int step) { stand(back(boardAt, 20.0f - 0.4f * float(step))); };
@@ -282,7 +280,7 @@ TEST("a shaft of sunlight in the fog, thinner than the fog's cells are deep, doe
     Screen screen;
     Scene& scene = screen.scene();
     Environment& around = scene.environment();
-    around.fog.enabled        = true;
+    around.weather.fog        = 0.5f;
     around.sky.intensity      = 0.05f;
     around.sky.lightIntensity = 20.0f;
     around.sky.sunAzimuth     = 90.0f;

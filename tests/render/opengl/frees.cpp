@@ -196,7 +196,7 @@ TEST("a world at rest holds only what it draws with") {
     ResourceManager& r = screen.resources();
     const Room room = bakedRoom(scene, r);
     scene.get<IrradianceVolume>(room.volume).spacing = 2.0f;
-    REQUIRE(!scene.environment().fog.enabled);
+    REQUIRE(scene.environment().weather == WeatherSettings{});
 
     std::vector<uint32_t> scratch;
     std::vector<uint32_t> dry;

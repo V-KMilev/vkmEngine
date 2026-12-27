@@ -51,10 +51,10 @@ const float BLUR  = 0.012;
 const float SHARP = 2.5;
 
 /// How much of what falls is in the eddies.
-const float EDDYING = 0.35;
+const float EDDYING = 0.5;
 
 /// How far a gust thickens what falls, and a lull thins it, as a share of how far it speeds the wind.
-const float GUST_THICKENS = 1.5;
+const float GUST_THICKENS = 0.8;
 
 /// A roof's edge is looked for this far to each side, in meters, and counts from this high over what lies under it.
 const float EAVE_WITHIN = 0.45;
@@ -82,13 +82,16 @@ const vec2   NO_CROWN = vec2(-1.0, 0.0);
 const Streak NONE     = Streak(vec3(0.0), vec3(0.0), 0.0, 0.0, DRIVEN, NO_CROWN);
 const vec3   UPRIGHT  = vec3(0.0, 1e-3, 0.0);  ///< The along of a crown.
 
+/// How much brighter a drop or a flake is than what stands round it, on average: it gathers the light of half the sky.
+const float GATHERS = 1.6;
+
 /// The light that a drop or a flake at @p p shows the eye. A drop shows what stands round it, turned upside down, and the lamps that shine through it. A flake is lit from above and scatters a lamp's light all round.
 vec3 fallingLight(vec3 p) {
     const bool  flake  = u_kind == WEATHER_FLAKES;
     const vec3  onward = -toViewer(p);
     const float depth  = max(viewDepthOf(p), u_camera.zNear);
     const int   ci     = clusterIndex(screenUvOf(p), depth, u_camera.zNear, u_camera.zFar);
-    vec3 light = environmentIrradiance(clusterProbes(ci), volumeLightAt(p, vec3(0.0)), p, flake ? vec3(0.0, 1.0, 0.0) : normalize(vec3(onward.x, 0.6, onward.z)));
+    vec3 light = GATHERS * environmentIrradiance(clusterProbes(ci), volumeLightAt(p, vec3(0.0)), p, flake ? vec3(0.0, 1.0, 0.0) : normalize(vec3(onward.x, 0.6, onward.z)));
     if (u_weather.flash.w > 0.0) light += flashAlong(onward, 1.0);
     // A card is lit at its corners alone, so a lamp right beside one would light up all of it.
     const float size = max(u_long, 0.05);
@@ -146,8 +149,8 @@ Streak falling(int n) {
     const vec3 velocity = velocityOf(size, stream);
     vec3  head  = u_center + u_box * (fract(own + vec3(blown.x, u_fallen[size], blown.y)) - 0.5);
     vec3  along = -u_blink * velocity;
-    float width = u_width;
-    float shown = max(1.0 + GUST_THICKENS * (gustAt(head.xz) - 1.0), 0.1);
+    float width = u_long > 0.0 ? u_width : u_width * thickOf(size);
+    float shown = max(1.0 + GUST_THICKENS * (gustAt(head.xz) - 1.0), 0.0);
     if (u_long > 0.0) {
         along = -u_long * normalize(velocity);
         head -= 0.5 * along;
@@ -157,7 +160,7 @@ Streak falling(int n) {
         // Of its own place in the box, so a clump falls and drifts with its drops.
         const vec2  among = u_box * vec2(own.x + 0.6 * own.z, own.y);
         const float thick = 0.5 * groundNoise(among / CLUMP, 60) + 0.5 * groundNoise(among / SHEET, 61);
-        shown *= mix(0.15, 1.0, chance.z * chance.z) * smoothstep(0.25, 0.75, thick) * 1.6;
+        shown *= mix(0.3, 1.0, chance.z) * smoothstep(0.2, 0.75, thick) * 1.6;
     } else {
         // Whole turns of the clock, so that none jumps as it begins anew.
         const vec2 turns = 1.0 + floor(3.0 * noiseHash3(ivec3(n, 13, 17)).xy);

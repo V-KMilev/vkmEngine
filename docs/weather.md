@@ -6,8 +6,10 @@
 - **What is asked for** is the scene's `WeatherSettings` (`Environment::weather`), in the editor's **World** row. It is saved with the scene. As it stands at first, there is no weather, and a scene without any pays nothing for it.
 - **The weather that is there** glides to it over `changeSeconds`. A scene begins in the weather it asks for.
 - **The clouds** are one layer of them, high over the scene. They hide the sun, shade the ground and make the light of the sky gray.
+- **The air** is what one sees through: fog, and what rain, snow and a gale fill it with.
 - **The rain** falls from the clouds, wherever nothing stands over the ground. It wets what it falls on.
 - **The lightning** flashes in the clouds or strikes the ground, and lights up what lies open to the sky. Its thunder comes later, by the time that sound takes.
+- **The wind** blows over the whole scene with one speed and one direction. **Gusts** swell and drop in it and move with it, so one rolls over a meadow and reaches the trees behind it later.
 - **The sounds** of the rain, the wind, the thunder and the steps in snow are recordings that come with the engine. Indoors the weather is duller, and the rain drums on the roof.
 - **What sways** is a value of the material (`MaterialAsset::sway`). A wall has none, a tree a little and grass a lot.
 
@@ -34,10 +36,14 @@ weather.changeSeconds = 30.0f;
 - The clouds are far away: a mountain does not reach into them, and an eye that flies among them sees them as from below.
 - The bounced light in a room and what a reflection probe shows take the clouds' shade on average, not of each cloud.
 - Baked light, probes and the maps of lamps' baked shadows show plants as they stand in still air, and probes show the ground dry and bare.
+- Figures keep no rain off, and neither does what sways, such as the leaves of a tree. The rain and the snow fall through them.
+- No water runs down a wall or the camera. A flash of lightning casts no shadows, and no tree burns.
+- A skinned mesh, a viewmodel and water do not sway. A branch that sways away still stops a ball where it stood.
 
 ## What it talks to
 
 - **[script](script.md)** asks for the weather and reads the wind.
+- **[render](render.md)** draws all of it on the graphics card, and bends what sways.
 - **[audio](audio.md)** plays the weather's sounds and the steps in snow, and finds out how far the ear is sheltered.
 - **[terrain](terrain.md)** grows plants with materials that sway.
 - **[particle](particle.md)** lets the air carry its particles.

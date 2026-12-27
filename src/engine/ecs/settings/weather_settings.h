@@ -17,9 +17,12 @@ namespace Vkm::Engine {
 enum class WeatherPreset : uint8_t {
     Clear,  ///< No weather, as a scene has it at first.
     Cloudy,
+    Fog,
     Rain,
     Storm,
+    Hurricane,
     Snow,
+    Blizzard,
     Count  ///< The number of presets; not a preset.
 };
 
@@ -30,9 +33,15 @@ enum class WeatherPreset : uint8_t {
  */
 struct WeatherSettings {
     float clouds    = 0.0f;
+    float fog       = 0.0f;
     float rain      = 0.0f;
     float snow      = 0.0f;
     float lightning = 0.0f;
+
+    float     fogHeight  = 0.0f;
+    float     fogFalloff = 120.0f;
+    float     fogIndoors = 0.0f;
+    glm::vec3 fogColor   = glm::vec3(1.0f);
 
     float windSpeed     = 0.0f;
     float windDirection = 0.0f;
@@ -41,9 +50,9 @@ struct WeatherSettings {
     float changeSeconds = 20.0f;
 
     /**
-     * @brief Take the clouds, the wind and what falls from a preset.
+     * @brief Take the clouds, the fog, the wind and what falls from a preset.
      *
-     * @param preset Which. The wind's direction and the seconds of a change stay as they are.
+     * @param preset Which. The fog's shape, the wind's direction and the seconds of a change stay as they are.
      */
     void set(WeatherPreset preset);
 
@@ -70,7 +79,7 @@ struct WeatherSettings {
      * @param from  The weather at a share of 0.
      * @param to    The weather at a share of 1. The result takes its changeSeconds.
      * @param share How far on the way, 0 to 1.
-     * @return Their mix. The wind turns through its velocity, so it dies down between two opposite winds.
+     * @return Their mix. The wind turns through its velocity, so it dies down between two opposite winds. A fog that comes or goes keeps its shape and color.
      */
     static WeatherSettings mix(const WeatherSettings& from, const WeatherSettings& to, float share);
 
@@ -80,14 +89,19 @@ struct WeatherSettings {
 
 } // namespace Vkm::Engine
 
-VKM_ENUM_NAMES(::Vkm::Engine::WeatherPreset, "Clear", "Cloudy", "Rain", "Storm", "Snow")
+VKM_ENUM_NAMES(::Vkm::Engine::WeatherPreset, "Clear", "Cloudy", "Fog", "Rain", "Storm", "Hurricane", "Snow", "Blizzard")
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
     VKM_F(clouds, 0.0f, 1.0f, "How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only")
+    VKM_F(fog, 0.0f, 1.0f, "How thick it lies: 0.2 a mist, 0.5 hides what is 120 m off, 1 what is 15 m off. A thick one hides the sun. The lights shine through it, and a gale whirls it up over the ground")
     VKM_F(rain, 0.0f, 1.0f, "How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs")
     VKM_F(snow, 0.0f, 1.0f, "How hard it snows: 0.1 a few flakes, 0.5 a steady snowfall, 1 a blizzard. It gathers clouds as rain does, and lies on what is open")
     VKM_F(lightning, 0.0f, 1.0f, "How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds")
-    VKM_F(windSpeed, 0.0f, 40.0f, "Between the gusts: 3 stirs leaves, 8 moves branches, 20 is a gale")
+    VKM_F(fogHeight, -1000.0f, 1000.0f, "The world height up to which the fog is thickest")
+    VKM_F(fogFalloff, 0.1f, 1000.0f, "Over how many meters above Fog Height it thins to a third: 3 lies low over the ground, 120 stands high over the houses")
+    VKM_F(fogIndoors, 0.0f, 1.0f, "How much of the fog lies under a roof too: 0 none, 1 all of it, as for a cave or a hall")
+    VKM_F(fogColor, 0.0f, 1.0f, "The tint of the light that the fog scatters: white for water, darker for smoke, brown for dust")
+    VKM_F(windSpeed, 0.0f, 60.0f, "Between the gusts, in m/s: 3 stirs leaves, 8 moves branches, 20 is a gale, 33 a hurricane")
     VKM_F(windDirection, -360.0f, 360.0f, "Degrees round from +Z toward +X: the way the wind blows")
     VKM_F(gusts, 0.0f, 1.0f, "How far the wind swells and drops: 0 blows evenly")
     VKM_F(changeSeconds, 0.0f, 600.0f, "How long the weather takes to become this one")

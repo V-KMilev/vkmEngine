@@ -9,11 +9,11 @@
 namespace Vkm::Engine {
 
 namespace {
-std::unique_ptr<Vkm::OpenGL::Texture> makeVolume(const char* name, uint32_t x, uint32_t y, uint32_t z) {
+std::unique_ptr<Vkm::OpenGL::Texture> makeVolume(const char* name) {
     // Filtered and clamped: the library's default sampling.
     return std::make_unique<Vkm::OpenGL::Texture>(
         name,
-        Vkm::OpenGL::TextureShape{GL_TEXTURE_3D, GL_RGBA16F, x, y, z}
+        Vkm::OpenGL::TextureShape{GL_TEXTURE_3D, GL_RGBA16F, GLFogVolume::ACROSS, GLFogVolume::DOWN, 2 * GLFogVolume::SLICES}
     );
 }
 } // namespace
@@ -21,11 +21,10 @@ std::unique_ptr<Vkm::OpenGL::Texture> makeVolume(const char* name, uint32_t x, u
 GLFogVolume::GLFogVolume()  = default;
 GLFogVolume::~GLFogVolume() = default;
 
-void GLFogVolume::resize(uint32_t x, uint32_t y, uint32_t z) {
-    if (m_scatter && x == m_scatter->width() && y == m_scatter->height()
-        && z == m_scatter->layers()) return;
-    m_scatter    = makeVolume("fog_scatter", x, y, z);
-    m_integrated = makeVolume("fog_integrated", x, y, z);
+void GLFogVolume::make() {
+    if (m_scatter) return;
+    m_scatter    = makeVolume("fog_scatter");
+    m_integrated = makeVolume("fog_integrated");
 }
 
 void GLFogVolume::release(GLSpentTextures& spent) {

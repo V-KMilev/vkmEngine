@@ -356,8 +356,6 @@ bool GLStandIns::make() {
     // The waves as at time 0.
     m_wind   = {WaveSurface::at(m_environment.waves, 0.0), Ripples::at(m_environment.waves, 0.0), glm::vec2(0.0f)};
     m_lights = lightsUnder(m_environment.sunDirection());
-    // In fog, so the fog's programs and the programs that read it are drawn first here too.
-    m_environment.fog.enabled = true;
 
     const glm::mat4 box = glm::scale(glm::translate(glm::mat4(1.0f), placeOf(STATIC_WHOLE)), glm::vec3(1.5f * SIDE));
     DecalData decal;

@@ -12,7 +12,6 @@ uniform float u_airDepth;        ///< The view depth the slices reach.
 #include "depth.glsl"
 #include "camera.glsl"
 #include "atmosphere.glsl"
-#include "weather.glsl"
 
 void main() {
     ivec3 froxel = ivec3(gl_GlobalInvocationID);
@@ -38,8 +37,5 @@ void main() {
         throughput
     );
     float seen = dot(throughput, vec3(1.0 / 3.0));
-    // Rain and snow lie in the air like a mist, lit by the cover they fall from.
-    float clear = exp(-pathLength * u_weather.snow.y);
-    vec3  air   = underCover(u_sunIlluminance * light, 1.0 - seen);
-    imageStore(u_aerialPerspective, froxel, vec4(mix(u_closedSky.rgb, air, clear), seen * clear));
+    imageStore(u_aerialPerspective, froxel, vec4(underCover(u_sunIlluminance * light, 1.0 - seen), seen));
 }

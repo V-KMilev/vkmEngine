@@ -16,9 +16,16 @@ class GLSpentTextures;
 /**
  * @brief The froxel fog volume: two 3D textures aligned to the view frustum.
  *
- * The scatter volume holds in-scattered light (rgb) and extinction (a); the integrated volume holds the scattering accumulated front to back (rgb) and transmittance (a). The fog pass allocates them on a frame with fog and lets go of them on one without.
+ * The scatter volume holds in-scattered light (rgb) and extinction (a); the integrated volume holds the scattering accumulated front to back (rgb) and transmittance (a). Each holds its slices twice over: of all the air, and behind them of the fog alone that lies under a roof too. The fog pass allocates them on a frame with fog and lets go of them on one without.
  */
 class GLFogVolume {
+    public:
+        static constexpr uint32_t ACROSS = 96;       ///< Froxels across the screen.
+        static constexpr uint32_t DOWN   = 54;
+        static constexpr uint32_t SLICES = 48;       ///< In depth, each thicker than the one before it by the same share.
+        static constexpr float    FIRST  = 0.5f;     ///< The view depth the first begins at, in meters.
+        static constexpr float    REACH  = 3000.0f;  ///< And the last ends at: what lies farther off in the thinnest fog is hidden, or nearly.
+
     public:
         GLFogVolume();
         ~GLFogVolume();
@@ -30,18 +37,10 @@ class GLFogVolume {
         GLFogVolume& operator=(GLFogVolume && other) = delete;
 
     public:
-        /**
-         * @brief Allocates the two froxel 3D textures; nothing changes when the dimensions match.
-         *
-         * Needs a live GL context.
-         *
-         * @param x Froxels across the screen.
-         * @param y Froxels down it.
-         * @param z Depth slices.
-         */
-        void resize(uint32_t x, uint32_t y, uint32_t z);
+        /// Allocates both textures, unless they are there.
+        void make();
 
-        /// Give both textures to @p spent; the next resize() makes them again.
+        /// Give both textures to @p spent; the next make() makes them again.
         void release(GLSpentTextures& spent);
 
         /**
@@ -67,24 +66,9 @@ class GLFogVolume {
          */
         void bindIntegratedSlot(uint32_t slot) const;
 
-        /**
-         * @brief How far from the eye the slices reach: the far bound of the last one.
-         *
-         * A point beyond reads the last slice.
-         */
-        float depth() const { return m_depth; }
-
-        /**
-         * @brief Records how far this frame's slices reach.
-         *
-         * @param depth View depth of the last slice's far bound, in meters.
-         */
-        void setDepth(float depth) { m_depth = depth; }
-
     private:
         std::unique_ptr<Vkm::OpenGL::Texture> m_scatter;
         std::unique_ptr<Vkm::OpenGL::Texture> m_integrated;
-        float                                 m_depth = 1.0f;
 };
 
 } // namespace Vkm::Engine

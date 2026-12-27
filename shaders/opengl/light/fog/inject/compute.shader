@@ -1,4 +1,4 @@
-/** Froxel fog, light injection: per froxel, the height-falloff density (a) and the light that its clusters' lights and the environment scatter there (rgb). Every shadowed light casts through its shadow, so that light shafts fall out of the integration. */
+/** Froxel fog, light injection: per froxel, how thick the weather's air is (a) and the light that its clusters' lights and the environment scatter there (rgb), and behind all of these the same of the fog alone that lies under a roof too (GLFogVolume). Every shadowed light casts through its shadow, so that light shafts fall out of the integration. */
 
 #include "constants.glsl"
 #include "depth.glsl"
@@ -8,18 +8,18 @@
 #include "ambient.glsl"  // environmentIrradiance
 #include "open_sky.glsl"
 #include "flash.glsl"
+#include "wind.glsl"
+#include "weather_air.glsl"
 
 layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE, local_size_z = 1) in;
 
 layout(binding = 0, rgba16f) uniform writeonly image3D u_scatter;
 
-uniform float u_fogDepth;  ///< The view depth the slices reach: maxDistance, or the far plane if nearer.
+/// How far fog, rain and snow scatter forward.
+const float FORWARD_G = 0.75;
 
-uniform float u_density;
-uniform float u_height;
-uniform float u_heightFalloff;
-uniform float u_anisotropy;
-uniform vec3  u_albedo;
+/// Of the light that the sky sends into the air, how much stays that of the sky above however deep in it: white water and ice take none.
+const float FROM_ABOVE = 0.8;
 
 /// Henyey-Greenstein phase for scattering angle cosine @p cosT, asymmetry @p g.
 float phaseHG(float cosT, float g) {
@@ -27,13 +27,13 @@ float phaseHG(float cosT, float g) {
     return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosT, 1.5));
 }
 
-/// A back-scattering lobe blended into the authored one, so that sunlit fog keeps its light with the sun behind the eye.
+/// A back-scattering lobe beside the forward one, so that sunlit fog keeps its light with the sun behind the eye.
 const float BACK_G     = -0.3;
 const float BACK_SHARE = 0.2;
 
 /// The share of the light, per steradian, that turns by the angle of cosine @p cosT.
 float phase(float cosT) {
-    return mix(phaseHG(cosT, u_anisotropy), phaseHG(cosT, BACK_G), BACK_SHARE);
+    return mix(phaseHG(cosT, FORWARD_G), phaseHG(cosT, BACK_G), BACK_SHARE);
 }
 
 /// The widest angle, seen from the lamp, that a step of lampScatter covers.
@@ -84,25 +84,32 @@ float lampScatter(Light light, int type, vec3 center, vec3 V, float from, float 
 void main() {
     ivec3 dims   = imageSize(u_scatter);
     ivec3 froxel = ivec3(gl_GlobalInvocationID);
-    if (froxel.x >= dims.x || froxel.y >= dims.y || froxel.z >= dims.z) return;
+    if (froxel.x >= dims.x || froxel.y >= dims.y || froxel.z >= FOG_SLICES) return;
+    const ivec3 indoors = froxel + ivec3(0, 0, FOG_SLICES);
 
     vec2  uv    = (vec2(froxel.xy) + 0.5) / vec2(float(dims.x), float(dims.y));
-    float depth = sliceToViewDepth(float(froxel.z) + 0.5, u_camera.zNear, u_fogDepth, float(dims.z));
+    float depth = fogSliceToViewDepth(float(froxel.z) + 0.5);
     vec3  viewP  = viewPointOnRay(nearPlaneAt(uv), depth);
     vec3  worldP = (u_camera.invView * vec4(viewP, 1.0)).xyz;
-
-    float density = u_density * exp(-max(worldP.y - u_height, 0.0) * u_heightFalloff);
 
     vec3 V = toViewer(worldP);
 
     // The ends of the froxel's part of its ray, from its center, and the radius of a disc as large as its cross-section square to the ray.
-    float nearEnd  = sliceToViewDepth(float(froxel.z), u_camera.zNear, u_fogDepth, float(dims.z));
-    float farEnd   = sliceToViewDepth(float(froxel.z) + 1.0, u_camera.zNear, u_fogDepth, float(dims.z));
+    float nearEnd  = fogSliceToViewDepth(float(froxel.z));
+    float farEnd   = fogSliceToViewDepth(float(froxel.z) + 1.0);
     float perDepth = rayPerViewDepth(uv);
     float from     = perDepth * (nearEnd - depth);
     float to       = perDepth * (farEnd - depth);
     vec2  size     = abs(viewPointOnRay(nearPlaneAt(uv + 1.0 / vec2(dims.xy)), depth).xy - viewP.xy);
     float radius   = sqrt(size.x * size.y / (PI * perDepth));
+
+    const Air   air   = airBetween(worldP - V * from, worldP - V * to, 2.0 * radius);
+    const float thick = air.white + air.fog;
+    if (thick <= 0.0) {
+        imageStore(u_scatter, froxel, vec4(0.0));
+        imageStore(u_scatter, indoors, vec4(0.0));
+        return;
+    }
 
     // The clusters under its ends, as the two grids need not align.
     ivec2 ci = ivec2(
@@ -130,17 +137,15 @@ void main() {
         inScatter += light.color.xyz * (lit * open / float(reads));
     }
 
-    // The environment, its sky and volume alone, scattered once: from the sphere's mean toward the lobe facing away from the eye, by the phase's first moment over the cosine lobe's (2/3).
+    // The environment, its sky and volume alone.
     const VolumeLight volume = volumeLightAt(worldP, vec3(0.0));
-    vec3  up      = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, 1.0, 0.0));
-    vec3  down    = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, -1.0, 0.0));
-    vec3  around  = 0.5 * (up + down);
-    float forward = clamp(1.5 * mix(u_anisotropy, BACK_G, BACK_SHARE), 0.0, 1.0);
-    inScatter += mix(around, environmentIrradiance(NO_PROBES, volume, worldP, -V), forward);
-
+    const vec3 up   = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, 1.0, 0.0));
+    const vec3 down = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, -1.0, 0.0));
+    inScatter += mix(down, up, FROM_ABOVE);
     if (u_weather.flash.w > 0.0) inScatter += openToSky(worldP) * flashOn(vec3(0.0));
 
     // Held to a half float's range: one infinite froxel would poison the column behind it.
-    vec3 scattering = min(u_albedo * density * inScatter, vec3(HALF_MAX));
-    imageStore(u_scatter, froxel, vec4(scattering, density));
+    const vec3 most = vec3(HALF_MAX);
+    imageStore(u_scatter, froxel, vec4(min(inScatter * (air.white + air.fog * u_weather.tint.rgb), most), thick));
+    imageStore(u_scatter, indoors, vec4(min(inScatter * air.indoors * u_weather.tint.rgb, most), air.indoors));
 }

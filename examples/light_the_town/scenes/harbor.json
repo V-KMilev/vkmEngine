@@ -6669,6 +6669,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6701,15 +6704,15 @@
             0.245,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 434
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6742,15 +6745,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 435
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6783,9 +6786,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 436
@@ -7652,6 +7652,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7684,15 +7687,15 @@
             0.245,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 431
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7725,15 +7728,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 432
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7766,9 +7769,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 433
@@ -16655,19 +16655,6 @@
     "bakedLight": {
       "detail": 8.0
     },
-    "fog": {
-      "albedo": [
-        0.35,
-        0.4,
-        0.5
-      ],
-      "anisotropy": 0.7,
-      "density": 0.02,
-      "enabled": true,
-      "height": -1.0,
-      "heightFalloff": 0.8,
-      "maxDistance": 300.0
-    },
     "night": {
       "moonIntensity": 1.8,
       "moonlightColor": [
@@ -16720,10 +16707,21 @@
     },
     "weather": {
       "changeSeconds": 20.0,
+      "clouds": 0.55,
+      "fog": 0.4249,
+      "fogColor": [
+        0.35,
+        0.4,
+        0.5
+      ],
+      "fogFalloff": 1.25,
+      "fogHeight": -1.0,
+      "fogIndoors": 1.0,
       "gusts": 0.3,
       "windDirection": 180.0,
       "windSpeed": 5.0,
       "clouds": 0.55,
+      "fog": 0.0,
       "rain": 0.0,
       "lightning": 0.0,
       "snow": 0.0

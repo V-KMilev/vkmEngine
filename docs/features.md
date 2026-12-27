@@ -39,7 +39,6 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Light from the sky** on every surface, worked out again as the sky changes.
 - **Reflection probes** for rooms, made again when their light changes - up to 32.
 - **An irradiance volume** for light that bounces indoors - one a scene.
-- **Volumetric fog** lit by every light through its shadow, off by default.
 
 ## Particles
 
@@ -70,6 +69,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **The weather at a place** for your code: whether rain or snow falls there or a roof keeps it off, the wind with its gusts, and how wet or white the ground is.
 - **Events** for your code as the weather begins to change and as lightning strikes.
 - **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
+- **Rain**, from a drizzle to a hurricane's: drops that slant with the wind and glint before the lamps, splashes, spray, roofs that drip, and ground that darkens, fills with puddles and dries again - dry under a roof, but not under figures and plants.
 - **Storms**: lightning that lights the clouds, the streets and the rain, with bolts behind the scenery and thunder that comes later - a flash casts no shadows.
 - **The sound of the weather**, duller indoors: rain from single drops to a roar, which drums on the roof over you, wind with its gusts, thunder near and far, and steps in snow - one set of recordings, or your own instead.
 - **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.

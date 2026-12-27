@@ -90,11 +90,11 @@ void main() {
         }
     }
 
-    if (u_weather.strike.z > 0.0) color += boltAlong(dir);
-
     vec4 fog = localFogAt(
         gl_FragCoord.xy / u_camera.viewport,
         linearizeViewDepth(gl_FragCoord.z, u_camera.invProjection)
     );
     FragColor = vec4(color * fog.a + fog.rgb, 1.0);
+    // It takes the air up to itself alone.
+    if (u_weather.strike.z > 0.0) FragColor.rgb += boltAlong(dir);
 }

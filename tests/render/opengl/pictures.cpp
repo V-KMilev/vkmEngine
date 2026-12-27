@@ -349,9 +349,10 @@ TEST("the day draws as it did: the sky, the sun's tint low over the ground, the 
         {-8.0f + 4.0f * i, 2.0f, -14.0f},
         {3.0f, 4.0f, 0.5f}
     );
-    FogSettings& fog = scene.environment().fog;
-    fog.enabled = true;
-    fog.density = 0.004f;
+    WeatherSettings& weather = scene.environment().weather;
+    weather.fog        = 0.25f;
+    weather.fogHeight  = 5.0f;
+    weather.fogFalloff = 7.0f;
     addSun(scene);
     const EntityId eye = addEye(scene, {0.0f, 2.0f, 10.0f}, {0.0f, 12.0f, -100.0f});
     scene.get<Camera>(eye).zFar = 10000.0f;

@@ -9,16 +9,19 @@ namespace Vkm::Engine {
 namespace {
 
 struct Preset {
-    float clouds, rain, snow, lightning, windSpeed, gusts;
+    float clouds, fog, rain, snow, lightning, windSpeed, gusts;
 };
 
 // By WeatherPreset.
 constexpr Preset PRESETS[] = {
-    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f,  0.5f},
-    {0.6f, 0.0f, 0.0f, 0.0f, 4.0f,  0.5f},
-    {1.0f, 0.6f, 0.0f, 0.0f, 6.0f,  0.5f},
-    {1.0f, 1.0f, 0.0f, 0.8f, 16.0f, 0.8f},
-    {1.0f, 0.0f, 0.6f, 0.0f, 3.0f,  0.5f},
+    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,  0.5f},
+    {0.6f, 0.0f, 0.0f, 0.0f, 0.0f, 4.0f,  0.5f},
+    {0.6f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f,  0.5f},
+    {1.0f, 0.0f, 0.6f, 0.0f, 0.0f, 6.0f,  0.5f},
+    {1.0f, 0.0f, 1.0f, 0.0f, 0.8f, 16.0f, 0.8f},
+    {1.0f, 0.0f, 1.0f, 0.0f, 0.4f, 45.0f, 0.8f},
+    {1.0f, 0.0f, 0.0f, 0.6f, 0.0f, 3.0f,  0.5f},
+    {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 25.0f, 0.8f},
 };
 static_assert(std::size(PRESETS) == static_cast<size_t>(WeatherPreset::Count));
 
@@ -32,6 +35,7 @@ float between(float from, float to, float share) {
 void WeatherSettings::set(WeatherPreset preset) {
     const Preset& of = PRESETS[static_cast<size_t>(preset)];
     clouds    = of.clouds;
+    fog       = of.fog;
     rain      = of.rain;
     snow      = of.snow;
     lightning = of.lightning;
@@ -80,9 +84,18 @@ WeatherSettings WeatherSettings::mix(const WeatherSettings& from, const WeatherS
     if (mixed.windSpeed > 0.0f) mixed.windDirection = glm::degrees(std::atan2(velocity.x, velocity.y));
     mixed.gusts     = between(from.gusts, to.gusts, share);
     mixed.clouds    = between(from.clouds, to.clouds, share);
+    mixed.fog       = between(from.fog, to.fog, share);
     mixed.rain      = between(from.rain, to.rain, share);
     mixed.snow      = between(from.snow, to.snow, share);
     mixed.lightning = between(from.lightning, to.lightning, share);
+
+    // Where there is no fog, its shape is that of the one that comes or goes.
+    const WeatherSettings& before = from.fog > 0.0f ? from : to;
+    const WeatherSettings& after  = to.fog > 0.0f ? to : from;
+    mixed.fogHeight  = between(before.fogHeight, after.fogHeight, share);
+    mixed.fogFalloff = between(before.fogFalloff, after.fogFalloff, share);
+    mixed.fogIndoors = between(before.fogIndoors, after.fogIndoors, share);
+    mixed.fogColor   = before.fogColor + (after.fogColor - before.fogColor) * share;
     return mixed;
 }
 

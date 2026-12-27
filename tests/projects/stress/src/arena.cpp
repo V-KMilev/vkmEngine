@@ -223,7 +223,7 @@ void StressArena::onStart() {
     m_churnRng.seed(ARENA_SEED, CHURN_STREAM);
 
     m_camera = camera();
-    m_fogOn  = scene().environment().fog.enabled;
+    m_fog    = scene().environment().weather.fog;
 
     buildMaterials();
     buildGround();
@@ -1042,7 +1042,7 @@ void StressArena::readInput() {
     }
     if (pressed(ACTION_FOG)) {
         m_fogOn = !m_fogOn;
-        scene().environment().fog.enabled = m_fogOn;
+        scene().environment().weather.fog = m_fogOn ? m_fog : 0.0f;
     }
     if (pressed(ACTION_UI)) {
         m_uiOn = !m_uiOn;
@@ -1060,7 +1060,7 @@ void StressArena::readInput() {
         setAnimationsEnabled(true);
         setDecalsEnabled(true);
         setUIVisible(true);
-        scene().environment().fog.enabled = true;
+        scene().environment().weather.fog = m_fog;
     }
 
     if (pressed(ACTION_CAMERA)) {

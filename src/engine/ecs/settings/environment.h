@@ -5,7 +5,6 @@
 #include "base/reflect/reflect.h"
 #include "ecs/settings/acoustics_settings.h"
 #include "ecs/settings/baked_light_settings.h"
-#include "ecs/settings/fog_settings.h"
 #include "ecs/settings/night_sky_settings.h"
 #include "ecs/settings/sky_settings.h"
 #include "ecs/settings/wave_settings.h"
@@ -22,12 +21,11 @@ struct SkyAngles {
 };
 
 /**
- * @brief What holds for the whole scene: the sky, the night sky, the fog, the weather, how its spaces sound, its waves, and how finely its light is baked.
+ * @brief What holds for the whole scene: the sky, the night sky, the weather, how its spaces sound, its waves, and how finely its light is baked.
  */
 struct Environment {
     SkySettings        sky;
     NightSkySettings   night;
-    FogSettings        fog;
     WeatherSettings    weather;
     AcousticsSettings  acoustics;
     WaveSettings       waves;
@@ -86,8 +84,7 @@ struct Environment {
 VKM_REFLECT_BEGIN(::Vkm::Engine::Environment)
     VKM_F(sky)
     VKM_F(night)
-    VKM_F(fog)
-    VKM_F(weather, "A weather to start from: it sets the clouds, the wind and what falls")
+    VKM_F(weather, "A weather to start from: it sets the clouds, the fog, the wind and what falls")
     VKM_F(acoustics)
     VKM_F(waves)
     VKM_F(bakedLight)

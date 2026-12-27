@@ -1,11 +1,11 @@
 # Rendering in a game
 
-How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, meshes and their colors, outlines, decals, fog, a first-person weapon and debug drawing. Read the section you need.
+How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, meshes and their colors, outlines, decals, a first-person weapon and debug drawing. Read the section you need.
 
 Four things decide how a game looks, and each has its place:
 
 - **The project's settings**, `RenderSettings`, hold the look and the cost of every frame.
-- **The scene's `Environment`** holds the sky, the night and the fog.
+- **The scene's `Environment`** holds the sky, the night and [the weather](../weather/using.md), the fog included.
 - **The lights** and their shadows are entities. See [Lighting a scene](lighting.md).
 - **The materials** are assets. [Water](../water.md) and [particles](../particle.md) have pages of their own.
 
@@ -151,14 +151,6 @@ It lands on what you can see through too. Paint on glass covers the glass as far
 A mark that `instantiateOn` puts on a body that moves lands on `Movable` where its prefab says `Scenery` ([Make a prefab appear](../recipes/moving-and-acting.md#make-a-prefab-appear)).
 
 A later decal lies over an earlier one, in the order they were added, whatever is removed. No decal lands on the viewmodel, water or particles, and no bake records one. A frame lays at most `Config::MAX_DECALS` decals; past that, it lays the newest and leaves out the oldest, and says so once.
-
-## Fog
-
-The scene's fog (`Environment::fog`, `FogSettings`) is lit by every light, and each light's shadow falls through it. So you see shafts of light.
-
-- **Height.** It is densest at `height` and below. Above that it thins, the faster the larger `heightFalloff` is.
-- **Direction.** `anisotropy` says how much light it scatters forward. With a high value, you see a bright glow when you look toward a light.
-- **Distance.** It is worked out as far as `maxDistance` from the eye. A point farther away takes the fog up to there. Outdoors, let it reach as far as the haze should. In a hall or a canyon, keep it within the sun's `shadowDistance`: past its shadows, the sun lights the fog where it should be dark.
 
 ## The viewmodel
 

@@ -57,7 +57,7 @@ So a new effect is a new pass, inside the backend. Another graphics API would be
 
 | To | Read |
 |---|---|
-| Set the look and the cost, place cameras, use outlines, decals, fog and debug drawing | [Rendering in a game](render/using.md) |
+| Set the look and the cost, place cameras, use outlines, decals and debug drawing | [Rendering in a game](render/using.md) |
 | Place lights, set the sky, light a room, bake shadows | [Lighting a scene](render/lighting.md), or [step by step](recipes/light-a-scene.md) |
 | Know what is drawn and what is left out | [What a frame draws](render/visibility.md) |
 | Change the backend: the frame and the passes | [Inside the renderer](render/inside.md) |

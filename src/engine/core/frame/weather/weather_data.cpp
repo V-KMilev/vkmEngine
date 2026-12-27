@@ -1,6 +1,7 @@
 #include "core/frame/weather/weather_data.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "ecs/settings/weather_course.h"
 
@@ -8,16 +9,32 @@ namespace Vkm::Engine {
 
 namespace {
 
-// How far off a downpour and a blizzard take all but a third of a thing away, in meters.
-constexpr float RAIN_REACH = 550.0f;
-constexpr float SNOW_REACH = 220.0f;
+// How far one sees, in meters: in the thickest fog, and in the hardest rain and snow, as they sink in still air and as the hardest wind drives them.
+constexpr float FOG_SIGHT         = 15.0f;
+constexpr float RAIN_SIGHT        = 250.0f;
+constexpr float RAIN_SIGHT_DRIVEN = 80.0f;
+constexpr float SNOW_SIGHT        = 150.0f;
+constexpr float SNOW_SIGHT_DRIVEN = 21.0f;
+constexpr float SNOW_SIGHT_BLOWN  = 6.0f;  // Along the ground, through what that wind lifts off it.
+constexpr float SPRAY_SIGHT       = 25.0f;
+
+constexpr float LIFTS = 6.0f;   // The wind that begins to lift loose snow, in m/s (Li and Pomeroy 1997).
 
 constexpr float CLOSED = 0.15f;  // What falls as hard as this falls from a closed cover.
+
+// A thing is out of sight where the air has taken all but a fiftieth of it (Koschmieder 1924).
+float extinctionOver(float sight) {
+    return 3.912f / sight;
+}
+
+constexpr float STORM_DARK = 0.55f;  // How much darker the clouds of a downpour are than those that hold no rain.
 
 // How much of the sky the clouds take, for what falls to come from them.
 float coverOf(const WeatherSettings& weather) {
     const float open = 1.0f - std::min((weather.rain + weather.snow) / CLOSED, 1.0f);
-    return std::max(weather.clouds, 1.0f - open * open);
+    // No sun comes through a thick fog. One that lies low takes as much of it as a thinner one of the usual height.
+    const float fog = weather.fog * std::cbrt(weather.fogFalloff / WeatherSettings{}.fogFalloff);
+    return std::max({weather.clouds, 1.0f - open * open, glm::smoothstep(0.2f, 0.6f, fog)});
 }
 
 // A change that begins and ends gently.
@@ -68,16 +85,27 @@ WeatherData WeatherData::on(const WeatherCourse& course, double seconds) {
     }
     data.wind.velocity = data.now.windVelocity();
     data.wind.gusts    = data.now.gusts;
-    data.wind.travel   = travel + before * (during - eased) + after * under;
-    data.ground        = ground.after(to, under);
+    data.wind.travel   = travel + oldWind * (past - whole.sum) + newWind * whole.sum;
+    data.ground        = ground.after(to, fall.sum);
+    data.clouds.dark   = STORM_DARK * data.now.rain * data.now.rain;
     data.clouds.cover  = coverOf(data.now);
     data.clouds.travel = static_cast<double>(Clouds::ALOFT) * data.wind.travel + seconds * Clouds::ALWAYS;
     data.lightning     = Lightning::at(data.now.lightning, seconds);
     return data;
 }
 
-float WeatherData::haze() const {
-    return now.rain / RAIN_REACH + now.snow / SNOW_REACH;
+WeatherData::Haze WeatherData::haze() const {
+    const float driven = wind.strength();
+    const float lifted = glm::smoothstep(LIFTS, Wind::HARDEST, glm::length(wind.velocity));
+    const float thick  = now.fog * now.fog * now.fog;
+
+    Haze haze;
+    haze.falling = now.rain * now.rain * glm::mix(extinctionOver(RAIN_SIGHT), extinctionOver(RAIN_SIGHT_DRIVEN), driven)
+        + now.snow * now.snow * glm::mix(extinctionOver(SNOW_SIGHT), extinctionOver(SNOW_SIGHT_DRIVEN), driven);
+    haze.fog     = now.fog * now.fog * now.fog * extinctionOver(FOG_SIGHT);
+    haze.blown   = lifted * std::max(ground.snow * extinctionOver(SNOW_SIGHT_BLOWN), now.rain * extinctionOver(SPRAY_SIGHT));
+    haze.indoors = now.fogIndoors;
+    return haze;
 }
 
 } // namespace Vkm::Engine

@@ -240,7 +240,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
         {"id": 8, "components": {"Light": {"type": "Spot"}}},
         {"id": 9, "prefab": "prefabs/lamp.json"},
         {"id": 10, "prefab": "prefabs/lamp.json"}],
-        "environment": {"fog": {"density": 0.1, "thickness": 2}}})");
+        "environment": {"fog": {"density": 0.02}, "weather": {"fog": 0.1, "thickness": 2}}})");
     writeText(root / "prefabs" / "lamp.json", R"({"version": 4, "entities": [{"components": {}},
         {"uid": 1, "parent": 1, "components": {"Light": {"intensity": 4, "brightness": 3, "shadows": "Hazy"}, "Ocean": {}, "Joint": {"connected": 9}}}]})");
     Scene scene;
@@ -252,7 +252,8 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
         "Unknown field 'ParticleEmitter.ratePerYard' in '" + yard + "'",
         "Unknown field 'UIButton.eventId' in '" + yard + "'",
         "Unknown field 'Animator.speedClips.fade' in '" + yard + "'",
-        "Unknown field 'environment.fog.thickness' in '" + yard + "'",
+        "Unknown field 'environment.fog' in '" + yard + "'",
+        "Unknown field 'environment.weather.thickness' in '" + yard + "'",
         "Unknown value 'Area' of 'Light.type' in '" + yard + "', first on entity 2",
         "Unknown value 'Tube' of 'Light.type' in '" + yard + "', first on entity 7",
         "Unknown value 'Soft' of 'Light.shadows' in '" + yard + "', first on entity 5",
@@ -273,7 +274,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
 
     CHECK(!resources.findByName<MeshAsset>("cube"));
     CHECK(scene.get<Animator>(scene.liveAt(3)).speedClips[0].fromSpeed == 5.0f);
-    CHECK(scene.environment().fog.density == 0.1f);
+    CHECK(scene.environment().weather.fog == 0.1f);
     CHECK(scene.get<Light>(scene.liveAt(2)).type == Light{}.type);
     CHECK(scene.get<Light>(scene.liveAt(2)).intensity == 3.0f);
     CHECK(scene.get<Light>(scene.liveAt(8)).type == LightType::Spot);

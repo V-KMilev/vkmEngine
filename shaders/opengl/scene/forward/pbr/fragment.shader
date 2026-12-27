@@ -103,7 +103,8 @@ void main() {
     const float authored = s.roughness;
 
     if (writeSurfaceView(s)) return;
-    if (writeUnlit(s)) return;
+    const float covered = coveredWay(sh.P, Ng, sh.V);
+    if (writeUnlit(s, covered)) return;
 
     // The trace's lobe as authored: the coat's where it is the sharper.
     const float tracedAs = coated(s) ? min(authored, s.clearcoatRoughness) : authored;
@@ -127,7 +128,7 @@ void main() {
     if (writeLightView(ambient, Lo, count)) return;
 
     // Before refraction: its scene copy is already fogged.
-    const vec4 fog   = fragmentFog();
+    const vec4 fog   = fragmentFog(covered);
     vec3       color = fogged(ambient + Lo + s.emission, fog, tracedAs);
     if (transmits(s) && u_hasSceneColor == 1) {
         color = refraction(sh, s, color, (ambientSpecular + g_directSpecular) * fog.a, FssEss);

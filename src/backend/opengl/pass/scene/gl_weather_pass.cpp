@@ -52,8 +52,8 @@ constexpr float FLIES       = 18.0f;  ///< From this wind on, in m/s.
 } // namespace
 
 // Drops of 1 to 4 mm (Gunn and Kinzer 1949).
-const GLWeatherPass::Falling GLWeatherPass::RAIN = {0, {4.0f, 6.0f, 7.8f, 9.0f}, 0.6f, 0.2f, 0.5f, 1.5f};
-const GLWeatherPass::Falling GLWeatherPass::SNOW = {1, {1.0f, 1.1f, 1.2f, 1.4f}, 0.8f, 0.06f, 0.35f, 1.0f};
+const GLWeatherPass::Falling GLWeatherPass::RAIN = {0, {4.0f, 6.0f, 7.8f, 9.0f}, 0.6f, 0.3f, 1.5f, 6.0f};
+const GLWeatherPass::Falling GLWeatherPass::SNOW = {1, {1.0f, 1.1f, 1.2f, 1.4f}, 0.8f, 0.2f, 1.2f, 5.0f};
 
 GLWeatherPass::GLWeatherPass()
     : m_shader("scene/weather")
@@ -67,14 +67,14 @@ void GLWeatherPass::execute(GLFrameContext& ctx) {
 
     // The near ones are few and quick on the screen, the far ones a fine veil.
     static constexpr Box DROPS[] = {
-        {9.0f, 0.4f, 0.0030f, 0.40f, 12000},
-        {22.0f, 0.4f, 0.0035f, 0.45f, 30000},
-        {54.0f, 0.4f, 1.6f, 0.60f, 3500, 2.6f, 0.0045f},
+        {9.0f, 0.4f, 0.0030f, 0.55f, 20000},
+        {22.0f, 0.4f, 0.0035f, 0.65f, 50000},
+        {54.0f, 0.4f, 1.6f, 0.80f, 6000, 2.6f, 0.0050f},
     };
     static constexpr Box FLAKES[] = {
-        {9.0f, 0.4f, 0.0080f, 0.85f, 10000},
-        {22.0f, 0.4f, 0.0100f, 0.85f, 40000},
-        {54.0f, 0.4f, 2.0f, 0.85f, 4000, 2.0f, 0.0140f},
+        {9.0f, 0.4f, 0.0060f, 0.90f, 24000},
+        {22.0f, 0.4f, 0.0090f, 0.90f, 70000},
+        {54.0f, 0.4f, 2.0f, 0.90f, 7000, 2.0f, 0.0140f},
     };
     static constexpr Box SPLASHES = {SPLASH_BOX, 0.35f, 0.075f, 0.60f, 30000};
     static constexpr Box DRIPS    = {24.0f, 0.35f, 0.0045f, 0.70f, 16000};

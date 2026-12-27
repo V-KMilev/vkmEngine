@@ -286,6 +286,28 @@ TEST("snow comes from clouds, whitens the ground over a minute or two and melts 
     CHECK(WeatherGround::under(thin).snow == 1.0f);
 }
 
+TEST("the air of a clear day hides nothing, and a thicker fog, harder rain and snow, and a gale in either hide more") {
+    const auto sightIn = [](const WeatherSettings& weather) {
+        const WeatherData::Haze haze = WeatherData::on({weather, weather, 0.0, glm::dvec2(0.0), {}}, 0.0).haze();
+        return 3.912f / std::max(haze.falling + haze.fog, 1e-6f);
+    };
+    CHECK(!WeatherData{}.haze().any());
+    WeatherSettings fog, rain, snow;
+    float last = 1e6f;
+    for (const float thick : {0.2f, 0.5f, 1.0f}) {
+        fog.fog = thick;
+        CHECK(sightIn(fog) < 0.5f * last);
+        last = sightIn(fog);
+    }
+    rain.rain = snow.snow = 1.0f;
+    CHECK(sightIn(rain) > 200.0f);
+    CHECK(sightIn(snow) < sightIn(rain));
+    WeatherSettings hurricane = rain, blizzard = snow;
+    hurricane.windSpeed = blizzard.windSpeed = 30.0f;
+    CHECK(sightIn(hurricane) < 100.0f);
+    CHECK(sightIn(blizzard) < 25.0f);
+}
+
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {
     Wind wind;
     wind.velocity = {3.0f, -8.0f};

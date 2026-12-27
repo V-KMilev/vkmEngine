@@ -3,6 +3,7 @@
 const int   BOLT_FORKS  = 5;
 const float BOLT_WIDTH  = 2.5;    ///< In meters, with the air that glows round it.
 const float BOLT_HALO   = 40.0;   ///< How far its light spreads in the air round it, in meters.
+const float BOLT_LOST   = 0.06;   ///< The share of what the rain scatters that leaves its way: most of it goes on nearly straight. A fog spreads all of it.
 const float BOLT_BRIGHT = 300.0;  ///< Its radiance, per unit of the clouds' at the strike.
 
 /// A jagged line's step to the side at @p height, in meters: smaller bends on larger ones. @p line picks one line of many.
@@ -48,8 +49,9 @@ vec3 boltAlong(vec3 dir) {
     const float pixel = pixelAt(far);
     const int   line  = int(u_weather.strike.w) * (BOLT_FORKS + 1);
 
-    const float clear = exp(-far * (u_weather.snow.y + 1.0 / CLOUD_AIR));
-    const float haze  = 0.003 + 0.02 * (1.0 - clear);
+    const float fog   = u_weather.fog.x * fogUpTo(height);
+    const float clear = exp(-far * (fog + BOLT_LOST * u_weather.air.x + 1.0 / CLOUD_AIR));
+    const float haze  = 0.0006 + 0.004 * (1.0 - clear);
 
     float light = boltLine(abs(side - boltBend(height, line)), BOLT_WIDTH, pixel, haze);
     for (int i = 1; i <= BOLT_FORKS; ++i) {

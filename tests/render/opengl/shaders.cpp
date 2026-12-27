@@ -413,7 +413,7 @@ TEST("every draw reading the env cube's, the fog's or the irradiance volume's un
     addEye(scene, {0.0f, 3.0f, 12.0f}, {0.0f, 0.0f, -8.0f});
 
     const DrawWatch watch;
-    screen.shots({[&scene] { scene.environment().fog.enabled = true; }});
+    screen.shots({[&scene] { scene.environment().weather.fog = 0.3f; }});
 
     const Watched& seen = watch.watched();
     for (const std::string& read : seen.unbound) std::printf("  read with nothing bound: %s\n", read.c_str());

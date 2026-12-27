@@ -33,7 +33,7 @@ FogInputs bindFog(GLFrameContext& ctx) {
     FogInputs inputs;
     if (ctx.fog) {
         ctx.fog->bindIntegratedSlot(GLBindings::PostTextureSlots::FOG_VOLUME);
-        inputs.fog = ctx.fog->depth();
+        inputs.fog = true;
     }
     if (ctx.aerialPerspective) {
         ctx.aerialPerspective->bindAerialPerspective(GLBindings::PostTextureSlots::AERIAL_PERSPECTIVE);

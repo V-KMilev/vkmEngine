@@ -20,6 +20,7 @@ struct Clouds {
     static constexpr float      ALOFT = 1.5f;      ///< How fast the air up there moves, as a share of the wind on the ground.
     static constexpr glm::dvec2 ALWAYS{5.0, 2.0};  ///< The drift of the clouds on a still day, in m/s along X and Z.
 
+    float      dark   = 0.0f;             ///< The share of the light on them that the rain in them keeps, 0 to 1.
     float      cover  = 0.0f;             ///< How much of the sky they take: 0 for none, 1 for a closed cover.
     glm::dvec2 travel = glm::dvec2(0.0);  ///< How far they have drifted since the scene began, in meters along X and Z.
 

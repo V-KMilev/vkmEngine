@@ -312,7 +312,7 @@ TEST("each debug view draws unlike the picture and unlike every other") {
         glm::vec3(0.4f)
     );
     addLamp(scene, {0.0f, 1.0f, 1.5f}, {0.4f, 1.0f, 0.4f}, 20.0f, 4.0f);
-    scene.environment().fog.enabled = true;
+    scene.environment().weather.fog = 0.3f;
 
     std::vector<std::function<void()>> views;
     for (int mode = 1; mode < static_cast<int>(RenderMode::Count); ++mode) {
@@ -684,21 +684,4 @@ TEST("a terrain's layers take the anisotropy a player sets, as a texture does") 
     REQUIRE(frames.size() == 3u);
     std::printf("  %.3f of the frame apart between 1x and 16x\n", differing(frames[1], frames[2]));
     CHECK(differing(frames[1], frames[2]) > 0.01f);
-}
-
-TEST("a fog a game sets to scatter wholly forward draws as the most forward it can, not as a fault") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    yard(scene, screen.resources());
-    addLamp(scene, {0.0f, 1.0f, 1.5f}, {0.4f, 1.0f, 0.4f}, 20.0f, 4.0f);
-    scene.environment().fog.enabled = true;
-    const auto forward = [&scene](float g) {
-        return [&scene, g] { scene.environment().fog.anisotropy = g; };
-    };
-    const std::vector<Picture> frames = screen.shots(
-        {forward(FogSettings::MAX_ANISOTROPY), forward(1.0f)},
-        2
-    );
-    REQUIRE(frames.size() == 3u);
-    CHECK(differing(frames[1], frames[2]) < 0.001f);
 }

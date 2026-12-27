@@ -59,10 +59,10 @@ bool writeSurfaceView(inout Surface s) {
     return false;
 }
 
-/// An unlit material's color, fogged. Whether it is one.
-bool writeUnlit(Surface s) {
+/// An unlit material's color, fogged under @p covered (coveredWay). Whether it is one.
+bool writeUnlit(Surface s, float covered) {
     if (u_material.type != MAT_UNLIT) return false;
-    vec4 fog = fragmentFog();
+    vec4 fog = fragmentFog(covered);
     FragColor = vec4((s.albedo + s.emission) * fog.a + fog.rgb, s.opacity);
     return true;
 }

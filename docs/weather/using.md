@@ -12,6 +12,17 @@
 
 They cost a frame little, as the sky is not drawn anew in each: see [how the clouds are drawn](inside.md#the-clouds).
 
+## The fog
+
+`fog` says how thick it lies, from 0 to a fog at 1 in which one sees 15 meters. A mist at 0.2 leaves the houses across a square. From 0.6 on, no sun comes through, but for that of [an image of a sky](#the-clouds).
+
+- **It is lit** by the sky and by each lamp near it, so a lamp stands in a halo. A shadow falls through it too, so you see shafts of light.
+- **It stays outdoors.** A room, and the ground under a roof, have none. `fogIndoors` lets a share of it in: set it to 1 for a cave, or for a hall full of smoke.
+- **It hides the sky too,** and a bolt of lightning far off.
+- **It thins higher up.** It is thickest at `fogHeight` and below, and has a third of that `fogFalloff` meters higher. At first these are 0 and 120, so it covers the houses. A place on a mountain top needs a higher `fogHeight`. A falloff of 3 makes a mist that lies low over a meadow and lets the sun through.
+
+A preset says how thick it is and which color it has, and leaves the rest as you set it. So pick the preset first, and then a color of your own. In the editor, the color and that rest are under **More** on the Weather card.
+
 ## The rain
 
 `rain` says how hard it rains, from 0 to a downpour at 1. A shower brings its clouds with it: from 0.15 on, the sky is closed, whatever `clouds` says.
@@ -23,17 +34,24 @@ They cost a frame little, as the sky is not drawn anew in each: see [how the clo
 - **Wet ground** is darker and smoother, the more so the rougher it was. A wall gets less wet than the ground, and grass, soil and leaves less than stone.
 - **Puddles** fill the joints and the hollows of level ground first and then stand over it. They mirror the lamps, and at High and Max quality the houses and the sky between them too, and rings run over them while it rains.
 - **It takes its time.** The ground is wet after some seconds, and its puddles fill in a minute or two. After the rain the ground dries in patches, its high places first, and the puddles last some minutes. A scene that begins in rain begins wet.
+- **It closes the view.** In a downpour, things fade into the sky at some 250 m, and at 80 in the hardest wind, from 30 m/s on. Overhead the dark clouds show still. A strong wind drives it in sheets that one sees cross a square.
+- **A gale tears spray** off the ground and the roofs.
+- **A rainbow** stands opposite a low sun. It comes with a light shower that leaves gaps for the sun, such as Rain 0.05 under Clouds 0.4, or as the sky opens after a rain, and fades as the ground dries. A sun higher than 42 degrees makes none.
 
 Wet ground is a matter of the picture alone: nothing slips on it.
 
 ## The snow
 
+`snow` says how hard it snows, from a few flakes to a blizzard at 1. It brings its clouds as rain does, and hides far things sooner: in the hardest wind, from 30 m/s on, one sees 20 meters. Rain and snow may fall together.
 
 - **The flakes** sink slowly, sway, and are carried off by the wind. At 0.1 a few fall. A roof keeps them off as it does the rain.
 - **What faces up turns white,** the ground first in its joints and in patches, and then whole. How hard it snows says how white it ends up: at 0.2 patches stay, however long it lasts. Between them the ground is wet.
 - **It takes its time.** The ground is white after a minute or two. Afterwards the snow melts over some minutes, and sooner in the rain. A scene that begins in snow begins white.
 - **It covers decals** too. So a game that is about paint on the ground is better played without it.
 
+
+
+## The storm
 
 `lightning` says how often it strikes. At 1 that is every few seconds, and at 0.3 now and then. It brings no clouds and no rain of its own, as lightning also flashes in the broken clouds of a warm evening. So ask for `rain` or `clouds` beside it.
 

@@ -94,27 +94,6 @@ void drawProceduralSkyCard(CardContext& card, const Environment& env) {
     });
 }
 
-void drawFogCard(CardContext& card, const Environment& env) {
-    const WorldCardHead head{"Volumetric Fog", EditorIcon::Fog, "Edit Volumetric Fog"};
-    worldCard(card, head, env, [&](Rows<Environment>& c) {
-        c.nested<&Environment::fog>([&](Rows<FogSettings>& fog) {
-            fog.row<&FogSettings::enabled>();
-            ImGui::BeginDisabled(!fog.value().enabled);
-            fog.slider<&FogSettings::density>("%.3f");
-            fog.row<&FogSettings::height>("%.1f m");
-            fog.row<&FogSettings::heightFalloff>("%.3f");
-            ImGui::EndDisabled();
-            fog.more([&] {
-                ImGui::BeginDisabled(!fog.value().enabled);
-                fog.slider<&FogSettings::anisotropy>();
-                fog.row<&FogSettings::albedo>();
-                fog.row<&FogSettings::maxDistance>("%.0f m");
-                ImGui::EndDisabled();
-            });
-        });
-    });
-}
-
 bool pickWeather(WeatherSettings& weather) {
     using Presets = Reflect::EnumNames<WeatherPreset>;
     const std::optional<WeatherPreset> now = weather.preset();
@@ -135,6 +114,7 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
         c.rowWith<&Environment::weather>([](WeatherSettings& weather, const FieldInfo&, MixedParts) { return pickWeather(weather); });
         c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
             weather.row<&WeatherSettings::clouds>();
+            weather.row<&WeatherSettings::fog>();
             weather.row<&WeatherSettings::rain>();
             weather.row<&WeatherSettings::snow>();
             weather.row<&WeatherSettings::lightning>();
@@ -144,6 +124,12 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
         });
         c.more([&] {
             c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+                ImGui::BeginDisabled(weather.value().fog <= 0.0f);
+                weather.row<&WeatherSettings::fogHeight>("%.1f m");
+                weather.row<&WeatherSettings::fogFalloff>("%.1f m");
+                weather.row<&WeatherSettings::fogIndoors>();
+                weather.row<&WeatherSettings::fogColor>();
+                ImGui::EndDisabled();
                 weather.row<&WeatherSettings::changeSeconds>("%.0f s");
             });
         });
@@ -225,7 +211,6 @@ void drawWorldCards(CardContext& card) {
     const Environment& env = card.scene().environment();
     drawEnvironmentCard(card, env);
     drawProceduralSkyCard(card, env);
-    drawFogCard(card, env);
     drawWeatherCard(card, env);
     drawAcousticsCard(card, env);
     drawWavesCard(card, env);
