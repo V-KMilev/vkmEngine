@@ -138,15 +138,19 @@ bool BuildController::succeededWithin(double seconds) const {
 }
 
 void BuildController::append(const std::string& text) {
+    const auto returned = [this] { return !m_partial.empty() && m_partial.back() == '\r'; };
     for (const char c : text) {
         if (c == '\n') {
+            // Windows ends a line with "\r\n".
+            if (returned()) m_partial.pop_back();
             if (const std::optional<BuildProgress> at = buildProgressOf(m_partial)) m_progress = at;
             m_lines.push_back(std::move(m_partial));
             m_partial.clear();
-        } else if (c == '\r') {
-            m_partial.clear();
-        } else {
+        } else if (!returned()) {
             m_partial += c;
+        } else if (c != '\r') {
+            // A program that goes back to the start of its line writes over it.
+            m_partial = c;
         }
     }
 }

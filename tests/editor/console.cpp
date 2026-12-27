@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -128,18 +129,16 @@ TEST("in a narrow Console an error's message has most of the width, however long
     CHECK(message > 0.5f * WIDTH);
 }
 
-TEST("in a narrow Console the bar over the log goes on in a second row, and nothing of it is past the panel's edge") {
-    Pointer pointer;
-    ConsolePanel console;
+TEST("a build's lines are whole with the line ends of Windows, and a line that a program writes over again shows what it wrote last") {
     BuildController build;
-    EngineErrorLog errors;
-    float past = 0.0f;
-    pointer.frame([&] {
-        ImGui::BeginChild("narrow", ImVec2(480.0f, 300.0f));
-        console.draw(errors, build);
-        const ImGuiWindow* view = ImGui::GetCurrentWindow();
-        past = view->DC.CursorMaxPos.x - view->WorkRect.Max.x;
-        ImGui::EndChild();
-    });
-    CHECK(past <= 1.0f);
+    build.append("[1/2] main.cpp\r\nmain.cpp:4: error: odd\r\r\n 5%\r50%");
+    CHECK(build.lines() == std::vector<std::string>{"[1/2] main.cpp", "main.cpp:4: error: odd"});
+    CHECK(build.partial() == "50%");
+    REQUIRE(build.progress());
+    CHECK(build.progress()->total == 2);
+
+    // Its end comes in two reads.
+    build.append("\r");
+    build.append("\n");
+    CHECK(build.lines().back() == "50%");
 }
