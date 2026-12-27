@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 #include "vkm_platform/input/input_state.h"
@@ -98,9 +99,9 @@ void saveAs(EditorCoreContext& ec) { ec.session.requestSaveAs(ec.state); }
 
 void openScene(EditorCoreContext& ec) { ec.state.shell.requests.post(Request::OpenScene); }
 
-void build(EditorCoreContext& ec) {
-    ec.state.shell.requests.post(VkmRun{{"build", Roots::projectRoot().string()}, {}, {}});
-}
+VkmRun buildRun() { return {{"build", Roots::projectRoot().string()}, {}, {}}; }
+
+void build(EditorCoreContext& ec) { ec.state.shell.requests.post(buildRun()); }
 
 void undo(EditorCoreContext& ec) { EditorActions::undo(ec); }
 
@@ -407,6 +408,14 @@ bool runCommand(EditorCoreContext& ec, EditorCommand command) {
     const Row& row = rowOf(command);
     if (!row.can(ec)) return false;
     row.run(ec);
+    return true;
+}
+
+bool buildQuietly(EditorCoreContext& ec) {
+    if (!canRun(ec, EditorCommand::Build)) return false;
+    VkmRun run = buildRun();
+    run.quiet = true;
+    ec.state.shell.requests.post(std::move(run));
     return true;
 }
 

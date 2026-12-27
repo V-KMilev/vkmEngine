@@ -107,10 +107,6 @@ class AgentStep : public CompositeCommand {
 
 constexpr const char* PART = "AI Agent";  ///< The label of a step inside an AgentStep, which nobody sees.
 
-void letPersonFinish(const EditorCoreContext& ec) {
-    if (ec.state.document.commands.inGesture()) throw AgentRefusal("The person is changing something right now. Try again in a moment, and ask them when it stays so.");
-}
-
 // Makes one step of all that `work` changes, or changes nothing when that throws. The person's selection stays theirs.
 template<typename Work>
 void asOneStep(EditorCoreContext& ec, std::string title, Work&& work) {
@@ -284,6 +280,8 @@ void removePart(EditorCoreContext& ec, EntityId entity, const std::string& name)
     component->remove(ec, entity, PART);
 }
 
+constexpr const char* TRANSFORM = "Transform";
+
 // The line on the entity as it is now.
 std::string made(Call& call, const Change& change) {
     EditorCoreContext& ec = call.ec;
@@ -304,11 +302,16 @@ std::string made(Call& call, const Change& change) {
     // What is made stands at the origin of its parent, turned and scaled with it.
     if (own) *EditScope<Transform>(ec, entity, PART) = {glm::vec3(0.0f), own->rotation, own->scale};
     if (change.set) {
-        for (const auto& [name, fields] : change.set->json->items()) setPart(ec, entity, name, fields);
+        const json& parts = *change.set->json;
+        // A new scale resizes the collider, so it comes before what the change says of the collider.
+        if (parts.contains(TRANSFORM)) setPart(call, entity, TRANSFORM, parts[TRANSFORM]);
+        for (const auto& [name, fields] : parts.items()) {
+            if (name != TRANSFORM) setPart(call, entity, name, fields);
+        }
     }
     for (const std::string& name : change.remove.value_or(std::vector<std::string>{})) removePart(ec, entity, name);
 
-    std::string line = SceneTools::lineOf(scene, entity);
+    std::string line = SceneTools::lineOf(scene, ec.frame.resources, entity);
     for (const auto& [component, name] : SceneAssets::missingNamesOf(scene, entity)) {
         line += std::string("  Its ") + component + " names '" + name + "', which the project does not have\n";
     }
@@ -316,7 +319,7 @@ std::string made(Call& call, const Change& change) {
 }
 
 const char* playNote(const EditorCoreContext& ec) {
-    return ec.play.isPlaying() ? "The game plays, so Stop takes this back.\n" : "";
+    return ec.play.isPlaying() ? "The game plays, so this lasts only until the game opens the scene again, or is stopped.\n" : "";
 }
 
 template<typename S>

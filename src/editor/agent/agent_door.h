@@ -16,6 +16,7 @@
 
 namespace Vkm::Engine {
 
+class BuildController;
 struct EditorCoreContext;
 struct EditorState;
 
@@ -45,9 +46,10 @@ class AgentDoor {
          *
          * Call it once a frame. While a world is opening, the agents wait.
          *
-         * @param ec The frame.
+         * @param ec    The frame.
+         * @param build Builds the game's code for the agents too.
          */
-        void update(EditorCoreContext& ec);
+        void update(EditorCoreContext& ec, BuildController& build);
 
         /// What the agents that have called a tool and are still here call themselves, the first to come first.
         std::vector<std::string> names() const;
@@ -80,7 +82,7 @@ class AgentDoor {
         void serveAll(EditorCoreContext& ec, BuildController& build);
 
         /// Go on with the tool that @p guest has called, or run the next one.
-        void serve(EditorCoreContext& ec, Guest& guest);
+        void serve(EditorCoreContext& ec, BuildController& build, Guest& guest);
 
     private:
         std::filesystem::path                  m_project;   ///< The root of the project that it is open for, or was to be when it could not listen. Empty while it is closed.

@@ -135,6 +135,7 @@ TEST("a look cooks a loaded model again once the buffer it names is back, and re
     writeText(at.root / "assets/box.bin", low.bin);
     at.look();
     CHECK(folder.contains(name));
+    CHECK(!at.desk.said("do not cook"));
     CHECK(at.staysAt(mesh, read));
 
     // As an exporter writes them, with a look between the two files.

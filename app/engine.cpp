@@ -157,7 +157,8 @@ void Engine::readInputs() {
 
     // The input is read once, so that everybody who reads it in this frame sees the same.
     const HostChrome& chrome = m_frame.chrome;
-    m_frame.input.update(m_frame.device, chrome.capturePointer, chrome.captureKeyboard);
+    m_frame.input.update(chrome.hands ? *chrome.hands : m_frame.device, chrome.capturePointer, chrome.captureKeyboard);
+    if (chrome.hands) chrome.hands->endFrame();
 
     // The direction in which the player looked in the last frame. A tick steers by the view that the player saw when giving the input (BehaviorBase::alongView).
     const EntityId eye = m_frame.camera.of(m_frame.scene);
@@ -269,7 +270,7 @@ void Engine::present() {
         m_frame.pacer.sleepUntil(m_frame.work.until());
     }
     if (Platform::Window* window = m_frame.window.get()) {
-        window->setCursorMode(m_frame.cursor.shown());
+        window->setCursorMode(m_frame.chrome.hands ? Platform::CursorMode::Normal : m_frame.cursor.shown());
 
         // The CPU waits here for a slower GPU or for the display (vsync).
         PROFILE_SCOPE("SwapBuffers");

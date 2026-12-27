@@ -12,6 +12,8 @@
 
 #include "vkm_platform/process/child_process.h"
 
+#include "requests.h"
+
 namespace Vkm::Engine {
 
 struct EditorState;
@@ -77,6 +79,9 @@ class BuildController {
 
         Status status() const { return m_status; }
 
+        /// Whether a run goes on, or is stopping.
+        bool isBusy() const { return m_status == Status::Running || m_status == Status::Stopping; }
+
         /// The command of the last run, as it would be typed.
         const std::string& command() const { return m_command; }
 
@@ -104,37 +109,26 @@ class BuildController {
         void append(const std::string& text);
 
     private:
-        /// Whether a run goes on, or is stopping.
-        bool busy() const { return m_status == Status::Running || m_status == Status::Stopping; }
-
         /**
-         * @brief Run `vkm` with @p args.
+         * @brief Run `vkm` as @p asked says.
          *
-         * None may be busy().
+         * None may be isBusy().
          *
-         * @param state        Shows the Console.
-         * @param args         What follows `vkm` on the command line.
-         * @param openWhenDone As VkmRun::opens.
-         * @param doneSays     As VkmRun::done.
+         * @param state Shows the Console unless the run is quiet, and loses the toasts that point to what the last run wrote.
+         * @param asked The run.
          */
-        void run(
-            EditorState& state,
-            std::vector<std::string> args,
-            std::string openWhenDone = {},
-            std::string doneSays = {}
-        );
+        void run(EditorState& state, VkmRun asked);
 
     private:
         Platform::ChildProcess                m_process;
-        std::future<void>                     m_stopping;      ///< Of the thread that waits for the stopped run to end.
+        std::future<void>                     m_stopping;     ///< Of the thread that waits for the stopped run to end.
         Status                                m_status = Status::Idle;
+        VkmRun                                m_run;          ///< The last one, as it was asked for. Its `opens` goes once the project is asked for, and its `quiet` once a person waits for it too.
         std::string                           m_command;
-        std::string                           m_openWhenDone;  ///< The project to open when the run succeeds. Empty when there is none.
-        std::string                           m_doneSays;
         std::vector<std::string>              m_lines;
         std::string                           m_partial;
         std::optional<BuildProgress>          m_progress;
-        std::filesystem::path                 m_checkedRoot;   ///< The last project that was checked for a missing module.
+        std::filesystem::path                 m_checkedRoot;  ///< The last project that was checked for a missing module.
         uint32_t                              m_runs   = 0;
         std::chrono::steady_clock::time_point m_endedAt;
 };

@@ -91,6 +91,14 @@ bool canRun(const EditorCoreContext& ec, EditorCommand command);
 bool runCommand(EditorCoreContext& ec, EditorCommand command);
 
 /**
+ * @brief Build the game's code as EditorCommand::Build does, but quietly (VkmRun::quiet).
+ *
+ * @param ec The frame.
+ * @return Whether it can be built now.
+ */
+bool buildQuietly(EditorCoreContext& ec);
+
+/**
  * @brief The keybind that runs @p command.
  *
  * @param command The command to look up.

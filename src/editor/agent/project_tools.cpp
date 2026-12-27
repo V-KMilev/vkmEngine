@@ -97,7 +97,7 @@ std::string project(AgentCall& call, const ProjectArguments&) {
     const EditorCoreContext& ec = call.ec;
     const std::string& scene = ec.state.document.path;
     std::string out = "Project: " + ec.frame.project.name + ", in " + Roots::projectRoot().generic_string() + "\n";
-    out += std::string("Engine: ") + VKM_ENGINE_NAME + " " + VKM_ENGINE_VERSION + "\n";
+    out += std::string("Engine: ") + VKM_ENGINE_NAME + " " + VKM_ENGINE_VERSION + ", in " + Roots::engineRoot().generic_string() + "\n";
     out += "Open scene: " + (scene.empty() ? std::string("a new one, without a file") : Roots::toProjectRelative(scene));
     out += ", with " + std::to_string(ec.world().entityCount()) + " entities";
     out += unsaved(ec.state, ec.frame.project) ? ", with changes that are not saved\n" : "\n";

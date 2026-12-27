@@ -97,7 +97,7 @@ void enterProject(EditorCoreContext& ec, const Found& found) {
     ec.state.project = std::move(view);
 }
 
-bool loadModule(EditorCoreContext& ec, ScriptModule& scriptModule) {
+void loadModule(EditorCoreContext& ec, ScriptModule& scriptModule) {
     ec.audioSystem.stopEverything();
     // A module that was not built yet is loaded after its first build.
     const ModuleLoad module = scriptModule.load(Roots::gameplayModule(), &ec.frame.events);
@@ -106,17 +106,17 @@ bool loadModule(EditorCoreContext& ec, ScriptModule& scriptModule) {
     }
     // The editor is never a server or a client, but Project Settings shows the game's messages.
     scriptModule.setupNetwork(ec.frame.net, ec.frame.carried);
-    return module == ModuleLoad::Refused;
+    ec.state.project.codeIn = module != ModuleLoad::Refused;
 }
 
-void sayOpened(EditorCoreContext& ec, bool read, bool moduleRefused) {
+void sayOpened(EditorCoreContext& ec, bool read) {
     const Project& project = ec.frame.project;
     Toasts& toasts = ec.state.shell.toasts;
     if (!read) {
         const std::string opened = project.name + " opened with its defaults";
         toasts.push(ToastKind::Error, "project.json did not read: " + opened, ConsoleView::Log);
     }
-    if (moduleRefused) {
+    if (!ec.state.project.codeIn) {
         const char* withoutModule =
             " without its gameplay module: behaviors are kept but do not run; fix the build and use "
             "File > Reload Code";
@@ -133,7 +133,7 @@ bool open(EditorCoreContext& ec, ScriptModule& scriptModule, const std::string& 
     if (!found) return false;
     closeProject(ec);
     enterProject(ec, *found);
-    const bool moduleRefused = loadModule(ec, scriptModule);
+    loadModule(ec, scriptModule);
     ec.session.openEntryScene(ec.frame, ec.state, ec.frame.project.entryScene);
     // The settings are JSON, which must be UTF-8, so another path here would stop all of them from being saved.
     if (Utf8::isValid(found->root.string())) {
@@ -146,7 +146,7 @@ bool open(EditorCoreContext& ec, ScriptModule& scriptModule, const std::string& 
             Utf8::mended(found->root.string()).c_str()
         );
     }
-    sayOpened(ec, found->read, moduleRefused);
+    sayOpened(ec, found->read);
     LOG_INFO("Opened project '%s' at '%s'", ec.frame.project.name.c_str(), found->root.string().c_str());
     return true;
 }

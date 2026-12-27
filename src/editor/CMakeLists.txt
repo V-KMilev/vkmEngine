@@ -18,6 +18,8 @@ target_link_libraries(vkm_editor_core PUBLIC
 )
 target_link_libraries(vkm_editor_core PRIVATE
     vkm_render         # the backend's editor half
+    stb_image_resize   # the pictures for an agent, for agent/picture_tools.cpp
+    stb_image_write    # their JPEG writer
     vkm_warnings
 )
 

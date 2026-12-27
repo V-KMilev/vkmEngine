@@ -63,6 +63,7 @@ A program with an editor around the game tells the engine a few things. The edit
 - the entities that the Hierarchy's eye hides. While the world is open to edits, `HierarchySystem` adds them, and what is under them, to the frame's `HiddenSet` ([hiding](../ecs/hierarchy.md#hiding));
 - the game's screens that nobody works on (`faintScreens`, `src/editor/overlays/faint_screens.h`), which the UI draws faint and lets a click through ([inside the UI](../ui/inside.md#the-frame));
 - the effects that it previews;
+- the keys, the buttons and the pointer that the game reads in place of the window's, while an AI agent plays it (`hands`);
 - that it answers the window's close button itself.
 
 The runtime writes none of these but the debug view that its `--view` names, and the defaults are right for a shipped game.

@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "agent/json_rpc.h"
 #include "io/json/json_file.h"
 
 namespace Vkm::Engine {
@@ -14,6 +15,7 @@ namespace Vkm::Engine {
 namespace {
 
 using nlohmann::json;
+using namespace JsonRpc;
 
 // The versions that begin with a handshake, the newest first. An agent that asks for another one gets the newest.
 constexpr const char* SHAKEN_VERSIONS[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
@@ -33,12 +35,7 @@ constexpr const char* INSTRUCTIONS =
     "An entity goes by its number, the same as in the scene's file. "
     "Lengths are in meters, x is right, y is up, and forward is -z.";
 
-// The errors of JSON-RPC and of the protocol.
-constexpr int NOT_JSON        = -32700;
-constexpr int NO_REQUEST      = -32600;
-constexpr int NO_METHOD       = -32601;
-constexpr int WRONG_PARAMS    = -32602;
-constexpr int UNKNOWN_VERSION = -32022;
+constexpr int UNKNOWN_VERSION = -32022;  ///< An error of this protocol alone.
 
 struct ProtocolError {
     int         code = 0;
@@ -46,21 +43,10 @@ struct ProtocolError {
     json        data = nullptr;  ///< Null for none.
 };
 
-std::string errorLine(const json& id, const ProtocolError& error) {
+std::string refusalLine(const json& id, const ProtocolError& error) {
     json said = {{"code", error.code}, {"message", error.what}};
     if (!error.data.is_null()) said["data"] = error.data;
-    return json{{"jsonrpc", "2.0"}, {"id", id}, {"error", std::move(said)}}.dump();
-}
-
-const json& objectIn(const json& from, const char* key) {
-    static const json s_none = json::object();
-    const auto found = from.find(key);
-    return found != from.end() && found->is_object() ? *found : s_none;
-}
-
-std::string textIn(const json& from, const char* key) {
-    const auto found = from.find(key);
-    return found != from.end() && found->is_string() ? found->get<std::string>() : std::string();
+    return errorLine(id, std::move(said));
 }
 
 json serverInfo() {
@@ -109,10 +95,10 @@ std::optional<std::string> McpServer::answer(const std::string& line) {
     try {
         message = parseJson(line);
     } catch (const json::exception&) {
-        return errorLine(nullptr, {NOT_JSON, "this is not JSON"});
+        return refusalLine(nullptr, {NOT_JSON, "this is not JSON"});
     }
-    const std::string method = message.is_object() ? textIn(message, "method") : std::string();
-    if (method.empty()) return errorLine(nullptr, {NO_REQUEST, "a message is an object with a 'method'"});
+    const std::string method = textIn(message, "method");
+    if (method.empty()) return refusalLine(nullptr, {NO_REQUEST, "a message is an object with a 'method'"});
     const auto id = message.find("id");
     if (id == message.end()) return std::nullopt;
 
@@ -127,9 +113,9 @@ std::optional<std::string> McpServer::answer(const std::string& line) {
         }
         json result = resultOf(method, params);
         if (!version.empty()) result["resultType"] = "complete";
-        return json{{"jsonrpc", "2.0"}, {"id", *id}, {"result", std::move(result)}}.dump();
+        return resultLine(*id, std::move(result));
     } catch (const ProtocolError& error) {
-        return errorLine(*id, error);
+        return refusalLine(*id, error);
     }
 }
 
@@ -152,9 +138,10 @@ json McpServer::callTool(const json& params) {
     const json given = params.value("arguments", json::object());
     if (!given.is_object()) throw ProtocolError{WRONG_PARAMS, "'arguments' is not an object"};
 
-    const AgentAnswer answer = m_callTool(m_agent, name, given);
-    const json text = {{"type", "text"}, {"text", answer.text}};
-    return {{"content", json::array({text})}, {"isError", answer.refused}};
+    const AgentAnswer answer = tool->alone ? runAlone(*tool, given) : m_callTool(m_agent, name, given);
+    json content = json::array({{{"type", "text"}, {"text", answer.text}}});
+    if (!answer.picture.empty()) content.push_back({{"type", "image"}, {"data", answer.picture}, {"mimeType", "image/jpeg"}});
+    return {{"content", std::move(content)}, {"isError", answer.refused}};
 }
 
 void McpServer::meet(const json& client) {

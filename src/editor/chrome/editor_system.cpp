@@ -313,7 +313,7 @@ EditorContext EditorSystem::beginFrame(FrameContext& ctx) {
 
     ec.opening = worldOpens(ctx, coverInView(ctx));
     m_activity.follow(ctx, m_state.project.cook->unwrapsLeft());
-    m_agents.update(ec);
+    m_agents.update(ec, m_build);
     return ec;
 }
 
@@ -406,7 +406,7 @@ InputSignals EditorSystem::inputSignals(const FrameContext& ctx) const {
         signals.viewportHovered = !signals.popupOpen;
     }
     signals.gameUIHovered  = ctx.ui && ctx.ui->pointerTarget;
-    signals.cursorCaptured = ctx.cursor.shown() == Platform::CursorMode::Disabled;
+    signals.cursorCaptured = !ctx.chrome.hands && ctx.cursor.shown() == Platform::CursorMode::Disabled;
     signals.playing        = m_play.isPlaying();
     signals.ejected        = m_play.isEjected();
     signals.typing         = ImGui::GetIO().WantTextInput;
@@ -455,16 +455,17 @@ void EditorSystem::publishChrome(EditorContext& ec) {
     fx         = m_state.document.effects;
     fx.playing = fx.playing && !m_play.isPlaying();
     if (fx.playing) fx.roots = m_state.document.selection.entities();
-    chrome.display = displayedView(m_state.project.display, ec.input.gameHasViewport());
+    chrome.display = ec.pictured != Pictured::Nothing ? HostChrome::Display{} : displayedView(m_state.project.display, ec.input.gameHasViewport());
     // The roots only. HierarchySystem marks their subtrees.
     chrome.hiddenInView = m_state.document.hiddenInView;
-    // The player sees every screen in full, and so does the author while the game has the view or the editor is hidden.
-    const bool editing = m_state.shell.editorVisible && !ec.input.gameHasViewport();
+    // The player sees every screen in full. So does the author while the game has the view or the editor is hidden, and an agent in its picture.
+    const bool editing = m_state.shell.editorVisible && !ec.input.gameHasViewport() && ec.pictured == Pictured::Nothing;
     chrome.faintScreens = editing ? faintScreens(ctx.scene, m_state) : std::vector<EntityId>{};
 
-    chrome.capturePointer  = ec.input.hostOwnsPointer();
-    chrome.captureKeyboard = ec.input.hostOwnsKeyboard();
-    chrome.viewTaken       = m_play.isEjected();
+    // An agent that plays has a pointer and keys of its own, wherever the person's are.
+    chrome.capturePointer  = !chrome.hands && ec.input.hostOwnsPointer();
+    chrome.captureKeyboard = !chrome.hands && ec.input.hostOwnsKeyboard();
+    chrome.viewTaken       = m_play.isEjected() || ec.pictured == Pictured::Place;
     m_cameraController.setCapture(ec.input.panelsOwnPointer(), ec.input.panelsOwnKeyboard());
 }
 
@@ -756,7 +757,7 @@ void EditorSystem::drawViewOverlays(EditorContext& ec) {
     const bool axesFit = vpSize.x >= needWidth && vpSize.y >= needHeight;
     m_navigationAxes.draw(ec, axesFit && m_cameraController.isActive());
     // The engine draws the gizmo shapes in the next frame. The markers, which can be clicked, are drawn here.
-    m_gizmoOverlay.showWorldGizmos(ec, true);
+    m_gizmoOverlay.showWorldGizmos(ec, ec.pictured == Pictured::Nothing);
     m_gizmoOverlay.markers().draw(ec);
     m_gizmoOverlay.drawTransformGizmo(ec);
     m_gizmoOverlay.drawUIRectTool(ec);

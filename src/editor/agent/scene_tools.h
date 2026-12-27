@@ -12,8 +12,10 @@
 
 namespace Vkm::Engine {
 
+class ResourceManager;
 class Scene;
 struct AgentCall;
+struct EditorCoreContext;
 
 /**
  * @brief The tools of an agent that concern the open scene (agentTools).
@@ -45,8 +47,11 @@ std::string find(AgentCall& call, const FindArguments& given);
 /// A line of JSON for each entity, with its components as the scene's file has them.
 std::string read(AgentCall& call, const ReadArguments& given);
 
-/// What `find` says of an entity: its number, its name, what is on it, where it stands, its parent, how many are below it, and its prefab.
-std::string lineOf(const Scene& scene, EntityId id);
+/// What `find` says of an entity: its number, its name, what is on it, where it stands, how large it is with all below it, its parent, how many are below it, and its prefab.
+std::string lineOf(const Scene& scene, const ResourceManager& resources, EntityId id);
+
+/// Where the view is and which way it looks: that of the game while it has the viewport, and else the editor's.
+std::string viewWords(const EditorCoreContext& ec);
 
 /// Throws an AgentRefusal, which lists the components, when no component and no behavior is called @p name.
 void refuseUnknownPart(const std::string& name);

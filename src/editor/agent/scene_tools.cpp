@@ -10,6 +10,8 @@
 
 #include "agent/agent_components.h"
 #include "agent/agent_tools.h"
+#include "base/math/aabb.h"
+#include "base/math/rotation.h"
 #include "core/frame_context.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -25,8 +27,11 @@
 #include "io/scene/held_json.h"
 #include "io/scene/scene_serializer.h"
 #include "search.h"
+#include "session/play_session.h"
 #include "system/script/behavior_base.h"
 #include "system/script/behavior_registry.h"
+#include "view/camera_controller_system.h"
+#include "view/view_framing.h"
 
 namespace Vkm::Engine::SceneTools {
 
@@ -70,7 +75,7 @@ bool fits(const Scene& scene, EntityId id, const FindArguments& given) {
 
 } // namespace
 
-std::string lineOf(const Scene& scene, EntityId id) {
+std::string lineOf(const Scene& scene, const ResourceManager& resources, EntityId id) {
     std::string line = std::to_string(id.slot()) + " " + entityName(scene, id).buf;
     std::string parts;
     for (const std::string_view part : partsOf(scene, id)) {
@@ -81,14 +86,47 @@ std::string lineOf(const Scene& scene, EntityId id) {
     if (!parts.empty()) line += " (" + parts + ")";
     if (scene.has<Transform>(id)) {
         const glm::vec3 place = placeOf(scene, id);
+        const Math::AABB box  = ViewFraming::subtreeBox(scene, resources, id);
+        const glm::vec3 size  = box.max - box.min;
         char text[96];
         std::snprintf(text, sizeof(text), " at %.2f %.2f %.2f", place.x, place.y, place.z);
         line += text;
+        std::snprintf(text, sizeof(text), ", size %.2f %.2f %.2f", size.x, size.y, size.z);
+        if (box.valid()) line += text;
     }
     if (const EntityId parent = HierarchyOperations::parentOf(scene, id)) line += ", in " + std::to_string(parent.slot());
     if (const size_t below = HierarchyOperations::collectSubtree(scene, id).size() - 1) line += ", " + std::to_string(below) + " below it";
     if (const PrefabInstance* instance = scene.tryGet<PrefabInstance>(id)) line += ", prefab " + instance->source;
     return line + "\n";
+}
+
+std::string viewWords(const EditorCoreContext& ec) {
+    const Scene& scene = ec.world();
+    glm::vec3 at{0.0f};
+    glm::vec3 forward{0.0f};
+    if (ec.play.isPlaying() && !ec.play.isEjected()) {
+        const EntityId camera = ec.frame.camera.of(scene);
+        if (!scene.has<Transform>(camera)) return "The game has no camera.\n";
+        at      = placeOf(scene, camera);
+        forward = Math::computeForward(Math::worldRotationOf(HierarchyOperations::computeWorldMatrix(scene, camera)));
+    } else {
+        const ViewAim aim = ec.cameraController.aim(scene);
+        at      = aim.ray.origin;
+        forward = aim.ray.direction;
+    }
+    char words[160];
+    std::snprintf(
+        words,
+        sizeof(words),
+        "The view is at %.2f %.2f %.2f and looks along %.2f %.2f %.2f.\n",
+        at.x,
+        at.y,
+        at.z,
+        forward.x,
+        forward.y,
+        forward.z
+    );
+    return words;
 }
 
 void refuseUnknownPart(const std::string& name) {
@@ -114,7 +152,9 @@ std::string find(AgentCall& call, const FindArguments& given) {
     }
     // Each line looks at all that is below its entity, so none is made that does not fit.
     std::string lines;
-    for (const EntityId id : found) lines += lineOf(scene, id);
+    size_t shown = 0;
+    while (shown < found.size() && lines.size() < MOST_LINES) lines += lineOf(scene, call.ec.frame.resources, found[shown++]);
+    if (shown < found.size()) lines += "(" + std::to_string(found.size() - shown) + " more are left out: ask for fewer at once)\n";
     const std::string where = searches(given) ? "" : given.under.value_or(0) != 0 ? " right below it" : " at the top of the scene";
     return std::to_string(found.size()) + " of " + std::to_string(scene.entityCount()) + " entities" + where + ":\n" + lines;
 }

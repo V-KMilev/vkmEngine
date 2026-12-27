@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstdio>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include <nlohmann/json_fwd.hpp>
@@ -46,7 +49,32 @@ const std::vector<AgentComponent>& agentComponents();
 const AgentComponent* agentComponent(const std::string& name);
 
 /**
- * @brief Bring what an agent changed in @p value into the ranges of its fields, as the Inspector does with an edit, and say so in a toast when a number was past its range.
+ * @brief Name each field in which @p settled is not as it was @p asked, with its range.
+ *
+ * @param path Where the value is, for the names.
+ * @return Such as "sky.sunAzimuth is from -180 to 180", one after another. Empty when the two are alike.
+ */
+template<typename T>
+std::string settledFields(const T& asked, const T& settled, const std::string& path) {
+    std::string out;
+    const auto add = [&](const auto& field) {
+        const auto& before = asked.*(field.ptr);
+        const auto& after  = settled.*(field.ptr);
+        const std::string name = path + std::string(field.name);
+        if constexpr (Reflect::IS_REFLECTED<std::decay_t<decltype(after)>>) {
+            out += settledFields(before, after, name + ".");
+        } else if (!Reflect::same(before, after)) {
+            char range[64] = " holds a number past its range. ";  // A struct in a list has the ranges of its own fields.
+            if (field.min != field.max) std::snprintf(range, sizeof(range), " is from %g to %g. ", field.min, field.max);
+            out += name + range;
+        }
+    };
+    std::apply([&](const auto&... field) { (add(field), ...); }, Reflect::Traits<T>::fields());
+    return out;
+}
+
+/**
+ * @brief Bring what an agent changed in @p value into the ranges of its fields, as the Inspector does with an edit, and name in a toast each field that was past its range.
  *
  * @param was  The value before.
  * @param what The name of the value, for the toast.
@@ -55,7 +83,8 @@ template<typename T>
 void settleRanges(EditorCoreContext& ec, T& value, const T& was, const std::string& what) {
     const T asked = value;
     Reflect::clampChanges(value, was);
-    if (!Reflect::same(asked, value)) ec.state.shell.toasts.push(ToastKind::Warning, what + ": a number past its range was brought back into it");
+    const std::string settled = settledFields(asked, value, {});
+    if (!settled.empty()) ec.state.shell.toasts.push(ToastKind::Warning, what + ": brought back into its range. " + settled);
 }
 
 /// The entity whose slot is @p number, or an AgentRefusal when there is none.

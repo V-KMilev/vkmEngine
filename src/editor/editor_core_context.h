@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "core/frame_context.h"
 #include "input/input_ownership.h"
 
@@ -20,6 +22,13 @@ class SceneSession;
  */
 bool worldOpens(const FrameContext& frame, bool viewShowsCover);
 
+/// What an agent takes a picture of in a frame (PictureTools), without the grid, the markers and the debug views.
+enum class Pictured : uint8_t {
+    Nothing,
+    View,   ///< What the viewport shows.
+    Place,  ///< A place in the world, without the game's screen over it.
+};
+
 /**
  * @brief What the editor's core needs for one frame, as non-owning references.
  */
@@ -37,6 +46,8 @@ struct EditorCoreContext {
     InputOwnership input{};  ///< Who has the pointer and the keyboard this frame.
 
     bool opening = false;  ///< Whether a world is opening (worldOpens). Nothing may act on the world meanwhile.
+
+    Pictured pictured = Pictured::Nothing;  ///< Set before the editor draws, for the next frame.
 
     /**
      * @brief The world on screen.

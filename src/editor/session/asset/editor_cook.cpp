@@ -269,10 +269,10 @@ void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& lo
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
         if (!row) {
-            // Only a failure that is new is counted.
-            if (folder.failsStill(asset.name, rowUse(asset.type, asset.use))) continue;
-            if (!Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
-                ++found.failed;
+            const bool known = folder.failsStill(asset.name, rowUse(asset.type, asset.use));
+            if (known || !Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
+                found.failing.push_back(asset.name);
+                found.failed = found.failed || !known;
                 continue;
             }
             row = servingRow(folder, asset.type, asset.name, asset.use);
@@ -299,11 +299,13 @@ void EditorCook::applyLook(EditorCoreContext& ec, Found found) {
         ++m_filesRevision;
     }
     m_toReload = std::move(found.changed);
-    if (found.failed > 0) {
-        const std::string message = std::to_string(found.failed)
-            + " asset(s) changed on disk do not cook: the Console says why";
-        ec.state.shell.toasts.push(ToastKind::Error, message);
-    }
+    m_failing  = std::move(found.failing);
+    if (!found.failed && !m_failing.empty()) return;
+    Toasts& toasts = ec.state.shell.toasts;
+    toasts.dismiss(std::exchange(m_failingSays, {}));
+    if (m_failing.empty()) return;
+    m_failingSays = std::to_string(m_failing.size()) + " asset(s) changed on disk do not cook: the Console says why";
+    toasts.push(ToastKind::Error, m_failingSays);
 }
 
 std::vector<std::string> EditorCook::namesOf(AssetType type) const {

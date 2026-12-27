@@ -11,13 +11,19 @@
 
 namespace Vkm::Engine {
 
+class BuildController;
 class LogTail;
 struct EditorCoreContext;
 
 /// What a tool works with while it answers one call.
 struct AgentCall {
     EditorCoreContext& ec;
-    LogTail&           log;  ///< The lines of this run that the agent has not read yet.
+    LogTail&           log;    ///< The lines of this run that the agent has not read yet.
+    BuildController&   build;
+
+    std::chrono::steady_clock::time_point end;  ///< When the agent has to have its answer, as many wait no longer. Work that needs more time says how it goes on.
+
+    bool isOver() const { return std::chrono::steady_clock::now() >= end; }
 };
 
 struct AgentAnswer;
@@ -30,6 +36,7 @@ struct AgentAnswer {
     std::string text;
     bool        refused = false;    ///< The tool did not do what was asked, and the text says why.
     AgentWork   later   = nullptr;  ///< Set while the tool still works. Call it in each frame that follows until it gives an answer without one.
+    std::string picture = {};       ///< A JPEG beside the text, as Base64, or empty.
 };
 
 /// Why a tool did not do what an agent asked, in words that tell the agent what to do instead.
@@ -40,7 +47,9 @@ struct AgentRefusal : std::runtime_error {
 /// One thing that an agent can do in the editor.
 struct AgentTool {
     const char* name;
-    const char* what;  ///< Tells the agent what the tool does and when to use it.
+    std::string what;           ///< Tells the agent what the tool does and when to use it.
+    bool        reads = false;  ///< Whether it changes nothing, so that an agent need not ask its person before.
+    bool        files = false;  ///< Whether it works with the files under `assets/`, which the agent may have written just before (AgentDoor).
 
     nlohmann::json (*schema)() = nullptr;  ///< Its arguments, as a JSON Schema.
     AgentAnswer (*answer)(AgentCall& call, const nlohmann::json& given) = nullptr;  ///< Throws an AgentRefusal when it cannot do what was asked. Null where `alone` is set.
@@ -82,5 +91,8 @@ AgentAnswer runAlone(const AgentTool& tool, const nlohmann::json& given);
  * @param where The path of the value, for the words, as ReflectJson::childPath() makes it. Empty for a tool's own arguments.
  */
 void refuseUnfit(const nlohmann::json& given, const nlohmann::json& shape, const std::string& where);
+
+/// Throw an AgentRefusal while the person drags something, or has not finished the change of a value.
+void letPersonFinish(const EditorCoreContext& ec);
 
 } // namespace Vkm::Engine

@@ -15,7 +15,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "actions/create_entity.h"
 #include "agent/edit_tools.h"
+#include "agent/game_tools.h"
+#include "agent/picture_tools.h"
 #include "agent/project_tools.h"
 #include "agent/scene_tools.h"
 #include "base/reflect/reflect.h"
@@ -164,11 +167,25 @@ template<typename Answer, typename Arguments>
 Arguments argumentsOf(Answer (*)(const Arguments&));
 
 template<auto TOOL>
-AgentTool row(const char* name, const char* what) {
+AgentTool row(const char* name, bool reads, std::string what, bool files = false) {
     using Arguments = decltype(argumentsOf(TOOL));
-    return {name, what, &argumentsSchema<Arguments>, [](AgentCall& call, const json& given) {
-        return AgentAnswer{TOOL(call, argumentsIn<Arguments>(given))};
-    }};
+    AgentTool tool{name, std::move(what), reads, files, &argumentsSchema<Arguments>};
+    if constexpr (std::is_invocable_v<decltype(TOOL), const Arguments&>) {
+        tool.alone = [](const json& given) { return AgentAnswer{TOOL(argumentsIn<Arguments>(given))}; };
+    } else {
+        tool.answer = [](AgentCall& call, const json& given) { return AgentAnswer{TOOL(call, argumentsIn<Arguments>(given))}; };
+    }
+    return tool;
+}
+
+constexpr bool READS      = true;   ///< AgentTool::reads.
+constexpr bool CHANGES    = false;
+constexpr bool WITH_FILES = true;   ///< AgentTool::files.
+
+std::string kindNames() {
+    std::string names;
+    for (const EditorActions::EntityKindRow& kind : EditorActions::entityKinds()) names += (names.empty() ? "" : ", ") + std::string(kind.name);
+    return names;
 }
 
 std::string fitted(std::string text) {
@@ -239,21 +256,27 @@ const std::vector<AgentTool>& agentTools() {
             "Where things stand: the project's folder, its scenes and the open one, what the person has selected, the behaviors in its code, whether the game plays, and the last errors. Begin with it, and ask again when the person speaks of 'this'."),
         row<ProjectTools::manual>("manual", READS,
             "Reads the engine's manual, or searches it. Without arguments it gives the first page, which says where everything is. Every component with its fields, ranges and meanings is in the page 'reference/components', and the settings are in 'reference/settings': ask for one section of them. Read how a thing is done here before you write code or change a scene."),
-        row<SceneTools::find>("find",
-            "Lists entities of the open scene, a line for each: its number, its name, its components and behaviors, where it stands in the world, its parent, how many are below it, and its prefab. With 'name', 'component' or 'place' it searches at any depth. Without them it gives one level: the top of the scene, or what is right below 'under'. While the game plays, it lists the running world."),
-        row<SceneTools::read>("read",
+        row<SceneTools::find>("find", READS,
+            "Lists entities of the open scene, a line for each: its number, its name, its components and behaviors, where it stands in the world, how large it is there with all below it, its parent, how many are below it, and its prefab. With 'name', 'component' or 'place' it searches at any depth. Without them it gives one level: the top of the scene, or what is right below 'under'. While the game plays, it lists the running world."),
+        row<SceneTools::read>("read", READS,
             "Gives the components of entities with all their values, as the scene's file has them. While the game plays, these are the values of this moment."),
-        row<EditTools::edit>("edit",
-            "Changes the open scene: makes, copies, moves, sets and deletes entities. The person sees it at once, and all of one call is one step of their undo. When any of the changes cannot be made, none is. While the game plays, it changes the running world alone, and Stop takes that back."),
-        row<EditTools::settings>("settings",
+        row<EditTools::edit>("edit", CHANGES,
+            std::string("Changes the open scene: makes, copies, moves, sets and deletes entities. The person sees it at once, and all of one call is one step of their undo. When any of the changes cannot be made, none is. While the game plays, it changes the running world alone, until the game opens the scene again or is stopped. The kinds that 'make' knows: ") + kindNames() + ".", WITH_FILES),
+        row<EditTools::settings>("settings", CHANGES,
             "Reads a block of settings with all its values, and changes what 'set' names, as one undo step."),
         row<EditTools::undo>("undo", CHANGES,
             "Takes back the newest steps, which are yours or another agent's. It stops at a step of the person."),
         row<EditTools::scene>("scene", CHANGES,
             "Saves the open scene, opens another one or begins a new one. Nothing is on the disk before it is saved."),
-        row<ProjectTools::assets>("assets",
-            "Lists what the project has to put into a scene, by the names that a scene uses: meshes, materials, textures, sounds, animations, fonts, terrains and prefabs."),
-        row<ProjectTools::log>("log",
+        row<GameTools::build>("build", CHANGES,
+            "Compiles the game's code and loads it into the editor, with the scene kept as it is, or gives the compiler's errors. It answers when the build is done."),
+        row<GameTools::play>("play", CHANGES,
+            "Plays the open scene as a player would: starts the game or goes on with it, holds keys and moves the mouse for some seconds, and pauses it again, so the world waits while you think. It tells where the view is and what stands on the game's screen. 'look' shows the picture, and 'find' and 'read' tell what the world is like then. A file that is changed while the game plays counts once it is stopped.", WITH_FILES),
+        row<PictureTools::look>("look", READS,
+            "Gives a picture of the scene as the person sees it, or of the game while it plays. With 'entity' or 'from' it looks from another place.", WITH_FILES),
+        row<ProjectTools::assets>("assets", READS,
+            "Lists what the project has to put into a scene, by the names that a scene uses: meshes, materials, textures, sounds, animations, fonts, terrains and prefabs.", WITH_FILES),
+        row<ProjectTools::log>("log", READS,
             "What the editor, the build and the game wrote to the log since you last asked, the newest last."),
     };
     return s_tools;
@@ -274,6 +297,10 @@ void refuseUnfit(const json& given, const json& shape, const std::string& where)
         if (known == shape.end()) throw AgentRefusal(place + " takes no '" + key + "'. It takes: " + keysOf(shape));
         refuseUnfit(value, *known, ReflectJson::childPath(where.c_str(), key));
     }
+}
+
+void letPersonFinish(const EditorCoreContext& ec) {
+    if (ec.state.document.commands.inGesture()) throw AgentRefusal("The person is changing something right now. Try again in a moment, and ask them when it stays so.");
 }
 
 AgentAnswer runAgentTool(AgentCall& call, const std::string& name, const json& given) {
