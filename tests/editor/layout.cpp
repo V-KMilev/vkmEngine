@@ -18,7 +18,7 @@
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("the first layout, and the layout reset, open the right side on the Inspector, Terrain and Render Settings docked behind it, and the bottom on the Assets") {
+TEST("the first layout, and the layout reset, open the right side on the Inspector, with Terrain, Render Settings and the AI Chat behind it, and the bottom on the Assets") {
     std::optional<Pointer> pointer;
     const auto startEditor = [&] {
         pointer.reset();
@@ -30,6 +30,7 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
         HIERARCHY_WINDOW,
         TERRAIN_WINDOW,
         RENDER_SETTINGS_WINDOW,
+        CHAT_WINDOW,
         INSPECTOR_WINDOW,
         CONSOLE_WINDOW,
         ANIMATION_WINDOW,
@@ -59,7 +60,7 @@ TEST("the first layout, and the layout reset, open the right side on the Inspect
     };
     const auto opensOnInspectorAndAssets = [&] {
         return showing.count(INSPECTOR_WINDOW) == 1 && showing.count(TERRAIN_WINDOW) == 0
-            && showing.count(RENDER_SETTINGS_WINDOW) == 0
+            && showing.count(RENDER_SETTINGS_WINDOW) == 0 && showing.count(CHAT_WINDOW) == 0
             && showing.count(ASSETS_WINDOW) == 1 && showing.count(ANIMATION_WINDOW) == 0
             && showing.count(CONSOLE_WINDOW) == 0;
     };

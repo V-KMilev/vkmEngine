@@ -41,6 +41,7 @@ Its source has two halves. The core holds what the editor does: the history, the
 | Change the editor: where its code is, its state, its frame, its look | [Inside the editor](editor/inside.md) |
 | Change how it opens scenes, plays the game, or undoes a step | [Worlds and undo](editor/worlds-and-undo.md) |
 | Change the card of a component, the window of an asset, or the pictures | [Cards and previews](editor/cards-and-previews.md) |
+| Talk to an AI agent in the editor, let one of yours work in it, or give the agents a new tool | [AI agents](editor/agents.md) |
 | Make your first project in it | [Getting started](getting-started.md) |
 | Show the fields of a component you add to the engine | [Add a component to the engine](recipes/add-a-component.md) |
 
@@ -49,6 +50,6 @@ In the editor itself, **Help > Keys & Mouse** lists the keys, and the controls h
 ## Where the code is
 
 - `src/editor/` holds both halves.
-  - `actions`, `undo`, `session`, `input` and `view` are the core. Start with `editor_state.h` and `actions/editor_commands.h`.
+  - `actions`, `undo`, `session`, `input`, `view`, `agent`, `chat` and `terminal` are the core. Start with `editor_state.h` and `actions/editor_commands.h`.
   - `panels`, `overlays`, `asset_editors`, `preview`, `chrome` and `ui` are the UI. Start with `chrome/editor_system.h`, which runs a frame of it.
 - `app/editor/main.cpp` is the program.

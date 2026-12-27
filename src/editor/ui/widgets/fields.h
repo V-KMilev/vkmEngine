@@ -236,6 +236,9 @@ bool trackSlider(const char* id, float* value, float lo, float hi, float width);
  */
 bool playhead(const char* id, float& time, float duration, float width = -1.0f);
 
+/// How wide a beginCombo that shows @p preview has to be to say all of it, in screen pixels.
+float comboWidth(const char* preview);
+
 /**
  * @brief Begin a combo.
  *

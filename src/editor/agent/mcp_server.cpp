@@ -7,8 +7,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include "vkm_platform/process/this_process.h"
+
 #include "agent/json_rpc.h"
 #include "io/json/json_file.h"
+#include "io/project/roots.h"
 
 namespace Vkm::Engine {
 
@@ -89,6 +92,14 @@ json toolList() {
 }
 
 } // namespace
+
+ToolServer toolServer() { return {Roots::vkmTool().string(), {"mcp", Roots::projectRoot().string()}}; }
+
+ToolServer toolServer(uint16_t door) { return {(Platform::executableDir() / VKM_EDITOR_PROGRAM).string(), {McpServer::FLAG, std::to_string(door)}}; }
+
+nlohmann::ordered_json toolServerConfig(const ToolServer& server) {
+    return {{"mcpServers", {{McpServer::NAME, {{"command", server.command}, {"args", server.args}}}}}};
+}
 
 std::optional<std::string> McpServer::answer(const std::string& line) {
     json message;

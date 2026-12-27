@@ -51,12 +51,17 @@ class CommandStack {
          */
         void beginGesture() { m_gesture = Gesture::Begun; }
 
-        /**
-         * @brief End the gesture, so that nothing pushed later is merged into the top step.
-         *
-         * Call it once no mouse button is down and no widget is active.
-         */
+        /// End the gesture, so that nothing pushed later is merged into the top step.
         void endGesture() { m_gesture = Gesture::None; }
+
+        /**
+         * @brief End the gesture unless the same widget still makes it, such as a field that a value is typed into.
+         *
+         * Call it in every frame in which no mouse button is down.
+         *
+         * @param widget The id of the active one, or 0 for none.
+         */
+        void followWidget(uint32_t widget);
 
         /// Whether a gesture is open, which may change the world again before it ends.
         bool inGesture() const { return m_gesture != Gesture::None; }
@@ -258,6 +263,7 @@ class CommandStack {
         History                m_live;
         std::optional<History> m_parked;           ///< The history from before Play, while a play session runs.
         Gesture                m_gesture     = Gesture::None;
+        uint32_t               m_widget      = 0;  ///< The one of the last followWidget().
         uint64_t               m_revision    = 0;
         uint64_t               m_serials     = 0;  ///< The serial of the last step that changes the scene. None of those has 0.
         bool                   m_limitLogged = false;

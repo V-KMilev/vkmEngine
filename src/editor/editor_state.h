@@ -50,6 +50,7 @@ inline bool& shownFlag(Panels& panels, EditorWindow window) {
         case EditorWindow::Inspector:       return panels.showInspector;
         case EditorWindow::Terrain:         return panels.showTerrain;
         case EditorWindow::RenderSettings:  return panels.showRenderSettings;
+        case EditorWindow::Chat:            return panels.showChat;
         case EditorWindow::Assets:          return panels.showAssets;
         case EditorWindow::Animation:       return panels.showAssets;
         case EditorWindow::Console:         return panels.showAssets;

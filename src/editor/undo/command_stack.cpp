@@ -39,6 +39,11 @@ void CommandStack::push(std::unique_ptr<Command> cmd) {
     LOG_DEBUG("Pushed '%s' (undo size %zu)", label, steps.size());
 }
 
+void CommandStack::followWidget(uint32_t widget) {
+    if (widget == 0 || widget != m_widget) endGesture();
+    m_widget = widget;
+}
+
 void CommandStack::beginGroup(std::unique_ptr<CompositeCommand> step) {
     endGesture();
     m_group = std::move(step);

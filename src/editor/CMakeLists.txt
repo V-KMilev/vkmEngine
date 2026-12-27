@@ -23,6 +23,9 @@ target_link_libraries(vkm_editor_core PRIVATE
     vkm_warnings
 )
 
+# Claude Code in the chat runs the editor's program as its hook (chat/chat.cpp).
+target_compile_definitions(vkm_editor_core PRIVATE VKM_EDITOR_PROGRAM="$<TARGET_FILE_NAME:vkm_editor_app>")
+
 vkm_precompile_headers(vkm_editor_core)
 
 add_library(vkm_editor STATIC ${_ui_sources})

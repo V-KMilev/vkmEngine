@@ -83,6 +83,18 @@ bool walkTo(Pointer& pointer, const std::function<void()>& draw, const ImRect& a
     return false;
 }
 
+// All that @p draw shows in one frame.
+std::string wordsOf(Pointer& pointer, const std::function<void()>& draw) {
+    std::string words;
+    pointer.frame([&] {
+        ImGui::LogToBuffer();
+        draw();
+        words = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+    });
+    return words;
+}
+
 // Project Settings open on one page, where each press is a gesture of its own, as the editor ends one in a frame that holds nothing.
 struct SettingsPage {
     SettingsPage(Desk& on, const char* page) : desk(on), name(page) {
@@ -137,14 +149,7 @@ struct SettingsPage {
     }
 
     std::string words() {
-        std::string text;
-        pointer.frame([&] {
-            ImGui::LogToBuffer();
-            panel.draw(desk.ec);
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-        });
-        return text;
+        return wordsOf(pointer, [&] { panel.draw(desk.ec); });
     }
 
     // words(), a tooltip's too: a few long frames without movement last longer than its delay.
@@ -635,6 +640,43 @@ TEST("Preferences' Reset asks first, since undo does not reach it, and resets th
     CHECK(prefs.camera.moveSpeed == 42.0f);
     reset(PreferencesPage::Camera, ImGuiKey_Enter);
     CHECK(prefs.camera.moveSpeed == CameraSettings{}.moveSpeed);
+}
+
+TEST("Preferences gives an agent of another window the server of the open project, says when it is copied, and without a project says to open one") {
+    openProject();
+    Bench bench;
+    Desk& desk = bench.desk;
+    desk.state.person.panels.showPreferences = true;
+    Pointer pointer;
+    // In place of the clipboard of who runs the tests.
+    std::string copied;
+    ImGui::GetPlatformIO().Platform_ClipboardUserData  = &copied;
+    ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext* context, const char* text) {
+        *static_cast<std::string*>(context->PlatformIO.Platform_ClipboardUserData) = text;
+    };
+    PreferencesPanel panel;
+    panel.show(PreferencesPage::Agents);
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    const std::string closed = wordsOf(pointer, draw);
+    CHECK(closed.find("Open a project") != std::string::npos);
+    CHECK(closed.find("mcpServers") == std::string::npos);
+
+    desk.state.project.open = true;
+    CHECK(wordsOf(pointer, draw).find("mcpServers") != std::string::npos);
+    ImGuiID copy = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::Begin(PREFERENCES_WINDOW);
+        ImGui::BeginChild("AI Agents");
+        copy = ImGui::GetID("###copy");
+        ImGui::EndChild();
+        ImGui::End();
+    });
+    ImGui::ActivateItemByID(copy);
+    pointer.frame(draw);
+    CHECK(parseJson(copied)["mcpServers"]["vkm"]["args"][1] == Roots::projectRoot().string());
+    CHECK(wordsOf(pointer, draw).find("Copied") != std::string::npos);
 }
 
 // A folder name on Windows is UTF-16, so only a system whose names are bytes can have this one.

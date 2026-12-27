@@ -43,6 +43,11 @@ int numberIn(const json& from, const char* key) {
     return at ? at->get<int>() : 0;
 }
 
+std::optional<double> amountIn(const json& from, const char* key) {
+    const json* at = found(from, key, [](const json& value) { return value.is_number(); });
+    return at ? std::optional(at->get<double>()) : std::nullopt;
+}
+
 std::string lineOf(const json& message) {
     return message.dump(-1, ' ', false, json::error_handler_t::replace);
 }

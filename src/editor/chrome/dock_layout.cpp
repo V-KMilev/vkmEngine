@@ -66,6 +66,7 @@ void buildDefaultLayout(unsigned int dockspace, float width, float height) {
     ImGui::DockBuilderDockWindow(INSPECTOR_WINDOW,       right);
     ImGui::DockBuilderDockWindow(TERRAIN_WINDOW,         right);
     ImGui::DockBuilderDockWindow(RENDER_SETTINGS_WINDOW, right);
+    ImGui::DockBuilderDockWindow(CHAT_WINDOW,            right);
     ImGui::DockBuilderDockWindow(ASSETS_WINDOW,          bottom);
     ImGui::DockBuilderDockWindow(ANIMATION_WINDOW,       bottom);
     ImGui::DockBuilderDockWindow(CONSOLE_WINDOW,         bottom);

@@ -313,6 +313,11 @@ bool playhead(const char* id, float& time, float duration, float width) {
     return sliderFloat(&time, {id, 0.0f, duration, 0.0f, format});
 }
 
+float comboWidth(const char* preview) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    return ImGui::CalcTextSize(preview).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x + ImGui::GetFontSize();
+}
+
 bool beginCombo(const char* id, const char* preview, EditorIcon glyph, MixedParts mixed) {
     if (mixed != 0) preview = MIXED_DASH;
     // Read first, because an open popup becomes ImGui's current window.

@@ -30,6 +30,7 @@ enum class EditorCommand : uint8_t {
     ToggleAssets,
     ToggleRenderSettings,
     ToggleTerrain,
+    ToggleChat,
     ShowConsole,
     OpenPreferences,
     DeleteEntity,

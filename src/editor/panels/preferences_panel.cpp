@@ -10,10 +10,10 @@
 #include <nlohmann/json.hpp>
 
 #include "window_names.h"
+#include "agent/mcp_server.h"
 #include "core/system.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
-#include "io/project/roots.h"
 #include "ui/editor_keys.h"
 #include "ui/editor_dialogs.h"
 #include "ui/widgets/buttons.h"
@@ -81,15 +81,6 @@ void drawFixedControls(const CameraControllerSystem& view) {
     const char* arrows = "Up and Down step the rows; Left folds or climbs, Right opens or steps in";
     row("Arrows in the Hierarchy", arrows);
     ImGui::EndTable();
-}
-
-// As most agents read it from a file of theirs.
-std::string agentServer() {
-    const nlohmann::ordered_json server = {
-        {"command", Roots::vkmTool().generic_string()},
-        {"args", {"mcp", Roots::projectRoot().generic_string()}},
-    };
-    return nlohmann::ordered_json{{"mcpServers", {{"vkm", server}}}}.dump(2);
 }
 
 std::string sharedWith(const EditorKeybinds& keybinds, const char* label, const KeyBind& bind) {
@@ -209,13 +200,29 @@ void PreferencesPanel::drawDisplayPage(EditorState& state) {
 void PreferencesPanel::drawAgentsPage(EditorState& state) {
     Rows<Preferences> rows(state.person.prefs, {}, nullptr);
     rows.row<&Preferences::letAgentsIn>();
+    if (!state.project.open) {
+        cardNote(Note::Info, "Open a project first: an agent works in the one that is open here.");
+        return;
+    }
+    if (actionButton("Open the AI Chat", ButtonRole::Plain, buttonWidth("Open the AI Chat"))) showWindow(state, EditorWindow::Chat);
     ImGui::Spacing();
-    cardNote(Note::Info, "An agent of yours, in its own window, connects through an MCP server. This is the one to give it for this project:");
-    const std::string server = agentServer();
-    ImGui::Spacing();
-    ImGui::TextWrapped("%s", server.c_str());
-    ImGui::Spacing();
-    if (actionButton("Copy", ButtonRole::Plain, buttonWidth("Copy"))) ImGui::SetClipboardText(server.c_str());
+    ImGui::TextWrapped("For an agent in its own window, turn on Let Agents In and give it this MCP server:");
+    // A path of Linux may hold bytes that are no text.
+    const std::string server  = toolServerConfig(toolServer()).dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+    const ImGuiChildFlags box = ImGuiChildFlags_FrameStyle | ImGuiChildFlags_AutoResizeY;
+    ImGui::BeginChild("##server", ImVec2(0.0f, 0.0f), box, ImGuiWindowFlags_HorizontalScrollbar);
+    EditorStyle::pushCodeFont();
+    ImGui::TextUnformatted(server.c_str());
+    ImGui::PopFont();
+    ImGui::EndChild();
+    const bool copied = ImGui::GetTime() < m_copiedUntil;
+    if (actionButton(copied ? "Copied###copy" : "Copy###copy", ButtonRole::Plain, buttonWidth("Copied"))) {
+        ImGui::SetClipboardText(server.c_str());
+        m_copiedUntil = ImGui::GetTime() + Toasts::INFO_SECONDS;
+    }
+    ImGui::SameLine();
+    ImGui::TextLinkOpenURL("Where it goes, for each agent", AGENTS_HELP);
+    ImGui::TextWrapped("Then start the agent in the project's folder, and ask: which lamps are in the scene?");
 }
 
 void PreferencesPanel::drawKeybindRow(const EditorKeybinds& keybinds, const char* label, KeyBind& bind) {

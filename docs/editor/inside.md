@@ -18,6 +18,8 @@ There are two libraries with one include root, `src/editor/`. The core, `vkm_edi
 | `session/`, core | the scene's session, Play, the queue of world changes, the copy against a crash. `project/` has the open project and its builds, `asset/` the project's files. |
 | `input/`, core | the keys and `InputOwnership` |
 | `agent/`, core | what an AI agent can do in the editor, and how it gets in |
+| `chat/`, core | the conversation of the AI Chat window, and the agent's program |
+| `terminal/`, core | a program that runs in a terminal of the editor's own, and what that terminal shows ([below](#the-terminal)) |
 | `view/`, core | the editor's view: `CameraControllerSystem`, `ViewFraming`, `ViewPlacement`, the pick by triangle |
 | `ui/`, UI | the widgets, the look (`style/`), dialogs, the file picker, the Create menu, `EditorContext` |
 | `preview/`, UI | the pictures of assets and their caches |
@@ -49,7 +51,7 @@ Project Settings and Render Settings edit the project that the engine runs on (`
 
 **No ImGui frame begins under the splash,** or under a loading screen that fills the window. It fills the window while the editor is hidden, and while shader programs compile, because ImGui's first frame builds a program, which would wait behind them.
 
-**At the end of the frame,** when no mouse button is held and no widget is in use, the undo gesture is closed (`CommandStack::endGesture`).
+**At the end of the frame,** the undo gesture is closed unless a mouse button is held or the same widget is still in use as in the frame before (`CommandStack::followWidget`).
 
 **Every action is a row of one table** (`actions/editor_commands.h`). The row holds its key, when it can run (`canRun`) and what it does (`runCommand`). A key, a menu item (`commandItem`) and a button all run the row, so they follow one rule. The build fails when a command has no row, or when a key runs none.
 
@@ -76,6 +78,22 @@ The colors, the fonts and the shared sizes are constants of `ui/style/editor_sty
 
 There are two kinds of surface (`EditorStyle::Surface`): the frame behind the panels, and a panel. A docked panel is drawn as an island (`islandDockSpace`, `chrome/dock_islands.h`), from the rectangles that ImGui gives its dock nodes. ImGui does not publish those, so check the islands after an update of ImGui.
 
+## The terminal
+
+A program that draws its own questions and menus with letters, as Claude Code does, runs in a terminal inside the editor. Three parts make one:
+
+- `Terminal` (core) starts the program and carries the bytes both ways. Its `update()` is called once a frame, shown or not. It reads for a bounded time and leaves the rest for the next frame, so a program that never stops writing holds no frame up.
+- `TerminalScreen` (core) turns those bytes into letters in their places. It knows what programs write to an xterm, and leaves out the rest.
+- `TerminalView` (UI) draws the letters, and passes on the keys and the mouse.
+
+These hold for them:
+
+- **What a program writes is untrusted.** No bytes, in whatever pieces they come, may end the editor, hold it up, or make its memory grow without end. So each number of a command is bounded, a command whose end does not come is given up, and only the newest lines are kept. `tests/editor/terminal.cpp` feeds the screen random bytes: a command that you add goes into its list too.
+- **A program never learns what is in the clipboard.** It can put a text there, but only while the person has the keyboard in that terminal.
+- **The program gets the keys while the terminal has the keyboard,** and the editor gets none, as with a text field. Three stay with the view: one that copies, one that pastes, and Ctrl+Tab, which goes on to the next window. Ctrl+Z goes out as the key that takes back typed text, because the real one would stop a program that no shell is behind. Ctrl or Alt with a sign or a digit reaches nobody. Only a key that moves or deletes goes on while it is held, so one Enter answers one question.
+- **A line keeps its number** (`TerminalPlace`) while older ones go, so a selection stays on its text when new lines come.
+- **The letters are those of the code face,** where JuliaMono stands behind Geist Mono and supplies the signs that programs draw. The face has no bold and no italics, so the view draws a bold letter twice, and leans an italic one.
+
 ## Rules that fail quietly
 
 The compiler enforces none of these:
@@ -95,4 +113,5 @@ The compiler enforces none of these:
 - `src/editor/editor_state.h` - `EditorState` and its parts
 - `src/editor/actions/editor_commands.h` - the table of commands
 - `src/editor/input/input_ownership.h` - `InputOwnership`
+- `src/editor/terminal/terminal.h` - `Terminal`
 - `src/editor/ui/style/editor_style.h` - `EditorStyle`

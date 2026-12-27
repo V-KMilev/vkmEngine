@@ -83,9 +83,11 @@ target_compile_definitions(vkm_engine_tests PRIVATE
     VKM_TEST_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
     VKM_TEST_EDITOR_DIR="$<TARGET_PROPERTY:vkm_editor,SOURCE_DIR>"  # for a test that reads the editor's sources
 )
+# The hook that a test of the chat has run.
+add_dependencies(vkm_engine_tests vkm_editor_app)
 vkm_precompile_headers(vkm_engine_tests)
 
-# The end-to-end tests run the hosts (e2e/) and play whole games of the examples (play/), so they have a binary of their own and no unit test waits for those to build. The examples' bench plans are read as the runtime reads them.
+# The end-to-end tests run the hosts (e2e/) and play whole games of the examples (play/), so they have a binary of their own and no unit test waits for the other hosts and the games to build. The examples' bench plans are read as the runtime reads them.
 file(GLOB _e2e_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/play/*.cpp)
 if(WIN32)
     # Its rules are the same on every system.
@@ -130,6 +132,7 @@ vkm_determinism_tests(${_projects}/stress e1ba6d794b96bf84)
 find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     target_compile_definitions(vkm_e2e_tests PRIVATE VKM_TEST_PYTHON="${Python3_EXECUTABLE}")
+    target_compile_definitions(vkm_engine_tests PRIVATE VKM_TEST_PYTHON="${Python3_EXECUTABLE}")
     file(GLOB _cli_tests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/cli/*.py)
     list(FILTER _cli_tests EXCLUDE REGEX "/_[^/]*$")
     foreach(_test IN LISTS _cli_tests)

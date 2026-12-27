@@ -375,6 +375,35 @@ TEST("a drag is one step, and the next drag of the same field is another") {
     CHECK_NEAR(desk.resources().get(paint).roughness, 0.9f, 1e-6f);
 }
 
+TEST("a value that is typed is one step, which is over once another field has the keyboard, be it one that changes nothing") {
+    constexpr uint32_t FIELD = 1;
+    constexpr uint32_t CHAT  = 2;
+    Bench bench;
+    Desk& desk = bench.desk;
+    CommandStack& history = desk.state.document.commands;
+    const EntityId id = desk.scene().createEntity();
+    desk.scene().add(id, Transform{});
+    const auto type = [&](float x) {
+        EditScope<Transform> pose(desk.ec, id, "Edit Transform");
+        pose->position.x = x;
+    };
+
+    history.followWidget(FIELD);
+    for (const float x : {1.0f, 12.0f, 12.5f}) {
+        type(x);
+        history.followWidget(FIELD);
+    }
+    CHECK(history.undoDepth() == 1u);
+    CHECK(history.inGesture());
+
+    history.followWidget(CHAT);
+    CHECK(!history.inGesture());
+    type(3.0f);
+    CHECK(history.undoDepth() == 2u);
+    history.followWidget(0);
+    CHECK(!history.inGesture());
+}
+
 TEST("an edit carried to every selected entity is one step, and a box's collider follows its scale") {
     Bench bench;
     Desk& desk = bench.desk;

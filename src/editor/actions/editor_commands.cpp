@@ -139,6 +139,8 @@ void toggleRenderSettings(EditorCoreContext& ec) { toggleWindow(ec.state, Editor
 
 void toggleTerrain(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Terrain); }
 
+void toggleChat(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Chat); }
+
 void showConsole(EditorCoreContext& ec) { showWindow(ec.state, EditorWindow::Console); }
 
 void openPreferences(EditorCoreContext& ec) { showWindow(ec.state, EditorWindow::Preferences); }
@@ -313,6 +315,7 @@ constexpr Row ROWS[] = {
     {C::ToggleAssets,         &Keys::toggleAssets,         haveProject,          toggleAssets},
     {C::ToggleRenderSettings, &Keys::toggleRenderSettings, haveProject,          toggleRenderSettings},
     {C::ToggleTerrain,        &Keys::toggleTerrain,        haveProject,          toggleTerrain},
+    {C::ToggleChat,           &Keys::toggleChat,           haveProject,          toggleChat},
     {C::ShowConsole,          &Keys::showConsole,          haveProject,          showConsole},
     {C::OpenPreferences,      &Keys::openPreferences,      always,               openPreferences},
     {C::DeleteEntity,         &Keys::deleteEntity,         haveSelection,        deleteSelection},

@@ -28,6 +28,7 @@ struct Toast {
     float                      remaining = 0.0f;   ///< Seconds it still shows.
     std::optional<ConsoleView> view;               ///< The Console view that the message points to, if any.
     bool                       stayed    = false;  ///< Whether the person has seen it as an error that stays.
+    bool                       collected = false;  ///< Whether an agent has it since the last Toasts::countDown().
 
     /**
      * @brief The Console view that a click on the toast opens.
@@ -98,16 +99,17 @@ class Toasts {
         /**
          * @brief Collect the errors that came since the last countDown() as those of an agent, so that they do not stay.
          *
-         * An error of the engine becomes a message only in the frame after the work that caused it. What a run of `vkm` says is left as it is, as the run knows who waits for it (VkmRun::quiet).
+         * An error of the engine becomes a message only in the frame after the work that caused it. Of several agents that worked in that frame each gets it, as nothing tells whose it is. What a run of `vkm` says is left as it is, as the run knows who waits for it (VkmRun::quiet).
          *
          * @return What they say, a line each.
          */
         std::string collectNewErrors() {
             std::string said;
             for (Toast& toast : m_shown) {
-                if (toast.stayed || !stays(toast) || toast.view == ConsoleView::Build) continue;
+                if (toast.stayed || !(stays(toast) || toast.collected) || toast.view == ConsoleView::Build) continue;
                 said += toast.message + "\n";
                 toast.remaining = WARNING_SECONDS;
+                toast.collected = true;
             }
             return said;
         }
@@ -120,7 +122,8 @@ class Toasts {
         void countDown(float deltaTime) {
             for (Toast& toast : m_shown) {
                 if (!m_paused) toast.remaining -= deltaTime;
-                toast.stayed = stays(toast);
+                toast.stayed    = stays(toast);
+                toast.collected = false;
             }
             const auto spent = [](const Toast& toast) { return toast.remaining <= 0.0f; };
             m_shown.erase(std::remove_if(m_shown.begin(), m_shown.end(), spent), m_shown.end());

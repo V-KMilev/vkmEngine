@@ -44,6 +44,7 @@ struct Panels {
     bool showAssets          = true;
     bool showTerrain         = false;
     bool showRenderSettings  = false;
+    bool showChat            = false;
     bool showPreferences     = false;
     bool showProjectSettings = false;
 };
@@ -73,6 +74,7 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::Panels)
     VKM_F(showAssets, "The bottom row: Assets, Animation and the Console")
     VKM_F(showTerrain, "The Terrain window, docked with the Inspector")
     VKM_F(showRenderSettings, "Render Settings, docked with the Inspector")
+    VKM_F(showChat, "The AI Chat, docked with the Inspector")
     VKM_F(showPreferences, "Preferences, floating")
     VKM_F(showProjectSettings, "Project Settings, floating; drawn only while a project is open")
 VKM_REFLECT_END()

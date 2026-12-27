@@ -65,7 +65,7 @@ TEST("a toast goes once its time is up, which waits while it is held, and a fail
     CHECK(toasts.shown().empty());
 }
 
-TEST("an error that an agent causes goes by itself, and neither ends one of the person's nor takes its place") {
+TEST("an error that an agent causes is told to each that worked then, goes by itself, and neither ends one of the person's nor takes its place") {
     Toasts toasts;
     toasts.push(ToastKind::Error, "Could not paste");
     std::string heard;
@@ -80,4 +80,11 @@ TEST("an error that an agent causes goes by itself, and neither ends one of the 
     toasts.countDown(Toasts::WARNING_SECONDS);
     REQUIRE(toasts.shown().size() == 1);
     CHECK(toasts.shown().front().message == "Could not paste");
+
+    // Two agents worked in the same frame, and each may have caused it.
+    toasts.push(ToastKind::Error, "The scene has no camera");
+    CHECK(toasts.collectNewErrors() == "The scene has no camera\n");
+    CHECK(toasts.collectNewErrors() == "The scene has no camera\n");
+    toasts.countDown(1.0f);
+    CHECK(toasts.collectNewErrors().empty());
 }

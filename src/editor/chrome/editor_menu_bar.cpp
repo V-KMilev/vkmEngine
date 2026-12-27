@@ -297,6 +297,7 @@ void EditorMenuBar::drawWindowMenu(EditorContext& ec) {
         commandItem(ec, "Assets", C::ToggleAssets, shown.showAssets);
         commandItem(ec, "Render Settings", C::ToggleRenderSettings, shown.showRenderSettings);
         commandItem(ec, "Terrain", C::ToggleTerrain, shown.showTerrain);
+        commandItem(ec, "AI Chat", C::ToggleChat, shown.showChat);
         commandItem(ec, "Console", C::ShowConsole);
         ImGui::Separator();
         commandItem(ec, "Hide Editor", C::ToggleEditor);

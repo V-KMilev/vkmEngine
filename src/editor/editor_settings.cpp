@@ -59,6 +59,7 @@ constexpr const char* LAYOUT_FILE     = "imgui.ini";         ///< ImGui's dock l
 constexpr const char* PROJECTS_FOLDER = "projects";
 constexpr const char* RECOVERY_FOLDER = "recovery";
 constexpr const char* AGENTS_FOLDER   = "agents";
+constexpr const char* STARTS_FOLDER   = "agent_starts";
 
 std::filesystem::path inFolder(const char* name) {
     const std::filesystem::path kept = folder();
@@ -176,6 +177,10 @@ std::filesystem::path layoutFile() {
 
 std::filesystem::path agentDoors() {
     return inFolder(AGENTS_FOLDER);
+}
+
+std::filesystem::path agentStarts() {
+    return inFolder(STARTS_FOLDER);
 }
 
 std::filesystem::path recoveryFolder() {

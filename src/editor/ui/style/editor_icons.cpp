@@ -220,7 +220,7 @@ void drawObliqueBox(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
 } // namespace
 
 bool loadEditorIconFont() {
-    const std::string path = editorFontFile("lucide.ttf").string();
+    const std::string path = editorFontFile(ICON_FONT).string();
     g_iconFont = ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), EditorStyle::REFERENCE_FONT_SIZE);
     if (!g_iconFont) LOG_WARNING("Icon font %s failed to load; icons draw as placeholders", path.c_str());
     return g_iconFont != nullptr;

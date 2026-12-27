@@ -217,8 +217,8 @@ BRITISH = re.compile(r'''(?x) (?:un|re|de|kilo|centi|milli|non|pre|sub|over|unde
       |kerb|pavement)s?
 )''')
 NAME_PART = re.compile(r'[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+')
-# Names as their authors published them, which a project's art keeps.
-AUTHORS_NAMES = ('brick_pavement_02', 'old_tyre', 'Old Tyre', 'large_grey_tiles', 'Large Grey Tiles', 'Brick Pavement 02')
+# Names as their authors published them, which a project's art keeps, and a word of the Agent Client Protocol.
+AUTHORS_NAMES = ('"cancelled"', 'brick_pavement_02', 'old_tyre', 'Old Tyre', 'large_grey_tiles', 'Large Grey Tiles', 'Brick Pavement 02')
 # A project's folder in the tree: an example's, a template's or one the tests read.
 PROJECTS = re.compile(r'(?:examples|templates|tests/projects)/[^/]+/')
 # Third-party code in the tree.

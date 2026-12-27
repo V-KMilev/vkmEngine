@@ -139,6 +139,9 @@ constexpr const char* NEWEST = "2026-07-28";
 
 constexpr auto NO_END = std::chrono::steady_clock::time_point::max();  ///< Of a call that may take as long as it wants.
 
+// No Claude Code runs in the chat.
+AgentAnswer hearNothing(const json&) { return {}; }
+
 json reply(McpServer& server, const std::string& method, const json& params = json::object()) {
     const json asked = {{"jsonrpc", "2.0"}, {"id", 7}, {"method", method}, {"params", params}};
     const std::optional<std::string> answer = server.answer(asked.dump());
@@ -664,7 +667,7 @@ TEST("an agent gets in only while the person lets agents in, and waits while a w
     Bench bench;
     EditorCoreContext& ec = bench.desk.ec;
     ec.state.project.open = true;
-    AgentDoor door;
+    AgentDoor door(hearNothing);
     BuildController build;
     AgentCaller caller(project);
     const json nothing = json::object();
@@ -719,7 +722,7 @@ TEST("an agent that goes on after the person has opened another scene is told so
     ec.state.person.prefs.letAgentsIn = true;
     ec.state.document.path            = (project / "scenes" / "pier.json").string();
     const EntityId lamp = placed(bench.desk.scene(), "Lamp", glm::vec3(0.0f));
-    AgentDoor door;
+    AgentDoor door(hearNothing);
     BuildController build;
     AgentCaller caller(project);
     const auto told = [&](const char* tool, const json& given) {
@@ -755,7 +758,7 @@ TEST("a file that an agent has just written is there for its next call") {
     EditorCoreContext& ec = bench.desk.ec;
     ec.state.project.open             = true;
     ec.state.person.prefs.letAgentsIn = true;
-    AgentDoor door;
+    AgentDoor door(hearNothing);
     BuildController build;
     AgentCaller caller(project);
     const auto assets = [&] {
@@ -796,7 +799,7 @@ TEST("a game stands still when the agent that plays it has gone or is sent away"
     EditorCoreContext& ec = bench.desk.ec;
     ec.state.project.open             = true;
     ec.state.person.prefs.letAgentsIn = true;
-    AgentDoor door;
+    AgentDoor door(hearNothing);
     BuildController build;
     door.update(ec, build);
     json file;
@@ -826,7 +829,7 @@ TEST("an agent finds the editor that was opened last, past the files that a cras
     EditorCoreContext& ec = bench.desk.ec;
     ec.state.project.open             = true;
     ec.state.person.prefs.letAgentsIn = true;
-    AgentDoor door;
+    AgentDoor door(hearNothing);
     BuildController build;
     door.update(ec, build);
     // Nobody has the port of one any more, and another program has that of the other.
@@ -838,16 +841,22 @@ TEST("an agent finds the editor that was opened last, past the files that a cras
         fs::last_write_time(stale, fs::last_write_time(stale) + std::chrono::seconds(1));
     }
     bool called = false;
-    std::future<AgentAnswer> answer = std::async(std::launch::async, [&] { return AgentCaller(project).call("helper", "project", json::object()); });
-    while (answer.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) {
-        door.update(ec, build);
-        if (const auto caller = stranger.accept()) {
-            caller->send("HTTP/1.1 400 Bad Request");
-            called = true;
+    const auto refused = [&](const auto& where) {
+        std::future<AgentAnswer> answer = std::async(std::launch::async, [&] { return AgentCaller(where).call("helper", "project", json::object()); });
+        while (answer.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) {
+            door.update(ec, build);
+            if (const auto caller = stranger.accept()) {
+                caller->send("HTTP/1.1 400 Bad Request");
+                called = true;
+            }
         }
-    }
-    CHECK(called);
-    CHECK(!answer.get().refused);
+        return answer.get().refused;
+    };
+    CHECK(!refused(project));
+    CHECK(std::exchange(called, false));
+    // One of this editor's own knocks at no other door.
+    CHECK(!refused(door.port()));
+    CHECK(!called);
 }
 
 namespace {

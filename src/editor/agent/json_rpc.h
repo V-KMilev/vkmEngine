@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include <nlohmann/json_fwd.hpp>
@@ -30,6 +31,9 @@ std::string textIn(const nlohmann::json& from, const char* key);
 
 /// The whole number that @p from has as @p key, or 0.
 int numberIn(const nlohmann::json& from, const char* key);
+
+/// The number that @p from has as @p key, whole or not, or none.
+std::optional<double> amountIn(const nlohmann::json& from, const char* key);
 
 /// @p message on one line, with a sign in place of each byte that is not UTF-8.
 std::string lineOf(const nlohmann::json& message);

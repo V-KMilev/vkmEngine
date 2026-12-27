@@ -204,6 +204,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Terrain brushes**, an animation timeline, render and project settings.
 - **Build and package** from the editor; new code loads when a build is done.
 - **Crash recovery** of unsaved changes.
+- **[AI agents](editor/agents.md)** of your own, in the AI Chat window or in your terminal, find, make and change what is in the open scene, build, play and look at the game, and read the assets, the log and the manual - off until you let them in, and one Undo takes back each change to the scene. The chat has the model, the effort and what is left of your limits beside your words, as far as the agent tells them.
 - **A world that opens under the loading screen**, while the Hierarchy and the Assets window show gray plates that a soft light crosses.
 
 ## Tools and platforms

@@ -65,7 +65,7 @@ constexpr size_t LONGEST_LINE = 4 * 1024 * 1024;  ///< In bytes, of a call or an
 constexpr std::chrono::milliseconds LOOK_EVERY{1};  ///< How often a caller looks whether the answer has come.
 
 constexpr std::chrono::seconds LONGEST_CALL{50};     ///< Many agents give up on a call after a minute.
-constexpr std::chrono::seconds LONGEST_GREETING{5};  ///< The door greets in the editor's next frame, which can be a slow one.
+constexpr std::chrono::seconds LONGEST_GREETING{5};  ///< The door greets in the editor's next frame, which can be a slow one. A caller that belongs to one editor waits for as long as that is there.
 
 constexpr std::chrono::seconds LONGEST_LOOK{10};  ///< At the project's files, before a call goes on without them: a large new model takes longer.
 
@@ -78,6 +78,7 @@ constexpr const char* GIVEN   = "given";
 constexpr const char* TEXT    = "text";
 constexpr const char* REFUSED = "refused";
 constexpr const char* PICTURE = "picture";
+constexpr const char* EVENT   = "event";  ///< In place of the first three: what a hook of Claude Code was given.
 
 constexpr const char* NO_EDITOR =
     "No editor has this project open and lets agents in. Ask the person to open the project, with 'vkm edit', "
@@ -106,6 +107,8 @@ bool makePrivate(const std::filesystem::path& folder) {
     return !ec;
 }
 
+std::filesystem::path fileOf(uint16_t port) { return EditorSettings::agentDoors() / (std::to_string(port) + ".json"); }
+
 // The files of the doors, that of the editor opened last first.
 std::vector<std::filesystem::path> doorFiles() {
     std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> dated;
@@ -120,16 +123,17 @@ std::vector<std::filesystem::path> doorFiles() {
     return files;
 }
 
+// At the door of that file, if it is one of @p project or that is empty.
 std::unique_ptr<Platform::LocalConnection> knock(const std::filesystem::path& file, const std::filesystem::path& project) {
     json read;
     DoorFile door;
     if (!readJsonFile(file, read, DOOR)) return nullptr;
     ReflectJson::fromJson(read, door, file.string());
     std::error_code ec;
-    if (!std::filesystem::equivalent(door.project, project, ec)) return nullptr;
+    if (!project.empty() && !std::filesystem::equivalent(door.project, project, ec)) return nullptr;
     auto connection = Platform::LocalConnection::connect(door.port, door.word, LONGEST_LINE);
     const Time end  = std::chrono::steady_clock::now() + LONGEST_GREETING;
-    while (connection && connection->isOpen() && std::chrono::steady_clock::now() < end) {
+    while (connection && connection->isOpen() && (project.empty() || std::chrono::steady_clock::now() < end)) {
         if (const auto line = connection->receive()) return *line == door.greeting ? std::move(connection) : nullptr;
         std::this_thread::sleep_for(LOOK_EVERY);
     }
@@ -204,6 +208,8 @@ void AgentDoor::serveAll(EditorCoreContext& ec, BuildController& build) {
     m_guests.erase(gone, m_guests.end());
 }
 
+uint16_t AgentDoor::port() const { return m_listener ? m_listener->port() : 0; }
+
 std::vector<std::string> AgentDoor::names() const {
     std::vector<std::string> names;
     for (const Guest& guest : m_guests) {
@@ -222,7 +228,7 @@ void AgentDoor::open(const std::filesystem::path& project) {
     m_listener.emplace(door.word, LONGEST_LINE);
     door.port = m_listener->port();
     // Named after the port, so the file that a crash left goes once another editor gets its port.
-    m_file = folder / (std::to_string(door.port) + ".json");
+    m_file = fileOf(door.port);
     json written = ReflectJson::toJson(door);
     if (!m_listener->isListening() || !writeJsonFile(m_file, written, DOOR)) {
         m_listener.reset();
@@ -272,6 +278,10 @@ void AgentDoor::serve(EditorCoreContext& ec, BuildController& build, Guest& gues
         if (!line) return;
         try {
             const json asked = parseJson(*line);
+            if (asked.contains(EVENT)) {
+                send(m_hear(asked[EVENT]));
+                continue;
+            }
             const std::string name = asked.at(AGENT);
             if (guest.name.empty()) LOG_INFO("%s works in this project now", name.c_str());
             guest.name = name;
@@ -296,8 +306,14 @@ void AgentDoor::serve(EditorCoreContext& ec, BuildController& build, Guest& gues
 }
 
 AgentAnswer AgentCaller::call(const std::string& agent, const std::string& tool, const json& given) {
+    return exchange({{AGENT, agent}, {TOOL, tool}, {GIVEN, given}});
+}
+
+AgentAnswer AgentCaller::tell(const json& event) { return exchange({{EVENT, event}}); }
+
+AgentAnswer AgentCaller::exchange(const json& asked) {
     if (!connect()) return {NO_EDITOR, true};
-    m_editor->send(JsonRpc::lineOf({{AGENT, agent}, {TOOL, tool}, {GIVEN, given}}));
+    m_editor->send(JsonRpc::lineOf(asked));
     for (;;) {
         if (const auto line = m_editor->receive()) {
             try {
@@ -317,7 +333,7 @@ bool AgentCaller::connect() {
     // Nothing comes between two calls. This only finds out whether the editor is still there.
     if (m_editor) m_editor->receive();
     if (m_editor && m_editor->isOpen()) return true;
-    for (const std::filesystem::path& file : doorFiles()) {
+    for (const std::filesystem::path& file : m_port ? std::vector<std::filesystem::path>{fileOf(m_port)} : doorFiles()) {
         m_editor = knock(file, m_project);
         if (m_editor) return true;
     }

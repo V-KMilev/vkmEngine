@@ -1,8 +1,31 @@
 # AI agents
 
+How an AI agent of yours, in a window of the editor or in your own terminal, sees, changes and plays the project that you have open. Read it before you connect one, or before you give the agents a new tool.
 
 An agent writes your game's code with its own hands, as it does in any project. By itself it does not see your scene, cannot place a thing in it, and cannot try what it wrote. The editor gives it a few more tools for that, through the Model Context Protocol (MCP), which most agents speak. The engine holds no key and calls no server: you use the agent that you have.
 
+## Talk to one in the editor
+
+1. Open **Window > AI Chat** (`Ctrl+7`), and pick an agent. The window says what that one needs, and where you get it.
+2. Press **Start**. It turns on **Let Agents In**, so the agent gets the tools below. A button beside it installs Claude Code in the same window, or logs you in to Copilot or OpenCode, and then starts the agent. It runs the line of the agent's maker that its tip shows. What an agent needs first, such as Node.js, the window says and links. The first start of most others downloads the agent, some hundred megabytes.
+3. Write what you want, and press **Enter**. **Shift+Enter** begins a new line.
+
+The agent works in your project's folder. The window shows its plan, what it says and each thing that it does, with what came of it under the arrow of the row. When it asks something, the question stands in the place of the field until you answer it or press **Stop**. What you were writing is there again after it. What you write while it works goes out when it is done. While the window is out of sight, a message says that the agent waits for you, is done or could not go on. A right click on anything in the conversation copies it. The conversation ends when you press **End**, turn **Let Agents In** off, close the project or close the editor, which does not save it.
+
+**Below the field you choose the model and how much effort it takes,** and read what is left: of the memory for this conversation, and of what your account gives for some hours or a week. Under the pointer stands when a limit begins anew. Where no account sets one, the line says what the conversation has cost. The window shows what the agent tells it. Copilot tells none of it, but answers `/model` and `/usage` in words.
+
+**Claude Code runs in this window as it is.** It is your own copy, with your own login, and has to be version 2.1.335 or later. Its hooks have to be on, which they are unless your settings turn all of them off, as the chat is made of them. The first time it asks who you are, and in each new project whether you trust the folder. Its questions stand in this window, and the arrow keys and **Enter** answer them. The button beside **End** shows it as it runs, at any time.
+
+- **You can write in both places,** and each shows what was said in the other. Words that Claude Code has not taken yet are gray. Those that it does not take come back into the field, and its terminal comes in place of the chat.
+- **What it asks before it does something** stands in the chat, and in its terminal too. The first answer counts. **Stop** says no, and Claude Code then does what you say next. It never asks for a tool of the editor's that changes nothing. How much it asks for the rest is up to its own mode, which **Shift+Tab** changes in its terminal: in its auto mode that is less. **Always Allow** and **Allow All Edits** name under the pointer what they allow, and hold until the conversation ends.
+- **A model or an effort that you pick is typed as `/model` or `/effort`,** so your Claude Code also starts with it from then on, except for the effort Max. In the middle of a conversation it may ask whether to switch, as the next answer is slower then. That question brings the terminal, which goes again once you have answered. The terminal also comes where Claude Code does not take the pick, as it says there why.
+- **A command that opens a menu,** such as `/config`, brings the terminal, which goes again once you have closed the menu. After one that only says something, such as `/context`, the lit button beside **End** leads back to the chat.
+- **Your own status line does not show here,** as the chat reads what is left from it. It is there as before when you start Claude Code yourself.
+- **Claude Code keeps its talks itself.** To go on with the last one of this project, start `claude --continue` under **Another**, as you do with any arguments of your own.
+
+**Any program that speaks the Agent Client Protocol (ACP) will do.** Pick **Another**, and give the command that starts it, with an argument that has a space in it in double quotes. The command is saved with the editor's settings, so it is no place for a key. The editor starts that program and nothing else: it knows no account of yours, and the agent logs in by itself. One that does not take your account here may take it in its own program, which you connect from outside.
+
+## Connect one from outside
 
 1. Open your project in the editor, and turn on **Preferences > AI Agents > Let Agents In**. It is off until you do, and it stays on for your other projects.
 2. Press **Copy** on the same page, and save the text in the project's folder as the file that your agent reads. Codex and OpenCode read another form, so there you type a command in a terminal in that folder.
@@ -10,7 +33,7 @@ An agent writes your game's code with its own hands, as it does in any project. 
 
 | Agent, and its own page on this | What it takes |
 |---|---|
-| [Claude Code](https://code.claude.com/docs/en/mcp) | The text, as `.mcp.json`. When you start it with **Open Claude Code**, it needs none. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | The text, as `.mcp.json`. The one that you start in the AI Chat needs none. |
 | [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) | The text, as `.mcp.json` |
 | [VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers) | The text, as `.mcp.json` |
 | [Cursor](https://cursor.com/docs/mcp) | The text, as `.cursor/mcp.json` |
@@ -80,6 +103,20 @@ In the editor, `AgentDoor` listens while the preference is on. It leaves a file 
 
 `McpServer` answers version 2026-07-28 of the protocol, which has no handshake, and the four versions before it, which begin with one. The code is in `src/editor/agent/`, in the editor's core.
 
+The chat is in `src/editor/chat/`. `Chat` starts the agent as a program beside the editor and ends it, and `ChatSession` holds the conversation as the window shows it. A class for each way to speak with an agent writes it, and knows of no programs or windows. The agents that the window offers stand in `assets/editor/chat_agents.json`, with the line that installs one or logs in, and the models and efforts of Claude Code, which has no list of them to ask for.
+
+An agent of the chat comes in by the same door as one from outside, but its MCP server is the editor's own program with `--agent` and the port of the door (`toolServer`). So its tools work in the editor that it was started from, also while another one has the same project open.
+
+- **`AcpSession`** speaks version 1 of the Agent Client Protocol over the program's input and output (`ChildProcess::converse`). It reads the choices of `configOptions`, or else the older `models` and `modes`, what is left of the memory from `usage_update`, and the limits of the account from `quota/status` where the agent offers that.
+- **`ClaudeCodeSession`** follows a Claude Code that runs in a `Terminal` ([Inside the editor](inside.md)). `Chat` starts it with two files in `agent_starts/`, beside the editor's settings: one names the MCP server, and the other has it run a hook at each event. The hook is the editor's program with `--hook` and that port. It hands the event over (`AgentCaller::tell`), and to a question it writes the person's answer. The same program is its status line, which is told the model, the effort and what is left after each answer and each change of them. A shell runs that one, so it is called by its name alone, and the editor's folder is the last one in the `PATH` of this Claude Code.
+
+What the person says to Claude Code is typed into its terminal, by these rules:
+
+- **No words are typed while a question is open, nor in the quarter second after it,** and never **Enter**, which would say yes to one that has just come up. `Ctrl+X Ctrl+S` sends what stands in the field, and chooses nothing in a question.
+- **Only the event that Claude Code has the words makes them an entry.** They are sent again until it comes, for five seconds.
+- **What waits goes out as one message, but a command goes alone,** as the words behind it would be a part of it.
+- **`ChatSession::elsewhere()` says that it waits for something that only its terminal shows,** such as its first questions, a menu, or words that it did not take. After a pick it waits two seconds for the status that shows it. A status also tells that a menu has gone, as Claude Code writes none while one is open.
+
 ## Add a tool
 
 A tool is a row in `agentTools()`, with its name, what it says of itself, and a function. One that needs several frames returns an answer with `later` set, which the door calls once a frame until the work is done. One that changes nothing says so (`AgentTool::reads`), and so does one that uses what lies under `assets/` (`AgentTool::files`), for which the door has the project's files looked at first. The function takes a reflected struct, and the tips of its fields tell the agent what each argument is for, as they tell a person in the Inspector. An optional field may be left out. A function that takes that struct alone, as `manual`, needs no editor (`AgentTool::alone`).
@@ -87,3 +124,4 @@ A tool is a row in `agentTools()`, with its name, what it says of itself, and a 
 - **A tool does a whole task,** such as "find entities by what they are", and not one step of it. Agents choose badly among many tools, and each one costs them room from the first word on. There are 15 at most, and a test keeps their list under 16 KB.
 - **It answers in plain text with what the next step needs,** such as the number of each entity.
 - **It refuses with an `AgentRefusal` that says what to do instead:** "no component is called 'Lihgt'. The components are: ...". The agent reads it and tries again.
+- **It calls what the menus call,** so the agent can do nothing that a person could not. What it changes goes into one group of the history ([Worlds and undo](worlds-and-undo.md)).
