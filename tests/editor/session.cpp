@@ -239,7 +239,7 @@ TEST("a copy pastes with its parent and its references in its own scene, and wit
     scene.get<Transform>(holder).position = {10.0f, 0.0f, 0.0f};
     const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {}, holder);
     scene.add(cube, Joint{}).connected = holder;
-    const auto worldAt  = [&](EntityId id) { return glm::vec3(
+    const auto worldAt = [&](EntityId id) { return glm::vec3(
         HierarchyOperations::computeWorldMatrix(scene, id)[3]
     ); };
     const auto pasted = [&] {
@@ -461,6 +461,42 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     undo(desk.ec);
     CHECK(scene.has<ScriptComponent>(crate));
     copy.clear();
+}
+
+TEST("a script reload names a behavior that the new code lacks as an error, but not when only a deleted entity had it") {
+    ScriptModule module;
+    openProject();
+    Bench bench;
+    Desk&  desk  = bench.desk;
+    Scene& scene = desk.scene();
+    REQUIRE(module.load(installModule("game_v1"), &desk.ec.frame.events) == ModuleLoad::Loaded);
+
+    // The second build of the module has no Retired.
+    const auto retire = [&] {
+        const EntityId old = createEntity(desk.ec, EntityKind::Cube, {});
+        ScriptComponent script;
+        EntityPlaces places;
+        ComponentSerializer::load(parseJson(R"({"behaviors": [{"type": "Retired"}]})"), script, {desk.resources(), places});
+        REQUIRE(script.behaviors.size() == 1);
+        scene.add(old, std::move(script));
+        desk.state.document.commands.endGesture();
+        return old;
+    };
+    const auto reload = [&](const char* build) {
+        installModule(build);
+        desk.state.shell.changes.request(WorldChange::ReloadCode);
+        desk.state.shell.changes.resolve(desk.ec, module);
+    };
+    const int before = countInLog("names the behavior 'Retired'");
+    deleteEntity(scene, desk.state, retire());
+    desk.state.document.commands.endGesture();
+    reload("game_v2");
+    CHECK(countInLog("names the behavior 'Retired'") == before);
+
+    reload("game_v1");
+    retire();
+    reload("game_v2");
+    CHECK(countInLog("names the behavior 'Retired'") == before + 1);
 }
 
 TEST("a project's first world opens under the loading screen, and a project asked for meanwhile follows with its own") {

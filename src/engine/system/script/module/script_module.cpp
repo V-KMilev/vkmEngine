@@ -89,14 +89,18 @@ void restoreBehaviors(
 void warnUnread(const SavedBehaviors& saved) {
     SceneSerializer::UnreadKeys unread;
     std::set<std::pair<std::string, std::string>> names;
-    const auto look = [&](const nlohmann::json& script) {
-        ComponentSerializer::unreadBehaviors(script, unread.behaviors, unread.fields, names);
-    };
-    for (const auto& [id, script] : saved.world) look(script);
-    for (const nlohmann::json& script : saved.held) look(script);
+    for (const auto& [id, script] : saved.world) ComponentSerializer::unreadBehaviors(script, unread.behaviors, unread.fields, names);
     SceneSerializer::warnUnread(unread, "the running scene");
     for (const auto& [field, name] : names) {
         LOG_WARNING("Unknown value '%s' of '%s' in 'the running scene' (schema drift; read as the default)", name.c_str(), field.c_str());
+    }
+
+    // No error, because a game that drops a behavior also deletes the entities that had it.
+    SceneSerializer::UnreadKeys left;
+    std::set<std::pair<std::string, std::string>> leftNames;
+    for (const nlohmann::json& script : saved.held) ComponentSerializer::unreadBehaviors(script, left.behaviors, left.fields, leftNames);
+    for (const std::string& type : left.behaviors) {
+        if (unread.behaviors.count(type) == 0) LOG_INFO("A deleted entity had the behavior '%s', which the game's module no longer has: an undo brings it back without it", type.c_str());
     }
 }
 
