@@ -77,6 +77,7 @@ class Toasts {
             float seconds = 0.0f
         ) {
             if (view) message += std::string(" - see the Console's ") + consoleViewName(*view);
+            if (m_heard) *m_heard += message + "\n";
             if (seconds <= 0.0f) {
                 seconds = kind == ToastKind::Error ? ERROR_SECONDS
                     : kind == ToastKind::Warning   ? WARNING_SECONDS
@@ -93,6 +94,13 @@ class Toasts {
                 return a.kind != ToastKind::Error && b.kind == ToastKind::Error;
             }));
         }
+
+        /**
+         * @brief Add every message from now on to @p heard too, a line each, for one who does not see them.
+         *
+         * @param heard Null ends it.
+         */
+        void repeatTo(std::string* heard) { m_heard = heard; }
 
         /**
          * @brief Count the messages down, unless they are paused, and drop those whose time has passed.
@@ -121,7 +129,8 @@ class Toasts {
 
     private:
         std::vector<Toast> m_shown;
-        bool               m_paused = false;  ///< The pointer was over the messages when they were last drawn.
+        bool               m_paused = false;    ///< The pointer was over the messages when they were last drawn.
+        std::string*       m_heard  = nullptr;  ///< As repeatTo() was given it.
 };
 
 } // namespace Vkm::Engine

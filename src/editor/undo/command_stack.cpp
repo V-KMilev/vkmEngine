@@ -14,6 +14,10 @@ CommandStack::~CommandStack() = default;
 
 void CommandStack::push(std::unique_ptr<Command> cmd) {
     if (!cmd) return;
+    if (m_group) {
+        m_group->add(std::move(cmd));
+        return;
+    }
     ++m_revision;
 
     // Before the merge, so that a failed merge leaves nothing half done.
@@ -33,6 +37,22 @@ void CommandStack::push(std::unique_ptr<Command> cmd) {
     dropPastLimit();
     m_gesture = Gesture::Pushed;
     LOG_DEBUG("Pushed '%s' (undo size %zu)", label, steps.size());
+}
+
+void CommandStack::beginGroup(std::unique_ptr<CompositeCommand> step) {
+    endGesture();
+    m_group = std::move(step);
+}
+
+void CommandStack::endGroup() {
+    std::unique_ptr<CompositeCommand> step = std::move(m_group);
+    if (!step->empty()) push(std::move(step));
+    endGesture();
+}
+
+void CommandStack::dropGroup(Scene& scene, EditorState& state) {
+    const std::unique_ptr<CompositeCommand> step = std::move(m_group);
+    step->undo(scene, state);
 }
 
 void CommandStack::dropPastLimit() {

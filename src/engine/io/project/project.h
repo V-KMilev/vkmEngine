@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "base/named_value.h"
 #include "base/reflect/reflect.h"
 #include "io/project/tick_rate.h"
@@ -134,6 +136,18 @@ struct Project {
  * @return The project, named after its folder when the file gives no name. None, after logging why, when there is no project.json or it does not parse.
  */
 std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
+
+/// What a project.json that names every setting of @p project holds.
+nlohmann::json projectToJson(const Project& project);
+
+/**
+ * @brief The project that a project.json with @p doc in it gives.
+ *
+ * It is as loadProject() reads it, but without the warnings, and a missing name stays missing.
+ *
+ * @param doc What projectToJson() wrote, or a part of it. A setting that is missing or does not read has its default.
+ */
+Project projectFromJson(const nlohmann::json& doc);
 
 /**
  * @brief Write @p project to the project.json in @p projectRoot.

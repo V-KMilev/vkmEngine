@@ -324,10 +324,7 @@ void load(const nlohmann::json& j, ScriptComponent& sc, const Resolver& resolver
             sc.unknown.push_back({type, std::move(properties), sc.behaviors.size()});
             continue;
         }
-        if (props) {
-            BehaviorJsonReader reader(*props, resolver);
-            behavior->visitFields(reader);
-        }
+        if (props) loadBehavior(*props, *behavior, resolver);
         sc.behaviors.push_back(std::move(behavior));
     }
 }
@@ -399,6 +396,11 @@ nlohmann::json behaviorShape(const std::string& type) {
     BehaviorJsonWriter writer(shape, namer, Writes::Shape);
     behavior->visitFields(writer);
     return shape;
+}
+
+void loadBehavior(const nlohmann::json& properties, BehaviorBase& behavior, const Resolver& resolver) {
+    BehaviorJsonReader reader(properties, resolver);
+    behavior.visitFields(reader);
 }
 
 void unreadBehaviors(

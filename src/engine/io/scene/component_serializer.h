@@ -15,6 +15,7 @@
 
 namespace Vkm::Engine {
 
+class BehaviorBase;
 class Hierarchy;
 class ResourceManager;
 class Scene;
@@ -198,6 +199,15 @@ namespace ComponentSerializer {
      * @return The shape, or null when the type is not registered.
      */
     nlohmann::json behaviorShape(const std::string& type);
+
+    /**
+     * @brief Read `properties`, as a saved behavior has them, into a behavior that may be running.
+     *
+     * @param properties A field whose key is missing keeps its value.
+     * @param behavior   Receives the fields.
+     * @param resolver   Turns names back into references. The name of an asset that nothing serves is kept on its reference.
+     */
+    void loadBehavior(const nlohmann::json& properties, BehaviorBase& behavior, const Resolver& resolver);
 
     /**
      * @brief Add each behavior whose type is not registered, and of the others each key in `properties` that no field reads and each name that an enum does not have.
