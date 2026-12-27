@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/reflect/reflect.h"
 #include "cook/import_settings.h"
 #include "debug/error/engine_error_log.h"
 #include "ecs/component/scene/name.h"
@@ -26,12 +27,14 @@
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/component/ui/ui_toggle.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/material_file.h"
 #include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/prefab.h"
+#include "io/scene/scene_component_types.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/resource_manager.h"
 
@@ -140,15 +143,37 @@ std::vector<std::string> unusableControlParts(const Scene& scene) {
     return parts;
 }
 
+// The first touch of such a value in the inspector would jump to the end of its range.
+template <typename T>
+bool withinRanges(const T& value) {
+    T clamped = value;
+    Reflect::clampToRanges(clamped);
+    return Reflect::same(clamped, value);
+}
+
+std::vector<std::string> valuesPastTheirRange(const Scene& scene) {
+    std::vector<std::string> values;
+    if (!withinRanges(scene.environment())) values.push_back("the environment");
+#define VKM_TEST_RANGES(Type, Key) \
+    scene.forEach<Type>([&](EntityId id, const Type& component) { \
+        if (!withinRanges(component)) values.push_back(described(scene, id) + ": " + Key); \
+    });
+    VKM_SCENE_VALUE_COMPONENTS(VKM_TEST_RANGES)
+#undef VKM_TEST_RANGES
+    return values;
+}
+
 } // namespace
 
 TEST("every project, scene and prefab of the engine's projects says the same once loaded and saved again") {
     int projects = 0, scenes = 0, prefabs = 0;
     std::vector<std::string> differing;
     std::vector<std::string> unusable;
+    std::vector<std::string> pastRange;
     const auto named = [](const fs::path& file) { return file.lexically_relative(engineDir()).generic_string(); };
-    const auto lookAtControls = [&](const Scene& scene, const fs::path& file) {
+    const auto lookAtValues = [&](const Scene& scene, const fs::path& file) {
         for (const std::string& part : unusableControlParts(scene)) unusable.push_back(named(file) + ": " + part);
+        for (const std::string& value : valuesPastTheirRange(scene)) pastRange.push_back(named(file) + ": " + value);
     };
     for (const fs::path& root : projectRoots()) {
         openTreeProject(root);
@@ -175,7 +200,7 @@ TEST("every project, scene and prefab of the engine's projects says the same onc
             const bool echoes     = SceneSerializer::load(scene, resources, file.string())
                 && SceneSerializer::save(scene, resources, echoed.string());
             if (!echoes || parseJson(readText(echoed)) != parseJson(readText(file))) differing.push_back(named(file));
-            lookAtControls(scene, file);
+            lookAtValues(scene, file);
         }
         for (const fs::path& file : jsonUnder(root / Roots::Folder::prefabs)) {
             ++prefabs;
@@ -191,16 +216,18 @@ TEST("every project, scene and prefab of the engine's projects says the same onc
             said.erase("nextUid");
             written.erase("nextUid");
             if (!echoes || written != said) differing.push_back(named(file));
-            lookAtControls(scene, file);
+            lookAtValues(scene, file);
         }
     }
     std::printf("%d projects, %d scenes, %d prefabs\n", projects, scenes, prefabs);
     for (const std::string& one : differing) std::printf("  differs: %s\n", one.c_str());
     for (const std::string& one : unusable) std::printf("  cannot be used: %s\n", one.c_str());
+    for (const std::string& one : pastRange) std::printf("  past its range: %s\n", one.c_str());
     CHECK(projects > 0);
     CHECK(scenes > 0);
     CHECK(differing.empty());
     CHECK(unusable.empty());
+    CHECK(pastRange.empty());
     for (const char* fault : {"schema drift", "skipped", "wrong type", "is no key that this engine reads"}) CHECK(countInLog(fault) == 0);
 }
 

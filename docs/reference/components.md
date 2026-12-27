@@ -375,7 +375,7 @@ Makes an entity a body that the physics moves: how it moves, its material and it
 | `linearVelocity` | `glm::vec3` | `{0, 0, 0}` |  | World velocity of its origin; a Kinematic body's is measured from how it moved |
 | `angularVelocity` | `glm::vec3` | `{0, 0, 0}` |  | World spin about its origin: its axis times its speed |
 | `motion` | `Physics::Motion` | `Physics::Motion::Dynamic` | Dynamic, Kinematic, Static | Dynamic falls and is pushed, Kinematic is moved, Static never moves |
-| `mass` | `float` | `1` | 0.01 to 1000 | Kilograms, while Dynamic |
+| `mass` | `float` | `1` | 0.01 to 100000 | Kilograms, while Dynamic |
 | `linearDamping` | `float` | `0.01` | 0 to 1 | Speed it bleeds a second |
 | `angularDamping` | `float` | `0.05` | 0 to 1 | Spin it bleeds a second |
 | `restitution` | `float` | `0.2` | 0 to 1 | Bounciness |

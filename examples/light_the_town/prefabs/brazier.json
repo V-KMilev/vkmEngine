@@ -394,7 +394,7 @@
           },
           "stretch": 0.09,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 1.2,
           "turbulenceScale": 2.5,
           "wind": 0.5
@@ -529,7 +529,7 @@
           },
           "stretch": 0.004,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 1.0,
           "turbulenceScale": 0.8,
           "wind": 1.0
@@ -673,7 +673,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.6,
           "turbulenceScale": 0.8,
           "wind": 0.7
