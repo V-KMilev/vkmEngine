@@ -22,7 +22,26 @@ uint snowFade() {
 const float TRACKS_FADE_TO   = SNOW_TEXEL * float((SNOW_CELLS / 2 - 2) << (SNOW_TRACKS_RINGS - 1));
 const float TRACKS_FADE_FROM = 0.8 * TRACKS_FADE_TO;
 
-const ivec2 SNOW_CORNER[6] = ivec2[](ivec2(0, 0), ivec2(0, 1), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(1, 0));
+/// By this share of the way to the next corner a surface that ends there has come to its edge. The rest of the way is that edge.
+const float ENDS_BY = float(SNOW_FINE - 1) / float(SNOW_FINE);
+
+/// A point of a surface of the snow.
+struct SnowPoint {
+    vec3  place;
+    vec3  N;
+    float deep;  ///< How deep the snow is under it, in meters.
+};
+
+/// What a point is mixed from. Its rim follows from that once it is mixed.
+struct Spot {
+    vec4  at;      ///< Where it is on X and Z, in cells from its cell's first corner, how high the ground is there, and how deep the snow on it, in meters.
+    vec4  faces;   ///< X and Z of the way it faces, but for its rim, and of its outward.
+    float inside;  ///< How far inside of an edge it is, in meters.
+};
+
+/// The knots of a cell that a surface hangs on, and at which corners, two bits a corner (snow_cells.glsl).
+SnowKnot g_knots[4];
+uint     g_hangs;
 
 /// Has the vertex go by the cell that @p drawn names.
 void readCell(uint drawn) {
@@ -72,52 +91,69 @@ Spot endingAt(int from, int to, float s, float size) {
     return spot;
 }
 
-/// Places the vertex of a draw of the snow, on a surface that faces @p N. False where its cell has none to draw.
-bool snowPlace(out vec4 place, out vec3 N) {
-    place = vec4(0.0);
-    N     = vec3(0.0, 1.0, 0.0);
-    const int   cellAt  = gl_VertexID / SNOW_CELL_CORNERS;
-    const int   corner  = gl_VertexID % SNOW_CELL_CORNERS;
-    const int   blockAt = cellAt / (SNOW_BLOCK * SNOW_BLOCK);
-    const int   within  = cellAt % (SNOW_BLOCK * SNOW_BLOCK);
-    const int   blocks  = SNOW_CELLS / SNOW_BLOCK;
-    const ivec2 cell    = SNOW_BLOCK * ivec2(blockAt % blocks, blockAt / blocks) + ivec2(within % SNOW_BLOCK, within / SNOW_BLOCK);
-    const ivec2 inner   = cell - u_snowInner;
-    if (min(inner.x, inner.y) >= 0 && max(inner.x, inner.y) < SNOW_CELLS / 2) return false;
+/// Whether the surface is torn between two corners that it hangs on, @p a and @p b beside it: it hangs together over the others.
+bool isTorn(int a, int b) {
+    return (g_knots[a].joins >> (2 * snowWayTo(a, b)) & 3u) == 0u;
+}
 
-    vec4  around[4];
-    float low  = -SNOW_NONE;
-    float high = SNOW_NONE;
-    for (int i = 0; i < 4; ++i) {
-        around[i] = snowAt(cell + ivec2(i & 1, i >> 1));
-        high = max(high, around[i].x);
-        low  = min(low, around[i].y > SNOW_NONE ? around[i].y : around[i].x);
+/// Where the surface has the corner @p i of its cell: on its knot, or where it ends on the way there.
+Spot spotAtCorner(int i, float size) {
+    if (hangsOn(i)) return spotOf(i);
+    const int  x      = i ^ 1;
+    const int  z      = i ^ 2;
+    const int  across = i ^ 3;
+    const bool onX    = hangsOn(x);
+    const bool onZ    = hangsOn(z);
+    const bool alone  = !onX && !onZ;  // It hangs on the corner across alone.
+    Spot fromX;
+    Spot fromZ;
+    if (onX) fromX = endingAt(x, i, 1.0, size);
+    if (onZ) fromZ = endingAt(z, i, 1.0, size);
+    if (alone) {
+        fromX = endingAt(across, x, 1.0, size);
+        fromZ = endingAt(across, z, 1.0, size);
     }
-    const float edge  = SNOW_TEXEL * float(1 << (u_snowRing - 1));
-    const float step  = SNOW_STEP + SNOW_STEEP * edge;
-    const bool  upper = corner >= 6;
-    if (low <= SNOW_NONE || (upper && high - low <= step)) return false;
-
-    // One surface under all four corners, with snow at one of them at least.
-    const float level = upper ? high : low;
-    float deep = 0.0;
-    vec2  surfaces[4];
-    for (int i = 0; i < 4; ++i) {
-        surfaces[i] = snowNear(around[i], level, step);
-        if (surfaces[i].x <= SNOW_NONE) return false;
-        deep = max(deep, surfaces[i].y);
+    if (!onX && !alone) return fromZ;
+    if (!onZ && !alone) return fromX;
+    Spot spot = between(fromX, fromZ, 0.5);
+    if (alone) {
+        // Its own corner is round. A square one would come out behind a thin wall that stands turned.
+        const vec2 corner = vec2(snowCornerOf(across));
+        spot.at.xy = corner + sqrt(0.5) * (fromX.at.xy + fromZ.at.xy - 2.0 * corner);
     }
-    if (deep <= 0.0) return false;
+    return spot;
+}
 
-    const ivec2 at     = SNOW_CORNER[corner % 6];
-    const ivec2 here   = cell + at;
-    const vec2  own    = surfaces[at.x + 2 * at.y];
-    const vec2  ground = SNOW_TEXEL * (vec2(u_snowFirst + (here << (u_snowRing - 1))) + 0.5);
-    float height = own.x;
-    N = snowRounds(here, height, edge, step);
-    // Where it ends it stays in the ground.
-    place = vec4(ground.x, own.y > 0.0 ? height : own.x, ground.y, 1.0);
-    return true;
+/// How far from the corner @p from the surface ends on the way to the corner @p to, in cells.
+float endsAt(int from, int to) {
+    return abs(unpackHalf2x16(g_knots[from].ends[snowWayTo(from, to)]).y);
+}
+
+/// The point @p s of the way from the corner @p a, which the surface has at @p first, to the corner @p b beside it, which it has at @p last. What lies on the edge between two cells depends on the edge alone, so that no gap opens there. Where the surface is torn it goes out to where its upper part ends, down there, and on along the lower one.
+Spot spotOnEdge(int a, int b, float s, Spot first, Spot last, float size) {
+    if (s <= 0.0) return first;
+    if (s >= 1.0) return last;
+    const bool torn = hangsOn(a) && hangsOn(b) && isTorn(a, b);
+    if (hangsOn(a) == hangsOn(b) && !torn) return between(first, last, s);
+    const bool fromA = hangsOn(a) && (!torn || g_knots[a].height >= g_knots[b].height);
+    const bool below = torn && (fromA ? s : 1.0 - s) >= ENDS_BY;
+    float onA = s;
+    float onB = 1.0 - s;
+    if (below) {
+        const float endA = endsAt(a, b);
+        const float endB = endsAt(b, a);
+        if (fromA) onB = ENDS_BY * min((1.0 - endA) / max(endB, 1e-3), 1.0);
+        else       onA = ENDS_BY * min((1.0 - endB) / max(endA, 1e-3), 1.0);
+    }
+    Spot spotA;
+    Spot spotB;
+    if (fromA || below)  spotA = endingAt(a, b, onA, size);
+    if (!fromA || below) spotB = endingAt(b, a, onB, size);
+    if (!below) return fromA ? spotA : spotB;
+    const vec2 at = fromA ? spotA.at.xy : spotB.at.xy;
+    Spot lower = fromA ? spotB : spotA;
+    lower.at.xy = at;
+    return lower;
 }
 
 /// Whether the surface hangs on all corners of its cell, and is torn nowhere.

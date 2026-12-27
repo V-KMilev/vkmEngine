@@ -52,6 +52,28 @@ struct Court {
         scene.get<Mesh>(place(scene, shapes.cube, look, at, scale)).movable = movable;
     }
 
+    // Red, in a light of its own.
+    MaterialHandle glow() {
+        MaterialAsset look;
+        look.albedo   = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        look.emission = {3.0f, 0.0f, 0.0f};
+        return screen.resources().add(std::move(look), "test:red");
+    }
+
+    // A red wall in both places, for the floor before it to mirror.
+    void standRedWalls() {
+        const MaterialHandle red = glow();
+        for (const float x : {OPEN, ROOFED}) stand(red, {x, 1.0f, -2.0f}, {2.0f, 2.0f, 0.2f});
+    }
+
+    // Has the eye look at the middle of the open place from above.
+    void lookDown() {
+        const glm::vec3 at(OPEN, 6.0f, 4.0f);
+        Transform& pose = scene.get<Transform>(eye);
+        pose.position = at;
+        pose.rotation = glm::quatLookAt(glm::normalize(glm::vec3(OPEN, 0.0f, 0.0f) - at), glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+
     glm::vec3 floorAt(const Picture& frame, float x, float z) const {
         return frame.mean(Rect::around(pixelOf(scene, eye, {x, 0.0f, z}), 6));
     }
@@ -472,6 +494,191 @@ TEST("deep snow stands up a wall and buries what is low, on the ground and on a 
     CHECK(std::abs(deep.overPost - bare.overPost) < 20.0f);
     CHECK(std::abs(deep.behindBack - bare.behindBack) < 20.0f);
     CHECK(std::abs(deep.water - bare.water) < 20.0f);
+}
+
+TEST("what moves leaves a track in deep snow where it stood and none where it was over it, which lasts until the wind has filled it") {
+    Court court(0.05f);
+    court.lookDown();
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    const EntityId stands = place(court.scene, court.shapes.cube, dark, {OPEN, 0.4f, 0.0f}, glm::vec3(0.8f));
+    const EntityId hovers = place(court.scene, court.shapes.cube, dark, {OPEN + 2.0f, 1.2f, 0.0f}, glm::vec3(0.8f));
+    WeatherSettings& weather = court.scene.environment().weather;
+    weather.snowDepth = 0.3f;
+    weather.gusts     = 0.0f;
+    const float calm = weather.windSpeed;
+
+    // How light the snow is that nothing came near, that under what hovered, and in the track of what stood, on both sides of the line where the map wraps.
+    struct Seen { float untouched, under; glm::vec2 stood; };
+    const auto look = [&] {
+        const Picture frame = court.screen.picture();
+        const auto at = [&](float x, float z, int radius) { return frame.mean(Rect::around(pixelOf(court.scene, court.eye, {x, 0.05f, z}), radius)).y; };
+        return Seen{at(OPEN - 2.0f, 0.0f, 20), at(OPEN + 2.0f, 0.0f, 2), {at(OPEN, -0.2f, 2), at(OPEN, 0.1f, 2)}};
+    };
+    const auto shift = [&](EntityId id, float by) { court.scene.get<Transform>(id).position.x += by; };
+    // All of it goes and comes at once, as a frozen world takes the new weather whole.
+    const auto lie = [&](float deep) {
+        weather.snowDepth = deep;
+        court.screen.freezeUntilReady();
+    };
+    Seen fresh{}, kept{}, filled{}, anew{};
+    playThrough(court.screen, {
+        {[&] { shift(stands, 100.0f); shift(hovers, 100.0f); }},
+        {[&] { fresh = look(); shift(court.eye, 10.0f); }},
+        {[&] { shift(court.eye, -10.0f); }},
+        {[&] { kept = look(); weather.windSpeed = 30.0f; }, 54},
+        {[&] { weather.windSpeed = calm; }},
+        {[&] { filled = look(); shift(stands, -100.0f); }},
+        {[&] { shift(stands, 100.0f); }},
+        {[&] { lie(0.0f); }},
+        {[&] { lie(0.3f); }},
+        {[&] { anew = look(); }}
+    }, 50);
+    std::printf(
+        "  the snow %.0f, %.0f and %.0f where something stood and %.0f under what hovered; %.0f and %.0f once the eye was away; %.0f and %.0f after a gale; %.0f and %.0f in new snow\n",
+        fresh.untouched, fresh.stood.x, fresh.stood.y, fresh.under, kept.stood.x, kept.stood.y, filled.stood.x, filled.stood.y, anew.stood.x, anew.stood.y
+    );
+    constexpr float HEAPS = 6.0f;  // Its heaps make a small place of untouched snow so much lighter or darker than the mean of it.
+    CHECK(std::abs(fresh.under - fresh.untouched) < HEAPS);
+    for (const int side : {0, 1}) {
+        CHECK(fresh.stood[side] < fresh.untouched - 2.0f * HEAPS);
+        CHECK(std::abs(kept.stood[side] - fresh.stood[side]) < 2.0f);
+        CHECK(std::abs(filled.stood[side] - filled.untouched) < HEAPS);
+        CHECK(std::abs(anew.stood[side] - anew.untouched) < HEAPS);
+    }
+}
+
+TEST("the snow on a thing goes with it when it is destroyed, or when it moves on, where it does not come back, and what settles or stands beside it keeps its own") {
+    Court court(0.05f);
+    court.standRedWalls();
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    Transform& pose = court.scene.get<Transform>(court.eye);
+    pose.position = {OPEN, 1.0f, 5.0f};
+    pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    court.scene.environment().weather.snowDepth = 0.3f;
+    // Before the red wall, and made after all else: the last one takes the place of one that goes in the list of the meshes.
+    constexpr float APART = 0.55f;
+    const auto stand = [&](float x) { return place(court.scene, court.shapes.cube, dark, {OPEN + x, 0.4f, 0.0f}, {0.4f, 0.8f, 0.4f}); };
+    const EntityId first = stand(-APART), second = stand(0.0f), third = stand(APART);
+
+    // How red the wall is behind the snow over each place, where that does not hide it. On so narrow a thing it lies some 12 cm high.
+    const auto look = [&] {
+        const Picture frame = court.screen.picture();
+        const auto at = [&](float x) { return redness(frame.mean(Rect::around(pixelOf(court.scene, court.eye, {OPEN + x, 0.88f, 0.0f}), 1))); };
+        return glm::vec3(at(-APART), at(0.0f), at(APART));
+    };
+    const auto shift = [&](float by) { court.scene.get<Transform>(second).position.x += by; };
+    constexpr int RESTED = 60;  // Frames of 0.05 s, so a second more than what comes to rest is without snow.
+    glm::vec3 all{}, two{}, one{}, settled{}, halted{};
+    playThrough(court.screen, {
+        {[&] { all = look(); court.scene.destroyEntity(third); }},
+        {[&] { two = look(); court.scene.destroyEntity(first); }},
+        {[&] { one = look(); shift(0.05f); }, RESTED},
+        {[&] { settled = look(); shift(APART); }, RESTED},
+        {[&] { halted = look(); }}
+    }, 3);
+    std::printf(
+        "  red behind each of the three: %.0f %.0f %.0f, without the last %.0f %.0f %.0f, without the first %.0f %.0f, the one left settled %.0f, and moved on %.0f\n",
+        all.x, all.y, all.z, two.x, two.y, two.z, one.x, one.y, settled.y, halted.z
+    );
+    const float wall = std::min({two.z, one.x, halted.z});
+    CHECK(wall > MIRRORS);
+    // The snow before it is lit by it.
+    CHECK(std::max({all.x, all.y, all.z, two.x, two.y, one.y, settled.y}) < 0.5f * wall);
+}
+
+TEST("a gate keeps the snow out of what is behind it, and does so again once it was open and is shut") {
+    Court court(0.05f, true);
+    // Across the front of the roofed place, just under the edge of its roof, seen from within.
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    const EntityId gate = place(court.scene, court.shapes.cube, dark, {ROOFED, 1.2f, 5.9f}, {7.0f, 2.4f, 0.1f});
+    const glm::vec3 behind(ROOFED, 0.0f, 5.2f);
+    Transform& pose = court.scene.get<Transform>(court.eye);
+    pose.position = {ROOFED, 1.7f, 1.0f};
+    pose.rotation = glm::quatLookAt(glm::normalize(behind - pose.position), glm::vec3(0.0f, 1.0f, 0.0f));
+    court.scene.environment().weather.snowDepth = 0.3f;
+
+    const auto look  = [&] { return court.floorAt(court.screen.picture(), behind.x, behind.z).y; };
+    const auto slide = [&](float by) { court.scene.get<Transform>(gate).position.x += by; };
+    constexpr float ASIDE = 9.0f;
+    constexpr int RESTED = 60;  // Frames of 0.05 s, so a second more than what comes to rest needs to count again.
+    float shut = 0.0f, open = 0.0f, again = 0.0f;
+    playThrough(court.screen, {
+        {[&] { shut = look(); slide(ASIDE); }, RESTED},
+        {[&] { open = look(); slide(-ASIDE); }, RESTED},
+        {[&] { again = look(); }}
+    }, 3);
+    std::printf("  the ground behind it is as bright as %.0f, %.0f with the gate open and %.0f with it shut again\n", shut, open, again);
+    CHECK(open > 2.0f * shut);
+    CHECK_NEAR(again, shut, 8.0f);
+}
+
+TEST("deep snow stands still in the world: where the eye has walked to or comes down to from high up lies the snow that it would have begun with, and where it leaps to, two frames later") {
+    const auto standIn = [](Court& court) {
+        const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+        court.stand(dark, {OPEN, 1.5f, -2.0f}, {5.0f, 3.0f, 0.2f});
+        court.stand(dark, {OPEN - 2.0f, 0.75f, 4.5f}, {0.9f, 0.04f, 0.9f});
+        const glm::quat turned = glm::angleAxis(0.4f, glm::vec3(0.0f, 1.0f, 0.0f));
+        for (int i = 0; i < 4; ++i) place(court.scene, court.shapes.cube, dark, {-3.0f + 1.7f * static_cast<float>(i), 0.3f, 2.0f - 1.5f * static_cast<float>(i)}, glm::vec3(0.6f), turned);
+        court.scene.environment().weather.snowDepth = 0.4f;
+    };
+    const auto shift = [](Court& court, float by) { court.scene.get<Transform>(court.eye).position.x += by; };
+    const auto rise  = [](Court& court, float by) { court.scene.get<Transform>(court.eye).position.y += by; };
+    Picture begun, walked, leapt, landed;
+    {
+        Court court(0.05f);
+        standIn(court);
+        playThrough(court.screen, {{[&] { begun = court.screen.picture(); }}}, 1);
+    }
+    {
+        constexpr float HIGH = 1000.0f;
+        Court court(0.05f);
+        standIn(court);
+        rise(court, HIGH);
+        playThrough(court.screen, {{[&] { rise(court, -HIGH); }}, {[&] { landed = court.screen.picture(); }}}, 1);
+    }
+    Court court(0.05f);
+    standIn(court);
+    constexpr int   STRIDES = 8;
+    constexpr float STRIDE  = 1.5f;
+    constexpr float LEAP    = 200.0f;
+    shift(court, -STRIDES * STRIDE);
+    std::vector<Step> steps(STRIDES, Step{[&] { shift(court, STRIDE); }});
+    steps.push_back({[&] { walked = court.screen.picture(); shift(court, -LEAP); }});
+    steps.push_back({[&] { shift(court, LEAP); }, 2, false});
+    steps.push_back({[&] { leapt = court.screen.picture(); }});
+    playThrough(court.screen, steps, 1);
+    // What is farther off comes in the frames after that.
+    constexpr float NEAR_BY = 12.0f;
+    const auto row = static_cast<uint32_t>(pixelOf(court.scene, court.eye, court.scene.get<Transform>(court.eye).position * glm::vec3(1.0f, 0.0f, 1.0f) - glm::vec3(0.0f, 0.0f, NEAR_BY)).y);
+    const float byWalk = differing(begun, walked, 4);
+    const float byLeap = differing(begun, leapt, 4, {0, row, WIDTH, HEIGHT});
+    const float byFall = differing(begun, landed, 4);
+    std::printf("  %.5f of the picture is another after a walk, %.5f after a way down, and %.5f of what is near after a leap\n", byWalk, byFall, byLeap);
+    CHECK(byWalk < SAME_SHARE);
+    CHECK(byFall < SAME_SHARE);
+    CHECK(byLeap < SAME_SHARE);
+}
+
+TEST("a foot that stands in deep snow leaves a print, and one that swings through it hardly a mark") {
+    Court court(0.05f);
+    court.lookDown();
+    const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);
+    const EntityId foot = place(court.scene, court.shapes.cube, dark, {OPEN, 0.4f, 0.0f}, glm::vec3(0.8f));
+    showPosed(court.scene, court.screen.resources(), foot);
+    court.scene.environment().weather.snowDepth = 0.3f;
+    Picture left;
+    // Of 0.05 s each.
+    court.screen.play(18, [&](int frame) {
+        Transform& pose = court.scene.get<Transform>(foot);
+        if (frame == 12) pose.position.x = OPEN + 2.0f;
+        if (frame == 13) pose.position.x = 100.0f;
+        if (frame == 18) left = court.screen.picture();
+    }, 3);
+    const auto at = [&](float x) { return left.mean(Rect::around(pixelOf(court.scene, court.eye, {x, 0.05f, 0.0f}), 4)).y; };
+    const float snow = at(OPEN - 2.0f), stood = at(OPEN), swung = at(OPEN + 2.0f);
+    std::printf("  the snow %.0f, %.0f where it stood and %.0f where it swung through\n", snow, stood, swung);
+    CHECK(stood < snow - 8.0f);
+    CHECK(swung > snow - 4.0f);
 }
 
 TEST("flakes fall before a dark wall, and hide some of it") {

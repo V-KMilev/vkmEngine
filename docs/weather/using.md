@@ -56,6 +56,8 @@ Wet ground is a matter of the picture alone: nothing slips on it.
 - **It lies on whatever stands still,** whether its Movable is on or off. What is new there is only coated in white until it has rested for two seconds. What moves on, such as a crate that is pushed or a cart, leaves a hollow where it stood, and is only coated in white from then on.
 - **A strong wind blows it** over the ground in streams, at the height of a knee.
 
+**Tracks.** Whatever moves through deep snow leaves its own shape in it: a foot, a wheel, a crate that is pushed. You set nothing for that. But a first-person player needs [a body that the others see](../render/using.md#the-viewmodel), as a held weapon alone has no feet. A mesh leaves a track when it casts a shadow and either has Movable on or is moved by a skeleton. Falling snow fills the tracks within minutes, and a gale sooner. They last while the player is within some 20 meters. Each picture presses one print, so on a computer that draws fewer than 20 a second those of something fast stand apart.
+
 A step in snow [sounds of it](../audio/using.md#footsteps), but nobody sinks in or walks more slowly. So let a character's feet stand on the ground under it, and keep `snowDepth` below the knee where people walk: 0.2 shows good footprints.
 
 

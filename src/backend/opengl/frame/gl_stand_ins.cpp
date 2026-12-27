@@ -107,6 +107,8 @@ constexpr uint8_t meterOf(const Item& item) {
 
 constexpr float SIDE = 0.4f;  ///< A cube's edge, meters.
 
+constexpr double A_SLICE = 1.0 / 60.0;  // The seconds that pass from slice to slice, as in a frame of play, so that what appears in one presses the snow. The world's own clock stands still behind the splash.
+
 // The static row and the posed row, both through the water's top for the shore.
 glm::vec3 placeOf(uint32_t object) {
     if (object <= CLEAR_PLAIN) return {-1.4f + 0.4f * static_cast<float>(object), 0.15f, 0.0f};
@@ -274,6 +276,7 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     }
     if (!m_whole) m_next = ITEMS.size();
 
+    m_view.worldSeconds += A_SLICE;
     // The frame's own, but for its world.
     m_view.viewportX        = frame.viewportX;
     m_view.viewportY        = frame.viewportY;
@@ -282,7 +285,6 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     m_view.surfaceWidth     = frame.surfaceWidth;
     m_view.surfaceHeight    = frame.surfaceHeight;
     m_view.frameSeconds     = frame.frameSeconds;
-    m_view.worldSeconds     = frame.worldSeconds;
     m_view.settings         = &m_settings;
     m_view.environment      = &m_environment;
     m_view.objects          = &m_objects;

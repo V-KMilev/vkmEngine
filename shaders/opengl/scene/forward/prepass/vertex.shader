@@ -17,11 +17,9 @@ invariant gl_Position;
 void main() {
 #ifndef SKINNED
     if (onSnow()) {
-        vec4 place;
-        vec3 N;
-        const bool drawn = snowPlace(place, N);
-        vViewNormal = mat3(u_camera.view) * N;
-        vFade       = 0u;
+        const SnowPoint point = snowPlace();
+        vViewNormal = mat3(u_camera.view) * point.N;
+        vFade       = snowFade();
         vLandsOn    = 0u;
         gl_Position = clipOnLayer(false, vec4(point.place, 1.0));
         return;

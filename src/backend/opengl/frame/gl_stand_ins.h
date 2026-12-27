@@ -97,7 +97,7 @@ class GLStandIns {
         /**
          * @brief Lay the next slice, the next @p count items or those left of their kind, and the frame that draws them (view()).
          *
-         * @param frame Read for its sizes, its clock and, as a round begins, its settings; never its world.
+         * @param frame Read for its sizes and, as a round begins, its settings; never its world.
          * @param count How many items, one at the least.
          * @return The items laid: none once every one is drawn, or when the stand-ins did not load.
          */

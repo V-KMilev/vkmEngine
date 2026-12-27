@@ -12,9 +12,8 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
 in float vHandedness;
-#if defined(PLAIN) && !defined(SKINNED) && !defined(BAKED)
-#define DEEP_SNOW
-flat in uint vIsSnow;
+#ifdef DEEP_SNOW
+in float vSnowDeep;
 #endif
 #ifdef BAKED
 in vec2      vLightmapUV;
@@ -108,7 +107,7 @@ void main() {
     vec2 fineSlope = vec2(0.0);
     const bool weathers = max(u_weather.rain.y, u_weather.snow.x) > 0.0 && !sh.viewmodel && u_material.type != MAT_UNLIT;
 #ifdef DEEP_SNOW
-    if (vIsSnow != 0u) snowItself(s, sh.N, sh.P, Ng);
+    if (vSnowDeep > -0.5) snowItself(s, sh.N, sh.P, Ng, vSnowDeep);
     else
 #endif
     if (weathers) fineSlope = weatherSurface(s, sh.N, sh.P, Ng, vHoldsWater != 0u);

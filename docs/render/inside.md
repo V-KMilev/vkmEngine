@@ -69,6 +69,7 @@ RenderSystem::update(FrameContext)
 | 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
 | 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
 | 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
+| 17 | Weather | The deep snow and its tracks for the next frame; then the drops and the flakes round the eye, and the splashes ([rain and snow](../weather/inside.md#the-rain-and-the-snow)) |
 | 18 | Reflections | Screen-space reflections over the probe or sky's |
 | 19 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
 | 20 | Bloom | Compute: bright-pass and mip chain |

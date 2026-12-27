@@ -20,6 +20,7 @@
 #include "storage/gl_target.h"
 #include "storage/light/gl_cluster_grid.h"
 #include "storage/light/gl_shadow_atlas.h"
+#include "core/frame/weather/falling.h"
 #include "core/frame/weather/weather_data.h"
 #include "system/render/render_view.h"
 
@@ -50,11 +51,12 @@ constexpr float BLINK       = 1.0f / 60.0f;
 constexpr float SHARP_BLINK = 1.0f / 250.0f;
 constexpr float FLIES       = 18.0f;  ///< From this wind on, in m/s.
 
-} // namespace
+// What splashes and what drips fell as rain.
+const Falling& fallingOf(Kind kind) {
+    return kind == Kind::Flakes ? FALLING_SNOW : FALLING_RAIN;
+}
 
-// Drops of 1 to 4 mm (Gunn and Kinzer 1949).
-const GLWeatherPass::Falling GLWeatherPass::RAIN = {0, {4.0f, 6.0f, 7.8f, 9.0f}, 0.6f, 0.3f, 1.5f, 6.0f};
-const GLWeatherPass::Falling GLWeatherPass::SNOW = {1, {1.0f, 1.1f, 1.2f, 1.4f}, 0.8f, 0.2f, 1.2f, 5.0f};
+} // namespace
 
 GLWeatherPass::GLWeatherPass()
     : m_shader("scene/weather")
@@ -64,19 +66,22 @@ GLWeatherPass::~GLWeatherPass() = default;
 
 void GLWeatherPass::execute(GLFrameContext& ctx) {
     const RenderView& view = ctx.view;
-    ctx.snow.follow(ctx);
-    if (!view.weather.falls() && view.weather.ground.wet <= 0.0f) return;
+    ctx.snow.follow(ctx.view, {ctx.mirror, ctx.stream, ctx.objects, ctx.skinPalette, ctx.spent}, !ctx.continues);
+    if (!view.weather.falls() && view.weather.ground.wet <= 0.0f) {
+        ctx.spent.retire(m_shelters);
+        return;
+    }
 
     // The near ones are few and quick on the screen, the far ones a fine veil.
     static constexpr Box DROPS[] = {
-        {9.0f, 0.4f, 0.0030f, 0.55f, 20000},
-        {22.0f, 0.4f, 0.0035f, 0.65f, 50000},
-        {54.0f, 0.4f, 1.6f, 0.80f, 6000, 2.6f, 0.0050f},
+        {9.0f, 0.4f, 0.0040f, 0.55f, 20000},
+        {22.0f, 0.4f, 0.0045f, 0.65f, 50000},
+        {54.0f, 0.4f, 1.6f, 0.80f, 6000, 2.6f, 0.0120f},
     };
     static constexpr Box FLAKES[] = {
-        {9.0f, 0.4f, 0.0060f, 0.90f, 24000},
-        {22.0f, 0.4f, 0.0090f, 0.90f, 70000},
-        {54.0f, 0.4f, 2.0f, 0.90f, 7000, 2.0f, 0.0140f},
+        {9.0f, 0.4f, 0.0110f, 0.90f, 31000},
+        {22.0f, 0.4f, 0.0170f, 0.90f, 90000},
+        {54.0f, 0.4f, 2.0f, 0.90f, 7000, 2.0f, 0.0290f},
     };
     static constexpr Box SPLASHES = {SPLASH_BOX, 0.35f, 0.075f, 0.60f, 30000};
     static constexpr Box DRIPS    = {24.0f, 0.35f, 0.0045f, 0.70f, 16000};
@@ -102,16 +107,18 @@ void GLWeatherPass::execute(GLFrameContext& ctx) {
     m_shader.setUniform2fv("u_shelterToward", shelter.toward);
 
     if (snow > 0.0f) {
-        m_shader.setUniform1f("u_clock", static_cast<float>(glm::fract(view.worldSeconds / static_cast<double>(SWAY_SECONDS))));
-        for (const Box& box : FLAKES) draw(ctx, Kind::Flakes, SNOW, box, snow);
+        m_shader.setUniform1f("u_clock", static_cast<float>(glm::fract(view.weather.seconds / static_cast<double>(SWAY_SECONDS))));
+        for (const Box& box : FLAKES) draw(ctx, Kind::Flakes, box, snow);
     }
     if (rain > 0.0f) {
         for (const Box& box : DROPS) draw(ctx, Kind::Drops, box, rain);
     }
     if (!ctx.shadowPlan.seesOpenSky()) return;
+    m_waters.follow(view, (DRIPS.ahead + 0.5f) * DRIPS.edge);
+    m_waters.tell(m_shader, ctx.stream);
     if (rain > 0.0f) {
-        m_shader.setUniform1f("u_clock", static_cast<float>(std::fmod(view.worldSeconds / static_cast<double>(SPLASH_LIFE), SPLASH_LIVES)));
-        draw(ctx, Kind::Splashes, RAIN, SPLASHES, rain);
+        m_shader.setUniform1f("u_clock", static_cast<float>(std::fmod(view.weather.seconds / static_cast<double>(SPLASH_LIFE), SPLASH_LIVES)));
+        draw(ctx, Kind::Splashes, SPLASHES, rain);
     }
     m_shader.setUniform1f("u_clock", static_cast<float>(std::fmod(view.weather.seconds, DRIP_CLOCK)));
     // A gale tears the water off an edge before it drips.

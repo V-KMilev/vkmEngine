@@ -28,7 +28,7 @@ flat out uint vLandsOn;       ///< Which decals land on it (objectLandsOn).
 flat out vec3 vTint;          ///< What its albedo is multiplied by (objectColor).
 flat out uint vHoldsWater;    ///< Whether puddles stand on it (objectHoldsWater).
 #ifdef DEEP_SNOW
-flat out uint vIsSnow;        ///< Snow that lies deep, and no mesh.
+out float vSnowDeep;          ///< How deep the snow is that lies here over the ground, in meters, -1 on a mesh.
 #endif
 #ifdef BAKED
 out vec2      vLightmapUV;    ///< Where in its lightmap page.
@@ -40,9 +40,10 @@ invariant gl_Position;
 
 #ifdef DEEP_SNOW
 void layOutSnow() {
-    vec4 place;
-    const bool drawn = snowPlace(place, vNormal);
-    vWorldPos   = place.xyz;
+    const SnowPoint point = snowPlace();
+    vWorldPos   = point.place;
+    vNormal     = point.N;
+    vSnowDeep   = point.deep;
     vUV         = vec2(0.0);
     vTangent    = vec3(1.0, 0.0, 0.0);
     vHandedness = 1.0;
@@ -51,8 +52,7 @@ void layOutSnow() {
     vLandsOn    = 0u;
     vTint       = vec3(1.0);
     vHoldsWater = 0u;
-    vIsSnow     = 1u;
-    gl_Position = snowClip(place, drawn);
+    gl_Position = clipOnLayer(false, vec4(point.place, 1.0));
 }
 #endif
 
@@ -62,7 +62,7 @@ void main() {
         layOutSnow();
         return;
     }
-    vIsSnow = 0u;
+    vSnowDeep = -1.0;
 #endif
     const mat4 model = instanceModel();
     vec4 worldPos = instanceWorldPosition();

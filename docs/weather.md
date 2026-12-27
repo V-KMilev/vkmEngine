@@ -37,6 +37,7 @@ weather.changeSeconds = 30.0f;
 - The bounced light in a room and what a reflection probe shows take the clouds' shade on average, not of each cloud.
 - Baked light, probes and the maps of lamps' baked shadows show plants as they stand in still air, and probes show the ground dry and bare.
 - Figures keep no rain off, and neither does what sways, such as the leaves of a tree. The rain and the snow fall through them.
+- Deep snow lies to about 50 m round the eye, and is painted on farther off. Nobody sinks in, and each player sees only the tracks that were made near them.
 - No water runs down a wall or the camera. A flash of lightning casts no shadows, and no tree burns.
 - A skinned mesh, a viewmodel and water do not sway. A branch that sways away still stops a ball where it stood.
 

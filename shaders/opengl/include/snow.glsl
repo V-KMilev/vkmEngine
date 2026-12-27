@@ -106,7 +106,21 @@ void coverIn(Snow snow, inout Surface s, inout vec3 N) {
     s.transmission *= 1.0 - covers;
 }
 
-/// The surface @p s of normal @p N of the snow that lies deep (snow_surface.glsl), at @p p.
-void snowItself(inout Surface s, inout vec3 N, vec3 p, vec3 Ng) {
-    coverIn(snowOf(1.0, snowHeaps(p, Ng), Ng), s, N);
+#ifdef DEEP_SNOW
+#include "snow_tracks.glsl"
+
+const float TRACKS_STEEPEST = 4.0;   ///< The side of a track is shaded as no steeper.
+const float TRACKS_DARK     = 0.65;  ///< How much less of the sky the foot of one sees, where the snow is deep.
+
+/// The surface @p s of normal @p N of the snow that lies deep (snow_surface.glsl), at @p p, @p lies meters over the ground.
+void snowItself(inout Surface s, inout vec3 N, vec3 p, vec3 Ng, float lies) {
+    vec3 heaps = snowHeaps(p, Ng);
+    const float sink    = tracksSink(max(lies, 0.0));
+    const vec3  pressed = pressedAt(p, lies);
+    const vec2  falls   = sink * pressed.yz;
+    heaps.yz += falls * min(1.0, TRACKS_STEEPEST / max(length(falls), 1e-4));
+    Snow snow = snowOf(1.0, heaps, Ng);
+    snow.ao *= 1.0 - TRACKS_DARK * pressed.x * smoothstep(0.0, 0.25, sink);
+    coverIn(snow, s, N);
 }
+#endif

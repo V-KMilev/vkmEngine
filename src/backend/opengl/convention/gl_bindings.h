@@ -86,7 +86,13 @@ namespace Vkm::Engine {
     X(CloudTextureSlots,      COVER,                 13, CLOUD_SLOT_COVER,                    Where clouds stand (u_cloudCover) - GRADING unit: the composite reads no light)\
     X(WeatherTextureSlots,    OPEN_SKY,              17, WEATHER_SLOT_OPEN_SKY,               The heights rain falls on (u_openSky) - ENV_CUBE unit: a cube stands beside it)\
     X(WeatherTextureSlots,    SHELTER,               0,  WEATHER_SLOT_SHELTER,                What keeps off what falls (u_shelter) - a free material unit)              \
-    X(WeatherTextureSlots,    SNOW,                  31, WEATHER_SLOT_SNOW,                   How high deep snow stands (u_snow) - RIPPLES unit: drawn after the water)  \
+    X(WeatherTextureSlots,    SNOW,                  0,  WEATHER_SLOT_SNOW,                   How high deep snow stands (u_snow) - a free material unit)                 \
+    X(WeatherTextureSlots,    TRACKS,                18, WEATHER_SLOT_TRACKS,                 The tracks in the snow (u_tracks) - SCENE_COLOR unit: snow refracts none)  \
+    X(WeatherTextureSlots,    TRACKS_AT,             6,  WEATHER_SLOT_TRACKS_AT,              How high what left them stood (u_tracksAt) - CLEARCOAT unit: snow has none) \
+    X(SnowTextureSlots,       TOPS,                  0,  SNOW_SLOT_TOPS,                      What stands highest on a tile of the ground (u_tops) - a free unit)        \
+    X(SnowTextureSlots,       GROUND,                1,  SNOW_SLOT_GROUND,                    And what does under the level (u_ground))                                  \
+    X(SnowTextureSlots,       COVERS,                2,  SNOW_SLOT_COVERS,                    How often what is over it faces up (u_covers))                             \
+    X(SnowTextureSlots,       LEVEL,                 3,  SNOW_SLOT_LEVEL,                     Up to where a place is ground (u_level))                                   \
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
