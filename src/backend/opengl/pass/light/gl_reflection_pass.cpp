@@ -92,7 +92,7 @@ void GLReflectionPass::trace(GLFrameContext& ctx, int step) {
         PROFILE_GPU_SCOPE("Reflections/Trace");
         ctx.screenTri.draw();
     }
-    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
 
     // Each level filtered from the one before it, the first from the lit scene. On a frame whose trace met nothing, each dispatch returns at once.
     PROFILE_GPU_SCOPE("Reflections/Chain");

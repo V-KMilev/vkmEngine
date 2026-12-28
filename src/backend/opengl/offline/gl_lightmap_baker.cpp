@@ -1143,7 +1143,7 @@ void GLLightmapBaker::shade(
     if (skyLeft) skyLeft->bindImage(1, GL_READ_WRITE);
     namespace Groups = GLBindings::ComputeGroups;
     m_shadow.dispatch(Groups::covering(width, Groups::IMAGE), Groups::covering(rows, Groups::IMAGE));
-    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
 }
 
 void GLLightmapBaker::bindScratch(const Vkm::OpenGL::Texture& position, const Vkm::OpenGL::Texture& normal) {
@@ -1191,7 +1191,7 @@ void GLLightmapBaker::spread(
     m_dilate.setUniform1i("u_pass", pass);
     namespace Groups = GLBindings::ComputeGroups;
     m_dilate.dispatch(Groups::covering(held.x, Groups::IMAGE), Groups::covering(rows, Groups::IMAGE));
-    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+    Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
 }
 
 bool GLLightmapBaker::mapsFit() const {
