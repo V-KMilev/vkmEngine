@@ -117,25 +117,22 @@ vec3 lightIrradiance(uint i, Patch s) {
     return color * atten * solid / max(area, 1e-12);
 }
 
-/// Irradiance on @p s from the @p count lights listed from @p first.
-vec3 listIrradiance(uint first, uint count, Patch s) {
-    vec3 E = vec3(0.0);
-    for (uint k = 0u; k < count; ++k) E += lightIrradiance(u_relightLights.data[first + k], s);
-    return E;
-}
-
-/// Irradiance on @p s from every light that reaches its middle.
+/// Irradiance on @p s from every light that reaches its middle: the directional ones, and those of its cell or, out of the box, all that reach out of it. The two lists take one loop, as the driver's compiler copies a light's whole math into each.
 vec3 directIrradiance(Patch s) {
-    const uint suns    = uint(RELIGHT_DIRECTIONAL_HEAD);
-    const uint outside = uint(RELIGHT_OUTSIDE_HEAD);
-    vec3 E = listIrradiance(u_relightLights.data[suns + 1u], u_relightLights.data[suns], s);
-    if (irradianceVolumeWeight(s.middle) <= 0.0) {
-        return E + listIrradiance(u_relightLights.data[outside + 1u], u_relightLights.data[outside], s);
+    uint head = uint(RELIGHT_OUTSIDE_HEAD);
+    if (irradianceVolumeWeight(s.middle) > 0.0) {
+        const ivec3 grid = imageSize(u_sh0);
+        const ivec3 cell = clamp(ivec3((s.middle - u_ivMin) / u_ivSize * vec3(grid)), ivec3(0), grid - 1);
+        head = uint(RELIGHT_CELL_HEADS) + 2u * uint(cell.x + grid.x * (cell.y + grid.y * cell.z));
     }
-    const ivec3 grid = imageSize(u_sh0);
-    const ivec3 cell = clamp(ivec3((s.middle - u_ivMin) / u_ivSize * vec3(grid)), ivec3(0), grid - 1);
-    const uint  head = uint(RELIGHT_CELL_HEADS) + 2u * uint(cell.x + grid.x * (cell.y + grid.y * cell.z));
-    return E + listIrradiance(u_relightLights.data[head + 1u], u_relightLights.data[head], s);
+    const uint suns  = u_relightLights.data[RELIGHT_DIRECTIONAL_HEAD];
+    const uint count = suns + u_relightLights.data[head];
+    vec3 E = vec3(0.0);
+    for (uint k = 0u; k < count; ++k) {
+        const uint at = k < suns ? u_relightLights.data[RELIGHT_DIRECTIONAL_HEAD + 1] + k : u_relightLights.data[head + 1u] + k - suns;
+        E += lightIrradiance(u_relightLights.data[at], s);
+    }
+    return E;
 }
 
 /// The environment's irradiance over PI at @p p around @p n: the previous gather's grid inside the box, judged where the forward pass reads it, else the sky's. On the first gather the box gives none.
