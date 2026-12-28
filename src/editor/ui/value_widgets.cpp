@@ -65,7 +65,7 @@ bool editScalar(const FieldInfo& info, float& value, const char* format, MixedPa
 } // namespace
 
 bool editFloat(const FieldInfo& info, float& value, const RowLook& look) {
-    const bool slider = look.shown == Shown::Slider;
+    const bool slider = look.shown == Shown::Slider || (info.min == 0.0f && info.max == 1.0f);
     if (look.shown != Shown::Angle) {
         return editScalar(info, value, look.format ? look.format : "%.2f", look.mixed, slider);
     }
@@ -105,7 +105,7 @@ EditedParts editVec2(const FieldInfo& info, glm::vec2& value, const RowLook& loo
 }
 
 EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& look) {
-    if (look.shown == Shown::Color || namesAColor(info.name)) {
+    if (info.color) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 3, ColorOf::Light, look.mixed);
     }
@@ -116,7 +116,7 @@ EditedParts editVec3(const FieldInfo& info, glm::vec3& value, const RowLook& loo
 }
 
 EditedParts editVec4(const FieldInfo& info, glm::vec4& value, const RowLook& look) {
-    if (look.shown == Shown::Color || namesAColor(info.name)) {
+    if (info.color) {
         ImGui::SetNextItemWidth(-1.0f);
         return colorField("##v", glm::value_ptr(value), 4, ColorOf::Screen, look.mixed);
     }

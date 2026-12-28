@@ -50,11 +50,11 @@ CardInfo cardInfo(Tag<Water>) {
 }
 
 void drawCard(Rows<Water>& c, CardContext& card) {
-    c.slider<&Water::waves>();
-    c.slider<&Water::ripples>();
+    c.row<&Water::waves>();
+    c.row<&Water::ripples>();
     c.row<&Water::flow>("%.2f m/s");
     c.row<&Water::depth>("%.1f m");
-    c.slider<&Water::foam>();
+    c.row<&Water::foam>();
     c.row<&Water::waterline>("%.2f m");
     if (!card.scene().has<Mesh>(card.id)) cardNote(Note::Danger, "Needs a Mesh: its surface is the water.");
 }

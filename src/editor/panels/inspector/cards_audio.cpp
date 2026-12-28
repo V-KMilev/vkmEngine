@@ -120,7 +120,7 @@ CardInfo cardInfo(Tag<AudioListener>) {
 void drawCard(Rows<AudioListener>& c, CardContext& card) {
     const AudioListener& listener = c.value();
     c.row<&AudioListener::active>();
-    c.slider<&AudioListener::volume>();
+    c.row<&AudioListener::volume>();
     // findActiveListener finds only listeners with a Transform.
     const bool     placed = card.scene().has<Transform>(card.id);
     const EntityId heard  = findActiveListener(card.scene());
@@ -149,7 +149,7 @@ CardInfo cardInfo(Tag<Footsteps>) {
 void drawCard(Rows<Footsteps>& c, CardContext& card) {
     c.slider<&Footsteps::volume>();
     c.slider<&Footsteps::crouchedVolume>();
-    c.slider<&Footsteps::spread>();
+    c.row<&Footsteps::spread>();
     if (!card.scene().has<CharacterController>(card.id)) {
         cardNote(Note::Danger, "No Character Controller: it stands on nothing, so it is silent.");
     }

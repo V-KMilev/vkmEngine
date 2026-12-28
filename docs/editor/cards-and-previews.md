@@ -14,7 +14,7 @@ CardInfo cardInfo(Tag<ReflectionProbe>) {
 
 void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
     c.row<&ReflectionProbe::halfExtents>("%.1f m");
-    c.slider<&ReflectionProbe::falloff>();
+    c.row<&ReflectionProbe::falloff>();
 }
 ```
 

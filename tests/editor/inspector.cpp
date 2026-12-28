@@ -87,6 +87,13 @@ class Brush : public Vkm::Engine::Behavior<Brush> {
         std::vector<float>                                widths = {1.0f, 2.0f, 3.0f};
 };
 
+class Flare : public Vkm::Engine::Behavior<Flare> {
+    public:
+        glm::vec3 ember     = glm::vec3(1.0f, 0.5f, 0.0f);
+        glm::vec3 glowColor = glm::vec3(1.0f);
+        glm::vec3 drift     = glm::vec3(0.0f);
+};
+
 } // namespace EditorInspector
 
 VKM_BEHAVIOR(::EditorInspector::Facing)
@@ -103,10 +110,17 @@ VKM_BEHAVIOR(::EditorInspector::Brush)
     VKM_F(widths, "How wide each of its strokes is")
 VKM_REFLECT_END()
 
+VKM_BEHAVIOR(::EditorInspector::Flare)
+    VKM_F_COLOR(ember, "Its color as it goes out")
+    VKM_F(glowColor, "Its color while it burns")
+    VKM_F(drift, "Where it is blown")
+VKM_REFLECT_END()
+
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 using EditorInspector::Brush;
 using EditorInspector::Facing;
+using EditorInspector::Flare;
 using EditorInspector::Pace;
 
 TEST("a rotation reads as the angles that turn least, and one typed axis keeps the other two as they are") {
@@ -818,6 +832,57 @@ TEST("Add gives every selected entity that lacks it the component, and each a be
     CHECK(held(scripts) == 0);
     EditorActions::undo(desk.ec);
     CHECK(held(bodies) == 1);
+}
+
+TEST("a behavior's color is picked from a swatch, by its row or by its name, and is undone in one step") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId fire = scene.createEntity();
+    addBehavior<Flare>(scene, fire);
+    const auto flare = [&]() -> const Flare& {
+        return static_cast<const Flare&>(*scene.get<ScriptComponent>(fire).behaviors.front());
+    };
+    desk.state.document.selection.select(fire);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+
+    ImGuiID ember = 0;
+    ImGuiID glow  = 0;
+    ImGuiID drift = 0;
+    pointer.frame([&] {
+        draw();
+        ImGui::PushID(0);
+        ember = inspectorId({"Flare", "ember", "##v", "##swatch"});
+        glow  = inspectorId({"Flare", "glowColor", "##v", "##swatch"});
+        drift = inspectorId({"Flare", "drift", "##v", "##swatch"});
+        ImGui::PopID();
+    });
+    const auto pick = [&](ImGuiID swatch, const char* hex) {
+        press(pointer, swatch, draw);
+        pointer.frame(draw);
+        pointer.frame(draw);
+        const ImVector<ImGuiPopupData>& open = ImGui::GetCurrentContext()->OpenPopupStack;
+        if (open.Size != 1) return false;
+        type(pointer, open[0].Window->GetID("##hex"), hex, draw);
+        desk.state.document.commands.endGesture();
+        ImGui::ClosePopupsOverWindow(nullptr, false);
+        pointer.frame(draw);
+        return true;
+    };
+    CHECK(pick(ember, "#FFFF00"));
+    CHECK(flare().ember == glm::vec3(1.0f, 1.0f, 0.0f));
+    CHECK(pick(glow, "#0000FF"));
+    CHECK(flare().glowColor == glm::vec3(0.0f, 0.0f, 1.0f));
+    CHECK(!pick(drift, "#FF0000"));
+
+    EditorActions::undo(desk.ec);
+    CHECK(flare().glowColor == Flare{}.glowColor);
+    EditorActions::undo(desk.ec);
+    CHECK(flare().ember == Flare{}.ember);
+    CHECK(!desk.state.document.commands.canUndo());
 }
 
 TEST("a behavior is a card of its own, whose menu resets, copies and pastes it, and whose Remove takes its Script with the last") {

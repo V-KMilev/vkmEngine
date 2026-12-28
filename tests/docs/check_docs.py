@@ -865,7 +865,7 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                 kind = block.group(1)
                 if kind == 'Name':
                     continue
-                for field in re.findall(r'VKM_F\((\w+)', block.group(2)):
+                for field in re.findall(r'VKM_F(?:_COLOR)?\((\w+)', block.group(2)):
                     fields += 1
                     if f'&{kind}::{field}' not in cards:
                         unnamed.append(f'{kind}::{field}')
@@ -885,7 +885,7 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                 if not opened:
                     continue
                 body = source[opened.end():closing_brace(code, opened.end() - 1)]
-                for field in re.findall(r'VKM_F\(\s*(\w+)', block.group(2)):
+                for field in re.findall(r'VKM_F(?:_COLOR)?\(\s*(\w+)', block.group(2)):
                     fields += 1
                     declared = rf'(?m)^[ \t]*[^/\n]*?\b{field}\b(?:\s*\[[^\]]*\])?(?:\s*=[^;]*|\s*\{{[^;]*\}})?;[ \t]*///<'
                     note = re.search(declared, body)

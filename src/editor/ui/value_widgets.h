@@ -27,7 +27,7 @@ class Scene;
 class Toasts;
 
 /// How a row shows its value where the type leaves a choice.
-enum class Shown : uint8_t { Plain, Slider, Angle, Color };
+enum class Shown : uint8_t { Plain, Slider, Angle };
 
 /// How a row's widget shows its value.
 struct RowLook {
@@ -80,7 +80,7 @@ bool pickEntity(const Scene& scene, EntityId self, EntityId& target);
 /**
  * @brief Draw the widget that edits a value of type @p M.
  *
- * A vec3 or a vec4 is edited as a color when the field's name ends in "color", or with Shown::Color: a vec3 as light and a vec4 as one of the game's UI (ColorOf). An angle is stored in radians and shown in degrees.
+ * A float from 0 to 1 is a slider. A vec3 or a vec4 that is a color (FieldInfo::color) is edited as one: a vec3 as light and a vec4 as one of the game's UI (ColorOf). An angle is stored in radians and shown in degrees.
  *
  * @param info   The field's name, range and tooltip. The range also limits a typed value.
  * @param value  Edited in place.

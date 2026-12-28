@@ -50,7 +50,7 @@ void drawCard(Rows<Light>& c, CardContext& card) {
         // Also for a light without shadows, because the size of the source sets the size of the highlight too.
         if (sun) c.angle<&Light::sourceRadius>("%.2f deg");
         else     c.row<&Light::sourceRadius>("%.3f m");
-        if (!sun) c.slider<&Light::flicker>();
+        if (!sun) c.row<&Light::flicker>();
         c.row<&Light::inCaptures>();
     });
 }
@@ -61,7 +61,7 @@ CardInfo cardInfo(Tag<ReflectionProbe>) {
 
 void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
     c.row<&ReflectionProbe::halfExtents>("%.1f m");
-    c.slider<&ReflectionProbe::falloff>();
+    c.row<&ReflectionProbe::falloff>();
 }
 
 CardInfo cardInfo(Tag<IrradianceVolume>) {

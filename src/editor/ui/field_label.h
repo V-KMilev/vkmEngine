@@ -67,22 +67,4 @@ inline std::string fieldLabel(std::string_view name) {
     return said;
 }
 
-/**
- * @brief Whether a vector field is edited as a color.
- *
- * Only its name can say so.
- *
- * @param name The field's name, as VKM_F records it.
- * @return True when the name ends in "color", in any case.
- */
-inline bool namesAColor(std::string_view name) {
-    constexpr std::string_view COLOR = "color";
-    if (name.size() < COLOR.size()) return false;
-    const std::string_view tail = name.substr(name.size() - COLOR.size());
-    for (std::size_t i = 0; i < COLOR.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(tail[i])) != COLOR[i]) return false;
-    }
-    return true;
-}
-
 } // namespace Vkm::Engine

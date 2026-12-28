@@ -38,8 +38,7 @@ void visitField(BehaviorFieldVisitor& visitor, const FieldInfo& info, V& value);
 /// Pass one field of @p object to @p visitor.
 template<typename T, typename F>
 void visitOneField(BehaviorFieldVisitor& visitor, const F& field, T& object) {
-    // From a string literal in VKM_F, so data() ends with a zero.
-    visitField(visitor, FieldInfo{field.name.data(), field.tip, field.min, field.max}, object.*(field.ptr));
+    visitField(visitor, Reflect::infoOf(field), object.*(field.ptr));
 }
 
 /// Pass every reflected field of @p object to @p visitor, in the order of the reflect block.

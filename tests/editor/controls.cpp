@@ -294,6 +294,33 @@ TEST("a number field and a slider keep their number when \"nan\" or \"inf\" is t
     CHECK(edits == 2);
 }
 
+TEST("a number from 0 to 1 is set by a click along its bar, and one of any other range is not") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+
+    float share = 0.5f;
+    float count = 5.0f;
+    Seen  bar;
+    Seen  field;
+    const auto draw = [&] {
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::PushID("share");
+        editWidget(FieldInfo{"share", nullptr, 0.0f, 1.0f}, share, RowLook{}, nullptr);
+        ImGui::PopID();
+        bar.look();
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::PushID("count");
+        editWidget(FieldInfo{"count", nullptr, 0.0f, 10.0f}, count, RowLook{}, nullptr);
+        ImGui::PopID();
+        field.look();
+    };
+    pointer.frame(draw);
+    click(pointer, {ImLerp(bar.min.x, bar.max.x, 0.25f), bar.center().y}, draw);
+    click(pointer, {ImLerp(field.min.x, field.max.x, 0.25f), field.center().y}, draw);
+    CHECK_NEAR(share, 0.25f, 0.05f);
+    CHECK(count == 5.0f);
+}
+
 TEST("a range's low end pulled past its high one stops at it, and does not move when the high one is the least") {
     Pointer pointer;
     const FieldInfo info{"span", nullptr, 0.0f, 10.0f};

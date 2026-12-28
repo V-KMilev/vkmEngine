@@ -83,7 +83,7 @@ void drawProceduralSkyCard(CardContext& card, const Environment& env) {
                 sky.slider<&SkySettings::sunDiscIntensity>("%.1f");
             });
             c.nested<&Environment::night>([&](Rows<NightSkySettings>& night) {
-                night.row<&NightSkySettings::radiance>("%.3f", Shown::Color);
+                night.row<&NightSkySettings::radiance>("%.3f");
                 night.slider<&NightSkySettings::moonIntensity>("%.1f");
                 night.row<&NightSkySettings::moonlightColor>();
                 night.slider<&NightSkySettings::moonlightIntensity>();
@@ -101,12 +101,12 @@ void drawFogCard(CardContext& card, const Environment& env) {
             ImGui::BeginDisabled(!fog.value().enabled);
             fog.slider<&FogSettings::density>("%.3f");
             fog.row<&FogSettings::height>("%.1f m");
-            fog.slider<&FogSettings::heightFalloff>("%.3f");
+            fog.row<&FogSettings::heightFalloff>("%.3f");
             ImGui::EndDisabled();
             fog.more([&] {
                 ImGui::BeginDisabled(!fog.value().enabled);
                 fog.slider<&FogSettings::anisotropy>();
-                fog.row<&FogSettings::albedo>(nullptr, Shown::Color);
+                fog.row<&FogSettings::albedo>();
                 fog.row<&FogSettings::maxDistance>("%.0f m");
                 ImGui::EndDisabled();
             });
@@ -149,8 +149,8 @@ void drawWavesCard(CardContext& card, const Environment& env) {
                 shape.row<&WaveShape::windDirection>("%.0f deg");
                 shape.row<&WaveShape::fetch>("%.1f km");
                 shape.row<&WaveShape::depth>("%.1f m");
-                shape.slider<&WaveShape::spread>();
-                shape.slider<&WaveShape::choppiness>();
+                shape.row<&WaveShape::spread>();
+                shape.row<&WaveShape::choppiness>();
                 shape.row<&WaveShape::heightScale>();
             });
         });

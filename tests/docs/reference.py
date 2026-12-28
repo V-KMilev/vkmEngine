@@ -171,7 +171,7 @@ def reflected_types(path, root, enums, declared):
         name = scope.split('::')[-1]
         start, body = body_of(source, name)
         members, fields = declared_fields(body), []
-        for row in re.finditer(r'VKM_F\(', block.group(2)):
+        for row in re.finditer(r'VKM_F(?:_COLOR)?\(', block.group(2)):
             given = arguments_after(block.group(2), row.end() - 1)
             kind, default = members.get(given[0], ('', ''))
             if kind.split('::')[-1] not in enums:  # The default of an enum is the name of one of its values.

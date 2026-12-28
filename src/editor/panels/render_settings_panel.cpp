@@ -177,7 +177,7 @@ void RenderSettingsPanel::drawGrading(EditorContext& ec, Rows<RenderSettings>& r
         ImGui::SetItemTooltip("The engine's neutral table, copied into the project, to grade a screenshot with");
     }
     ImGui::BeginDisabled(rows.value().gradingLut.empty());
-    rows.slider<&RenderSettings::gradingStrength>("%.2f");
+    rows.row<&RenderSettings::gradingStrength>("%.2f");
     ImGui::EndDisabled();
 }
 

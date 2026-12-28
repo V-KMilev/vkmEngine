@@ -289,7 +289,7 @@ class Rows {
             constexpr int INDEX = RowsDetail::fieldIndex<T, Member>();
             static_assert(INDEX >= 0, "a member of its struct's reflect block");
             constexpr auto field = std::get<INDEX>(Reflect::Traits<T>::fields());
-            return FieldInfo{field.name.data(), field.tip, field.min, field.max};
+            return Reflect::infoOf(field);
         }
 
         /// Report that the card's own code changed the value, of this entity alone.

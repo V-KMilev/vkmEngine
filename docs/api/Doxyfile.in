@@ -55,6 +55,7 @@ EXPAND_ONLY_PREDEF     = YES
 PREDEFINED             = VKM_REFLECT_BEGIN(x)= \
                          VKM_REFLECT_END()= \
                          VKM_F(...)= \
+                         VKM_F_COLOR(...)= \
                          VKM_ENUM_NAMES(...)= \
                          VKM_LOG_PRINTF(...)= \
                          VKM_MODULE_ENTRY= \
