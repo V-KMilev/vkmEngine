@@ -8,9 +8,9 @@ Some work would make a frame late if one frame did all of it: sending a picture 
 
 `FrameWork` (`ctx.work`) holds the budget. Every kind of work ahead of need takes from the same one, so a frame with every kind at work pays one share, not one for each.
 
-The budget is a share of the display's refresh (`FrameContext::refresh`). A display that names none, such as a host with no window, counts as 60 Hz (`DEFAULT_REFRESH`). The Engine begins the budget once a frame, before the Transform stage, once the screens have said whether they cover the frame (`FrameWork::beginFrame`, `SceneChange::covered`).
+The budget is a share of how long a frame lasts. That is the display's refresh (`FrameContext::refresh`), and a display that names none, such as a host with no window, counts as 60 Hz (`DEFAULT_REFRESH`). The Engine begins the budget once a frame, before the Transform stage, once the screens have said whether they cover the frame (`FrameWork::beginFrame`, `SceneChange::covered`).
 
-- **In play** the work takes `PLAY_SHARE` of the refresh of the CPU, and as much of the GPU. That is too little to be seen.
+- **In play** the work takes `PLAY_SHARE` of a frame of the CPU, and as much of the GPU. That is too little to be seen. A game that draws more frames than the display shows has shorter ones, so there the last frame's own length counts. A second of play then gives the work as much time at any frame rate.
 - **Under the loading screen or the splash**, which hide the whole frame, the work runs until `COVER_SHARE` of the refresh after the frame began (`Clock::frameBegan`), and the GPU gets as much. The rest of the refresh is for the cover's own draw and the present. A covered frame always gives the CPU at least the share of play, however slow its frames are. Under a loading screen the frame then rests until that end (`FrameWork::until`), so the cover moves evenly. A frame cap does not hold it, so a load takes no longer with one.
 - **A world that stands still**, as in the editor out of play or in a paused game, is on screen. So it gets the share of play.
 
