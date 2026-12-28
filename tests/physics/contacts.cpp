@@ -95,7 +95,7 @@ TEST("contacts begin, stay and end in slot order, each pair named the same way e
     CHECK(ended[0].b == crates[1]);
 }
 
-TEST("a landing is heard as hard as it struck, from either body's side, and a pass through a trigger once, however long the tick") {
+TEST("a landing and a shot through a loose crate are heard as hard as they struck, from either body's side, and a pass through a trigger once, however long the tick") {
     for (const uint32_t tickRate : {60u, 30u, Config::MIN_TICK_RATE}) {
         Game game(tickRate);
         Scene& scene = game.scene();
@@ -112,6 +112,12 @@ TEST("a landing is heard as hard as it struck, from either body's side, and a pa
         const EntityId dart = addCrate(scene, {-1.0f, 4.0f, 10.0f});
         bodyOf(scene, dart).gravityScale   = 0.0f;
         bodyOf(scene, dart).linearVelocity = {8.0f, 0.0f, 0.0f};
+        // A ball that flies through a crate within the first step of the physics.
+        const EntityId target = addCrate(scene, {1.2f, 4.0f, -10.0f});
+        const EntityId bullet = addBody(scene, {0.0f, 4.0f, -10.0f}, capsule(0.05f, 0.0f));
+        bodyOf(scene, target).gravityScale   = 0.0f;
+        bodyOf(scene, bullet).gravityScale   = 0.0f;
+        bodyOf(scene, bullet).linearVelocity = {150.0f, 0.0f, 0.0f};
         Seen seen;
         listen(game, seen);
 
@@ -119,8 +125,14 @@ TEST("a landing is heard as hard as it struck, from either body's side, and a pa
 
         CHECK(count(seen, zone, dart, ContactPhase::Began) == 1);
         CHECK(count(seen, zone, dart, ContactPhase::Ended) == 1);
-        REQUIRE(!seen.collisions.empty());
-        const CollisionEvent& landing = seen.collisions.front();
+        REQUIRE(seen.collisions.size() > 2);
+        const Collision hit = Collision::seenBy(seen.collisions[0], bullet);
+        CHECK(hit.other == target);
+        CHECK_NEAR(hit.point, glm::vec3(0.7f, 4.0f, -10.0f), 0.01f);
+        CHECK_NEAR(hit.normal, glm::vec3(-1.0f, 0.0f, 0.0f), 1e-3f);
+        CHECK_NEAR(hit.speed, 150.0f, 0.1f);
+        CHECK(seen.collisions[1].phase == ContactPhase::Ended);
+        const CollisionEvent& landing = seen.collisions[2];
         // sqrt(2 g h) = 9.9 m/s after a 5 m drop.
         CHECK_NEAR(landing.speed, 9.9f, 0.3f);
         CHECK_NEAR(Collision::seenBy(landing, crate).normal, glm::vec3(0.0f, 1.0f, 0.0f), 1e-3f);

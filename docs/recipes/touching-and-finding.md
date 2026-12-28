@@ -4,7 +4,7 @@ How to react when things touch, and how to find one entity from another. Each an
 
 ## React to a hit
 
-Both things need a `Collider` and a `Rigidbody`. On one that stays put, set **Motion** to **Static**. A bullet is too fast for this: in one tick it can pass a **Dynamic** body it should hit, so [shoot it with `cast`](moving-and-acting.md#shoot-or-see-whether-something-is-in-the-way).
+Both things need a `Collider` and a `Rigidbody`. On one that stays put, set **Motion** to **Static**. A shot is no body but a [`cast`](moving-and-acting.md#shoot-or-see-whether-something-is-in-the-way): a body as fast as a bullet flies through a **Dynamic** one, which hears of it and does not stop it.
 
 ```cpp
 void Boulder::onCollisionEnter(const Collision& hit) {

@@ -174,7 +174,7 @@ class BehaviorBase {
         /**
          * @brief Called when this entity starts to touch another one, and neither is a trigger.
          *
-         * It runs at the start of the next tick, when this entity's velocity has already changed.
+         * It runs at the start of the next tick, when this entity's velocity has already changed. One that is so fast that it went through a loose body within the tick has kept its velocity.
          *
          * @param hit The contact. Its normal points from the other entity to this one.
          */
