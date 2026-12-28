@@ -130,7 +130,24 @@ class SceneChange {
          *
          * @return True from the ask on where no loading screen draws.
          */
-        bool covered() const { return m_splashShows || m_screenCovers.value_or(arrival().waiting()); }
+        bool covered() const { return m_splashCovers || m_screenCovers.value_or(arrival().waiting()); }
+
+        /**
+         * @brief Whether the world in place has never been seen, and the splash or the loading screen hides it.
+         *
+         * @return False where no screen draws.
+         */
+        bool unseen() const { return !m_sight.seen && (m_splashCovers || m_screenCovers.value_or(false)); }
+
+        /**
+         * @brief Whether the world in place waits to be seen, where it is played alone (docs/core/frame.md, "The fixed step").
+         *
+         * @return True while it is unseen(), but for the frame that its arrival waits for (ArrivalStages::Stage::Begun).
+         */
+        bool waitsToBeSeen() const {
+            const bool begins = m_arriving.arrival.waiting() && m_arriving.stages.stage() == ArrivalStages::Stage::Begun;
+            return unseen() && !begins;
+        }
 
         /**
          * @brief Simulation seconds since this end first saw the world in place: from the frame that neither the splash nor the loading screen covered, nor the host held (Clock::isWorldPlayed).
@@ -143,11 +160,11 @@ class SceneChange {
         double playTime(const FrameContext& ctx) const;
 
         /**
-         * @brief Say whether the splash shows this frame: SplashSystem's.
+         * @brief Say whether the splash hides the whole frame: SplashSystem's.
          *
-         * @param shows True while an entry of it shows.
+         * @param covers True until its last entry fades out (SplashFrame::ending).
          */
-        void setSplashShows(bool shows) { m_splashShows = shows; }
+        void setSplashCovers(bool covers) { m_splashCovers = covers; }
 
         /**
          * @brief Say whether the loading screen hides the whole frame: LoadingSystem's.
@@ -275,7 +292,7 @@ class SceneChange {
         bool                   m_quitRequested = false;
         const AssetSet*        m_retained      = nullptr;
         Arriving               m_arriving;                 ///< The world in place, until it is ready.
-        bool                   m_splashShows   = false;
+        bool                   m_splashCovers  = false;
         std::optional<bool>    m_screenCovers;             ///< None where no loading screen draws.
         Sight                  m_sight;
 

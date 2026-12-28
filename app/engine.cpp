@@ -222,8 +222,8 @@ void Engine::readyTick() {
 
     // See docs/core/frame.md, "The fixed step".
     const bool awaited = ticksWait(m_frame.scene, m_frame.resources);
-    const bool unseen  = m_frame.readiness.compiling() && m_frame.net.isOffline();
-    m_frame.clock.setWorldWaiting(awaited || unseen);
+    const bool unseen  = m_frame.readiness.compiling() || m_frame.sceneChange.waitsToBeSeen();
+    m_frame.clock.setWorldWaiting(awaited || (unseen && m_frame.net.isOffline()));
 }
 
 void Engine::runFrameStages() {

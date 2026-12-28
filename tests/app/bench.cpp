@@ -382,7 +382,7 @@ TEST("a run times the frames of its world in play and no others: none as it come
     int covered = 0;
     game.run(FRAMES, [&](int) {
         const bool splash = played >= 80 && covered < 5;
-        game.engine().sceneChange().setSplashShows(splash);
+        game.engine().sceneChange().setSplashCovers(splash);
         covered += splash && game.engine().sceneChange().covered() ? 1 : 0;
     });
 

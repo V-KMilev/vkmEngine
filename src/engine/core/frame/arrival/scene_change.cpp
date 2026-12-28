@@ -211,6 +211,11 @@ void SceneChange::advance(FrameContext& ctx) {
     terrain.setLeft(ctx.terrain ? ctx.terrain->owed : 0u);
     const uint32_t dropped = ctx.terrain ? ctx.terrain->dropped : 0u;
 
+    // Whether no tick comes to wait for: time stands, or the world has begun and waits.
+    const auto stands = [&] {
+        return ctx.clock.isWorldWaiting() ? stages.stage() > Stage::Begun : ctx.clock.isStopped();
+    };
+
     const auto open = [&](Stage stage) -> uint64_t {
         switch (stage) {
             case Stage::Begun:   return ctx.clock.tick();
@@ -223,10 +228,8 @@ void SceneChange::advance(FrameContext& ctx) {
         switch (stage) {
             case Stage::Programs: return ctx.readiness.programs - std::min(ctx.readiness.compiled, ctx.readiness.programs);
             case Stage::Begun: {
-                // Where time stands no tick comes to wait for.
-                const bool stands = ctx.clock.isStopped() && !ctx.clock.isWorldWaiting();
-                const bool ran    = !fresh && (stands || ctx.clock.tick() != mark);
-                const bool begun  = ran && !ctx.net.awaitsSnapshot();
+                const bool ran   = !fresh && (stands() || ctx.clock.tick() != mark);
+                const bool begun = ran && !ctx.net.awaitsSnapshot();
                 return begun ? 0u : 1u + static_cast<uint32_t>(assetsLoading(ctx.resources));
             }
             case Stage::Loads:   return static_cast<uint32_t>(assetsLoading(ctx.resources, mark));
@@ -243,9 +246,8 @@ void SceneChange::advance(FrameContext& ctx) {
     if constexpr (Log::ASSERTS) {
         const bool rests = (!ctx.uploads || ctx.readiness.rests) && ctx.work.rests() && assetsLoading(ctx.resources) == 0
             && (!ctx.terrain || ctx.terrain->working == 0) && !ctx.net.awaitsSnapshot();
-        const bool stands = ctx.clock.isStopped() && !ctx.clock.isWorldWaiting();
         VKM_ASSERT(
-            !stages.miscounted(rests, ctx.clock.tick(), stands),
+            !stages.miscounted(rests, ctx.clock.tick(), stands()),
             "stage '%s' of a world's arrival owes %u, and nothing under way can pay it",
             ArrivalStages::nameOf(stages.stage()),
             stages.left()

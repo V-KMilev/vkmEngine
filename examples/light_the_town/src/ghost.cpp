@@ -28,7 +28,6 @@ void Ghost::onStart() {
 }
 
 void Ghost::onUpdate(float) {
-    if (isCovered()) return;
     const float seconds = static_cast<float>(playTime());
 
     // Keeps this run's pose, `rate` times a second.

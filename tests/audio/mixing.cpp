@@ -16,6 +16,7 @@
 #include "base/event/event_bus.h"
 #include "base/named_value.h"
 #include "core/clock.h"
+#include "core/frame/arrival/scene_change.h"
 #include "core/player_settings.h"
 #include "debug/draw/debug_draw.h"
 #include "ecs/component/audio/audio_listener.h"
@@ -575,6 +576,34 @@ TEST("a source to play on start starts once the world plays, also while the game
     CHECK(stepped);
     CHECK(!startsUnder([&] { clock.setPaused(true); }));
     CHECK(!startsUnder([&] { clock.setWorldWaiting(true); }));
+    audio.shutdown(world);
+}
+
+TEST("a world played alone is first heard as it is first seen, with what it asked for before") {
+    World world;
+    world.scene.environment().acoustics.enabled = false;
+    addEye(world.scene);
+    const AudioClipHandle clip = tone(world.resources, WHOLE_HZ, 0.5f, "test:tone");
+    AudioSystem audio;
+    audio.setSilent();
+    REQUIRE(audio.device().openOffline(RATE, 2));
+    audio.init(world);
+
+    // Behind the splash: the frame that its loading waits for, then one that it stands still in.
+    world.sceneChange.setSplashCovers(true);
+    addSource(world.scene, clip, glm::vec3(0.0f), false);
+    for (const bool waits : {false, true}) {
+        world.clock.setWorldWaiting(waits);
+        world.events.emit(PlaySoundEvent::flat(clip));
+        audio.update(world);
+        CHECK(audio.device().voiceCount() == 0u);
+    }
+
+    world.clock.setWorldWaiting(false);
+    world.sceneChange.setSplashCovers(false);
+    audio.update(world);
+    // The source and the first frame's sound. One that a standing world asks for in every frame would be heard as many times at once.
+    CHECK(audio.device().voiceCount() == 2u);
     audio.shutdown(world);
 }
 

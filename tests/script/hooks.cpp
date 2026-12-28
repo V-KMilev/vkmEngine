@@ -684,7 +684,7 @@ TEST("a host that draws nothing, as a server, shows no splash: a world standing 
     CHECK(std::none_of(seen.begin(), seen.end(), [](bool covered) { return covered; }));
 }
 
-TEST("play time counts from the frame in which the splash has gone, stands while time does, and starts again in a new world") {
+TEST("play time counts from the frame in which the splash begins to lift, stands while time does, and starts again in a new world") {
     World world;
     SplashSystem splash;
     BehaviorSystem behaviors;

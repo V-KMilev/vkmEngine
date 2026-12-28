@@ -194,6 +194,6 @@ TEST("a world asked for is covered from the ask until it is ready, and the loadi
     WAIT_FOR(uncovered());
 
     // The splash covers a world that is ready.
-    frame.sceneChange.setSplashShows(true);
+    frame.sceneChange.setSplashCovers(true);
     CHECK(frame.sceneChange.covered());
 }

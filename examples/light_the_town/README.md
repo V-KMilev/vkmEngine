@@ -218,7 +218,7 @@ if (Light* light = tryGet<Light>(fire)) {
 }
 ```
 
-As it goes out it stops emitting, fires a burst of its `Smoke` part and plays `fizzle`; lit again, it plays `catches`. It burns only while the player sees the world: under a loading screen `isCovered()` is true, and it waits.
+As it goes out it stops emitting, fires a burst of its `Smoke` part and plays `fizzle`; lit again, it plays `catches`. It burns only while the player sees the world, as a level played alone stands still behind the loading screen.
 
 More in [particles](../../docs/particle.md#making-an-effect) and [a sound with no entity](../../docs/audio/using.md#a-sound-with-no-entity).
 
@@ -286,7 +286,7 @@ forEachPartWith<AudioSource>([](EntityId, AudioSource& hinge) { hinge.playing = 
 events().emit(LevelLit{time, medal});
 ```
 
-`LevelLit` tells the HUD, the menus and the ghost that the level is lit. The clock is the time carried from the levels before and `playTime()`, the world's seconds since the player first saw it. The world runs under the loading screen, and `playTime()` counts none of that; it stands while the game is paused, so a menu stops it:
+`LevelLit` tells the HUD, the menus and the ghost that the level is lit. The clock is the time carried from the levels before and `playTime()`, the world's seconds since the player first saw it. It stands while the game is paused, so a menu stops it:
 
 <!-- snippet: src/round.cpp -->
 ```cpp

@@ -382,9 +382,9 @@ TEST("under the splash, or while a world is on its way in, the canvases still dr
     };
     screen.show();
 
-    screen.frame.sceneChange.setSplashShows(true);
+    screen.frame.sceneChange.setSplashCovers(true);
     checkCovered("the splash");
-    screen.frame.sceneChange.setSplashShows(false);
+    screen.frame.sceneChange.setSplashCovers(false);
     screen.click({100.0f, 50.0f});
     CHECK(screen.clicks.size() == 1);
 

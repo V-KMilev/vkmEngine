@@ -16,6 +16,7 @@ if (door && !door->playing) openTheDoor();                // it ended
 - Setting `playing` on a source that plays already does nothing. A source that is given another clip while it plays starts that clip.
 - Every stop fades out for a moment, so it never clicks. For a longer fade, let a behavior lower the `volume`.
 - With `playOnStart` on, the source starts by itself once the world plays, also behind a pausing menu. So a scene that is open in the editor is quiet until Play, and a menu's music starts with its scene.
+- A level played alone is heard from the moment that the player first sees it. What it starts behind the splash or the loading screen waits until then, so its first sound is heard whole.
 - A hidden source is silent. Once it is shown, a sound that was `playing` starts from its beginning. One with `playOnStart` starts when it is first shown ([hiding](../ecs/hierarchy.md#hiding)).
 
 ## A sound with no entity

@@ -821,14 +821,14 @@ class BehaviorBase {
         /**
          * @brief Whether a splash or a loading screen covers the world (SceneChange::covered).
          *
-         * The new world already runs while it is covered.
+         * A world played alone starts behind it, and then stands still until the screen begins to lift. A server's runs on.
          *
          * @return True while the world is covered.
          */
         bool isCovered() const;
 
         /**
-         * @brief How long the player has seen this world: its simulation seconds since the splash or the loading screen last lifted off it (SceneChange::playTime).
+         * @brief How long the player has seen this world: its simulation seconds since the splash or the loading screen lifted off it (SceneChange::playTime).
          *
          * A timer the player must see counts by it. In a network game each end counts its own, and worldTime() is the time that all share.
          *

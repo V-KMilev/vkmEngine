@@ -11,6 +11,7 @@
 #include "vkm_log/logger.h"
 
 #include "core/clock.h"
+#include "core/frame/arrival/scene_change.h"
 #include "core/frame/hidden_set.h"
 #include "core/player_settings.h"
 #include "base/event/event_bus.h"
@@ -122,8 +123,10 @@ void AudioSystem::init(FrameContext& ctx) {
 
     // Only kept here, because emit() may come while another system goes through its components.
     m_playListener = ctx.events.subscribe<PlaySoundEvent>(
-        [this, scene = &ctx.scene, net = &ctx.net](const PlaySoundEvent& request) {
-            if (!net->isReplaying()) m_pending.push_back({request, scene->epoch()});
+        [this, &ctx](const PlaySoundEvent& request) {
+            // All that a world asks while it stands still unseen, as from an onRealtimeUpdate, would be heard at once as it is seen.
+            const bool stands = ctx.sceneChange.unseen() && ctx.clock.isWorldWaiting();
+            if (!ctx.net.isReplaying() && !stands) m_pending.push_back({request, ctx.scene.epoch()});
         }
     );
 }
@@ -140,9 +143,11 @@ void AudioSystem::update(FrameContext& ctx) {
         endWorld();
     }
 
+    // A world played alone is heard as it is first seen, with what it asked for before (docs/core/frame.md, "The fixed step").
+    const bool unheard = ctx.sceneChange.unseen() && ctx.net.isOffline();
     // An emit() during the update could add to the first list.
     m_starting.clear();
-    m_starting.swap(m_pending);
+    if (!unheard) m_starting.swap(m_pending);
 
     // Also as the editor changes the project while the device plays.
     if (m_voiceLimit != ctx.project.voiceLimit) {
@@ -167,7 +172,7 @@ void AudioSystem::update(FrameContext& ctx) {
     Scene& scene = ctx.scene;
     scene.forEach<AudioSource>([&](EntityId id, AudioSource& source) {
         // A spent one-shot stays on its entity, so a source with nothing to play is passed by.
-        if (!sounding(source) || isHidden(ctx.hidden, id)) return;
+        if (unheard || !sounding(source) || isHidden(ctx.hidden, id)) return;
         if (source.playOnStart && !source.started && worldPlayed) {
             source.started = true;
             source.playing = true;

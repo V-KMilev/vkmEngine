@@ -15,6 +15,7 @@
 #include "asset/gl_asset_mirror.h"
 #include "asset/gl_texture_pages.h"
 #include "cook/cook.h"
+#include "core/clock.h"
 #include "core/frame/arrival/scene_change.h"
 #include "core/frame_context.h"
 #include "gl_backend.h"
@@ -34,7 +35,7 @@ using namespace Vkm::Test;
 
 namespace {
 
-constexpr int QUARTER = 15;  ///< Ticks a frame that make a quarter second: the most a splash steps in one frame, so a frame stepped while the world is held steps it no further than another.
+constexpr int QUARTER = 15;  ///< Ticks a frame that make a quarter second: the most a splash steps in one frame.
 
 void addSplash(Screen& screen) {
     screen.game().engine().addSystem<SplashSystem>(SystemStage::Simulation);
@@ -45,7 +46,7 @@ void runSplash(Screen& screen, int frames, const std::function<void(int frame, f
     int steps = 0;
     addSplash(screen);
     screen.game().run(frames, [&](int frame) {
-        // No loading screen covers the world here, so frames are black from the splash's end until the renderer is ready. Their number depends on the machine, so their time does not count.
+        // No loading screen covers the world here, so frames are black from the splash's last fade out until the renderer is ready. Their number depends on the machine, so their time does not count.
         if (!screen.game().engine().sceneChange().covered() && !screen.readiness().ready()) return;
         const bool pending = screen.readiness().splashPending;
         owed = owed || pending;
@@ -83,12 +84,16 @@ class HeldSplash : public SplashSystem {
             ctx.readiness.splashPending = pending || m_held;
             SplashSystem::update(ctx);
             ctx.readiness.splashPending = pending;
+            m_shows                     = ctx.splash->isShowing();
         }
 
         void goOn() { m_held = false; }
 
+        bool shows() const { return m_shows; }
+
     private:
-        bool m_held = true;
+        bool m_held  = true;
+        bool m_shows = false;
 };
 
 std::set<GLuint> g_counted;    // The programs whose draws are counted.
@@ -159,7 +164,7 @@ TEST("the ident covers the world while it shows, and the world shows after it") 
     CHECK(after.mean(sky).z > 60.0f);
 }
 
-TEST("a world that is ready under the splash is drawn there from its last entry's fade out on, and no sooner") {
+TEST("a world that is ready under the splash is drawn there and played from its last entry's fade out on, and no sooner") {
     projectLogo(openCookingProject(), "logo.png");
     Screen screen;
     yard(screen.scene(), screen.resources());
@@ -172,11 +177,13 @@ TEST("a world that is ready under the splash is drawn there from its last entry'
     constexpr int COMPILED = 100000;  // Frames the programs are given; the test's time limit ends one that runs on.
     const DrawHook hook{countDraw};
     bool ready = false;  // Whether the world is, while the splash is held, however long this machine compiles.
-    std::vector<int> draws;  // The world's, in each frame of the splash from then on.
+    std::vector<int> draws;       // The world's, in each frame of the splash from then on.
+    std::vector<uint32_t> ticks;  // The world's last tick, in each of them.
     const int gone = screen.game().runUntil(COMPILED, [&](int) {
-        if (!screen.game().engine().sceneChange().covered()) return true;
+        if (!splash.shows()) return true;
         if (ready) {
             draws.push_back(std::exchange(g_draws, 0));
+            ticks.push_back(screen.game().clock().tick());
         } else if (screen.readiness().ready()) {
             ready     = true;
             g_counted = programsIn("scene/skybox");
@@ -196,6 +203,10 @@ TEST("a world that is ready under the splash is drawn there from its last entry'
     CHECK(last > 0.0f);
     CHECK(last <= SplashSystem::FADE_SECONDS);
     CHECK(std::all_of(first, draws.end(), drawn));
+    // The world stands still until the first of them, and plays on from the next.
+    const auto stood = static_cast<size_t>(first - draws.begin());
+    CHECK(ticks[stood] == ticks.front());
+    CHECK(ticks.back() > ticks.front());
 }
 
 TEST("a project's splash whose image cannot be shown says so and holds nothing up") {

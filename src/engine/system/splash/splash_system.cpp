@@ -28,7 +28,7 @@ bool served(const NamedImage& image) {
     return image.folder && canRead(*image.folder, image.name);
 }
 
-constexpr float MAX_STEP_SECONDS = 0.25f;  ///< The most that one frame moves the sequence on. Steps that a host asks for while the world is held add up, and the next frame would spend them all on the splash.
+constexpr float MAX_STEP_SECONDS = 0.25f;  ///< The most that one frame moves the sequence on, so a held-up frame does not skip a part of it.
 
 } // namespace
 
@@ -79,7 +79,7 @@ void SplashSystem::update(FrameContext& ctx) {
     m_frame.caption.name.clear();
     m_frame.reveal  = false;
     m_frame.opacity = 0.0f;
-    ctx.sceneChange.setSplashShows(false);
+    ctx.sceneChange.setSplashCovers(false);
 
     if (m_current >= m_entries.size()) return;
 
@@ -111,7 +111,7 @@ void SplashSystem::update(FrameContext& ctx) {
     m_frame.opacity = glm::smoothstep(0.0f, 1.0f, std::min(rising, falling));
     m_frame.time    = m_elapsed;
     m_frame.ending  = falling < 1.0f && m_current + 1 == m_entries.size();
-    ctx.sceneChange.setSplashShows(true);
+    ctx.sceneChange.setSplashCovers(!m_frame.ending);
 }
 
 } // namespace Vkm::Engine

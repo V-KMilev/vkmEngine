@@ -31,7 +31,7 @@ A file includes the header of each component it names, and the [reference](refer
 
 The answers are for a game played alone. In one for several players, ask `isSimulated()` before you move something, and `isAuthority()` before you decide something ([The five questions](net/using.md#the-five-questions)).
 
-**A level already plays before the player sees it**, for the seconds that the splash covers it at every start of the game, and behind each loading screen. So an enemy that hunts asks `isCovered()` first and waits while it is true, and a clock that the player sees counts by `playTime()` ([Time and pause](script/using.md#time-and-pause)).
+**A level played alone waits for the player.** Its behaviors start behind the splash or the loading screen, and it plays on from the moment that the screen begins to lift. An online one is the server's and does not wait, so there a clock that the player sees counts by `playTime()` ([Time and pause](script/using.md#time-and-pause)).
 
 ## Working on the engine
 

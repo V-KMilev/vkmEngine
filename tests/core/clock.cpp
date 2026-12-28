@@ -43,13 +43,16 @@ TEST("a paused world runs no tick, a stepped one runs exactly its steps in a fra
     CHECK(clock.deltaTime() == 3.0f * clock.fixedStep());
     CHECK(clock.simDelta() == 3.0f * clock.fixedStep());
 
-    // A waiting world takes no step, a queued one included, until its wait ends.
+    // A waiting world takes no step, a queued one included, until its wait ends. Each frame lasts its own steps all the same.
     clock.setWorldWaiting(true);
-    clock.requestStep(2);
-    CHECK(frameTicks(clock) == 0);
+    for (int frame = 0; frame < 2; ++frame) {
+        clock.requestStep(2);
+        CHECK(frameTicks(clock) == 0);
+        CHECK(clock.deltaTime() == 2.0f * clock.fixedStep());
+    }
     clock.setWorldWaiting(false);
-    CHECK(frameTicks(clock) == 2);
-    CHECK(clock.tick() == 5u);
+    CHECK(frameTicks(clock) == 4);
+    CHECK(clock.tick() == 7u);
 }
 
 TEST("a frame the world waits in after a tick lasts the tick it ran, and the frame that ends the wait the step left") {

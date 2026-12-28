@@ -876,11 +876,11 @@ TEST("a world with no camera says so once it has run, not while it is on its way
     seen.frame.scene.get<Camera>(seen.eye).active = false;
     seen.frame.tick(seen.cull);
 
-    seen.frame.sceneChange.setSplashShows(true);
+    seen.frame.sceneChange.setSplashCovers(true);
     CHECK(!seen.look().hasCamera);
     CHECK(countInLog("No active camera found for visibility") == 0);
 
-    seen.frame.sceneChange.setSplashShows(false);
+    seen.frame.sceneChange.setSplashCovers(false);
     seen.look();
     CHECK(countInLog("No active camera found for visibility") == 1);
 }

@@ -13,6 +13,8 @@ Keep this split: **the engine owns everything that has a name, and the library o
 3. Go through each `AudioSource` that plays or waits to play on start, and start or update its voice. A voice whose source was passed by, a spent one-shot or a hidden source, stops. A one-shot stays on its entity once spent, and costs a frame no more than being passed by.
 4. Start the one-shots that were asked for.
 
+**A world played alone that was never seen** (`SceneChange::unseen`) starts no sound. Its sources wait, and so do the one-shots of its first frame. What it asks for while it stands still there is dropped, or a sound that comes again and again would be heard many times at once.
+
 **When the world is replaced**, every voice stops, and the one-shots asked for in the old world are dropped. When the assets are replaced as well, every one-shot that has not started is dropped, because an old handle may now name another clip.
 
 **The editor's Pause** calls `Audio::Device::pauseAllVoices()` and `resumeAllVoices()` from `PlaySession`, so `AudioSystem` knows nothing of it. When you listen to a clip in the editor, it goes to the device directly, without a place. It never sets `AudioSource::playing`, because that would change the scene.

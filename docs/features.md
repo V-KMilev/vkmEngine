@@ -156,7 +156,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Menus that pause** the game, free the cursor and hide the HUD under them. A menu opened over another goes back to it, on a button or the menu's back key.
 - **World to screen** and back, for names over heads.
 - **Text fields** that the player types into, with a caret, and Enter heard by the game - one line, no selecting or pasting.
-- **Splash and loading screen**, with the project's own logos. The loading screen shows how far each step is, under the names of the game and the scene, or over the game's own picture for each scene.
+- **Splash and loading screen**, with the project's own logos. A level played alone begins as they lift, so its first second is seen and heard whole. The loading screen shows how far each step is, under the names of the game and the scene, or over the game's own picture for each scene.
 
 ## World and files
 
