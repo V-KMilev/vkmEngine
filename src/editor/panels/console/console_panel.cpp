@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstdio>
 #include <iterator>
 #include <optional>
@@ -264,8 +265,10 @@ std::optional<ImVec2> ConsolePanel::drawLines(const LogLine* selected) {
     ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("From", ImGuiTableColumnFlags_WidthFixed);
     ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_WidthFixed);
-    // When the user has scrolled up to read, new lines must not move the list.
-    const bool atEnd = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
+    // When the user has scrolled up to read, new lines must not move the list. A line's details make the list lower, so where its end was last counts as the end too.
+    const float scroll = ImGui::GetScrollY();
+    const bool  atEnd  = scroll >= std::min(m_end, ImGui::GetScrollMaxY()) - 1.0f;
+    m_end = atEnd ? scroll : FLT_MAX;
 
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(m_visible.size()));
@@ -276,7 +279,8 @@ std::optional<ImVec2> ConsolePanel::drawLines(const LogLine* selected) {
         }
     }
 
-    if (m_toEnd || (atEnd && unseenLines() > 0)) ImGui::SetScrollHereY(1.0f);
+    // The bar under a wide line moves the end too. While a line is selected only a new one moves the list, as a click must leave its line under the pointer.
+    if (m_toEnd || (atEnd && (m_selected == NONE || unseenLines() > 0))) ImGui::SetScrollHereY(1.0f);
     if (m_toEnd || atEnd) m_seen = m_tail.size();
     m_toEnd = false;
 
@@ -368,7 +372,11 @@ void ConsolePanel::drawUnseen(ImVec2 corner, size_t count) {
     const ImVec2 size = pillSize(label);
     const float inset = style.ScrollbarSize + spacing;
     ImGui::SetCursorScreenPos(ImVec2(corner.x - size.x - inset, corner.y - size.y - spacing));
-    if (pillButton(label)) m_toEnd = true;
+    // In a window of its own over the list, which is one too and would take the click.
+    if (ImGui::BeginChild("##unseen", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground)) {
+        if (pillButton(label)) m_toEnd = true;
+    }
+    ImGui::EndChild();
 }
 
 void ConsolePanel::drawErrors(EngineErrorLog& errors) {

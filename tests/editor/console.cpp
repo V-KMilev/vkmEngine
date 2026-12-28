@@ -104,29 +104,68 @@ TEST("a line half written waits for its end, and a log started again is read fro
     CHECK(tail.line(2).level == Vkm::Log::Level::Info);
 }
 
-TEST("in a narrow Console an error's message has most of the width, however long the name of what failed") {
-    Pointer pointer;
+TEST("the Console's list follows new lines past a wide one and past a click on one, and its count of unseen ones leads down to them") {
     ConsolePanel console;
-    BuildController build;
     EngineErrorLog errors;
-    errors.push({"Scene", "prefab 'prefabs/street/lamp post with two arms.json'", "could not be opened"});
-    console.show(ConsoleView::Errors);
-    constexpr float WIDTH = 480.0f;
-    for (int frame = 0; frame < 3; ++frame) {
-        pointer.frame([&] {
-            ImGui::BeginChild("narrow", ImVec2(WIDTH, 300.0f));
-            console.draw(errors, build);
-            ImGui::EndChild();
-        });
-    }
-    ImGuiContext& g = *ImGui::GetCurrentContext();
-    REQUIRE(g.Tables.GetAliveCount() == 1);
-    const ImGuiTable* table = g.Tables.TryGetMapData(0);
-    float message = 0.0f;
-    for (int column = 0; column < table->ColumnsCount; ++column) {
-        if (table->Columns[column].Flags & ImGuiTableColumnFlags_WidthStretch) message = table->Columns[column].WidthGiven;
-    }
-    CHECK(message > 0.5f * WIDTH);
+    BuildController build;
+    Pointer pointer;
+    glm::vec2 last(0.0f);  // The middle of what was drawn last.
+    const auto see = [&] {
+        std::string words;
+        // The list takes a new line's size, and scrolls, a frame after it.
+        for (int i = 0; i < 4; ++i) {
+            pointer.frame([&] {
+                Vkm::Log::flush();
+                console.poll();
+                ImGui::LogToBuffer();
+                ImGui::GetCurrentContext()->ItemUnclipByLog = false;  // Else it takes the lines out of sight too.
+                console.draw(errors, build);
+                words = ImGui::GetCurrentContext()->LogBuffer.c_str();
+                ImGui::LogFinish();
+                const ImVec2 from = ImGui::GetItemRectMin(), to = ImGui::GetItemRectMax();
+                last = 0.5f * glm::vec2(from.x + to.x, from.y + to.y);
+            });
+        }
+        return words;
+    };
+    const auto shows = [](const std::string& words, const char* text) { return words.find(text) != std::string::npos; };
+
+    for (int i = 0; i < 100; ++i) LOG_WARNING("line %d", i);
+    CHECK(shows(see(), "line 99"));
+    LOG_WARNING("%s", std::string(400, 'w').c_str());
+    see();
+    LOG_WARNING("after the wide line");
+    CHECK(shows(see(), "after the wide line"));
+    // A click on a line opens its details, which make the list lower. The line stays under the pointer, so a second click takes the same one.
+    pointer.moveTo({Pointer::WIDTH / 2.0f, Pointer::HEIGHT / 2.0f});
+    see();
+    const auto pick = [&] {
+        pointer.button(true);
+        see();
+        pointer.button(false);
+        const std::string words = see();
+        return words.substr(words.rfind("line "));
+    };
+    const std::string picked = pick();
+    CHECK(pick() == picked);
+    LOG_WARNING("after the details");
+    CHECK(shows(see(), "after the details"));
+
+    ImGui::GetIO().AddMouseWheelEvent(0.0f, 5.0f);
+    see();
+    LOG_WARNING("the newest line");
+    const std::string above = see();
+    CHECK(!shows(above, "the newest line"));
+    REQUIRE(shows(above, "1 new"));
+
+    pointer.moveTo(last);
+    see();
+    pointer.button(true);
+    see();
+    pointer.button(false);
+    const std::string below = see();
+    CHECK(shows(below, "the newest line"));
+    CHECK(!shows(below, "1 new"));
 }
 
 TEST("a build's lines are whole with the line ends of Windows, and a line that a program writes over again shows what it wrote last") {
