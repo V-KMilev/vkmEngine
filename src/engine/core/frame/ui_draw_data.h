@@ -53,11 +53,13 @@ struct UIDrawData {
     std::vector<UIDrawCmd> commands;
 
     EntityId pointerTarget{};  ///< The topmost element under the pointer that blocks it, or none, so a host knows whether a click was aimed at the scene.
+    EntityId faintTarget{};    ///< The topmost one on a faint screen (HostChrome::faintScreens), which pointerTarget leaves out.
 
     void clear() {
         quads.clear();
         commands.clear();
         pointerTarget = {};
+        faintTarget   = {};
     }
 };
 

@@ -6,12 +6,14 @@
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
 #include "actions/ui_rect_drag.h"
+#include "core/frame/camera_data.h"
 #include "core/frame/ui_draw_data.h"
 #include "core/frame/visibility.h"
 #include "ecs/component/landscape/terrain.h"
@@ -22,6 +24,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/ui_build.h"
 #include "input/input_ownership.h"
+#include "overlays/faint_screens.h"
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/gizmo/gizmo_snap.h"
 #include "overlays/terrain_tool_overlay.h"
@@ -146,10 +149,13 @@ struct MenuView : Bench {
         pointer.moveTo(at);
         pointer.button(down);
         pointer.frame([&] {
+            overlay.markers().draw(desk.ec);
+            overlay.drawTransformGizmo(desk.ec);
             overlay.drawUIRectTool(desk.ec);
             overlay.handleViewportPick(desk.ec);
         });
         if (!down) desk.state.document.commands.endGesture();
+        frame.chrome.faintScreens = faintScreens(scene, desk.state);
     }
 
     // Press at `from`, and let go `by` further on.
@@ -622,6 +628,60 @@ TEST("a selected text is dragged by its body whatever it stands on, and a click 
     view.drag({200.0f, 225.0f}, by);
     CHECK(view.placeOf(shade) == by);
     CHECK(view.steps() == 3);
+}
+
+TEST("a screen of the game is faint until something of it is selected: a click goes through it, and a double click takes a control but no shade") {
+    MenuView view;
+    UIElement whole;
+    whole.relativeSize = {1.0f, 1.0f};
+    whole.size         = {0.0f, 0.0f};
+    UI::panel(view.scene, view.canvas, whole, glm::vec4(0.5f));
+    const EntityId play    = view.button({100.0f, 200.0f});
+    const EntityId quit    = view.button({100.0f, 300.0f});
+    const EntityId hud     = UI::canvas(view.scene, "HUD");
+    const EntityId screens = view.scene.createEntity();
+    HierarchyOperations::setParent(view.scene, view.canvas, screens);
+    HierarchyOperations::setParent(view.scene, hud, screens);
+    const auto click = [&](const glm::vec2& at) {
+        view.drag(at, glm::vec2(0.0f));
+        return view.selected.active();
+    };
+    const std::vector<EntityId>& faint = view.frame.chrome.faintScreens;
+
+    const glm::vec2 onShade(800.0f, 500.0f), onPlay(200.0f, 225.0f), onQuit(200.0f, 325.0f);
+    // What is faint is said at the end of a frame.
+    view.show(onShade, false);
+    CHECK(!click(onShade));
+    CHECK(!click(onShade));
+    CHECK(!click(onPlay));
+    CHECK(faint == std::vector<EntityId>{view.canvas, hud});
+    CHECK(click(onPlay) == play);
+    CHECK(faint == std::vector<EntityId>{hud});
+    CHECK(click(onQuit) == quit);
+
+    view.selected.select(screens);
+    CHECK(faintScreens(view.scene, view.desk.state).empty());
+}
+
+TEST("a double click takes a control of a faint screen though its first click selected a lamp behind it, whose handles then lie under the pointer") {
+    MenuView view;
+    const glm::vec3 eye(0.0f, 0.0f, 8.0f);
+    const glm::mat4 lens = glm::perspective(1.0f, Pointer::WIDTH / Pointer::HEIGHT, 0.1f, 100.0f);
+    view.seen.camera = CameraData::from(glm::translate(glm::mat4(1.0f), -eye), lens, eye);
+    const EntityId lamp = placed(view.desk, EntityKind::PointLight, {0.0f, 0.0f, 0.0f});
+    const EntityId play = view.button({540.0f, 335.0f});
+    view.selected.clear();
+    const size_t steps = view.steps();
+
+    const glm::vec2 onBoth(640.0f, 360.0f);
+    view.show(onBoth, false);
+    view.drag(onBoth, glm::vec2(0.0f));
+    CHECK(view.selected.active() == lamp);
+    REQUIRE(view.overlay.isGizmoOver());
+    view.drag(onBoth, glm::vec2(0.0f));
+    CHECK(view.selected.active() == play);
+    CHECK(!view.overlay.isGizmoUsing());
+    CHECK(view.steps() == steps);
 }
 
 TEST("a snapped drag travels in whole steps from where it began, and a scale never snaps to zero") {

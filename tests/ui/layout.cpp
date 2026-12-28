@@ -407,3 +407,32 @@ TEST("the game's screen is not laid out over a view the host has taken from it")
     screen.frame.chrome.viewTaken = false;
     CHECK(holdsColor(screen.show(), red));
 }
+
+TEST("a screen that the host keeps faint draws at a quarter under the others, and stops the pointer only for the host to ask") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId hud  = UI::canvas(scene, "HUD");
+    const EntityId menu = UI::canvas(scene, "Menu", 1);
+    scene.get<UICanvas>(menu).pausesGame = true;
+    const EntityId score   = screen.image(hud, topLeft({100.0f, 100.0f}, {200.0f, 100.0f}));
+    const EntityId play    = screen.image(menu, topLeft({200.0f, 100.0f}, {200.0f, 100.0f}));
+    const UIDrawData& draw = screen.show();
+    // The menu hides the HUD that it is over.
+    CHECK(draw.quads.size() == 1);
+
+    screen.frame.chrome.faintScreens = {menu};
+    screen.show();
+    REQUIRE(draw.quads.size() == 2);
+    CHECK(draw.quads[0].top.w == 0.25f);
+    CHECK(draw.quads[1].top.w == 1.0f);
+    CHECK(screen.rectOf(play).pos == glm::vec2(200.0f, 100.0f));
+
+    screen.pointAt({350.0f, 150.0f});
+    screen.show();
+    CHECK(!draw.pointerTarget);
+    CHECK(draw.faintTarget == play);
+    // Where the two overlap.
+    screen.pointAt({250.0f, 150.0f});
+    screen.show();
+    CHECK(draw.pointerTarget == score);
+}

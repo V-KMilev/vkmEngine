@@ -45,6 +45,8 @@ namespace Vkm::Engine {
 
 namespace {
 
+constexpr float FAINT = 0.25f;  ///< How opaque a canvas of HostChrome::faintScreens is.
+
 // A toggle that is on, or a tab whose page shows, rests in its own color.
 const glm::vec4& tintOf(const Scene& scene, EntityId entity, const UIButton& button) {
     const bool resting     = button.state == UIButton::State::Normal;
@@ -221,9 +223,11 @@ void UISystem::readPointer(FrameContext& ctx, const HostChrome::ViewportRect& vp
 
 void UISystem::resolveInteraction(FrameContext& ctx, bool covered) {
     Scene& scene = ctx.scene;
-    const size_t topmostIndex = topmostBlocker();
+    const size_t topmostIndex = topmostBlocker(m_faintBlockers, m_blockers.size());
     const EntityId topmost = topmostIndex < m_blockers.size() ? m_blockers[topmostIndex].entity : EntityId{};
     m_drawData.pointerTarget = topmost;
+    const size_t faintIndex = topmostBlocker(0, m_faintBlockers);
+    if (faintIndex < m_faintBlockers) m_drawData.faintTarget = m_blockers[faintIndex].entity;
 
     const bool down     = ctx.input.held(InputActions::UI_CLICK);
     const bool pressed  = !covered && ctx.input.pressed(InputActions::UI_CLICK);
@@ -265,13 +269,13 @@ void UISystem::resolveInteraction(FrameContext& ctx, bool covered) {
     if (wheel != 0.0f) scrollUnderPointer(scene, topmostIndex, wheel);
 }
 
-size_t UISystem::topmostBlocker() const {
-    if (!m_cursorFree) return m_blockers.size();
-    for (size_t index = m_blockers.size(); index-- > 0;) {
+size_t UISystem::topmostBlocker(size_t from, size_t to) const {
+    if (!m_cursorFree) return to;
+    for (size_t index = to; index-- > from;) {
         // A row that is scrolled out of sight cannot be clicked.
         if (m_blockers[index].seen.contains(m_pointer)) return index;
     }
-    return m_blockers.size();
+    return to;
 }
 
 void UISystem::scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const {
@@ -299,15 +303,17 @@ void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
 
     // The storage has no fixed order, so canvases with the same sortOrder are sorted by entity slot.
     m_canvases.clear();
+    const std::vector<EntityId>& faint = ctx.chrome.faintScreens;
     ctx.scene.forEach<UICanvas>([&](EntityId entity, const UICanvas& canvas) {
-        if (!isHidden(ctx.hidden, entity)) {
-            m_canvases.push_back(CanvasRef{canvas.sortOrder, entity, canvas.pausesGame});
-        }
+        if (isHidden(ctx.hidden, entity)) return;
+        const bool isFaint = std::find(faint.begin(), faint.end(), entity) != faint.end();
+        m_canvases.push_back(CanvasRef{canvas.sortOrder, entity, canvas.pausesGame, isFaint});
     });
     std::sort(
         m_canvases.begin(),
         m_canvases.end(),
         [](const CanvasRef& a, const CanvasRef& b) {
+            if (a.faint != b.faint) return a.faint;
             if (a.sortOrder != b.sortOrder) return a.sortOrder < b.sortOrder;
             return a.entity.slot() < b.entity.slot();
         }
@@ -320,8 +326,9 @@ void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
 
     for (const CanvasRef& ref : m_canvases) {
         const UICanvas& canvas = ctx.scene.get<UICanvas>(ref.entity);
-        const UIPlace screen{viewport, viewport, UICanvas::scaleIn(canvas, viewport.size), 1.0f};
-        layOutCanvas(ctx, ref.entity, screen);
+        const float scale = UICanvas::scaleIn(canvas, viewport.size);
+        layOutCanvas(ctx, ref.entity, UIPlace{viewport, viewport, scale, ref.faint ? FAINT : 1.0f});
+        if (ref.faint) m_faintBlockers = m_blockers.size();
     }
 }
 
@@ -484,6 +491,7 @@ bool UISystem::drawButton(const Scene& scene, EntityId entity, const UIPlace& pl
 }
 
 void UISystem::clearHits() {
+    m_faintBlockers = 0;
     m_blockers.clear();
     m_buttons.clear();
     m_scrollViews.clear();

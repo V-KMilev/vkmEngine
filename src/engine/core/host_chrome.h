@@ -67,6 +67,7 @@ struct HostChrome {
     bool                  viewTaken       = false;  ///< The host has taken the view from a running game, so the game's canvases are not laid out over it.
     EffectPreview         effectPreview;            ///< What plays while authoring with the world still; it changes nothing of the scene.
     std::vector<EntityId> hiddenInView;             ///< Roots whose subtrees are hidden whole while `authoring`, as a Hidden one is (HiddenSet). A game hides with setHidden.
+    std::vector<EntityId> faintScreens;             ///< Canvases that are drawn faint and under the others, and that a click goes through (UIDrawData::faintTarget): the screens that nobody works on.
     bool                  answersClose    = false;  ///< The host answers the window's close button itself; otherwise the button ends the session.
     Display               display;
 

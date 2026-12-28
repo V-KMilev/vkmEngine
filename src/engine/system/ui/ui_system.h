@@ -45,6 +45,7 @@ class UISystem : public System {
             int32_t  sortOrder  = 0;
             EntityId entity;
             bool     pausesGame = false;  ///< A canvas below one that pauses shows only if it pauses too.
+            bool     faint      = false;  ///< One of HostChrome::faintScreens.
         };
 
         /// An element of the current layout that blocks the pointer, in the order of drawing.
@@ -100,14 +101,14 @@ class UISystem : public System {
          */
         void resolveInteraction(FrameContext& ctx, bool covered);
 
-        /// The index in m_blockers of the topmost element under the pointer, or m_blockers.size().
-        size_t topmostBlocker() const;
+        /// The index in m_blockers of the topmost element under the pointer among those from @p from up to @p to, or @p to.
+        size_t topmostBlocker(size_t from, size_t to) const;
 
         /// Scroll the scroll view under the pointer by @p wheel notches: the innermost one on the topmost blocker, or else the nearest one that contains it.
         void scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const;
 
         /**
-         * @brief Lay out every canvas that shows, in the order of sortOrder, and write it into m_drawData.
+         * @brief Lay out every canvas that shows, the faint ones first and then in the order of sortOrder, and write it into m_drawData.
          *
          * @param ctx      Gives the scene and the assets.
          * @param viewport The game's screen, in screen pixels.
@@ -185,8 +186,9 @@ class UISystem : public System {
         std::vector<glm::vec4>   m_blockingAreas;  ///< The visible rects that block the pointer, in window pixels.
         std::vector<LaidElement> m_laid;           ///< The canvas that is being laid out and its shown elements, in the order of drawing.
 
+        size_t    m_faintBlockers = 0;     ///< How many of m_blockers are on faint canvases: the first ones.
         glm::vec2 m_viewportOrigin{0.0f};  ///< In framebuffer pixels.
-        float     m_pointerScale = 1.0f;   ///< How many framebuffer pixels one window pixel is.
+        float     m_pointerScale  = 1.0f;  ///< How many framebuffer pixels one window pixel is.
 
         EntityId  m_pressedButton{};        ///< Where the current press began.
         glm::vec2 m_pointer{0.0f};          ///< In pixels from the viewport's corner.

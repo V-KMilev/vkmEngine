@@ -19,7 +19,11 @@ Input is read at the start of a frame, before the UI is laid out. So the panels 
 
 **A text field holds the keyboard** through the input (`InputMap::setTextFocused`): while a field has the focus, a key belongs to the UI, as a click on a panel does, so no action reads it. The input learns it at the end of the UI's frame: the keys held down then are let go, and the repeats of the last one type nothing. The focus is held once, in the scene (`TextFocus`), so two fields never have it.
 
-**In the editor**, two facts of `HostChrome` count. While the editor holds the pointer (`HostChrome::capturePointer`), nothing is hovered, pressed or scrolled. The UI still finds what is under the pointer (`UIDrawData::pointerTarget`), so that the editor can pick it. While the editor shows another view in place of the running game's (`HostChrome::viewTaken`), no canvas is laid out.
+**In the editor**, three facts of `HostChrome` count:
+
+- While the editor holds the pointer (`HostChrome::capturePointer`), nothing is hovered, pressed or scrolled. The UI still finds what is under the pointer (`UIDrawData::pointerTarget`), so that the editor can pick it.
+- The canvases that nobody works on (`HostChrome::faintScreens`) are laid out first, so under the others, and drawn faint. `pointerTarget` leaves them out, so a click goes through them to the scene. What is under the pointer on one of them is `UIDrawData::faintTarget`, for the editor's double click.
+- While the editor shows another view in place of the running game's (`HostChrome::viewTaken`), no canvas is laid out.
 
 ## The loading screen
 

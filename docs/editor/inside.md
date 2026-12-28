@@ -60,6 +60,7 @@ A program with an editor around the game tells the engine a few things. The edit
 - whether its panels have the pointer and the keys, and whether it has taken the view from a running game;
 - whether the world is open to edits (`authoring`): the game does not run, or the editor is showing over it. Then nothing is kept from frame to frame for meshes that stand still ([visibility](../render/visibility.md));
 - the entities that the Hierarchy's eye hides. While the world is open to edits, `HierarchySystem` adds them, and what is under them, to the frame's `HiddenSet` ([hiding](../ecs/hierarchy.md#hiding));
+- the game's screens that nobody works on (`faintScreens`, `src/editor/overlays/faint_screens.h`), which the UI draws faint and lets a click through ([inside the UI](../ui/inside.md#the-frame));
 - the effects that it previews;
 - that it answers the window's close button itself.
 

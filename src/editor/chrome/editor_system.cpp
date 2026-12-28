@@ -52,6 +52,7 @@
 #include "system/script/module/script_module.h"
 #include "io/project/roots.h"
 #include "session/project/project_controller.h"
+#include "overlays/faint_screens.h"
 #include "overlays/overlay_strip.h"
 #include "terrain_tool.h"
 #include "overlays/viewport_notices.h"
@@ -456,6 +457,9 @@ void EditorSystem::publishChrome(EditorContext& ec) {
     chrome.display = displayedView(m_state.project.display, ec.input.gameHasViewport());
     // The roots only. HierarchySystem marks their subtrees.
     chrome.hiddenInView = m_state.document.hiddenInView;
+    // The player sees every screen in full, and so does the author while the game has the view or the editor is hidden.
+    const bool editing = m_state.shell.editorVisible && !ec.input.gameHasViewport();
+    chrome.faintScreens = editing ? faintScreens(ctx.scene, m_state) : std::vector<EntityId>{};
 
     chrome.capturePointer  = ec.input.hostOwnsPointer();
     chrome.captureKeyboard = ec.input.hostOwnsKeyboard();

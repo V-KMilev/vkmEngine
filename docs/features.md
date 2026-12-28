@@ -178,7 +178,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 - **Scenes and projects**: new, open, save, recent projects, a start screen of examples.
 - **The Inspector**, with a card for every component and behavior; edits of many entities at once; undo and redo.
-- **The view**: a gizmo, snapping, orthographic views, a grid, any camera of the scene.
+- **The view**: a gizmo, snapping, orthographic views, a grid, any camera of the scene, and the game's screens, faint until you work on one.
 - **Play in the editor**: play, pause, step, eject, and Stop restores the scene.
 - **The Assets window**, with pictures, import, drag and drop, and a rename or move that every file follows.
 - **Asset windows** for meshes, materials, textures and clips.
