@@ -1,4 +1,4 @@
-/** What the weather has in the air: the fog, the rain and the snow that fall, and the snow and the spray that the wind tears off the ground (WeatherData::haze). It needs shadows.glsl, open_sky.glsl and wind.glsl first. */
+/** What the weather has in the air: the fog, the rain and the snow that fall, and the snow, the spray and the dust that the wind tears off the ground (WeatherData::haze). It needs shadows.glsl, open_sky.glsl and wind.glsl first. */
 
 #include "tiling_noise.glsl"
 
@@ -45,8 +45,8 @@ float wispsAt(vec2 at, float wide) {
 
 /// The share of the light that the air takes over each meter.
 struct Air {
-    float white;    ///< What falls and what the wind tears off the ground.
-    float fog;      ///< The fog, which has a tint.
+    float white;    ///< What falls, and the snow and the spray that the wind tears off the ground.
+    float fog;      ///< The fog and its dust, which have a tint.
     float indoors;  ///< Of the fog, what lies under a roof too.
 };
 

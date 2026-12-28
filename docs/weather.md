@@ -17,6 +17,7 @@ The weather is one setting of the scene, and everything outdoors follows it. Clo
 
 ## Changing it
 
+In the editor, set it in **World > Weather**: pick one there, from Clear to Sandstorm, or move the sliders. What you set is there at once, in play too.
 
 A behavior asks for other weather in the same place (`ecs/settings/environment.h`), by its name or by its values:
 

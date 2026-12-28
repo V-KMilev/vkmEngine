@@ -61,6 +61,8 @@ They cost a frame little, as the sky is not drawn anew in each: see [how the clo
 - **It stays outdoors.** A room, and the ground under a roof, have none. `fogIndoors` lets a share of it in: set it to 1 for a cave, or for a hall full of smoke.
 - **It hides the sky too,** and a bolt of lightning far off.
 - **It thins higher up.** It is thickest at `fogHeight` and below, and has a third of that `fogFalloff` meters higher. At first these are 0 and 120, so it covers the houses. A place on a mountain top needs a higher `fogHeight`. A falloff of 3 makes a mist that lies low over a meadow and lets the sun through.
+- **A gale whirls it up** over the ground, as thick as it lies.
+- **Its color** is `fogColor`: white for water, darker for smoke, brown for dust. The preset Sandstorm is a gale in a fog of the color of sand.
 
 A preset says how thick it is and which color it has, and leaves the rest as you set it. So pick the preset first, and then a color of your own. In the editor, the color and that rest are under **More** on the Weather card.
 

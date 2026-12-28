@@ -493,6 +493,11 @@ TEST("the air of a clear day hides nothing, and a thicker fog, harder rain and s
     hurricane.windSpeed = blizzard.windSpeed = 30.0f;
     CHECK(sightIn(hurricane) < 100.0f);
     CHECK(sightIn(blizzard) < 25.0f);
+
+    CHECK(hazeIn(fog).dust == 0.0f);
+    CHECK(hazeIn(hurricane).dust == 0.0f);
+    fog.windSpeed = 30.0f;
+    CHECK(hazeIn(fog).dust > hazeIn(fog).fog);
 }
 
 TEST("a gust adds and a lull takes no more than the gusts' share, and the pattern moves with the air") {

@@ -47,7 +47,7 @@ void GLWeather::update(const WeatherData& weather, const ShownClouds& clouds, co
     data.snow    = glm::vec4(weather.ground.snow, ground ? 1.0f : 0.0f, 0.0f, 0.0f);
     data.air     = glm::vec4(haze.falling, haze.blown, weather.wind.strength(), haze.onlyOutdoors());
     data.fog     = glm::vec4(haze.fog, weather.now.fogHeight, 1.0f / weather.now.fogFalloff, haze.indoors);
-    data.tint    = glm::vec4(weather.now.fogColor, 0.0f);
+    data.tint    = glm::vec4(weather.now.fogColor, haze.dust);
     if (weather.lightning.glow > 0.0f) {
         const Lightning::Strike& strike = weather.lightning.strike;
         const glm::vec2 away = strike.from({eye.x, eye.z});

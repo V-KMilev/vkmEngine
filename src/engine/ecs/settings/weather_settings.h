@@ -23,6 +23,7 @@ enum class WeatherPreset : uint8_t {
     Hurricane,
     Snow,
     Blizzard,
+    Sandstorm,
     Count  ///< The number of presets; not a preset.
 };
 
@@ -93,7 +94,7 @@ struct WeatherSettings {
 
 } // namespace Vkm::Engine
 
-VKM_ENUM_NAMES(::Vkm::Engine::WeatherPreset, "Clear", "Cloudy", "Fog", "Rain", "Storm", "Hurricane", "Snow", "Blizzard")
+VKM_ENUM_NAMES(::Vkm::Engine::WeatherPreset, "Clear", "Cloudy", "Fog", "Rain", "Storm", "Hurricane", "Snow", "Blizzard", "Sandstorm")
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WeatherSettings)
     VKM_F(clouds, 0.0f, 1.0f, "How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only")

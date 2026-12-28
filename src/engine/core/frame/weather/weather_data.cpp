@@ -15,7 +15,7 @@ constexpr float RAIN_SIGHT        = 250.0f;
 constexpr float RAIN_SIGHT_DRIVEN = 80.0f;
 constexpr float SNOW_SIGHT        = 150.0f;
 constexpr float SNOW_SIGHT_DRIVEN = 21.0f;
-constexpr float SNOW_SIGHT_BLOWN  = 6.0f;  // Along the ground, through what that wind lifts off it.
+constexpr float BLOWN_SIGHT       = 6.0f;  // Along the ground, through the snow, or in the thickest fog the dust, that such a wind lifts off it.
 constexpr float SPRAY_SIGHT       = 25.0f;
 
 constexpr float LIFTS = 6.0f;   // The wind that begins to lift loose snow, in m/s (Li and Pomeroy 1997).
@@ -102,8 +102,9 @@ WeatherData::Haze WeatherData::haze() const {
     Haze haze;
     haze.falling = now.rain * now.rain * glm::mix(extinctionOver(RAIN_SIGHT), extinctionOver(RAIN_SIGHT_DRIVEN), driven)
         + now.snow * now.snow * glm::mix(extinctionOver(SNOW_SIGHT), extinctionOver(SNOW_SIGHT_DRIVEN), driven);
-    haze.fog     = now.fog * now.fog * now.fog * extinctionOver(FOG_SIGHT);
-    haze.blown   = lifted * std::max(ground.snow * extinctionOver(SNOW_SIGHT_BLOWN), now.rain * extinctionOver(SPRAY_SIGHT));
+    haze.fog     = thick * extinctionOver(FOG_SIGHT);
+    haze.blown   = lifted * std::max(ground.snow * extinctionOver(BLOWN_SIGHT), now.rain * extinctionOver(SPRAY_SIGHT));
+    haze.dust    = lifted * thick * extinctionOver(BLOWN_SIGHT);
     haze.indoors = now.fogIndoors;
     return haze;
 }

@@ -11,7 +11,7 @@ layout(std140, binding = UBO_WEATHER) uniform WeatherBlock {
     vec4 snow;                 ///< x how far snow covers open ground, y 1 where snow_ground.glsl may be read.
     vec4 air;                  ///< The share of the light that it takes over each meter: x what falls, y the snow and the spray that the wind tears off the ground, right over it. z is how near the wind is to the hardest (Wind::strength), 0 to 1, w how much more the open air takes than the air under a roof.
     vec4 fog;                  ///< x the share of the light that it takes over each meter where it is thickest, y the height up to which that is, z what the meters above it are multiplied by to know how far it has thinned, w how much of it lies under a roof too, 0 to 1.
-    vec4 tint;                 ///< rgb the fog's.
+    vec4 tint;                 ///< rgb the fog's, w the share of the light that its dust takes over each meter: what the wind tears off the ground in a fog, right over it.
     vec4 flash;                ///< xyz toward a strike of lightning in the clouds, w how brightly it lights the ground here, 0 for no flash.
     vec4 strike;               ///< xy the way to it along X and Z, in meters, z how bright it is itself, w a number of its own, above 0 for one that falls to the ground and below 0 for one that stays in the clouds.
 } u_weather;

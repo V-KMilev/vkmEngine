@@ -69,6 +69,8 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **The weather at a place** for your code: whether rain or snow falls there or a roof keeps it off, the wind with its gusts, and how wet or white the ground is.
 - **Events** for your code as the weather begins to change and as lightning strikes.
 - **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
+- **A rainbow** opposite a low sun, in a light shower and after a rain.
+- **Fog**, from a mist to one in which you see 15 meters, lit by the sky and by every light through its shadow, low over the ground or high, in the color you give it, and whirled up by a gale, so a sandstorm too - out of houses, unless you let it in.
 - **Rain**, from a drizzle to a hurricane's: drops that slant with the wind and glint before the lamps, splashes, spray, roofs that drip, and ground that darkens, fills with puddles and dries again - dry under a roof, but not under figures and plants.
 - **Snow**, from a few flakes to a blizzard: it whitens what faces up, in patches first, lies up to a meter deep, drifts, and melts again - nobody sinks in.
 - **Tracks** in the snow of whatever moves through it, feet and wheels alike, which new snow fills - each player sees those made near them.

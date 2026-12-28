@@ -23,12 +23,13 @@ struct WeatherData {
         float falling = 0.0f;  ///< Rain and snow.
         float fog     = 0.0f;  ///< Where it is thickest.
         float blown   = 0.0f;  ///< What the wind tears off the ground, right over it: loose snow, or the spray of the rain.
+        float dust    = 0.0f;  ///< The same in a fog, whose color it has.
         float indoors = 0.0f;  ///< WeatherSettings::fogIndoors.
 
         bool any() const { return falling > 0.0f || fog > 0.0f || blown > 0.0f; }
 
         /// How much more of the light a meter of the open air takes than one under a roof.
-        float onlyOutdoors() const { return falling + blown + fog * (1.0f - indoors); }
+        float onlyOutdoors() const { return falling + blown + dust + fog * (1.0f - indoors); }
     };
 
     double          seconds = 0.0;  ///< The moment that this is of, on the world's clock. While a host previews the effects of a still world, it runs on beyond that clock (HostChrome::effectPreview).

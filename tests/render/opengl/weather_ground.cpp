@@ -425,7 +425,62 @@ TEST("none of the snow that a gale blows over a roof shows on its underside, but
     CHECK(outside.underside > 0.7f * outside.post);
 }
 
-TEST("snow whitens what faces up in the open and no wall, and under a roof the ground by its edge alone, less the farther in") {
+TEST("the snow that a gale tears off a roof does not hang under its edge: the air before a wall there does not flash as one walks up to it") {
+    constexpr float WALL = 5.7f;  // The roof ends at 6.
+    Court court(0.5f);
+    court.stand(material(court.screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f), {ROOFED, 2.0f, WALL - 0.1f}, {6.0f, 4.0f, 0.2f});
+    WeatherSettings& weather = court.scene.environment().weather;
+    weather.snow      = 1.0f;
+    weather.windSpeed = Wind::HARDEST;
+    const auto stand = [&](int frame) {
+        Transform& pose = court.scene.get<Transform>(court.eye);
+        pose.position = {ROOFED, 1.7f, WALL + 3.8f - 0.03f * static_cast<float>(frame)};
+        pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    };
+    stand(0);
+    float last = 0.0f, most = 0.0f, brightest = 0.0f;
+    court.screen.play(60, [&](int frame) {
+        // No flake is left to fall, but the ground stays white.
+        if (frame == 1) weather.snow = 0.0f;
+        const float now = luminance(court.screen.picture().mean(Rect::around(pixelOf(court.scene, court.eye, {ROOFED, 1.7f, WALL}), 12)));
+        if (frame > 3) most = std::max(most, std::abs(now - last));
+        if (frame > 2) brightest = std::max(brightest, now);
+        last = now;
+        stand(frame);
+    });
+    std::printf("  the air is %.0f at the brightest, and jumps by %.1f at the most from one frame to the next\n", brightest, most);
+    CHECK(brightest > 20.0f);
+    // The wisps that fly by change it by less than a quarter.
+    CHECK(most < 0.35f * brightest);
+}
+
+TEST("a gale lifts dust of the fog's color off the ground: it glows before what is low, and not before what is high") {
+    struct Seen { glm::vec3 low, high; };
+    // The light of a red fog before a black wall 7 m away, 30 cm and 3 m above the ground.
+    const auto in = [](float windSpeed) {
+        Court court(0.5f);
+        court.stand(material(court.screen.resources(), "test:black", glm::vec3(0.0f), 1.0f, 1.0f), {OPEN, 2.0f, -2.2f}, {6.0f, 4.0f, 0.2f});
+        WeatherSettings& weather = court.scene.environment().weather;
+        weather.fog       = 0.5f;
+        weather.fogColor  = {1.0f, 0.0f, 0.0f};
+        weather.windSpeed = windSpeed;
+        Transform& pose = court.scene.get<Transform>(court.eye);
+        pose.position = {OPEN, 1.0f, 5.0f};
+        pose.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        const Picture frame = court.after(0.0f, 0.0f);
+        const auto at = [&](float height) { return frame.mean(Rect::around(pixelOf(court.scene, court.eye, {OPEN, height, -2.1f}), 6)); };
+        return Seen{at(0.3f), at(3.0f)};
+    };
+    const Seen still = in(0.0f);
+    const Seen gale  = in(Wind::HARDEST);
+    std::printf("  red %.0f low and %.0f high in still air, %.0f and %.0f in a gale, with %.0f of green\n", still.low.x, still.high.x, gale.low.x, gale.high.x, gale.low.y);
+    CHECK_NEAR(still.low.x, still.high.x, 0.1f * still.high.x);
+    // Half as much light again, of which the picture shows a fifth.
+    CHECK(gale.low.x > 1.1f * gale.high.x);
+    CHECK(gale.low.y < 0.1f * gale.low.x);
+}
+
+TEST("snow whitens what faces up in the open and no wall, under a roof the ground by its edge alone, less the farther in, and leaves a figure as it was") {
     const auto left = [](float snow) {
         Court court(0.05f);
         const MaterialHandle dark = material(court.screen.resources(), "test:dark", glm::vec3(0.05f), 0.8f);

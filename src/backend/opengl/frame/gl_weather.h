@@ -39,7 +39,7 @@ struct WeatherUBO {
     glm::vec4                               snow    = glm::vec4(0.0f);  ///< x: WeatherGround::snow. y: 1 where GLSnow::knowsGround(). zw: unused.
     glm::vec4                               air     = glm::vec4(0.0f);  ///< x: Haze::falling. y: Haze::blown. z: Wind::strength(). w: Haze::onlyOutdoors().
     glm::vec4                               fog     = glm::vec4(0.0f);  ///< x: Haze::fog. y: WeatherSettings::fogHeight. z: 1 over WeatherSettings::fogFalloff. w: Haze::indoors.
-    glm::vec4                               tint    = glm::vec4(0.0f);  ///< rgb: WeatherSettings::fogColor. w: unused.
+    glm::vec4                               tint    = glm::vec4(0.0f);  ///< rgb: WeatherSettings::fogColor. w: Haze::dust.
     glm::vec4                               flash   = glm::vec4(0.0f);  ///< xyz: toward the strike in the clouds, of length 1. w: how brightly it lights the eye's place; 0 for no flash.
     glm::vec4                               strike  = glm::vec4(0.0f);  ///< xy: the way to it along X and Z, in meters. z: how bright it is itself. w: a number of its own, above 0 for one that falls to the ground and below 0 for one that stays in the clouds.
 };
