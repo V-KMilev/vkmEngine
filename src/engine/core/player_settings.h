@@ -162,7 +162,7 @@ void showWindow(Platform::Window& window, Platform::FramePacer& pacer, const Win
 
 } // namespace Vkm::Engine
 
-VKM_ENUM_NAMES(::Vkm::Platform::WindowMode, "Fullscreen", "Windowed")
+VKM_ENUM_NAMES(::Vkm::Platform::WindowMode, "Fullscreen", "Borderless", "Windowed")
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::WindowChoices)
     VKM_F(mode)

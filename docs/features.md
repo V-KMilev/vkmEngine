@@ -149,7 +149,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Canvases** that fit any window, with anchors, stacks, elements as large as their words or their children, clipping and scrolling.
 - **Images, shapes and text**, in the engine's font or your own, sharp over a wide range of sizes - the letters of Europe's national Latin alphabets and of Vietnamese.
 - **Buttons, sliders, toggles and choices**, with styles, and **key buttons** that rebind an action on the next press.
-- **Settings screens with no code**: a control tied to one of the player's choices, such as the volumes, the mouse and its inverted look, the field of view, the quality and each graphics option under it, fullscreen, vsync and the frame cap, or a choice of the game's own, such as its crosshair. A slider can show its value as a number in its unit.
+- **Settings screens with no code**: a control tied to one of the player's choices, such as the volumes, the mouse and its inverted look, the field of view, the quality and each graphics option under it, a window, fullscreen or borderless, vsync and the frame cap, or a choice of the game's own, such as its crosshair. A slider can show its value as a number in its unit.
 - **Hints**: a line that says what the element under the pointer does, such as a settings row.
 - **Tabs**: a row of buttons that each show their page and hide the others', such as a settings screen's.
 - **Stats the player can show**: the frame rate and its 1% and 0.1% lows, the mean frame, the CPU's and the GPU's time, the latency from reading the input to showing its picture, and online the ping and the packet loss, in the order a game lists them. Each is the last whole second's, and the lows are the last 1000 frames'.

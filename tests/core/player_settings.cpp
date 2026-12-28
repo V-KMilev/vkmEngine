@@ -57,7 +57,7 @@ TEST("what the player chose is in one file at the next start, a choice the host 
                 choose(player, [](PlayerSettings& chosen) {
                     chosen.showStats                 = true;
                     chosen.fieldOfView               = 1.5f;
-                    chosen.window.mode               = WindowMode::Fullscreen;
+                    chosen.window.mode               = WindowMode::Borderless;
                     chosen.window.vsync              = false;
                     chosen.graphics.occlusionCulling = true;
                     chosen.graphics.setQuality(GraphicsPreset::Low);
@@ -80,7 +80,7 @@ TEST("what the player chose is in one file at the next start, a choice the host 
     CHECK(findNamed(read.buses, "Music")->value == 0.25f);
     REQUIRE(findNamed(read.choices, "Crosshair"));
     CHECK(findNamed(read.choices, "Crosshair")->value == 2.0f);
-    CHECK(read.window.mode == WindowMode::Fullscreen);
+    CHECK(read.window.mode == WindowMode::Borderless);
     CHECK(read.window.vsync == false);
     CHECK(read.window.frameCap == 144);
     CHECK(read.graphics.quality == GraphicsPreset::Low);

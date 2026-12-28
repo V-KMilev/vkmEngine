@@ -64,7 +64,7 @@ TEST("each control of a settings screen shows what the player chose, a quantity 
     const EntityId canvas = UI::canvas(scene, "Settings");
     float y = 0.0f;
     const auto next = [&](float width) {
-        y += 60.0f;
+        y += 50.0f;
         return topLeft({100.0f, y}, {width, 40.0f});
     };
     const auto named = [&](EntityId control, Choice choice, const char* name) {
@@ -96,6 +96,8 @@ TEST("each control of a settings screen shows what the player chose, a quantity 
     const EntityId fov       = steps(Choice::FieldOfView, {"60", "75", "90", "WIDE"});
     const EntityId cap       = steps(Choice::FrameCap, {"30", "60", "144", "NONE"});
     const EntityId crosshair = steps(Choice::Game, {"TICKS", "DOT", "RING"}, "Crosshair");
+    const EntityId window    = steps(Choice::Fullscreen, {"WINDOW", "FULLSCREEN", "BORDERLESS"});
+    const EntityId filling   = toggle(Choice::Fullscreen);
     // One with no readout leaves its own text alone.
     const EntityId bare = UI::slider(scene, canvas, next(400.0f), 0.0f, 1.0f, 0.0f);
     scene.add(bare, UIText{}).text = "QUIET";
@@ -151,6 +153,8 @@ TEST("each control of a settings screen shows what the player chose, a quantity 
         {"fov",       fov,       "75 70\xC2\xB0"},
         {"cap",       cap,       "NONE \xE2\x80\x93"},
         {"crosshair", crosshair, "RING"},
+        {"window",    window,    "WINDOW"},
+        {"filling",   filling,   "OFF"},
     });
 
     for (const EntityId control : {master, effects, radio}) {
@@ -159,7 +163,7 @@ TEST("each control of a settings screen shows what the player chose, a quantity 
     }
     for (const EntityId control : {vsync, invert, ghosts, weather}) screen.click(screen.middleOf(control));
     for (const EntityId control : {quality, cap, crosshair}) screen.click(screen.middleOf(scene.get<UIChoice>(control).back));
-    screen.click(screen.middleOf(scene.get<UIChoice>(fov).next));
+    for (const EntityId control : {fov, window, window}) screen.click(screen.middleOf(scene.get<UIChoice>(control).next));
     // What the project does not list stays as it was.
     check({
         {"master",    master,    "0.75 75%"},
@@ -174,10 +178,13 @@ TEST("each control of a settings screen shows what the player chose, a quantity 
         {"fov",       fov,       "90 90\xC2\xB0"},
         {"cap",       cap,       "144 144 FPS"},
         {"crosshair", crosshair, "DOT"},
+        {"window",    window,    "BORDERLESS"},
+        {"filling",   filling,   "ON"},
     });
     const PlayerSettings& chosen = player.settings();
     CHECK(chosen.volume == 0.75f);
     CHECK(Reflect::same(chosen.buses, {{"Music", 0.5f}, {"Effects", 0.75f}}));
+    CHECK(chosen.window.mode == WindowMode::Borderless);
     CHECK(chosen.window.vsync == true);
     CHECK(chosen.invertY);
     CHECK(Reflect::same(chosen.choices, {{"Ghosts", 0.0f}, {"Crosshair", 1.0f}}));

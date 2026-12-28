@@ -32,7 +32,7 @@ struct UISetting {
         Reflections,       ///< RenderSettings::ssr.
         Bloom,             ///< RenderSettings::bloom.
         RenderScale,       ///< RenderSettings::renderScale in percent. A quantity.
-        Fullscreen,        ///< 1 fullscreen, 0 in a window.
+        Fullscreen,        ///< 0 in a window, 1 fullscreen, 2 borderless.
         VSync,             ///< 1 on, 0 off.
         FrameCap,          ///< WindowChoices::frameCap, frames a second at most, 0 for none. A quantity.
         ShowStats,         ///< PlayerSettings::showStats: 1 shows each UIStats, 0 hides them.

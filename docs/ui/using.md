@@ -127,7 +127,7 @@ A `UISetting` on a slider, a toggle or a choice ties it to one of the choices th
 | `Reflections` | 1 on, 0 off: the screen-space reflections |
 | `Bloom` | 1 on, 0 off |
 | `RenderScale` | the scene's resolution in percent of the view's, from 50 to 100 |
-| `Fullscreen` | 1 fullscreen, 0 in a window |
+| `Fullscreen` | 0 in a window, 1 fullscreen, 2 borderless ([what they are](../render/using.md)). A toggle, or a choice of two options, offers the first two |
 | `VSync` | 1 on, 0 off. On, no picture tears, and what the player does shows about two refreshes later; a player who wants a shorter latency turns it off ([from input to picture](../core/frame.md#from-input-to-picture)) |
 | `FrameCap` | frames a second at most, 0 for none; none until the player chooses. The loading screen is not held to it |
 | `ShowStats` | 1 shows each `UIStats`, 0 hides them; off until the player chooses |

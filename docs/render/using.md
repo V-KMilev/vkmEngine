@@ -31,7 +31,7 @@ Four effects are the project's to allow: ambient occlusion, reflections, bloom a
 | A player's choice, from their file or a game | The game's value | A warning in the log |
 | The game's code | What it was before | An assert, and a warning |
 
-**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. Until its player chooses otherwise, a packaged game opens fullscreen and one you are making opens in a window, both with vsync. The players of `vkm run --players` always get a window each (`vkm_runtime --windowed`).
+**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. Until its player chooses otherwise, a packaged game opens fullscreen and one you are making opens in a window, both with vsync. Fullscreen and borderless both fill the monitor. A fullscreen game is minimized when the player goes to another window, and rests then, at one frame for each refresh of the display. A borderless one stays on its monitor and draws on, as a game in a window does, and the other window can lie over it. The players of `vkm run --players` always get a window each (`vkm_runtime --windowed`).
 
 **Debug views** (`RenderMode`) show one part of the picture, such as the lighting alone or the normals. The editor has them in its view, and a run shows one with `vkm_runtime --view "Lighting Only"`, by the name that the editor lists.
 

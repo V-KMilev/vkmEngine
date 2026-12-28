@@ -11933,7 +11933,7 @@
         },
         "UIHint": {
           "line": 183,
-          "text": "Fill the whole screen, or play in a window beside your other ones."
+          "text": "A window beside your other ones, or the whole screen. Borderless stays on it while you use another monitor."
         },
         "UIImage": {
           "color": [
@@ -17466,8 +17466,9 @@
           "index": 0,
           "next": 266,
           "options": [
-            "WINDOW",
-            "FULLSCREEN"
+            "WINDOWED",
+            "FULLSCREEN",
+            "BORDERLESS"
           ],
           "text": 225
         },

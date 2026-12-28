@@ -283,7 +283,7 @@ void setImGuiInput(const InputOwnership& input, const Platform::Window& window) 
     ImGuiConfigFlags& flags = ImGui::GetIO().ConfigFlags;
     setFlag(flags, ImGuiConfigFlags_NoMouse, input.pointer == PointerOwner::Captured);
     setFlag(flags, ImGuiConfigFlags_NavEnableKeyboard, !input.gameHasKeyboard());
-    setFlag(flags, ImGuiConfigFlags_ViewportsEnable, window.mode() != Platform::WindowMode::Fullscreen);
+    setFlag(flags, ImGuiConfigFlags_ViewportsEnable, window.mode() == Platform::WindowMode::Windowed);
     setFlag(flags, ImGuiConfigFlags_NoMouseCursorChange, window.cursorMode() != Platform::CursorMode::Normal);
 }
 
