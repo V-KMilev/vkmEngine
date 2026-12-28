@@ -86,12 +86,13 @@ inline void leafFromJson(const nlohmann::json& j, char (&v)[N]) {
 struct PlainData {
     static constexpr bool KEEPS_WRONG_FIELDS = false;
 
-    bool silent = false;  ///< Logs nothing of what does not read.
+    const char* source = "";     ///< The file, for the warnings.
+    bool        silent = false;  ///< Logs nothing of what does not read.
 
-    /// Says that an enum has no value called @p name, so its field stays as it was.
-    void unknownName(const std::string& name) const {
+    /// Says that the enum at @p path has no value called @p name, so it stays as it was.
+    void unknownName(const char* path, const std::string& name) const {
         if (silent) return;
-        LOG_WARNING_C("IO", "No enumerator called '%s' in this build; leaving the field at its default", name.c_str());
+        LOG_WARNING_C("IO", "%s: '%s' has no choice called '%s' in this build; leaving it as it was", source, path, name.c_str());
     }
 };
 
@@ -99,12 +100,14 @@ struct PlainData {
  * @brief Read an enumerator by its name.
  *
  * One that this build lacks goes to the context's unknownName() and leaves @p v as it was, and the answer is false.
+ *
+ * @param path The field's path, as childPath() makes it.
  */
 template<typename E, typename Ctx>
-bool enumFromJson(const nlohmann::json& j, E& v, const Ctx& ctx) {
+bool enumFromJson(const nlohmann::json& j, E& v, const Ctx& ctx, const char* path) {
     const std::string name = j.get<std::string>();
     if (Reflect::enumFromNameChecked(name, v)) return true;
-    ctx.unknownName(name);
+    ctx.unknownName(path, name);
     return false;
 }
 
@@ -114,11 +117,6 @@ inline nlohmann::json leafToJson(E v) {
     static_assert(std::is_enum_v<E>, "a leaf is a number, string, glm value, char buffer or named enum");
     return Reflect::enumName(v);
 }
-template<typename E>
-inline void leafFromJson(const nlohmann::json& j, E& v) {
-    static_assert(std::is_enum_v<E>, "a leaf is a number, string, glm value, char buffer or named enum");
-    enumFromJson(j, v, PlainData{});
-}
 
 /**
  * @brief The context for plain data in a project's own file.
@@ -127,8 +125,6 @@ inline void leafFromJson(const nlohmann::json& j, E& v) {
  */
 struct OwnFile : PlainData {
     static constexpr bool KEEPS_WRONG_FIELDS = true;
-
-    const char* source = "";  ///< The file, for the warnings.
 };
 
 template<typename T, typename Ctx>
@@ -268,7 +264,7 @@ template<typename V, typename Ctx>
 bool elementFromJson(const nlohmann::json& j, V& element, const Ctx& ctx, const std::string& path) {
     if constexpr (Ctx::KEEPS_WRONG_FIELDS) {
         try {
-            valueFromJson(j, element, PlainData{ctx.silent}, nullptr);
+            valueFromJson(j, element, PlainData{ctx.source, ctx.silent}, path.c_str());
         } catch (const nlohmann::json::exception&) {
             if (!ctx.silent) LOG_WARNING_C("IO", "%s: '%s' holds a value of the wrong type; leaving it out", ctx.source, path.c_str());
             return false;
@@ -312,7 +308,7 @@ void valueFromJson(const nlohmann::json& j, V& val, const Ctx& ctx, const char* 
     } else if constexpr (Reflect::IsOptional<V>::value) {
         typename V::value_type item{};
         if constexpr (std::is_enum_v<typename V::value_type>) {
-            if (!enumFromJson(j, item, ctx)) return;
+            if (!enumFromJson(j, item, ctx, field)) return;
         } else {
             valueFromJson(j, item, ctx, field);
         }
@@ -320,7 +316,7 @@ void valueFromJson(const nlohmann::json& j, V& val, const Ctx& ctx, const char* 
     } else if constexpr (Reflect::IS_REFLECTED<V>) {
         loadFields(j, val, ctx, field);
     } else if constexpr (std::is_enum_v<V>) {
-        enumFromJson(j, val, ctx);
+        enumFromJson(j, val, ctx, field);
     } else {
         leafFromJson(j, val);
     }

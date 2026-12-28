@@ -68,7 +68,7 @@ struct RowLookup {
     }
 
     // Said once for the whole file (SceneSerializer::UnreadKeys).
-    void unknownName(const std::string&) const {}
+    void unknownName(const char*, const std::string&) const {}
 };
 
 struct NameGathering {
@@ -87,7 +87,7 @@ struct NameGathering {
 
     void entityFromJson(const nlohmann::json&, EntityId&) const {}
 
-    void unknownName(const std::string&) const {}
+    void unknownName(const char*, const std::string&) const {}
 };
 
 template <typename T>

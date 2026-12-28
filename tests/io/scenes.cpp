@@ -267,6 +267,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
     }
     CHECK(unsaid == std::vector<std::string>{});
     CHECK(countInLog("Unknown ") == static_cast<int>(unknown.size()));
+    CHECK(countInLog("has no choice called") == 0);
 
     CHECK(!resources.findByName<MeshAsset>("cube"));
     CHECK(scene.get<LOD>(scene.liveAt(3)).levels[0].fromDistance == 5.0f);

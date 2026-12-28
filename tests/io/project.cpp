@@ -118,7 +118,7 @@ TEST("a project opens without what does not read in its file, and a save leaves 
         "fonts": ["assets/fonts/title.ttf", 5],
         "splash": [{"image": "logo/a.png", "seconds": 2, "note": "first"}, {"image": "logo/b.png", "seconds": "long"}, {"image": "logo/c.png"}],
         "loading": {"picture": "loading/square.jpg", "tips": ["Look up"]},
-        "render": {"bloom": false, "gtao": "yes", "gradingStrenght": 0.5}})");
+        "render": {"bloom": false, "gtao": "yes", "tonemap": "Cinema", "gradingStrenght": 0.5}})");
     writeText(root / Project::FILE, written.dump(4));
     const std::optional<Project> projectRead = loadProject(root);
     REQUIRE(projectRead);
@@ -129,6 +129,7 @@ TEST("a project opens without what does not read in its file, and a save leaves 
     CHECK(countInLog("project.json: 'fonts.1' holds a value of the wrong type") == 1);
     CHECK(countInLog("project.json: 'splash.1' holds a value of the wrong type") == 1);
     CHECK(countInLog("holds a value of the wrong type") == 4);
+    CHECK(countInLog("project.json: 'render.tonemap' has no choice called 'Cinema'") == 1);
     CHECK(countInLog("Action 'Jump' binds \"Spcae\", which is no key or button; skipped") == 1);
     CHECK(countInLog("Action 'Fire' has no binding that can be read; left out") == 1);
     CHECK(projectRead->name == "Keeper");
@@ -141,6 +142,7 @@ TEST("a project opens without what does not read in its file, and a save leaves 
     // The save reads the file again, and the warnings about it have been given.
     CHECK(countInLog("is no key that this engine reads") == 5);
     CHECK(countInLog("holds a value of the wrong type") == 4);
+    CHECK(countInLog("has no choice called") == 1);
     CHECK(countInLog("which is no key or button") == 1);
     CHECK(countInLog("seats") == 1);
 

@@ -134,7 +134,7 @@ TEST("a setting out of its range is held to it, and one that cannot be taken cos
     CHECK(!read.graphics.msaaSamples.has_value());
     CHECK(read.graphics.renderScale == 0.75f);
     CHECK(countInLog("holds a value of the wrong type") == 5);
-    CHECK(countInLog("No enumerator called 'Sideways'") == 1);
+    CHECK(countInLog(file.string() + ": 'window.mode' has no choice called 'Sideways'") == 1);
     CHECK(countInLog("counts as not chosen") == 1);
 
     choose(damaged, [](PlayerSettings& chosen) {

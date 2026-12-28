@@ -133,7 +133,7 @@ MaterialAsset materialFromJson(
 ) {
     // An enumerator that this build does not have also reads as the default.
     MaterialAsset m;
-    ReflectJson::loadFields(src, m, ReflectJson::PlainData{});
+    ReflectJson::loadFields(src, m, ReflectJson::PlainData{name.c_str()});
 
     // What materialToJson writes when every map has a name. Any other key is unknown.
     static const nlohmann::json s_shape = [] {

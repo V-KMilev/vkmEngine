@@ -57,7 +57,8 @@ TerrainAsset flatGround() {
 TEST("a material and a terrain load with what they name, and a shipped game loads them from their cooked files") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/red.png", 1, 1, 4, {255, 0, 0, 255});
-    writeText(root / "assets/paint.material", R"({"roughness": 0.25, "textures": {"albedo": "assets/red.png"}})");
+    // With two keys and a choice that this build does not have.
+    writeText(root / "assets/paint.material", R"({"roughness": 0.25, "type": "Glas", "water": "Body", "textures": {"albedo": "assets/red.png", "normal": "", "glow": ""}})");
     // The engine's sphere as a plant's mesh, with a detail level that its settings ask for.
     fs::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, root / "assets/bush.glb");
     writeText(root / "assets/bush.glb.import", R"({"lods": {"mesh0": [0.5]}})");
@@ -93,6 +94,7 @@ TEST("a material and a terrain load with what they name, and a shipped game load
         CHECK(countInLog("Material 'assets/paint.material': its 'water'") == 1);
         CHECK(countInLog("Material 'assets/paint.material': its 'textures.glow'") == 1);
         CHECK(countInLog("schema drift") == 2);
+        CHECK(countInLog("assets/paint.material: 'type' has no choice called 'Glas'") == 1);
         REQUIRE(awaitAsyncLoads(resources));
     }
 
