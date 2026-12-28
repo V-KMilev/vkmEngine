@@ -47,7 +47,9 @@ A character's steps and landings need no code. Give the ground what it sounds li
 
 `FootstepSystem` plays the ground under the feet at each marker, and as the character lands out of the air (`CharacterController::airborne`), so a step off a curb is no landing. Every end of a network game hears every character. A ground without a sound is silent, and so is a character without `Footsteps`.
 
-**For your own rules,** leave `Footsteps` off and listen to what it listens to: `AnimationEvent` for a step and `LandingEvent` for a landing, with `groundSoundAt` (`ecs/component/audio/ground_sound.h`) for what is underfoot. A landing says how hard it was, so a behavior can also listen beside it, for a grunt, dust or a fall's damage:
+**In snow,** steps and landings sound of snow, with recordings that come with the engine. That is where [snow](../weather/using.md#the-snow) covers at least half of the ground, and nothing with a collider stands over it. A ground without a sound stays silent there too. A scene that mutes its weather, with `AcousticsSettings::weather` at 0, hears the ground's own sounds.
+
+**For your own rules,** leave `Footsteps` off and listen to what it listens to: `AnimationEvent` for a step and `LandingEvent` for a landing, with `groundSoundAt` (`ecs/component/audio/ground_sound.h`) for what is underfoot and `weatherAt` for the snow on it. A landing says how hard it was, so a behavior can also listen beside it, for a grunt, dust or a fall's damage:
 
 ```cpp
 subscribe([this](const LandingEvent& landing) {

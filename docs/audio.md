@@ -8,7 +8,7 @@ Audio plays a game's sounds. A sound comes from a place in the world and is hear
 - **An `AudioSource`** is a component that plays one clip from where its entity is, like a loudspeaker that you put somewhere. It plays one sound at a time.
 - **An `AudioListener`** is the ear. The world is heard from where its entity is. Most games put it on the character or leave it out, and then the camera hears.
 - **A one-shot** is a sound that needs no entity, such as a bang. Your code asks for it at a place, and it plays once.
-- **Footsteps** are heard with no code: a `GroundSound` says what a ground sounds like, and `Footsteps` on a character plays it at its clips' markers and as it lands.
+- **Footsteps** are heard with no code: a `GroundSound` says what a ground sounds like, and `Footsteps` on a character plays it at its clips' markers and as it lands. In snow, a step sounds of snow.
 - **Spatial or flat.** A spatial sound fades with distance and comes from one side. A flat sound is the same everywhere, for music and menus.
 - **A voice** is one sound that is being played. There is a limit to how many play at once, and a sound with a higher priority keeps its voice.
 - **Acoustics** shape a sound by the world around it. Walls muffle it, and a hall makes it ring. The engine works this out from the colliders, so you author nothing.

@@ -118,7 +118,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Sounds** from wav, mp3 and flac - decoded whole, no streaming.
 - **Sources and a listener**, positioned with rolloff, or flat for music.
 - **One-shots** with no entity, at a place or flat, as a menu's click, with pitch and volume variation.
-- **Footsteps and landings** that sound like the ground they fall on, with no code.
+- **Footsteps and landings** that sound like the ground they fall on, or the snow on it, with no code.
 - **The player's volumes**: the master one, and one for each of the game's buses under it, such as the music's, set from a game's menu and kept between runs.
 - **Walls that dampen and rooms that echo**, from the world's colliders - one reverb, the listener's room.
 - **Priorities**, stops that never click, and a silent run with no device - 128 voices by default.
