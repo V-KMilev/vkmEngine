@@ -8,6 +8,7 @@
 #include "editor_state.h"
 #include "session/play_session.h"
 #include "core/frame/live_particles.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/style/editor_icons.h"
@@ -50,7 +51,7 @@ void drawEffectPreviewControls(HostChrome::EffectPreview& effects) {
     ImGui::SameLine(0, gap);
     ImGui::AlignTextToFramePadding();
     checkbox("All", &effects.all);
-    ImGui::SetItemTooltip("Every emitter in the scene, not only the selection and what is under it. A burst fires for the selection alone");
+    itemTip("Every emitter in the scene, not only the selection and what is under it. A burst fires for the selection alone");
 }
 
 void drawEmission(Rows<ParticleEmitter>& c) {

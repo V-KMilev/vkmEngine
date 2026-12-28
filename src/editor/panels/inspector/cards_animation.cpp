@@ -16,6 +16,7 @@
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/skeleton_asset.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
@@ -189,7 +190,7 @@ void drawCard(Rows<BoneSocket>& c, CardContext& card) {
 
     // BoneSocketSystem writes the Transform from the offset.
     sectionLabel("Offset");
-    ImGui::SetItemTooltip("%s", c.infoOf<&BoneSocket::offset>().tip);
+    itemTip("%s", c.infoOf<&BoneSocket::offset>().tip);
     c.nested<&BoneSocket::offset>([&](Rows<Transform>& offset) {
         transformRows(offset, card.memory.socketEuler, card.id);
     });

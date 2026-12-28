@@ -15,6 +15,7 @@
 #include <imgui.h>
 #include <nlohmann/json.hpp>
 
+#include "ui/style/editor_tips.h"
 #include "undo/component_commands.h"
 #include "undo/component_edit.h"
 #include "undo/prefab_overrides.h"
@@ -75,7 +76,7 @@ bool pickPrefab(CardMemory& memory, std::string& path) {
         for (const std::string& name : memory.prefabs) rows.push_back({name, name == path});
         return rows;
     }, EditorIcon::Prefab);
-    if (!path.empty()) ImGui::SetItemTooltip("%s", path.c_str());
+    if (!path.empty()) itemTip("%s", path.c_str());
 
     bool dropped = false;
     if (ImGui::BeginDragDropTarget()) {

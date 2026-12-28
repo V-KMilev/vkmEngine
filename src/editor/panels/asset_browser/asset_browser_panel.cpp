@@ -24,6 +24,7 @@
 #include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -157,17 +158,17 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     if (kind) {
         flowTo(pillSize(kind->action.label).x);
         if (ImGui::Button(kind->action.label)) runVerb(ec, *kind);
-        ImGui::SetItemTooltip("%s", kind->action.hint);
+        itemTip("%s", kind->action.hint);
         if (m_kind == AssetType::Material) {
             constexpr const char* FROM_FOLDER = "From Folder...";
             flowTo(pillSize(FROM_FOLDER).x);
             if (ImGui::Button(FROM_FOLDER)) openMaterialFolder();
-            ImGui::SetItemTooltip("Build a material from each set of maps in a folder, named the usual way, and open the first");
+            itemTip("Build a material from each set of maps in a folder, named the usual way, and open the first");
         }
         constexpr const char* UNUSED = "Unused";
         flowTo(pillSize(UNUSED).x);
         toggleChip(UNUSED, &m_unusedOnly, EditorStyle::ACCENT);
-        ImGui::SetItemTooltip("Only what nothing in this scene uses");
+        itemTip("Only what nothing in this scene uses");
     }
 
     const float glyph   = ImGui::GetTextLineHeight();
@@ -190,7 +191,7 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     drawEditorIcon(ImGui::GetWindowDrawList(), EditorIcon::Texture, center, glyph * 0.40f, ink);
     ImGui::SameLine(0.0f, gap);
     trackSlider("##tileSize", &m_cell, MIN_CELL, MAX_CELL, sizeWidth);
-    ImGui::SetItemTooltip("Tile size; Ctrl+wheel over the tiles too");
+    itemTip("Tile size; Ctrl+wheel over the tiles too");
 }
 
 void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
@@ -292,7 +293,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         ImGui::TextUnformatted(prefab.caption.c_str());
         ImGui::EndDragDropSource();
     }
-    ImGui::SetItemTooltip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
+    itemTip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
     if (faceHovered && !ec.input.playing && renameKeyPressed()) m_modals.openRename({}, {}, prefab.path);
     if (ImGui::BeginPopupContextItem("##tilectx")) {
         drawPrefabMenu(ec, prefab.path);
@@ -302,7 +303,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         EditorActions::placePrefab(ec, prefab.path, ec.state.shell.viewAim);
     }
     clippedLine(prefab.caption.c_str(), face, false);
-    ImGui::SetItemTooltip("%s", prefab.path.c_str());
+    itemTip("%s", prefab.path.c_str());
     ImGui::EndGroup();
     ImGui::PopID();
     return built;

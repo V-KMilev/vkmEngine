@@ -28,6 +28,7 @@
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "system/render/render_system.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine {
 
@@ -103,7 +104,7 @@ void drawShadows(Rows<RenderSettings>& rows) {
 void drawReset(RenderSettings& settings) {
     ImGui::Spacing();
     if (ImGui::Button("Reset to Defaults", ImVec2(-1, 0))) settings = RenderSettings{};
-    ImGui::SetItemTooltip("Reset every render setting");
+    itemTip("Reset every render setting");
 }
 
 } // namespace
@@ -161,7 +162,7 @@ void RenderSettingsPanel::drawGrading(EditorContext& ec, Rows<RenderSettings>& r
             rows.value().gradingLut = EngineImages::NEUTRAL_GRADING.name;
             rows.edited<&RenderSettings::gradingLut>();
         }
-        ImGui::SetItemTooltip("The engine's neutral table, copied into the project, to grade a screenshot with");
+        itemTip("The engine's neutral table, copied into the project, to grade a screenshot with");
     }
     ImGui::BeginDisabled(rows.value().gradingLut.empty());
     rows.row<&RenderSettings::gradingStrength>("%.2f");

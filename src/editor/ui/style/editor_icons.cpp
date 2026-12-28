@@ -17,6 +17,7 @@
 #include "base/utf8.h"
 #include "ui/style/editor_fonts.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine {
 
@@ -288,7 +289,7 @@ bool markButton(const char* idStr, const char* tooltip, float size, const ImVec4
         : ImGui::GetStyleColorVec4(ImGuiCol_Text);
     mark(ImGui::GetWindowDrawList(), center, ImGui::GetColorU32(shown));
 
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    if (tooltip) itemTip("%s", tooltip);
     return pressed;
 }
 

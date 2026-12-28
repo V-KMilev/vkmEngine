@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include "session/play_session.h"
+#include "ui/style/editor_tips.h"
 #include "undo/component_edit.h"
 #include "core/frame_context.h"
 #include "ecs/component/scene/hierarchy.h"
@@ -512,7 +513,7 @@ void HierarchyPanel::drawEntityContextMenu(EditorContext& ec, EntityId entity) {
     commandItem(ec, "Duplicate", EditorCommand::Duplicate);
     commandItem(ec, "Delete", EditorCommand::DeleteEntity);
     commandItem(ec, "Save as Prefab", EditorCommand::SaveAsPrefab);
-    if (ec.play.isPlaying()) ImGui::SetItemTooltip("Stop the play session to save a prefab");
+    if (ec.play.isPlaying()) itemTip("Stop the play session to save a prefab");
     commandItem(ec, "Group", EditorCommand::GroupSelection);
     if (canRun(ec, EditorCommand::Unparent)) commandItem(ec, "Unparent", EditorCommand::Unparent);
 }

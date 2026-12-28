@@ -18,6 +18,7 @@
 #include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
@@ -206,7 +207,7 @@ void ConsolePanel::drawLog() {
 
 void ConsolePanel::drawLogBar() {
     searchField("##search", m_search, sizeof(m_search), EditorStyle::px(EditorStyle::SEARCH_WIDTH));
-    if (!m_tail.path().empty()) ImGui::SetItemTooltip("%s", m_tail.path().string().c_str());
+    if (!m_tail.path().empty()) itemTip("%s", m_tail.path().string().c_str());
     drawLevelChips();
     filterLines();
 
@@ -243,7 +244,7 @@ void ConsolePanel::drawLevelChips() {
                 m_shown[level] = m_shown[static_cast<size_t>(to)];
             }
         }
-        if (tip) ImGui::SetItemTooltip("%s", tip);
+        if (tip) itemTip("%s", tip);
     };
     chip("Debug", Log::Level::Debug, Log::Level::Debug, "The engine's chatter");
     chip("Info", Log::Level::Info, Log::Level::Info, nullptr);

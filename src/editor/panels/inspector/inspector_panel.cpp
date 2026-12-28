@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 
+#include "ui/style/editor_tips.h"
 #include "undo/component_edit.h"
 #include "undo/component_commands.h"
 #include "undo/prefab_overrides.h"
@@ -91,7 +92,7 @@ void drawOpening(const Project& project) {
 
 void drawSelectionCount(size_t selected) {
     ImGui::TextDisabled("%zu selected - an edit reaches each that has the component", selected);
-    ImGui::SetItemTooltip(
+    itemTip(
         "The cards are the active entity's; a value the others hold differently shows a dash. Lists, "
         "entity fields, the name, Ragdoll and a behavior's card act on it alone."
     );
@@ -185,7 +186,7 @@ void InspectorPanel::drawIdentityHeader(EditorContext& ec, EntityId id) {
     inlineIcon(entityIconKind(scene, id), ih, ImGui::GetColorU32(EditorStyle::ACCENT));
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
         const std::string wire = wireIdentity(scene, id);
-        ImGui::SetTooltip("#%u%s%s", id.slot(), wire.empty() ? "" : "\n", wire.c_str());
+        itemTip("#%u%s%s", id.slot(), wire.empty() ? "" : "\n", wire.c_str());
     }
     ImGui::SameLine();
 
@@ -223,7 +224,7 @@ void InspectorPanel::drawIdentityHeader(EditorContext& ec, EntityId id) {
     }
     ImGui::SameLine(ImGui::GetContentRegionMax().x - addW);
     if (ImGui::Button(add, ImVec2(addW, 0.0f))) ImGui::OpenPopup("##AddComp");
-    ImGui::SetItemTooltip("Add a component or a behavior to what is selected");
+    itemTip("Add a component or a behavior to what is selected");
     drawAddComponentMenu(ec, id);
 }
 
@@ -298,17 +299,17 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
     const char* applyTip = "Write this instance over its prefab, overrides, additions and all: every instance takes them";
     if (unbuilt) applyTip = "The prefab could not be opened, so there is nothing to write over it";
     if (playing) applyTip = "Stop the play session first";
-    ImGui::SetItemTooltip("%s", applyTip);
+    itemTip("%s", applyTip);
     ImGui::SameLine();
     ImGui::BeginDisabled(instance.overrides.empty());
     if (ImGui::Button("Revert All")) {
         PrefabOverrides::revertAll(ec, root);
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Drop every override. What was added to the instance stays");
+    itemTip("Drop every override. What was added to the instance stays");
     ImGui::SameLine();
     if (ImGui::Button("Unpack")) chosen = InstanceChoice::Unpack;
-    ImGui::SetItemTooltip("Keep these entities as they are, no longer an instance of the prefab");
+    itemTip("Keep these entities as they are, no longer an instance of the prefab");
     ImGui::EndDisabled();
     return chosen;
 }
@@ -358,13 +359,13 @@ void InspectorPanel::drawPrefabSection(EditorContext& ec, EntityId id) {
 
         drawPropertyLabel("Source");
         ImGui::TextWrapped("%s", instance.source.c_str());
-        ImGui::SetItemTooltip("%s", instance.source.c_str());
+        itemTip("%s", instance.source.c_str());
         chosen = drawInstanceButtons(ec, root, instance);
 
         if (root != id) {
             drawPropertyLabel("Root");
             if (ImGui::Button(entityName(scene, root))) state.document.selection.select(root);
-            ImGui::SetItemTooltip("Select the instance root");
+            itemTip("Select the instance root");
         }
         noteOverrides(scene, id, root);
     }

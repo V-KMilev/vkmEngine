@@ -17,6 +17,7 @@
 #include "resource/asset_ref.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/field_label.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 
 namespace Vkm::Engine {

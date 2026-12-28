@@ -10,6 +10,7 @@
 #include "preview/preview_cache.h"
 #include "ui/asset/asset_search.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
 #include "ui/widgets/surfaces.h"
@@ -81,13 +82,13 @@ int slotTiles(
         ImGui::BeginGroup();
         if (tile("tile", look, face, row.selected)) picked = i;
         if (!none && !loaded) {
-            ImGui::SetItemTooltip("%s\nNot loaded yet: picking it loads it", row.name.c_str());
+            itemTip("%s\nNot loaded yet: picking it loads it", row.name.c_str());
         } else if (!none) {
-            ImGui::SetItemTooltip("%s", row.name.c_str());
+            itemTip("%s", row.name.c_str());
         }
         const std::string caption = none ? std::string("None") : assetCaption(row.name);
         clippedLine(caption.c_str(), face, !none && !loaded);
-        if (!none) ImGui::SetItemTooltip("%s", row.name.c_str());
+        if (!none) itemTip("%s", row.name.c_str());
         ImGui::EndGroup();
         ImGui::PopID();
     });

@@ -25,6 +25,7 @@
 #include "ui/editor_dialogs.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/surfaces.h"
 #include "ui/widgets/text_lines.h"
 
@@ -255,7 +256,7 @@ float AssetEditors::drawTab(size_t i, float x, const TabStrip& strip, Closing& c
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InvisibleButton("##tab", ImVec2(max.x - min.x, max.y - min.y))) m_shown = i;
     if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Middle)) closing.one = i;
-    ImGui::SetItemTooltip("%s", tab.name.c_str());
+    itemTip("%s", tab.name.c_str());
     // IsItemHovered() would be false while the pointer is on the cross.
     const bool over = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(min, max);
     if (isShown || over) tabPill(dl, ImVec2(min.x, strip.top), ImVec2(max.x, strip.bottom), isShown);

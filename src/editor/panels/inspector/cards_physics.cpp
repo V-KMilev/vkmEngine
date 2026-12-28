@@ -35,6 +35,7 @@
 #include "resource/resource_manager.h"
 #include "system/physics/authoring/collider_fit.h"
 #include "system/physics/authoring/ragdoll_build.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/physics_layer_widgets.h"
@@ -181,7 +182,7 @@ void drawFitRows(Rows<Collider>& c, CardContext& card) {
     const bool make = ImGui::Button("Make Mesh Collider", ImVec2(-1.0f, 0.0f));
     ImGui::EndDisabled();
     if (!fits) {
-        ImGui::SetItemTooltip(
+        itemTip(
             "The mesh is turned or slanted under this entity, which a mesh collider cannot hold.\n"
             "Put the Rigidbody and the Collider on the mesh's own entity, or use Fit to Mesh"
         );
@@ -444,7 +445,7 @@ void drawCard(Rows<Ragdoll>& c, CardContext& card) {
     showRagdollBones(c, bones);
     // Before the search for the rig, which Clear does not need.
     if (ImGui::Button("Clear", ImVec2(-1.0f, 0.0f))) pending = Pending::Clear;
-    ImGui::SetItemTooltip("Remove the ragdoll and its bones together");
+    itemTip("Remove the ragdoll and its bones together");
 
     const EntityId  rigNode = ragdollRig(card.scene(), card.id);
     const Animator* rig     = card.scene().tryGet<Animator>(rigNode);

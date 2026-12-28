@@ -22,6 +22,7 @@
 #include "ui/widgets/text_lines.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/rows.h"
 
 #include "view/camera_controller_system.h"
@@ -240,7 +241,7 @@ void PreferencesPanel::drawKeybindRow(const EditorKeybinds& keybinds, const char
         ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::WARNING);
         ImGui::TextUnformatted("(!)");
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Also bound to:\n%s", others.c_str());
+        itemTip("Also bound to:\n%s", others.c_str());
     }
 
     if (!m_wait.waitsFor(label)) return;

@@ -7,6 +7,7 @@
 
 #include "io/project/roots.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/lists.h"
 #include "ui/widgets/text_lines.h"
@@ -217,7 +218,7 @@ void pathLine(const std::filesystem::path& path) {
     const std::string shown = shownPath(path, ImGui::GetContentRegionAvail().x);
     ImGui::TextDisabled("%s", shown.c_str());
     const std::string whole = Roots::resolveProjectPath(path.string()).string();
-    if (shown != whole) ImGui::SetItemTooltip("%s", whole.c_str());
+    if (shown != whole) itemTip("%s", whole.c_str());
 }
 
 bool renameDialog(const char* title, bool& open, char* buf, size_t bufSize) {

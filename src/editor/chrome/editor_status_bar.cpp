@@ -29,6 +29,7 @@
 #include "ui/number_text.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/text_lines.h"
 
@@ -147,7 +148,7 @@ void drawSelectionPath(EditorContext& ec, float room) {
     if (others > 0) {
         ImGui::SameLine(0.0f, pad);
         ImGui::TextDisabled("%s", more);
-        ImGui::SetItemTooltip("%zu more selected", others);
+        itemTip("%zu more selected", others);
     }
 }
 
@@ -184,7 +185,7 @@ void problemCount(const Problem& problem, const char* count, EditorState& state)
     drawEditorIcon(dl, problem.glyph, ImVec2(at.x + side * 0.5f, midY), side * 0.45f, ink);
     const ImVec2 words(at.x + side + gap, midY - ImGui::GetTextLineHeight() * 0.5f);
     dl->AddText(words, ImGui::IsItemHovered() ? ImGui::GetColorU32(ImGuiCol_Text) : ink, count);
-    ImGui::SetItemTooltip("%s - open the Console's %s", problem.what, consoleViewName(problem.view));
+    itemTip("%s - open the Console's %s", problem.what, consoleViewName(problem.view));
     if (hit) showConsole(state, problem.view);
 }
 
@@ -269,7 +270,7 @@ void workChip(const WorkWords& chip, const Activity& activity) {
         x += column + gap;
         dl->AddText(ImVec2(x, textY), ImGui::GetColorU32(EditorStyle::TEXT_LABEL), chip.more);
     }
-    ImGui::SetItemTooltip("Work going on behind - click for the list");
+    itemTip("Work going on behind - click for the list");
     if (hit) ImGui::OpenPopup("##workList");
 
     if (!ImGui::BeginPopup("##workList")) return;
@@ -307,8 +308,14 @@ void agentChip(
     const ImVec2 row = ImGui::GetCursorScreenPos();
     const bool   hit = chipPlate("##agents", agentWidth(words) + ImGui::CalcTextSize(lastStep.c_str()).x);
     const ImVec2 at(row.x + EditorStyle::px(EditorStyle::GUTTER), row.y + (ImGui::GetFrameHeight() - ImGui::GetTextLineHeight()) * 0.5f);
-    ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(EditorStyle::ACCENT), words.c_str());
-    ImGui::SetItemTooltip("AI agents that are connected - click to send them away");
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddText(at, ImGui::GetColorU32(EditorStyle::ACCENT), words.c_str());
+    dl->AddText(ImVec2(at.x + ImGui::CalcTextSize(words.c_str()).x, at.y), ImGui::GetColorU32(EditorStyle::TEXT), lastStep.c_str());
+
+    constexpr const char* WHO = "AI agents that are connected - click to send them away";
+    const char* title = EditTools::newestStep(state.document.commands);
+    if (title) itemTip("Last change: %s\nUndo (%s) takes it back\n%s", title, keyLabel(state.person.prefs.keybinds.undo).buf, WHO);
+    else       itemTip("%s", WHO);
     if (hit) ImGui::OpenPopup("##agentList");
 
     if (!ImGui::BeginPopup("##agentList")) return;
@@ -317,7 +324,7 @@ void agentChip(
         state.person.prefs.letAgentsIn = false;
         ImGui::CloseCurrentPopup();
     }
-    ImGui::SetItemTooltip("Turns off Preferences > AI Agents > Let Agents In");
+    itemTip("Turns off Preferences > AI Agents > Let Agents In");
     ImGui::EndPopup();
 }
 

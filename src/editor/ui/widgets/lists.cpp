@@ -9,6 +9,7 @@
 
 #include "search.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
@@ -68,8 +69,8 @@ int searchComboRows(const std::vector<ComboRow>& rows) {
             const ImGuiSelectableFlags span = ImGuiSelectableFlags_SpanAvailWidth;
             if (ImGui::Selectable("##row", row.selected, span, ImVec2(words.x, words.y))) picked = shown[k];
             const bool cut = drawElided(dl, at, row.dim ? faint : ink, row.label, room);
-            if (cut) ImGui::SetItemTooltip("%s", row.label.c_str());
-            if (row.tip) ImGui::SetItemTooltip("%s", row.tip);
+            if (cut) itemTip("%s", row.label.c_str());
+            if (row.tip) itemTip("%s", row.tip);
             if (indent > 0.0f) ImGui::Unindent(indent);
             ImGui::PopID();
         }
@@ -128,7 +129,7 @@ bool pickerChip(const PickerItem& item) {
     const float textX  = pad + side + EditorStyle::px(EditorStyle::TIGHT);
     const bool clicked = ImGui::InvisibleButton("##chip", ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
-    if (item.tip) ImGui::SetItemTooltip("%s", item.tip);
+    if (item.tip) itemTip("%s", item.tip);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);
@@ -153,7 +154,7 @@ bool pickerCell(const PickerItem& item, float width, bool hot, bool& hovered) {
     const float height = EditorStyle::px(PICKER_CELL_HEIGHT);
     const bool clicked = ImGui::InvisibleButton("##item", ImVec2(width, height));
     hovered = ImGui::IsItemHovered();
-    if (item.tip) ImGui::SetItemTooltip("%s", item.tip);
+    if (item.tip) itemTip("%s", item.tip);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);

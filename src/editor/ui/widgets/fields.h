@@ -10,6 +10,7 @@
 #include "base/reflect/enum_names.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine {
 
@@ -149,7 +150,7 @@ inline bool propRow(const char* label, const char* tooltip, Widget&& widget) {
     drawPropertyLabel(label, tooltip);
     ImGui::PushID(label);
     const bool changed = widget();
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    if (tooltip) itemTip("%s", tooltip);
     ImGui::PopID();
     return changed;
 }

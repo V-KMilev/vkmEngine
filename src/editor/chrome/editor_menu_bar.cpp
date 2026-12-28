@@ -31,6 +31,7 @@
 #include "ui/editor_dialogs.h"
 #include "ui/number_text.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/surfaces.h"
@@ -76,7 +77,7 @@ const char* whyNoBuild(const EditorContext& ec) {
 
 void codeItem(EditorContext& ec, const char* label, EditorCommand command) {
     commandItem(ec, label, command);
-    if (!canRun(ec, command)) ImGui::SetItemTooltip("%s", whyNoBuild(ec));
+    if (!canRun(ec, command)) itemTip("%s", whyNoBuild(ec));
 }
 
 struct BuildChipFace {
@@ -167,7 +168,7 @@ void EditorMenuBar::drawRecentProjects(EditorState& state) {
         if (ImGui::MenuItem(m_recentNames[i].c_str())) {
             state.shell.changes.request(WorldChange::OpenProject, root);
         }
-        ImGui::SetItemTooltip("%s", root.c_str());
+        itemTip("%s", root.c_str());
         ImGui::PopID();
     }
 }
@@ -198,7 +199,7 @@ void EditorMenuBar::drawFileMenu(EditorContext& ec) {
                 if (ImGui::MenuItem(shortName.c_str())) {
                     state.shell.changes.request(WorldChange::Open, p);
                 }
-                ImGui::SetItemTooltip("%s", p.c_str());
+                itemTip("%s", p.c_str());
                 ImGui::PopID();
             }
             ImGui::Separator();
@@ -448,7 +449,7 @@ void EditorMenuBar::drawTitle(const EditorState& state, const Project& edited, f
     ImGui::TextUnformatted(stem.c_str());
     ImGui::EndGroup();
     const char* where = path.empty() ? "The scene has not been saved yet" : path.c_str();
-    ImGui::SetItemTooltip("%s", where);
+    itemTip("%s", where);
     if (unsaved(state, edited)) {
         const ImVec2 end = ImGui::GetItemRectMax();
         const ImVec2 center(end.x + gap + dot, (ImGui::GetItemRectMin().y + end.y) * 0.5f);
@@ -495,9 +496,9 @@ float EditorMenuBar::drawBuildChip(EditorContext& ec, BuildController& build) {
     const bool clicked = ImGui::InvisibleButton("##build", size);
     drawBuildChipFace(at, size, ImGui::IsItemHovered(), face);
 
-    if (showing) ImGui::SetItemTooltip("The vkm command - open the Console's Build view");
-    else if (canRun(ec, C::Build)) ImGui::SetItemTooltip("Build the game's code with vkm, and reload it");
-    else ImGui::SetItemTooltip("%s", whyNoBuild(ec));
+    if (showing) itemTip("The vkm command - open the Console's Build view");
+    else if (canRun(ec, C::Build)) itemTip("Build the game's code with vkm, and reload it");
+    else itemTip("%s", whyNoBuild(ec));
     if (clicked && showing) showConsole(ec.state, ConsoleView::Build);
     else if (clicked)       runCommand(ec, C::Build);
     return x;

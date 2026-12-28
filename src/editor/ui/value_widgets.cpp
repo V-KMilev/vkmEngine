@@ -21,6 +21,7 @@
 #include "entity_labels.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/lists.h"
 
@@ -191,7 +192,7 @@ void rowTooltip(const char* tip, bool mixed) {
     if (partOn && g.HoverItemDelayId == g.HoveredId) return;
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
     if (!ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_None)) return;
-    if (tip) ImGui::TextUnformatted(tip);
+    if (tip) tipText(tip);
     if (mixed) ImGui::TextUnformatted(DIFFERS);
     ImGui::EndTooltip();
 }
@@ -277,7 +278,7 @@ bool keyRows(std::vector<Key>& keys, Edit&& edit, Make&& makeKey) {
         timed    |= dragFloat(&keys[i].time, {"##time", 0.0f, 1.0f, 0.005f, "%.2f"});
         dragging |= ImGui::IsItemActive();
         timed    |= ImGui::IsItemDeactivatedAfterEdit();
-        ImGui::SetItemTooltip("Where in the life, 0 at birth to 1 at death");
+        itemTip("Where in the life, 0 at birth to 1 at death");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(-removeRoom());
         changed |= edit(keys[i]);
@@ -293,7 +294,7 @@ bool keyRows(std::vector<Key>& keys, Edit&& edit, Make&& makeKey) {
 }
 
 void previewTooltip(const char* tooltip) {
-    if (tooltip) ImGui::SetItemTooltip("%s", tooltip);
+    if (tooltip) itemTip("%s", tooltip);
 }
 
 bool curveWidget(Math::Curve& curve, float lo, float hi, const char* tooltip, bool mixed) {

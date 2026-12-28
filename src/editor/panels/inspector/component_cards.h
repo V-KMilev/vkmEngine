@@ -23,6 +23,7 @@
 #include "io/scene/scene_components.h"
 #include "panels/inspector/cards.h"
 #include "panels/inspector/inspector_panel.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "undo/component_edit.h"
 #include "undo/prefab_overrides.h"
@@ -169,7 +170,7 @@ void drawChip(CardContext& card, int& chips) {
         if (chips++ == 0) ImGui::Spacing();
         else              ImGui::SameLine();
         const bool remove = componentChip(info.title, info.icon);
-        if (info.hint) ImGui::SetItemTooltip("%s", info.hint);
+        if (info.hint) itemTip("%s", info.hint);
         if (remove) CardsDetail::removeFromSelection<T>(card);
     }
 }

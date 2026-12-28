@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine {
 
@@ -98,7 +99,7 @@ bool segmentedControl(const char* id, const Segment* segments, int count, int* c
             changed = true;
         }
         ImGui::PopID();
-        if (segments[i].tooltip) ImGui::SetItemTooltip("%s", segments[i].tooltip);
+        if (segments[i].tooltip) itemTip("%s", segments[i].tooltip);
         const bool picked  = *chosen == i;
         const bool hovered = ImGui::IsItemHovered();
         if (picked || hovered) {
