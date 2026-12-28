@@ -76,7 +76,7 @@ TEST("a world's load notes each failure of its own once, by what loaded nothing,
     TerrainAsset ground = flat(TerrainAsset::MIN_RESOLUTION, 20.0f);
     ground.layers[0] = authored.add(MaterialAsset{}, "assets/gone.material");
     REQUIRE(TerrainFile::write(root / "assets/ground.terrain", ground, authored));
-    writeText(root / "scenes/broken.json", R"({"version": 5,
+    writeText(root / "scenes/broken.json", R"({"version": 6,
         "environment": {"sky": {"hdrPath": "assets/gone.hdr"}},
         "entities": [
             {"id": 1, "components": {"Mesh": {"mesh": "assets/gone.glb:mesh0", "material": "assets/wall.material"}}},

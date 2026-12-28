@@ -53,14 +53,15 @@ struct SubtreeSnapshot {
     EntityId apply(Scene& scene) const;
 
     /**
-     * @brief Make a copy of the entities in new slots, under the same parent.
+     * @brief Make copies of several subtrees in new slots, each under the parent that its original had.
      *
-     * References among them name the copies.
+     * A reference to an entity of any of them names its copy.
      *
-     * @param scene The scene they were copied from.
-     * @return The copy's top entity, or null for an empty snapshot.
+     * @param scene     The scene they were copied from.
+     * @param originals None empty, and none with an entity of another.
+     * @return The top entity of each copy, in the same order.
      */
-    EntityId applyCopy(Scene& scene) const;
+    static std::vector<EntityId> applyCopies(Scene& scene, const std::vector<SubtreeSnapshot>& originals);
 
     /**
      * @brief Whether the snapshot holds @p entity.

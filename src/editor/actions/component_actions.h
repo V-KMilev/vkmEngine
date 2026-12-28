@@ -25,10 +25,13 @@ struct RagdollSettings;
 
 namespace EditorActions {
 
+inline constexpr const char* NOT_IN_SCENE     = "is not stored in the scene";                ///< The end of the warning for a component or a behavior that is added to a prefab instance.
+inline constexpr const char* BACK_FROM_PREFAB = "comes back from the prefab on the next load";  ///< And for one that is removed from it.
+
 /**
  * @brief Add @p component to each entity that has no T, as one undo step.
  *
- * Warns inside a prefab instance, because the scene does not save it there.
+ * Warns on an instance's root and on its parts, because the scene does not save it there.
  *
  * @tparam T A component of VKM_SCENE_COMPONENTS other than ScriptComponent.
  * @param ec        The frame.
@@ -50,12 +53,10 @@ void addComponent(
     for (const EntityId id : entities) {
         if (!scene.isAlive(id) || scene.has<T>(id)) continue;
         step->add(std::make_unique<AddComponentCommand<T>>(id, scene.add(id, component), label));
-        PrefabOverrides::warnComponentIsPrefabs(scene, ec.state, id, title, "is not stored in the scene");
+        PrefabOverrides::warnComponentIsPrefabs(scene, ec.state, id, title, NOT_IN_SCENE);
     }
     if (!step->empty()) ec.state.document.commands.push(std::move(step));
 }
-
-inline constexpr const char* BACK_FROM_PREFAB = "comes back from the prefab on the next load";  ///< The end of the warning for a part that is removed from a prefab instance.
 
 /**
  * @brief Remove the T of each entity that has one, as one undo step.

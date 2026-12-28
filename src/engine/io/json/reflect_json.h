@@ -151,24 +151,26 @@ constexpr const char* ENUM_NAMES = "one of";  ///< The key under which a shape h
  * @brief Every key that a save of a @p V can write, whatever its value.
  *
  * A list holds one element, and an enum is `{"one of": [its names]}`.
+ *
+ * @param ctx Writes an entity, which is none here.
  */
-template<typename V>
-nlohmann::json shapeOf() {
+template<typename V, typename Ctx>
+nlohmann::json shapeOf(const Ctx& ctx) {
     if constexpr (IsAssetRef<V>::value) {
         return "";
     } else if constexpr (std::is_same_v<V, EntityId>) {
-        return 0u;
+        return ctx.entityToJson(V{});
     } else if constexpr (Reflect::IsVector<V>::value) {
-        return nlohmann::json::array({shapeOf<typename V::value_type>()});
+        return nlohmann::json::array({shapeOf<typename V::value_type>(ctx)});
     } else if constexpr (Reflect::IsTextMap<V>::value) {
         return nlohmann::json::object();
     } else if constexpr (Reflect::IsOptional<V>::value) {
-        return shapeOf<typename V::value_type>();
+        return shapeOf<typename V::value_type>(ctx);
     } else if constexpr (Reflect::IS_REFLECTED<V>) {
         nlohmann::json out = nlohmann::json::object();
         V value{};
         Reflect::forEachField(value, [&](std::string_view name, auto& field) {
-            out[std::string(name)] = shapeOf<std::remove_reference_t<decltype(field)>>();
+            out[std::string(name)] = shapeOf<std::remove_reference_t<decltype(field)>>(ctx);
         });
         return out;
     } else if constexpr (std::is_enum_v<V>) {

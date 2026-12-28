@@ -13,7 +13,7 @@ There are two libraries with one include root, `src/editor/`. The core, `vkm_edi
 | Directory | Holds |
 |---|---|
 | *(root)*, core | `EditorState` and its four parts, what they hold (`Selection`, `Toasts`, `Requests`, `Preferences`, the clipboard), `EditorCoreContext`, the words that the UI shows (`window_names.h`, `entity_labels.h`), the work that goes on behind (`Activity`), the settings' files |
-| `actions/`, core | what the menus and keys do: the table of commands (`editor_commands.h`), creating, copy and paste, prefabs, assets, edits of the selection, and the rule for the inside of a prefab (`copy_parent.h`) |
+| `actions/`, core | what the menus and keys do: the table of commands (`editor_commands.h`), creating, copy and paste, prefabs, assets and edits of the selection |
 | `undo/`, core | `Command`, `CommandStack`, the commands and the prefab overrides |
 | `session/`, core | the scene's session, Play, the queue of world changes, the copy against a crash. `project/` has the open project and its builds, `asset/` the project's files. |
 | `input/`, core | the keys and `InputOwnership` |

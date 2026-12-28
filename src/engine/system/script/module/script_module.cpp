@@ -20,6 +20,7 @@
 #include "ecs/scene.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/unread_keys.h"
 #include "net/wire/codecs.h"
 #include "net/wire/schema.h"
@@ -40,6 +41,7 @@ using SetupNetworkFn = void (*)(GamePlayers&);
 struct SavedBehaviors {
     std::vector<std::pair<EntityId, nlohmann::json>> world;
     std::vector<nlohmann::json>                      held;
+    EntityPlaces                                     named;  ///< The entities in their fields. The editor's undo can bring back a deleted one under the same id.
 };
 
 template<typename Visit>
@@ -56,28 +58,32 @@ SavedBehaviors saveBehaviors(
     const std::vector<ScriptComponent*>& held
 ) {
     SavedBehaviors saved;
+    const EntityNamer name(saved.named);
+    const ComponentSerializer::Namer namer{resources, name};
     if (auto* storage = scene.storage<ScriptComponent>()) {
         storage->forEach([&](uint32_t entityIdx, ScriptComponent& sc) {
-            saved.world.emplace_back(scene.liveAt(entityIdx), ComponentSerializer::save(sc, resources));
+            saved.world.emplace_back(scene.liveAt(entityIdx), ComponentSerializer::save(sc, namer));
         });
     }
     saved.held.reserve(held.size());
-    for (ScriptComponent* sc : held) saved.held.push_back(ComponentSerializer::save(*sc, resources));
+    for (ScriptComponent* sc : held) saved.held.push_back(ComponentSerializer::save(*sc, namer));
     return saved;
 }
 
 void restoreBehaviors(
     Scene& scene,
     ResourceManager& resources,
-    const SavedBehaviors& saved,
+    SavedBehaviors& saved,
     const std::vector<ScriptComponent*>& held
 ) {
+    const EntityResolver resolve(saved.named);
+    const ComponentSerializer::Resolver resolver{resources, resolve};
     for (const auto& [id, data] : saved.world) {
         if (ScriptComponent* script = scene.tryGet<ScriptComponent>(id)) {
-            ComponentSerializer::load(data, *script, resources);
+            ComponentSerializer::load(data, *script, resolver);
         }
     }
-    for (size_t i = 0; i < held.size(); ++i) ComponentSerializer::load(saved.held[i], *held[i], resources);
+    for (size_t i = 0; i < held.size(); ++i) ComponentSerializer::load(saved.held[i], *held[i], resolver);
 }
 
 void warnUnread(const SavedBehaviors& saved) {
@@ -238,7 +244,7 @@ bool ScriptModule::reload(
     }
 
     // Before onDestroy, so that what the author set is restored. visitFields() and typeName() are the module's code.
-    const SavedBehaviors saved = saveBehaviors(scene, resources, held);
+    SavedBehaviors saved = saveBehaviors(scene, resources, held);
 
     behaviors.endSession(scene);
     forEachScript(scene, held, [](ScriptComponent& sc) { sc.behaviors.clear(); });
@@ -281,7 +287,7 @@ bool ScriptModule::retryLoad(
     }
 
     // The types of the behaviors that were kept as text exist now.
-    const SavedBehaviors saved = saveBehaviors(scene, resources, held);
+    SavedBehaviors saved = saveBehaviors(scene, resources, held);
     restoreBehaviors(scene, resources, saved, held);
     warnUnread(saved);
     return true;

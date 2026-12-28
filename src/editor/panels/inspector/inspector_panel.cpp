@@ -262,7 +262,7 @@ void offerAdditions(SectionedPicker& picker, const Scene& scene, const std::vect
 void InspectorPanel::drawAddComponentMenu(EditorContext& ec, EntityId id) {
     if (!ImGui::BeginPopup("##AddComp")) return;
     const Scene& scene = ec.world();
-    if (Prefab::instanceRootOf(scene, id)) {
+    if (Prefab::isPrefabOwned(scene, id)) {
         cardNote(
             Note::Warning,
             "Components on an instance belong to the prefab: Apply to Prefab keeps what is added here, saving "
@@ -295,7 +295,7 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
     ImGui::BeginDisabled(unbuilt);
     if (ImGui::Button("Apply to Prefab")) chosen = InstanceChoice::Apply;
     ImGui::EndDisabled();
-    const char* applyTip = "Write this instance, overrides and all, over its prefab: every instance takes them";
+    const char* applyTip = "Write this instance over its prefab, overrides, additions and all: every instance takes them";
     if (unbuilt) applyTip = "The prefab could not be opened, so there is nothing to write over it";
     if (playing) applyTip = "Stop the play session first";
     ImGui::SetItemTooltip("%s", applyTip);
@@ -305,7 +305,7 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
         PrefabOverrides::revertAll(ec, root);
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Drop every override: the instance as its prefab is");
+    ImGui::SetItemTooltip("Drop every override. What was added to the instance stays");
     ImGui::SameLine();
     if (ImGui::Button("Unpack")) chosen = InstanceChoice::Unpack;
     ImGui::SetItemTooltip("Keep these entities as they are, no longer an instance of the prefab");
@@ -313,28 +313,31 @@ InstanceChoice drawInstanceButtons(EditorContext& ec, EntityId root, const Prefa
     return chosen;
 }
 
-void noteOverrides(const Scene& scene, EntityId id, const PrefabInstance& instance) {
-    const PrefabEntity* marker = scene.tryGet<PrefabEntity>(id);
+void noteOverrides(const Scene& scene, EntityId id, EntityId root) {
+    const PrefabInstance& instance = scene.get<PrefabInstance>(root);
+    const PrefabEntity* marker     = scene.tryGet<PrefabEntity>(id);
     if (Prefab::isUnbuiltInstance(scene, id)) {
         const char* lost = "The prefab file could not be opened, so this instance's entities are empty. "
             "Restore it and load the scene again: the reference, any overrides and where its entities "
             "stood are kept until then.";
         cardNote(Note::Danger, "%s", lost);
     } else if (!marker) {
-        cardNote(Note::Warning, "Added to the scene, not the prefab: dropped when the scene loads again.");
+        cardNote(Note::Info, "Added to this instance alone. Apply to Prefab gives it to every one.");
     } else {
+        const size_t added = Prefab::instanceEntities(scene, root).added.size();
         const uint32_t uid = marker->uid;
         size_t here = 0;
         for (const PrefabOverride& o : instance.overrides) {
             if (o.uid == uid) ++here;
         }
-        if (instance.overrides.empty()) {
+        if (instance.overrides.empty() && added == 0) {
             ImGui::TextDisabled("No overrides. Editing a field here makes one.");
         } else {
             ImGui::TextDisabled(
-                "%zu override(s) here, %zu in the instance.",
+                "%zu override(s) here, %zu in the instance, %zu added.",
                 here,
-                instance.overrides.size()
+                instance.overrides.size(),
+                added
             );
         }
     }
@@ -363,7 +366,7 @@ void InspectorPanel::drawPrefabSection(EditorContext& ec, EntityId id) {
             if (ImGui::Button(entityName(scene, root))) state.document.selection.select(root);
             ImGui::SetItemTooltip("Select the instance root");
         }
-        noteOverrides(scene, id, instance);
+        noteOverrides(scene, id, root);
     }
     endComponentCard();
     if (chosen == InstanceChoice::Apply)  EditorActions::applyToPrefab(ec, root);

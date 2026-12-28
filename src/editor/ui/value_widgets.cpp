@@ -159,17 +159,22 @@ bool editRange(const FieldInfo& info, Math::FloatRange& value, const RowLook& lo
     return true;
 }
 
-RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed) {
+RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed, bool resets) {
     drawPropertyLabel(label, tip, overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_LABEL);
     if ((overridden || mixed) && ImGui::BeginItemTooltip()) {
         if (overridden) ImGui::TextUnformatted("Overridden by this instance");
         if (mixed) ImGui::TextUnformatted(DIFFERS);
         ImGui::EndTooltip();
     }
+    return rowMenu(label, overridden, resets);
+}
+
+RowAsk rowMenu(const char* label, bool overridden, bool resets) {
     RowAsk asked = RowAsk::None;
+    if (!resets && !overridden) return asked;
     ImGui::PushID(label);
     if (ImGui::BeginPopupContextItem("##rowMenu")) {
-        if (ImGui::MenuItem("Reset to Default")) asked = RowAsk::Reset;
+        if (resets && ImGui::MenuItem("Reset to Default")) asked = RowAsk::Reset;
         if (overridden && ImGui::MenuItem("Revert to Prefab")) asked = RowAsk::Revert;
         ImGui::EndPopup();
     }
@@ -191,19 +196,6 @@ void rowTooltip(const char* tip, bool mixed) {
     ImGui::EndTooltip();
 }
 
-bool drawVec3Control(const char* label, const char* tip, float* values, float speed) {
-    const RowAsk asked = rowLabel(label, tip, false, false);
-    ImGui::PushID(label);
-    bool changed = static_cast<bool>(vec3Fields(values, {"##v", 0.0f, 0.0f, speed, "%.2f"}));
-    rowTooltip(tip, false);
-    ImGui::PopID();
-    if (asked == RowAsk::Reset) {
-        for (int i = 0; i < 3; ++i) values[i] = 0.0f;
-        changed = true;
-    }
-    return changed;
-}
-
 namespace {
 
 // The copies of a prefab hold the same names, so a part names the root of its instance too.
@@ -220,33 +212,29 @@ std::string placedName(const Scene& scene, EntityId entity) {
 } // namespace
 
 bool pickEntity(const Scene& scene, EntityId self, EntityId& target) {
+    const EntityId was = target;
     EntityName preview{"None"};
     if (scene.isAlive(target)) preview = entityName(scene, target);
-    const bool prefabOwned = static_cast<bool>(Prefab::instanceRootOf(scene, self));
-    // A group, so that the row's own tooltip leaves the combo its one (rowTooltip).
-    ImGui::BeginGroup();
-    ImGui::BeginDisabled(prefabOwned);
     std::vector<EntityId> listed;
-    const bool changed = [&] {
-        const int picked = searchCombo("##v", preview, [&] {
-            std::vector<ComboRow> rows;
-            rows.push_back({"None", !scene.isAlive(target)});
-            scene.forEachEntity([&](EntityId other) {
-                if (other == self) return;
-                listed.push_back(other);
-                rows.push_back({placedName(scene, other), other == target});
-            });
-            return rows;
+    const int picked = searchCombo("##v", preview, [&] {
+        std::vector<ComboRow> rows;
+        rows.push_back({"None", !scene.isAlive(target)});
+        scene.forEachEntity([&](EntityId other) {
+            if (other == self) return;
+            listed.push_back(other);
+            rows.push_back({placedName(scene, other), other == target});
         });
-        if (picked < 0) return false;
-        const EntityId was = target;
-        target = picked == 0 ? EntityId{} : listed[static_cast<size_t>(picked) - 1];
-        return target != was;
-    }();
-    ImGui::EndDisabled();
-    if (prefabOwned) ImGui::SetItemTooltip("Set in the prefab: an override cannot name an entity");
-    ImGui::EndGroup();
-    return changed;
+        return rows;
+    });
+    if (picked >= 0) target = picked == 0 ? EntityId{} : listed[static_cast<size_t>(picked) - 1];
+
+    if (ImGui::BeginDragDropTarget()) {
+        const ImGuiPayload* row = ImGui::AcceptDragDropPayload(ENTITY_DRAG);
+        const EntityId dropped  = row ? *static_cast<const EntityId*>(row->Data) : EntityId{};
+        if (dropped && dropped != self) target = dropped;
+        ImGui::EndDragDropTarget();
+    }
+    return target != was;
 }
 
 namespace {

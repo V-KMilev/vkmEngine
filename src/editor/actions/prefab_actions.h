@@ -27,7 +27,7 @@ std::vector<std::string> listPrefabs();
  *
  * An undo deletes the file too, but not while anything names it or once another program has changed it.
  *
- * The prefab that @p entity was an instance of stays as it is, with its other instances. A reference to an entity outside the subtree is cleared, because a prefab cannot keep it.
+ * The prefab that @p entity was an instance of stays as it is, with its other instances. A field that names an entity outside the subtree becomes an override of the instance, because a prefab cannot keep it.
  *
  * @param ec     The frame. Its toasts tell the result.
  * @param entity The root of the subtree.
@@ -40,7 +40,7 @@ bool saveAsPrefab(EditorCoreContext& ec, EntityId entity);
  *
  * An undo writes the old file back, but not over one that another program has changed since.
  *
- * A file that was changed outside the editor is refused once (mayWriteOver). A reference to an entity outside the instance is cleared, as saveAsPrefab() does.
+ * A file that was changed outside the editor is refused once (mayWriteOver). A field that names an entity outside the instance stays its own, as saveAsPrefab() does it.
  *
  * @param ec   The frame. Its toasts tell the result.
  * @param root The root of the instance. Nothing happens for any other entity.
@@ -94,6 +94,15 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root);
  * @param step CommandStack::undo or CommandStack::redo.
  */
 void stepHistory(EditorCoreContext& ec, void (CommandStack::*step)(Scene&, EditorState&));
+
+/**
+ * @brief Build an instance of a prefab at the top of the scene, its root in the pose that the prefab was saved with.
+ *
+ * @param ec   The frame.
+ * @param path The prefab's file, relative to the project or absolute.
+ * @return The root of the instance. Null, with a toast, when it could not be built.
+ */
+EntityId buildInstance(EditorCoreContext& ec, const std::string& path);
 
 /**
  * @brief Build an instance of a prefab at the top of the scene, where @p aim looks, and select it, as one undo step.

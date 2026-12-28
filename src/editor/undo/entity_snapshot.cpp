@@ -6,8 +6,11 @@
 #include "ecs/scene.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/references.h"
+#include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/script/script_component.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/scene_component_types.h"
+#include "system/script/behaviors.h"
 #include "undo/command.h"
 
 namespace Vkm::Engine {
@@ -91,30 +94,51 @@ EntityId SubtreeSnapshot::apply(Scene& scene) const {
     return root();
 }
 
-EntityId SubtreeSnapshot::applyCopy(Scene& scene) const {
-    if (entities.empty()) return {};
-    std::vector<EntityId> live(entities.size());
-    for (EntityId& made : live) made = scene.createEntity();
-    scene.addCopy(values, live);
+namespace {
 
-    // A reference to any other entity is kept while that entity exists.
-    const auto restamp = [&](EntityId& named) {
-        if (!named) return;
-        const auto at = std::find(entities.begin(), entities.end(), named);
-        if (at != entities.end()) named = live[static_cast<size_t>(at - entities.begin())];
-        else if (!scene.isAlive(named)) named = {};
-    };
-    for (const EntityId e : live) {
-#define VKM_RESTAMP(Type, Key)                                                                   \
-        if constexpr (NAMES_ENTITIES<Type>) {                                                    \
-            if (Type* held = scene.tryGet<Type>(e)) References::forEach<IsEntityId>(*held, restamp); \
+template <typename Visit>
+void forEachReference(Scene& scene, EntityId entity, const Visit& visit) {
+#define VKM_VISIT_REFERENCES(Type, Key)                                                             \
+    if constexpr (NAMES_ENTITIES<Type>) {                                                           \
+        if (Type* held = scene.tryGet<Type>(entity)) References::forEach<IsEntityId>(*held, visit); \
+    }
+    VKM_SCENE_VALUE_COMPONENTS(VKM_VISIT_REFERENCES)
+#undef VKM_VISIT_REFERENCES
+    if (ScriptComponent* script = scene.tryGet<ScriptComponent>(entity)) forEachEntityRef(*script, visit);
+    if (PrefabInstance* instance = scene.tryGet<PrefabInstance>(entity)) {
+        for (PrefabOverride& entry : instance->overrides) {
+            for (EntityId& named : entry.value.entities) visit(named);
         }
-        VKM_SCENE_COMPONENTS(VKM_RESTAMP)
-#undef VKM_RESTAMP
+    }
+}
+
+} // namespace
+
+std::vector<EntityId> SubtreeSnapshot::applyCopies(
+    Scene& scene,
+    const std::vector<SubtreeSnapshot>& originals
+) {
+    std::vector<EntityId> copied;
+    std::vector<EntityId> made;
+    std::vector<EntityId> roots;
+    for (const SubtreeSnapshot& snap : originals) {
+        std::vector<EntityId> live(snap.entities.size());
+        for (EntityId& entity : live) entity = scene.createEntity();
+        scene.addCopy(snap.values, live);
+        linkNodes(scene, snap, live, snap.rootParent, snap.rootNext);
+        roots.push_back(live.front());
+        copied.insert(copied.end(), snap.entities.begin(), snap.entities.end());
+        made.insert(made.end(), live.begin(), live.end());
     }
 
-    linkNodes(scene, *this, live, rootParent, rootNext);
-    return live.front();
+    // A reference to any other entity is kept while that entity exists.
+    const EntityPlaces places(copied);
+    const auto restamp = [&](EntityId& named) {
+        if (const uint32_t place = places.find(named)) named = made[place - 1];
+        else if (!scene.isAlive(named))                named = {};
+    };
+    for (const EntityId entity : made) forEachReference(scene, entity, restamp);
+    return roots;
 }
 
 } // namespace Vkm::Engine

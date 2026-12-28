@@ -58,7 +58,7 @@ void collectUnread(const json& components, uint32_t entity, UnreadKeys& unread) 
 
 template<typename Settings>
 void collectUnreadSettings(const json& block, const char* name, UnreadKeys& unread) {
-    ReflectJson::unreadKeys(block, ReflectJson::shapeOf<Settings>(), name, unread.fields);
+    ReflectJson::unreadKeys(block, ReflectJson::shapeOf<Settings>(ReflectJson::PlainData{}), name, unread.fields);
 }
 
 template void collectUnreadSettings<Environment>(const json&, const char*, UnreadKeys&);

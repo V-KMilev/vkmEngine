@@ -18,6 +18,7 @@
 #include "io/json/reflect_json.h"
 #include "io/scene/asset_refs.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/prefab.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/audio_clip_asset.h"
@@ -55,6 +56,7 @@ class TunedFields : public Behavior<TunedFields> {
         glm::quat   facing    = {1.0f, 0.0f, 0.0f, 0.0f};
         Mood        mood      = Mood::Calm;
         Reach       reach;
+        EntityId    guards;
         int         scratch   = 0;  ///< Not in the reflect block.
 };
 
@@ -101,6 +103,7 @@ VKM_BEHAVIOR(::ScriptFields::TunedFields)
     VKM_F(facing)
     VKM_F(mood)
     VKM_F(reach)
+    VKM_F(guards)
 VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::ScriptFields::AssetNamer)
@@ -146,6 +149,7 @@ class Lister : public BehaviorFieldVisitor {
         void field(const FieldInfo& f, glm::vec4&) override   { add(f); }
         void field(const FieldInfo& f, glm::quat&) override   { add(f); }
         void field(const FieldInfo& f, std::string&) override { add(f); }
+        void field(const FieldInfo& f, EntityId&) override    { add(f); }
         void enumField(const FieldInfo& f, int&, const char* const* names, std::size_t count) override {
             add(f);
             m_listed.back() += "<" + std::string(names[0]) + "/" + std::to_string(count) + ">";
@@ -181,8 +185,18 @@ class Lister : public BehaviorFieldVisitor {
         std::vector<std::string> m_listed;
 };
 
+nlohmann::json saveScript(const ScriptComponent& script, const ResourceManager& resources) {
+    EntityPlaces places;
+    return ComponentSerializer::save(script, {resources, places});
+}
+
+void loadScript(const nlohmann::json& saved, ScriptComponent& script, ResourceManager& resources) {
+    EntityPlaces places;
+    ComponentSerializer::load(saved, script, {resources, places});
+}
+
 nlohmann::json propertiesOf(const ScriptComponent& script, const ResourceManager& resources) {
-    return ComponentSerializer::save(script, resources)["behaviors"][0]["properties"];
+    return saveScript(script, resources)["behaviors"][0]["properties"];
 }
 
 } // namespace
@@ -210,7 +224,7 @@ TEST("the inspector lists the fields that a behavior reflects, in order and with
     TunedFields tuned;
     const std::vector<std::string> fields = {
         "speed[0..10](How fast it goes)", "lives", "brave", "title", "glowColor(Its glow)", "tint", "facing",
-        "mood<Calm/3>", "reach", "{", "distance", "cone", "}",
+        "mood<Calm/3>", "reach", "{", "distance", "cone", "}", "guards",
     };
     CHECK(listedOf(tuned) == fields);
     CHECK(std::string(tuned.typeName()) == "TunedFields");
@@ -232,6 +246,8 @@ TEST("the inspector lists the fields that a behavior reflects, in order and with
 }
 
 TEST("a behavior's reflected fields are saved, read back and copied, and its own state is not") {
+    Scene scene;
+    const EntityId gate = scene.createEntity();
     ScriptComponent written;
     auto tuned = std::make_unique<TunedFields>();
     tuned->speed     = 7.5f;
@@ -243,6 +259,7 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
     tuned->facing    = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
     tuned->mood      = Mood::Angry;
     tuned->reach     = Reach{6.0f, {0.25f, 3.0f}};
+    tuned->guards    = gate;
     tuned->scratch   = 42;
     written.behaviors.push_back(std::move(tuned));
     auto trip = std::make_unique<Itinerary>();
@@ -254,11 +271,13 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
     written.behaviors.push_back(std::move(trip));
 
     ResourceManager resources;
-    const nlohmann::json saved  = ComponentSerializer::save(written, resources);
+    EntityPlaces places;
+    const nlohmann::json saved  = ComponentSerializer::save(written, {resources, places});
     const nlohmann::json fields = saved["behaviors"][0]["properties"];
     const nlohmann::json lists  = saved["behaviors"][1]["properties"];
     CHECK(saved["behaviors"][0]["type"] == "TunedFields");
     CHECK(fields["mood"] == "Angry");
+    CHECK(fields["guards"] == nlohmann::json({{"entity", 1}}));
     CHECK(!fields.contains("scratch"));
     CHECK(lists["stops"] == nlohmann::json({1.5f, 2.5f}));
     CHECK(lists["reaches"] == ReflectJson::valueToJson(reaches, ReflectJson::PlainData{}));
@@ -266,7 +285,7 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
     CHECK(lists["moods"] == nlohmann::json({"Angry", "Calm"}));
 
     ScriptComponent read;
-    ComponentSerializer::load(saved, read, resources);
+    ComponentSerializer::load(saved, read, {resources, places});
     ScriptComponent copy = written;
     for (const ScriptComponent* each : {&read, &copy}) {
         REQUIRE(each->behaviors.size() == 2);
@@ -281,6 +300,7 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
         CHECK(held.mood == Mood::Angry);
         CHECK(held.reach.distance == 6.0f);
         CHECK(held.reach.cone == glm::vec2(0.25f, 3.0f));
+        CHECK(held.guards == gate);
         CHECK(held.scratch == 0);
 
         const auto& listed = static_cast<const Itinerary&>(*each->behaviors[1]);
@@ -291,7 +311,7 @@ TEST("a behavior's reflected fields are saved, read back and copied, and its own
         CHECK(listed.lit == std::vector<bool>{true, false, true});
         CHECK(listed.moods == std::vector<Mood>{Mood::Angry, Mood::Calm});
     }
-    CHECK(ComponentSerializer::save(read, resources) == saved);
+    CHECK(ComponentSerializer::save(read, {resources, places}) == saved);
 }
 
 TEST("an asset a behavior names loads with its scene, and a rename of it reaches the field") {
@@ -352,7 +372,7 @@ TEST("a behavior's field keeps the name of an asset that is not there, which is 
     const std::vector<std::pair<AssetType, std::string>> named = {gone, gone, bell};
     CHECK(refs.names == named);
 
-    const nlohmann::json saved = ComponentSerializer::save(script, world.resources)["behaviors"];
+    const nlohmann::json saved = saveScript(script, world.resources)["behaviors"];
     CHECK(saved[0]["properties"]["thud"] == "assets/sfx/gone.wav");
     CHECK(saved[1]["properties"]["chimes"] == nlohmann::json({"assets/sfx/gone.wav", "", "assets/sfx/bell.wav"}));
 }
@@ -363,7 +383,7 @@ TEST("an asset a behavior held as text names loads with its scene, so the module
     World world;
     const EntityId knight = world.scene.createEntity();
     ScriptComponent script;
-    ComponentSerializer::load(parseJson(R"({"behaviors": [
+    loadScript(parseJson(R"({"behaviors": [
         {"type": "NobodysBehavior", "properties": {
             "thud": "assets/sfx/held.wav", "deep": {"shapes": ["assets/held.glb:mesh0"]}, "name": "x"
         }}
@@ -387,17 +407,14 @@ TEST("a behavior no module registered is held as text in its place, written back
     Game game;
     const EntityId holder = game.scene().createEntity();
     ScriptComponent held;
-    ComponentSerializer::load(script, held, game.resources());
+    loadScript(script, held, game.resources());
     CHECK(held.behaviors.size() == 2);
     CHECK(held.unknown.size() == 1);
     game.scene().add(holder, std::move(held));
 
     game.run(3);
 
-    const nlohmann::json written = ComponentSerializer::save(
-        game.scene().get<ScriptComponent>(holder),
-        game.resources()
-    );
+    const nlohmann::json written = saveScript(game.scene().get<ScriptComponent>(holder), game.resources());
     REQUIRE(written["behaviors"].size() == 3);
     CHECK(written["behaviors"][0]["properties"]["ran"] == 3);
     CHECK(written["behaviors"][1] == script["behaviors"][1]);

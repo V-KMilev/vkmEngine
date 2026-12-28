@@ -117,17 +117,21 @@ Before writing a second behavior, read [Time and pause](#time-and-pause).
 
 ## Fields
 
-One block serves the inspector, saving, copying and hot reload. A field may be a `float`, `int`, `bool`, `std::string`, a glm vector or quaternion, a `VKM_ENUM_NAMES` enum, an `AssetRef<Asset>`, a `PrefabRef`, a `VKM_REFLECT`-ed struct, or a `std::vector` of any of them; anything else is a compile error that says so. A list is saved as a JSON array, as a component's is; its row's range and tip apply to each element, and the inspector adds and removes elements. A field with the name of one of the behavior's calls, such as `axis` or `camera`, hides that call in your class, so give the field another name.
+One block serves the inspector, saving, copying and hot reload. A field may be a `float`, `int`, `bool`, `std::string`, a glm vector or quaternion, a `VKM_ENUM_NAMES` enum, an `EntityId`, an `AssetRef<Asset>`, a `PrefabRef`, a `VKM_REFLECT`-ed struct, or a `std::vector` of any of them; anything else is a compile error that says so. A list is saved as a JSON array, as a component's is; its row's range and tip apply to each element, and the inspector adds and removes elements. A field with the name of one of the behavior's calls, such as `axis` or `camera`, hides that call in your class, so give the field another name.
 
 **An asset is an `AssetRef<Asset>`** (`resource/asset_ref.h`), never a string. The asset loads with the scene, and the field is its handle, as in `playSound(thud)` and `resources().tryGet(thud)`. An empty one names no asset, and `tryGet` gives null for it. A name for which there is no file is kept, so a save writes it back. **A prefab is a `PrefabRef`** (`io/scene/prefab_ref.h`), its path in the project, which `instantiate` takes. An empty one makes nothing, and the log says so. What a spawn of it uses loads with the scene too, so the first spawn reads no file. A prefab that only your code names loads at its first spawn.
+
+**Another thing of the level is an `EntityId`,** such as the door that a lever opens. Pick it in the inspector, or drag its row from the Hierarchy onto the field. With none picked, and once the entity is gone, `findBehavior` and `tryGet` give null for it:
+
+```cpp
+if (Door* door = findBehavior<Door>(opens)) door->open();
+```
+
+**Each instance of a prefab can have values of its own** ([overrides](../io/using.md#per-instance-overrides)). In the prefab itself an `EntityId` names a part of the prefab, and in an instance anything in the scene. An instance that your code makes begins with the prefab's values, so your code also sets what lies outside it.
 
 ### Where your types live
 
 **In your own namespace, never in `Vkm::Engine`.** A behavior is known by its class name alone, so a module with two behaviors of one name is refused, even when their namespaces differ. **A header names the engine as `Engine::`**, through `namespace Engine = Vkm::Engine;` inside your namespace, and never says `using namespace`, which would open the engine's names in every file that includes it. **A `.cpp` says `using namespace Vkm::Engine;`** after its includes.
-
-### Authored fields inside a prefab instance
-
-Every instance of a prefab has the prefab's values in its behaviors' fields. To change one, edit the prefab.
 
 ## Time and pause
 

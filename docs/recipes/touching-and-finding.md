@@ -32,13 +32,13 @@ overlapSphere(at, radius, nearby);
 for (EntityId e : nearby) push(e, outFrom(at, e) * power, at);
 ```
 
-`overlapSphere` finds whatever the sphere touches, and not only what has its center inside. A `QueryFilter` limits it to some layers ([Queries](../physics/using.md#queries)). To show it, `instantiate(blast, Transform{at});` with a `PrefabRef blast;` field on the [ready-made explosion](../editor/using.md#creating).
+`overlapSphere` finds whatever the sphere touches. A `QueryFilter` limits it to some layers ([Queries](../physics/using.md#queries)). To show it, `instantiate(blast, Transform{at});` with a `PrefabRef blast;` field on the [ready-made explosion](../editor/using.md#creating).
 
 ## Find one thing, by its behavior or its name
 
-`m_game = findInScene<Director>();` in `onStart` finds the one behavior of that type in the scene. You may keep the pointer for as long as its entity lives.
-
-`m_door = findNamed("Door");` looks through the whole scene. `findPart("Lid")` looks on this entity and below it, so every copy of a prefab finds its own. The log names once what neither finds.
+- **Picked in the inspector:** with a field `EntityId opens;` and its row `VKM_F(opens)`, each lever has a door of its own, and `if (Door* door = findBehavior<Door>(opens)) door->open();` opens it.
+- **By its behavior:** `m_game = findInScene<Director>();` in `onStart`, to keep while its entity lives.
+- **By its name:** `findNamed("Exit")` finds the first of that name in the scene. `findPart("Lid")` looks on this entity and below it, so every copy of a prefab finds its own. The log names once what neither finds.
 
 ## Find the nearest of a kind
 

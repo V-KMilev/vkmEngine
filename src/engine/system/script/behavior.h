@@ -96,7 +96,7 @@ void visitField(BehaviorFieldVisitor& visitor, const FieldInfo& info, V& value) 
         static_assert(
             Reflect::DEPENDENT_FALSE<V>,
             "Behavior: a reflected field must be float, int, bool, std::string, "
-            "glm::vec2, glm::vec3, glm::vec4, glm::quat, an enum registered with "
+            "glm::vec2, glm::vec3, glm::vec4, glm::quat, an EntityId, an enum registered with "
             "VKM_ENUM_NAMES, an AssetRef<Asset>, a PrefabRef, a struct with its own reflect block, "
             "or a std::vector of these. "
             "Keep anything else as runtime state: leave it out of the VKM_BEHAVIOR block."

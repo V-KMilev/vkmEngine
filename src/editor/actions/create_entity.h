@@ -55,8 +55,8 @@ const std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)>& entityK
  *
  * @param ec     The frame.
  * @param kind   The kind to make.
- * @param parent The parent. With none, a UI element goes under the selected canvas or element, or else under the scene's first canvas that shows, which is made when there is none. The rest goes to the top of the scene.
- * @return The new entity, or null with a toast when @p parent is in a prefab instance or an effect's prefab could not be built.
+ * @param parent The parent. With none, a UI element goes under the selected canvas or element, or else under the first canvas that shows and is in no prefab instance, which is made when there is none. The rest goes to the top of the scene.
+ * @return The new entity, or null with a toast when an effect's prefab could not be built.
  */
 EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = {});
 

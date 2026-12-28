@@ -16,7 +16,6 @@
 #include <nlohmann/json.hpp>
 
 #include "actions/asset_actions.h"
-#include "actions/entity_copy.h"
 #include "base/free_name.h"
 #include "io/asset/byte_stream.h"
 #include "io/list_files.h"
@@ -140,7 +139,7 @@ void unpackPrefab(EditorCoreContext& ec, EntityId root) {
     Scene& scene = ec.frame.scene;
     if (!scene.has<PrefabInstance>(root)) return;
     SubtreeSnapshot before = SubtreeSnapshot::capture(scene, root);
-    for (const EntityId id : HierarchyOperations::collectSubtree(scene, root)) scene.remove<PrefabEntity>(id);
+    for (const auto& [uid, part] : Prefab::instanceEntities(scene, root).parts) scene.remove<PrefabEntity>(part);
     scene.remove<PrefabInstance>(root);
 
     SubtreeSnapshot after = SubtreeSnapshot::capture(scene, root);
@@ -153,13 +152,13 @@ namespace {
 // Prefab::save refuses these too, but only the log says so.
 bool refusedSave(const Scene& scene, EditorState& state, EntityId root) {
     std::string refused;
-    const EntityId owner = Prefab::instanceRootOf(scene, root);
     const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(scene, root);
     const auto inside = std::find_if(subtree.begin() + 1, subtree.end(), [&](EntityId id) {
         return scene.has<PrefabInstance>(id);
     });
-    if (owner && owner != root) {
-        refused = std::string("This entity belongs to a prefab - select '") + entityName(scene, owner).buf
+    if (Prefab::isPrefabPart(scene, root)) {
+        refused = std::string("This entity belongs to a prefab - select '")
+            + entityName(scene, Prefab::instanceRootOf(scene, root)).buf
             + "', the instance root, to save it with the rest";
     } else if (Prefab::isUnbuiltInstance(scene, root)) {
         refused = "This instance's prefab could not be opened, so there is nothing to save";
@@ -190,24 +189,6 @@ AssetSet assetsOf(
     }
     SceneAssets::forEachMaterialOf(refs, resources, [&](MaterialHandle material) { assets.add(material); });
     return assets;
-}
-
-// Empty when the prefab keeps every reference of its entities.
-std::string lostReferences(
-    const Scene& scene,
-    const ResourceManager& resources,
-    EntityId root,
-    const std::vector<EntityId>& subtree
-) {
-    std::vector<EntityId> outside;
-    Prefab::writeEntities(scene, subtree, resources, root, &outside);
-    const auto gone = [&](EntityId entity) { return !scene.isAlive(entity); };
-    outside.erase(std::remove_if(outside.begin(), outside.end(), gone), outside.end());
-    if (outside.empty()) return {};
-    const size_t others    = outside.size() - 1;
-    const std::string rest = others > 0 ? " and " + std::to_string(others) + " more" : std::string();
-    return "its reference to '" + std::string(entityName(scene, outside.front())) + "'" + rest
-        + ": a prefab cannot refer to what is outside it";
 }
 
 using FileText = std::optional<std::string>;  ///< Empty when there is no file.
@@ -282,7 +263,6 @@ bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path, 
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
     const std::vector<EntityId> subtree = HierarchyOperations::collectSubtree(scene, root);
-    const std::string lost = lostReferences(scene, resources, root, subtree);
 
     // Written too, so that a later session finds the assets that the prefab names.
     const AssetSet named     = assetsOf(scene, subtree, resources);
@@ -302,8 +282,6 @@ bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path, 
         return false;
     }
 
-    // The saved instance still has the reference that the file lacks, so it is built again as the others are.
-    if (!lost.empty()) scene.get<PrefabInstance>(root).fileHash = 0;
     for (const EntityId instance : instances) Prefab::refresh(scene, resources, instance);
 
     auto step = std::make_unique<CompositeCommand>(label);
@@ -316,9 +294,8 @@ bool writePrefab(EditorCoreContext& ec, EntityId root, const std::string& path, 
 
     const std::string missed = writes.missed();
     const std::string saved  = "Saved prefab '" + shown + "'";
-    if (!missed.empty())    state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
-    else if (!lost.empty()) state.shell.toasts.push(ToastKind::Warning, saved + " without " + lost);
-    else                    state.shell.toasts.push(ToastKind::Done, saved);
+    if (!missed.empty()) state.shell.toasts.push(ToastKind::Error, saved + ", but " + missed);
+    else                 state.shell.toasts.push(ToastKind::Done, saved);
     return true;
 }
 
@@ -351,17 +328,23 @@ void stepHistory(EditorCoreContext& ec, void (CommandStack::*step)(Scene&, Edito
         const EntityId root = scene.liveAt(slot);
         const bool same     = before.count({slot, fileHash}) > 0;
         if (same || !Prefab::refresh(scene, ec.frame.resources, root)) continue;
-        const std::vector<EntityId> parts = HierarchyOperations::collectSubtree(scene, root);
-        rebuilt.insert(rebuilt.end(), parts.begin(), parts.end());
+        for (const auto& [uid, part] : Prefab::instanceEntities(scene, root).parts) rebuilt.push_back(part);
     }
     if (!rebuilt.empty()) ec.state.document.commands.forget(rebuilt);
 }
 
+EntityId buildInstance(EditorCoreContext& ec, const std::string& path) {
+    const EntityId root = Prefab::instantiate(ec.frame.scene, ec.frame.resources, path);
+    if (!root) {
+        const std::string name = std::filesystem::path(path).filename().string();
+        ec.state.shell.toasts.push(ToastKind::Error, "Could not build the instance of '" + name + "'");
+    }
+    return root;
+}
+
 EntityId placePrefab(EditorCoreContext& ec, const std::string& path, const ViewAim& aim) {
     Scene& scene = ec.frame.scene;
-    PrefabInstance instance;
-    instance.source = path;
-    const EntityId root = buildInstance(ec, instance);
+    const EntityId root = buildInstance(ec, path);
     if (!root) return {};
     ViewPlacement::place(scene, ec.frame.resources, root, aim, 0.0f);
     SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, root);

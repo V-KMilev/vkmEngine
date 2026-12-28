@@ -150,7 +150,7 @@ std::filesystem::path throwingWorld() {
     writeText(root / Roots::Folder::prefabs / "spark.json", R"({"version": 6, "entities": [{"components": {
         "Mesh": {"mesh": "assets/rock.obj:mesh0", "material": "assets/sand.material"},
         "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
-    writeText(root / Roots::Folder::scenes / "range.json", R"({"version": 5, "entities": [{"id": 1, "components": {
+    writeText(root / Roots::Folder::scenes / "range.json", R"({"version": 6, "entities": [{"id": 1, "components": {
         "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
     return root;
 }

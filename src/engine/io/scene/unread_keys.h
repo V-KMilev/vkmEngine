@@ -22,7 +22,7 @@ struct UnreadKeys {
 };
 
 /**
- * @brief Every key that this build can save for a component (ReflectJson::shapeOf).
+ * @brief Every key that this build can save for a component (ComponentSerializer::shape).
  *
  * @param component The component's key in a scene file.
  * @return The component's shape, or null when the key is of no component.

@@ -13,6 +13,7 @@
 #include "ecs/scene.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "resource/resource_manager.h"
 #include "net/net_session.h"
 #include "net/wire/schema.h"
@@ -49,8 +50,10 @@ EntityId addScripted(Scene& scene, const std::string& type, const nlohmann::json
     nlohmann::json script;
     script["behaviors"] = {{{"type", type}, {"properties", fields}}};
     ScriptComponent component;
-    ResourceManager noAssets;  // The fixture's behaviors name none.
-    ComponentSerializer::load(script, component, noAssets);
+    // The fixture's behaviors name no asset and no entity.
+    ResourceManager noAssets;
+    EntityPlaces noEntities;
+    ComponentSerializer::load(script, component, {noAssets, noEntities});
     scene.add(id, std::move(component));
     return id;
 }
@@ -60,8 +63,10 @@ EntityId addCounter(Scene& scene, float speed, const std::string& label) {
 }
 
 nlohmann::json counterOf(Scene& scene, EntityId id) {
-    const ResourceManager noAssets;  // The Counter names none.
-    return ComponentSerializer::save(scene.get<ScriptComponent>(id), noAssets)["behaviors"][0]["properties"];
+    const ResourceManager noAssets;
+    EntityPlaces noEntities;
+    const ScriptComponent& script = scene.get<ScriptComponent>(id);
+    return ComponentSerializer::save(script, {noAssets, noEntities})["behaviors"][0]["properties"];
 }
 
 void rebuildAs(const std::string& name) {

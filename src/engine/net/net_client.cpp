@@ -1042,7 +1042,7 @@ void NetClient::buildInto(Scene& scene, ResourceManager& resources, EntityId roo
     scene.add(root, PrefabInstance{spawn.prefab, {}});
 
     const Prefab::BuiltSlots* slots = spawn.slots.empty() ? nullptr : &spawn.slots;
-    if (!Prefab::instantiateInto(scene, resources, PrefabInstance{spawn.prefab, {}}, root, {slots})) {
+    if (!Prefab::instantiateInto(scene, resources, PrefabInstance{spawn.prefab, {}}, root, slots)) {
         // Prefab::preload has reported it. The root stays, as the server still has an entity at this slot.
         scene.remove<PrefabInstance>(root);
     } else {

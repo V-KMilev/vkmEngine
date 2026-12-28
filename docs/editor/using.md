@@ -38,17 +38,17 @@ Play runs the game on the scene as it stands. Stop puts the scene back as Play f
 
 ## Prefabs
 
-A prefab is an entity, with all under it, kept in a file to be used many times. A scene stores an instance of one as a reference, a place and its overrides, which are what you changed in this instance ([Prefabs](../io/using.md#prefabs)). So what you do inside an instance means what it looks like, or is refused, but for the values of a behavior:
+A prefab is an entity, with all under it, kept in a file to be used many times. A scene stores an instance of one as a reference, a place and its overrides, which are what you changed in this instance ([Prefabs](../io/using.md#prefabs)). So what you do inside an instance means what it looks like, or is refused:
 
-- **Duplicate and Paste** make another instance of the prefab, with the same overrides.
-- **Moving an entity into or out of an instance is refused,** and so is creating one inside it. The root can go anywhere.
-- **Add Component inside an instance warns you.** The new component belongs to the prefab only once you use **Apply to Prefab**. An Apply from another instance of the prefab takes it away.
-- **A field that picks an entity is disabled inside an instance,** because an override cannot name an entity.
-- **A behavior's values are the prefab's.** One that you change inside an instance plays, but the scene does not save it, as its card says. **Apply to Prefab** keeps it, for every instance.
+- **Duplicate and Paste** make another instance of the prefab, with the same overrides and additions. When you copy a joint together with the crate that it holds, the new joint holds the new crate.
+- **A value that you change is an override of this instance,** in a behavior as in a component. A field can also name another entity, such as the door that a lever opens: pick it from the list, or drag its row from the Hierarchy onto the field. **Revert to Prefab**, in the menu of the field's name, takes an override back.
+- **You can add an entity to one instance:** create it there, or drag it onto a part in the Hierarchy, which then shows it with a plus. The scene keeps it for this instance alone, until **Apply to Prefab** gives it to every one.
+- **Moving a part of the prefab is refused.** The root can go anywhere, and so can what you added.
+- **Add Component inside an instance warns you.** The new component belongs to the prefab only once you use **Apply to Prefab**. An Apply from another instance of the prefab takes it away. To give one instance a component of its own, add an entity that has it.
 
-**Save as Prefab** writes the selection into a new file of the project's `prefabs/` and makes it an instance. Of an instance it makes a second prefab, and the first stays as it is. A prefab cannot refer to an entity outside it, so this save and an Apply clear such a reference, in the instance too, and say so. Once you **Unpack** the instance you can set it again. An instance that you place from the Assets window has the turn and the scale that the prefab's root was saved with.
+**Save as Prefab** writes the selection into a new file of the project's `prefabs/` and makes it an instance. Of an instance it makes a second prefab, and the first stays as it is. A field that names an entity outside the prefab stays as it is in this instance, and no other instance gets it. An instance that you place from the Assets window has the turn and the scale that the prefab's root was saved with.
 
-**To edit a prefab, change an instance and use Apply to Prefab** on its **Prefab Instance** card. Every other instance in the open scene then takes the change and keeps its own overrides. Undo takes an Apply back, in the prefab's file too. The card also takes the overrides back (**Revert All**), or turns the instance into plain entities (**Unpack**).
+**To edit a prefab, change an instance and use Apply to Prefab** on its **Prefab Instance** card. Every other instance in the open scene then takes the change and keeps its own overrides and additions. They take the name of the root too, but not its place. Undo takes an Apply back, in the prefab's file too. The card also takes the overrides back (**Revert All**), or turns the instance into plain entities (**Unpack**).
 
 Save as Prefab and Apply to Prefab also save the materials and the terrains that the prefab uses, and leave every other unsaved change as it is. An undo of either brings back the prefab's file as it was, and leaves those of the materials and the terrains. A new prefab's file goes, but not while a saved scene names it. A file that another program has changed since stays as it is, and the editor says so.
 

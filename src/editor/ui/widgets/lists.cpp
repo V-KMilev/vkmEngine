@@ -402,6 +402,10 @@ ListRowResult listRow(const ListRow& row) {
     const ImU32 glyph   = ImGui::GetColorU32(row.selected ? EditorStyle::TEXT : EditorStyle::TEXT_LABEL);
     const ImU32 iconInk = row.linked ? ImGui::GetColorU32(EditorStyle::ACCENT) : glyph;
     drawEditorIcon(dl, row.icon, iconCenter, side * 0.42f, iconInk);
+    if (row.added) {
+        const ImVec2 corner(iconCenter.x + side * 0.42f, iconCenter.y + side * 0.30f);
+        drawEditorIcon(dl, EditorIcon::Plus, corner, side * 0.24f, ImGui::GetColorU32(EditorStyle::ACCENT));
+    }
     dl->AddText(ImVec2(at.x + textX, midY - ImGui::GetTextLineHeight() * 0.5f), ink, row.label);
     return result;
 }

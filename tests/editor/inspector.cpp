@@ -57,6 +57,7 @@
 #include "ui/field_label.h"
 #include "ui/rows.h"
 #include "undo/component_commands.h"
+#include "undo/component_edit.h"
 
 #include "editor/desk.h"
 #include "harness/check.h"
@@ -888,8 +889,8 @@ TEST("a behavior's card edits its assets, prefabs and lists as a component's doe
     pointer.frame([&] {
         draw();
         ImGui::PushID(0);
-        paint  = inspectorId({"Brush", "Paint", "##v"});
-        splash = inspectorId({"Brush", "Splash", "##v"});
+        paint  = inspectorId({"Brush", "paint", "##v"});
+        splash = inspectorId({"Brush", "splash", "##v"});
         add    = inspectorId({"Brush", "Widths###widths", "+  Add"});
         ImGui::PushID("Brush");
         ImGui::PushID("Widths###widths");
@@ -1004,6 +1005,52 @@ TEST("an instance's override of a list marks each of its rows, and a Revert aske
     pointer.frame(draw);
 
     CHECK(asked == std::optional<std::string>("parts"));
+}
+
+TEST("a behavior's list that an instance has emptied is reverted from the menu of its heading") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId painter = scene.createEntity();
+    addBehavior<Brush>(scene, painter);
+    const auto widths = [&]() -> std::vector<float>& {
+        return static_cast<Brush&>(*scene.get<ScriptComponent>(painter).behaviors.front()).widths;
+    };
+    REQUIRE(EditorActions::saveAsPrefab(desk.ec, painter));
+    {
+        EditScope<ScriptComponent> script(desk.ec, painter, "Edit Behavior");
+        widths().clear();
+    }
+    desk.state.document.commands.endGesture();
+    desk.state.document.selection.select(painter);
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    const auto inHeading = [](const auto& then) {
+        ImGui::PushID(0);
+        for (const char* scope : {"Brush", "Widths###widths", "widths"}) ImGui::PushID(scope);
+        then();
+        for (int scope = 0; scope < 4; ++scope) ImGui::PopID();
+    };
+
+    // As a right click on it does.
+    pointer.frame([&] {
+        draw();
+        inHeading([] { ImGui::OpenPopupEx(ImGui::GetID("##rowMenu")); });
+    });
+    ImGuiID revert = 0;
+    pointer.frame([&] {
+        draw();
+        inHeading([&] {
+            if (!ImGui::BeginPopup("##rowMenu")) return;
+            revert = ImGui::GetID("Revert to Prefab");
+            ImGui::EndPopup();
+        });
+    });
+    REQUIRE(revert != 0);
+    press(pointer, revert, draw);
+    CHECK(widths() == Brush{}.widths);
 }
 
 TEST("Enter starts the next line of a UI Text's words, all typed in one step, and words that differ across the selection show a dash") {

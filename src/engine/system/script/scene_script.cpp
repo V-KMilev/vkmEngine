@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,6 +23,9 @@
 #include "io/asset/asset_loader.h"
 #include "io/json/json_file.h"
 #include "io/json/reflect_json.h"
+#include "io/scene/entity_places.h"
+#include "io/scene/held_json.h"
+#include "io/scene/scene_components.h"
 #include "resource/resource_manager.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
@@ -44,13 +49,13 @@ using ReflectJson::leafToJson;
 
 enum class Writes {
     Values,  ///< What the behavior holds. The behavior is not changed (see the const_cast in save()).
-    Shape,   ///< As ReflectJson::shapeOf(): an empty list grows by one element, and an enum gives all its names.
+    Shape,   ///< As ReflectJson::shapeOf(): a list has one element, and an enum gives all its names.
 };
 
 class BehaviorJsonWriter : public BehaviorFieldVisitor {
     public:
-        BehaviorJsonWriter(nlohmann::json& out, const ResourceManager& resources, Writes writes)
-            : m_resources(resources)
+        BehaviorJsonWriter(nlohmann::json& out, const Namer& namer, Writes writes)
+            : m_namer(namer)
             , m_writes(writes)
         {
             m_scopes.push_back(&out);
@@ -72,6 +77,7 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         void field(const FieldInfo& info, glm::vec4& v)   override { slot(info) = leafToJson(v); }
         void field(const FieldInfo& info, glm::quat& v)   override { slot(info) = leafToJson(v); }
         void field(const FieldInfo& info, std::string& v) override { slot(info) = leafToJson(v); }
+        void field(const FieldInfo& info, EntityId& v)    override { slot(info) = entityToJson(m_namer.entities(v)); }
 
         void enumField(
             const FieldInfo& info,
@@ -88,7 +94,7 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         // The kind of asset is not written, because the field's type gives it.
         void assetField(const FieldInfo& info, AssetField asset) override {
             slot(info) = asset.key
-                ? m_resources.nameOf(asset.type, asset.key)
+                ? m_namer.assets.nameOf(asset.type, asset.key)
                 : asset.missingName.str();
         }
 
@@ -101,7 +107,7 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         void endStruct() override { m_scopes.pop_back(); }
 
         bool beginList(const FieldInfo& info, ListField list) override {
-            if (m_writes == Writes::Shape && list.size() == 0) list.resize(1);
+            if (m_writes == Writes::Shape) list.resize(1);
             m_scopes.push_back(&(slot(info) = nlohmann::json::array()));
             return true;
         }
@@ -115,14 +121,14 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         }
 
     private:
-        const ResourceManager&       m_resources;
+        const Namer&                 m_namer;
         Writes                       m_writes;
         std::vector<nlohmann::json*> m_scopes;
 };
 
 class BehaviorJsonReader : public BehaviorFieldVisitor {
     public:
-        BehaviorJsonReader(const nlohmann::json& in, const Loader& loader) : m_loader(loader) {
+        BehaviorJsonReader(const nlohmann::json& in, const Resolver& resolver) : m_resolver(resolver) {
             m_scopes.push_back({&in});
         }
         ~BehaviorJsonReader() override = default;
@@ -143,6 +149,14 @@ class BehaviorJsonReader : public BehaviorFieldVisitor {
         void field(const FieldInfo& info, glm::quat& v)   override { read(info.name, v); }
         void field(const FieldInfo& info, std::string& v) override { read(info.name, v); }
 
+        void field(const FieldInfo& info, EntityId& v) override {
+            const nlohmann::json* node = present(info.name);
+            if (!node) return;
+            const std::optional<uint32_t> number = entityNumber(*node);
+            if (number) v = m_resolver.entities(*number);
+            else        warnUnreadable(info.name, *node, "not an entity");
+        }
+
         // When the load fails, the name is kept in the field.
         void assetField(const FieldInfo& info, AssetField asset) override {
             const nlohmann::json* node = present(info.name);
@@ -152,7 +166,7 @@ class BehaviorJsonReader : public BehaviorFieldVisitor {
                 return;
             }
             const std::string& name = node->get_ref<const std::string&>();
-            asset.key         = name.empty() ? StorageIndex{} : loadAsset(asset.type, name, m_loader);
+            asset.key         = name.empty() ? StorageIndex{} : loadAsset(asset.type, name, m_resolver.assets);
             asset.missingName = asset.key ? std::string() : name;
         }
 
@@ -246,13 +260,13 @@ class BehaviorJsonReader : public BehaviorFieldVisitor {
         }
 
     private:
-        Loader             m_loader;
+        const Resolver&    m_resolver;
         std::vector<Scope> m_scopes;
 };
 
 } // namespace
 
-nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources) {
+nlohmann::json save(const ScriptComponent& sc, const Namer& namer) {
     nlohmann::json behaviors = nlohmann::json::array();
 
     // A behavior that was kept as text is written back as it was read, after as many real ones as were before it in the file. Behaviors run in this order.
@@ -267,7 +281,7 @@ nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources)
     const auto emitHeld = [&](const UnknownBehavior& kept) {
         nlohmann::json props = nlohmann::json::object();
         try {
-            props = parseJson(kept.properties);
+            props = textToJson(kept.properties, namer.entities);
         } catch (const nlohmann::json::parse_error& e) {
             LOG_ERROR(
                 "Behavior '%s', kept as text, holds no JSON, so it is written without properties: %s",
@@ -283,7 +297,7 @@ nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources)
         const std::unique_ptr<BehaviorBase>& behavior = sc.behaviors[at];
         if (!behavior) continue;
         nlohmann::json props = nlohmann::json::object();
-        BehaviorJsonWriter writer(props, resources, Writes::Values);
+        BehaviorJsonWriter writer(props, namer, Writes::Values);
         // The writer only reads, so the cast is safe.
         const_cast<BehaviorBase&>(*behavior).visitFields(writer);
         behaviors.push_back({{"type", behavior->typeName()}, {"properties", std::move(props)}});
@@ -292,7 +306,7 @@ nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources)
     return {{"behaviors", std::move(behaviors)}};
 }
 
-void load(const nlohmann::json& j, ScriptComponent& sc, const Loader& loader) {
+void load(const nlohmann::json& j, ScriptComponent& sc, const Resolver& resolver) {
     sc.behaviors.clear();
     sc.unknown.clear();
     if (!j.contains("behaviors") || !j["behaviors"].is_array()) return;
@@ -306,16 +320,85 @@ void load(const nlohmann::json& j, ScriptComponent& sc, const Loader& loader) {
         auto behavior = BehaviorRegistry::create(type);
         if (!behavior) {
             // Its module is not loaded (UnknownBehavior).
-            std::string properties = props ? props->dump() : std::string{"{}"};
+            HeldJson properties = jsonToText(props ? *props : nlohmann::json::object(), resolver.entities);
             sc.unknown.push_back({type, std::move(properties), sc.behaviors.size()});
             continue;
         }
         if (props) {
-            BehaviorJsonReader reader(*props, loader);
+            BehaviorJsonReader reader(*props, resolver);
             behavior->visitFields(reader);
         }
         sc.behaviors.push_back(std::move(behavior));
     }
+}
+
+std::string behaviorPrefix(const std::string& type, size_t before) {
+    return before == 0 ? type + "." : type + "#" + std::to_string(before + 1) + ".";
+}
+
+namespace {
+
+// Calls visit with each behavior of a saved ScriptComponent and the prefix of its fields.
+template<typename Json, typename Visit>
+void forEachPrefixed(Json& script, Visit&& visit) {
+    const auto behaviors = script.find("behaviors");
+    if (behaviors == script.end() || !behaviors->is_array()) return;
+    std::map<std::string, size_t> seen;
+    for (auto& entry : *behaviors) {
+        const auto type = entry.find("type");
+        if (type == entry.end() || !type->is_string()) continue;
+        const std::string name = type->template get<std::string>();
+        visit(entry, name, behaviorPrefix(name, seen[name]++));
+    }
+}
+
+} // namespace
+
+nlohmann::json overrideFields(const std::string& component, const nlohmann::json& saved) {
+    if (component != sceneKey<ScriptComponent>()) return saved;
+    nlohmann::json fields = nlohmann::json::object();
+    forEachPrefixed(saved, [&](const nlohmann::json& entry, const std::string&, const std::string& prefix) {
+        const auto properties = entry.find("properties");
+        if (properties == entry.end() || !properties->is_object()) return;
+        for (const auto& [name, value] : properties->items()) fields[prefix + name] = value;
+    });
+    return fields;
+}
+
+BehaviorField findBehaviorField(nlohmann::json& script, const std::string& field) {
+    BehaviorField found;
+    forEachPrefixed(script, [&](nlohmann::json& entry, const std::string& type, const std::string& prefix) {
+        if (field.compare(0, prefix.size(), prefix) != 0) return;
+        nlohmann::json& properties = entry["properties"];
+        if (properties.is_null()) properties = nlohmann::json::object();
+        if (properties.is_object()) found = {&properties, type, field.substr(prefix.size())};
+    });
+    return found;
+}
+
+void copyProperties(const nlohmann::json& from, nlohmann::json& to) {
+    std::map<std::string, nlohmann::json> held;
+    forEachPrefixed(from, [&](const nlohmann::json& entry, const std::string&, const std::string& prefix) {
+        held[prefix] = entry.value("properties", nlohmann::json::object());
+    });
+    forEachPrefixed(to, [&](nlohmann::json& entry, const std::string&, const std::string& prefix) {
+        const auto same = held.find(prefix);
+        if (same != held.end()) entry["properties"] = same->second;
+    });
+}
+
+nlohmann::json behaviorShape(const std::string& type) {
+    const std::unique_ptr<BehaviorBase> behavior = BehaviorRegistry::create(type);
+    if (!behavior) return nullptr;
+    // A new behavior names nothing.
+    const ResourceManager noAssets;
+    EntityPlaces          noEntities;
+    const EntityNamer     name(noEntities);
+    const Namer           namer{noAssets, name};
+    nlohmann::json shape = nlohmann::json::object();
+    BehaviorJsonWriter writer(shape, namer, Writes::Shape);
+    behavior->visitFields(writer);
+    return shape;
 }
 
 void unreadBehaviors(
@@ -326,30 +409,25 @@ void unreadBehaviors(
 ) {
     const auto behaviors = script.find("behaviors");
     if (behaviors == script.end() || !behaviors->is_array()) return;
-    // A new behavior names no asset, so an empty manager will do.
-    const ResourceManager noAssets;
     for (const nlohmann::json& entry : *behaviors) {
         const auto type       = entry.find("type");
         const auto properties = entry.find("properties");
         if (type == entry.end() || !type->is_string()) continue;
 
-        const std::string name = type->get<std::string>();
-        if (!BehaviorRegistry::contains(name)) {
+        const std::string name     = type->get<std::string>();
+        const nlohmann::json shape = behaviorShape(name);
+        if (shape.is_null()) {
             // It is kept as text, with every key.
             if (!BehaviorRegistry::names().empty()) missing.insert(name);
             continue;
         }
-        if (properties == entry.end()) continue;
-        nlohmann::json shape = nlohmann::json::object();
-        BehaviorJsonWriter writer(shape, noAssets, Writes::Shape);
-        BehaviorRegistry::create(name)->visitFields(writer);
-        ReflectJson::unreadKeys(*properties, shape, "Script." + name, fields, &names);
+        if (properties != entry.end()) ReflectJson::unreadKeys(*properties, shape, "Script." + name, fields, &names);
     }
 }
 
 } // namespace Vkm::Engine::ComponentSerializer
 
-namespace Vkm::Engine::SceneAssets {
+namespace Vkm::Engine {
 
 namespace {
 
@@ -357,11 +435,13 @@ class BehaviorRefs : public BehaviorFieldVisitor {
     public:
         using OnAsset  = std::function<void(AssetField)>;
         using OnPrefab = std::function<void(std::string&)>;
+        using OnEntity = std::function<void(EntityId&)>;
 
-        // Either can be null.
-        BehaviorRefs(OnAsset onAsset, OnPrefab onPrefab)
+        // Each can be null.
+        BehaviorRefs(OnAsset onAsset, OnPrefab onPrefab, OnEntity onEntity)
             : m_onAsset(std::move(onAsset))
             , m_onPrefab(std::move(onPrefab))
+            , m_onEntity(std::move(onEntity))
         {}
         ~BehaviorRefs() override = default;
 
@@ -380,6 +460,10 @@ class BehaviorRefs : public BehaviorFieldVisitor {
         void field(const FieldInfo& info, glm::vec4& value)   override {}
         void field(const FieldInfo& info, glm::quat& value)   override {}
         void field(const FieldInfo& info, std::string& value) override {}
+
+        void field(const FieldInfo& info, EntityId& value) override {
+            if (m_onEntity) m_onEntity(value);
+        }
 
         void enumField(
             const FieldInfo& info,
@@ -405,7 +489,26 @@ class BehaviorRefs : public BehaviorFieldVisitor {
     private:
         OnAsset  m_onAsset;
         OnPrefab m_onPrefab;
+        OnEntity m_onEntity;
 };
+
+} // namespace
+
+void forEachEntityRef(ScriptComponent& script, const std::function<void(EntityId&)>& visit) {
+    BehaviorRefs behaviorRefs(nullptr, nullptr, visit);
+    for (const auto& behavior : script.behaviors) {
+        if (behavior) behavior->visitFields(behaviorRefs);
+    }
+    for (UnknownBehavior& held : script.unknown) {
+        for (EntityId& entity : held.properties.entities) visit(entity);
+    }
+}
+
+} // namespace Vkm::Engine
+
+namespace Vkm::Engine::SceneAssets {
+
+namespace {
 
 void collectAssetNames(
     const nlohmann::json& node,
@@ -436,7 +539,7 @@ void collectBehaviorAssetRefs(
         if (!name.empty()) names.emplace_back(asset.type, std::move(name));
     };
     // The assets of a prefab are named in the prefab's own file.
-    BehaviorRefs behaviorRefs(addName, nullptr);
+    BehaviorRefs behaviorRefs(addName, nullptr, nullptr);
     for (const auto& behavior : script.behaviors) {
         if (!behavior) continue;
         // This visitor only reads.
@@ -445,7 +548,7 @@ void collectBehaviorAssetRefs(
     // A behavior that is kept as text names assets too.
     for (const UnknownBehavior& held : script.unknown) {
         try {
-            collectAssetNames(parseJson(held.properties), resources, names);
+            collectAssetNames(parseJson(held.properties.text), resources, names);
         } catch (const nlohmann::json::parse_error& e) {
             LOG_ERROR("Behavior '%s', kept as text, holds no JSON: %s", held.type.c_str(), e.what());
         }
@@ -453,7 +556,7 @@ void collectBehaviorAssetRefs(
 }
 
 void forEachPrefabRef(const ScriptComponent& script, const std::function<void(std::string&)>& visit) {
-    BehaviorRefs behaviorRefs(nullptr, visit);
+    BehaviorRefs behaviorRefs(nullptr, visit, nullptr);
     for (const auto& behavior : script.behaviors) {
         if (behavior) behavior->visitFields(behaviorRefs);
     }

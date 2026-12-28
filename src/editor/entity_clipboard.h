@@ -17,7 +17,7 @@ struct EditorState;
 struct EntityClipboard {
     std::string                              entities;   ///< The document's list of entities. Each root has its world pose.
     std::vector<std::pair<size_t, EntityId>> roots;      ///< Each root's place in that list and its parent, null at the top of the scene.
-    std::vector<EntityId>                    outside;    ///< What the copied entities refer to beyond themselves, by the numbers after the list's.
+    std::vector<EntityId>                    outside;    ///< What the copied entities refer to beyond themselves, by the numbers after the list's. Null for a part of a copied prefab instance, which the paste builds anew.
     uint64_t                                 world = 0;  ///< The Scene::epoch() in which the parents and what is outside mean something.
 };
 

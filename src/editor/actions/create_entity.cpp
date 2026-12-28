@@ -8,8 +8,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "actions/asset_actions.h"
-#include "actions/copy_parent.h"
-#include "actions/entity_copy.h"
+#include "actions/prefab_actions.h"
 #include "asset_labels.h"
 #include "base/math/axes.h"
 #include "base/math/ray.h"
@@ -40,6 +39,7 @@
 #include "ecs/component/ui/ui_scroll.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/hierarchy_operations.h"
+#include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "ecs/ui_build.h"
 #include "editor_core_context.h"
@@ -225,9 +225,7 @@ EntityId sea(CreateKit& kit) {
 }
 
 EntityId effect(CreateKit& kit, const char* file) {
-    PrefabInstance instance;
-    instance.source = EngineDefaults::effect(file);
-    return buildInstance(kit.ec, instance);
+    return buildInstance(kit.ec, EngineDefaults::effect(file));
 }
 
 UIElement centered(const glm::vec2& size) {
@@ -306,19 +304,13 @@ EntityId build(CreateKit& kit, EntityKind kind) {
     return entity;
 }
 
-// Null when the scene has no canvas of its own that shows. One inside a prefab instance is not its own.
-EntityId canvasFor(const Scene& scene, EditorState& state) {
+// The selected canvas or element, or else the scene's first canvas that shows and is not in a prefab instance. Null when there is none.
+EntityId canvasFor(const Scene& scene, const EditorState& state) {
     const EntityId active = state.document.selection.active();
-    if (scene.has<UICanvas>(active) || scene.has<UIElement>(active)) {
-        if (!refusesNewChild(scene, active)) return active;
-        const char* message =
-            "A prefab instance is built from its prefab - the new element is "
-            "left outside it, under a canvas the scene owns";
-        state.shell.toasts.push(ToastKind::Warning, message);
-    }
+    if (scene.has<UICanvas>(active) || scene.has<UIElement>(active)) return active;
     EntityId first{};
     scene.forEach<UICanvas>([&](EntityId id, const UICanvas&) {
-        if (refusesNewChild(scene, id) || isHidden(scene, id)) return;
+        if (Prefab::instanceRootOf(scene, id) || isHidden(scene, id)) return;
         if (!first || id.slot() < first.slot()) first = id;
     });
     return first;
@@ -401,11 +393,6 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
     Scene& scene = ec.frame.scene;
     ResourceManager& resources = ec.frame.resources;
     EditorState& state = ec.state;
-    if (refusesNewChild(scene, parent)) {
-        const char* message = "A prefab instance is built from its prefab - Unpack it to add to it";
-        state.shell.toasts.push(ToastKind::Warning, message);
-        return {};
-    }
     CreateKit kit{ec, scene, resources, state};
     const EntityId entity = build(kit, kind);
     if (!entity) return {};

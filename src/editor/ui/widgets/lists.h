@@ -164,6 +164,7 @@ struct ListRow {
     bool        hasChildren = false;  ///< Whether the row has a chevron.
     bool        open        = false;  ///< Which way the chevron points.
     bool        linked      = false;  ///< Whether the row belongs to a prefab. Its icon is then in the accent color.
+    bool        added       = false;  ///< Whether it was added to one instance of a prefab alone. Its icon then has a plus.
 };
 
 /**

@@ -241,7 +241,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
         {"id": 10, "prefab": "prefabs/lamp.json"}],
         "environment": {"fog": {"density": 0.1, "thickness": 2}}})");
     writeText(root / "prefabs" / "lamp.json", R"({"version": 4, "entities": [{"components": {}},
-        {"uid": 1, "parent": 1, "components": {"Light": {"intensity": 4, "brightness": 3, "shadows": "Hazy"}, "Ocean": {}}}]})");
+        {"uid": 1, "parent": 1, "components": {"Light": {"intensity": 4, "brightness": 3, "shadows": "Hazy"}, "Ocean": {}, "Joint": {"connected": 9}}}]})");
     Scene scene;
     ResourceManager resources;
     REQUIRE(SceneSerializer::load(scene, resources, yard));
@@ -268,6 +268,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
     CHECK(unsaid == std::vector<std::string>{});
     CHECK(countInLog("Unknown ") == static_cast<int>(unknown.size()));
     CHECK(countInLog("has no choice called") == 0);
+    CHECK(countInLog("'prefabs/lamp.json' names entity 9, which it does not hold") == 1);
 
     CHECK(!resources.findByName<MeshAsset>("cube"));
     CHECK(scene.get<LOD>(scene.liveAt(3)).levels[0].fromDistance == 5.0f);

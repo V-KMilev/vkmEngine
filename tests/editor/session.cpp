@@ -35,6 +35,7 @@
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/resource_manager.h"
@@ -426,8 +427,9 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
     desk.state.document.commands.endGesture();
     ScriptComponent script;
+    EntityPlaces places;
     ComponentSerializer::load(parseJson(R"({"behaviors": [
-        {"type": "Counter", "properties": {"speed": 3.0, "label": "crate"}}]})"), script, desk.resources());
+        {"type": "Counter", "properties": {"speed": 3.0, "label": "crate"}}]})"), script, {desk.resources(), places});
     REQUIRE(script.behaviors.size() == 1);
     scene.add(crate, std::move(script));
     const std::vector<EntityId> before = entityIds(scene);
@@ -443,7 +445,7 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     CHECK(scene.epoch() == epoch);
     CHECK(desk.state.document.commands.undoDepth() == depth);
     const ScriptComponent& reloaded = scene.get<ScriptComponent>(crate);
-    nlohmann::json written = ComponentSerializer::save(reloaded, desk.resources());
+    nlohmann::json written = ComponentSerializer::save(reloaded, {desk.resources(), places});
     const nlohmann::json& counter = written["behaviors"][0];
     CHECK(counter["type"] == "Counter");
     CHECK(counter["properties"]["speed"] == 3.0f);

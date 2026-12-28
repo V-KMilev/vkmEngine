@@ -63,15 +63,17 @@ bool editGradient(const FieldInfo& info, Math::Gradient& value, MixedParts mixed
  */
 bool editText(std::string& value, MixedParts mixed);
 
+inline constexpr const char* ENTITY_DRAG = "VKM_ENTITY";  ///< The ImGui payload type of a row of the Hierarchy: its EntityId.
+
 /**
  * @brief Draw a combo that picks another entity of the scene.
  *
- * The list names what each entity stands under, as many can have one name. It is disabled inside a prefab instance, because an override cannot name an entity.
+ * The list names what each entity stands under and the root of its prefab instance, as many can have one name. A row of the Hierarchy can be dropped on it too.
  *
  * @param scene  The scene that holds both entities.
  * @param self   The entity whose card is drawn. The list leaves it out.
- * @param target Written on a pick.
- * @return Whether a pick changed @p target.
+ * @param target Written on a pick and on a drop.
+ * @return Whether @p target changed.
  */
 bool pickEntity(const Scene& scene, EntityId self, EntityId& target);
 
@@ -128,25 +130,6 @@ EditedParts editWidget(const FieldInfo& info, M& value, const RowLook& look, con
     }
 }
 
-/**
- * @brief Draw a whole row outside a card: the label, the widget that editWidget picks, and the tooltip over both.
- *
- * @param info   The field's name, range and tooltip.
- * @param value  Edited in place. Not an asset handle or an entity, which need a list to pick from.
- * @param format The printf format of a number, or null for the type's default.
- * @return Whether it was edited this frame.
- */
-template <typename M>
-bool editValue(const FieldInfo& info, M& value, const char* format = nullptr) {
-    const std::string label = fieldLabel(info.name);
-    drawPropertyLabel(label.c_str(), info.tip);
-    ImGui::PushID(info.name);
-    const bool changed = static_cast<bool>(editWidget(info, value, RowLook{format}, nullptr));
-    if (info.tip) ImGui::SetItemTooltip("%s", info.tip);
-    ImGui::PopID();
-    return changed;
-}
-
 /// What the user chose in a row's right-click menu.
 enum class RowAsk { None, Reset, Revert };
 
@@ -159,9 +142,13 @@ enum class RowAsk { None, Reset, Revert };
  * @param tip        The field's tooltip, or null.
  * @param overridden Whether a prefab instance overrides the field.
  * @param mixed      Whether the field differs across the selection.
+ * @param resets     Whether to offer Reset to Default.
  * @return What the user chose in the menu this frame.
  */
-RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed);
+RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed, bool resets = true);
+
+/// Draw the right-click menu of a rowLabel over the item that was drawn last.
+RowAsk rowMenu(const char* label, bool overridden, bool resets);
 
 /**
  * @brief Draw the tooltip for the widget just drawn in a card's row.
@@ -172,16 +159,5 @@ RowAsk rowLabel(const char* label, const char* tip, bool overridden, bool mixed)
  * @param mixed Whether the field differs across the selection.
  */
 void rowTooltip(const char* tip, bool mixed);
-
-/**
- * @brief Draw a row of three numbers, X, Y and Z, for a value that no reflected field holds directly, such as a rotation as Euler angles.
- *
- * @param label  The row's label.
- * @param tip    The row's tooltip, or null.
- * @param values Edited in place, with no limits. Reset to Default sets them to zero.
- * @param speed  How far one pixel of drag moves a number.
- * @return True on a frame that edits any of the three.
- */
-bool drawVec3Control(const char* label, const char* tip, float* values, float speed);
 
 } // namespace Vkm::Engine

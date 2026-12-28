@@ -9,7 +9,7 @@
 
 namespace Vkm::Engine {
 
-std::unique_ptr<Command> editStep(const ComponentEdit<ScriptComponent>& edit) {
+std::unique_ptr<Command> valueStep(const ComponentEdit<ScriptComponent>& edit) {
     return std::make_unique<ScriptEditCommand>(edit.entity, edit.before, edit.after, edit.label);
 }
 

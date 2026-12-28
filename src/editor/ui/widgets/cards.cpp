@@ -241,8 +241,8 @@ bool storedFold(const char* label, bool defaultOpen, bool overridden, bool mixed
 
 } // namespace
 
-bool beginFold(const char* label, bool defaultOpen) {
-    if (!storedFold(label, defaultOpen, false, false)) return false;
+bool beginFold(const char* label, bool defaultOpen, bool overridden) {
+    if (!storedFold(label, defaultOpen, overridden, false)) return false;
     ImGui::PushID(label);
     ImGui::Indent(EditorStyle::px(EditorStyle::INDENT));
     return true;

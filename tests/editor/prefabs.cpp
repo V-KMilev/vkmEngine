@@ -20,6 +20,7 @@
 #include "actions/prefab_actions.h"
 #include "base/math/axes.h"
 #include "ecs/component/physics/joint.h"
+#include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/prefab/prefab_entity.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -43,6 +44,7 @@
 #include "resource/asset/material_asset.h"
 #include "resource/asset/terrain_asset.h"
 #include "session/asset/asset_writes.h"
+#include "system/physics/authoring/ragdoll_build.h"
 #include "system/script/behavior.h"
 #include "system/script/behaviors.h"
 #include "undo/component_edit.h"
@@ -52,6 +54,7 @@
 #include "editor/desk.h"
 #include "harness/check.h"
 #include "harness/projects.h"
+#include "harness/rig.h"
 #include "harness/scratch.h"
 
 namespace EditorPrefabs {
@@ -59,12 +62,16 @@ namespace EditorPrefabs {
 class Lamplighter : public Vkm::Engine::Behavior<Lamplighter> {
     public:
         Vkm::Engine::PrefabRef lamp;
+        Vkm::Engine::EntityId  waitsAt;
+        float                  seconds = 1.0f;
 };
 
 } // namespace EditorPrefabs
 
 VKM_BEHAVIOR(::EditorPrefabs::Lamplighter)
     VKM_F(lamp, "The lamp it puts up")
+    VKM_F(waitsAt)
+    VKM_F(seconds)
 VKM_REFLECT_END()
 
 using namespace Vkm::Engine;
@@ -132,12 +139,23 @@ EntityId bulbOf(const Scene& scene, EntityId lamp) {
     return node ? node->firstChild() : EntityId{};
 }
 
-// The editor makes no entity inside an instance, so this puts one there itself, for the next save to write.
-EntityId giveShade(Scene& scene, EntityId lamp) {
-    const EntityId shade = scene.createEntity();
-    scene.add(shade, Transform{});
-    HierarchyOperations::setParent(scene, shade, lamp);
-    return shade;
+EntityId addTo(Desk& desk, EntityId parent) {
+    const EntityId added = createEntity(desk.ec, EntityKind::Empty, parent);
+    desk.state.document.commands.endGesture();
+    return added;
+}
+
+EditorPrefabs::Lamplighter& lamplighterOf(Scene& scene, EntityId lamp) {
+    return static_cast<EditorPrefabs::Lamplighter&>(*scene.get<ScriptComponent>(lamp).behaviors.front());
+}
+
+template <typename Change>
+void changeLamplighter(Desk& desk, EntityId lamp, Change&& change) {
+    {
+        EditScope<ScriptComponent> script(desk.ec, lamp, "Edit Behavior");
+        change(lamplighterOf(desk.scene(), lamp));
+    }
+    desk.state.document.commands.endGesture();
 }
 
 EntityId partOf(const Scene& scene, EntityId instance, uint32_t uid) {
@@ -244,7 +262,7 @@ TEST("Save as Prefab writes a subtree to a file of its own, which undo deletes u
     CHECK(desk.said("names prefabs/Beacon.json: the file stays as it is"));
 }
 
-TEST("a prefab saved says which reference it cannot keep and clears it in the scene until an undo, and keeps one inside it") {
+TEST("a prefab keeps what its entities name inside it, and what one names outside stays that instance's own") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -253,23 +271,36 @@ TEST("a prefab saved says which reference it cannot keep and clears it in the sc
     const EntityId gate  = createEntity(desk.ec, EntityKind::Cube);
     const EntityId hinge = createEntity(desk.ec, EntityKind::Sphere, gate);
     scene.add(hinge, Joint{}).connected = gate;
-    REQUIRE(saveAsPrefab(desk.ec, gate));
-    CHECK(desk.said("Saved prefab 'Cube'"));
-    CHECK(!desk.said("reference"));
-    CHECK(scene.get<Joint>(hinge).connected == gate);
-
     scene.add(gate, Joint{}).connected = post;
-    REQUIRE(applyToPrefab(desk.ec, gate));
-    CHECK(!scene.get<Joint>(gate).connected);
-    CHECK(scene.get<Joint>(hinge).connected == gate);
+    const auto heldBy = [&](EntityId entity) { return scene.get<Joint>(entity).connected; };
+    REQUIRE(saveAsPrefab(desk.ec, gate));
+    CHECK(heldBy(hinge) == gate);
+    CHECK(heldBy(gate) == post);
 
-    const EntityId door = createEntity(desk.ec, EntityKind::Sphere);
-    scene.add(door, Joint{}).connected = post;
-    REQUIRE(saveAsPrefab(desk.ec, door));
-    CHECK(desk.said("Saved prefab 'Sphere' without its reference to 'Post'"));
-    CHECK(!scene.get<Joint>(door).connected);
-    undo(desk.ec);
-    CHECK(scene.get<Joint>(door).connected == post);
+    const EntityId other = placeAt(desk, "prefabs/Cube.json", {4.0f, 0.0f, 0.0f});
+    REQUIRE(other);
+    desk.state.document.commands.endGesture();
+    const EntityId second = bulbOf(scene, other);
+    CHECK(heldBy(second) == other);
+    CHECK(!heldBy(other));
+
+    // The hinge of this one goes on the post, and the prefab's stays on the gate.
+    {
+        EditScope<Joint> joint(desk.ec, second, "Edit Joint");
+        joint->connected = post;
+    }
+    desk.state.document.commands.endGesture();
+    REQUIRE(applyToPrefab(desk.ec, other));
+    const EntityId third = placeAt(desk, "prefabs/Cube.json", {8.0f, 0.0f, 0.0f});
+    REQUIRE(third);
+    for (int time = 0; time < 2; ++time) {
+        CHECK(heldBy(second) == post);
+        CHECK(heldBy(hinge) == gate);
+        CHECK(heldBy(gate) == post);
+        CHECK(heldBy(bulbOf(scene, third)) == third);
+        for (int back = 0; back < 2; ++back) undo(desk.ec);
+        for (int again = 0; again < 2; ++again) redo(desk.ec);
+    }
 }
 
 TEST("a prefab saves with it the changed materials and terrain that it uses, and the scene's save the rest") {
@@ -361,7 +392,107 @@ TEST("an edit inside an instance is its override, Apply writes it to the prefab 
     CHECK(old.intensityOf("Lamp") == 42.0f);
 }
 
-TEST("Apply builds the other instances again where they stand, each with its overrides and the id of a part that a Joint holds, and undo takes it all back with the file") {
+TEST("Revert All takes out an override of a part that the prefab no longer has, and undo brings it back") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    rename(desk, bulbOf(scene, other), "Mine");
+    deleteEntity(scene, desk.state, bulbOf(scene, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    REQUIRE(!bulbOf(scene, other));
+    const auto overrides = [&] { return scene.get<PrefabInstance>(other).overrides.size(); };
+    REQUIRE(overrides() == 1);
+
+    PrefabOverrides::revertAll(desk.ec, other);
+    CHECK(overrides() == 0);
+    undo(desk.ec);
+    CHECK(overrides() == 1);
+}
+
+TEST("a behavior in an instance has values and a link of its own, which undo and Revert take back and an Apply gives to all but for the link") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    Vkm::Engine::addBehavior<EditorPrefabs::Lamplighter>(scene, lamp);
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    const EntityId post  = createEntity(desk.ec, EntityKind::Empty);
+    desk.state.document.commands.endGesture();
+    const auto keeper = [&](EntityId of) -> const EditorPrefabs::Lamplighter& { return lamplighterOf(scene, of); };
+    const auto overridden = [&] {
+        std::vector<std::string> fields;
+        for (const PrefabOverride& entry : scene.get<PrefabInstance>(other).overrides) fields.push_back(entry.field);
+        return fields;
+    };
+
+    changeLamplighter(desk, other, [](EditorPrefabs::Lamplighter& edited) { edited.seconds = 2.5f; });
+    changeLamplighter(desk, other, [&](EditorPrefabs::Lamplighter& edited) { edited.waitsAt = post; });
+    CHECK(overridden() == std::vector<std::string>{"Lamplighter.seconds", "Lamplighter.waitsAt"});
+    undo(desk.ec);
+    CHECK(!keeper(other).waitsAt);
+    redo(desk.ec);
+    CHECK(keeper(other).waitsAt == post);
+    PrefabOverrides::revert(desk.ec, other, "Script", "Lamplighter.seconds");
+    CHECK(keeper(other).seconds == 1.0f);
+    CHECK(keeper(other).waitsAt == post);
+    undo(desk.ec);
+    CHECK(keeper(other).seconds == 2.5f);
+
+    REQUIRE(applyToPrefab(desk.ec, other));
+    CHECK(keeper(lamp).seconds == 2.5f);
+    CHECK(!keeper(lamp).waitsAt);
+    CHECK(keeper(other).waitsAt == post);
+    CHECK(overridden() == std::vector<std::string>{"Lamplighter.waitsAt"});
+
+    // The prefab lacks a second one, so what is changed in it is no override.
+    EditorActions::addBehavior(desk.ec, {other}, "Lamplighter");
+    CHECK(desk.said("'Lamplighter' is not stored in the scene"));
+    {
+        EditScope<ScriptComponent> script(desk.ec, other, "Edit Behavior");
+        static_cast<EditorPrefabs::Lamplighter&>(*script->behaviors.back()).seconds = 9.0f;
+    }
+    CHECK(overridden() == std::vector<std::string>{"Lamplighter.waitsAt"});
+}
+
+TEST("a link to a part deleted before an Apply is the prefab's and no override, and a link of the instance's own stays its own when what it names is deleted") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    Vkm::Engine::addBehavior<EditorPrefabs::Lamplighter>(scene, lamp).waitsAt = bulbOf(scene, lamp);
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
+    const EntityId post  = createEntity(desk.ec, EntityKind::Empty);
+    desk.state.document.commands.endGesture();
+    const auto waitsAt = [&](EntityId of) { return lamplighterOf(scene, of).waitsAt; };
+    const auto wait = [&](EntityId of, EntityId at) {
+        changeLamplighter(desk, of, [&](EditorPrefabs::Lamplighter& edited) { edited.waitsAt = at; });
+    };
+
+    wait(other, post);
+    deleteEntity(scene, desk.state, post);
+    REQUIRE(applyToPrefab(desk.ec, other));
+    CHECK(waitsAt(lamp) == bulbOf(scene, lamp));
+    PrefabOverrides::revertAll(desk.ec, other);
+    CHECK(waitsAt(other) == bulbOf(scene, other));
+
+    deleteEntity(scene, desk.state, bulbOf(scene, lamp));
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    CHECK(scene.get<PrefabInstance>(lamp).overrides.empty());
+    const EntityId shade = addTo(desk, other);
+    wait(other, shade);
+    REQUIRE(applyToPrefab(desk.ec, other));
+    CHECK(waitsAt(lamp) == partOf(scene, lamp, scene.get<PrefabEntity>(shade).uid));
+}
+
+TEST("Apply builds the other instances again where they stand, each with its overrides, what was added to it and the id of a part that a Joint holds, and undo takes it all back with the file") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path file = openProject() / Roots::Folder::prefabs / "Lamp.json";
@@ -379,9 +510,10 @@ TEST("Apply builds the other instances again where they stand, each with its ove
     joint.connected = bulb;
     addComponent(desk.ec, {frame}, joint, "Joint", "Add Joint");
     desk.state.document.commands.endGesture();
+    const EntityId sign = addTo(desk, bulb);
 
     turnRed(desk, lamp);
-    const EntityId shade     = giveShade(scene, lamp);
+    const EntityId shade     = addTo(desk, lamp);
     const std::string before = readText(file);
     REQUIRE(applyToPrefab(desk.ec, lamp));
     CHECK(scene.get<Light>(other).color == RED);
@@ -392,6 +524,7 @@ TEST("Apply builds the other instances again where they stand, each with its ove
     CHECK(scene.get<Hierarchy>(other).nextSibling() == last);
     CHECK(scene.get<Joint>(frame).connected == bulb);
     CHECK(bulbOf(scene, other) == bulb);
+    CHECK(HierarchyOperations::parentOf(scene, sign) == bulb);
     const uint32_t uid = scene.get<PrefabEntity>(shade).uid;
     CHECK(partOf(scene, other, uid));
 
@@ -404,6 +537,7 @@ TEST("Apply builds the other instances again where they stand, each with its ove
         CHECK(scene.get<Light>(other).color != RED);
         CHECK(scene.get<Light>(other).intensity == 42.0f);
         CHECK(bulbOf(scene, other) == bulb);
+        CHECK(HierarchyOperations::parentOf(scene, sign) == bulb);
         CHECK(!partOf(scene, other, uid));
         redo(desk.ec);
         CHECK(holds(file, applied));
@@ -432,7 +566,7 @@ TEST("undo and redo walk over an Apply to the first step and back, and an instan
     };
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
-    const EntityId shade = giveShade(scene, lamp);
+    const EntityId shade = addTo(desk, lamp);
     const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
     addComponent(desk.ec, {frame}, Joint{}, "Joint", "Add Joint");
     desk.state.document.commands.endGesture();
@@ -480,7 +614,7 @@ TEST("the parts deleted from an instance come back by undo, but not a second tim
         desk.state.document.commands.endGesture();
     };
     const EntityId lamp = makeLamp(desk, "Lamp");
-    giveShade(scene, bulbOf(scene, lamp));
+    addTo(desk, bulbOf(scene, lamp));
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     const EntityId other = placeLamp(desk, {4.0f, 0.0f, 0.0f});
     const EntityId bulb  = bulbOf(scene, other);
@@ -510,7 +644,51 @@ TEST("the parts deleted from an instance come back by undo, but not a second tim
     CHECK(desk.said("its prefab has put it back"));
 }
 
-TEST("what undo brings back into an instance is a part of it only while the prefab has it, and else the editor says how to keep it") {
+TEST("a value changed or reverted while a part is deleted is undone with what names that part, so the next Apply writes the link too") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId lamp = makeLamp(desk, "Lamp");
+    const EntityId bulb = bulbOf(scene, lamp);
+    Vkm::Engine::addBehavior<EditorPrefabs::Lamplighter>(scene, lamp).waitsAt = bulb;
+    scene.add(lamp, Joint{}).connected = bulb;
+    REQUIRE(saveAsPrefab(desk.ec, lamp));
+    desk.state.document.commands.endGesture();
+    const auto namesTheBulb = [&](EntityId of) {
+        const EntityId part = bulbOf(scene, of);
+        return part && lamplighterOf(scene, of).waitsAt == part && scene.get<Joint>(of).connected == part;
+    };
+    const size_t saved = desk.state.document.commands.undoDepth();
+
+    deleteEntity(scene, desk.state, bulb);
+    desk.state.document.commands.endGesture();
+    changeLamplighter(desk, lamp, [](EditorPrefabs::Lamplighter& edited) { edited.seconds = 2.5f; });
+    {
+        EditScope<Joint> joint(desk.ec, lamp, "Edit Joint");
+        joint->stiffness = 0.5f;
+    }
+    desk.state.document.commands.endGesture();
+    REQUIRE(scene.get<PrefabInstance>(lamp).overrides.size() == 2);
+    PrefabOverrides::revertAll(desk.ec, lamp);
+    CHECK(scene.get<PrefabInstance>(lamp).overrides.empty());
+    CHECK(lamplighterOf(scene, lamp).seconds == 1.0f);
+    CHECK(scene.get<Joint>(lamp).stiffness == 1.0f);
+
+    const size_t steps = desk.state.document.commands.undoDepth() - saved;
+    for (int time = 0; time < 2; ++time) {
+        for (size_t back = 0; back < steps; ++back) undo(desk.ec);
+        CHECK(bulbOf(scene, lamp) == bulb);
+        CHECK(namesTheBulb(lamp));
+        if (time == 0) {
+            for (size_t again = 0; again < steps; ++again) redo(desk.ec);
+        }
+    }
+    REQUIRE(applyToPrefab(desk.ec, lamp));
+    CHECK(namesTheBulb(placeLamp(desk, {4.0f, 0.0f, 0.0f})));
+}
+
+TEST("what undo brings back into an instance is a part of it only while the prefab has it, and else an addition that the scene stores") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path root = openProject();
@@ -523,7 +701,6 @@ TEST("what undo brings back into an instance is a part of it only while the pref
     desk.state.document.commands.endGesture();
     undo(desk.ec);
     CHECK(scene.has<PrefabEntity>(bulb));
-    CHECK(!desk.said("'Sphere'"));
 
     // Another program takes the bulb out of the file.
     redo(desk.ec);
@@ -534,9 +711,6 @@ TEST("what undo brings back into an instance is a part of it only while the pref
     undo(desk.ec);
     REQUIRE(scene.isAlive(bulb));
     CHECK(!scene.has<PrefabEntity>(bulb));
-    CHECK(desk.said("'Sphere' is not in the prefab, so the scene does not store it - use Apply to Prefab to keep it"));
-    CHECK(!applyToPrefab(desk.ec, lamp));
-    REQUIRE(applyToPrefab(desk.ec, lamp));
     Reopened again(desk, root / Roots::Folder::scenes / "lamps.json");
     CHECK(again.scene.entityCount() == 2);
 }
@@ -600,7 +774,12 @@ TEST("an instance built again from its changed file drops the steps that would p
     }
     desk.state.document.commands.endGesture();
     setIntensity(desk, other, 42.0f);
-    REQUIRE(desk.state.document.commands.undoDepth() == placed + 4);
+    {
+        EditScope<Transform> bulb(desk.ec, bulbOf(scene, other), "Move");
+        bulb->position.x = 2.0f;
+    }
+    desk.state.document.commands.endGesture();
+    REQUIRE(desk.state.document.commands.undoDepth() == placed + 5);
 
     deleteEntity(scene, desk.state, other);
     desk.state.document.commands.endGesture();
@@ -609,10 +788,15 @@ TEST("an instance built again from its changed file drops the steps that would p
     REQUIRE(scene.get<ScriptComponent>(other).behaviors.size() == 1);
     CHECK(!scene.has<Rigidbody>(other));
     CHECK(scene.get<Light>(other).intensity == 42.0f);
-    CHECK(desk.state.document.commands.undoDepth() == placed + 2);
-    REQUIRE(runCommand(desk.ec, EditorCommand::Undo));
+    CHECK(scene.get<Light>(other).color == RED);
+    CHECK(scene.get<Transform>(bulbOf(scene, other)).position.x == 2.0f);
+    CHECK(desk.state.document.commands.undoDepth() == placed + 1);
+
+    // The overrides stay, and Revert takes them out.
+    PrefabOverrides::revertAll(desk.ec, other);
     CHECK(scene.get<Light>(other).intensity == scene.get<Light>(lamp).intensity);
     CHECK(scene.get<Light>(other).color == RED);
+    CHECK(scene.get<Transform>(bulbOf(scene, other)).position.x == 0.0f);
 }
 
 TEST("a prefab renamed is named so wherever its old name stood, and undo takes it back") {
@@ -635,9 +819,10 @@ TEST("a prefab renamed is named so wherever its old name stood, and undo takes i
     desk.state.document.selection.select(lamp);
     copySelection(desk.ec);
     desk.state.document.componentClipboard = std::string("a card's Copy");
-    scene.get<PrefabInstance>(lamp).overrides.push_back({PrefabEntity::ROOT, "Script", "lamp", R"("prefabs/Lamp.json")"});
+    const PrefabOverride named{PrefabEntity::ROOT, "Script", "Lamplighter.lamp", {R"("prefabs/Lamp.json")"}};
+    scene.get<PrefabInstance>(lamp).overrides.push_back(named);
     const EntityId untyped = scene.createEntity();
-    scene.add(untyped, ScriptComponent{}).unknown.push_back({"Gone", R"({"lamp":"prefabs/Lamp.json"})"});
+    scene.add(untyped, ScriptComponent{}).unknown.push_back({"Gone", {R"({"lamp":"prefabs/Lamp.json"})"}});
 
     const auto isNamed = [&](const std::string& name, const std::string& other) {
         CHECK(std::filesystem::exists(root / name));
@@ -647,8 +832,8 @@ TEST("a prefab renamed is named so wherever its old name stood, and undo takes i
         const std::vector<std::pair<std::string, std::string>> texts = {
             {"the scene's file", readText(saved)},
             {"another prefab's file", readText(root / Roots::Folder::prefabs / "Yard.json")},
-            {"an override", scene.get<PrefabInstance>(lamp).overrides.back().value},
-            {"a behavior without its type", scene.get<ScriptComponent>(untyped).unknown.back().properties},
+            {"an override", scene.get<PrefabInstance>(lamp).overrides.back().value.text},
+            {"a behavior without its type", scene.get<ScriptComponent>(untyped).unknown.back().properties.text},
             {"what Copy took", desk.state.shell.entityClipboard->entities}
         };
         std::vector<std::string> stale;
@@ -724,22 +909,21 @@ TEST("Apply writes nothing over a prefab that did not open or did not build, and
     }
 }
 
-TEST("inside an instance, what the scene could not store is refused and what it could is kept") {
+TEST("a part of an instance stays where its prefab has it, and what is put on one is the scene's, unless a component there made it") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
-    const EntityId bulb     = scene.get<Hierarchy>(lamp).firstChild();
+    const EntityId bulb     = bulbOf(scene, lamp);
     const EntityId outsider = createEntity(desk.ec, EntityKind::Cube);
     desk.state.document.commands.endGesture();
     const std::string before = desk.sceneText();
     const size_t depth = desk.state.document.commands.undoDepth();
+    const auto parentOf = [&](EntityId entity) { return HierarchyOperations::parentOf(scene, entity); };
+    const auto stored   = [&] { return parseJson(desk.sceneText())["entities"].size(); };
 
-    CHECK(!createEntity(desk.ec, EntityKind::Cube, bulb));
-    CHECK(desk.said("prefab"));
-    reparent(desk.ec, {outsider}, {bulb}, "Reparent");
     reparent(desk.ec, {bulb}, {}, "Reparent");
     desk.state.document.selection.select(bulb);
     groupSelection(scene, desk.state);
@@ -748,17 +932,36 @@ TEST("inside an instance, what the scene could not store is refused and what it 
     CHECK(changes(before, desk.sceneText()) == "");
     CHECK(desk.state.document.commands.undoDepth() == depth);
 
-    // Adding a component to an entity inside works, and the toast says it is not stored in the scene.
-    reparent(desk.ec, {lamp}, {outsider}, "Reparent");
-    CHECK(scene.get<Hierarchy>(lamp).parent() == outsider);
-    CHECK(!saveAsPrefab(desk.ec, outsider));
+    reparent(desk.ec, {outsider}, {lamp, bulb}, "Reparent");
+    CHECK(parentOf(outsider) == lamp);
+    CHECK(scene.get<Hierarchy>(bulb).nextSibling() == outsider);
+    const EntityId shade = addTo(desk, lamp);
+    desk.state.document.selection.select(outsider);
+    desk.state.document.selection.add(shade);
+    groupSelection(scene, desk.state);
+    CHECK(parentOf(parentOf(shade)) == lamp);
+    CHECK(stored() == 4u);
+
+    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
+    reparent(desk.ec, {lamp}, {holder}, "Reparent");
+    CHECK(parentOf(lamp) == holder);
+    CHECK(!saveAsPrefab(desk.ec, holder));
     CHECK(desk.said("'Lamp' is a prefab of its own"));
     addComponent(desk.ec, {bulb}, Rigidbody{}, "Rigidbody", "Add Rigidbody");
     CHECK(scene.has<Rigidbody>(bulb));
-    CHECK(desk.said("not stored in the scene"));
+    CHECK(desk.said("'Rigidbody' is not stored in the scene"));
+
+    const SkeletonHandle rig = addRig(desk.resources());
+    const EntityId walker    = addCharacter(scene, rig, addTurn(desk.resources(), "test:turn", 0.0f, 90.0f));
+    REQUIRE(saveAsPrefab(desk.ec, walker));
+    const size_t withWalker = stored();
+    buildRagdoll(desk.ec, walker, walker, RagdollSettings{});
+    CHECK(scene.has<Ragdoll>(walker));
+    CHECK(desk.said("'Ragdoll' is not stored in the scene"));
+    CHECK(stored() == withWalker);
 }
 
-TEST("a duplicated instance is built from its prefab again with its overrides, and a deleted one comes back whole") {
+TEST("Duplicate and Paste copy an instance with its overrides and additions, and what is copied with it names the copy's parts") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -766,41 +969,48 @@ TEST("a duplicated instance is built from its prefab again with its overrides, a
     const EntityId lamp = makeLamp(desk, "Lamp");
     REQUIRE(saveAsPrefab(desk.ec, lamp));
     setIntensity(desk, lamp, 42.0f);
-    // The prefab file changes after the instance was built.
-    const EntityId red = makeLamp(desk, "Red");
-    {
-        EditScope<Light> light(desk.ec, red, "Edit Light");
-        light->color = {1.0f, 0.0f, 0.0f};
+    const EntityId bulb = bulbOf(scene, lamp);
+    const EntityId sign = addTo(desk, bulb);
+    scene.add(sign, Joint{}).connected = bulb;
+    const EntityId hook = createEntity(desk.ec, EntityKind::Empty);
+    scene.add(hook, Joint{}).connected = bulb;
+    for (const bool pasted : {false, true}) {
+        desk.state.document.selection.select(lamp);
+        desk.state.document.selection.add(hook);
+        if (pasted) {
+            copySelection(desk.ec);
+            paste(desk.ec);
+        } else {
+            duplicateSelection(desk.ec);
+        }
+        desk.state.document.commands.endGesture();
+        const std::vector<EntityId> made = desk.state.document.selection.entities();
+        REQUIRE(made.size() == 2);
+        const EntityId copy = made[0];
+        REQUIRE(copy != lamp);
+        CHECK(scene.get<PrefabInstance>(copy).overrides.size() == 1);
+        CHECK(scene.get<Light>(copy).intensity == 42.0f);
+        const EntityId part = bulbOf(scene, copy);
+        REQUIRE(part);
+        CHECK(scene.has<PrefabEntity>(part));
+        CHECK(scene.get<Joint>(made[1]).connected == part);
+        const EntityId added = bulbOf(scene, part);
+        REQUIRE(added);
+        CHECK(!scene.has<PrefabEntity>(added));
+        CHECK(scene.get<Joint>(added).connected == part);
     }
-    REQUIRE(Prefab::save(scene, red, "prefabs/Lamp.json", desk.resources()));
 
-    desk.state.document.selection.select(lamp);
-    duplicateSelection(desk.ec);
-    desk.state.document.commands.endGesture();
-    const EntityId copy = desk.state.document.selection.active();
-    REQUIRE(copy);
-    REQUIRE(copy != lamp);
-    REQUIRE(scene.has<PrefabInstance>(copy));
-    CHECK(scene.get<PrefabInstance>(copy).source == "prefabs/Lamp.json");
-    CHECK(scene.get<PrefabInstance>(copy).overrides.size() == 1);
-    CHECK(scene.get<Light>(copy).intensity == 42.0f);
-    CHECK(scene.get<Light>(copy).color == glm::vec3(1.0f, 0.0f, 0.0f));
-    CHECK(scene.get<Hierarchy>(copy).firstChild());
-
-    // A copy of one part of an instance goes to the root, at the same place in the world.
-    const EntityId bulb = scene.get<Hierarchy>(lamp).firstChild();
+    // The copy of a part is an addition beside it.
     desk.state.document.selection.select(bulb);
     duplicateSelection(desk.ec);
     desk.state.document.commands.endGesture();
-    const EntityId loose = desk.state.document.selection.active();
-    REQUIRE(loose != bulb);
-    const Hierarchy* link = scene.tryGet<Hierarchy>(loose);
-    CHECK(!(link && link->parent()));
-    CHECK(!scene.has<PrefabEntity>(loose));
-    undo(desk.ec);
+    const EntityId beside = desk.state.document.selection.active();
+    REQUIRE(beside != bulb);
+    CHECK(HierarchyOperations::parentOf(scene, beside) == lamp);
+    CHECK(!scene.has<PrefabEntity>(beside));
 
     const std::string whole = desk.sceneText();
-    deleteEntity(scene, desk.state, copy);
+    deleteEntity(scene, desk.state, lamp);
     desk.state.document.commands.endGesture();
     undo(desk.ec);
     CHECK(changes(whole, desk.sceneText()) == "");

@@ -62,7 +62,7 @@ A scene loads in two halves (`SceneLoad`, `io/scene/scene_load.h`). It loads int
 
 **Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case. A changed mesh that a terrain has as a plant is cooked here too, because the build looks up its levels.
 
-**On the frame, the scene is built a step at a time** (`SceneSerializer::SceneBuild`). A step is an entity, an instance, or the components of one entry. `SceneChange` runs the steps as the last work of a frame under the loading screen, so they take what the rest of the frame leaves ([work ahead of need](../core/work-ahead-of-need.md)).
+**On the frame, the scene is built a step at a time** (`SceneSerializer::SceneBuild`). A step is an entity, the parts of an instance, its build, or the components of one entry. The parts of every instance are made before the first is built, because an override can name a part of a later one. `SceneChange` runs the steps as the last work of a frame under the loading screen, so they take what the rest of the frame leaves ([work ahead of need](../core/work-ahead-of-need.md)).
 
 A name whose asset is there means that asset, and its copy on the graphics card stays.
 
@@ -90,7 +90,7 @@ What the engine writes whole goes into a temporary file beside its place, which 
 
 One pair of templates saves and loads every reflected component, with no code for any one of them. The list of components is `VKM_SCENE_COMPONENTS` (`scene_components.h`). It only declares the types, so a file that names a key compiles no component. The saving and loading code of each component is compiled once, in the file of its folder in `io/scene/rows/`, and the files that walk the list only call it. A change to one component rebuilds its folder's file, not every file that saves or loads a scene.
 
-The templates are handed what a field may name. The `ResourceManager` turns a handle into a name and back. An `EntityNamer` and an `EntityResolver` do the same for an entity, because what an entity is called depends on the file: a scene names it by its slot, and a prefab by its place in the file.
+The templates are handed what a field may name. The `ResourceManager` turns a handle into a name and back. An `EntityNamer` and an `EntityResolver` do the same for an entity, because what an entity is called depends on the file: a scene names it by its slot, and a prefab by its place in the file. A behavior's field and an override can be read while the game's code is not built, when nobody knows their type. So an entity in them says itself that it is one (`io/scene/held_json.h`).
 
 The keys and the enum names that a file has and this build does not read are gathered for the whole file, so that each is said once (`UnreadKeys`, `io/scene/unread_keys.h`). They are found by comparing each component and each behavior with its shape, which has every key that a save can write and the names of every enum (`ReflectJson::shapeOf`).
 

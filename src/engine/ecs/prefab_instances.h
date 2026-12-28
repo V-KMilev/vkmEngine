@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <vector>
 
 #include "ecs/entity.h"
 
@@ -23,13 +24,32 @@ namespace Vkm::Engine::Prefab {
 EntityId instanceRootOf(const Scene& scene, EntityId id);
 
 /**
- * @brief Whether an entity is inside a prefab instance.
+ * @brief Whether an entity comes from the prefab of the instance that it is in.
+ *
+ * Anything else below an instance's root was added to that instance alone, and belongs to the scene.
  *
  * @param scene The scene that holds the entity.
  * @param id    The entity.
- * @return True when an entity above @p id has a PrefabInstance.
+ * @return False for an instance's root too.
  */
-bool isInsideInstance(const Scene& scene, EntityId id);
+bool isPrefabPart(const Scene& scene, EntityId id);
+
+/// Whether the components of an entity are its prefab's: it is the root of an instance or a part of one.
+bool isPrefabOwned(const Scene& scene, EntityId id);
+
+/// What stands in a prefab instance.
+struct InstanceEntities {
+    std::map<uint32_t, EntityId> parts;  ///< Those of the prefab, by their uid.
+    std::vector<EntityId>        added;  ///< Those that were added to this instance, without what is below them.
+};
+
+/**
+ * @brief The entities of a prefab instance, or of a branch of it.
+ *
+ * @param scene The scene that holds the instance.
+ * @param top   The instance's root, or one of its parts. It is among the parts itself.
+ */
+InstanceEntities instanceEntities(const Scene& scene, EntityId top);
 
 /**
  * @brief Whether an instance's prefab could not be built, so that the scene holds only its reference.
