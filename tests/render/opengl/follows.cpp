@@ -89,6 +89,14 @@ EntityId raiseTower(Screen& screen) {
     return tower;
 }
 
+// A fixed block close to the lamp and large in the probes' view, so that its color is in every wall beside it.
+EntityId addBlock(Screen& screen, const glm::vec3& albedo) {
+    const MaterialHandle look = material(screen.resources(), "test:block_look", albedo);
+    const EntityId block = place(screen.scene(), Shapes(screen.resources()).cube, look, {-1.8f, 1.5f, -1.8f}, glm::vec3(1.6f));
+    screen.scene().get<Mesh>(block).movable = false;
+    return block;
+}
+
 struct Step {
     const char*                  what;
     std::function<void(Screen&)> make;
@@ -118,6 +126,15 @@ std::vector<Picture> played(const std::vector<Step>& steps, size_t atStart) {
     return shown;
 }
 
+// Checks that @p shown, the frame after @p step, is @p fresh. Stale indirect light moves every pixel by a level or less, so the mean is held too.
+void drawsAs(const Step& step, const Picture& shown, const Picture& fresh) {
+    const float apart = differing(shown, fresh);
+    const float mean  = meanApart(shown, fresh);
+    std::printf("  %s: %.4f of the frame apart, %.3f levels on average\n", step.what, apart, mean);
+    CHECK(apart <= SAME_SHARE);
+    CHECK(mean < 0.2f);
+}
+
 // Checks that the first of @p steps, changed in play by each of the others in turn, draws after each as a world that was so from its start.
 void drawsAsMadeSo(const std::vector<Step>& steps) {
     const std::vector<Picture> shown = played(steps, 1);
@@ -126,12 +143,7 @@ void drawsAsMadeSo(const std::vector<Step>& steps) {
         const std::vector<Step> sofar(steps.begin(), steps.begin() + static_cast<std::ptrdiff_t>(made) + 1);
         const std::vector<Picture> fresh = played(sofar, sofar.size());
         REQUIRE(fresh.size() == 1u);
-        // Stale indirect light moves every pixel by a level or less, so the mean is held too.
-        const float apart = differing(shown[made], fresh[0]);
-        const float mean  = meanApart(shown[made], fresh[0]);
-        std::printf("  %s: %.4f of the frame apart, %.3f levels on average\n", steps[made].what, apart, mean);
-        CHECK(apart <= SAME_SHARE);
-        CHECK(mean < 0.2f);
+        drawsAs(steps[made], shown[made], fresh[0]);
     }
 }
 
@@ -143,11 +155,7 @@ TEST("a baked room changed in play draws as one that was so from the start") {
     drawsAsMadeSo({
         {"the room", [&](Screen& screen) {
             plainRoom(screen);
-            // Close to the lamp and large in the probes' view, so its red is in every wall beside it.
-            Scene& scene = screen.scene();
-            const MaterialHandle red = material(screen.resources(), "test:block_red", {0.9f, 0.03f, 0.03f});
-            block = place(scene, Shapes(screen.resources()).cube, red, {-1.8f, 1.5f, -1.8f}, glm::vec3(1.6f));
-            scene.get<Mesh>(block).movable = false;
+            block = addBlock(screen, {0.9f, 0.03f, 0.03f});
             tower = raiseTower(screen);
         }},
         {"a fixed block goes", [&](Screen& screen) { screen.scene().destroyEntity(block); }},
@@ -155,6 +163,27 @@ TEST("a baked room changed in play draws as one that was so from the start") {
         {"a fixed wall is built", [](Screen& screen) { buildWall(screen.scene(), screen.resources()); }},
         {"the sun moves", [](Screen& screen) { screen.scene().environment().sky.sunElevation = 20.0f; }},
     });
+}
+
+TEST("a fixed block given a color in an editor lights its room as one whose material has that color") {
+    const glm::vec3 pale(0.9f);
+    const glm::vec3 red(1.0f, 0.03f, 0.03f);
+    EntityId block;
+    const auto roomWith = [&](const glm::vec3& albedo) {
+        return Step{"the room", [&block, albedo](Screen& screen) {
+            plainRoom(screen);
+            block = addBlock(screen, albedo);
+            // An editor's cull looks at each fixed mesh in every frame, a game's at one in many.
+            screen.chrome().authoring = true;
+        }};
+    };
+    const Step paint{"the block is painted", [&](Screen& screen) { screen.scene().get<Mesh>(block).color = red; }};
+    const std::vector<Picture> shown = played({roomWith(pale), paint}, 1);
+    const std::vector<Picture> made  = played({roomWith(pale * red)}, 1);
+    REQUIRE(shown.size() == 2u);
+    REQUIRE(made.size() == 1u);
+    CHECK(meanApart(shown[0], made[0]) > 0.2f);
+    drawsAs(paint, shown[1], made[0]);
 }
 
 TEST("a tower far outside a room's region, between its window and the sun, goes in play: once the room's probe, in no volume, has followed, the frame is the one a fresh start without it draws") {

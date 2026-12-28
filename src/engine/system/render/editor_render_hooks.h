@@ -26,7 +26,8 @@ struct PreviewDraw {
     MeshHandle             mesh;
     MaterialHandle         material;
     glm::mat4              model = glm::mat4(1.0f);
-    std::vector<glm::mat4> bones = {};  ///< Its skin palette (PoseBuffer::palette); empty draws the bind pose.
+    std::vector<glm::mat4> bones = {};               ///< Its skin palette (PoseBuffer::palette); empty draws the bind pose.
+    glm::vec3              color = glm::vec3(1.0f);  ///< Its Mesh::color.
 };
 
 /// What a preview's meshes stand against, in display values (each channel 0 to 1, as the screen shows it).

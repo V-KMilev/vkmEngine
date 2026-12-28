@@ -375,7 +375,7 @@ keepNewest(splatted, SPLATS);
 if (Decal* stain = tryGet<Decal>(findPartWith<Decal>(splatted))) stain->color = glm::vec3(m_paint);
 ```
 
-An end keeps `SPLATS` of them, 3,000: one more takes the oldest away (`keepNewest`). A player struck whom this end does not hold has nowhere to wear the paint, and lays none. Each player's jersey and outline are set to their paint every frame, the outline dimmed while out and pulsing white while protected.
+An end keeps `SPLATS` of them, 3,000: one more takes the oldest away (`keepNewest`). A player struck whom this end does not hold has nowhere to wear the paint, and lays none. Each player's jersey, balls and outline are set to the color of their paint every frame (`Mesh::color`, from the Marker's `palette`), so the four paints share one white material for each. The outline is dimmed while out and pulses white while protected.
 
 More in [what replicates](../../docs/net/using.md#what-replicates), [decals](../../docs/render/using.md#decals), [particles](../../docs/particle.md), [outlines](../../docs/render/using.md#outlines) and [behavior](../../docs/script/using.md#behavior).
 

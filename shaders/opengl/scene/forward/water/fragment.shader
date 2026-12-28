@@ -15,6 +15,7 @@ in vec3  vAlongX;
 in vec3  vAlongZ;
 in float vLingering;
 flat in uint vBody;
+flat in vec3 vTint;
 
 const bool FEATURES = false;
 
@@ -80,7 +81,7 @@ void main() {
     const float maskCoverage = cutoutCoverage(sh.uv);
     if (writeWire()) return;
 
-    Surface s = sampleSurface(sh.uv);
+    Surface s = sampleSurface(sh.uv, vTint);
     // Whether a trace stands in is the material's: the ripples and the specular AA below widen the lobe, but leave a mirror a mirror.
     float authored = s.roughness;
 

@@ -134,6 +134,7 @@ TEST("a bake is due again when a fixed thing that it shows changes, and for noth
         d.world.set(0, crate);
         d.world.move(0, home);
         objects.draws[0].water = 0;
+        objects.draws[0].color = glm::vec3(1.0f);
         objects.keys[0]        = key;
     };
     struct Change {
@@ -156,6 +157,9 @@ TEST("a bake is due again when a fixed thing that it shows changes, and for noth
         CHECK(d.looks == looks);
         CHECK(d.cuts == cuts);
     }
+    CHECK(d.afterObject(0, [&] { d.world.set(0, crate); objects.draws[0].color = {1.0f, 0.1f, 0.1f}; }) == LOOKS);
+    CHECK(d.afterObject(0, asItWas) == LOOKS);
+    CHECK(d.looks == looks);
 
     // What only moves, and the level of detail that the eye picks, are in no bake.
     CHECK(d.afterObject(mover, [&] { d.world.set(mover, {d.shapes.sphere, d.solid}); }) == NOTHING);

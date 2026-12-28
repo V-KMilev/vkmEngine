@@ -120,6 +120,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_crate_01_1k_mat0.material",
           "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh0",
           "movable": true,
@@ -171,6 +176,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_crate_01_1k_mat0.material",
           "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1",
           "movable": true,
@@ -205,6 +215,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_crate_01_1k_mat0.material",
           "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh2",
           "movable": true,

@@ -111,12 +111,6 @@
                 "hit": "assets/audio/hit_mark.flac",
                 "movingSpread": 0.15,
                 "palette": {
-                  "balls": {
-                    "blue": "assets/materials/marker_ball_blue.material",
-                    "green": "assets/materials/marker_ball_green.material",
-                    "red": "assets/materials/marker_ball_red.material",
-                    "yellow": "assets/materials/marker_ball_yellow.material"
-                  },
                   "blue": [
                     0.04,
                     0.2,
@@ -127,12 +121,6 @@
                     0.62,
                     0.07
                   ],
-                  "jerseys": {
-                    "blue": "assets/materials/jersey_blue.material",
-                    "green": "assets/materials/jersey_green.material",
-                    "red": "assets/materials/jersey_red.material",
-                    "yellow": "assets/materials/jersey_yellow.material"
-                  },
                   "red": [
                     0.8,
                     0.05,
@@ -287,7 +275,12 @@
       "components": {
         "Mesh": {
           "castShadows": true,
-          "material": "assets/materials/jersey_red.material",
+          "color": [
+            0.8,
+            0.05,
+            0.04
+          ],
+          "material": "assets/materials/jersey.material",
           "mesh": "assets/character/mannequin.glb:mesh2",
           "movable": true,
           "seenBy": "All"
@@ -331,6 +324,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/trousers.material",
           "mesh": "assets/character/mannequin.glb:mesh3",
           "movable": true,
@@ -375,6 +373,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/boots.material",
           "mesh": "assets/character/mannequin.glb:mesh4",
           "movable": true,
@@ -419,6 +422,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/gloves.material",
           "mesh": "assets/character/mannequin.glb:mesh5",
           "movable": true,
@@ -463,6 +471,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/hood.material",
           "mesh": "assets/character/mannequin.glb:mesh6",
           "movable": true,
@@ -528,6 +541,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/mask.material",
           "mesh": "assets/models/mask/mask.gltf:mesh0",
           "movable": true,
@@ -583,6 +601,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/mask_lens.material",
           "mesh": "assets/models/mask/mask.gltf:mesh1",
           "movable": true,
@@ -638,6 +661,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker.material",
           "mesh": "assets/models/marker/marker.gltf:mesh0",
           "movable": true,
@@ -672,6 +700,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker_smoked.material",
           "mesh": "assets/models/marker/marker.gltf:mesh2",
           "movable": true,
@@ -706,7 +739,12 @@
       "components": {
         "Mesh": {
           "castShadows": true,
-          "material": "assets/materials/marker_ball_red.material",
+          "color": [
+            0.8,
+            0.05,
+            0.04
+          ],
+          "material": "assets/materials/marker_ball.material",
           "mesh": "assets/models/marker/marker.gltf:mesh3",
           "movable": true,
           "seenBy": "All"
@@ -740,6 +778,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/marker.material",
           "mesh": "assets/models/marker/marker.gltf:mesh1",
           "movable": true,

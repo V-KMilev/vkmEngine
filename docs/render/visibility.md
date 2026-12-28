@@ -31,7 +31,7 @@ Any other frame under it publishes no camera and empty lists (`VisibilitySystem:
 - **`viewmodels`** is those of `visible` that are parts of a viewmodel.
 - **`viewmodelCasters`** is what casts a shadow on them under the sun and is not fixed. First come the casters among a viewmodel's own parts, in view or not. They cast on nothing else, so `scene` has none of them. Then come the others of `scene` that cast and are not fixed, without the body that the eye does not see (`SeenBy::AllButEye`). It is empty while `viewmodels` is.
 - **`changed`** is the objects whose columns differ from the last frame's, or that are gone or cast otherwise. With `allChanged`, every object may differ.
-- **`remade`** is those of `changed` that differ in more than their place and their pose, and every fixed one among them. An object that only moves is not in it.
+- **`remade`** is those of `changed` that differ in more than their place, their pose and their color, and every fixed one among them. An object that only moves is not in it, and neither is one that flashes red.
 
 ### What the backend keeps
 
@@ -54,7 +54,7 @@ The meshes begin past the most that the plants and the chunks have taken in this
 
 Only a terrain that takes more than that moves the meshes: one that arrives, or one whose plants outgrow their space. Every mesh is then worked out again in that frame. The loading screen hides this for the terrains that a world arrives with. A terrain that is made while you play or edit costs one slower frame.
 
-`fixedSerial` moves on in any frame in which a fixed object changes in more than its levels of detail. While it stays the same, the fixed objects stand where they did, with the meshes and materials that they were given. So the shadow maps and the bakes do not work out their fixed casters again ([Inside the lighting](lighting-inside.md)). In a frame that moves it on and that follows the last one taken, the bakes look only at the objects in `remade`.
+`fixedSerial` moves on in any frame in which a fixed object changes in more than its levels of detail. While it stays the same, the fixed objects stand where they did, with the meshes, materials and colors that they were given. So the shadow maps and the bakes do not work out their fixed casters again ([Inside the lighting](lighting-inside.md)). In a frame that moves it on and that follows the last one taken, the bakes look only at the objects in `remade`.
 
 A fixed object that only draws another level of detail is in `remade` and does not move `fixedSerial`. The tiles of lamps and spots that drew the old level follow it. The sun's layers and the bakes do not: they draw levels of their own.
 

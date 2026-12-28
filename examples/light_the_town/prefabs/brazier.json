@@ -122,6 +122,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/charred_wood.material",
           "mesh": "assets/meshes/logs.glb:mesh0",
           "movable": false,
@@ -196,6 +201,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/stone_fire_pit_1k_mat0.material",
           "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0",
           "movable": false,

@@ -237,7 +237,8 @@ PrefabFigure prefabFigure(ResourceManager& resources, const std::string& path) {
             mesh.mesh,
             mesh.material,
             HierarchyOperations::computeWorldMatrix(built, entity),
-            posed ? paletteOf(poses, *posed) : std::vector<glm::mat4>()
+            posed ? paletteOf(poses, *posed) : std::vector<glm::mat4>(),
+            mesh.color
         });
     });
     built.forEach<Animator>([&](EntityId, const Animator& animator) {
@@ -324,6 +325,7 @@ GpuTextureId prefabPicture(
             PreviewCache::materialStamp(resources, draw.material)
         };
         stamp = fnv1a64Bytes(parts, sizeof(parts), stamp);
+        stamp = fnv1a64Bytes(&draw.color, sizeof(draw.color), stamp);
         stamp = hashMatrix(draw.model, stamp);
         for (const glm::mat4& bone : draw.bones) stamp = hashMatrix(bone, stamp);
     }

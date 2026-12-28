@@ -89,7 +89,7 @@ std::vector<std::vector<char>> onGpu(const Followers& followers, size_t count) {
     followers.buffer.bind();
     std::vector<std::vector<char>> held = {
         bound(SSBO::INSTANCE_MODELS, count * sizeof(glm::mat4)),
-        bound(SSBO::INSTANCE_FLAGS, count * sizeof(uint32_t)),
+        bound(SSBO::INSTANCE_LOOKS, count * sizeof(InstanceLook)),
         bound(SSBO::INSTANCE_SKIN_BASE, count * sizeof(uint32_t)),
         bound(SSBO::INSTANCE_BOXES, count * sizeof(Math::AABB)),
     };

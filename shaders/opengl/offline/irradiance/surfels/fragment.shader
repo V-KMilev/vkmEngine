@@ -7,6 +7,7 @@
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
+flat in vec3 vTint;
 
 uniform int u_doubleSided;
 
@@ -27,7 +28,7 @@ void main() {
         return;
     }
 
-    Surface s = sampleSurface(vUV);
+    Surface s = sampleSurface(vUV, vTint);
     surfel.normal = normalize(gl_FrontFacing ? vNormal : -vNormal);
     surfel.ao     = s.ao;
     if (u_material.type == MAT_UNLIT) {

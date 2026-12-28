@@ -58,7 +58,7 @@ class VisibilitySystem : public System {
          */
         enum class Change : uint8_t {
             None,
-            Moved,   ///< Only its matrix, its box or its bones.
+            Moved,   ///< Only its matrix, its box, its bones or its color.
             Remade,  ///< What it draws, its key or its listing, or a fixed one's level of detail alone. RenderObjects::remade lists it.
             Fixed,   ///< A fixed object, in anything else. RenderObjects::remade lists it, and RenderObjects::fixedSerial moves on.
         };

@@ -68,8 +68,8 @@ vec4 layerColor(vec3 at, int i, vec2 dx, vec2 dy) {
     return color * vec4(u_material.layerTint[i].rgb, u_material.layerSurface[i].x);
 }
 
-/// The layered surface at @p uv. Only the layers with a share are read, each at explicit gradients, so that skipping one leaves the others' mips as they were.
-Surface sampleSurface(vec2 uv) {
+/// The layered surface at @p uv, its albedo times @p tint (objectColor). Only the layers with a share are read, each at explicit gradients, so that skipping one leaves the others' mips as they were.
+Surface sampleSurface(vec2 uv, vec3 tint) {
     vec4 share = texture(u_layerWeights, mapAt(MATERIAL_SLOT_ROUGHNESS, uv));
     share *= step(vec4(LAYER_SKIP), share / max(dot(share, vec4(1.0)), 1e-4));
     share /= max(dot(share, vec4(1.0)), 1e-4);
@@ -96,6 +96,7 @@ Surface sampleSurface(vec2 uv) {
         s.metallic  += share[i] * (surface.a * u_material.layerSurface[i].z);
         normal      += share[i] * (surface.rg * 2.0 - 1.0) * u_material.layerTint[i].w;
     }
+    s.albedo            *= tint;
     s.normal             = normalOf(normal);
     s.opacity            = 1.0;
     s.coverage           = 1.0;
@@ -112,10 +113,11 @@ float sampledTransmission(vec2 uv) {
     return u_material.transmission * (hasTex(MATERIAL_SLOT_TRANSMISSION) ? texture(u_transmissionTexture, mapAt(MATERIAL_SLOT_TRANSMISSION, uv)).r : 1.0);
 }
 
-Surface sampleSurface(vec2 uv) {
+/// The surface at @p uv, its albedo times @p tint (objectColor).
+Surface sampleSurface(vec2 uv, vec3 tint) {
     Surface s;
 
-    s.albedo   = u_material.albedo.rgb;
+    s.albedo   = u_material.albedo.rgb * tint;
     s.coverage = 1.0;
     if (hasTex(MATERIAL_SLOT_ALBEDO)) {
         vec4 tex = texture(u_albedoTexture, mapAt(MATERIAL_SLOT_ALBEDO, uv));

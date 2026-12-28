@@ -599,7 +599,7 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
     const LevelPick level = selectLOD(mesh, lod, out.bounds, cull.context);
     const auto named = water ? static_cast<uint16_t>(cull.waters->indexOf(slot) + 1u) : uint16_t{0};
     out.fade      = level.fade;
-    out.draw      = ObjectDraw{level.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed};
+    out.draw      = ObjectDraw{level.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed, mesh.color};
     out.skinFirst = slice ? slice->first : 0u;
     out.entity    = entity;
     out.base      = mesh.mesh;
@@ -639,10 +639,12 @@ VisibilitySystem::Change VisibilitySystem::changeOf(
 
     ObjectDraw drawn = objects.draws[i];
     const bool otherLevel = drawn.mesh != now.draw.mesh;
-    drawn.mesh = now.draw.mesh;
+    const bool otherColor = drawn.color != now.draw.color;
+    drawn.mesh  = now.draw.mesh;
+    drawn.color = now.draw.color;
     const bool remade = now.listing != listed || now.draw != drawn || now.key != objects.keys[i]
         || now.base != objects.bases[i];
-    const bool moved = now.model != objects.models[i] || now.skinFirst != objects.skinFirst[i]
+    const bool moved = otherColor || now.model != objects.models[i] || now.skinFirst != objects.skinFirst[i]
         || now.bounds.min != objects.bounds[i].min || now.bounds.max != objects.bounds[i].max;
 
     // An index that listed nothing holds the columns of an object gone before, whose fixed flag no longer counts.

@@ -580,13 +580,14 @@ class ViewHash {
         }
 
         void add(const ObjectDraw& d) {
-            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 6, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 7, "a field added is one the hash takes");
             add(d.mesh);
             add(d.material);
             add(d.skinCount);
             add(d.water);
             add(d.viewmodel);
             add(d.fixed);
+            add(d.color);
         }
 
         void add(const ObjectLevel& l) {

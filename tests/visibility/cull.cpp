@@ -281,6 +281,13 @@ TEST("a mesh that promises never to move is kept, and is drawn as it was changed
     CHECK(painted > 1);
     CHECK(painted <= MOST);
 
+    // The light it throws has its color, so a bake is due.
+    const uint64_t before = v.objects.fixedSerial;
+    const glm::vec3 red(1.0f, 0.1f, 0.1f);
+    scene.get<Mesh>(rock).color = red;
+    CHECK(framesUntil([&](const RenderObjects& o) { return o.draws[index].color == red; }) <= MOST);
+    CHECK(v.objects.fixedSerial > before);
+
     // Another mesh given is another object: worked out whole, the frame it is given.
     rest();
     scene.get<Mesh>(rock).mesh = ball;
@@ -386,6 +393,7 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
     ResourceManager& resources = seen.frame.resources;
     const EntityId moving = seen.mesh({0.0f, 1.0f, -10.0f});
     scene.get<Transform>(moving).scale = {2.0f, 1.0f, 1.0f};
+    scene.get<Mesh>(moving).color      = {0.2f, 0.4f, 0.6f};
     const EntityId fixed = seen.mesh({3.0f, 0.0f, -10.0f}, false);
 
     // A terrain's chunk and its plant, as TerrainSystem publishes them.
@@ -432,7 +440,7 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
         CHECK(o.models[i] == model);
         CHECK(o.bounds[i].min == box.min);
         CHECK(o.bounds[i].max == box.max);
-        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, false, id == fixed});
+        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, false, id == fixed, scene.get<Mesh>(id).color});
         CHECK(o.skinFirst[i] == 0u);
         CHECK(o.bases[i] == seen.cube);
     }
@@ -466,7 +474,7 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
     CHECK(std::vector<uint64_t>(again.begin(), again.end()) == keys);
 }
 
-TEST("each frame lists the objects that changed, and which of them changed in more than their place") {
+TEST("each frame lists the objects that changed, and which of them changed in more than their place and their color") {
     Seen seen;
     Scene& scene = seen.frame.scene;
     ResourceManager& resources = seen.frame.resources;
@@ -509,6 +517,7 @@ TEST("each frame lists the objects that changed, and which of them changed in mo
     const auto remade = [](EntityId id) { return Lists{{id}, {id}}; };
     CHECK(listsAfter([&] { scene.get<Transform>(crate).position.x = 1.0f; }) == moved(crate));
     CHECK(listsAfter([&] { scene.get<Transform>(crate).scale = glm::vec3(2.0f); }) == moved(crate));
+    CHECK(listsAfter([&] { scene.get<Mesh>(crate).color = {1.0f, 0.2f, 0.2f}; }) == moved(crate));
     CHECK(listsAfter([&] { scene.get<Mesh>(crate).material = brass; }) == remade(crate));
     CHECK(listsAfter([&] { scene.get<Mesh>(crate).mesh = ball; }) == remade(crate));
     CHECK(listsAfter([&] { scene.get<Mesh>(crate).castShadows = false; }) == remade(crate));

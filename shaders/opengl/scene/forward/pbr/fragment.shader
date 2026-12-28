@@ -6,6 +6,7 @@ in vec3 vWorldPos;
 flat in uint vViewmodel;
 flat in uint vFade;
 flat in uint vLandsOn;
+flat in vec3 vTint;
 in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
@@ -84,7 +85,7 @@ void main() {
     const float maskCoverage = cutoutCoverage(sh.uv);
     if (writeWire()) return;
 
-    Surface s = sampleSurface(sh.uv);
+    Surface s = sampleSurface(sh.uv, vTint);
     sh.N      = normalize(TBN * s.normal);
     // None lands on a viewmodel, whose surface lies where its own projection draws it, not where the boxes are.
     if (vLandsOn != 0u) layDecals(s, sh.N, sh.P, Ng, vLandsOn);

@@ -444,6 +444,7 @@ Draws a mesh with a material at the entity. `#include "ecs/component/render/mesh
 |---|---|---|---|---|
 | `mesh` | `AssetRef<MeshAsset>` |  |  |  |
 | `material` | `AssetRef<MaterialAsset>` |  |  |  |
+| `color` | `glm::vec3` | `glm::vec3(1)` |  | Multiplies the material's albedo, so one material serves every color |
 | `castShadows` | `bool` | `true` |  |  |
 | `seenBy` | `SeenBy` | `SeenBy::All` | All, AllButEye, EyeOnly, Viewmodel | Who draws it through a scene camera; the editor's view draws all |
 | `movable` | `bool` | `true` |  | Off for scenery that never moves: the renderer keeps its work |

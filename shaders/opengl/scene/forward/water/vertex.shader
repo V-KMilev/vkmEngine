@@ -23,6 +23,7 @@ out float vLingering;      ///< The foam a crest left there (lingeringFoam).
 flat out uint vViewmodel;  ///< Drawn through the viewmodel projection: its lights are found by vWorldPos.
 flat out uint vFade;       ///< How the eye's draw fades it (fade.glsl).
 flat out uint vBody;       ///< Its Water's place in b_waterBodies.
+flat out vec3 vTint;       ///< What its albedo is multiplied by (objectColor).
 
 // Bit-exact with the depth prepass, so that the two agree under GLDepth::EYE_TEST_EQUAL.
 invariant gl_Position;
@@ -60,6 +61,7 @@ void main() {
     vWorldPos  = worldPos.xyz;
     vViewmodel = !onWaterGrid() && instanceIsViewmodel() ? 1u : 0u;
     vFade      = onWaterGrid() ? 0u : instanceFade();
+    vTint      = objectColor(object);
 
     gl_Position = waterClip(worldPos);
 }

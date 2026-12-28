@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "vkm_opengl/buffer/stream_ring.h"
 
 #include "storage/gl_held_objects.h"
@@ -12,12 +14,18 @@ namespace Vkm::Engine {
 
 struct RenderObjects;
 
-inline constexpr uint32_t INSTANCE_FLAG_VIEWMODEL = 1u;  ///< Bit of the INSTANCE_FLAGS word: drawn through the viewmodel projection.
-inline constexpr uint32_t INSTANCE_FLAG_FIXED     = 2u;  ///< Bit of the INSTANCE_FLAGS word: it never moves (ObjectDraw::fixed), so a decal of LandsOn::Scenery lands on it, and a box-mapped material counts from the world's origin.
-inline constexpr uint32_t INSTANCE_WATER_SHIFT = 16u;    ///< ObjectDraw::water lies in the INSTANCE_FLAGS word's bits from here up.
+inline constexpr uint32_t INSTANCE_FLAG_VIEWMODEL = 1u;  ///< Bit of InstanceLook::flags: drawn through the viewmodel projection.
+inline constexpr uint32_t INSTANCE_FLAG_FIXED     = 2u;  ///< Bit of InstanceLook::flags: it never moves (ObjectDraw::fixed), so a decal of LandsOn::Scenery lands on it, and a box-mapped material counts from the world's origin.
+inline constexpr uint32_t INSTANCE_WATER_SHIFT = 16u;    ///< ObjectDraw::water lies in the bits of InstanceLook::flags from here up.
+
+/// How an object is drawn beside its mesh and material, as shaders/opengl/include/objects.glsl reads it.
+struct InstanceLook {
+    uint32_t  flags = 0;
+    glm::vec3 color{1.0f};  ///< ObjectDraw::color.
+};
 
 /**
- * @brief The objects' columns for instanced draws: model matrix, flags, first bone and world box, each object at its own index.
+ * @brief The objects' columns for instanced draws: model matrix, look, first bone and world box, each object at its own index.
  *
  * A draw carries only object indices.
  */
@@ -83,7 +91,7 @@ class GLObjectBuffer {
 
     private:
         /// What of an object each copy holds.
-        enum Column : uint8_t { MODELS, FLAGS, SKIN_FIRST, BOXES, COLUMNS };
+        enum Column : uint8_t { MODELS, LOOKS, SKIN_FIRST, BOXES, COLUMNS };
 
         /// One column, in video memory.
         struct Copy {
@@ -113,15 +121,15 @@ class GLObjectBuffer {
     private:
         std::array<Copy, COLUMNS> m_copies{{
             {Vkm::OpenGL::DeviceStream{"object_buffer.modelStream"}},
-            {Vkm::OpenGL::DeviceStream{"object_buffer.flagStream"}},
+            {Vkm::OpenGL::DeviceStream{"object_buffer.lookStream"}},
             {Vkm::OpenGL::DeviceStream{"object_buffer.skinFirstStream"}},
             {Vkm::OpenGL::DeviceStream{"object_buffer.boxStream"}},
         }};
 
         GLHeldObjects m_held;
 
-        std::vector<uint32_t> m_flagScratch;  ///< The flags of one write.
-        GLObjectRuns          m_runs;         ///< The held objects this frame changed.
+        std::vector<InstanceLook> m_lookScratch;  ///< The looks of one write.
+        GLObjectRuns              m_runs;         ///< The held objects this frame changed.
 
         bool m_boxed = false;  ///< The last upload carried world boxes.
 };

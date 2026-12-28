@@ -163,6 +163,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_lantern_01_1k_mat0.material",
           "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0",
           "movable": false,
@@ -197,6 +202,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_lantern_01_1k_mat1.material",
           "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh1",
           "movable": false,
@@ -244,6 +254,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_lantern_01_1k_mat0.material",
           "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2",
           "movable": false,
@@ -278,6 +293,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_lantern_01_1k_mat1.material",
           "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh3",
           "movable": false,
@@ -312,6 +332,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_lantern_01_1k_mat0.material",
           "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh4",
           "movable": false,

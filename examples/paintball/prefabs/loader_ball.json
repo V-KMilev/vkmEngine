@@ -4,7 +4,12 @@
       "components": {
         "Mesh": {
           "castShadows": true,
-          "material": "assets/materials/marker_ball_red.material",
+          "color": [
+            0.8,
+            0.05,
+            0.04
+          ],
+          "material": "assets/materials/marker_ball.material",
           "mesh": "assets/models/marker/marker.gltf:mesh4",
           "movable": true,
           "seenBy": "Viewmodel"

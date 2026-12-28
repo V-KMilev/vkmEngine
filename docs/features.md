@@ -9,6 +9,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Physically based materials** (PBR): opaque, cut-out, transparent and unlit; maps for color, normals, metal, roughness, occlusion and emission, laid on the mesh or repeated by the meter.
 - **Special surfaces**: a clear coat, cloth, skin and leaves that light shines through, glass, faces with two sides.
 - **Layered materials**: up to four, blended by a map - built in code, never saved.
+- **A color for each mesh**, which multiplies its material's, so one material serves things of every color.
 - **Smooth edges** by multisampling (MSAA) up to 8x, and steady highlights - no temporal antialiasing.
 - **Exposure and tonemapping**: ACES or Hable; auto-exposure, off by default.
 - **Bloom** and **color grading** from an image strip the project authors.

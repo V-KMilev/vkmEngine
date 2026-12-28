@@ -252,6 +252,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_military_crate_1k_mat0.material",
           "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0",
           "movable": false,
@@ -303,6 +308,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_military_crate_1k_mat0.material",
           "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1",
           "movable": false,
@@ -337,6 +347,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wooden_military_crate_1k_mat0.material",
           "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh2",
           "movable": false,
@@ -371,6 +386,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -405,6 +425,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -439,6 +464,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -473,6 +503,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -507,6 +542,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -541,6 +581,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -575,6 +620,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,
@@ -609,6 +659,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pod.material",
           "mesh": "assets/models/pod/pod.gltf:mesh0",
           "movable": true,

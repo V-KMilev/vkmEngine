@@ -13,7 +13,6 @@
 #include "base/math/rotation.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
-#include "resource/asset/material_asset.h"
 #include "system/script/behavior_api.h"
 
 namespace Paintball {
@@ -33,33 +32,17 @@ inline constexpr PaintColor PAINTS[] = {
 };
 static_assert(std::size(PAINTS) == static_cast<size_t>(PaintColor::Count), "PAINTS holds every paint");
 
-/// A material for each paint: the jersey its player wears, the balls in their loader.
-struct PaintMaterials {
-    Engine::AssetRef<Engine::MaterialAsset> red;
-    Engine::AssetRef<Engine::MaterialAsset> blue;
-    Engine::AssetRef<Engine::MaterialAsset> green;
-    Engine::AssetRef<Engine::MaterialAsset> yellow;
-
-    /// The material for @p paint.
-    const Engine::AssetRef<Engine::MaterialAsset>& of(PaintColor paint) const {
-        const Engine::AssetRef<Engine::MaterialAsset>* each[] = {&red, &blue, &green, &yellow};
-        return *each[static_cast<size_t>(paint) % std::size(each)];
-    }
-};
-
 /// What each paint looks like.
 struct Palette {
-    glm::vec3      red    = {0.8f, 0.05f, 0.04f};
-    glm::vec3      blue   = {0.04f, 0.2f, 0.85f};
-    glm::vec3      green  = {0.1f, 0.62f, 0.07f};
-    glm::vec3      yellow = {0.95f, 0.68f, 0.03f};
-    PaintMaterials jerseys;
-    PaintMaterials balls;
+    glm::vec3 red    = {0.8f, 0.05f, 0.04f};
+    glm::vec3 blue   = {0.04f, 0.2f, 0.85f};
+    glm::vec3 green  = {0.1f, 0.62f, 0.07f};
+    glm::vec3 yellow = {0.95f, 0.68f, 0.03f};
 
-    /// @p paint, opaque.
-    glm::vec4 of(PaintColor paint) const {
+    /// The color of @p paint.
+    glm::vec3 of(PaintColor paint) const {
         const glm::vec3 each[] = {red, blue, green, yellow};
-        return glm::vec4(each[static_cast<size_t>(paint) % std::size(each)], 1.0f);
+        return each[static_cast<size_t>(paint) % std::size(each)];
     }
 };
 
@@ -192,13 +175,6 @@ inline bool isWorn(Engine::Scene& scene, PaintColor paint) {
 
 VKM_ENUM_NAMES(::Paintball::PaintColor, "Red", "Blue", "Green", "Yellow")
 VKM_ENUM_NAMES(::Paintball::PlayerState, "Playing", "Out", "Protected")
-
-VKM_REFLECT_BEGIN(::Paintball::PaintMaterials)
-    VKM_F(red, "The red player's")
-    VKM_F(blue, "The blue player's")
-    VKM_F(green, "The green player's")
-    VKM_F(yellow, "The yellow player's")
-VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::Paintball::Palette)
     VKM_F(red, "The red paint")

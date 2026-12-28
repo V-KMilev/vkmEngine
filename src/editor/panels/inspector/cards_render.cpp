@@ -91,6 +91,7 @@ void drawCard(Rows<Mesh>& c, CardContext& card) {
     } else {
         cardNote(Note::Danger, "No material: this entity draws nothing.");
     }
+    c.row<&Mesh::color>();
 
     c.more([&] {
         c.row<&Mesh::castShadows>();

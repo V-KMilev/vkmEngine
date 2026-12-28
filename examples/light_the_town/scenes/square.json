@@ -134,6 +134,11 @@
       "components": {
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/sea.material",
           "mesh": "assets/meshes/sea.glb:mesh0",
           "movable": false,
@@ -3051,6 +3056,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/gate.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": true,
@@ -3087,6 +3097,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/gate.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": true,
@@ -3441,6 +3456,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/painted_wooden_bench_1k_mat0.material",
           "mesh": "assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf:mesh0",
           "movable": false,
@@ -3561,6 +3581,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/painted_wooden_bench_1k_mat0.material",
           "mesh": "assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf:mesh0",
           "movable": false,
@@ -3681,6 +3706,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/painted_wooden_bench_1k_mat0.material",
           "mesh": "assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf:mesh0",
           "movable": false,
@@ -3801,6 +3831,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/painted_wooden_bench_1k_mat0.material",
           "mesh": "assets/models/painted_wooden_bench/painted_wooden_bench_1k.gltf:mesh0",
           "movable": false,
@@ -3972,6 +4007,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat0.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh0",
           "movable": false,
@@ -4008,6 +4048,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat1.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh1",
           "movable": false,
@@ -4053,6 +4098,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat0.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh2",
           "movable": false,
@@ -4224,6 +4274,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat0.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh0",
           "movable": false,
@@ -4260,6 +4315,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat1.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh1",
           "movable": false,
@@ -4305,6 +4365,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/outdoor_table_chair_set_01_1k_mat0.material",
           "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh2",
           "movable": false,
@@ -4438,6 +4503,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2",
           "movable": false,
@@ -4474,6 +4544,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh0",
           "movable": false,
@@ -4510,6 +4585,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh1",
           "movable": false,
@@ -4546,6 +4626,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh3",
           "movable": false,
@@ -4679,6 +4764,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2",
           "movable": false,
@@ -4715,6 +4805,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh0",
           "movable": false,
@@ -4751,6 +4846,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh1",
           "movable": false,
@@ -4787,6 +4887,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh3",
           "movable": false,
@@ -4920,6 +5025,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2",
           "movable": false,
@@ -4956,6 +5066,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh0",
           "movable": false,
@@ -4992,6 +5107,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh1",
           "movable": false,
@@ -5028,6 +5148,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wine_barrel_01_1k_mat0.material",
           "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh3",
           "movable": false,
@@ -5747,6 +5872,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -5783,6 +5913,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -5819,6 +5954,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/shrub_02_mat0.material",
           "mesh": "assets/models/shrub_02/shrub_02.gltf:mesh0",
           "movable": false,
@@ -5939,6 +6079,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -5975,6 +6120,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6011,6 +6161,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/shrub_02_mat0.material",
           "mesh": "assets/models/shrub_02/shrub_02.gltf:mesh3",
           "movable": false,
@@ -6131,6 +6286,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6167,6 +6327,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6203,6 +6368,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/shrub_02_mat0.material",
           "mesh": "assets/models/shrub_02/shrub_02.gltf:mesh1",
           "movable": false,
@@ -6323,6 +6493,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6359,6 +6534,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6395,6 +6575,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/shrub_02_mat0.material",
           "mesh": "assets/models/shrub_02/shrub_02.gltf:mesh0",
           "movable": false,
@@ -6750,6 +6935,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6786,6 +6976,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6822,6 +7017,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6858,6 +7058,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6894,6 +7099,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6930,6 +7140,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -6966,6 +7181,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7002,6 +7222,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7038,6 +7263,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7074,6 +7304,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7110,6 +7345,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7146,6 +7386,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7182,6 +7427,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7218,6 +7468,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7254,6 +7509,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7374,6 +7634,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7410,6 +7675,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7446,6 +7716,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7482,6 +7757,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7518,6 +7798,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7554,6 +7839,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7590,6 +7880,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7626,6 +7921,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7662,6 +7962,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7698,6 +8003,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7734,6 +8044,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7770,6 +8085,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7806,6 +8126,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7926,6 +8251,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7962,6 +8292,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -7998,6 +8333,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -8034,6 +8374,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -8070,6 +8415,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -8106,6 +8456,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -8142,6 +8497,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -8295,6 +8655,11 @@
         },
         "Mesh": {
           "castShadows": false,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_water.material",
           "mesh": "assets/meshes/fountain_water.glb:mesh0",
           "movable": false,
@@ -9168,6 +9533,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_step.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9204,6 +9574,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9240,6 +9615,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9276,6 +9656,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9312,6 +9697,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9348,6 +9738,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9384,6 +9779,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9420,6 +9820,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9456,6 +9861,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9492,6 +9902,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9528,6 +9943,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -9564,6 +9984,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fountain_stone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10334,6 +10759,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/gothic_statue_1k_mat0.material",
           "mesh": "assets/models/gothic_statue/gothic_statue_1k.gltf:mesh0",
           "movable": false,
@@ -10383,6 +10813,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lion_head_1k_mat0.material",
           "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0",
           "movable": false,
@@ -10432,6 +10867,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lion_head_1k_mat0.material",
           "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0",
           "movable": false,
@@ -10481,6 +10921,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lion_head_1k_mat0.material",
           "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0",
           "movable": false,
@@ -10530,6 +10975,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lion_head_1k_mat0.material",
           "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0",
           "movable": false,
@@ -10650,6 +11100,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10686,6 +11141,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10722,6 +11182,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10758,6 +11223,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10794,6 +11264,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10830,6 +11305,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/soil.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -10895,6 +11375,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_trunk.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh0",
           "movable": false,
@@ -10931,6 +11416,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_branches.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh1",
           "movable": false,
@@ -10967,6 +11457,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_leaves.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh2",
           "movable": false,
@@ -11087,6 +11582,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/fieldstone.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11123,6 +11623,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11159,6 +11664,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11195,6 +11705,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11231,6 +11746,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/coping.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11267,6 +11787,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/soil.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -11332,6 +11857,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_trunk.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh0",
           "movable": false,
@@ -11368,6 +11898,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_branches.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh1",
           "movable": false,
@@ -11404,6 +11939,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tree_small_02_leaves.material",
           "mesh": "assets/models/tree_small_02/tree_small_02.gltf:mesh2",
           "movable": false,
@@ -11553,6 +12093,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh0",
           "movable": false,
@@ -11589,6 +12134,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh0",
           "movable": false,
@@ -11625,6 +12175,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh4",
           "movable": false,
@@ -11661,6 +12216,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh4",
           "movable": false,
@@ -11710,6 +12270,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/planter_box_01_1k_mat0.material",
           "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0",
           "movable": false,
@@ -11859,6 +12424,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh0",
           "movable": false,
@@ -11895,6 +12465,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh1",
           "movable": false,
@@ -11931,6 +12506,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh0",
           "movable": false,
@@ -11967,6 +12547,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/celandine_01_1k_mat0.material",
           "mesh": "assets/models/celandine_01/celandine_01_1k.gltf:mesh4",
           "movable": false,
@@ -12016,6 +12601,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/planter_box_01_1k_mat0.material",
           "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0",
           "movable": false,
@@ -12136,6 +12726,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12172,6 +12767,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12208,6 +12808,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12244,6 +12849,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": false,
@@ -12364,6 +12974,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12400,6 +13015,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12436,6 +13056,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12472,6 +13097,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": false,
@@ -12592,6 +13222,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12628,6 +13263,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12664,6 +13304,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12700,6 +13345,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": false,
@@ -12820,6 +13470,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12856,6 +13511,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12892,6 +13552,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -12928,6 +13593,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": false,
@@ -13048,6 +13718,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13084,6 +13759,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13120,6 +13800,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/notice_board.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13156,6 +13841,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/roof_tiles.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13221,6 +13911,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13257,6 +13952,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -13333,6 +14033,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh0",
           "movable": false,
@@ -13369,6 +14074,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh1",
           "movable": false,
@@ -13405,6 +14115,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh2",
           "movable": false,
@@ -13441,6 +14156,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh3",
           "movable": false,
@@ -13477,6 +14197,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh4",
           "movable": false,
@@ -13513,6 +14238,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh5",
           "movable": false,
@@ -13549,6 +14279,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh6",
           "movable": false,
@@ -13585,6 +14320,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh7",
           "movable": false,
@@ -13621,6 +14361,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh8",
           "movable": false,
@@ -13657,6 +14402,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh9",
           "movable": false,
@@ -13693,6 +14443,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh10",
           "movable": false,
@@ -13729,6 +14484,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh11",
           "movable": false,
@@ -13765,6 +14525,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh12",
           "movable": false,
@@ -13801,6 +14566,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh13",
           "movable": false,
@@ -13837,6 +14607,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh14",
           "movable": false,
@@ -13873,6 +14648,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh15",
           "movable": false,
@@ -13909,6 +14689,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh16",
           "movable": false,
@@ -13945,6 +14730,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh17",
           "movable": false,
@@ -13981,6 +14771,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh18",
           "movable": false,
@@ -14017,6 +14812,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/postcard_set_01_1k_mat0.material",
           "mesh": "assets/models/postcard_set_01/postcard_set_01_1k.gltf:mesh19",
           "movable": false,
@@ -14095,6 +14895,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/standing_chalkboard_01_1k_mat0.material",
           "mesh": "assets/models/standing_chalkboard_01/standing_chalkboard_01_1k.gltf:mesh0",
           "movable": false,
@@ -14131,6 +14936,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/standing_chalkboard_01_1k_mat1.material",
           "mesh": "assets/models/standing_chalkboard_01/standing_chalkboard_01_1k.gltf:mesh1",
           "movable": false,
@@ -14209,6 +15019,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh0",
           "movable": false,
@@ -14258,6 +15073,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh1",
           "movable": false,
@@ -14307,6 +15127,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh2",
           "movable": false,
@@ -14356,6 +15181,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh3",
           "movable": false,
@@ -14405,6 +15235,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh4",
           "movable": false,
@@ -14454,6 +15289,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh5",
           "movable": false,
@@ -14503,6 +15343,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh6",
           "movable": false,
@@ -14552,6 +15397,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh7",
           "movable": false,
@@ -14601,6 +15451,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh8",
           "movable": false,
@@ -14650,6 +15505,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/tea_set_01_1k_mat0.material",
           "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh9",
           "movable": false,
@@ -14770,6 +15630,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14806,6 +15671,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14842,6 +15712,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14878,6 +15753,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14914,6 +15794,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14950,6 +15835,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -14986,6 +15876,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/awning_cream.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -15051,6 +15946,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15087,6 +15987,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15123,6 +16028,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15159,6 +16069,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15195,6 +16110,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15260,6 +16180,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15296,6 +16221,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15332,6 +16262,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15368,6 +16303,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15404,6 +16344,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15469,6 +16414,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15505,6 +16455,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15541,6 +16496,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15577,6 +16537,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15613,6 +16578,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/food_apple_01_1k_mat0.material",
           "mesh": "assets/models/food_apple_01/food_apple_01_1k.gltf:mesh0",
           "movable": false,
@@ -15662,6 +16632,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wicker_basket_01_1k_mat0.material",
           "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0",
           "movable": false,
@@ -15711,6 +16686,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wicker_basket_01_1k_mat0.material",
           "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0",
           "movable": false,
@@ -15760,6 +16740,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/wicker_basket_01_1k_mat0.material",
           "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0",
           "movable": false,
@@ -15880,6 +16865,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -15916,6 +16906,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -15952,6 +16947,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -15988,6 +16988,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -16024,6 +17029,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16060,6 +17070,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16096,6 +17111,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16132,6 +17152,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cylinder.glb:mesh0",
           "movable": false,
@@ -16168,6 +17193,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/post_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16204,6 +17234,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/weathered_wood.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16240,6 +17275,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16305,6 +17345,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/water_manhole_cover_1k_mat0.material",
           "mesh": "assets/models/water_manhole_cover/water_manhole_cover_1k.gltf:mesh0",
           "movable": false,
@@ -16354,6 +17399,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/water_manhole_cover_1k_mat0.material",
           "mesh": "assets/models/water_manhole_cover/water_manhole_cover_1k.gltf:mesh1",
           "movable": false,
@@ -16671,6 +17721,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16707,6 +17762,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16743,6 +17803,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16903,6 +17968,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16939,6 +18009,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,
@@ -16975,6 +18050,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/iron.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": false,

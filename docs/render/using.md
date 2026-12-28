@@ -1,6 +1,6 @@
 # Rendering in a game
 
-How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, outlines, decals, fog, a first-person weapon and debug drawing. Read the section you need.
+How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, meshes and their colors, outlines, decals, fog, a first-person weapon and debug drawing. Read the section you need.
 
 Four things decide how a game looks, and each has its place:
 
@@ -89,9 +89,22 @@ A behavior's `camera()` and `screen()` use the same camera, and so does the ear 
 
 In a network game, each player's computer points the camera at its own character, in `onUpdate` once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
 
+## One material, many colors
+
+`Mesh::color` multiplies the color of the material, so one gray car material gives a red car and a blue one. It is white until you set it, with **Color** on the Mesh card or from code:
+
+```cpp
+// Red when it is hit: m_hurt goes from 1 back to 0.
+get<Mesh>().color = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.1f, 0.1f), m_hurt);
+```
+
+- **It may change in every frame.** Things of one mesh and one material are drawn together, whatever their colors, and no shadow and no baked light is made again.
+- **Above 1 it brightens,** as for a white flash. Nothing glows from it: emission, sheen and the clear coat keep the material's own colors. Paint that a [decal](#decals) lays on it keeps its color too.
+- **A mesh with `movable` off keeps its color** while the world runs, as the light that it throws on what is near is baked.
+
 ## What a mesh promises
 
-`Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh and the material. It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
+`Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh, the material and its [color](#one-material-many-colors). It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
 
 **Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it.
 

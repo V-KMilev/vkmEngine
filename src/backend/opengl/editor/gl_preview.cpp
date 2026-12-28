@@ -142,8 +142,9 @@ std::optional<Math::AABB> GLPreview::gather(
         // Posed when the request brings a palette, which holds a bone for each its mesh is skinned to (PreviewDraw::bones).
         const bool posed = !asset.skin.empty() && !draw.bones.empty();
         const auto bones = posed ? static_cast<uint32_t>(draw.bones.size()) : 0u;
-        m_object.draws[i]     = ObjectDraw{draw.mesh, draw.material, bones};
-        m_object.skinFirst[i] = posed ? static_cast<uint32_t>(m_bones.size()) : 0u;
+        m_object.draws[i]       = ObjectDraw{draw.mesh, draw.material, bones};
+        m_object.draws[i].color = draw.color;
+        m_object.skinFirst[i]   = posed ? static_cast<uint32_t>(m_bones.size()) : 0u;
         if (posed) m_bones.insert(m_bones.end(), draw.bones.begin(), draw.bones.end());
         m_object.visible.push_back(object);
         if (m_object.bounds[i].valid()) drawn.expand(m_object.bounds[i]);
