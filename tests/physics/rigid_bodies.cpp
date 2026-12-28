@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -13,18 +14,21 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/collider.h"
-#include "ecs/component/physics/joint.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
+#include "io/project/roots.h"
 #include "io/project/tick_rate.h"
+#include "io/scene/scene_serializer.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/physics/physics_system.h"
 
 #include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
+#include "harness/projects.h"
 #include "harness/scratch.h"
 #include "harness/workers.h"
 #include "harness/world.h"
@@ -269,6 +273,21 @@ TEST("a body whose speed is not a number is left out of the physics, said once, 
     CHECK(positionOf(scene, broken) == glm::vec3(3.0f, 4.0f, 0.0f));
     CHECK_NEAR(positionOf(scene, crate).y, 0.5f, 0.02f);
     CHECK(countInLog("NaN") == 1);
+}
+
+TEST("the ball of a new project stays on its floor, however fast the cube turns under it") {
+    const std::filesystem::path root = Roots::templates() / "default";
+    openTreeProject(root);
+    // The project's own code turns the cube, and no test of the engine builds that code.
+    for (const float degreesPerSecond : {90.0f, 180.0f, 360.0f, 480.0f, 720.0f}) {
+        Game game;
+        Scene& scene = game.scene();
+        REQUIRE(SceneSerializer::load(scene, game.resources(), (root / Roots::Folder::scenes / "main.json").string()));
+        const glm::quat turn = glm::angleAxis(glm::radians(degreesPerSecond / 60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        Transform& cube = scene.get<Transform>(findNamed(scene, "Spinner"));
+        game.run(2 * 60 * 60, [&](int) { cube.rotation = glm::normalize(cube.rotation * turn); });
+        CHECK(positionOf(scene, findNamed(scene, "Ball")).y > positionOf(scene, findNamed(scene, "Floor")).y);
+    }
 }
 
 TEST("a body under a moved parent rests where the world puts it, its Transform kept the parent's") {
