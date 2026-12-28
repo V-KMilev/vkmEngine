@@ -15,7 +15,7 @@ namespace {
 
 constexpr float TILE_CHECKS = 8.0f;  ///< Squares of the checkerboard along the longer side of the image.
 
-const PreviewBackdrop DARK{displayRGB(PREVIEW_SHADE), {0.140f, 0.146f, 0.168f}, {0.150f, 0.156f, 0.176f}};
+const PreviewBackdrop DARK{displayRGB(PREVIEW_SHADE), {0.241f, 0.247f, 0.270f}, {0.255f, 0.260f, 0.287f}};
 const PreviewBackdrop GRAY{{0.380f, 0.380f, 0.390f}, {0.470f, 0.470f, 0.480f}, {0.500f, 0.500f, 0.510f}};
 
 LightData directional(const glm::vec3& travel, const glm::vec3& color, float intensity) {

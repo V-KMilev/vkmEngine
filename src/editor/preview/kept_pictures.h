@@ -117,7 +117,7 @@ class KeptPictures {
         static void removeUnread();
 
     public:
-        static constexpr uint32_t FORMAT = 6;  ///< Raise it when a picture is drawn differently from the same assets.
+        static constexpr uint32_t FORMAT = 7;  ///< Raise it when a picture is drawn differently from the same assets.
 
         /// The pictures' folder, inside the project's folder of cooked files.
         static std::filesystem::path folder();
