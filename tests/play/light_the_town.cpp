@@ -73,8 +73,9 @@ TEST("a run through Light the Town is held against the best one, and a restart g
     player.walk(HARBOR, true);
     CHECK(player.words("HUD/Banner") == "THE HARBOR IS LIT");
     untilLit(player);
+    const std::string& folder = town.project.playerFolderOrName();
     for (const char* level : {"THE SQUARE", "THE HARBOR"}) {
-        CHECK(std::filesystem::exists(Roots::playerFile(town.project.name, "ghosts/" + std::string(level) + ".json")));
+        CHECK(std::filesystem::exists(Roots::playerFile(folder, "ghosts/" + std::string(level) + ".json")));
     }
     CHECK(player.words("End Screen/Title") == "THE TOWN IS LIT");
     CHECK(player.words("End Screen/New Best") == "NEW BEST");

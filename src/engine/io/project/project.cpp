@@ -158,7 +158,10 @@ bool updateProject(const fs::path& projectRoot, const std::string& name) {
     if (!readForWrite(file, doc, "project")) return false;
 
     doc["engineVersion"] = VKM_ENGINE_VERSION;
-    if (!name.empty()) doc["name"] = name;
+    if (!name.empty()) {
+        doc["name"] = name;
+        doc.erase("playerFolder");
+    }
     return writeJsonFile(file, doc, "project");
 }
 

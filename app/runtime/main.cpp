@@ -121,8 +121,9 @@ int play(int argc, char** argv, Vkm::App::Host& host) {
     engine.player().setHostWindow(hostWindow(*args));
     // A bench times the game as it ships, whoever runs it.
     if (!benched) {
-        engine.player().persistIn(Vkm::Engine::Roots::playerFile(project.name, "settings.json"));
-        engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(project.name, "controls.json"));
+        const std::string& folder = project.playerFolderOrName();
+        engine.player().persistIn(Vkm::Engine::Roots::playerFile(folder, "settings.json"));
+        engine.input().persistBindingsIn(Vkm::Engine::Roots::playerFile(folder, "controls.json"));
     }
     Vkm::Engine::WindowChoices window = engine.player().window();
     if (args->windowed) window.mode = Vkm::Platform::WindowMode::Windowed;

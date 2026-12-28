@@ -68,6 +68,21 @@ void noteMissing(const std::string& path, const char* what) {
     }
 }
 
+// In gray, while the field is empty, stands the folder that the game's name gives.
+void drawPlayerFolder(Rows<Project>& rows, const Project& saved) {
+    const Project& project = rows.value();
+    rows.rowWith<&Project::playerFolder>([&](std::string& folder, const FieldInfo&, MixedParts) {
+        return ImGui::InputTextWithHint("##v", Roots::fileNameOf(project.name).c_str(), &folder);
+    });
+    const std::string now = Roots::fileNameOf(project.playerFolderOrName());
+    const std::string was = Roots::fileNameOf(saved.playerFolderOrName());
+    if (now.empty()) {
+        cardNote(Note::Warning, "No folder can be named so: the game keeps no saves, settings or logs. Write another here.");
+    } else if (now != was && !was.empty()) {
+        cardNote(Note::Warning, "Anyone who has played starts afresh: their saves and settings stay in '%s'. Write that here to keep them.", was.c_str());
+    }
+}
+
 FilePicker::Options pickerOf(
     const char* title,
     const std::filesystem::path& root,
@@ -410,6 +425,7 @@ void ProjectSettingsPanel::drawProject(EditorContext& ec, Project& project) {
 
     Rows<Project> rows(project, {}, nullptr);
     rows.row<&Project::name>();
+    drawPlayerFolder(rows, ec.state.project.saved);
     drawIcon(ec, rows);
     rows.row<&Project::version>();
     const FilePicker::Options scenes = pickerOf(

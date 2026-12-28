@@ -23,12 +23,12 @@ Every file belongs to the engine, to the project or to the player. `Roots` (`src
 |------|------|
 | `engineRoot()` | what ships with the engine, which a game only reads |
 | `projectRoot()` | the game being made: its content, its code, and what the cook makes of its files |
-| `playerRoot(game)` | what a game writes for its player, such as settings and saves. It is a folder named after the game (`fileNameOf()`), where the system keeps a user's settings. |
+| `playerRoot(game)` | what a game writes for its player, such as settings and saves. It is a folder named after the game, or as its `playerFolder` says (`Project::playerFolderOrName`), where the system keeps a user's settings. The folder's name leaves out what a file's name cannot hold (`fileNameOf()`). |
 
 - **No path depends on the working directory.** A project's paths start at its root.
 - **The folders of a project are one list** (`VKM_PROJECT_FOLDERS`): `assets`, `scenes`, `prefabs` and `src`, and what the tools make: `build`, `bin`, `cooked`, `logs` and `dist`.
 - **Nothing missing is replaced in silence.** Art or a font that is named and not there is reported, and the game goes without it: text in a missing font draws nothing. Only the icon is replaced by the engine's, with a warning.
-- **Logs go to the project's `logs/`.** A packaged game writes nothing into its own folder, so its logs go to the system's folder for such state, under the game's name. Each log opens with the versions of the game, the engine and its libraries.
+- **Logs go to the project's `logs/`.** A packaged game writes nothing into its own folder, so its logs go to the system's folder for such state, under the name of the player's folder. Each log opens with the versions of the game, the engine and its libraries.
 
 The editor keeps its own files in a folder of its own, never in the project: your preferences, the window layout, its state for each project, and the copies it makes against a crash.
 

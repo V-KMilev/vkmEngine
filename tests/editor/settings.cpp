@@ -555,6 +555,24 @@ TEST("a bus crossed off the Sound page goes with the default that names it, as o
     CHECK(!unsaved(desk.state, project));
 }
 
+TEST("a game that gets a new name says at once that its players would start afresh, until the Player Folder has the old one") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Project& project = desk.ec.frame.project;
+    project.name = "Tower Climb";
+    SettingsPage page(desk, "Project");
+    const auto says = [&](const char* words) { return page.words().find(words) != std::string::npos; };
+    CHECK(!says("starts afresh"));
+
+    project.name = "Tower Run";
+    CHECK(says("stay in 'Tower Climb'"));
+    project.playerFolder = "Tower Climb";
+    CHECK(!says("starts afresh"));
+    project.playerFolder = "???";
+    CHECK(says("No folder can be named so"));
+}
+
 TEST("Preferences' Reset asks first, since undo does not reach it, and resets the page it is on alone") {
     Bench bench;
     Desk& desk = bench.desk;

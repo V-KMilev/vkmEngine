@@ -81,6 +81,7 @@ struct Project {
     static constexpr uint32_t MAX_ICON_SIDE = 256;       ///< In pixels, the most that the icon of a Windows executable can have.
 
     std::string name;
+    std::string playerFolder;
     std::string icon;
     std::string version;
     std::string engineVersion;
@@ -110,6 +111,9 @@ struct Project {
     std::vector<NamedValue> choices;
 
     RenderSettings render;
+
+    /// What the folder of the player's files is named after (Roots::playerRoot).
+    const std::string& playerFolderOrName() const { return playerFolder.empty() ? name : playerFolder; }
 
     /**
      * @brief Whether saving @p other would write the same project.json.
@@ -150,7 +154,7 @@ std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
  * The rest of the file stays as written, so a setting that does not read is still there to mend.
  *
  * @param projectRoot The directory of project.json.
- * @param name        A new name for the project. Empty keeps the one it has.
+ * @param name        A new name for the project, which is another game then: its playerFolder goes. Empty keeps the one it has.
  * @return True when the file was written. A project.json that does not parse is not replaced.
  */
 [[nodiscard]] bool updateProject(const std::filesystem::path& projectRoot, const std::string& name = {});
@@ -193,7 +197,8 @@ VKM_REFLECT_END()
 
 // `actions` has a format of its own (actions_json.h).
 VKM_REFLECT_BEGIN(::Vkm::Engine::Project)
-    VKM_F(name, "Titles the window and names the project everywhere, the folder of the player's saves and settings too: after a new name, every player starts afresh")
+    VKM_F(name, "Titles the window and names the project everywhere, the folder of the player's files too while playerFolder is empty")
+    VKM_F(playerFolder, "The folder of the player's saves, settings and logs, on their computer; none takes the game's name. Before you rename a game that players have, write its old name here. Give no two games the same one")
     VKM_F(icon, "The game's icon, its window's and its executable's: a small square PNG in the project; none wears the engine's")
     VKM_F(version, "The game's own version: it names the packages, and a server takes only players who have the same")
     VKM_F(engineVersion, "The engine release it is made for; `vkm update` moves it to this one")

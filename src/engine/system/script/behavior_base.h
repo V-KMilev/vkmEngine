@@ -587,7 +587,7 @@ class BehaviorBase {
          * @return The absolute path. The folder is made when the file is first written (writeOwnFile).
          */
         std::filesystem::path playerFile(std::string_view name) const {
-            return Roots::playerFile(project().name, name);
+            return Roots::playerFile(project().playerFolderOrName(), name);
         }
 
         /**

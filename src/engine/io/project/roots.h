@@ -115,7 +115,7 @@ std::filesystem::path pathOf(const std::string& typed);
  *
  * The first write creates it.
  *
- * @param game Usually the game's Project::name. fileNameOf() makes the folder's name of it.
+ * @param game Usually the game's Project::playerFolderOrName(). fileNameOf() makes the folder's name of it.
  * @return Absolute. Empty when the system has no such folder or @p game gives no folder name.
  */
 std::filesystem::path playerRoot(const std::string& game);
@@ -123,7 +123,7 @@ std::filesystem::path playerRoot(const std::string& game);
 /**
  * @brief The path of one file in a game's playerRoot().
  *
- * @param game Usually the game's Project::name.
+ * @param game As for playerRoot().
  * @param name E.g. "progress.json".
  * @return Absolute. Empty when playerRoot() is, and a write to it is then refused and logged.
  */

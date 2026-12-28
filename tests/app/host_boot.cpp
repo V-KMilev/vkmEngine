@@ -60,9 +60,10 @@ TEST("a host that plays a project and is given none says so, and not that a proj
 TEST("a host that plays deletes what a killed run left half written in the player's folder, and no save") {
     openProject();
     Vkm::Engine::Project project;
-    project.name = "Tower Climb";
-    const std::filesystem::path save = Roots::playerFile(project.name, "progress.json");
-    const std::filesystem::path left = Roots::playerFile(project.name, "ghosts/hill.json.vkm-0a1b2c3d.0.tmp");
+    project.name         = "Tower Run";
+    project.playerFolder = "Tower Climb";
+    const std::filesystem::path save = Roots::playerFile("Tower Climb", "progress.json");
+    const std::filesystem::path left = Roots::playerFile("Tower Climb", "ghosts/hill.json.vkm-0a1b2c3d.0.tmp");
     for (const std::filesystem::path& file : {save, left}) {
         writeText(file, "{}");
         std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) - std::chrono::hours(1));

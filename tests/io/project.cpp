@@ -194,10 +194,10 @@ TEST("a project saved changes its file only where the project was changed") {
     CHECK(fileOf(root) == written);
 }
 
-TEST("a project moved to this engine keeps all else in its file as written, what does not read too") {
+TEST("a project moved to this engine keeps all else in its file as written, what does not read too, and under a new name all but its playerFolder") {
     const std::filesystem::path root = openProject();
     json written = parseJson(R"({
-        "name": "Old Game", "engineVersion": "0.0.1", "authorNote": "kept by hand", "tickRate": 60, "maxPlayers": 100,
+        "name": "Old Game", "playerFolder": "Older Game", "engineVersion": "0.0.1", "authorNote": "kept by hand", "tickRate": 60, "maxPlayers": 100,
         "fonts": [{"name": "title", "file": "assets/fonts/title.ttf"}],
         "actions": {"Jump": ["Space"], "Fire": 5},
         "render": {"bloom": "often", "gradingStrenght": 0.5}})");
@@ -208,6 +208,7 @@ TEST("a project moved to this engine keeps all else in its file as written, what
 
     REQUIRE(updateProject(root, "New Game"));
     written["name"] = "New Game";
+    written.erase("playerFolder");
     CHECK(fileOf(root) == written);
 
     writeText(root / Project::FILE, "{ broken");

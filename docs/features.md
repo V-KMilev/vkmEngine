@@ -170,7 +170,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Model import** from glTF, GLB, FBX and OBJ, with rigs and clips - one rig a file, no morph targets, no vertex colors.
 - **Image import** from jpg, png, tga, bmp and hdr, compressed for the graphics card.
 - **Coarser meshes** for the distance made from a mesh, and **lightmap coordinates** for the meshes that baked light falls on, made while you work.
-- **Player files** for settings and saves, and a save kept as a reflected struct, which a missing or damaged file reads as its defaults.
+- **Player files** for settings and saves, in a folder that can keep its name when the game gets a new one, and a save kept as a reflected struct, which a missing or damaged file reads as its defaults.
 
 ## The editor
 

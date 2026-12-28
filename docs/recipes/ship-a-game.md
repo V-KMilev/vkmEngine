@@ -2,7 +2,7 @@
 
 This recipe turns your project into a folder that a player can download and run, without the engine, a compiler or your source files. It also says what to keep, so that you can read the report of a player's crash.
 
-1. **Name it.** In **File > Settings...**, set the name, the version and the icon, a PNG of at most 256 pixels a side. On Windows the program file gets all three. The name may hold any character: the files and folders named after the game leave out what a file's name cannot hold, such as `:` and `?`. Keep the name once players have the game: their saves and settings are in a folder of that name, so a new one begins without them.
+1. **Name it.** In **File > Settings...**, set the name, the version and the icon, a PNG of at most 256 pixels a side. On Windows the program file gets all three. The name may hold any character: the files and folders named after the game leave out what a file's name cannot hold, such as `:` and `?`. Before you rename a game that players have, write its old name as the **Player Folder**, where their saves and settings stay.
 2. **Set the scene it starts with,** which is `entryScene` in `project.json`.
 3. **Pack it:**
 
