@@ -146,7 +146,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 
 [UI](ui/using.md)
 
-- **Canvases** that fit any window, with anchors, stacks, clipping and scrolling.
+- **Canvases** that fit any window, with anchors, stacks, elements as large as their words or their children, clipping and scrolling.
 - **Images, shapes and text**, in the engine's font or your own, sharp over a wide range of sizes - the letters of Europe's national Latin alphabets and of Vietnamese.
 - **Buttons, sliders, toggles and choices**, with styles, and **key buttons** that rebind an action on the next press.
 - **Settings screens with no code**: a control tied to one of the player's choices, such as the volumes, the mouse and its inverted look, the field of view, the quality and each graphics option under it, fullscreen, vsync and the frame cap, or a choice of the game's own, such as its crosshair. A slider can show its value as a number in its unit.

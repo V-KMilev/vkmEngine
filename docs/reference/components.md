@@ -531,6 +531,7 @@ The rectangle of a part of the UI. `#include "ecs/component/ui/ui_element.h"`.
 | `position` | `glm::vec2` | `{0, 0}` |  | Offset from the anchor, in reference pixels |
 | `size` | `glm::vec2` | `{100, 100}` | -8192 to 8192 | Reference pixels, added to Relative Size's share |
 | `relativeSize` | `glm::vec2` | `{0, 0}` | 0 to 1 | Its share of the parent's size, added to Size |
+| `fit` | `Fit` | `Fit::None` | None, Width, Height, Both | Takes its size from its words or its children, and adds Size to it |
 | `opacity` | `float` | `1` | 0 to 1 | How opaque it and its subtree draw; at 0 it takes no clicks |
 | `blocksPointer` | `bool` | `true` |  | Stops a click reaching what is behind it |
 | `clipChildren` | `bool` | `false` |  | Bounds what is under it, drawn and clicked, to its rect |

@@ -506,11 +506,14 @@ TEST("a UI element's rect resizes from the side held, its body moves it to whole
     CHECK(moved.size == start.size);
     CHECK(dragRect(start, RectHandle::Left, {500.0f, 0.0f}).size.x == 1.0f);
 
-    // The size of an element stretched across its parent is an inset, so the least size of one pixel does not hold for it.
-    UIElement stretched;
+    // The size of an element stretched across its parent, or of one that fits its content, is a margin, so the least size of one pixel does not hold for it.
+    UIElement stretched, fitted;
     stretched.relativeSize = {1.0f, 0.0f};
-    stretched.size.x       = -40.0f;
-    CHECK(dragRect(stretched, RectHandle::Left, {10.0f, 0.0f}).size.x == -50.0f);
+    fitted.fit             = UIElement::Fit::Width;
+    for (UIElement margin : {stretched, fitted}) {
+        margin.size.x = -40.0f;
+        CHECK(dragRect(margin, RectHandle::Left, {10.0f, 0.0f}).size.x == -50.0f);
+    }
 }
 
 TEST("a drag of a UI element's rectangle moves every selected one alike, a child with its parent, and an edge resizes each, one step a drag") {

@@ -1,6 +1,7 @@
 // Where each element lands, what each quad carries and the order they are drawn in.
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -12,15 +13,20 @@
 #include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_image.h"
+#include "ecs/component/ui/ui_key_binding.h"
+#include "ecs/component/ui/ui_scroll.h"
+#include "ecs/component/ui/ui_stack.h"
 #include "ecs/component/ui/ui_text.h"
 #include "resource/asset/texture_asset.h"
 #include "system/ui/text_layout.h"
 
 #include "harness/check.h"
+#include "harness/scratch.h"
 #include "harness/screen.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+using namespace Vkm::Platform;
 
 namespace {
 
@@ -214,7 +220,7 @@ TEST("text lines up and wraps as it measures, kerned, and in capitals with a sha
     }
 }
 
-TEST("a stack lays its children out in a column or a row, a hidden child closing up") {
+TEST("a stack lays its children out in a column or a row, a hidden child closing up, and gives one its share once") {
     Screen screen;
     Scene& scene = screen.scene();
     const EntityId canvas = UI::canvas(scene, "HUD");
@@ -241,6 +247,74 @@ TEST("a stack lays its children out in a column or a row, a hidden child closing
     screen.show();
     CHECK(screen.rectOf(rows[2]).pos == glm::vec2(100.0f, 150.0f));
     CHECK(screen.rectOf(icons[2]).pos == glm::vec2(165.0f, 700.0f));
+
+    // Half as wide as the row, and as high.
+    UIElement& half = scene.get<UIElement>(icons[1]);
+    half.size         = {0.0f, 0.0f};
+    half.relativeSize = {0.5f, 1.0f};
+    screen.show();
+    CHECK(screen.rectOf(icons[1]).size == glm::vec2(150.0f, 50.0f));
+    CHECK(screen.rectOf(icons[2]).pos == glm::vec2(255.0f, 700.0f));
+}
+
+TEST("an element that fits is as large as its words or its children, with its size around them, in the frame in which they change") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId canvas = UI::canvas(scene, "HUD");
+    using Fit = UIElement::Fit;
+    const auto part = [](Fit fit, const glm::vec2& size, const glm::vec2& share = {0.0f, 0.0f}) {
+        UIElement element = topLeft({0.0f, 0.0f}, size);
+        element.relativeSize = share;
+        element.fit          = fit;
+        return element;
+    };
+
+    // A key in its frame, what it does and a picture, in a row held at its right end. A letter is 20 wide and 20 high.
+    UIElement held = part(Fit::Width, {0.0f, 50.0f});
+    held.anchor.x = 1.0f;
+    held.pivot.x  = 1.0f;
+    const EntityId row  = UI::row(scene, canvas, held, 10.0f);
+    const EntityId key  = screen.image(row, part(Fit::Both, {24.0f, 16.0f}));
+    const EntityId says = screen.box(row, part(Fit::Width, {0.0f, 20.0f}));
+    const EntityId icon = screen.image(row, part(Fit::None, {30.0f, 30.0f}));
+    scene.add(key, UIKeyBinding{"Jump"});
+    scene.add(key, words("", UIText::Align::Center));
+    scene.add(says, words("JUMP"));
+    screen.frame.input.setActions({{"Jump", {InputBinding::key(Key::J)}}});
+    screen.show();
+    CHECK(screen.rectOf(key).size == glm::vec2(44.0f, 36.0f));
+    CHECK(screen.rectOf(says).size == glm::vec2(80.0f, 20.0f));
+    CHECK(screen.rectOf(icon).pos.x == 1890.0f);
+    CHECK(screen.rectOf(row).pos.x == 1746.0f);
+
+    screen.frame.input.setActions({{"Jump", {InputBinding::key(Key::F12)}}});
+    scene.get<UIText>(says).text.clear();
+    screen.show();
+    CHECK(screen.rectOf(key).size.x == 84.0f);
+    CHECK(screen.rectOf(says).size.x == 0.0f);
+    CHECK(screen.rectOf(row).pos.x == 1786.0f);
+
+    // A note in a list that scrolls, an eighth of the screen wide. Ten letters fit into a line of it, and the next line is 24 lower.
+    const EntityId view = screen.box(canvas, part(Fit::None, {0.0f, 50.0f}, {0.125f, 0.0f}));
+    const EntityId list = screen.image(view, part(Fit::Height, {0.0f, 20.0f}, {1.0f, 0.0f}));
+    const EntityId note = screen.image(list, part(Fit::Height, {0.0f, 16.0f}, {1.0f, 0.0f}));
+    const EntityId text = screen.box(note, part(Fit::Height, {-32.0f, 0.0f}, {1.0f, 0.0f}));
+    const EntityId bar  = screen.image(note, part(Fit::None, {4.0f, 0.0f}, {0.0f, 0.5f}));
+    UIText wrapped = words("AAAA AAAA AAAA");
+    wrapped.wrap = true;
+    scene.add(text, wrapped);
+    scene.add(view, UIScroll{});
+    scene.add(list, UIStack{});
+    screen.show();
+    CHECK(screen.rectOf(text).size == glm::vec2(208.0f, 44.0f));
+    CHECK(screen.rectOf(note).size == glm::vec2(240.0f, 60.0f));
+    CHECK(screen.rectOf(bar).size == glm::vec2(4.0f, 30.0f));
+    CHECK(scene.get<UIScroll>(view).range().y == 30.0f);
+
+    const uint64_t before = allocations();
+    screen.show();
+    CHECK(allocations() == before);
+    CHECK(screen.rectOf(note).size.y == 60.0f);
 }
 
 TEST("opacity multiplies down a subtree, and what is hidden or faded out draws nothing and takes no click") {

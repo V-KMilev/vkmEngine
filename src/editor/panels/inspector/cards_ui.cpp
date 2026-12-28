@@ -93,6 +93,7 @@ void drawCard(Rows<UIElement>& c, CardContext& card) {
     c.row<&UIElement::position>("%.1f");
     c.row<&UIElement::size>("%.1f");
     c.row<&UIElement::relativeSize>("%.3f");
+    c.row<&UIElement::fit>();
     c.slider<&UIElement::opacity>();
     if (!hasCanvasAncestor(card.scene(), card.id)) {
         cardNote(Note::Danger, "No UI Canvas above it: nothing draws. Drag it onto a canvas.");

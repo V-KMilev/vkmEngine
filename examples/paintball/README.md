@@ -452,7 +452,7 @@ setHidden(findPart("Scores"), !scores);
 setHidden(findPart("Game"), scores);
 ```
 
-The feed is worked out at each end: a `CountWatch` on each player's `outs` says when they went out, and `paintedBy` whose ball it was. Each line ends at the edge: the words before the last name are placed by how wide that name is drawn (`measureText`). Offline the score shows the targets down, and the clock the time the run has left. The best is a part of its own, which shows only then, and the hits left are hidden. The paints are linear in the world, and the UI blends in display space, so the HUD converts each one (`shownColor`). It has no panels: its words are shadowed, over a faint shade at the top and the foot, so they read over the sky.
+The feed is worked out at each end: a `CountWatch` on each player's `outs` says when they went out, and `paintedBy` whose ball it was. Each line is a row as wide as its words, held at its right end ([size from the content](../../docs/ui/using.md#layout)), so it ends at the edge whatever the names are. Offline the score shows the targets down, and the clock the time the run has left. The best is a part of its own, which shows only then, and the hits left are hidden. The paints are linear in the world, and the UI blends in display space, so the HUD converts each one (`shownColor`). It has no panels: its words are shadowed, over a faint shade at the top and the foot, so they read over the sky.
 
 More in [the component model](../../docs/ui/using.md#the-component-model) and [text](../../docs/ui/using.md#text).
 
