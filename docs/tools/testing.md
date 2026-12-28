@@ -53,7 +53,7 @@ VKM_UPDATE_PICTURES=1 ctest --test-dir build -L gpu
 
 ### The docs suite
 
-`tests/docs/check_docs.py` holds these pages to the source: a link resolves, a name in backticks exists, a page has its size and its place ([contributing](../../CONTRIBUTING.md)). It also holds the source to the rules that the pages state, a test for each rule. It prints how many lines of code each area has, and sets no limit on it.
+`tests/docs/check_docs.py` holds these pages to the source: a link resolves, a name in backticks exists, a page has its size and its place ([contributing](../../CONTRIBUTING.md)). It also holds the source to the rules that the pages state, a test for each rule. At the end it prints how many lines of code each area has, and each file over 1500 lines and function over sixty. That is only a report, and fails nothing. CTest shows the output of a failed test alone, so run `python3 tests/docs/check_docs.py` to read it.
 
 One thing it cannot check is whether a header compiles alone, as a `.cpp` may bring what the header forgot to include. When you change what a header includes, compile it alone, with the flags of `build/compile_commands.json`.
 
