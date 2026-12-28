@@ -8,6 +8,7 @@
 #include "ecs/settings/night_sky_settings.h"
 #include "ecs/settings/sky_settings.h"
 #include "ecs/settings/wave_settings.h"
+#include "ecs/settings/weather_chances.h"
 #include "ecs/settings/weather_settings.h"
 
 namespace Vkm::Engine {
@@ -27,6 +28,7 @@ struct Environment {
     SkySettings        sky;
     NightSkySettings   night;
     WeatherSettings    weather;
+    WeatherChances     weatherChances;
     AcousticsSettings  acoustics;
     WaveSettings       waves;
     BakedLightSettings bakedLight;
@@ -85,6 +87,7 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::Environment)
     VKM_F(sky)
     VKM_F(night)
     VKM_F(weather, "A weather to start from: it sets the clouds, the fog, the wind and what falls")
+    VKM_F(weatherChances)
     VKM_F(acoustics)
     VKM_F(waves)
     VKM_F(bakedLight)

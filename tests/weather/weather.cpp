@@ -17,8 +17,10 @@
 #include "core/host_chrome.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
+#include "ecs/settings/weather_chances.h"
 #include "ecs/settings/weather_course.h"
 #include "ecs/settings/weather_settings.h"
+#include "system/weather/weather_events.h"
 #include "system/weather/weather_system.h"
 
 #include "harness/check.h"
@@ -90,6 +92,123 @@ TEST("a scene begins in the weather it asks for, glides to another over its seco
     wanted = windy(12.0f, 0.0f, 20.0f);
     system.update(waits);
     CHECK(waits.scene.state<WeatherData>().now.windSpeed == 4.0f);
+}
+
+TEST("a weather asked for at once in play is there as if it had always been so, with its ground, and the next one glides again") {
+    World world;
+    WeatherSystem system;
+    WeatherSettings& asked = world.scene.environment().weather;
+    system.update(world);
+    asked.set(WeatherPreset::Snow);
+    world.scene.state<WeatherForecast>().atOnce = true;
+    system.update(world);
+    const WeatherData& weather = world.scene.state<WeatherData>();
+    CHECK(weather.now.snow == asked.snow);
+    CHECK(weather.ground.deep == asked.snowDepth);
+    asked.set(WeatherPreset::Clear);
+    system.update(world);
+    CHECK(weather.now.snow > 0.0f);
+}
+
+TEST("a host's preview of a still world moves the weather, but for its pause, tells nothing and draws nothing, and play begins on the world's clock") {
+    constexpr int SHOWN = 300, PAUSED = 310, PLAYED = 320;  // The last frame of each.
+    Game game;
+    Environment& environment = game.scene().environment();
+    HostChrome& chrome = game.engine().chrome();
+    environment.weather.set(WeatherPreset::Storm);
+    environment.weatherChances.minutes = 0.01f;
+    environment.weatherChances.storm   = 0.0f;
+    chrome.authoring                   = true;
+    // Every frame then takes the longest step of a preview, a tenth of a second, however short the frame is.
+    game.clock().setHostScale(1e9f);
+
+    int told    = 0;
+    bool struck = false;
+    std::vector<WeatherData> seen(1);  // By the frame.
+    game.events().subscribe<LightningEvent>([&](const LightningEvent&) { ++told; });
+    game.events().subscribe<WeatherChangeEvent>([&](const WeatherChangeEvent&) { ++told; });
+    game.run(PLAYED, [&](int frame) {
+        seen.push_back(game.scene().state<WeatherData>());
+        struck |= seen.back().lightning.strike.stretch >= 0;
+        if (frame == SHOWN / 2) environment.weather.windSpeed = 20.0f;
+        chrome.effectPreview.paused = frame >= SHOWN;
+        if (frame >= PAUSED) game.clock().requestStep();
+    }, 0);
+    const auto blown = [&](int from, int to) { return glm::length(seen[to].wind.travel - seen[from].wind.travel); };
+    CHECK_NEAR(seen[SHOWN].seconds - seen[1].seconds, 0.1 * (SHOWN - 1), 1e-3);
+    CHECK_NEAR(blown(SHOWN - 100, SHOWN), 200.0, 0.1);
+    CHECK(seen[PAUSED].seconds == seen[SHOWN].seconds);
+    CHECK_NEAR(seen[PLAYED].seconds, game.clock().simTime(), 1e-9);
+    CHECK(blown(PAUSED + 1, PLAYED) > 1.0);
+    CHECK(struck);
+    CHECK(told == 0);
+    // Each weather that could be drawn has another wind.
+    CHECK(environment.weather.windSpeed == 20.0f);
+}
+
+TEST("a weather that changes by itself draws each preset by its share of the chances, once the last one has stayed its minutes, also one that the game asked for") {
+    WeatherChances chances;
+    std::array<int, static_cast<size_t>(WeatherPreset::Count)> drawn{};
+    constexpr int DRAWS = 2900;  // A thousand times what the chances add up to.
+    for (int i = 0; i < DRAWS; ++i) {
+        const std::optional<WeatherPreset> preset = chances.draw((static_cast<float>(i) + 0.5f) / static_cast<float>(DRAWS));
+        if (preset) ++drawn[static_cast<size_t>(*preset)];
+    }
+    CHECK_NEAR(drawn[static_cast<size_t>(WeatherPreset::Cloudy)], 1000, 2);
+    CHECK_NEAR(drawn[static_cast<size_t>(WeatherPreset::Storm)], 200, 2);
+    CHECK(drawn[static_cast<size_t>(WeatherPreset::Snow)] == 0);
+    chances.clear = chances.cloudy = chances.fog = chances.rain = chances.storm = 0.0f;
+    CHECK(!chances.draw(0.5f));
+
+    constexpr int A_SECOND = 60;
+    Game game;
+    Environment& environment = game.scene().environment();
+    environment.weather.changeSeconds  = 0.5f;
+    environment.weatherChances         = chances;
+    environment.weatherChances.snow    = 1.0f;
+    environment.weatherChances.minutes = 3.0f / 60.0f;
+    std::optional<WeatherPreset> later;
+    game.run(9 * A_SECOND, [&](int frame) {
+        if (frame == 2 * A_SECOND) environment.weather.set(WeatherPreset::Rain);
+        if (frame == 4 * A_SECOND) later = environment.weather.preset();
+    });
+    CHECK(later == WeatherPreset::Rain);
+    CHECK(environment.weather.preset() == WeatherPreset::Snow);
+    // The one it began in, the rain, and the snow twice.
+    CHECK(game.scene().state<WeatherForecast>().changes == 4u);
+}
+
+TEST("a game hears once of each strike and of each change of its weather, and not of the weather it begins in, of one that is there at once or of other seconds alone") {
+    constexpr int A_SECOND = 60;
+    Game game;
+    WeatherSettings& asked = game.scene().environment().weather;
+    asked.set(WeatherPreset::Storm);
+    std::vector<int64_t> struck, heard;
+    std::vector<WeatherChangeEvent> changes;
+    game.events().subscribe<LightningEvent>([&](const LightningEvent& event) { heard.push_back(event.strike.stretch); });
+    game.events().subscribe<WeatherChangeEvent>([&](const WeatherChangeEvent& event) { changes.push_back(event); });
+    game.run(40 * A_SECOND, [&](int frame) {
+        const int64_t stretch = game.scene().state<WeatherData>().lightning.strike.stretch;
+        if (stretch >= 0 && (struck.empty() || struck.back() != stretch)) struck.push_back(stretch);
+        if (frame == 30 * A_SECOND) {
+            asked.set(WeatherPreset::Fog);
+            asked.changeSeconds = 1.0f;
+        }
+        if (frame == 33 * A_SECOND) asked.changeSeconds = 5.0f;
+        if (frame == 36 * A_SECOND) {
+            asked.set(WeatherPreset::Rain);
+            game.scene().state<WeatherForecast>().atOnce = true;
+        }
+        if (frame == 38 * A_SECOND) {
+            asked.set(WeatherPreset::Clear);
+            asked.changeSeconds = 0.0f;
+        }
+    });
+    CHECK(struck.size() > 1u);
+    CHECK(heard == struck);
+    REQUIRE(changes.size() == 1u);
+    CHECK(changes[0].from.preset() == WeatherPreset::Storm);
+    CHECK(changes[0].to.preset() == WeatherPreset::Fog);
 }
 
 TEST("a weather asked for past its ranges is the nearest one in them, and its wind may be turned on without end") {

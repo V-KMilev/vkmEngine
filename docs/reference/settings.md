@@ -15,6 +15,7 @@ What holds for the whole scene: the sky, the night sky, the weather, how its spa
 | `sky` | `SkySettings` |  |  |  |
 | `night` | `NightSkySettings` |  |  |  |
 | `weather` | `WeatherSettings` |  |  | A weather to start from: it sets the clouds, the fog, the wind and what falls |
+| `weatherChances` | `WeatherChances` |  |  |  |
 | `acoustics` | `AcousticsSettings` |  |  |  |
 | `waves` | `WaveSettings` |  |  |  |
 | `bakedLight` | `BakedLightSettings` |  |  |  |
@@ -69,6 +70,22 @@ The weather that is asked for, to which the scene's own glides (WeatherSystem). 
 | `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |
 | `changeSeconds` | `float` | `20` | 0 to 600 | How long the weather takes to become this one |
 
+### WeatherChances
+
+How a scene's weather changes by itself: how long each one stays, and how often each preset comes beside the others. `#include "ecs/settings/weather_chances.h"`.
+
+| Field | Type | Default | Range or names | What it is for |
+|---|---|---|---|---|
+| `minutes` | `float` | `0` | 0 to 1440 | How many minutes each weather stays, also one that the game asked for, until the next is picked at random from those below. 0: it never changes by itself |
+| `clear` | `float` | `1` | 0 to 1 | How often the sky is clear, beside the others: 0 never |
+| `cloudy` | `float` | `1` | 0 to 1 | How often it is cloudy and dry, beside the others: 0 never |
+| `fog` | `float` | `0.2` | 0 to 1 | How often fog lies, beside the others: 0 never |
+| `rain` | `float` | `0.5` | 0 to 1 | How often it rains, beside the others: 0 never |
+| `storm` | `float` | `0.2` | 0 to 1 | How often a storm comes, beside the others: 0 never |
+| `hurricane` | `float` | `0` | 0 to 1 | How often a hurricane comes, beside the others: 0 never |
+| `snow` | `float` | `0` | 0 to 1 | How often it snows, beside the others: 0 never |
+| `blizzard` | `float` | `0` | 0 to 1 | How often a blizzard comes, beside the others: 0 never |
+| `sandstorm` | `float` | `0` | 0 to 1 | How often a sandstorm comes, beside the others: 0 never |
 
 ### AcousticsSettings
 

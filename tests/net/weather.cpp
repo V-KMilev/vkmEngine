@@ -16,6 +16,7 @@
 #include "ecs/settings/environment.h"
 #include "ecs/settings/weather_course.h"
 #include "net/message_bodies.h"
+#include "system/weather/weather_events.h"
 
 #include "harness/check.h"
 #include "harness/match.h"
@@ -64,6 +65,22 @@ TEST("the server decides the weather: each player has the same on its way, one w
             CHECK(end->scene().state<WeatherData>().now.rain > 0.2f);
         }
     }, 3 * A_SECOND);
+}
+
+TEST("a player hears once that the server's weather changes, and one who joins after that hears nothing of it") {
+    Match match;
+    match.server.clock().requestStep(20 * A_SECOND);
+    WeatherSettings sudden = storm();
+    sudden.changeSeconds = 0.5f;
+    int heard = 0, heardLater = 0;
+    match.client.events().subscribe<WeatherChangeEvent>([&](const WeatherChangeEvent&) { ++heard; });
+    match.second.events().subscribe<WeatherChangeEvent>([&](const WeatherChangeEvent&) { ++heardLater; });
+    match.playTwo(5 * A_SECOND, [&](int frame) {
+        if (frame == A_SECOND) match.server.scene().environment().weather = sudden;
+    }, 4 * A_SECOND);
+    CHECK(match.second.scene().state<WeatherForecast>().course.value().to == sudden);
+    CHECK(heard == 1);
+    CHECK(heardLater == 0);
 }
 
 TEST("a change of the weather reaches a player whose packets get lost, and is not said again once it has") {

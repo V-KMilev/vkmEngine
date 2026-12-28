@@ -2,6 +2,46 @@
 
 What the clouds, the fog, the rain, the snow, the ice, the lightning, the wind and their sounds do in a scene, and what each asks of your level. Read this page as you set the weather of a level, or when something does not get shaded, wet or moved as you expect. What the weather is and how a game changes it is on [its first page](../weather.md).
 
+## How it changes
+
+A change takes `changeSeconds`, and goes as one knows it from outdoors:
+
+- **The clouds close before it rains or snows.** They close in the first half of that time, and it begins to fall in the second. When it clears up, it stops falling first, and then the sky opens.
+- **The ground follows.** It takes minutes to fill its puddles, to turn white or to dry, however short the change is.
+- **In a network game** the server's weather is everybody's. A client's `Environment::weather` holds what the server asked for, whatever its own code sets.
+
+**While you edit,** the clouds drift, the rain falls and the lightning strikes as in play. The weather moves together with the effects of the scene, so the buttons on an emitter's card hold and stop it too. What you set on the Weather card is there at once, also while the game plays.
+
+**To begin in a weather,** as a match or a loaded game does, set `atOnce` beside it. It is then there as if it had always been so, with its wet streets or its deep snow:
+
+```cpp
+scene().environment().weather.set(WeatherPreset::Snow);  // ecs/settings/environment.h
+scene().state<WeatherForecast>().atOnce = true;           // ecs/settings/weather_course.h
+```
+
+The weather that a scene is saved with begins so by itself.
+
+**To ask for it later,** such as a storm after ten minutes, use [`after`](../recipes/moving-and-acting.md#do-it-later-or-wait-between-two) in `onStart`: `after(600.0f, [this] { scene().environment().weather.set(WeatherPreset::Storm); });`
+
+**To let it change by itself,** open **Changes by itself** on the Weather card and say how many minutes each weather stays (`Environment::weatherChances`). The scene then picks the next one at random from the presets, by the chance that each has beside the others: with Clear at 1 and Rain at 0.5, it is clear about twice as long as it rains. One at 0 never comes.
+
+- The same one may come twice in a row. A weather that your game asks for stays its minutes too.
+- It changes only while the game is played, and in a network game the server picks for everybody.
+- Each comes whole, as if you had picked it. So Clear also melts the snow and the ice, within minutes.
+- For a winter that lasts, for weathers of your own or for a fixed order, leave the minutes at 0 and ask for each from a behavior.
+
+**To hear of it,** a behavior subscribes to two events (`system/weather/weather_events.h`):
+
+```cpp
+subscribe([this](const LightningEvent&) { playSound(howl); });   // in onStart
+subscribe([this](const WeatherChangeEvent& change) { if (change.to.rain > 0.0f) goInside(); });
+```
+
+- **`LightningEvent`** comes with the flash of each strike. Its thunder follows.
+- **`WeatherChangeEvent`** comes as the weather begins to change, with the one that was there and the one that comes. None comes for the weather that a scene begins in, nor for one that is there at once, so none when your own code eases it, and none for a player who joins after the change is over. So what has to hold for as long as it rains, such as a lamp that burns, asks `scene().environment().weather.rain` in `onUpdate` instead.
+
+In a network game each player's computer finds both out for itself, and nothing is sent for them.
+
 ## The clouds
 
 `clouds` says how much of the sky they cover: 0 is a clear sky, 0.5 leaves large gaps for the sun, and 1 is one closed, gray layer. They need the procedural sky (`SkySettings::procedural`), as an image of a sky has its own clouds in it, and keeps its sun in the rain and in the fog.

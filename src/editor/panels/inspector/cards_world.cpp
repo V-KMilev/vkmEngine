@@ -126,6 +126,24 @@ void drawWeatherCard(CardContext& card, const Environment& env) {
             weather.row<&WeatherSettings::windDirection>("%.0f deg");
             weather.row<&WeatherSettings::gusts>();
         });
+        // The fold gives its rows ids of their own, as both structs have a fog, a rain and a snow.
+        if (beginFold("Changes by itself", false)) {
+            c.nested<&Environment::weatherChances>([](Rows<WeatherChances>& chances) {
+                chances.row<&WeatherChances::minutes>("%.1f min");
+                ImGui::BeginDisabled(chances.value().minutes <= 0.0f);
+                chances.row<&WeatherChances::clear>();
+                chances.row<&WeatherChances::cloudy>();
+                chances.row<&WeatherChances::fog>();
+                chances.row<&WeatherChances::rain>();
+                chances.row<&WeatherChances::storm>();
+                chances.row<&WeatherChances::hurricane>();
+                chances.row<&WeatherChances::snow>();
+                chances.row<&WeatherChances::blizzard>();
+                chances.row<&WeatherChances::sandstorm>();
+                ImGui::EndDisabled();
+            });
+            endFold();
+        }
         c.more([&] {
             c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
                 ImGui::BeginDisabled(weather.value().fog <= 0.0f);

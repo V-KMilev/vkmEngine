@@ -20,17 +20,43 @@
 #include "ecs/settings/weather_course.h"
 #include "net/net_role.h"
 #include "net/net_session.h"
+#include "system/weather/weather_events.h"
 
 namespace Vkm::Engine {
 
 namespace {
 
-void follow(FrameContext& ctx) {
-    WeatherSettings& asked = ctx.scene.environment().weather;
+struct WeatherTold {
+    std::optional<double> change;          ///< The last one's WeatherCourse::start.
+    int64_t               strike = -1;     ///< The last one's Lightning::Strike::stretch.
+    bool                  spoilt = false;  ///< Whether the log has said that a value was no number.
+};
+
+// As if it had always been so.
+WeatherCourse settled(const WeatherSettings& weather, double seconds, const glm::dvec2& travel) {
+    return {weather, weather, seconds, travel, WeatherGround::under(weather)};
+}
+
+std::optional<WeatherPreset> drawNext(const WeatherChances& chances, double lasted) {
+    if (chances.minutes <= 0.0f || lasted < 60.0 * chances.minutes) return std::nullopt;
+    return chances.draw(Math::Random::value());
+}
+
+void follow(FrameContext& ctx, double seconds) {
+    Environment& environment = ctx.scene.environment();
+    WeatherSettings& asked = environment.weather;
     WeatherForecast& forecast = ctx.scene.state<WeatherForecast>();
     std::optional<WeatherCourse>& course = forecast.course;
-    const double seconds = worldTime(ctx.net, ctx.clock);
-    asked.limit();
+    const bool decides = isAuthority(ctx.net.role());
+    const bool atOnce  = std::exchange(forecast.atOnce, false);
+
+    std::optional<WeatherPreset> drawn;
+    if (course && decides && ctx.clock.isWorldPlayed()) drawn = drawNext(environment.weatherChances, seconds - course->start);
+    if (drawn) asked.set(*drawn);
+    const std::string_view spoilt = asked.limit();
+    if (!spoilt.empty() && !std::exchange(ctx.scene.state<WeatherTold>().spoilt, true)) {
+        LOG_WARNING("The weather's %.*s was set to what is no number, as by a division by zero, and is taken as it is by default", static_cast<int>(spoilt.size()), spoilt.data());
+    }
     if (!course) {
         // The wind has blown since the clock began, which every end finds alike.
         course = settled(asked, seconds, glm::dvec2(asked.windVelocity()) * seconds);
@@ -50,6 +76,22 @@ void follow(FrameContext& ctx) {
         ++forecast.changes;
     }
     ctx.scene.state<WeatherData>() = WeatherData::on(*course, seconds);
+}
+
+void tell(FrameContext& ctx) {
+    const WeatherCourse& course = *ctx.scene.state<WeatherForecast>().course;
+    const WeatherData& weather = ctx.scene.state<WeatherData>();
+    WeatherTold& told = ctx.scene.state<WeatherTold>();
+
+    // A player who joins gets the last change too, however long it has been over.
+    const bool changes = weather.now != course.to;
+    if (changes && told.change != course.start) ctx.events.enqueue(WeatherChangeEvent{course.from, course.to});
+    told.change = course.start;
+
+    const Lightning::Strike& strike = weather.lightning.strike;
+    if (strike.stretch < 0 || strike.stretch == told.strike) return;
+    ctx.events.enqueue(LightningEvent{strike});
+    told.strike = strike.stretch;
 }
 
 } // namespace

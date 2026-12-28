@@ -7,7 +7,11 @@ namespace Vkm::Engine {
 /**
  * @brief Works out the scene's weather as Scene::state<WeatherData>: it glides to what Environment::weather asks for.
  *
- * A scene begins in the weather it asks for. In a network game the server's scene asks, and a client's follows. While the host does not play the world, as in the editor's Edit mode, a change is there at once. See docs/weather.md.
+ * A scene begins in the weather it asks for, and by Environment::weatherChances it asks for the next ones by itself. In a network game the server's scene asks, and a client's follows.
+ *
+ * While the host does not play the world, as in the editor's Edit mode, a change is there at once, and the weather moves with the host's preview of the effects (HostChrome::effectPreview).
+ *
+ * Each strike of lightning sends a LightningEvent, and each change a WeatherChangeEvent. See docs/weather.md.
  */
 class WeatherSystem : public System {
     public:
