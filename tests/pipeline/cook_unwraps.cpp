@@ -16,6 +16,7 @@
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/project.h"
@@ -233,9 +234,10 @@ TEST("a mesh of a quarter of a million triangles gets its charts, on the side th
     }
 }
 
-TEST("a game carries one cooked file of a mesh: with charts where a world holds it fixed, and else without") {
+TEST("a game carries one cooked file of a mesh and of each of its levels: with charts where a world holds it fixed, and else without") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/box.obj", boxText(1.0f));
+    writeText(root / "assets/box.obj.import", R"({"lods": {"mesh0": [0.5]}})");
     writeText(root / "assets/ball.obj", boxText(2.0f));
     writeText(root / "assets/wall.material", "{}");
     const std::string ball = "assets/ball.obj:mesh0";
@@ -262,5 +264,11 @@ TEST("a game carries one cooked file of a mesh: with charts where a world holds 
     for (const TableRow& row : game->rows) {
         if (row.kind == AssetType::Mesh) meshes.push_back(row.name + " " + row.use);
     }
-    CHECK(meshes == (std::vector<std::string>{ball + " ", BOX + " " + LIGHTMAP_USE}));
+    // No world names the level, which comes with its mesh.
+    const std::string level = AssetName::level(BOX, 1);
+    CHECK(meshes == (std::vector<std::string>{ball + " ", BOX + " " + LIGHTMAP_USE, level + " " + LIGHTMAP_USE}));
+
+    // A box has no triangle to spare, with charts or without.
+    CHECK(countInLog(level + " is never drawn") == 1);
+    CHECK(countInLog(level + " with lightmap coordinates is never drawn") == 1);
 }

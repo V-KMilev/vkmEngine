@@ -29,7 +29,6 @@
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
@@ -114,6 +113,9 @@ class Followed : Gpu {
             level    = resources.add(MeshAsset(sphere), "test:ball:lod1");
             walker   = resources.add(std::move(skinned), "test:walker");
             m_meshes = {cube, ball, level, resources.add(std::move(alone), "test:alone"), walker};
+
+            resources.edit(level).drawnFrom = 15.0f;
+            resources.edit(ball).levels     = {level};
             holes = texture(resources, "test:holes", 4, TextureUsage::Color, [](uint32_t x, uint32_t) {
                 return glm::vec4(x % 2 == 0 ? 1.0f : 0.0f);
             });
@@ -239,8 +241,7 @@ class Followed : Gpu {
                     }
                     break;
                 case 19:
-                    if (scene().has<LOD>(id)) scene().remove<LOD>(id);
-                    else addLevel(id);
+                    mesh.color = 0.25f * glm::vec3(static_cast<float>(1 + pick(8)), 4.0f, 4.0f);
                     break;
             }
         }
@@ -249,7 +250,7 @@ class Followed : Gpu {
             ResourceManager& resources = m_frame.resources;
             const size_t cutting = 1 + pick(2);
             const MaterialHandle leaf = m_materials[cutting];
-            switch (pick(6)) {
+            switch (pick(7)) {
                 case 0: {
                     // The level takes another mesh's charts, or the ball's again.
                     MeshAsset& mesh = resources.edit(level);
@@ -305,6 +306,14 @@ class Followed : Gpu {
                         Mesh& worn = scene().get<Mesh>(each);
                         if (worn.mesh == gone) worn.mesh = alone;
                     }
+                    break;
+                }
+                case 6: {
+                    // The ball without its level, or with it again.
+                    MeshAsset& mesh = resources.edit(ball);
+                    if (mesh.levels.empty()) mesh.levels = {level};
+                    else                     mesh.levels.clear();
+                    resources.commit(ball);
                     break;
                 }
             }
@@ -424,13 +433,6 @@ class Followed : Gpu {
             Mesh& mesh = scene().get<Mesh>(id);
             mesh.material    = m_materials[pick(m_materials.size())];
             mesh.castShadows = pick(5) > 0;
-            if (pick(3) == 0) addLevel(id);
-        }
-
-        void addLevel(EntityId id) {
-            LOD lod;
-            lod.levels.push_back({AssetRef<MeshAsset>(level), 15.0f});
-            scene().add(id, lod);
         }
 
         void pose() {

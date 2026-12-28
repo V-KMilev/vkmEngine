@@ -143,7 +143,7 @@ class ListedWorld {
             objects.levels[o].clear();
         }
 
-        /// Object @p o given coarser levels, near to far, as the cull writes an LOD's.
+        /// Object @p o given coarser levels, near to far, as the cull writes those of its mesh.
         void giveLevels(uint32_t o, std::vector<Engine::ObjectLevel> levels) { objects.levels[o] = std::move(levels); }
 
         /// Object @p o drawn at another level of detail than the mesh it was given, its box the same.

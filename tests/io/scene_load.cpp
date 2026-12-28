@@ -29,7 +29,6 @@
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/terrain_file.h"
 #include "io/json/json_file.h"
@@ -270,7 +269,6 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     WAIT_FOR(load.ready());
     CHECK(load.fingerprint() == fingerprint);
     CHECK(drainErrorReports().empty());
-    CHECK(AssetFolder::project().contains(bush));
 
     // The build must use only what the load holds. The prefab's file stays, because a host that cooks looks whether it has changed.
     std::filesystem::remove(file);
@@ -292,6 +290,7 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     CHECK(world.get<Mesh>(instance).material == moss);
     REQUIRE(awaitAsyncLoads(resources));
     CHECK(resources.get(world.get<Mesh>(placed).mesh).indices.size() == 36u);
+    CHECK(resources.get(resources.findByName<MeshAsset>(bush)).indices.size() == 36u);
     CHECK(!resources.get(world.get<UIImage>(placed).texture).pixelData.empty());
 
     // What did not read is reported by the frame that builds it, once.

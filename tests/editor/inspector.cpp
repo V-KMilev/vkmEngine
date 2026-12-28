@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -28,7 +29,6 @@
 #include "ecs/component/physics/ragdoll.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/ui/ui_button.h"
@@ -36,8 +36,10 @@
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/hierarchy_operations.h"
+#include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/project.h"
+#include "io/project/roots.h"
 #include "io/scene/prefab_ref.h"
 #include "resource/asset/font_asset.h"
 #include "resource/asset/material_asset.h"
@@ -46,6 +48,7 @@
 #include "actions/prefab_actions.h"
 #include "panels/inspector/inspector_panel.h"
 #include "ecs/component/script/script_component.h"
+#include "system/async_loader/async_loader_system.h"
 #include "system/script/behavior.h"
 #include "system/script/behavior_registry.h"
 #include "system/script/behaviors.h"
@@ -61,6 +64,7 @@
 
 #include "editor/desk.h"
 #include "harness/check.h"
+#include "harness/cooking.h"
 #include "harness/projects.h"
 #include "harness/text.h"
 
@@ -708,36 +712,50 @@ TEST("a mesh in its model's own material is offered Edit a Copy alone, which giv
     CHECK(scene.get<Mesh>(chair).material == own);
 }
 
-TEST("Generate Levels gives the card its levels and leaves its Bias, and a mesh that cannot be made simpler keeps those it has, with a toast") {
-    openProject();
+TEST("Coarser Copies on a Mesh's card gives its mesh that many, says from where each is drawn, and is gray with the reason for a mesh of no model") {
     Bench bench;
     Desk& desk = bench.desk;
+    ResourceManager& resources = desk.resources();
+    const std::filesystem::path root = openCookingProject();
+    std::filesystem::create_directories(root / Roots::Folder::assets);
+    std::filesystem::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, root / "assets/rock.glb");
     Scene& scene = desk.scene();
-    const EntityId rock = scene.createEntity();
-    scene.add(rock, Mesh{});
-    scene.add(rock, LOD{}).bias = 2.0f;
-    desk.state.document.selection.select(rock);
-    const auto generateFrom = [&](const char* shape) {
-        scene.get<Mesh>(rock).mesh = desk.resources().add(engineShape(shape), shape);
-        Pointer pointer;
-        InspectorPanel panel;
-        const auto draw = [&] { panel.draw(desk.ec); };
-        ImGuiID button = 0;
-        pointer.frame([&] {
-            draw();
-            button = inspectorId({"LOD", "Generate Levels"});
-        });
-        press(pointer, button, draw);
-        return scene.get<LOD>(rock);
+    const EntityId boulder = scene.createEntity();
+    scene.add(boulder, Mesh{}).mesh = resources.add(engineShape(EngineShapes::SPHERE), "test:made");
+    desk.state.document.selection.select(boulder);
+    CHECK(tipShows(desk, "Only a mesh of a model in the project can have coarser copies"));
+
+    const MeshHandle rock = loadAsset<MeshAsset>("assets/rock.glb:mesh0", resources);
+    REQUIRE(awaitAsyncLoads(resources));
+    scene.get<Mesh>(boulder).mesh = rock;
+    Pointer pointer;
+    InspectorPanel panel;
+    const auto draw = [&] { panel.draw(desk.ec); };
+    ImGuiID copies = 0;
+    pointer.frame([&] {
+        draw();
+        copies = inspectorId({"Mesh", "Coarser Copies", "##v"});
+    });
+    const auto pick = [&](const char* count) {
+        press(pointer, copies, draw);
+        pointer.frame(draw);
+        ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
+        REQUIRE(list != nullptr);
+        press(pointer, list->GetID(count), draw);
     };
 
-    const LOD made = generateFrom(EngineShapes::SPHERE);
-    CHECK(made.levels.size() == 2u);
-    CHECK(made.bias == 2.0f);
-
-    const LOD kept = generateFrom(EngineShapes::TRIANGLE);
-    CHECK(kept.levels.size() == 2u);
-    CHECK(desk.said("This mesh cannot be made simpler"));
+    pick("2");
+    REQUIRE(resources.get(rock).levels.size() == 2u);
+    CHECK(inspectorText(desk, panel, pointer).find("Being made") != std::string::npos);
+    REQUIRE(awaitAsyncLoads(resources));
+    const std::string text = inspectorText(desk, panel, pointer);
+    for (const MeshHandle& copy : resources.get(rock).levels) {
+        const size_t triangles = resources.get(copy).indices.size() / 3;
+        CHECK(text.find(" m, " + std::to_string(triangles) + " triangles") != std::string::npos);
+    }
+    pick("None");
+    CHECK(resources.get(rock).levels.empty());
+    CHECK(!std::filesystem::exists(root / "assets/rock.glb.import"));
 }
 
 TEST("Add gives every selected entity that lacks it the component, and each a behavior, and a component's Remove takes it from all, each one step") {

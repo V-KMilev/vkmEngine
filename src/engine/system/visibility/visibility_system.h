@@ -86,14 +86,12 @@ class VisibilitySystem : public System {
 
         /// What a fixed mesh's cached columns were worked out from, beyond the columns.
         struct MeshFacts {
-            bool notTheEye  = false;  ///< Seen by all but the eye, in a frame seen through the eye: never visible.
-            bool picksLevel = false;  ///< Its LOD picks its mesh each frame.
-            bool hasWorld   = false;  ///< Its matrix comes from its WorldTransform.
-            bool water      = false;  ///< Drawn as water. Its draw names the Water by its index.
+            bool notTheEye = false;  ///< Seen by all but the eye, in a frame seen through the eye: never visible.
+            bool hasWorld  = false;  ///< Its matrix comes from its WorldTransform.
+            bool water     = false;  ///< Drawn as water. Its draw names the Water by its index.
 
             bool operator==(const MeshFacts& other) const {
-                return notTheEye == other.notTheEye && picksLevel == other.picksLevel
-                    && hasWorld == other.hasWorld && water == other.water;
+                return notTheEye == other.notTheEye && hasWorld == other.hasWorld && water == other.water;
             }
 
         };
@@ -124,12 +122,11 @@ class VisibilitySystem : public System {
         struct ObjectMemberships {
             uint64_t transforms      = 0;
             uint64_t worldTransforms = 0;
-            uint64_t lods            = 0;
             uint64_t waters          = 0;
 
             bool operator==(const ObjectMemberships& other) const {
                 return transforms == other.transforms && worldTransforms == other.worldTransforms
-                    && lods == other.lods && waters == other.waters;
+                    && waters == other.waters;
             }
 
             bool operator!=(const ObjectMemberships& other) const { return !(*this == other); }
@@ -235,7 +232,7 @@ class VisibilitySystem : public System {
         void cullWorkedOut(const Cull& cull, uint32_t i);
 
         /**
-         * @brief Mesh @p i's columns, from its components and assets.
+         * @brief Mesh @p i's columns, from its components and assets, at its own mesh and not a coarser one.
          *
          * None when it draws nothing.
          */

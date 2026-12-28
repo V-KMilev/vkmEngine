@@ -148,23 +148,6 @@
     },
     {
       "components": {
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 1.2076958,
-              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.6751227,
-              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 42.332462,
-              "mesh": "assets/models/street_lamp_01/street_lamp_01_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [

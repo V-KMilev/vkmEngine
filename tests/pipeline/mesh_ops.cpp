@@ -142,9 +142,9 @@ TEST("a mesh pass leaves a mesh that it cannot work on as it is, and says why wh
     CHECK(unwrapped.indices == faulty.indices);
 
     CHECK(decimateMesh(faulty, 0.5f).mesh.vertices.empty());
-    CHECK(countInLog("index 999 is past its 24 vertices") == 2);
+    CHECK(countInLog("index 999 is past its 24 vertices") == 1);
     CHECK(!AssetCook::writeMesh(Vkm::Test::scratch() / "faulty.vkmc", reordered));
-    CHECK(countInLog("index 999 is past its 24 vertices") == 3);
+    CHECK(countInLog("index 999 is past its 24 vertices") == 2);
 
     // A decimation gives nothing instead of a copy. A copy would carry the source's name, so adding it would replace the source.
     MeshAsset skinned = engineShape(EngineShapes::CUBE);
@@ -236,7 +236,24 @@ TEST("models cooked and unwrapped at once, each reporting a refused setting once
     CHECK(drainErrorReports().size() == MODELS + 1);
 }
 
-TEST("a model's coarser levels follow the list in its settings, which generateLOD adds to, and a fresh cook makes them the same") {
+TEST("a level is drawn from where its error is a pixel on, never from nearer than the one before it, and not at all when it is hardly coarser") {
+    const MeshAsset sphere = engineShape(EngineShapes::SPHERE);
+    const std::vector<MeshAsset> levels = makeLevels(sphere, {0.95f, 0.5f, 0.45f, 0.125f});
+    REQUIRE(levels.size() == 4u);
+    CHECK(std::isinf(levels[0].drawnFrom));
+    CHECK(levels[1].drawnFrom == MeshAsset::distanceSpanning(decimateMesh(sphere, 0.5f).error));
+    CHECK(std::isinf(levels[2].drawnFrom));
+    CHECK(levels[3].drawnFrom > levels[1].drawnFrom);
+    CHECK(std::isfinite(levels[3].drawnFrom));
+
+    // Nothing can be taken away from one triangle.
+    const std::vector<MeshAsset> whole = makeLevels(engineShape(EngineShapes::TRIANGLE), {0.5f});
+    REQUIRE(whole.size() == 1u);
+    CHECK(whole[0].indices.size() == 3u);
+    CHECK(std::isinf(whole[0].drawnFrom));
+}
+
+TEST("a mesh has the coarser levels that its model's settings list, and a number of levels given to it changes the list and keeps the shares that a person chose") {
     const fs::path root  = openCookingProject();
     const fs::path model = root / "assets/rock.glb";
     const fs::path file  = AssetName::settingsOf(model.string());
@@ -244,71 +261,66 @@ TEST("a model's coarser levels follow the list in its settings, which generateLO
     fs::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, model);
     const std::string base = "assets/rock.glb:mesh0";
     ResourceManager resources;
-    const MeshHandle source = loadAsset<MeshAsset>(base, resources);
-    REQUIRE(source);
+    const MeshHandle rock = loadAsset<MeshAsset>(base, resources);
     REQUIRE(awaitAsyncLoads(resources));
+    CHECK(resources.get(rock).levels.empty());
+    const auto give = [&](uint32_t count) {
+        setLevelCount(resources, rock, count);
+        REQUIRE(awaitAsyncLoads(resources));
+        return resources.get(rock).levels;
+    };
+    const auto shares = [&] { return ImportSettings::of(model).lods["mesh0"]; };
 
-    const std::vector<LODLevel> made = generateLOD(resources, source, 2);
-    REQUIRE(made.size() == 2);
-    size_t above = resources.get(source).indices.size();
-    float  from  = 0.0f;
+    const std::vector<MeshHandle> made = give(2);
+    REQUIRE(made.size() == 2u);
+    REQUIRE(shares().size() == 2u);
+    CHECK(shares()[1] < shares()[0]);
+    const MeshAsset& full = resources.get(rock);
+    size_t above = full.indices.size();
     for (size_t i = 0; i < made.size(); ++i) {
         std::printf("  level %zu\n", i + 1);
-        REQUIRE(resources.isAlive(made[i].mesh));
-        const MeshAsset& level = resources.get(made[i].mesh);
-        CHECK(level.name() == LOD::levelName(base, static_cast<uint32_t>(i + 1)));
-        CHECK(resources.findByName<MeshAsset>(level.name()) == made[i].mesh);
+        const MeshAsset& level = resources.get(made[i]);
+        CHECK(level.name() == AssetName::level(base, static_cast<uint32_t>(i + 1)));
         CHECK(level.indices.size() < above);
-        CHECK(level.indices.size() > 0);
-        CHECK(findMeshFault(level).empty());
-        CHECK(glm::all(glm::greaterThanEqual(level.bounds.min, resources.get(source).bounds.min)));
-        CHECK(glm::all(glm::lessThanEqual(level.bounds.max, resources.get(source).bounds.max)));
-        CHECK(made[i].fromDistance > from);
-        from  = made[i].fromDistance;
+        CHECK(glm::all(glm::greaterThanEqual(level.bounds.min, full.bounds.min)));
+        CHECK(glm::all(glm::lessThanEqual(level.bounds.max, full.bounds.max)));
+        CHECK(std::isfinite(level.drawnFrom));
         above = level.indices.size();
     }
-    CHECK(ImportSettings::of(model).lods.at("mesh0").size() == 2u);
 
-    // Shares that a person chose, unlike those that generateLOD starts with. They stay, and more come after them.
+    // Shares that a person chose, unlike those that a number starts with.
     writeText(file, R"({"lods": {"mesh0": [0.6, 0.4], "mesh0:lod1": [0.5], "mesh5": [0.5]}})");
-    const std::string kept = readText(file);
-    CHECK(generateLOD(resources, source, 1).size() == 1u);
-    CHECK(readText(file) == kept);
-    const std::vector<LODLevel> levels = generateLOD(resources, source, 3);
-    REQUIRE(levels.size() == 3u);
-    const std::vector<float> shares = ImportSettings::of(model).lods.at("mesh0");
-    REQUIRE(shares.size() == 3u);
-    CHECK(shares[0] == 0.6f);
-    CHECK(shares[1] == 0.4f);
-    CHECK(shares[2] < shares[1]);
-
-    AssetFolder& folder = AssetFolder::project();
-    for (size_t i = 0; i < levels.size(); ++i) {
-        const std::string name = LOD::levelName(base, static_cast<uint32_t>(i + 1));
-        std::printf("  %s\n", name.c_str());
-        ResourceManager fresh;
-        REQUIRE(loadAsset<MeshAsset>(name, fresh));
-        REQUIRE(awaitAsyncLoads(fresh));
-        const std::optional<TableRow> row = folder.find(name, "");
-        REQUIRE(row);
-        MeshAsset level = resources.get(levels[i].mesh);
-        optimizeMeshForGpu(level);
-        const fs::path ours = Vkm::Test::scratch() / "level.vkmc";
-        REQUIRE(AssetCook::writeMesh(ours, level));
-        CHECK(readText(ours) == readText(folder.cookedFile(row->cooked)));
+    const size_t half = resources.get(made[0]).indices.size();
+    CHECK(give(3).size() == 3u);
+    REQUIRE(shares().size() == 3u);
+    CHECK(shares()[0] == 0.6f);
+    CHECK(shares()[1] == 0.4f);
+    CHECK(shares()[2] < 0.4f);
+    CHECK(resources.get(made[0]).indices.size() > half);
+    // A level has no levels of its own.
+    for (const std::string part : {"mesh0:lod1", "mesh5"}) {
+        CHECK(countInLog("its levels of '" + part + "' name no mesh of the file") == 1);
     }
-    // A level can have levels of its own.
-    const std::vector<std::string> names = {base, base + ":lod1", base + ":lod1:lod1", base + ":lod2", base + ":lod3"};
-    CHECK(folder.namesOf(AssetType::Mesh) == names);
-    ResourceManager fresh;
-    const MeshHandle ofLevel = loadAsset<MeshAsset>(names[2], fresh);
-    REQUIRE(awaitAsyncLoads(fresh));
-    CHECK(fresh.get(ofLevel).indices.size() < resources.get(levels[0].mesh).indices.size());
-    CHECK(countInLog("its levels of 'mesh5' name no mesh of the file") == 1);
 
-    // A mesh of no model file has no settings to keep its levels in, and one triangle has no level.
-    CHECK(generateLOD(resources, resources.add(engineShape(EngineShapes::SPHERE), "rock"), 1).size() == 1u);
-    CHECK(countInLog("'rock' is no part of a model file") == 1);
-    CHECK(generateLOD(resources, resources.add(engineShape(EngineShapes::TRIANGLE), "flat"), 3).empty());
-    CHECK(generateLOD(resources, MeshHandle{}, 2).empty());
+    // A terrain keeps the levels of its plants until this number moves.
+    const uint64_t revision = resources.revision<MeshAsset>();
+    CHECK(give(0).empty());
+    CHECK(resources.revision<MeshAsset>() != revision);
+    CHECK(give(1) == std::vector<MeshHandle>{made[0]});
+    AssetFolder& folder = AssetFolder::project();
+    CHECK(folder.namesOf(AssetType::Mesh) == (std::vector<std::string>{base, base + ":lod1"}));
+    // One that is gone, and that something still holds, is no asset that does not cook.
+    CHECK(Cook::cookAsset(folder, AssetType::Mesh, base + ":lod3", {}));
+
+    // A list that changed by itself, as in another copy of the project.
+    saveAgain(file, [&] { writeText(file, R"({"lods": {"mesh0": [0.5, 0.2]}})"); });
+    ResourceManager later;
+    const MeshHandle again = loadAsset<MeshAsset>(base, later);
+    REQUIRE(awaitAsyncLoads(later));
+    CHECK(later.get(again).levels.size() == 2u);
+
+    writeText(file, "[]");
+    CHECK(give(4) == std::vector<MeshHandle>{made[0]});
+    CHECK(readText(file) == "[]");
+    CHECK(countInLog("so the mesh keeps the coarser copies that it has") == 1);
 }

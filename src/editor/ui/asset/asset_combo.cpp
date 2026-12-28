@@ -2,12 +2,10 @@
 
 #include <algorithm>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <imgui.h>
 
-#include "ecs/component/render/lod.h"
 #include "preview/asset_pictures.h"
 #include "preview/preview_cache.h"
 #include "ui/asset/asset_search.h"
@@ -50,14 +48,11 @@ int slotTiles(
 ) {
     const char* needle   = listSearch();
     const bool searching = needle[0] != '\0';
-    // A slot that holds a level, as those of an LOD do, lists all the levels of that mesh.
-    const auto held = std::find_if(tiles.begin(), tiles.end(), [](const SlotTile& row) { return row.selected; });
-    const std::string_view leveled = held == tiles.end() ? std::string_view() : LOD::levelSource(held->name);
     std::vector<int> shown;
     shown.reserve(tiles.size());
     for (size_t i = 0; i < tiles.size(); ++i) {
         // A search never finds the tile for "none".
-        const bool matches = i == 0 ? !searching : listsAsset(tiles[i].name, needle, leveled);
+        const bool matches = i == 0 ? !searching : listsAsset(tiles[i].name, needle);
         if (matches) shown.push_back(static_cast<int>(i));
     }
     if (shown.empty()) nothingMatches();

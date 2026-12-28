@@ -5,7 +5,6 @@
 #include <optional>
 #include <vector>
 
-#include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/project/roots.h"
@@ -63,7 +62,9 @@ TEST("a name is a file's path and a part, and its kind comes from the file's ext
     CHECK(AssetName::skeleton("assets/crate.glb") == "assets/crate.glb:skeleton");
     CHECK(AssetName::clip("assets/crate.glb", 0) == "assets/crate.glb:clip0");
     CHECK(AssetName::image("assets/crate.glb", 3) == "assets/crate.glb:img3");
-    CHECK(LOD::levelName(AssetName::mesh("assets/crate.glb", 0), 1) == "assets/crate.glb:mesh0:lod1");
+    CHECK(AssetName::level(AssetName::mesh("assets/crate.glb", 0), 1) == "assets/crate.glb:mesh0:lod1");
+    CHECK(AssetName::levelSource("assets/crate.glb:mesh0:lod1") == "assets/crate.glb:mesh0");
+    CHECK(AssetName::levelSource("assets/crate.glb:mesh0").empty());
     CHECK(AssetName::settingsOf("assets/rock.png") == "assets/rock.png.import");
     CHECK(AssetName::isModel("assets/crate.FBX"));
     CHECK(!AssetName::isModel("assets/rock.png"));

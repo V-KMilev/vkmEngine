@@ -13,9 +13,9 @@
 #include <nlohmann/json.hpp>
 
 #include "debug/error/engine_error_log.h"
-#include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
 #include "io/asset/engine_assets.h"
 #include "io/asset/material_file.h"
@@ -86,7 +86,6 @@ TEST("a material and a terrain load with what they name, and a shipped game load
         CHECK(resources.get(read).heights == ground.heights);
         CHECK(resources.get(read).foliage[0].parts[0].mesh == resources.findByName<MeshAsset>(bush));
         CHECK(resources.get(read).foliage[0].parts[0].material == paint);
-        CHECK(static_cast<bool>(resources.findByName<MeshAsset>(LOD::levelName(bush, 1))));
         CHECK(resources.get(paint).albedoTexture == resources.findByName<TextureAsset>("assets/red.png"));
         CHECK(!resources.get(paint).normalTexture);
         CHECK(resources.get(paint).roughness == 0.25f);
@@ -96,6 +95,7 @@ TEST("a material and a terrain load with what they name, and a shipped game load
         CHECK(countInLog("schema drift") == 2);
         CHECK(countInLog("assets/paint.material: 'type' has no choice called 'Glas'") == 1);
         REQUIRE(awaitAsyncLoads(resources));
+        CHECK(static_cast<bool>(resources.findByName<MeshAsset>(AssetName::level(bush, 1))));
     }
 
     const AssetFolder& folder = AssetFolder::project();

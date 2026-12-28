@@ -148,19 +148,6 @@
     },
     {
       "components": {
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.695,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.738,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -239,19 +226,6 @@
     },
     {
       "components": {
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.071,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 5.178,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [

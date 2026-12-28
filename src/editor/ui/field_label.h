@@ -16,7 +16,7 @@ namespace Vkm::Engine {
 inline std::string fieldLabel(std::string_view name) {
     // A word as the loop below spells it, and as the label shows it.
     constexpr std::string_view WORDS[][2] = {
-        {"Fov", "FOV"},   {"Lod", "LOD"},     {"Uv", "UV"},   {"Hdr", "HDR"},   {"Gi", "GI"},
+        {"Fov", "FOV"},   {"Uv", "UV"},       {"Hdr", "HDR"}, {"Gi", "GI"},
         {"Ui", "UI"},     {"Id", "ID"},       {"Ao", "AO"},   {"Ior", "IOR"},   {"Fps", "FPS"},
         {"Gtao", "GTAO"}, {"Ssr", "SSR"},     {"Msaa", "MSAA"}, {"Lut", "LUT"}, {"Vsync", "VSync"},
         {"Cpu", "CPU"},   {"Gpu", "GPU"},     {"Low1", "1% Low"}, {"Low01", "0.1% Low"},

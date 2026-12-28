@@ -112,7 +112,7 @@ get<Mesh>().color = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.1f, 0.1f), m_hur
 - A skinned mesh, water with waves and a viewmodel are never kept, whatever they promise.
 - While you edit in the editor, nothing is kept, so you can move a fixed mesh there.
 
-**Level of detail.** An `LOD` component (`src/engine/ecs/component/render/lod.h`) draws coarser meshes farther away. [Importing](../pipeline/importing.md#levels-of-detail) says how to make them. A level's `fromDistance` is meant for a vertical field of view of 60 degrees, and is scaled for any other. One level fades into the next, and a mesh that is too small to see fades out, so nothing pops.
+**Level of detail.** A mesh that has [coarser levels](../pipeline/importing.md#levels-of-detail) is drawn with them farther away, wherever it is used. A narrow field of view and a larger scale keep its detail farther. One level fades into the next, and a mesh that is too small to see fades out, so nothing pops. A mesh that your code makes gets its levels from the code: put them into its `levels`, near to far, and give each a `drawnFrom` (`src/engine/resource/asset/mesh_asset.h`).
 
 **Occlusion culling** (`RenderSettings::occlusionCulling`, off by default) skips what is hidden behind other things. Hidden pixels are never shaded anyway, so it saves the work on vertices alone, and helps only where the graphics card limits the frame and much is hidden. The picture is the same either way, but where two surfaces lie at the same depth, the other one may show.
 
@@ -186,6 +186,6 @@ A `ParticleEmitter` with `seenBy` set to `Viewmodel` is drawn the same way, so a
 - `src/engine/core/graphics.h` - `Graphics`, `GraphicsPreset`
 - `src/engine/core/render_mode.h` - `RenderMode`
 - `src/engine/ecs/settings/environment.h` - `Environment`
-- `src/engine/ecs/component/render/` - `Mesh`, `LOD`, `Outline`, `Camera`, `FollowCamera`
+- `src/engine/ecs/component/render/` - `Mesh`, `Outline`, `Camera`, `FollowCamera`
 - `src/engine/ecs/component/effect/decal.h` - `Decal`
 - `src/engine/debug/draw/debug_draw.h` - `DebugDraw`; `debug_category.h` has its categories

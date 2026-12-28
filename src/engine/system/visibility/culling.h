@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -18,7 +19,7 @@ struct VisibilityContext {
     glm::mat4     view{1.0f};
 
     float screenSizeThresholdSq = 0.0f;  ///< (MIN_PIXELS / (projScaleY * viewportHeight))^2.
-    float lodDistanceScale      = 1.0f;  ///< LOD::REFERENCE_P11 over the view's projection[1][1]. Scales a distance for LOD selection.
+    float lodDistanceScale      = 1.0f;  ///< MeshAsset::REFERENCE_P11 over the view's projection[1][1]. Scales a distance that picks a level of detail.
 
     bool perspective = true;  ///< False turns screen-size culling off, as orthographic size does not fall with distance.
 };
@@ -28,7 +29,7 @@ namespace Culling {
 
 constexpr float MIN_PIXELS = 3.0f;  ///< In screen pixels: smaller objects are culled, and fade out above it (FADE_BAND).
 
-constexpr float FADE_BAND = 0.075f;  ///< A fade's width, as a share of where it starts: the next LOD level past a level's range, an object near MIN_PIXELS, and a plant near its layer's reach (RenderObjects::fades).
+constexpr float FADE_BAND = 0.075f;  ///< A fade's width, as a share of where it starts: the next level of detail past a level's range, an object near MIN_PIXELS, and a plant near its layer's reach (RenderObjects::fades).
 
 constexpr float WHOLE = 1.0f + FADE_BAND;  ///< An object this many times over its limit is drawn whole: its size over MIN_PIXELS, or a plant's reach over its distance. Under this it fades, and under 1 the eye does not see it.
 
@@ -52,6 +53,19 @@ inline float sizeOverCull(const Math::AABB& bounds, const VisibilityContext& con
     if (depth <= glm::epsilon<float>() || limitSq <= 0.0f) return UNCULLED;
 
     return std::sqrt(worldRadiusSq / limitSq);
+}
+
+/**
+ * @brief How many times its own size an object is drawn, on the axis that is scaled most.
+ *
+ * Its levels of detail start that many times as far away (MeshAsset::drawnFrom).
+ *
+ * @param model The object's world matrix.
+ * @return The length of the longest axis.
+ */
+inline float largestScale(const glm::mat4& model) {
+    const auto lengthSq = [&](int axis) { return glm::dot(glm::vec3(model[axis]), glm::vec3(model[axis])); };
+    return std::sqrt(std::max({lengthSq(0), lengthSq(1), lengthSq(2)}));
 }
 
 } // namespace Culling

@@ -9,7 +9,6 @@
 #include "vkm_opengl/core/gl.h"
 
 #include "convention/gl_depth.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/settings/environment.h"
 #include "gl_backend.h"
 #include "io/asset/engine_assets.h"
@@ -229,16 +228,13 @@ TEST("a fixed wall built in a probe's region, with no volume to light it anew, i
         for (auto& vertex : small.vertices) vertex.position *= 0.001f;
         small.computeAndSetBounds();
         const MeshHandle speck = r.add(std::move(small), "test:speck");
+        const MeshHandle slab  = levels ? leveledCube(r, speck, 0.0f) : shapes.cube;
 
         // Behind the eye: the ball shows it only as the probe captured it.
         const std::vector<Picture> frames = screen.shots({[&] {
             const MaterialHandle red = material(r, "test:built", {0.9f, 0.05f, 0.05f}, 0.8f);
-            const EntityId wall = place(scene, shapes.cube, red, {0.0f, 2.0f, 9.0f}, {12.0f, 4.0f, 0.4f});
+            const EntityId wall = place(scene, slab, red, {0.0f, 2.0f, 9.0f}, {12.0f, 4.0f, 0.4f});
             scene.get<Mesh>(wall).movable = false;
-            if (!levels) return;
-            LOD lod;
-            lod.levels.push_back({AssetRef<MeshAsset>(speck), 0.5f});
-            scene.add(wall, lod);
         }}, UNDER_WAY);
         REQUIRE(frames.size() == 2u);
 

@@ -20,7 +20,6 @@
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/name.h"
@@ -74,6 +73,13 @@ struct Seen {
         drawn.movable  = movable;
         frame.scene.add(id, drawn);
         return id;
+    }
+
+    // A cube to stand in for another mesh from a distance on.
+    MeshHandle level(const std::string& name, float from) {
+        MeshAsset coarser = engineShape(EngineShapes::CUBE);
+        coarser.drawnFrom = from;
+        return frame.resources.add(std::move(coarser), name);
     }
 
     const Visibility& look() {
@@ -204,35 +210,38 @@ TEST("on a viewmodel in view cast its own parts, which cast on nothing else, and
     CHECK(v.objects.viewmodelCasters.empty());
 }
 
-TEST("a LOD draws the Mesh up close and its levels by distance, fading each in across the band past its start") {
+TEST("each thing with a mesh draws the mesh up close and its levels by distance, twice as far when it is twice as big, fading each in across the band past its start") {
     Seen seen;
     Scene& scene = seen.frame.scene;
-    const MeshHandle mid = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:mid");
-    const MeshHandle far = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:far");
+    const MeshHandle mid = seen.level("test:mid", 10.0f);
+    const MeshHandle far = seen.level("test:far", 30.0f);
+    // Still being read, or hardly coarser than the one before it.
+    const MeshHandle never = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:never");
+    seen.frame.resources.edit(seen.cube).levels = {mid, never, far};
     const EntityId tree = seen.mesh({0.0f, 0.0f, -5.0f});
-    LOD lod;
-    lod.levels = {{mid, 10.0f}, {far, 30.0f}};
-    scene.add(tree, lod);
-    const auto at = [&](float distance) {
-        scene.get<Transform>(tree).position.z = -distance;
+    const EntityId tall = seen.mesh({0.0f, 0.0f, -5.0f});
+    const auto at = [&](EntityId thing, float distance) {
+        scene.get<Transform>(thing).position.z = -distance;
         const Visibility& v = seen.look();
-        const int i = Seen::objectOf(v, tree);
+        const int i = Seen::objectOf(v, thing);
         return std::pair{v.objects.draws[i].mesh, v.objects.fades[i]};
     };
 
-    CHECK(at(5.0f).first == seen.cube);
-    CHECK(!at(5.0f).second.next);
+    CHECK(at(tree, 5.0f).first == seen.cube);
+    CHECK(!at(tree, 5.0f).second.next);
     // Halfway through the band past 10 m, the next level has half the samples, which this one gives up.
-    const auto [handing, fade] = at(10.0f * (1.0f + 0.5f * Culling::FADE_BAND));
+    const auto [handing, fade] = at(tree, 10.0f * (1.0f + 0.5f * Culling::FADE_BAND));
     CHECK(handing == seen.cube);
     CHECK(fade.next == mid);
     CHECK_NEAR(fade.amount, 0.5f, 1e-3f);
-    CHECK(at(20.0f).first == mid);
-    CHECK(at(50.0f).first == far);
-    CHECK(at(500.0f).first == far);
-    // A bias of 2 keeps each level twice as far.
-    scene.get<LOD>(tree).bias = 2.0f;
-    CHECK(at(18.0f).first == seen.cube);
+    for (const EntityId thing : {tree, tall}) {
+        CHECK(at(thing, 20.0f).first == mid);
+        CHECK(at(thing, 50.0f).first == far);
+        CHECK(at(thing, 500.0f).first == far);
+    }
+    scene.get<Transform>(tall).scale = {1.0f, 2.0f, 1.0f};
+    CHECK(at(tall, 18.0f).first == seen.cube);
+    CHECK(at(tall, 50.0f).first == mid);
 }
 
 TEST("a mesh that promises never to move is kept, and is drawn as it was changed anyway") {
@@ -480,13 +489,14 @@ TEST("each frame lists the objects that changed, and which of them changed in mo
     ResourceManager& resources = seen.frame.resources;
     const MaterialHandle brass = resources.add(MaterialAsset{}, "test:brass");
     const MeshHandle ball   = resources.add(engineShape(EngineShapes::SPHERE), "test:ball");
-    const MeshHandle coarse = resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
+    const MeshHandle coarse = seen.level("test:coarse", 10.0f);
+    const MeshHandle rough  = resources.add(engineShape(EngineShapes::CUBE), "test:rough");
+    const MeshHandle smooth = resources.add(engineShape(EngineShapes::SPHERE), "test:smooth");
+    for (const MeshHandle mesh : {rough, smooth}) resources.edit(mesh).levels = {coarse};
     const EntityId crate = seen.mesh({0.0f, 0.0f, -10.0f});
     seen.mesh({3.0f, 0.0f, -10.0f});
     const EntityId rock = seen.mesh({0.0f, 0.0f, -30.0f}, false);
-    LOD lod;
-    lod.levels.push_back({AssetRef<MeshAsset>(coarse), 10.0f});
-    scene.add(rock, lod);
+    scene.get<Mesh>(rock).mesh = rough;
     const EntityId ground  = scene.createEntity();
     const EntityId another = scene.createEntity();
     TerrainFrame terrain;
@@ -528,9 +538,9 @@ TEST("each frame lists the objects that changed, and which of them changed in mo
 
     // The level of detail that the rock draws stays, but what is baked from the rock and what it draws nearer change.
     uint64_t kept = o.fixedSerial;
-    CHECK(listsAfter([&] { scene.get<Mesh>(rock).mesh = ball; }) == remade(rock));
+    CHECK(listsAfter([&] { scene.get<Mesh>(rock).mesh = smooth; }) == remade(rock));
     CHECK(o.draws[Seen::objectOf(v, rock)].mesh == coarse);
-    CHECK(o.bases[Seen::objectOf(v, rock)] == ball);
+    CHECK(o.bases[Seen::objectOf(v, rock)] == smooth);
     CHECK(o.fixedSerial > kept);
 
     // Far off the chunk draws another level, which draws none of the fixed world's shadows again.
@@ -553,18 +563,23 @@ TEST("a fixed mesh that draws another level of detail is listed as remade and le
         Seen seen;
         seen.frame.chrome.authoring = authoring;
         Scene& scene = seen.frame.scene;
-        const MeshHandle coarse = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
-        const MeshHandle other  = seen.frame.resources.add(engineShape(EngineShapes::CUBE), "test:other");
+        ResourceManager& resources = seen.frame.resources;
+        const MeshHandle coarse = resources.add(engineShape(EngineShapes::CUBE), "test:coarse");
+        const MeshHandle other  = resources.add(engineShape(EngineShapes::CUBE), "test:other");
+        for (const MeshHandle mesh : {seen.cube, other}) resources.edit(mesh).levels = {coarse};
         const EntityId rock = seen.mesh({0.0f, 0.0f, -30.0f}, false);
-        LOD lod;
-        lod.levels.push_back({AssetRef<MeshAsset>(coarse), 20.0f});
-        scene.add(rock, lod);
         seen.look();
         seen.look();
         const RenderObjects& o = seen.frame.visibility->objects;
         const int object = Seen::objectOf(*seen.frame.visibility, rock);
         REQUIRE(object >= 0);
+        REQUIRE(o.draws[object].mesh == seen.cube);
+        // Read after the mesh that it belongs to.
+        resources.edit(coarse).drawnFrom = 20.0f;
+        resources.commit(coarse);
+        seen.look();
         REQUIRE(o.draws[object].mesh == coarse);
+        seen.look();
         REQUIRE(o.changed.empty());
         const uint64_t kept = o.fixedSerial;
 

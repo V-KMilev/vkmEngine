@@ -14,7 +14,7 @@ You need the materials for the ground, such as grass, sand and rock, and a mesh 
 6. **Try it.** Press Play, with a character in the scene ([Add a character](add-a-character.md)).
 7. **Save** with Ctrl+S. The ground is in a `.terrain` file of its own, under `assets/`.
 
-Every stroke is one undo step. Plants that stand far away need coarser versions of their mesh to stay cheap. To make them, put the mesh on any entity, add an **LOD** to it and press **Generate Levels** ([Levels of detail](../pipeline/importing.md#levels-of-detail)).
+Every stroke is one undo step. Plants that stand far away need coarser versions of their mesh to stay cheap. To make them, put the mesh on any entity and choose a number under **Coarser Copies** on its **Mesh** card ([Levels of detail](../pipeline/importing.md#levels-of-detail)).
 
 ## Dig a hole from code
 

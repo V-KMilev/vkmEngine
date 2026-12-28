@@ -16,9 +16,9 @@
 #include "core/frame/arrival/arrival_stages.h"
 #include "frame/gl_warming.h"
 #include "ecs/component/landscape/terrain.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/engine_assets.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -118,15 +118,12 @@ TEST("a world emptied and its asset graph replaced is drawn while the next is st
         const Shapes shapes(screen.resources());
         const EntityId object = place(
             scene,
-            shapes.cube,
+            leveledCube(screen.resources(), shapes.sphere, 4.0f),
             material(screen.resources(), "test:red", {0.9f, 0.05f, 0.05f}),
             {0.0f, 2.0f, 0.0f},
             glm::vec3(4.0f)
         );
         scene.get<Mesh>(object).movable = false;
-        LOD lod;
-        lod.levels = {{shapes.sphere, 15.0f}};
-        scene.add(object, lod);
         addSun(scene);
         addEye(scene, {0.0f, 2.0f, 8.0f}, {0.0f, 2.0f, 0.0f});
     }
@@ -215,7 +212,7 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         map      = decoding(color(), "test:map");
         layerMap = decoding(color(), "test:layer_map");
         plant    = decoding(MeshAsset{}, "test:plant");
-        further  = decoding(MeshAsset{}, LOD::levelName("test:plant", 1));
+        further  = decoding(MeshAsset{}, AssetName::level("test:plant", 1));
         place(scene, Shapes(r).cube, mapped("test:mapped", map), {2.0f, 0.5f, 0.0f});
 
         TerrainAsset land;
@@ -240,8 +237,11 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         dot.pixelData.assign(4, 255);
         REQUIRE(r.swapValue(texture, dot));
     };
-    const auto shape = [&](MeshHandle mesh) {
+    // As the loader lands a mesh, with its levels.
+    const auto shape = [&](MeshHandle mesh, const std::vector<MeshHandle>& levels) {
         MeshAsset cube = engineShape(EngineShapes::CUBE);
+        cube.levels    = levels;
+        cube.drawnFrom = 4.0f;
         REQUIRE(r.swapValue(mesh, cube));
     };
     struct Late {
@@ -251,8 +251,8 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
     const Late late[] = {
         {"a material's map", [&] { fill(map); }},
         {"a terrain layer's map", [&] { fill(layerMap); }},
-        {"a plant's mesh", [&] { shape(plant); }},
-        {"a further level of the plant's mesh", [&] { shape(further); }},
+        {"a plant's mesh", [&] { shape(plant, {further}); }},
+        {"a further level of the plant's mesh", [&] { shape(further, {}); }},
     };
     const auto up = [&](auto handle) { return screen.gl().isUploaded(handle, r.get(handle).version()); };
 

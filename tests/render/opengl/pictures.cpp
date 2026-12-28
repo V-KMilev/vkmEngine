@@ -9,7 +9,6 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/landscape/water.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/outline.h"
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_shape.h"
@@ -691,21 +690,18 @@ TEST("a screen draws as it did: its UI's images, shapes, text, clipping and stac
     scene.get<Camera>(eye).viewmodelFovY = glm::radians(50.0f);
 
     // A level handing over, half way through its band: both levels show, each in its share of pixels.
-    const EntityId handing = place(
+    constexpr float SIZE = 2.0f;
+    const glm::vec3 handing(2.0f, 1.0f, 0.0f);
+    const float distance = glm::length(handing - glm::vec3(0.0f, 1.6f, 6.0f));
+    // The sphere's start, scaled by the lens and by the size as the cull does, lies half a FADE_BAND short of the cube.
+    const float from = distance * (MeshAsset::REFERENCE_P11 / (1.0f / std::tan(Camera{}.fovY / 2.0f))) / 1.0375f / SIZE;
+    place(
         scene,
-        shapes.cube,
+        leveledCube(r, shapes.sphere, from),
         add(r, "test:lod", plain({0.8f, 0.6f, 0.1f}, 0.5f)),
-        {2.0f, 1.0f, 0.0f},
-        glm::vec3(2.0f)
+        handing,
+        glm::vec3(SIZE)
     );
-    LOD lod;
-    const float distance = glm::length(glm::vec3(2.0f, 1.0f, 0.0f) - glm::vec3(0.0f, 1.6f, 6.0f));
-    // The sphere's start, scaled by the lens as the cull does, lies half a FADE_BAND short of the cube.
-    lod.levels = {{shapes.sphere, 0.0f}};
-    lod.levels[0].fromDistance = distance * (
-        LOD::REFERENCE_P11 / (1.0f / std::tan(Camera{}.fovY / 2.0f))
-    ) / 1.0375f;
-    scene.add(handing, lod);
 
     // A weapon held low and right, through its own field of view.
     const EntityId held = place(

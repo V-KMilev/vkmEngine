@@ -69,7 +69,7 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. What sta
 | A model | `lods` | Coarser levels for a mesh part, each as a share of its triangles: `{"mesh0": [0.5, 0.125]}` |
 | A model | `clips` | For a clip part, its `rig` when the rig is in another file, and its `markers` ([animation](../animation/using.md#markers)) |
 
-A key that no setting has is reported, and the default is used. The editor writes the file for **Generate Levels**, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
+A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
 **`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 
@@ -77,11 +77,15 @@ A key that no setting has is reported, and the default is used. The editor write
 
 ## Levels of detail
 
-A far mesh does not need all its triangles. The **LOD** card in the editor makes coarser levels of an entity's mesh with **Generate Levels**, and says from which distance each is drawn. Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`, and the cook makes it from the `lods` of the model's `.import`. The button never takes a level out of that list, because other entities may draw it: it uses the levels listed, and adds new ones after them when you ask for more. Plants use the levels of their meshes without any card.
+A far mesh does not need all its triangles. **Coarser Copies** on the **Mesh** card gives the mesh up to four coarser levels. Whatever draws the mesh uses them, a terrain's plants too. Under the row you see from which distance this entity draws each level, and how many triangles the level has.
 
-A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One that cannot be coarser at all is as fine as the mesh it is made from, which the log says. The editor makes no levels of a skinned mesh.
+You set no distances. A level is drawn from where its difference from the mesh is about a pixel, so a thing that is twice as big keeps its detail twice as far.
 
-The lists of meshes in the editor leave the levels out. A search for `:lod` finds them, and a slot that holds a level, such as a row of the **LOD** card, lists all the levels of that mesh.
+Each level is a part of the model too, such as `assets/crate.glb:mesh0:lod1`. The cook makes it from the `lods` of the model's `.import`, which list the share of the mesh's triangles that each level keeps. To keep more detail in a level, raise its share there. The card only makes that list longer or shorter. That is no step for **Undo**, which takes back what you did before it. So a level that you take away and give back has the usual share again, and not the one that you wrote.
+
+A level may keep more triangles than you ask for, because the cook stops before the shape changes too much. One with hardly fewer triangles than the level before it is never drawn, which the card and the log say. A mesh with [lightmap coordinates](#lightmap-coordinates) has levels of its own, which can keep more triangles. A skinned mesh has no coarser levels.
+
+The lists of meshes in the editor leave the levels out. A search for `:lod` finds them.
 
 ## Lightmap coordinates
 

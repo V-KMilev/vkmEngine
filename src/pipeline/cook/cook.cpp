@@ -3,6 +3,7 @@
 #include "cook/cook.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -28,7 +29,6 @@
 #include "cook/import_settings.h"
 #include "cook/mesh_gpu_order.h"
 #include "cook/texture/texture_bake.h"
-#include "ecs/component/render/lod.h"
 #include "import/audio_import.h"
 #include "import/model/model_import.h"
 #include "import/model/source_model.h"
@@ -41,7 +41,7 @@
 #include "io/json/json_file.h"
 #include "io/list_files.h"
 #include "io/whole_file_write.h"
-#include "mesh/mesh_decimate.h"
+#include "mesh/lod_generator.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/font_asset.h"
@@ -177,6 +177,35 @@ struct ModelFile {
     Rig                      rig;
 };
 
+// The levels of a mesh that is cooked already, which full gives.
+void cookLevels(
+    FileCook& cook,
+    const TableRow& mesh,
+    const std::vector<float>& shares,
+    const std::function<const MeshAsset&()>& full
+) {
+    TableRow level = mesh;
+    level.inputs.push_back(AssetName::settingsOf(AssetName::fileOf(mesh.name)));
+    std::vector<MeshAsset> levels;
+    for (size_t i = 0; i < shares.size(); ++i) {
+        level.name = AssetName::level(mesh.name, static_cast<uint32_t>(i + 1));
+        addRow(cook, level, [&](const std::filesystem::path& path) {
+            if (levels.empty()) levels = makeLevels(full(), shares);
+            if (levels[i].vertices.empty()) return false;
+            if (!std::isfinite(levels[i].drawnFrom)) {
+                const bool skinned = !levels[i].skin.empty();
+                LOG_WARNING(
+                    "%s%s is never drawn: %s",
+                    level.name.c_str(),
+                    mesh.use == LIGHTMAP_USE ? " with lightmap coordinates" : "",
+                    skinned ? "a skinned mesh cannot be made coarser" : "it is hardly coarser than what is drawn before it"
+                );
+            }
+            return put(cook, path, levels[i], &AssetCook::writeMesh, &findMeshFault);
+        });
+    }
+}
+
 // make gives a mesh without vertices when there is none, which it logs.
 void cookMesh(
     FileCook& cook,
@@ -195,28 +224,10 @@ void cookMesh(
     const bool added = addRow(cook, row, [&](const std::filesystem::path& path) {
         return !made().vertices.empty() && put(cook, path, mesh, &AssetCook::writeMesh, &findMeshFault);
     });
-    const auto levels = settings.lods.find(AssetName::partOf(row.name));
-    if (!added || levels == settings.lods.end()) return;
-
-    const std::string file = AssetName::settingsOf(AssetName::fileOf(row.name));
-    for (size_t i = 0; i < levels->second.size(); ++i) {
-        TableRow level = row;
-        level.name = LOD::levelName(row.name, static_cast<uint32_t>(i + 1));
-        // A level of a level has them already.
-        if (level.inputs.empty() || level.inputs.back() != file) level.inputs.push_back(file);
-        cookMesh(cook, level, settings, [&] {
-            MeshAsset coarser = decimateMesh(made(), levels->second[i]).mesh;
-            if (coarser.vertices.empty()) {
-                LOG_WARNING("%s: the decimation took nothing away, so it is as fine as its source", level.name.c_str());
-                return made();
-            }
-            optimizeMeshForGpu(coarser);
-            return coarser;
-        });
-    }
+    const auto shares = settings.lods.find(AssetName::partOf(row.name));
+    if (added && shares != settings.lods.end()) cookLevels(cook, row, shares->second, made);
 }
 
-// In GPU order before the levels are made, because the editor makes them from a loaded mesh, which has that order (generateLOD).
 void cookMeshes(FileCook& cook, const ModelFile& model) {
     for (size_t i = 0; i < model.source.meshes.size(); ++i) {
         if (model.source.meshes[i].geometry.vertices.empty()) continue;
@@ -236,7 +247,9 @@ void cookMeshes(FileCook& cook, const ModelFile& model) {
     for (const auto& [part, shares] : model.settings.lods) {
         const std::string name = model.file + ":" + part;
         const auto isPart = [&](const TableRow& row) { return row.name == name; };
-        if (std::any_of(cook.rows.begin(), cook.rows.end(), isPart)) continue;
+        // A level has none of its own.
+        const bool isLevel = !AssetName::levelSource(name).empty();
+        if (!isLevel && std::any_of(cook.rows.begin(), cook.rows.end(), isPart)) continue;
         LOG_WARNING(
             "%s: its levels of '%s' name no mesh of the file",
             AssetName::settingsOf(model.file).c_str(),
@@ -507,12 +520,28 @@ bool cookFileLocked(FileCook& cook, const std::string& file) {
     return false;
 }
 
+// The settings are no input of the full mesh, so its row does not show that they list other levels now.
+bool hasListedLevels(AssetFolder& folder, const std::string& mesh) {
+    const ImportSettings settings = ImportSettings::of(folder.resolve(AssetName::fileOf(mesh)), false);
+    const auto shares = settings.lods.find(AssetName::partOf(mesh));
+    if (shares == settings.lods.end()) return !folder.contains(AssetName::level(mesh, 1));
+    // One cook makes them all, so the last one speaks for the others.
+    const auto count = static_cast<uint32_t>(shares->second.size());
+    const std::optional<TableRow> last = folder.find(AssetName::level(mesh, count), {});
+    return last && folder.isCurrent(*last);
+}
+
+bool isCurrent(AssetFolder& folder, const TableRow& row) {
+    const bool isFullMesh = row.kind == AssetType::Mesh && AssetName::levelSource(row.name).empty();
+    return folder.isCurrent(row) && (!isFullMesh || hasListedLevels(folder, row.name));
+}
+
 bool isCookCurrent(AssetFolder& folder, const std::string& file) {
     bool made = false;
     for (const TableRow& row : folder.rows()) {
         // What is cooked for a use is left out, because it is made when it is asked for.
         if (AssetName::fileOf(row.name) != file || !row.use.empty()) continue;
-        if (!folder.isCurrent(row)) return false;
+        if (!isCurrent(folder, row)) return false;
         made = true;
     }
     return made && !folder.isIncomplete(file);
@@ -554,7 +583,7 @@ bool cookAsset(AssetFolder& folder, AssetType type, const std::string& name, con
     const std::lock_guard<std::mutex> lock(lockOf(folder.resolve(image ? name : file)));
     // While this thread waited, another one may have cooked the file.
     const std::optional<TableRow> current = folder.find(name, spelled);
-    if (current && folder.isCurrent(*current)) return true;
+    if (current && isCurrent(folder, *current)) return true;
     // It was logged when it failed.
     if (folder.failsStill(name, spelled)) return false;
 
@@ -568,6 +597,11 @@ bool cookAsset(AssetFolder& folder, AssetType type, const std::string& name, con
     else       putFile(cook, file);
     if (made) return true;
     giveUp(cook, type, name, spelled);
+    // The settings list fewer levels than before, which is no failure.
+    if (cook.complete && !AssetName::levelSource(name).empty()) {
+        LOG_INFO("%s is gone: the settings of its file list no such level", name.c_str());
+        return true;
+    }
     LOG_ERROR("%s '%s' was not made from its file", Reflect::enumName(type), name.c_str());
     return false;
 }

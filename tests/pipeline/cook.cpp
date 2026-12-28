@@ -23,7 +23,7 @@
 #include "cook/game_cook.h"
 #include "cook/mesh_gpu_order.h"
 #include "cook/texture/texture_bake.h"
-#include "ecs/component/render/lod.h"
+#include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
 #include "import/model/model_import.h"
 #include "import/model/source_model.h"
@@ -36,6 +36,7 @@
 #include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
+#include "io/scene/scene_load.h"
 #include "io/scene/scene_serializer.h"
 #include "mesh/lightmap_unwrap.h"
 #include "mesh/mesh_decimate.h"
@@ -392,7 +393,7 @@ TEST("every part of a model follows the model saved again, also where its buffer
         "assets/crate.glb:mesh0",
         "assets/split.gltf:mesh0",
         "assets/split.glb:mesh0",
-        LOD::levelName("assets/rock.obj:mesh0", 1),
+        AssetName::level("assets/rock.obj:mesh0", 1),
     };
     std::vector<float> heights;
     for (const std::string& mesh : meshes) heights.push_back(loadedMesh(mesh).bounds.max.y);
@@ -466,7 +467,7 @@ TEST("art saved broken is served to nobody, in this session or the next, and is 
 
 TEST("a coarser level reads the lightmap of the mesh it is made from, asked for before the mesh is unwrapped or after") {
     const fs::path root = openCookingProject();
-    const char* const lods = R"({"lods": {"mesh0": [0.5], "mesh0:lod1": [0.5]}})";
+    const char* const lods = R"({"lods": {"mesh0": [0.5]}})";
     const std::string before = "assets/rock.obj:mesh0";
     const std::string after  = "assets/pebble.obj:mesh0";
     writeText(root / "assets/rock.obj", sphereObj(1.0f));
@@ -481,8 +482,7 @@ TEST("a coarser level reads the lightmap of the mesh it is made from, asked for 
     writeText(root / "assets/pebble.obj.import", lods);
 
     for (const std::string& base : {before, after}) {
-        const std::string level = LOD::levelName(base, 1);
-        for (const std::string& mesh : {level, LOD::levelName(level, 1), base}) {
+        for (const std::string& mesh : {AssetName::level(base, 1), base}) {
             std::printf("  %s\n", mesh.c_str());
             CHECK(loadedMesh(mesh).chartsOf == base);
         }
@@ -492,10 +492,38 @@ TEST("a coarser level reads the lightmap of the mesh it is made from, asked for 
     CHECK(touched(marks).empty());
 }
 
+TEST("a mesh brings its coarser levels with it, and a change of scene keeps them as long as the new one has the mesh") {
+    const fs::path root    = openCookingProject();
+    const std::string mesh = "assets/rock.obj:mesh0";
+    writeText(root / "assets/rock.obj", sphereObj(1.0f));
+    writeText(root / "assets/rock.obj.import", R"({"lods": {"mesh0": [0.5]}})");
+    ResourceManager authored;
+    Mesh rock;
+    rock.mesh = authored.add(MeshAsset{}, mesh);
+    Scene quarry;
+    quarry.add(quarry.createEntity(), rock);
+    REQUIRE(SceneSerializer::save(quarry, authored, (root / "scenes/quarry.json").string()));
+    REQUIRE(SceneSerializer::save(Scene{}, authored, (root / "scenes/empty.json").string()));
+
+    ResourceManager resources;
+    Scene world;
+    const auto enter = [&](const char* scene) {
+        SceneLoad load(scene, resources);
+        REQUIRE(load.finish(world));
+        REQUIRE(awaitAsyncLoads(resources));
+        return resources.findByName<MeshAsset>(AssetName::level(mesh, 1));
+    };
+    const MeshHandle level = enter("scenes/quarry.json");
+    REQUIRE(level);
+    CHECK(resources.get(resources.findByName<MeshAsset>(mesh)).levels == std::vector<MeshHandle>{level});
+    CHECK(enter("scenes/quarry.json") == level);
+    CHECK(!enter("scenes/empty.json"));
+}
+
 TEST("a cook from nothing of a ship writes its mesh, plain and unwrapped, and the level made from each byte for byte as the last did") {
     const fs::path ship     = testProjects() / "stress/assets/models/dutch_ship_medium";
     const std::string mesh  = "assets/ship/dutch_ship_medium_1k.gltf:mesh0";
-    const std::string level = LOD::levelName(mesh, 1);
+    const std::string level = AssetName::level(mesh, 1);
 
     std::vector<std::string> cooks;
     for (const char* project : {"once", "again"}) {
@@ -577,8 +605,8 @@ TEST("a part its file no longer has, a file not there and a mesh made in code lo
 namespace {
 
 // The hash of what COOKER_VERSION bakes from the inputs below, the same on every platform. When it changes, bump COOKER_VERSION and pin the pair the test prints.
-constexpr uint32_t PINNED_COOKER_VERSION = 33;
-constexpr uint64_t PINNED_COOKER_OUTPUT  = 0xf75184b93bc41ba8ull;
+constexpr uint32_t PINNED_COOKER_VERSION = 34;
+constexpr uint64_t PINNED_COOKER_OUTPUT  = 0xa25d2c3243ce96c2ull;
 
 struct Hash {
     uint64_t value = FNV1A_OFFSET_BASIS;

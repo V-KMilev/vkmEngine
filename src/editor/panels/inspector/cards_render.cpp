@@ -2,9 +2,11 @@
 #include "panels/inspector/component_cards.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <utility>
-#include <vector>
+#include <cstdlib>
+#include <string>
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -13,19 +15,22 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/follow_camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/render/outline.h"
+#include "ecs/component/scene/transform.h"
+#include "ecs/component/scene/world_transform.h"
+#include "io/asset/asset_names.h"
 #include "actions/asset_actions.h"
 #include "actions/component_actions.h"
 #include "undo/component_commands.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/skeleton_asset.h"
+#include "session/play_session.h"
+#include "system/visibility/culling.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "entity_labels.h"
-#include "view/view_framing.h"
 
 namespace Vkm::Engine {
 
@@ -33,11 +38,43 @@ namespace {
 
 constexpr float CLIP_PLANE_RATIO = 1.001f;  ///< The far plane is at least this many times as far as the near plane. With equal planes, glm::perspective and the light clusters would divide by zero.
 
-constexpr float LOD_RANGE_STEP = 2.0f;  ///< How many times as far as the level before it a new one starts.
+// Why the number of a mesh's coarser copies cannot be changed here. Null when it can.
+const char* copiesRefused(const MeshAsset& mesh, bool playing) {
+    if (mesh.isHidden() || !AssetName::isModel(AssetName::fileOf(mesh.name()))) return "Only a mesh of a model in the project can have coarser copies";
+    if (!mesh.skin.empty()) return "A skinned mesh cannot have coarser copies";
+    if (!AssetName::levelSource(mesh.name()).empty()) return "This mesh is a coarser copy itself";
+    if (playing) return "Stop the session to change them";
+    return nullptr;
+}
 
-float firstRange(const CardContext& card) {
-    const Math::AABB box = ViewFraming::worldBox(card.scene(), card.resources(), card.id);
-    return ViewFraming::fitDistance(glm::length(box.max - box.min) * 0.5f, Camera{}.fovY);
+// Where the entity draws each coarser copy of its mesh.
+void listCopies(const CardContext& card, const MeshAsset& mesh) {
+    const Transform* place = card.scene().tryGet<Transform>(card.id);
+    const float scale = place ? Culling::largestScale(resolvedWorldMatrix(card.scene(), card.id, *place)) : 1.0f;
+    for (const MeshHandle& level : mesh.levels) {
+        const MeshAsset* copy = card.resources().tryGet(level);
+        if (!copy) continue;
+        const size_t triangles = copy->indices.size() / 3;
+        if (copy->loading)                       ImGui::TextDisabled("Being made");
+        else if (triangles == 0)                 cardNote(Note::Warning, "Not made: the Console says why.");
+        else if (std::isfinite(copy->drawnFrom)) ImGui::TextDisabled("From %.1f m, %zu triangles", copy->drawnFrom * scale, triangles);
+        else                                     ImGui::TextDisabled("Not drawn: %zu triangles are hardly fewer", triangles);
+    }
+}
+
+void copiesRows(const CardContext& card, MeshHandle mesh) {
+    const MeshAsset& asset = card.resources().get(mesh);
+    const char* refused = copiesRefused(asset, card.ec.play.isPlaying());
+    const char* tip = refused ? refused : "Simpler versions that are drawn in its place farther away, wherever the mesh is used. The distances are for this entity's size and a 60-degree field of view.";
+    std::string count = asset.levels.empty() ? "" : std::to_string(asset.levels.size());
+    ImGui::BeginDisabled(refused != nullptr);
+    const bool picked = propRow("Coarser Copies", tip, [&] {
+        return nameCombo("##v", count, {"1", "2", "3", "4"}, "None");
+    });
+    ImGui::EndDisabled();
+    if (picked) setLevelCount(card.resources(), mesh, static_cast<uint32_t>(std::atoi(count.c_str())));
+    // Not `asset`, which the copies that were just added can have moved.
+    listCopies(card, card.resources().get(mesh));
 }
 
 } // namespace
@@ -59,6 +96,7 @@ void drawCard(Rows<Mesh>& c, CardContext& card) {
             if (rig) ImGui::TextDisabled("Skinned: %zu bones", card.resources().get(rig).bones.size());
             else     cardNote(Note::Warning, "Its rig '%s' is not loaded.", asset->skeleton.c_str());
         }
+        copiesRows(card, mesh.mesh);
     } else {
         cardNote(Note::Danger, "No mesh: this entity draws nothing.");
     }
@@ -98,57 +136,6 @@ void drawCard(Rows<Mesh>& c, CardContext& card) {
         c.row<&Mesh::seenBy>();
         c.row<&Mesh::movable>();
     });
-}
-
-CardInfo cardInfo(Tag<LOD>) {
-    return {"LOD", AddSection::Render, "Simpler meshes for when it is far off", EditorIcon::Levels};
-}
-
-void drawCard(Rows<LOD>& c, CardContext& card) {
-    LOD& lod = c.value();
-    c.slider<&LOD::bias>();
-
-    // The entity's Mesh is level 0.
-    bool ordered = true;
-    c.each<&LOD::levels>([&](Rows<LODLevel>& level, size_t i) {
-        const MeshAsset* mesh = card.resources().tryGet(level.value().mesh);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Level %zu  -  %zu tris", i + 1, mesh ? mesh->indices.size() / 3 : 0);
-        const bool remove = removeButton("remove", "Remove this level");
-        level.row<&LODLevel::mesh>();
-        level.row<&LODLevel::fromDistance>("%.1f m");
-        if (i > 0 && level.value().fromDistance <= lod.levels[i - 1].fromDistance) ordered = false;
-        return remove;
-    });
-    if (!ordered) cardNote(Note::Warning, "Levels run near to far: each further than the last.");
-    const Mesh* drawn = card.scene().tryGet<Mesh>(card.id);
-    if (ImGui::Button("+  Add Level", ImVec2(-1.0f, 0.0f))) {
-        LODLevel    next;
-        const bool  first   = lod.levels.empty();
-        const float further = first ? 0.0f : lod.levels.back().fromDistance * LOD_RANGE_STEP;
-        next.mesh         = first ? (drawn ? drawn->mesh : AssetRef<MeshAsset>{}) : lod.levels.back().mesh;
-        next.fromDistance = std::max(further, firstRange(card));
-        lod.levels.push_back(next);
-        c.edited();
-    }
-
-    ImGui::Spacing();
-    if (!drawn || !drawn->mesh) {
-        cardNote(Note::Info, "Add a Mesh to generate levels from.");
-        return;
-    }
-    const char* levelsTip = "How many coarser levels to build below it";
-    propSliderInt(&card.memory.lodLevels, {"Generate", 1, 4, 0.0f, nullptr, levelsTip});
-    if (ImGui::Button("Generate Levels", ImVec2(-1.0f, 0.0f))) {
-        const auto wanted = static_cast<uint32_t>(card.memory.lodLevels);
-        std::vector<LODLevel> made = generateLOD(card.resources(), drawn->mesh, wanted);
-        if (made.empty()) {
-            card.state().shell.toasts.push(ToastKind::Warning, "This mesh cannot be made simpler");
-        } else {
-            lod.levels = std::move(made);
-            c.edited();
-        }
-    }
 }
 
 CardInfo cardInfo(Tag<Camera>) {
@@ -238,7 +225,6 @@ void drawCard(Rows<Outline>& c, CardContext& card) {
 }
 
 VKM_COMPONENT_CARD(Mesh)
-VKM_COMPONENT_CARD(LOD)
 VKM_COMPONENT_CARD(Camera)
 VKM_COMPONENT_CARD(FollowCamera)
 VKM_COMPONENT_CARD(Outline)

@@ -28,7 +28,7 @@ namespace Cook {
  * @param type   The kind of asset that @p name should be.
  * @param name   The asset's name.
  * @param use    How a texture is read. Other kinds ignore it.
- * @return Whether the row is up to date now. False when the files do not give such an asset, which is logged.
+ * @return Whether the row is up to date now, or is gone because the settings of the file list fewer levels than before. False when the files do not give such an asset, which is logged.
  */
 bool cookAsset(AssetFolder& folder, AssetType type, const std::string& name, const TextureUse& use);
 

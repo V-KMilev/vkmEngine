@@ -18,7 +18,6 @@
     X(Transform,           "Transform")           \
     X(Hidden,              "Hidden")              \
     X(Mesh,                "Mesh")                \
-    X(LOD,                 "LOD")                 \
     X(Light,               "Light")               \
     X(Camera,              "Camera")              \
     X(FollowCamera,        "FollowCamera")        \

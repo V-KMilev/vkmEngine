@@ -43,7 +43,7 @@ struct ObjectDraw {
 /// A coarser mesh of an object (RenderObjects::levels).
 struct ObjectLevel {
     MeshHandle mesh;
-    float      from = 0.0f;  ///< Meters from the eye past which it is drawn, at LOD::REFERENCE_P11.
+    float      from = 0.0f;  ///< Meters from the eye past which it is drawn, at MeshAsset::REFERENCE_P11.
 
     bool operator==(const ObjectLevel& other) const { return mesh == other.mesh && from == other.from; }
 };
@@ -105,7 +105,7 @@ struct RenderObjects {
     /// Whether `changed` says all that differs from frame @p seen, so a copy kept as of that frame takes the changed objects alone.
     bool followsOn(uint64_t seen) const { return !allChanged && serial == seen + 1; }
 
-    /// The mesh fixed object @p object draws @p distance meters from the eye at LOD::REFERENCE_P11, as the eye picks it.
+    /// The mesh fixed object @p object draws @p distance meters from the eye at MeshAsset::REFERENCE_P11, as the eye picks it.
     const MeshHandle& meshAt(uint32_t object, float distance) const {
         const MeshHandle* mesh = &bases[object];
         for (const ObjectLevel& level : levels[object]) {

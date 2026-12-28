@@ -71,6 +71,7 @@ MeshAsset aMesh() {
     mesh.material     = "test:model.gltf:mat0";
     mesh.skinRadius   = 1.25f;
     mesh.lightmapSide = 384;
+    mesh.drawnFrom    = 12.5f;
     return mesh;
 }
 
@@ -157,7 +158,7 @@ bool same(const MeshAsset& a, const MeshAsset& b) {
     return a.bounds.min == b.bounds.min && a.bounds.max == b.bounds.max && sameBytes(a.vertices, b.vertices)
         && a.indices == b.indices && sameBytes(a.skin, b.skin) && a.lightmapUVs == b.lightmapUVs
         && a.skeleton == b.skeleton && a.material == b.material && a.skinRadius == b.skinRadius
-        && a.lightmapSide == b.lightmapSide;
+        && a.lightmapSide == b.lightmapSide && a.drawnFrom == b.drawnFrom;
 }
 
 bool same(const TextureAsset& a, const TextureAsset& b) {
@@ -411,6 +412,8 @@ TEST("an asset that breaks its kind's rules is refused by its rule, and by the w
         judge(mesh, "mesh with a skin radius of NaN", m);
         m = aMesh(), m.skinRadius = -1.0f;
         judge(mesh, "mesh with a negative skin radius", m);
+        m = aMesh(), m.drawnFrom = std::numeric_limits<float>::quiet_NaN();
+        judge(mesh, "mesh drawn from a distance of NaN", m);
     }
     const auto texture = textureKind();
     {

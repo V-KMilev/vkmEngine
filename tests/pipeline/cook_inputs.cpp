@@ -17,7 +17,6 @@
 #include "vkm_platform/process/file_lock.h"
 
 #include "cook/cook.h"
-#include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
@@ -243,7 +242,7 @@ TEST("a marker moved in a model's settings cooks its clip again and no mesh, rig
             + R"(}]}}, "lods": {"mesh0": [0.5]}})";
     };
     const auto cooked = [&](const char* part) { return folder.cookedFile(rowOf(rig + part).cooked); };
-    const std::string level = ":" + LOD::levelName("mesh0", 1);
+    const std::string level = ":" + AssetName::level("mesh0", 1);
     writeText(root / rig, riggedGltf());
     writeText(said, settings("0.5"));
     REQUIRE(Cook::cookFile(folder, rig));

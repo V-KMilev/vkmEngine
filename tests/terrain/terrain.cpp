@@ -26,7 +26,6 @@
 #include "ecs/component/audio/ground_sound.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/scene.h"
@@ -1054,11 +1053,18 @@ TEST("an edit of a terrain makes again what it touched and nothing else") {
 TEST("a plant's coarser level taken away is drawn no more, though another mesh comes the same frame, and one made later is drawn") {
     Game game;
     ResourceManager& resources = game.resources();
-    const std::string named = LOD::levelName("test:tuft", 1);
-    TerrainAsset terrain = grassland(resources, 33, 0.25f, 255);
-    const MeshHandle level = resources.add(engineShape(EngineShapes::CUBE), named);
-    addGround(game.scene(), resources.add(std::move(terrain), "test:meadow"));
-    TerrainWatch& seen = watchTerrains(game);
+    addGround(game.scene(), resources.add(grassland(resources, 33, 0.25f, 255), "test:meadow"));
+    const auto giveLevel = [&](const char* name) {
+        MeshAsset coarser = engineShape(EngineShapes::CUBE);
+        coarser.drawnFrom = 1.0f;
+        const MeshHandle made = resources.add(std::move(coarser), name);
+        const MeshHandle tuft = resources.findByName<MeshAsset>("test:tuft");
+        resources.edit(tuft).levels = {made};
+        resources.commit(tuft);
+        return made;
+    };
+    const MeshHandle level = giveLevel("test:level");
+    TerrainWatch& seen     = watchTerrains(game);
     MeshHandle made;
     std::vector<MeshHandle> drawn;  // The level drawn once still, each time.
     const int ran = game.runUntil(FRAMES_AT_MOST, [&](int) {
@@ -1069,7 +1075,7 @@ TEST("a plant's coarser level taken away is drawn no more, though another mesh c
             resources.remove(level);
             resources.add(engineShape(EngineShapes::CUBE), "test:other");
         }
-        if (drawn.size() == 2) made = resources.add(engineShape(EngineShapes::CUBE), named);
+        if (drawn.size() == 2) made = giveLevel("test:later-level");
         return drawn.size() == 3;
     });
     REQUIRE(ran > 0);

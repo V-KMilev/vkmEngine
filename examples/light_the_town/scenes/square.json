@@ -3996,15 +3996,6 @@
         "Hierarchy": {
           "parent": 87
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 23.006424,
-              "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh0:lod1"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -4086,15 +4077,6 @@
       "components": {
         "Hierarchy": {
           "parent": 87
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 24.070421,
-              "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh2:lod1"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -4263,15 +4245,6 @@
         "Hierarchy": {
           "parent": 91
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 23.006424,
-              "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh0:lod1"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -4353,15 +4326,6 @@
       "components": {
         "Hierarchy": {
           "parent": 91
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 24.070421,
-              "mesh": "assets/models/outdoor_table_chair_set_01/outdoor_table_chair_set_01_1k.gltf:mesh2:lod1"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -4487,19 +4451,6 @@
       "components": {
         "Hierarchy": {
           "parent": 95
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 6.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 40.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -4749,19 +4700,6 @@
         "Hierarchy": {
           "parent": 97
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 6.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 40.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -5009,19 +4947,6 @@
       "components": {
         "Hierarchy": {
           "parent": 99
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 6.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 40.0,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -10744,19 +10669,6 @@
         "Hierarchy": {
           "parent": 383
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 11.599,
-              "mesh": "assets/models/gothic_statue/gothic_statue_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 28.998,
-              "mesh": "assets/models/gothic_statue/gothic_statue_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -10797,19 +10709,6 @@
       "components": {
         "Hierarchy": {
           "parent": 385
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.909,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.273,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -10852,19 +10751,6 @@
         "Hierarchy": {
           "parent": 388
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.909,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.273,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -10906,19 +10792,6 @@
         "Hierarchy": {
           "parent": 391
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.909,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.273,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -10959,19 +10832,6 @@
       "components": {
         "Hierarchy": {
           "parent": 394
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.909,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.273,
-              "mesh": "assets/models/lion_head/lion_head_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -12255,19 +12115,6 @@
         "Hierarchy": {
           "parent": 421
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 6.084,
-              "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 15.21,
-              "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -12585,19 +12432,6 @@
       "components": {
         "Hierarchy": {
           "parent": 428
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 6.084,
-              "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 15.21,
-              "mesh": "assets/models/planter_box_01/planter_box_01_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14880,19 +14714,6 @@
         "Hierarchy": {
           "parent": 482
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 10.06,
-              "mesh": "assets/models/standing_chalkboard_01/standing_chalkboard_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 25.151,
-              "mesh": "assets/models/standing_chalkboard_01/standing_chalkboard_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15004,19 +14825,6 @@
         "Hierarchy": {
           "parent": 485
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 1.266,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 3.165,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15057,19 +14865,6 @@
       "components": {
         "Hierarchy": {
           "parent": 485
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.886,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 2.216,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh1:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15112,19 +14907,6 @@
         "Hierarchy": {
           "parent": 485
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.993,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 2.483,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh2:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15165,19 +14947,6 @@
       "components": {
         "Hierarchy": {
           "parent": 485
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 1.25,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh3:lod1"
-            },
-            {
-              "fromDistance": 3.125,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh3:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15220,19 +14989,6 @@
         "Hierarchy": {
           "parent": 485
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.946,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh4:lod1"
-            },
-            {
-              "fromDistance": 2.364,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh4:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15273,19 +15029,6 @@
       "components": {
         "Hierarchy": {
           "parent": 485
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 1.785,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh5:lod1"
-            },
-            {
-              "fromDistance": 4.463,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh5:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15328,19 +15071,6 @@
         "Hierarchy": {
           "parent": 485
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.886,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh6:lod1"
-            },
-            {
-              "fromDistance": 2.216,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh6:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15381,19 +15111,6 @@
       "components": {
         "Hierarchy": {
           "parent": 485
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.993,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh7:lod1"
-            },
-            {
-              "fromDistance": 2.483,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh7:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15436,19 +15153,6 @@
         "Hierarchy": {
           "parent": 485
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.653,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh8:lod1"
-            },
-            {
-              "fromDistance": 1.632,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh8:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15489,19 +15193,6 @@
       "components": {
         "Hierarchy": {
           "parent": 485
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.836,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh9:lod1"
-            },
-            {
-              "fromDistance": 2.09,
-              "mesh": "assets/models/tea_set_01/tea_set_01_1k.gltf:mesh9:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -16617,19 +16308,6 @@
         "Hierarchy": {
           "parent": 504
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.555,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.387,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16671,19 +16349,6 @@
         "Hierarchy": {
           "parent": 511
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.555,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.387,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16724,19 +16389,6 @@
       "components": {
         "Hierarchy": {
           "parent": 518
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.555,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.387,
-              "mesh": "assets/models/wicker_basket_01/wicker_basket_01_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -17383,19 +17035,6 @@
       "components": {
         "Hierarchy": {
           "parent": 541
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 4.064,
-              "mesh": "assets/models/water_manhole_cover/water_manhole_cover_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 10.159,
-              "mesh": "assets/models/water_manhole_cover/water_manhole_cover_1k.gltf:mesh1:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,

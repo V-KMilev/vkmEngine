@@ -18,6 +18,7 @@
 #include "io/scene/component_serializer.h"
 #include "io/scene/scene_component_types.h"
 #include "io/scene/scene_serializer.h"
+#include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/script/behavior.h"
@@ -233,7 +234,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
     writeText(yard, R"({"version": 4, "assets": {"meshes": [{"name": "cube"}]}, "entities": [
         {"id": 1, "components": {"ParticleEmitter": {"rate": 0, "ratePerYard": 7}}},
         {"id": 2, "components": {"ParticleEmitter": {"ratePerYard": 3}, "UIButton": {"eventId": "go"}, "Light": {"type": "Area", "intensity": 3}}},
-        {"id": 3, "components": {"LOD": {"levels": [{"fromDistance": 5, "fade": 1}, {"fade": 2}]}}},
+        {"id": 3, "components": {"Animator": {"speedClips": [{"fromSpeed": 5, "fade": 1}, {"fade": 2}]}}},
         {"id": 5, "components": {"Light": {"type": "Area", "shadows": "Soft"}, "AudioSource": {"rolloff": "Cubic"}}},
         {"id": 7, "components": {"Light": {"type": "Tube"}, "Mesh": {"seenBy": "Cats"}}},
         {"id": 8, "components": {"Light": {"type": "Spot"}}},
@@ -250,7 +251,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
         "Unknown key 'assets' in '" + yard + "'",
         "Unknown field 'ParticleEmitter.ratePerYard' in '" + yard + "'",
         "Unknown field 'UIButton.eventId' in '" + yard + "'",
-        "Unknown field 'LOD.levels.fade' in '" + yard + "'",
+        "Unknown field 'Animator.speedClips.fade' in '" + yard + "'",
         "Unknown field 'environment.fog.thickness' in '" + yard + "'",
         "Unknown value 'Area' of 'Light.type' in '" + yard + "', first on entity 2",
         "Unknown value 'Tube' of 'Light.type' in '" + yard + "', first on entity 7",
@@ -271,7 +272,7 @@ TEST("what this build does not know in a scene or a prefab is said once a file, 
     CHECK(countInLog("'prefabs/lamp.json' names entity 9, which it does not hold") == 1);
 
     CHECK(!resources.findByName<MeshAsset>("cube"));
-    CHECK(scene.get<LOD>(scene.liveAt(3)).levels[0].fromDistance == 5.0f);
+    CHECK(scene.get<Animator>(scene.liveAt(3)).speedClips[0].fromSpeed == 5.0f);
     CHECK(scene.environment().fog.density == 0.1f);
     CHECK(scene.get<Light>(scene.liveAt(2)).type == Light{}.type);
     CHECK(scene.get<Light>(scene.liveAt(2)).intensity == 3.0f);
@@ -340,42 +341,39 @@ TEST("an asset name that does not resolve is reported, kept, and written back on
     // In a project opened as the editor opens it. No file serves this name.
     openCookingProject();
     ResourceManager authored;
-    const MeshHandle level0 = authored.add(engineShape(EngineShapes::CUBE), "test:far-mesh");
+    const AnimationClipHandle walk = authored.add(AnimationClipAsset{}, "test:walk");
     Scene scene;
-    const EntityId far = scene.createEntity();
-    Mesh shape;
-    shape.mesh = level0;
-    scene.add(far, shape);
-    LOD lod;
-    lod.levels = {{level0, 10.0f}, {level0, 20.0f}, {level0, 40.0f}};
-    scene.add(far, lod);
-    const std::string name  = authored.get(level0).name();
+    const EntityId walker = scene.createEntity();
+    Animator legs;
+    legs.clip       = walk;
+    legs.speedClips = {{walk, 1.0f}, {walk, 2.0f}, {walk, 4.0f}};
+    scene.add(walker, legs);
+    const std::string name  = authored.get(walk).name();
     const std::string saved = SceneSerializer::saveToString(scene, authored);
 
-    // Where that mesh is not loaded, the slots are empty and each reference keeps its name.
+    // Where that clip is not loaded, the slots are empty and each reference keeps its name.
     ResourceManager without;
     Scene opened;
     REQUIRE(SceneSerializer::loadFromString(saved, opened, without));
-    CHECK(!opened.get<Mesh>(far).mesh);
+    CHECK(!opened.get<Animator>(walker).clip);
     EngineErrorLog errors;
     errors.collect();
     CHECK(errors.entries().size() == 1u);
     // Four references ask for it, and it is said once.
     CHECK(errors.entries()[0].repeatCount == 1u);
-    const std::vector<std::pair<const char*, std::string>> missing = SceneAssets::missingNamesOf(opened, far);
+    const std::vector<std::pair<const char*, std::string>> missing = SceneAssets::missingNamesOf(opened, walker);
     REQUIRE(missing.size() == 4u);
-    CHECK(std::string(missing[0].first) == "Mesh");
-    CHECK(std::string(missing[3].first) == "LOD");
-    CHECK(opened.get<LOD>(far).levels[2].mesh.missingName.str() == name);
+    CHECK(std::string(missing[3].first) == "Animator");
+    CHECK(opened.get<Animator>(walker).speedClips[2].clip.missingName.str() == name);
 
     json again = parse(SceneSerializer::saveToString(opened, without));
-    json entry = entityAt(again, far.slot());
-    CHECK(entry["components"]["Mesh"]["mesh"] == name);
-    CHECK(entry["components"]["LOD"]["levels"][2]["mesh"] == name);
+    json entry = entityAt(again, walker.slot());
+    CHECK(entry["components"]["Animator"]["clip"] == name);
+    CHECK(entry["components"]["Animator"]["speedClips"][2]["clip"] == name);
 
-    const MeshHandle other = without.add(engineShape(EngineShapes::PYRAMID), "test:near-mesh");
-    opened.get<Mesh>(far).mesh = other;
-    CHECK(SceneAssets::missingNamesOf(opened, far).size() == 3u);
+    const AnimationClipHandle run = without.add(AnimationClipAsset{}, "test:run");
+    opened.get<Animator>(walker).clip = run;
+    CHECK(SceneAssets::missingNamesOf(opened, walker).size() == 3u);
     const json filled = parse(SceneSerializer::saveToString(opened, without));
-    CHECK(entityAt(filled, far.slot())["components"]["Mesh"]["mesh"] == without.get(other).name());
+    CHECK(entityAt(filled, walker.slot())["components"]["Animator"]["clip"] == without.get(run).name());
 }

@@ -40,7 +40,6 @@ struct CardMemory {
     RagdollSettings                                       ragdollSettings{};
     EntityId                                              meshColliderEmpty;      ///< The entity whose last Make Mesh Collider found no whole triangle in its mesh.
     int                                                   colliderFitDetail = 4;  ///< The `detail` that Fit to Mesh gives fitBoxesToMesh().
-    int                                                   lodLevels         = 2;  ///< How many levels the LOD card's Generate builds below the mesh.
 };
 
 /// What the Inspector gives each card besides its component.

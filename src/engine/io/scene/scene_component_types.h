@@ -26,7 +26,6 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/follow_camera.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/render/outline.h"
 #include "ecs/component/scene/hidden.h"

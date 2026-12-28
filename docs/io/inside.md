@@ -27,7 +27,7 @@ Every program but `vkm_cook` opens a world in the same steps. The session takes 
 `loadAsset` (`io/asset/asset_loader.h`) is the one way that every kind loads, in every program:
 
 1. It finds the name's row in the table (`servingRow`). A mesh that was unwrapped for [baked light](../pipeline/inside.md#the-unwrap) has two, and the load takes the unwrapped one.
-2. Where a cook is installed (`setCooker`), which is in the editor and in `vkm_cook`, a row that is missing or stale is cooked first.
+2. Where a cook is installed (`setCooker`), which is in the editor and in `vkm_cook`, a row that is missing or stale is cooked first, and so are the [levels of detail](../pipeline/inside.md#the-levels-of-detail) that a mesh lacks.
 3. It reads the cooked file and adds the asset to the `ResourceManager` under the name.
 
 What the asset names loads before it, in the same way. A mesh or a texture is an empty stand-in at once. A worker reads its file, and the result comes back to the frame through `AsyncLoadQueue`. Every other kind is read on the thread that asks.
@@ -60,7 +60,7 @@ To add a kind of asset, follow [the recipe](../recipes/add-an-asset-kind.md): th
 
 A scene loads in two halves (`SceneLoad`, `io/scene/scene_load.h`). It loads into the assets that are already there, which a change of level keeps, so what both worlds use is not read or uploaded again.
 
-**Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case. A changed mesh that a terrain has as a plant is cooked here too, because the build looks up its levels.
+**Off the frame, a worker reads.** It reads and parses the scene's file, the prefabs that it places and those that its behaviors name. It also reads ahead the cooked files of what all of them name and the manager does not have (`WorldAssets::prefetch`), except meshes and textures, which a worker reads in any case.
 
 **On the frame, the scene is built a step at a time** (`SceneSerializer::SceneBuild`). A step is an entity, the parts of an instance, its build, or the components of one entry. The parts of every instance are made before the first is built, because an override can name a part of a later one. `SceneChange` runs the steps as the last work of a frame under the loading screen, so they take what the rest of the frame leaves ([work ahead of need](../core/work-ahead-of-need.md)).
 

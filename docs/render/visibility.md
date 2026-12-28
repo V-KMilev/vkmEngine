@@ -68,13 +68,13 @@ Every mesh is worked out in parallel (`visibility_system.cpp`). Then one thread 
 - **`Mesh::seenBy` counts only through a camera of the scene.** The editor's free view sees every mesh. A viewmodel, the weapon in the player's own hands, is culled against the view of its own projection.
 - **The box of a mesh** is its posed one when it is skinned ([Posed bounds](#posed-bounds)). It is larger for water with waves, by as far as they move it.
 
-**Level of detail.** A level is picked for every mesh and not only for the visible ones, because the shadow pass draws the same level. It is published as `ObjectDraw::mesh`, so the renderer never reads `LOD`. The levels a fixed object picks among are published too, a terrain's chunks and plants as well (`RenderObjects::levels`): what is kept from frame to frame, as the sun's layers, picks its own level by them (`RenderObjects::meshAt`). Other levels for it are a change, as another level drawn is.
+**Level of detail.** A level is picked for every mesh and not only for the visible ones, because the shadow pass draws the same level. It is published as `ObjectDraw::mesh`, so the renderer never reads `MeshAsset::levels`. A level starts at its own `MeshAsset::drawnFrom`, times the scale of the object. The levels a fixed object picks among are published too, a terrain's chunks and plants as well (`RenderObjects::levels`): what is kept from frame to frame, as the sun's layers, picks its own level by them (`RenderObjects::meshAt`). Other levels for it are a change, as another level drawn is.
 
 **What fades.** A mesh fades out as it nears the size at which it is culled, within `Culling::FADE_BAND` above it. A terrain's plant fades out the same way, as it nears its layer's reach (`TerrainFoliage::maxDistance`). Past the end of a level's range, the next level fades in, on the samples of a pixel that the last one gives up. All of these are in `RenderObjects::fades`, and only the eye draws them ([fades](inside.md#fades)). Shadows change level at the end of the band, so a shadow that is kept is not drawn again across it. A capture draws the mesh that the entity was given, whatever level the eye picks (`MeshOf::Base`).
 
 **Fixed meshes** (`Mesh::movable` off) are worked out once and cached, with `ObjectDraw::fixed` set:
 
-- In each frame, one in `VisibilitySystem::FIXED_CHECK_STRIDE` is worked out again and compared. One that differs is a warning, and everything is worked out again. Its levels are looked at then too, as an LOD may be edited: other ones are a change, not a warning.
+- In each frame, one in `VisibilitySystem::FIXED_CHECK_STRIDE` is worked out again and compared. One that differs is a warning, and everything is worked out again.
 - One that is hidden, shown or given another mesh is worked out in that frame, alone, and is the same warning. It changes the fixed world (`RenderObjects::fixedSerial`), so what was baked for that world is baked again.
 - What is cached is also worked out again when what it was made from changes (`VisibilitySystem::ObjectSources`).
 - A program that may edit the world (`HostChrome::authoring`) caches nothing.
@@ -95,4 +95,4 @@ So a skinned mesh that was posed in this frame gets the box around the origins o
 - `src/backend/opengl/storage/gl_held_objects.h` - `GLHeldObjects`
 - `src/engine/core/frame/host_view.h` - `HostView`
 - `src/engine/system/visibility/culling.h` - the culling constants and tests
-- `src/engine/ecs/component/render/lod.h` - `LOD`
+- `src/engine/resource/asset/mesh_asset.h` - `MeshAsset`, with its levels of detail

@@ -13900,23 +13900,6 @@
         "Hierarchy": {
           "parent": 78
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -13957,23 +13940,6 @@
       "components": {
         "Hierarchy": {
           "parent": 78
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14057,23 +14023,6 @@
         "Hierarchy": {
           "parent": 82
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14114,23 +14063,6 @@
       "components": {
         "Hierarchy": {
           "parent": 82
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14246,6 +14178,14 @@
             1.0,
             1.0
           ]
+        }
+      },
+      "id": 87
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 86
         },
         "Mesh": {
           "castShadows": true,
@@ -14370,58 +14310,13 @@
         "Hierarchy": {
           "parent": 90
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
             1.0,
             1.0,
             1.0
-          ]
-        }
-      },
-      "id": 91
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 90
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
-        "Mesh": {
-          "castShadows": true,
+          ],
           "material": "assets/materials/wooden_military_crate_1k_mat0.material",
           "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1",
           "movable": false,
@@ -14497,23 +14392,6 @@
         "Hierarchy": {
           "parent": 94
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14554,23 +14432,6 @@
       "components": {
         "Hierarchy": {
           "parent": 94
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14654,23 +14515,6 @@
         "Hierarchy": {
           "parent": 98
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14711,23 +14555,6 @@
       "components": {
         "Hierarchy": {
           "parent": 98
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14811,23 +14638,6 @@
         "Hierarchy": {
           "parent": 102
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14868,23 +14678,6 @@
       "components": {
         "Hierarchy": {
           "parent": 102
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14968,23 +14761,6 @@
         "Hierarchy": {
           "parent": 107
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15025,23 +14801,6 @@
       "components": {
         "Hierarchy": {
           "parent": 107
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15125,23 +14884,6 @@
         "Hierarchy": {
           "parent": 111
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15182,23 +14924,6 @@
       "components": {
         "Hierarchy": {
           "parent": 111
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15282,23 +15007,6 @@
         "Hierarchy": {
           "parent": 115
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15339,23 +15047,6 @@
       "components": {
         "Hierarchy": {
           "parent": 115
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15439,23 +15130,6 @@
         "Hierarchy": {
           "parent": 119
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15496,23 +15170,6 @@
       "components": {
         "Hierarchy": {
           "parent": 119
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15596,23 +15253,6 @@
         "Hierarchy": {
           "parent": 123
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15653,23 +15293,6 @@
       "components": {
         "Hierarchy": {
           "parent": 123
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15753,23 +15376,6 @@
         "Hierarchy": {
           "parent": 127
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15777,39 +15383,6 @@
             1.0,
             1.0
           ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 130
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 131
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
-        "Mesh": {
-          "castShadows": true,
           "material": "assets/materials/wooden_military_crate_1k_mat0.material",
           "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0",
           "movable": false,
@@ -15958,6 +15531,14 @@
             1.0,
             1.0
           ]
+        }
+      },
+      "id": 132
+    },
+    {
+      "components": {
+        "Hierarchy": {
+          "parent": 131
         },
         "Mesh": {
           "castShadows": true,
@@ -16041,23 +15622,6 @@
         "Hierarchy": {
           "parent": 151
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16098,23 +15662,6 @@
       "components": {
         "Hierarchy": {
           "parent": 153
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -16157,23 +15704,6 @@
         "Hierarchy": {
           "parent": 155
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16214,23 +15744,6 @@
       "components": {
         "Hierarchy": {
           "parent": 157
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -16273,23 +15786,6 @@
         "Hierarchy": {
           "parent": 159
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16330,23 +15826,6 @@
       "components": {
         "Hierarchy": {
           "parent": 161
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -16389,23 +15868,6 @@
         "Hierarchy": {
           "parent": 163
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16446,23 +15908,6 @@
       "components": {
         "Hierarchy": {
           "parent": 165
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.0216827,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 7.5353594,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 33.340385,
-              "mesh": "assets/models/concrete_road_barrier_02/concrete_road_barrier_02_1k.gltf:mesh0:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -17776,23 +17221,6 @@
         "Hierarchy": {
           "parent": 221
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17916,23 +17344,6 @@
         "Hierarchy": {
           "parent": 225
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17981,41 +17392,8 @@
             1.0,
             1.0
           ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 230
-    },
-    {
-      "components": {
-        "Hierarchy": {
-          "parent": 229
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
-        "Mesh": {
-          "castShadows": true,
           "material": "assets/materials/wooden_crate_01_1k_mat0.material",
-          "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1",
+          "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh2",
           "movable": false,
           "seenBy": "All"
         },
@@ -18171,23 +17549,6 @@
         "Hierarchy": {
           "parent": 233
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -18228,23 +17589,6 @@
       "components": {
         "Hierarchy": {
           "parent": 233
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -18328,23 +17672,6 @@
         "Hierarchy": {
           "parent": 237
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -18385,23 +17712,6 @@
       "components": {
         "Hierarchy": {
           "parent": 237
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -18485,23 +17795,6 @@
         "Hierarchy": {
           "parent": 241
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -18542,23 +17835,6 @@
       "components": {
         "Hierarchy": {
           "parent": 241
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -18683,23 +17959,6 @@
         "Hierarchy": {
           "parent": 245
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -18822,23 +18081,6 @@
       "components": {
         "Hierarchy": {
           "parent": 249
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -18963,23 +18205,6 @@
         "Hierarchy": {
           "parent": 253
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 3.2798173,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 30.146427,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 38.455246,
-              "mesh": "assets/models/wooden_crate_01/wooden_crate_01_1k.gltf:mesh1:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -19062,23 +18287,6 @@
         "Hierarchy": {
           "parent": 257
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -19119,23 +18327,6 @@
       "components": {
         "Hierarchy": {
           "parent": 257
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -19219,23 +18410,6 @@
         "Hierarchy": {
           "parent": 261
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -19276,23 +18450,6 @@
       "components": {
         "Hierarchy": {
           "parent": 261
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -19376,23 +18533,6 @@
         "Hierarchy": {
           "parent": 265
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.8503997,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 21.76811,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 56.731503,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -19433,23 +18573,6 @@
       "components": {
         "Hierarchy": {
           "parent": 265
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 0.6238548,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 17.27795,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 54.178234,
-              "mesh": "assets/models/wooden_military_crate/wooden_military_crate_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,

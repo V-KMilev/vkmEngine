@@ -9622,19 +9622,6 @@
         "Hierarchy": {
           "parent": 177
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 34.4888,
-              "mesh": "assets/models/dutch_ship_medium/dutch_ship_medium_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 1070.4911,
-              "mesh": "assets/models/dutch_ship_medium/dutch_ship_medium_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -9675,23 +9662,6 @@
       "components": {
         "Hierarchy": {
           "parent": 177
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 13.01819,
-              "mesh": "assets/models/dutch_ship_medium/dutch_ship_medium_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 420.36243,
-              "mesh": "assets/models/dutch_ship_medium/dutch_ship_medium_1k.gltf:mesh1:lod2"
-            },
-            {
-              "fromDistance": 983.7783,
-              "mesh": "assets/models/dutch_ship_medium/dutch_ship_medium_1k.gltf:mesh1:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -9864,23 +9834,6 @@
         "Hierarchy": {
           "parent": 181
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.9064214,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 19.842371,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 121.58673,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod3"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -10010,23 +9963,6 @@
       "components": {
         "Hierarchy": {
           "parent": 183
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.9064214,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 19.842371,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod2"
-            },
-            {
-              "fromDistance": 121.58673,
-              "mesh": "assets/models/ocean_buoy/ocean_buoy_1k.gltf:mesh0:lod3"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -12302,19 +12238,6 @@
         "Hierarchy": {
           "parent": 334
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 5.608,
-              "mesh": "assets/models/lifebuoy/lifebuoy_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 14.02,
-              "mesh": "assets/models/lifebuoy/lifebuoy_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14065,19 +13988,6 @@
         "Hierarchy": {
           "parent": 378
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 8.102,
-              "mesh": "assets/models/wooden_ladder/wooden_ladder_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 20.255,
-              "mesh": "assets/models/wooden_ladder/wooden_ladder_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -14118,19 +14028,6 @@
       "components": {
         "Hierarchy": {
           "parent": 378
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 8.899,
-              "mesh": "assets/models/wooden_ladder/wooden_ladder_1k.gltf:mesh1:lod1"
-            },
-            {
-              "fromDistance": 22.249,
-              "mesh": "assets/models/wooden_ladder/wooden_ladder_1k.gltf:mesh1:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14201,19 +14098,6 @@
       "components": {
         "Hierarchy": {
           "parent": 381
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.327,
-              "mesh": "assets/models/wooden_bucket_01/wooden_bucket_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 5.817,
-              "mesh": "assets/models/wooden_bucket_01/wooden_bucket_01_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -14724,19 +14608,6 @@
         "Hierarchy": {
           "parent": 391
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 5.808,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 14.521,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15018,19 +14889,6 @@
         "Hierarchy": {
           "parent": 397
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 5.808,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 14.521,
-              "mesh": "assets/models/wine_barrel_01/wine_barrel_01_1k.gltf:mesh2:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15141,19 +14999,6 @@
       "components": {
         "Hierarchy": {
           "parent": 402
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.327,
-              "mesh": "assets/models/wooden_bucket_01/wooden_bucket_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 5.817,
-              "mesh": "assets/models/wooden_bucket_01/wooden_bucket_01_1k.gltf:mesh0:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -15744,19 +15589,6 @@
         "Hierarchy": {
           "parent": 415
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.695,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.738,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -15838,19 +15670,6 @@
       "components": {
         "Hierarchy": {
           "parent": 415
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.071,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 5.178,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,
@@ -16121,19 +15940,6 @@
         "Hierarchy": {
           "parent": 424
         },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.695,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 6.738,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -16215,19 +16021,6 @@
       "components": {
         "Hierarchy": {
           "parent": 424
-        },
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 2.071,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod1"
-            },
-            {
-              "fromDistance": 5.178,
-              "mesh": "assets/models/wooden_lantern_01/wooden_lantern_01_1k.gltf:mesh2:lod2"
-            }
-          ]
         },
         "Mesh": {
           "castShadows": true,

@@ -418,24 +418,6 @@ Makes a camera the player's view: it follows an entity from behind, moving close
 | `maxPitch` | `float` | `glm::radians(60)` | -1.5533 to 1.5533 | The highest it looks |
 | `glide` | `float` | `0` | 0 to 10 | Seconds it takes to move from where it stands to behind its target as it starts following; 0 cuts |
 
-### LOD
-
-Coarser meshes that take the place of the entity's Mesh as it gets farther away. `#include "ecs/component/render/lod.h"`.
-
-| Field | Type | Default | Range or names | What it is for |
-|---|---|---|---|---|
-| `levels` | `std::vector<LODLevel>` |  |  | Near to far; the Mesh draws before them all |
-| `bias` | `float` | `1` | 0.1 to 4 | Scales every level's range: above 1 keeps detail further out |
-
-### LODLevel
-
-A coarser mesh, drawn from a given distance on. It is a value that a component above holds. `#include "ecs/component/render/lod.h"`.
-
-| Field | Type | Default | Range or names | What it is for |
-|---|---|---|---|---|
-| `mesh` | `AssetRef<MeshAsset>` |  |  | The mesh it draws; none draws the Mesh's own |
-| `fromDistance` | `float` | `0` | 0 to 100000 | Drawn from this far out at a 60-degree field of view, until the next level's |
-
 ### Mesh
 
 Draws a mesh with a material at the entity. `#include "ecs/component/render/mesh.h"`.
