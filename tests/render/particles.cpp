@@ -79,6 +79,7 @@ TEST("each particle that the eye sees is drawn as its age, its sheet and its ble
     ParticleEmitter& smokes = scene.get<ParticleEmitter>(smoke);
     smokes.sheetColumns = 128;
     smokes.sheetRows    = 1;
+    smokes.emission     = 3.0f;
     // A quarter through its life, at its end because it has no life, and just born.
     seen.particle(spark, 1.0f, 4.0f);
     seen.particle(spark, 0.5f, 0.0f);
@@ -110,5 +111,7 @@ TEST("each particle that the eye sees is drawn as its age, its sheet and its ble
     REQUIRE(sheet.size() == 1);
     CHECK_NEAR(glm::vec2(sheet[0].uvRect), glm::vec2(100.0f / 128.0f, 0.0f), 1e-6f);
     CHECK_NEAR(glm::vec2(sheet[0].uvRect.z, sheet[0].uvRect.w), glm::vec2(1.0f / 128.0f, 1.0f), 1e-6f);
+    // More than its whole color would leave the scene's light less than none of it.
+    CHECK(sheet[0].trail.w == 1.0f);
     CHECK(lists.particlesOf(ParticleBlend::Distortion).billboards.size() == 1);
 }

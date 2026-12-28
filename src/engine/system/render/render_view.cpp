@@ -240,7 +240,7 @@ EmitterLook lookOf(std::vector<TextureHandle>& textures, const ParticleEmitter& 
     EmitterLook look{emitter};
     look.texture   = textureSlot(textures, emitter.texture);
     look.normalMap = alpha ? textureSlot(textures, emitter.normalMap) : 0.0f;
-    look.extra     = alpha ? emitter.emission : distortion;
+    look.extra     = alpha ? glm::clamp(emitter.emission, 0.0f, 1.0f) : distortion;
     look.viewmodel = viewmodel;
     return look;
 }

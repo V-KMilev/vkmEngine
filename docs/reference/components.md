@@ -166,9 +166,9 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `intensity` | `float` | `1` | 0 to 1000 | Multiplies the color; past 1, what it gives off blooms |
 | `rotation` | `FloatRange` | `{0, 0}` | -6.2832 to 6.2832 | How far each is turned at birth, about the view |
 | `spin` | `FloatRange` | `{0, 0}` | -62.832 to 62.832 | How fast each turns |
-| `softness` | `float` | `1` | 0 to 1 | The disc's edge: 1 soft, 0 hard; unread with a texture |
+| `softness` | `float` | `1` | 0 to 1 | How softly it ends at a surface, and at the disc's edge: 1 soft, 0 hard |
 | `blend` | `ParticleBlend` | `ParticleBlend::Additive` | Additive, Alpha, Distortion | Additive for fire, Alpha for lit smoke, Distortion for heat haze |
-| `emission` | `float` | `0` | 0 to 1 | The share of its color an Alpha one gives off: fire in smoke |
+| `emission` | `float` | `0` | 0 to 1 | The share of its color an Alpha one gives off, as fire does; the rest is lit |
 | `distortion` | `float` | `0.03` | 0 to 0.5 | How far a Distortion one bends the view, in view heights |
 | `lightIntensity` | `float` | `0` | 0 to 10000 | Light each live particle gives off; 0 none, no shadow |
 | `lightColor` | `glm::vec3` | `{1, 0.6, 0.3}` |  | The color of the light its particles give off |
