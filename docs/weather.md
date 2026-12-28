@@ -27,8 +27,14 @@ weather.windDirection = 90.0f;
 weather.changeSeconds = 30.0f;
 ```
 
+Ask once for each change. Asked for something else on the way, the weather turns from where it is and begins its seconds again, so a game that asks for a little more in every tick would wait for ever: set `changeSeconds` to 0 when your own code eases.
+
+**What it does at one place** is `weatherAt` (`system/weather/weather_sample.h`): how hard it rains and snows there, the wind with its gusts, and how wet or white the ground is. Under a roof that has a body (a Rigidbody and a Collider) nothing falls, but for what the wind drives in at its open sides. This sends somebody indoors, and lets the wind push a sail, as it pushes no body by itself:
 
 ```cpp
+const WeatherSample here = weatherAt(worldPosition());
+if (here.rain > 0.3f) goIndoors();
+push(entity(), 20.0f * dt * glm::vec3(here.wind.x, 0.0f, here.wind.y), worldPosition());  // in onFixedUpdate(float dt)
 ```
 
 **In a network game the server decides.** Every player sees its weather at the same moment, also one who joins in the middle of a change. What a client's own scene asks for changes nothing.

@@ -55,6 +55,7 @@ struct AnimationClipAsset;
 struct AudioClipAsset;
 struct Transform;
 struct WaterSample;
+struct WeatherSample;
 
 template<typename T>
 T& addBehavior(Scene& scene, EntityId entity);
@@ -751,6 +752,14 @@ class BehaviorBase {
          * @return `found` is false when the point is in no water and above none.
          */
         WaterSample waterAt(const glm::vec3& point) const;
+
+        /**
+         * @brief The weather at @p point: what falls on it, the wind, and what lies there (Vkm::Engine::weatherAt).
+         *
+         * @param point  In world space.
+         * @param filter Which bodies keep the weather off. Its `ignore` is as for cast(): for the place of another character, name that character, or its own body keeps the rain off.
+         */
+        WeatherSample weatherAt(const glm::vec3& point, QueryFilter filter = {}) const;
 
         /**
          * @brief Whether this machine computes what happens to this entity.

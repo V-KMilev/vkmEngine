@@ -42,6 +42,7 @@
 #include "system/physics/push.h"
 #include "system/physics/teleport.h"
 #include "system/script/behaviors.h"
+#include "system/weather/weather_sample.h"
 #include "core/clock.h"
 
 namespace Vkm::Engine {
@@ -178,6 +179,11 @@ void BehaviorBase::overlapSphere(
 WaterSample BehaviorBase::waterAt(const glm::vec3& point) const {
     const WaterData* water = frame().scene.findState<WaterData>();
     return water ? water->at(point) : WaterSample{};
+}
+
+WeatherSample BehaviorBase::weatherAt(const glm::vec3& point, QueryFilter filter) const {
+    if (!filter.ignore) filter.ignore = m_entity;
+    return Vkm::Engine::weatherAt(frame().scene, point, filter);
 }
 
 float BehaviorBase::choice(std::string_view name) {
