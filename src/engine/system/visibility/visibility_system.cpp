@@ -26,7 +26,9 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/render/camera.h"
+#include "ecs/component/render/follow_camera.h"
 #include "ecs/component/render/mesh.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/component/landscape/water.h"
 
 #include "core/frame_work.h"
@@ -202,6 +204,7 @@ struct VisibilitySystem::Cull {
     VisibilityContext context{};
     Math::Frustum     viewmodelFrustum{};  ///< The viewmodel's own projection, as a held weapon sits nearer than the world's near plane.
     glm::vec2         swell{0.0f};         ///< How far waves move water, across and up. A water surface's box grows by its share of it.
+    EntityId          figure{};            ///< The character that the eye is too near to (FollowCamera::tooNear), whose meshes it does not see; none otherwise.
 
     ObjectSources     sources{};
     ObjectMemberships memberships{};
@@ -363,6 +366,8 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     cull.context          = cullContext(eye, viewportHeight);
     cull.viewmodelFrustum = Math::extractFrustum(eye.viewmodelViewProjection);
     cull.swell            = scene.state<WaterData>().waves().surface.maxDisplacement();
+    const FollowCamera* follow = scene.tryGet<FollowCamera>(m_result.cameraEntity);
+    if (follow && follow->tooNear) cull.figure = follow->carrier;
 
     // No material is read: a material edited changes nothing here.
     const ResourceManager& resources = ctx.resources;
@@ -587,7 +592,10 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
     out.base      = mesh.mesh;
     out.key       = objectKey(entity, out.base);
 
-    out.facts.notTheEye = throughAnEye && mesh.seenBy == SeenBy::AllButEye;
+    // A fixed mesh keeps its columns, and none is part of a character.
+    const bool ofFigure = cull.figure && !fixed && mesh.seenBy == SeenBy::All
+        && (entity == cull.figure || HierarchyOperations::isAncestorOf(cull.frame.scene, cull.figure, entity));
+    out.facts.notTheEye = ofFigure || (throughAnEye && mesh.seenBy == SeenBy::AllButEye);
 
     const bool eyeOnly  = throughAnEye && mesh.seenBy == SeenBy::EyeOnly;
     const bool casts    = mesh.castShadows && !waves;

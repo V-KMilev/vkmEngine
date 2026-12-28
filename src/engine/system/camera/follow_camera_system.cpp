@@ -20,6 +20,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/follow_camera.h"
@@ -154,10 +155,26 @@ float glided(const FollowCamera& follow) {
     return glm::smoothstep(0.0f, 1.0f, share);
 }
 
+// Whether something keeps @p eye nearer to the middle of the character than that is wide.
+bool isTooNear(const Scene& scene, const FollowCamera& follow, const glm::vec3& eye) {
+    const Collider* shape = scene.tryGet<Collider>(follow.carrier);
+    if (follow.pulledIn <= 0.0f || !shape || !scene.has<CharacterController>(follow.carrier)) return false;
+    const Physics::AABB box = colliderLocalBounds(scene, follow.carrier, *shape);
+    const float width       = box.max.x - box.min.x;
+    const glm::mat4 toBody  = HierarchyOperations::spaceOf(scene, follow.carrier).fromWorld;
+    glm::vec3 fromMiddle = glm::vec3(toBody * glm::vec4(eye, 1.0f)) - 0.5f * (box.min + box.max);
+    // The middle of an upright body is a line as long as it is higher than wide.
+    const float along = glm::max(0.5f * (box.max.y - box.min.y - width), 0.0f);
+    fromMiddle.y -= glm::clamp(fromMiddle.y, -along, along);
+    // It is shown again a little farther out than it was hidden, or it could flicker beside a wall.
+    return glm::length(fromMiddle) < width * (follow.tooNear ? FollowCameraSystem::SHOWN_AGAIN : 1.0f);
+}
+
 void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transform& pose) {
     Scene& scene = ctx.scene;
     if (!scene.has<Transform>(follow.target)) {
         follow.following = false;
+        follow.tooNear   = false;
         return;
     }
     const Rigidbody* put = newlyPutCarrier(scene, follow);
@@ -189,6 +206,7 @@ void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transfor
     // A glide that would pass into a wall cuts instead, so no frame looks through one.
     if (follow.glideLeft > 0.0f && !wayIsClear(scene, follow, boom, pose.position, gliding)) follow.glideLeft = 0.0f;
     pose.position = follow.glideLeft > 0.0f ? gliding : behind;
+    follow.tooNear = isTooNear(scene, follow, pose.position);
 }
 
 } // namespace

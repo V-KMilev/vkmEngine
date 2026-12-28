@@ -37,6 +37,7 @@ struct FollowCamera {
     uint8_t   teleports  = 0;      ///< That body's Rigidbody::teleports then. Not saved.
     EntityId  before;              ///< The carrier that it followed before this one, such as the driver of a vehicle. Not saved.
     uint8_t   putBefore  = 0;      ///< The teleports of that one as it left it. Not saved.
+    bool      tooNear    = false;  ///< Whether a wall keeps it so near the character it follows that this would fill the view. The frame then leaves that figure out, and not its shadow. Not saved.
 };
 
 } // namespace Vkm::Engine

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -156,6 +157,33 @@ TEST("a follow camera stands behind its target, a wall between them pulls it in 
     CHECK_NEAR(at.back(), glm::vec3(0.0f, HEIGHT, DISTANCE), 0.01f);
     // It was never turned.
     CHECK(scene.get<Transform>(eye).rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+}
+
+TEST("a follow camera that a wall pushes onto its character is too near to show it, and one that stands back or looks out of its eyes is not") {
+    Game game;
+    Scene& scene = game.scene();
+    const auto follow = [&](const glm::vec3& feet, float distance) {
+        const Runner runner = addRunner(scene, feet, 0.0f);
+        scene.get<FollowCamera>(runner.camera).distance = distance;
+        return runner.camera;
+    };
+    // The character is 0.6 m wide. This wall leaves 0.5 m behind its middle, and goes at frame 10.
+    const EntityId pushed = follow({0.0f, 0.0f, 0.0f}, DISTANCE);
+    const EntityId wall   = addBody(scene, {0.0f, 1.0f, 0.6f}, box({2.0f, 2.0f, 0.1f}), Physics::Motion::Static);
+    const EntityId free   = follow({50.0f, 0.0f, 0.0f}, DISTANCE);
+    const EntityId eyes   = follow({100.0f, 0.0f, 0.0f}, 0.0f);
+    addBody(scene, {50.0f, -0.5f, 0.0f}, box({100.0f, 0.5f, 10.0f}), Physics::Motion::Static);
+
+    std::vector<bool> tooNear;
+    game.run(130, [&](int frame) {
+        tooNear.push_back(scene.get<FollowCamera>(pushed).tooNear);
+        if (frame == 10) scene.get<Collider>(wall).enabled = false;
+    });
+    CHECK(tooNear[9]);
+    CHECK(!tooNear.back());
+    CHECK(std::is_sorted(tooNear.begin(), tooNear.end(), std::greater<bool>()));
+    CHECK(!scene.get<FollowCamera>(free).tooNear);
+    CHECK(!scene.get<FollowCamera>(eyes).tooNear);
 }
 
 TEST("a follow camera ignores what crosses its view, and is pulled in by what stays there or its own turn would cross") {

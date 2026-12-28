@@ -19,7 +19,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Decals** that lay a material's color, roughness, metal and normal map on opaque and see-through surfaces alike, many colors from one material, on scenery or on what moves.
 - **Outlines** around chosen meshes, through walls if asked.
 - **Cameras**, perspective, with a zoom that your code sets, as to aim, or orthographic - one view a frame, no split screen.
-- **A follow camera** that turns around a character and stays in front of walls, with no code. A post that only passes does not yank it, it eases back out from rest, it glides over the steps and landings of the character it follows, and it can glide in from where it stands.
+- **A follow camera** that turns around a character and stays in front of walls, with no code. A post that only passes does not yank it, it eases back out from rest, it glides over the steps and landings of the character it follows, it leaves that figure out where a wall pushes it onto it, and it can glide in from where it stands.
 - **The player's field of view**, set from a game's menu and kept between runs.
 - **First-person play**: a body seen only by its shadow, and arms and a weapon with a field of view of their own, which shade one another.
 - **Levels of detail** that fade into each other, and meshes out of view left out.

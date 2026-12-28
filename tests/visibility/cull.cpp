@@ -20,6 +20,7 @@
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
+#include "ecs/component/render/follow_camera.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/name.h"
@@ -208,6 +209,33 @@ TEST("on a viewmodel in view cast its own parts, which cast on nothing else, and
     seen.look();
     CHECK(v.objects.viewmodels.empty());
     CHECK(v.objects.viewmodelCasters.empty());
+}
+
+TEST("a character that its follow camera is too near to is left out of the picture with all it wears, and casts its shadow, and what it holds before the eye stays") {
+    Seen seen;
+    Scene& scene = seen.frame.scene;
+    const EntityId body   = seen.mesh({0.0f, 0.0f, -10.0f});
+    const EntityId hat    = seen.mesh({0.0f, 1.0f, 0.0f});
+    const EntityId weapon = seen.mesh({0.0f, 0.0f, 9.0f});
+    const EntityId other  = seen.mesh({2.0f, 0.0f, -10.0f});
+    HierarchyOperations::setParent(scene, hat, body);
+    HierarchyOperations::setParent(scene, weapon, body);
+    scene.get<Mesh>(weapon).seenBy = SeenBy::Viewmodel;
+    FollowCamera follow;
+    follow.carrier = body;
+    scene.add(seen.eye, follow);
+
+    for (const bool tooNear : {false, true, false}) {
+        scene.get<FollowCamera>(seen.eye).tooNear = tooNear;
+        const Visibility& now = seen.look();
+        const auto isSeen = [&](EntityId entity) { return listed(now.objects.visible, Seen::objectOf(now, entity)); };
+        CHECK(isSeen(body) == !tooNear);
+        CHECK(isSeen(hat) == !tooNear);
+        CHECK(isSeen(other));
+        CHECK(isSeen(weapon));
+        CHECK(listed(now.objects.scene, Seen::objectOf(now, body)));
+        CHECK(listed(now.objects.scene, Seen::objectOf(now, hat)));
+    }
 }
 
 TEST("each thing with a mesh draws the mesh up close and its levels by distance, twice as far when it is twice as big, fading each in across the band past its start") {

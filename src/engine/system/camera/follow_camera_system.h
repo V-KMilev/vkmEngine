@@ -13,6 +13,7 @@ class FollowCameraSystem : public System {
     public:
         static constexpr float HOLD_TIME   = 0.25f;  ///< How long something may stand between a camera and its target, while the camera's own way is clear, before it pulls in.
         static constexpr float RETURN_RATE = 5.0f;   ///< How fast a camera that a wall pulled in moves back out, per second: the rate of a critically damped spring.
+        static constexpr float SHOWN_AGAIN = 1.25f;  ///< How much farther out than it hid it a camera shows the character that filled its view (FollowCamera::tooNear).
 
         FollowCameraSystem() = default;
         ~FollowCameraSystem() override = default;
