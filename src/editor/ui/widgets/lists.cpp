@@ -319,8 +319,9 @@ const PickerItem* drawSectionedPicker(SectionedPicker& picker, const char* hint,
     moved = drawPickerSections(picker, height, searching) || moved;
     listShown(picker);
     const bool stepped = stepPickerHot(picker, keys, moved);
-    const bool entered = ImGui::IsKeyPressed(ImGuiKey_Enter)
-        || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+    // The press that opened the picker is still heard in its first frame, and repeats while the key is held.
+    const bool entered = !ImGui::IsWindowAppearing()
+        && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
     const PickerItem* picked = nullptr;
     if (keys && picker.hot >= 0 && entered) picked = &picker.items[static_cast<size_t>(picker.hot)];
 

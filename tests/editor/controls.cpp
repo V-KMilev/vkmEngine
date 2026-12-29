@@ -45,9 +45,10 @@ void click(Pointer& pointer, const ImVec2& at, Draw&& draw) {
     pointer.frame(draw);
 }
 
-// A sectioned picker in an open popup, with the keyboard navigation on, as in the editor.
+// A sectioned picker in an open popup under its button, with the keyboard navigation on, as in the editor.
 struct OpenPicker {
     Pointer         pointer;
+    Seen            button;
     SectionedPicker offer;
     SectionedPicker picker;
     std::string     chosen;
@@ -56,12 +57,14 @@ struct OpenPicker {
     explicit OpenPicker(SectionedPicker offered) : offer(std::move(offered)) {
         applyEditorTheme(1.0f);
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        pointer.frame([] { ImGui::OpenPopup("##picker"); });
         frame();
+        click(pointer, button.center(), [&] { draw(); });
         frame();
     }
 
     void draw() {
+        if (ImGui::Button("+")) ImGui::OpenPopup("##picker");
+        button.look();
         if (ImGui::BeginPopup("##picker")) {
             const auto gather = [&](SectionedPicker& emptied) { emptied = offer; };
             const PickerItem* picked = sectionedPicker(picker, "Search", "makes it", gather);
@@ -247,6 +250,25 @@ TEST("a sectioned picker lists its items by section or by a search in all, and t
     shapes.press(ImGuiKey_DownArrow);
     shapes.press(ImGuiKey_Enter);
     CHECK(shapes.chosen == "Cone");
+    CHECK(!shapes.open);
+}
+
+TEST("the Enter that opens a sectioned picker from its button picks nothing in it, however long it is held") {
+    OpenPicker shapes(lightsAndShapes());
+    // The button has the keyboard again once the picker closes.
+    shapes.press(ImGuiKey_Enter);
+    REQUIRE(!shapes.open);
+    shapes.chosen.clear();
+
+    shapes.pointer.key(ImGuiKey_Enter, true);
+    for (int frame = 0; frame < 60; ++frame) shapes.frame();
+    shapes.pointer.key(ImGuiKey_Enter, false);
+    shapes.frame();
+    CHECK(shapes.open);
+    CHECK(shapes.chosen.empty());
+
+    shapes.press(ImGuiKey_Enter);
+    CHECK(shapes.chosen == "Sun");
     CHECK(!shapes.open);
 }
 
