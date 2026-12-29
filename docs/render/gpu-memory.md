@@ -81,6 +81,10 @@ A driver moves what the GPU drew with and then left idle out of video memory and
 
 What has to stay, though a frame may not draw with it, is kept in use: room made ahead, textures out of view, the relight's surfels, the loading picture, the targets of the effects that come and go. After each frame's passes, `GLBackend::endFrame` gives a `Vkm::OpenGL::InUseRing` the frame's time, and the ring copies a little from every living texture and buffer in turn. So the driver finds none of them unused.
 
+## When the card is full
+
+A driver first moves what it holds to the computer's own memory, which makes the frames slow. Once that is full too, what a call would have made has nothing behind it, and what draws with it is missing or black. The backend asks the driver for that once a world, as its last stage closes (`GLBackend::advance`), and says so in the log, in a shipped game too. What play makes after that is asked for when the next world comes up. The frame's ring stops the program instead, as a frame has nowhere else to write ([Room for what grows](#room-for-what-grows)).
+
 ## Key files
 
 - `src/backend/opengl/asset/gl_asset_mirror.h` - `GLAssetMirror`, the copies of the assets

@@ -13,6 +13,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/debug.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/core/version.h"
 #include "vkm_opengl/shader/shader.h"
@@ -251,7 +252,7 @@ void GLBackend::render(const RenderView& view, const ResourceManager& resources)
 }
 
 void GLBackend::advance(const RenderView& view) {
-    if (!view.arrival) return;
+    if (!view.arrival || view.arrival->isOver()) return;
     using Stage = ArrivalStages::Stage;
     const RenderSettings& settings = *view.settings;
     const auto open = [&](Stage stage) -> uint64_t {
@@ -291,14 +292,7 @@ void GLBackend::advance(const RenderView& view) {
         // A world with no camera draws nothing, so it has nothing to bring up.
         if (!view.hasCamera && stage != Stage::Captures) return 0;
         switch (stage) {
-            case Stage::Objects: {
-                // Each region of the stream takes its room in a frame of its own, so play makes none.
-                uint32_t lacks = m_stream.sized() ? 0u : 1u;
-                for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
-                    if (!copy->isCompleteFor(*view.objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
-                }
-                return lacks;
-            }
+            case Stage::Objects:  return objectsLeft(*view.objects, mark);
             case Stage::Warming:  return m_warming.left();
             case Stage::Captures: {
                 const uint32_t captures = view.hasCamera ? capturesLeft() : 0u;
@@ -311,6 +305,20 @@ void GLBackend::advance(const RenderView& view) {
         }
     };
     view.arrival->advance(Stage::Uploads, Stage::Over, open, left);
+
+    // Asked once a world, as the driver may wait for its own thread to answer.
+    if (view.arrival->isOver() && Vkm::OpenGL::ranOutOfMemory()) {
+        LOG_ERROR("The graphics card has no memory left for this world: parts of it are missing or black. A lower quality needs less of it");
+    }
+}
+
+uint32_t GLBackend::objectsLeft(const RenderObjects& objects, uint64_t mark) const {
+    // Each region of the stream takes its room in a frame of its own, so play makes none.
+    uint32_t lacks = m_stream.sized() ? 0u : 1u;
+    for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
+        if (!copy->isCompleteFor(objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
+    }
+    return lacks;
 }
 
 bool GLBackend::raises(const RenderView& view) {

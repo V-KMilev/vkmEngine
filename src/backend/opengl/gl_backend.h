@@ -324,11 +324,14 @@ class GLBackend : public RenderBackend {
         /**
          * @brief Moves a world that comes up behind the loading screen through the stages Uploads to Captures.
          *
-         * Nothing when no world comes up.
+         * As the last of them closes, it says in the log whether the graphics card ran out of memory. Nothing when no world comes up.
          *
          * @param view The frame's view, its assets synced and its sky followed. It lends the stages (RenderView::arrival).
          */
         void advance(const RenderView& view);
+
+        /// What is left of Stage::Objects: the draws up to @p mark that the copies of @p objects do not hold yet, and the room that the stream still takes.
+        uint32_t objectsLeft(const RenderObjects& objects, uint64_t mark) const;
 
         /// Whether the frame of @p view sends up the covered world (raiseWorld()): its stages have reached its objects and a camera gathered them.
         static bool raises(const RenderView& view);

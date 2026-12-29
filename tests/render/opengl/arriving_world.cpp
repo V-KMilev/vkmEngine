@@ -9,7 +9,10 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include "vkm_opengl/core/gl.h"
 
 #include "core/frame/arrival/scene_change.h"
 #include "gl_backend.h"
@@ -67,6 +70,58 @@ TEST("a world that arrives is covered by the loading screen until it is ready, t
     CHECK(warmed);
     CHECK(reddish(lift.later));
     CHECK(differing(lift.later, before) <= SAME_SHARE);
+}
+
+namespace {
+
+// Stands in for a card with no memory left: the driver says so the first time that it is asked.
+class FullCard {
+    public:
+        FullCard() {
+            s_asked = 0;
+            s_error = std::exchange(glad_glGetError, error);
+        }
+
+        ~FullCard() { glad_glGetError = s_error; }
+
+        FullCard(const FullCard& other) = delete;
+        FullCard& operator=(const FullCard& other) = delete;
+
+        FullCard(FullCard && other) = delete;
+        FullCard& operator=(FullCard && other) = delete;
+
+    public:
+        int asked() const { return s_asked; }
+
+    private:
+        static GLenum GLAPIENTRY error() { return s_asked++ == 0 ? GL_OUT_OF_MEMORY : GL_NO_ERROR; }
+
+    private:
+        inline static int               s_asked = 0;
+        inline static PFNGLGETERRORPROC s_error = nullptr;
+};
+
+} // namespace
+
+TEST("a world that the graphics card has no memory left for says so in the log, and play never asks the driver again") {
+#ifndef NDEBUG
+    skip("a Debug build stops at the call that fails (VKM_OPENGL_CHECKS)");
+#endif
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    std::optional<FullCard> card;
+    int shown = 0;
+    arrival.play([&] { yard(screen.scene(), screen.resources()); }, [&] {
+        yard(screen.scene(), screen.resources());
+        card.emplace();
+    }, [&](int) {
+        if (!arrival.covered()) ++shown;
+        return shown == 3;
+    });
+    REQUIRE(shown == 3);
+    CHECK(countInLog("The graphics card has no memory left for this world") == 1);
+    // For the error, and for the end of the queue.
+    CHECK(card->asked() == 2);
 }
 
 TEST("a frame the loading screen covers ends its shadow cull with it, before the next rewrites what the cull reads") {
