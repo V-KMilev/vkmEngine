@@ -292,7 +292,6 @@ class AudioSystem : public System {
 
         ListenerId m_playListener = 0;  ///< 0 when there is none.
 
-        uint64_t m_assetEpoch = 0;  ///< The ResourceManager::epoch of the last frame.
         uint64_t m_worldEpoch = 0;  ///< The Scene::epoch of the last frame.
 
         uint64_t m_frame = 0;

@@ -16,6 +16,7 @@
 #include "panels/asset_browser/asset_kinds.h"
 #include "system/render/editor_render_hooks.h"
 #include "core/frame_context.h"
+#include "ecs/scene.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
 #include "resource/resource_manager.h"
@@ -257,11 +258,8 @@ void AssetBrowserPanel::drawGrid(EditorContext& ec) {
 }
 
 void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
-    const ResourceManager& resources = ec.frame.resources;
-    const std::array<uint64_t, 2> at = {resources.epoch(), ec.state.document.commands.revision()};
+    const std::array<uint64_t, 2> at = {ec.world().epoch(), ec.state.document.commands.revision()};
     if (m_prefabsAt == at || (m_prefabsAt && ec.state.document.commands.inGesture())) return;
-    // A prefab whose file has not changed keeps its figure, as long as the same set of assets is loaded.
-    const bool sameGraph = m_prefabsAt && (*m_prefabsAt)[0] == at[0];
     m_prefabsAt = at;
 
     std::vector<PrefabTile> listed;
@@ -274,9 +272,8 @@ void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
         const auto was = std::find_if(m_prefabs.begin(), m_prefabs.end(), [&](const PrefabTile& old) {
             return old.path == path;
         });
-        if (sameGraph && was != m_prefabs.end() && was->written == prefab.written) {
-            prefab.figure = std::move(was->figure);
-        }
+        // It keeps its figure, which refreshFigure() builds again once an asset in it is gone.
+        if (was != m_prefabs.end() && was->written == prefab.written) prefab.figure = std::move(was->figure);
         listed.push_back(std::move(prefab));
     }
     m_prefabs = std::move(listed);

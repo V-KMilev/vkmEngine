@@ -17,12 +17,14 @@ struct LightData;
  * @brief The ambient light that every capture takes alike: the sky's, and the volume's where one is lent.
  */
 struct CaptureAmbient {
-    uint32_t sky         = 0;      ///< GLIBL::version.
-    bool     skyReady    = false;
-    uint32_t volumeLight = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
+    uint32_t sky          = 0;      ///< GLIBL::version.
+    bool     skyReady     = false;
+    float    skyIntensity = 1.0f;   ///< SkySettings::intensity.
+    uint32_t volumeLight  = 0;      ///< GLIrradianceVolume::lightId of the volume lighting it; 0 for none.
 
     bool operator==(const CaptureAmbient& other) const {
-        return sky == other.sky && skyReady == other.skyReady && volumeLight == other.volumeLight;
+        return sky == other.sky && skyReady == other.skyReady && skyIntensity == other.skyIntensity
+            && volumeLight == other.volumeLight;
     }
 };
 
@@ -31,7 +33,7 @@ struct CaptureAmbient {
  */
 struct CaptureLighting {
     uint64_t       lights = 0;  ///< lightingDigest of the lights that reach what the capture reads.
-    uint64_t       shade  = 0;  ///< GLFixedWorld::shadeDigest of the box it describes.
+    uint64_t       shade  = 0;  ///< A digest of the fixed casters that shade the box it describes, from the sun and from its lamps.
     CaptureAmbient ambient;
 
     bool operator==(const CaptureLighting& other) const {
@@ -59,6 +61,27 @@ uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB& 
  * @return Zero where no sun casts, or the one that does is not in captures.
  */
 glm::vec3 shadingSun(const std::vector<LightData>& lights);
+
+/**
+ * @brief Whether a light casts through a cube of its own in a capture (GLLampCubes): a lamp or a spot that casts shadows, is in captures and reaches it.
+ *
+ * @param light  A light of the frame.
+ * @param region What the capture reads (captureRegion).
+ * @return False for a directional light, which casts through the map of GLCaptureShadow or not at all.
+ */
+bool castsLampCube(const LightData& light, const Math::AABB& region);
+
+/// The world box around all that @p light, a lamp or a spot, reaches with its shadows (shadowRange).
+Math::AABB lampBounds(const LightData& light);
+
+/**
+ * @brief Whether no asset of what shades a capture is still coming: of the fixed casters toward its sun, and round its lamps.
+ *
+ * @param frame Its lights and its fixed casters.
+ * @param box   World box the capture describes.
+ * @return So too with no light that casts.
+ */
+bool isShadeUp(const GLBakeFrame& frame, const Math::AABB& box);
 
 /**
  * @brief What lights a capture begun now.
@@ -99,7 +122,7 @@ class FollowedLight {
         /**
          * @brief Notes what the capture was lit by.
          *
-         * @param light lightOver() of the frame it was begun in.
+         * @param light lightOver() of the frame it took its lights in (GLCaptureShadow::setLights).
          */
         void setLitBy(const CaptureLighting& light) { m_litBy = light; }
 

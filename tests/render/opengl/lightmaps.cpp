@@ -335,9 +335,9 @@ TEST("a replaced world's lightmaps are let go of, and kept while the world loads
 
     // In play they go a texture a frame, once no frame in flight reads them.
     for (uint32_t frames = 0; frames < RETIRE_FRAMES; ++frames) frame(maps, ring, stage.spent);
-    CHECK(stage.spent.count() == 4u);
+    CHECK(stage.spent.count() == 2u);
     CHECK(glIsTexture(shown) == GL_TRUE);
-    for (int freed = 0; freed < 4; ++freed) frame(maps, ring, stage.spent);
+    for (int freed = 0; freed < 2; ++freed) frame(maps, ring, stage.spent);
     CHECK(stage.spent.count() == 0u);
     CHECK(glIsTexture(shown) == GL_FALSE);
     CHECK(glIsTexture(baking) == GL_FALSE);
@@ -467,7 +467,7 @@ TEST("a change in play in a baked world places anew only the objects that it cha
     CHECK(world.placesAsBaked(none));
 }
 
-TEST_WITH_INFO_LOG("a baked lamp moved in play has each layer of the pages and sky baked again cleared before the shown one is copied into it, as a layer a copy writes first leaves the driver to make it drawable at its next clear or level made") {
+TEST_WITH_INFO_LOG("a baked lamp moved in play has each layer of the pages cleared before the shown one is copied into it, as a layer a copy writes first leaves the driver to make it drawable at its next clear or level made") {
     Screen screen;
     Scene& scene    = screen.scene();
     const Room room = plainRoom(screen);

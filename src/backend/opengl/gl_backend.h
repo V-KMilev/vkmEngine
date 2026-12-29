@@ -50,6 +50,7 @@
 #include "offline/gl_capture_lighting.h"
 #include "offline/gl_fixed_world.h"
 #include "offline/capture/gl_caster_depth.h"
+#include "offline/capture/gl_capture_shadow.h"
 #include "offline/capture/gl_scene_capture.h"
 #include "gl_screen_triangle.h"
 #include "storage/light/gl_shadow_atlas.h"
@@ -80,6 +81,7 @@
 #include "pass/scene/gl_resolve_pass.h"
 #include "pass/scene/gl_shadow_pass.h"
 #include "pass/scene/gl_skybox_pass.h"
+#include "pass/scene/gl_under_glass_pass.h"
 #include "pass/scene/gl_water_pass.h"
 
 namespace Vkm::Platform {
@@ -116,7 +118,7 @@ class GLBackend : public RenderBackend {
          * A driver also counts the blocks that a stage never reads. The engine does not start on a GPU that allows fewer (init()), and a GPU test holds both numbers to the programs.
          */
         static constexpr uint32_t MOST_STAGE_STORAGE_BLOCKS   = 8;
-        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 12;
+        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 13;
 
     public:
         GLBackend();
@@ -270,7 +272,7 @@ class GLBackend : public RenderBackend {
             GLPass&     pass;
         };
 
-        static constexpr size_t PASS_COUNT    = 24;
+        static constexpr size_t PASS_COUNT    = 26;
         static constexpr size_t CHROME_PASSES = 3;  ///< The last passes: the UI, the splash and the loading screen.
 
         /// What a frame draws, decided before it draws (kindOf()).
@@ -315,18 +317,20 @@ class GLBackend : public RenderBackend {
          * The one place that does.
          *
          * @param view Carries the world epoch and the new world's objects.
-         * @param resources Carries the asset epoch.
          */
-        void onWorldReplaced(const RenderView& view, const ResourceManager& resources);
+        void onWorldReplaced(const RenderView& view);
 
         /**
          * @brief Moves a world that comes up behind the loading screen through the stages Uploads to Captures.
          *
-         * Nothing when no world comes up.
+         * As the last of them closes, it says in the log whether the graphics card ran out of memory. Nothing when no world comes up.
          *
          * @param view The frame's view, its assets synced and its sky followed. It lends the stages (RenderView::arrival).
          */
         void advance(const RenderView& view);
+
+        /// What is left of Stage::Objects: the draws up to @p mark that the copies of @p objects do not hold yet, and the room that the stream still takes.
+        uint32_t objectsLeft(const RenderObjects& objects, uint64_t mark) const;
 
         /// Whether the frame of @p view sends up the covered world (raiseWorld()): its stages have reached its objects and a camera gathered them.
         static bool raises(const RenderView& view);
@@ -486,6 +490,14 @@ class GLBackend : public RenderBackend {
         void beginProbes(const GLBakeFrame& frame);
 
         /**
+         * @brief The ambient light a capture begun now takes.
+         *
+         * @param view   Supplies the sky's strength.
+         * @param volume What lights the captured surfaces; null for the sky alone.
+         */
+        CaptureAmbient captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const;
+
+        /**
          * @brief Whether the irradiance volume has a bake under way or to begin.
          *
          * With @p covered, only what the world coming up is owed.
@@ -618,9 +630,7 @@ class GLBackend : public RenderBackend {
         GLLoadingPass m_loadingPass{m_uiPass};
         ChromeBuilt   m_chromeBuilt;
 
-        // What the GPU caches were built against (onWorldReplaced()).
-        uint64_t m_assetEpoch = 0;
-        uint64_t m_worldEpoch = 0;
+        uint64_t m_worldEpoch = 0;  ///< Of the world that the GPU caches were built for (onWorldReplaced()).
 
         GLInstanceBatcher m_opaqueBatcher;
         GLOcclusionCull   m_occlusion;  ///< Culls m_opaqueBatcher on the GPU when the settings ask.
@@ -648,6 +658,8 @@ class GLBackend : public RenderBackend {
         Vkm::OpenGL::Shader m_skyProgram{"scene/skybox"};
         GLCasterDepth       m_casterDepth{m_shadowPrograms};
         GLSceneCapture      m_sceneCapture;
+        GLCaptureShadow     m_volumeShadow{m_casterDepth};  ///< What lights the irradiance volume's captures.
+        GLCaptureShadow     m_probeShadow{m_casterDepth};   ///< What lights the reflection probes'.
         GLCubeConvolver     m_cubeConvolver;
 
         GLIBL         m_ibl;
@@ -662,8 +674,8 @@ class GLBackend : public RenderBackend {
         GLLightmapBaker    m_lightmapBaker{m_casterDepth, m_lightmaps};  ///< Fills m_lightmaps when the fixed world changes.
         GLFixedWorld       m_fixedWorld;       ///< The fixed meshes in each bake's region.
 
-        GLProbeManager m_probes{m_sceneCapture, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
-        GLFrameReader  m_frameReader;                                              ///< Frames read back for screenshots.
+        GLProbeManager m_probes{m_sceneCapture, m_probeShadow, m_cubeConvolver, m_ibl, m_spent};  ///< Reflection-probe arrays, their bake and UBO.
+        GLFrameReader  m_frameReader;                                                             ///< Frames read back for screenshots.
 
         FrameKind m_kind   = FrameKind::Empty;  ///< The last frame's; Empty again once its world is replaced.
         bool      m_raises = false;             ///< Whether the last frame raised a world (raises()).
@@ -712,10 +724,12 @@ class GLBackend : public RenderBackend {
         GLAtmospherePass m_atmospherePass;
         GLWaterPass      m_waterPass;
         GLSkyboxPass     m_skyboxPass{m_skyProgram};
-        GLForwardPass    m_forwardPass{m_forwardPrograms};
+        GLForwardPass    m_forwardPass{GLForwardPass::Buckets::Solid, m_forwardPrograms};
+        GLForwardPass    m_transparentPass{GLForwardPass::Buckets::Transparent, m_forwardPrograms};
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
+        GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;
         GLExposurePass   m_exposurePass;  ///< Auto-exposure: a pass measures; the stops are read as a frame begins.

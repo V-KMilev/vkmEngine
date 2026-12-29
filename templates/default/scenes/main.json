@@ -119,7 +119,7 @@
           ],
           "material": "assets/materials/Floor.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
-          "movable": true,
+          "movable": false,
           "seenBy": "All"
         },
         "Name": {

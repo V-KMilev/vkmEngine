@@ -9,9 +9,6 @@ namespace Vkm::Engine {
 namespace {
 
 constexpr uint32_t PAGE_LOG2 = PagedArray<TerrainPlantDraw>::PAGE_LOG2;
-constexpr uint32_t PAGE      = uint32_t{1} << PAGE_LOG2;
-
-static_assert(TerrainPlantSpace::LENGTH % PAGE == 0, "the plants' space is whole pages long");
 
 uint32_t sizeFor(uint32_t count) {
     uint32_t log = 0;
@@ -20,6 +17,12 @@ uint32_t sizeFor(uint32_t count) {
 }
 
 } // namespace
+
+void TerrainPlantSpace::expect(size_t draws) {
+    size_t slots = PAGE;
+    while (slots < 2 * draws) slots *= 2;
+    m_wanted = std::max(m_wanted, slots);
+}
 
 bool TerrainPlantSpace::list(
     uint32_t& group,
@@ -73,7 +76,7 @@ void TerrainPlantSpace::clear() {
     m_frame.plantGroups.clear();
     m_freeRuns.clear();
     m_freeGroups.clear();
-    m_wanted = LENGTH;
+    m_wanted = PAGE;
     m_draws  = 0;
 }
 

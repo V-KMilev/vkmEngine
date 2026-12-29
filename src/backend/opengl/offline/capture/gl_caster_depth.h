@@ -13,7 +13,7 @@ class GLShadowPrograms;
 struct GLBakeFrame;
 
 /**
- * @brief An offline shadow map's casters, drawn into its depth in their bind pose.
+ * @brief An offline shadow map's fixed casters, drawn into its depth.
  *
  * Drawn with the shadow pass's programs (GLShadowPrograms): the masked one for a material that cuts its shadow, the solid one for the rest. The frame's posed and culled shadows are GLShadowPass's. The backend lends its one to the offline maps, which never draw at once; draw() sets every uniform they read.
  */

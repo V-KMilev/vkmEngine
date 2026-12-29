@@ -608,7 +608,7 @@ TEST("a thumbnail is kept as a PNG of its own, and laid from it with nothing dra
     CHECK(shelf.laid() == 0);
 }
 
-TEST("a scene that opens deletes the kept pictures of assets that are gone, and no other file") {
+TEST("a project that opens deletes the kept pictures of assets that are gone, and no other file") {
     const std::filesystem::path root = openProject();
     const std::string woodName = "assets/materials/wood.material";
     const std::filesystem::path wood = KeptPictures::pathOf(AssetType::Material, woodName);
@@ -632,19 +632,19 @@ TEST("a scene that opens deletes the kept pictures of assets that are gone, and 
     NoPreviews   hooks;
     PreviewCache cache(hooks);
     // The first cook has not filled the library yet.
-    cache.follow(1);
+    cache.follow("another");
     diskDone();
     CHECK(left(unread) == unread.size());
 
     writeText(root / woodName, "{}");
     REQUIRE(Cook::cookFile(AssetFolder::project(), woodName));
-    cache.follow(2);
+    cache.follow(root);
     diskDone();
     CHECK(left(unread) == 0u);
     CHECK(left(others) == others.size());
 }
 
-TEST("a preview's shapes, its clay and its bone are the engine's files, whole at once and hidden, read again by a graph swapped in, and the project is given none") {
+TEST("a preview's shapes, its clay and its bone are the engine's files, whole at once and hidden, read again after a clear, and the project is given none") {
     const std::filesystem::path root = openProject();
     ResourceManager resources;
     const MeshHandle sphere = previewMesh(resources, PreviewShape::Sphere);
@@ -663,8 +663,7 @@ TEST("a preview's shapes, its clay and its bone are the engine's files, whole at
     CHECK(bone != clay);
     CHECK(!std::filesystem::exists(root / Roots::Folder::assets));
 
-    ResourceManager next;
-    resources.swap(next);
+    resources.clear();
     const MeshHandle plane = previewMesh(resources, PreviewShape::Plane);
     REQUIRE(plane);
     CHECK(!resources.get(plane).loading);

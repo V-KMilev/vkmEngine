@@ -2,6 +2,7 @@
 
 #include <bitset>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -261,11 +262,11 @@ class PreviewCache {
         void evictOther(AssetType type, StorageIndex asset);
 
         /**
-         * @brief Release every picture when the asset graph has been replaced, and delete the kept ones that nothing reads (KeptPictures::removeUnread).
+         * @brief Release every picture when another project is open, and delete the kept ones that nothing reads (KeptPictures::removeUnread).
          *
-         * @param graph The ResourceManager::epoch now.
+         * @param project The root of the open project.
          */
-        void follow(uint64_t graph);
+        void follow(const std::filesystem::path& project);
 
         /**
          * @brief Begin a frame: pass finished pictures between the GPU and the disk.
@@ -442,7 +443,7 @@ class PreviewCache {
         const CommandStack* m_history = nullptr;  ///< Null before the first frame.
         bool                m_playing = false;
 
-        uint64_t m_graph = 0;  ///< The ResourceManager::epoch that the keys refer to.
+        std::filesystem::path m_project;  ///< The root of the project whose pictures these are.
 };
 
 } // namespace Vkm::Engine

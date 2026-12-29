@@ -15,12 +15,11 @@ struct TerrainPlantLayers;
 /**
  * @brief The slots of TerrainFrame::plants, given out as runs, one for each TerrainFrame::plantGroups entry.
  *
- * Its pages are made ahead, one at a time (makePage). It is LENGTH slots long from its first run on, so the indices past the plants move once however their count grows; past that it grows by a page once no run is free. A run is a power of two long at a multiple of it, so two free halves join again and the same calls give the same runs.
+ * Its pages are made ahead, one at a time (makePage), as many as its terrains' plants ask for (expect), and it takes their length at once, so the indices past the plants move once as a terrain arrives. It grows by a page once no run is free. A run is a power of two long at a multiple of it, so two free halves join again and the same calls give the same runs.
  */
 class TerrainPlantSpace {
     public:
-        static constexpr uint32_t NONE   = UINT32_MAX;                          ///< No group.
-        static constexpr size_t   LENGTH = 2 * TerrainPlants::MAX_PLANT_DRAWS;  ///< The slots it begins with, as a run is under twice its draws when given. Not a bound: past it the space grows by pages.
+        static constexpr uint32_t NONE = UINT32_MAX;  ///< No group.
 
     public:
         /// The space of @p frame, which outlives it.
@@ -34,10 +33,17 @@ class TerrainPlantSpace {
         TerrainPlantSpace& operator=(TerrainPlantSpace && other) = delete;
 
     public:
-        /// Whether a page is to be made: for LENGTH, or the one more a run asked.
+        /**
+         * @brief Wants the pages that groups of @p draws draws together may take, as a run is under twice its draws when given.
+         *
+         * It doubles until they fit, so paint that goes on adding plants seldom moves the indices past them.
+         */
+        void expect(size_t draws);
+
+        /// Whether a page is to be made: the first, one of those expected, or the one more a run asked.
         bool wantsPage() const { return m_frame.plants.capacity() < m_wanted; }
 
-        /// Makes a page of PagedArray::PAGE slots.
+        /// Makes a page of PAGE slots.
         void makePage() { m_frame.plants.reserve(m_frame.plants.capacity() + 1); }
 
         /// Every listed group's draws.
@@ -66,6 +72,7 @@ class TerrainPlantSpace {
         void clear();
 
     private:
+        static constexpr size_t   PAGE       = PagedArray<TerrainPlantDraw>::PAGE;
         static constexpr uint32_t ROOM_SLACK = 4;  ///< A run is kept until it is over this many times its draws, a halving past the twice it is given, so a tile thinned and thickened again keeps its run.
 
     private:
@@ -81,11 +88,11 @@ class TerrainPlantSpace {
 
     private:
         TerrainFrame&                   m_frame;
-        std::vector<std::set<uint32_t>> m_freeRuns;           ///< By the log2 of their length, the first slots of the free runs.
+        std::vector<std::set<uint32_t>> m_freeRuns;         ///< By the log2 of their length, the first slots of the free runs.
         std::vector<uint32_t>           m_freeGroups;
-        size_t                          m_wanted   = LENGTH;  ///< The slots its pages are to hold.
+        size_t                          m_wanted   = PAGE;  ///< The slots its pages are to hold.
         size_t                          m_draws    = 0;
-        uint64_t                        m_revision = 0;       ///< The last TerrainPlantGroup::revision given. Never goes back, also after clear().
+        uint64_t                        m_revision = 0;     ///< The last TerrainPlantGroup::revision given. Never goes back, also after clear().
 };
 
 } // namespace Vkm::Engine

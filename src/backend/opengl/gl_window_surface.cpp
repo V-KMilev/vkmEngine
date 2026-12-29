@@ -22,6 +22,10 @@ std::string GLWindowSurface::hint() const {
     // The scene's depth lies in a target of its own (GLTarget), and what draws into the window tests none.
     glfwWindowHint(GLFW_DEPTH_BITS, 0);
     glfwWindowHint(GLFW_STENCIL_BITS, 0);
+#if !VKM_SHIPPING
+    // Only a context made for debugging is sure to get the driver's messages.
+    glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GLFW_TRUE);
+#endif
     return "OpenGL " + std::to_string(Vkm::OpenGL::OPENGL_MAJOR) + "."
         + std::to_string(Vkm::OpenGL::OPENGL_MINOR) + " core";
 }

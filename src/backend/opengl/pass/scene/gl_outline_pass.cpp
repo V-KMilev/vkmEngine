@@ -49,7 +49,7 @@ void GLOutlinePass::execute(GLFrameContext& ctx) {
     const auto throughWalls = [](const OutlineData& outline) { return outline.throughWalls; };
     if (std::none_of(view.lists.outlines.begin(), view.lists.outlines.end(), throughWalls)) return;
 
-    // Through walls, untested: the color's alpha is 1 under the rim's mesh and 0 under the mesh itself, and the rim lands where it is 1. Nothing after this pass reads that alpha.
+    // Through walls, untested: the color's alpha is 1 under the rim's mesh and 0 under the mesh itself, and the rim lands where it is 1. It is left at 1, as in the open, for the reflections.
     ctx.sceneRender.bind();
     Vkm::OpenGL::setDepthTest(false);
     Vkm::OpenGL::setFaceCulling(false);
@@ -60,6 +60,9 @@ void GLOutlinePass::execute(GLFrameContext& ctx) {
     Vkm::OpenGL::setBlending(true);
     Vkm::OpenGL::setBlendFunc(GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA);
     drawMeshes(ctx, Which::ThroughWalls, 1.0f, 1.0f, 1.0f);
+    Vkm::OpenGL::setBlending(false);
+    Vkm::OpenGL::setColorMask(false, false, false, true);
+    drawMeshes(ctx, Which::ThroughWalls, 0.0f, 0.0f, 1.0f);
 }
 
 bool GLOutlinePass::uploadRims(GLFrameContext& ctx) {

@@ -38,8 +38,8 @@ std::optional<TextureInternalFormat> blockFormatOf(TextureInternalFormat format)
         case TextureInternalFormat::RG8:      return TextureInternalFormat::BC5RG;
         case TextureInternalFormat::SRGB8:
         case TextureInternalFormat::SRGBA8:   return TextureInternalFormat::BC7SRGBA;
-        case TextureInternalFormat::RGB8:
         case TextureInternalFormat::RGBA8:    return TextureInternalFormat::BC7RGBA;
+        case TextureInternalFormat::RGB8:
         case TextureInternalFormat::R16F:
         case TextureInternalFormat::RG16F:
         case TextureInternalFormat::RGBA16F:

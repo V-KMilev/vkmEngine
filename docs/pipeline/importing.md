@@ -6,7 +6,9 @@ Keep the art under `assets/` in version control, and the small files beside it t
 
 ## Bringing a file in
 
-Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene where you look, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+
+A file that you have changed does not replace the one in the project when you drop it again. It comes in beside it under a new name, such as `crate (2)`, and a toast says so. A model that is the same but whose picture has changed keeps the project's picture, and a toast says that too. To change what the level already shows, save the file over the one under `assets/`, and a model's pictures with it.
 
 | Kind | Files |
 |---|---|
@@ -31,7 +33,7 @@ The assets of a model are parts of its file, and each part has a [name](../io/us
 | `<file>:clip<i>` | An animation. In FBX, only the takes that animate something. |
 | `<file>:img<i>` | An image that the file carries inside it. An image that lies beside the file is named by its own path. |
 
-The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good.
+The numbers follow the file's own order. So when you export the model again and keep that order, every name stays good. The parts that the export left as they were are not cooked again, so a small change to a large model is quick.
 
 - **A vertex keeps its four strongest bones.**
 - **Morph targets and the colors of vertices are not read.** The log names a model whose vertices have colors.
@@ -63,13 +65,13 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. What sta
 | Of | Key | What it does |
 |---|---|---|
 | An image | `wrap` | What lies past the edge: `"clamp"`, `"mirror"` or `"border"`. By default the image repeats. |
-| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art and lookup tables |
+| An image | `"filter": "nearest"` | Keeps the pixels sharp, for pixel art |
 | An image | `"mips": false` | Makes no smaller copies of the image |
 | An image | `"compress": false` | Keeps every texel as it is, for a logo or a line of text |
 | A model | `lods` | Coarser levels for a mesh part, each as a share of its triangles: `{"mesh0": [0.5, 0.125]}` |
 | A model | `clips` | For a clip part, its `rig` when the rig is in another file, and its `markers` ([animation](../animation/using.md#markers)) |
 
-A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card, for a file of clips and for a grading strip, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
+A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card and for a file of clips, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
 **`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 

@@ -24,6 +24,7 @@
 #include "ecs/component/audio/audio_source.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/name.h"
+#include "ecs/component/scene/transform.h"
 #include "ecs/component/ui/ui_image.h"
 #include "ecs/component/ui/ui_text.h"
 #include "ecs/settings/environment.h"
@@ -51,6 +52,7 @@
 #include "system/audio/audio_system.h"
 #include "system/script/module/script_module.h"
 #include "system/ui/ui_fonts.h"
+#include "view/view_placement.h"
 
 #include "editor/desk.h"
 #include "harness/art.h"
@@ -152,6 +154,7 @@ TEST("a dropped file is copied into the project once, cooked and loaded, and one
     CHECK(holds(textures / "smoke (2).png", png(200)));
     CHECK(holds(textures / "smoke.png", png(60)));
     CHECK(desk.resources().findByName<TextureAsset>("assets/textures/smoke (2).png"));
+    CHECK(desk.said("The project has another smoke.png, so this one is beside it, as smoke (2).png"));
 
     writeText(away / "notes.txt", "a list");
     FileImport::importFiles({(away / "notes.txt").string(), away.string()}, desk.state);
@@ -213,6 +216,10 @@ TEST("a dropped model comes in as one step with the files it names, and without 
     writeText(away / "tile.mtl", "newmtl stone\nmap_Kd maps/stone.png\n");
     writeText(away / "maps" / "stone.png", png(60));
 
+    ViewAim& aim = desk.state.shell.viewAim;
+    aim.ray      = {{0.0f, 4.0f, 0.0f}, glm::normalize(glm::vec3(3.0f, -4.0f, 0.0f))};
+    aim.focus    = 5.0f;
+    aim.known    = true;
     bringIn(desk, away / "tile.obj");
     const fs::path folder = root / Roots::Folder::assets / "models" / "tile";
     CHECK(fs::exists(folder / "tile.obj"));
@@ -220,9 +227,23 @@ TEST("a dropped model comes in as one step with the files it names, and without 
     CHECK(holds(folder / "maps" / "stone.png", png(60)));
     const EntityId placed = desk.state.document.selection.active();
     REQUIRE(placed);
+    CHECK_NEAR(desk.scene().get<Transform>(placed).position, glm::vec3(3.0f, 0.0f, 0.0f), 1e-4f);
     CHECK(desk.state.document.commands.undoDepth() == 1);
     undo(desk.ec);
     CHECK(!desk.scene().isAlive(placed));
+
+    // Its picture has changed since, then the model itself.
+    writeText(away / "maps" / "stone.png", png(90));
+    bringIn(desk, away / "tile.obj");
+    CHECK(holds(folder / "maps" / "stone.png", png(60)));
+    CHECK(desk.said("1 file(s) that tile.obj names were not copied: the Console says why"));
+    CHECK(countInLog("stone.png', which was not copied into the project: the project has another file there") == 1);
+    writeText(away / "tile.obj",
+              "mtllib tile.mtl\nv 0 0 0\nv 2 0 0\nv 0 0 1\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 1 0\n"
+              "usemtl stone\nf 1/1/1 3/3/1 2/2/1\n");
+    bringIn(desk, away / "tile.obj");
+    CHECK(holds(folder.parent_path() / "tile (2)" / "maps" / "stone.png", png(90)));
+    CHECK(desk.said("The project has another tile, so this one is beside it, as tile (2)"));
 
     const std::string mesh     = "assets/models/tile/tile.obj:mesh0";
     const std::string material = "assets/models/tile/tile.obj:mat0";

@@ -15,6 +15,7 @@
 #include <imgui_internal.h>
 
 #include "core/frame/body_pose.h"
+#include "core/frame/visibility.h"
 #include "core/input_map.h"
 #include "ecs/component/animation/animation.h"
 #include "ecs/component/animation/animator.h"
@@ -23,6 +24,7 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/irradiance_volume.h"
 #include "ecs/component/light/light.h"
+#include "ecs/component/light/reflection_probe.h"
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/collider.h"
@@ -683,6 +685,35 @@ TEST("a collider's card says that the physics leaves out a Dynamic body with a p
     CHECK(saysLeftOut());
     scene.get<Rigidbody>(rock).motion = Vkm::Physics::Motion::Static;
     CHECK(!saysLeftOut());
+}
+
+TEST("the card of a probe and of a volume says how many meshes it leaves out as they may move, and where that is turned off") {
+    Bench bench;
+    Desk& desk   = bench.desk;
+    Scene& scene = desk.scene();
+    Visibility seen;
+    seen.objects.bounds.push_back(Math::AABB{{-1.0f, 0.0f, -1.0f}, {1.0f, 1.0f, 1.0f}});
+    seen.objects.draws.push_back(ObjectDraw{});
+    seen.objects.scene       = {0};
+    desk.ec.frame.visibility = &seen;
+    const EntityId probe  = scene.createEntity();
+    const EntityId volume = scene.createEntity();
+    for (const EntityId made : {probe, volume}) scene.add(made, Transform{});
+    scene.add(probe, ReflectionProbe{});
+    scene.add(volume, IrradianceVolume{});
+    for (const EntityId made : {probe, volume}) {
+        desk.state.document.selection.select(made);
+        const auto says = [&](const char* words) {
+            Pointer pointer;
+            InspectorPanel panel;
+            return inspectorText(desk, panel, pointer).find(words) != std::string::npos;
+        };
+        seen.objects.draws[0].fixed = false;
+        CHECK(says("1 of the meshes in its box"));
+        CHECK(says("turn Movable off (Mesh > More)"));
+        seen.objects.draws[0].fixed = true;
+        CHECK(!says("the meshes in its box"));
+    }
 }
 
 TEST("a mesh in its model's own material is offered Edit a Copy alone, which gives it a material file to edit, in one step") {

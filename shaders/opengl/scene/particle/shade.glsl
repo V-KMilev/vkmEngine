@@ -2,6 +2,7 @@
 
 #include "fog.glsl"
 #include "depth.glsl"
+#include "see_through.glsl"
 
 layout(binding = POST_SLOT_SCENE_DEPTH) uniform sampler2D u_sceneDepth;  ///< A copy of the scene's depth.
 layout(binding = POST_SLOT_SCENE_COLOR) uniform sampler2D u_sceneColor;  ///< Read while distorting.
@@ -30,8 +31,11 @@ layout(location = OUT_COLOR)          out vec4 FragColor;
 layout(location = OUT_REFLECT_WEIGHT) out vec4 ReflectWeight;
 layout(location = OUT_REFLECT_ENV)    out vec4 ReflectEnv;
 
-/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing.
+/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing. Nothing of it shows on the side of a see-through surface that another draw shows.
 float softFade(float size, bool viewmodel) {
+    float surface = seeThroughDepth(gl_FragCoord.xy, u_camera.viewport);
+    bool  behind  = fartherDepth(gl_FragCoord.z, surface) != surface;
+    if (behind != (u_shown == PARTICLES_BEHIND)) return 0.0;
     if (viewmodel) return 1.0;
     float sceneDepth = texelFetch(u_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     float sceneView  = linearSceneDepth(sceneDepth, u_camera.invProjection);
@@ -42,6 +46,7 @@ float softFade(float size, bool viewmodel) {
 
 /// Writes @p rgb at @p alpha, fogged: an emitting particle's light only fades through the fog, a lit one takes the fog's light as a surface does.
 void writeParticle(vec3 rgb, float alpha) {
+    if (alpha == 0.0) discard;
     vec4  fog    = fragmentFog();
     bool  emits  = u_blend == PARTICLE_ADDITIVE;
     float covers = emits ? 0.0 : alpha;
@@ -53,6 +58,7 @@ void writeParticle(vec3 rgb, float alpha) {
 /// Writes the scene behind, read @p offset away (in the view's right and up, as a share of its height), at @p alpha. A textured bend's alpha is as strong as its @p lean, so that where its texture is flat it writes nothing over a bend drawn before.
 void writeBent(vec2 lean, vec2 offset, float alpha) {
     float covers = alpha * (u_textured == 1 ? min(length(lean), 1.0) : 1.0);
+    if (covers == 0.0) discard;
     vec2  size   = vec2(textureSize(u_sceneColor, 0));
     vec2  uv     = (gl_FragCoord.xy + offset * size.y) / size;
     FragColor     = vec4(texture(u_sceneColor, clamp(uv, 0.0, 1.0)).rgb * covers, covers);

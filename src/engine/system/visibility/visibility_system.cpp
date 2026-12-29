@@ -373,7 +373,6 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     const ResourceManager& resources = ctx.resources;
     cull.sources = {
         scene.epoch(),
-        resources.epoch(),
         resources.revisionWithoutAdds<MeshAsset>(),
         static_cast<bool>(m_result.cameraEntity)
     };
@@ -386,8 +385,7 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     const bool   authoring  = ctx.chrome.authoring;
     const auto   lastMeshes = static_cast<uint32_t>(std::min<size_t>(m_stamps.size(), cull.meshCount()));
 
-    cull.comparable = m_sources && cull.sources.sceneEpoch == m_sources->sceneEpoch
-        && cull.sources.assetEpoch == m_sources->assetEpoch;
+    cull.comparable = m_sources && cull.sources.sceneEpoch == m_sources->sceneEpoch;
     cull.cacheValid = cull.comparable && cull.sources == *m_sources && !authoring;
     cull.recheck    = cull.memberships != m_memberships;
     // A terrain shrinking leaves the indices it took empty rather than move every mesh into them.

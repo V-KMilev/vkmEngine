@@ -28,6 +28,9 @@ bool spotCastsThroughCube(const LightData& light);
  */
 bool castsThroughCube(const LightData& light);
 
+/// The far plane of the maps of @p light, a spot or a point light, live or baked: its radius, in meters, held past SHADOW_NEAR.
+float shadowRange(const LightData& light);
+
 /**
  * @brief The field of view of the one map of spot @p light: its cone with the margin.
  *

@@ -114,8 +114,7 @@ Math::AABB acousticBounds(Scene& scene, const HiddenSet* hidden, const glm::vec3
 } // namespace
 
 void AudioSystem::init(FrameContext& ctx) {
-    // With 0, the first frame would look as if the assets had been replaced.
-    m_assetEpoch = ctx.resources.epoch();
+    // With 0, the first frame would look as if the world had been replaced.
     m_worldEpoch = ctx.scene.epoch();
 
     // Returns at once, as the device opens off the frame. Without one, update() tries again.
@@ -134,11 +133,7 @@ void AudioSystem::init(FrameContext& ctx) {
 void AudioSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("AudioSystem");
 
-    if (ctx.resources.epoch() != m_assetEpoch) {
-        m_assetEpoch = ctx.resources.epoch();
-        m_worldEpoch = ctx.scene.epoch();
-        stopEverything();
-    } else if (ctx.scene.epoch() != m_worldEpoch) {
+    if (ctx.scene.epoch() != m_worldEpoch) {
         m_worldEpoch = ctx.scene.epoch();
         endWorld();
     }

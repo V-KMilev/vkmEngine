@@ -60,7 +60,7 @@ You make a grade in any image editor:
 
 **What a strip is.** It is N squares side by side, each N by N texels, so 32 squares are 1024 by 32 (`RenderSettings::gradingLutSize`). In a square, red rises to the right and green rises upward, and blue rises from square to square. The values are those that the screen shows.
 
-A strip must be read texel by texel, without compression. The editor writes that into its `.import` file when you pick it (`"filter": "nearest"`, `"mips": false`), and refuses an image of another shape. When a game names such an image, the log says so once, and the frame is drawn without a grade.
+A strip is read as a table: every texel as it is, with a byte for each color. That comes from its use, so what its `.import` file says does not matter. The editor refuses an image of another shape. When a game names such an image, the log says so once, and the frame is drawn without a grade.
 
 A game changes the grade from code, with the `gradingLut` of the settings that it gives to `graphics().set()`.
 
@@ -107,9 +107,9 @@ get<Mesh>().color = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.1f, 0.1f), m_hur
 
 `Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh, the material and its [color](#one-material-many-colors). It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
 
-**Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it.
+**Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it. Probes and volumes show it, as they leave out what may move.
 
-- Each time a mesh breaks its promise, the level's baked light is made again. The log names the first mesh that does, once a world: turn `movable` on for it. One that moved is found only after some frames.
+- Each time a mesh breaks its promise, the level's baked light is made again. The log names the first mesh that does, once a world: turn `movable` on for it. In the editor, Play names it only while the editor is hidden (**F5**). One that moved is found only after some frames.
 - A skinned mesh, water with waves and a viewmodel are never kept, whatever they promise.
 - While you edit in the editor, nothing is kept, so you can move a fixed mesh there.
 
@@ -132,7 +132,7 @@ A `Decal` (`src/engine/ecs/component/effect/decal.h`) lays a material on the sur
 It lays its material's color, surface and normal map on the surface before the surface is lit, so it is lit and shadowed as that surface is, by baked shadows too:
 
 - **Color.** The material's albedo, and its albedo map's alpha as the decal's shape. The material's opacity is the share of its color that covers: at 0 the surface keeps its own color, as under a dent or a wet mark.
-- **Surface.** Its roughness, metallic and occlusion, and its normal map, over the whole shape. So wet paint shines on a dry wall, and a dent catches the light. Its occlusion multiplies the surface's. Without a normal map it keeps the surface's own bumps, as thin paint does; with one, its shape takes their place.
+- **Surface.** Its roughness, metallic and occlusion, and its normal map, over the whole shape. So wet paint shines on a dry wall, and a dent catches the light. Its occlusion multiplies the surface's. Without a normal map it keeps the surface's own bumps, as thin paint does; with one, its shape takes their place, as strong as on a mesh of that material (`normalScale`).
 
 A decal reads its material's albedo map, its normal map, and its combined roughness and metallic map, the engine's or glTF's. It reads no occlusion map and no separate roughness or metallic map: their values stand alone. It lays no emission, clear coat, sheen, subsurface or transmission, so a decal does not glow.
 

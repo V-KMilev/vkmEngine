@@ -22,7 +22,7 @@ struct AppSystems {
 
 /// What a host shows of its world.
 enum class Shows : uint8_t {
-    Nothing,    ///< No picture and no sound, as a server. It has none of the systems whose work only a picture shows, makes no particle and keeps no texture's texels.
+    Nothing,    ///< No picture and no sound, as a server. It has none of the systems whose work only a picture shows, makes no particle, and keeps no texture's texels and no sound's samples.
     Offscreen,  ///< Its frames are made and stay off the screen, as in the tests. It has no window, splash, loading screen or audio device.
     Frames,     ///< It opens a window before its first frame (openWindow() in host_window.h).
 };

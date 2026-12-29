@@ -220,8 +220,9 @@ struct EmitterLook {
 struct BillboardRun {
     EmitterLook                  look;
     const std::vector<Particle>* particles = nullptr;
-    size_t                       first     = 0;     ///< Its first billboard in the list.
-    bool                         shown     = true;  ///< Whether the view sees them.
+    size_t                       first     = 0;                    ///< Its first billboard in the list.
+    Math::AABB                   box       = Math::AABB::empty();  ///< Round them all.
+    bool                         shown     = true;                 ///< Whether the view sees them.
 };
 
 thread_local std::vector<BillboardRun> t_billboardRuns;
@@ -243,6 +244,11 @@ EmitterLook lookOf(std::vector<TextureHandle>& textures, const ParticleEmitter& 
     look.extra     = alpha ? glm::clamp(emitter.emission, 0.0f, 1.0f) : distortion;
     look.viewmodel = viewmodel;
     return look;
+}
+
+void addBox(ParticleLists& list, const EmitterLook& look, const Math::AABB& box) {
+    if (look.viewmodel) list.viewmodel = true;
+    else list.boxes.push_back(box);
 }
 
 // A point on the one before it has no direction to widen across, and is left out.
@@ -299,14 +305,19 @@ void addTrails(
     if (pool.trails.size() != live.size() * LiveParticles::TRAIL_POINTS) return;
 
     std::vector<StripPoint>& points = view.lists.stripPoints;
-    std::vector<ParticleStrip>& strips = view.lists.particlesOf(look.emitter.blend).strips;
+    ParticleLists& list = view.lists.particlesOf(look.emitter.blend);
+    std::vector<ParticleStrip>& strips = list.strips;
     const size_t firstPoint = points.size();
     const size_t firstStrip = strips.size();
     for (size_t i = 0; i < live.size(); ++i) addTrail(points, strips, look, live[i], pool.trailOf(i));
-    if (!look.viewmodel && !Math::frustumIntersectsAABB(seen, boxOf(points, firstPoint, points.size()))) {
+    if (strips.size() == firstStrip) return;
+    const Math::AABB box = boxOf(points, firstPoint, points.size());
+    if (!look.viewmodel && !Math::frustumIntersectsAABB(seen, box)) {
         points.resize(firstPoint);
         strips.resize(firstStrip);
+        return;
     }
+    addBox(list, look, box);
 }
 
 // Runs on any worker. It writes only the run's own places in its list, and the run's shown flag.
@@ -343,7 +354,8 @@ void fillBillboards(RenderView& view, BillboardRun& run, const Math::Frustum& se
             glm::vec4(cornerOf(sheet.next), sheet.blend, look.normalMap),
         };
     }
-    run.shown = look.viewmodel || Math::frustumIntersectsAABB(seen, boxOf(out, run.first, run.first + live.size()));
+    run.box   = boxOf(out, run.first, run.first + live.size());
+    run.shown = look.viewmodel || Math::frustumIntersectsAABB(seen, run.box);
 }
 
 // Keeps each list in the walk's order, whatever order the workers finished in.
@@ -352,11 +364,13 @@ void closeUnseen(RenderView& view, const std::vector<BillboardRun>& runs) {
     for (const BillboardRun& run : runs) {
         if (!run.shown) continue;
         const ParticleBlend blend = run.look.emitter.blend;
-        std::vector<ParticleData>& out = view.lists.particlesOf(blend).billboards;
+        ParticleLists& list = view.lists.particlesOf(blend);
+        std::vector<ParticleData>& out = list.billboards;
         const size_t count = run.particles->size();
         size_t& end = kept[static_cast<size_t>(blend)];
         if (end != run.first) std::move(out.begin() + run.first, out.begin() + run.first + count, out.begin() + end);
         end += count;
+        addBox(list, run.look, run.box);
     }
     for (size_t blend = 0; blend < kept.size(); ++blend) view.lists.particles[blend].billboards.resize(kept[blend]);
 }
@@ -368,7 +382,11 @@ void buildParticles(
     bool throughAnEye
 ) {
     PROFILE_SCOPE("RenderView::buildParticles");
-    for (ParticleLists& blend : view.lists.particles) blend.strips.clear();
+    for (ParticleLists& blend : view.lists.particles) {
+        blend.strips.clear();
+        blend.boxes.clear();
+        blend.viewmodel = false;
+    }
     view.lists.stripPoints.clear();
     view.lists.particleTextures.clear();
 
@@ -445,6 +463,8 @@ void RenderView::SceneLists::clear() {
     for (ParticleLists& blend : sceneParticles) {
         blend.billboards.clear();
         blend.strips.clear();
+        blend.boxes.clear();
+        blend.viewmodel = false;
     }
     points.clear();
     textures.clear();

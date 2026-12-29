@@ -24,6 +24,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      CLUSTER_GRID,          1,  SSBO_CLUSTER_GRID,                   Per-cluster light lists)                                                    \
     X(SSBOBindingPoints,      PARTICLES,             2,  SSBO_PARTICLES,                      Billboard particle instances)                                               \
     X(SSBOBindingPoints,      IRRADIANCE_FILL,       3,  SSBO_IRRADIANCE_FILL,                How an irradiance bake repairs the probes it refused)                       \
+    X(SSBOBindingPoints,      IRRADIANCE_WALLS,      3,  SSBO_IRRADIANCE_WALLS,               Per cell of the irradiance volume its walls - no program reads both)        \
     X(SSBOBindingPoints,      STRIP_POINTS,          4,  SSBO_STRIP_POINTS,                   Particle strip points: trails)                                              \
     X(SSBOBindingPoints,      SKIN_PALETTE,          5,  SSBO_SKIN_PALETTE,                   Every skinned item palette end to end)                                      \
     X(SSBOBindingPoints,      INSTANCE_SKIN_BASE,    6,  SSBO_INSTANCE_SKIN_BASE,             Per object: its first bone in SKIN_PALETTE)                                 \
@@ -43,7 +44,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      CULL_LAST,             20, SSBO_CULL_LAST,                      Per object: what the last cull saw (read while this one writes))            \
     X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      Per probe layer: the sky its center sees in its own capture)               \
     X(SSBOBindingPoints,      WATER_BODIES,          22, SSBO_WATER_BODIES,                   Each Water: its shares of the waves and ripples and its foam)               \
-    X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: 1 when trusted - what a bake reads back)              \
+    X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: what a bake reads back of it)                         \
     X(SSBOBindingPoints,      DECALS,                24, SSBO_DECALS,                         The frame decals: their boxes and tints and materials (GLDecalBins))        \
     X(SSBOBindingPoints,      DECAL_MATERIALS,       25, SSBO_DECAL_MATERIALS,                The frame decal materials: factors and layer of the decal arrays)           \
     X(SSBOBindingPoints,      DECAL_CELLS,           26, SSBO_DECAL_CELLS,                    Per decal cell: a bit per decal that may reach it and its summary bits)     \
@@ -66,7 +67,6 @@ namespace Vkm::Engine {
     X(CompositeTextureSlots,  SCENE,                 0,  COMPOSITE_SLOT_SCENE,                Final post-chain color (u_hdr))                                             \
     X(CompositeTextureSlots,  BLOOM,                 1,  COMPOSITE_SLOT_BLOOM,                Bloom mip 0 (u_bloom))                                                      \
     X(CompositeTextureSlots,  GRADING,               13, COMPOSITE_SLOT_GRADING,              The color grading table (u_grading))                                        \
-    X(LightmapTextureSlots,   SKY,                   13, LIGHTMAP_SLOT_SKY,                   Baked sky visibility - GRADING unit: unread by the forward pass)            \
     X(UpscaleTextureSlots,    SOURCE,                0,  UPSCALE_SLOT_SOURCE,                 The frame the upscale reads: the composite output then EASU output)         \
     X(BloomTextureSlots,      SOURCE,                0,  BLOOM_SLOT_SOURCE,                   Downsample/upsample source (u_src))                                         \
     X(BakeTextureSlots,       SOURCE,                0,  BAKE_SLOT_SOURCE,                    The equirect (u_equirect) or the env cube (u_envCube))                      \
@@ -76,6 +76,7 @@ namespace Vkm::Engine {
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
+    X(ParticleTextureSlots,   SEE_THROUGH,           2,  PARTICLE_SLOT_SEE_THROUGH,           The depth of the nearest see-through surface - a free material unit)        \
     X(ParticleTextureSlots,   HALF_COLOR,            0,  PARTICLE_SLOT_HALF_COLOR,            The particles drawn at half resolution - SPRITE unit: unread then)          \
     X(ParticleTextureSlots,   HALF_DEPTH,            1,  PARTICLE_SLOT_HALF_DEPTH,            The depth they were drawn over - NORMAL unit: unread then)                  \
     X(OverlayTextureSlots,    UI_ATLAS,              0,  UI_SLOT_ATLAS,                       The UI font atlas or the empty one a run without text reads (u_tex))        \
@@ -85,7 +86,7 @@ namespace Vkm::Engine {
     X(OverlayTextureSlots,    SPLASH_SHAPE,          2,  SPLASH_SLOT_SHAPE,                   How far inside the splash logo each texel is (u_shape))                     \
     X(OverlayTextureSlots,    SPLASH_GLOW,           3,  SPLASH_SLOT_GLOW,                    The splash logo blurred near and wide past its edge (u_glow))               \
     X(OverlayTextureSlots,    LOADING_PICTURE,       0,  LOADING_SLOT_PICTURE,                The loading screen picture: the engine mark or a game picture (u_picture))  \
-    X(IrradianceRelightSlots, SURFELS,               0,  RELIGHT_SLOT_SURFELS,                What the irradiance probes see as surfaces to light (u_surfels))            \
+    X(IrradianceRelightSlots, SURFELS,               0,  RELIGHT_SLOT_SURFELS,                What the irradiance probes see: u_rays for the fold and u_surfels to light) \
     X(LightmapBakeSlots,      POSITION,              0,  LIGHTMAP_BAKE_SLOT_POSITION,         Where each lightmap texel lies - w = 0 where nothing does)                  \
     X(LightmapBakeSlots,      NORMAL,                1,  LIGHTMAP_BAKE_SLOT_NORMAL,           The way each lightmap texel faces)                                          \
     X(LightmapBakeSlots,      DEPTH,                 2,  LIGHTMAP_BAKE_SLOT_DEPTH,            The maps of a fixed light - a layer a view (sampler2DArray))                \
@@ -100,7 +101,7 @@ namespace Vkm::Engine {
     X(PostTextureSlots,       SCENE_DEPTH,           19, POST_SLOT_SCENE_DEPTH,               Scene depth texture)                                                        \
     X(DecalTextureSlots,      COLOR,                 19, DECAL_SLOT_COLOR,                    The decal albedo array - SCENE_DEPTH unit: unread by the forward pass)      \
     X(PostTextureSlots,       SCENE_GBUFFER,         20, POST_SLOT_SCENE_GBUFFER,             Scene G-buffer: the oct view-normal)                                        \
-    X(LightmapTextureSlots,   MASK,                  20, LIGHTMAP_SLOT_MASK,                  Baked shadows - SCENE_GBUFFER unit: unread by the forward pass)             \
+    X(LightmapTextureSlots,   PAGES,                 20, LIGHTMAP_SLOT_PAGES,                 Baked sky and shadows - SCENE_GBUFFER unit: unread by the forward pass)     \
     X(PostTextureSlots,       AO,                    21, POST_SLOT_AO,                        GTAO factor + octahedral bent normal)                                       \
     X(ProbeTextureSlots,      IRRADIANCE,            22, PROBE_SLOT_IRRADIANCE,               samplerCubeArray of every probe irradiance)                                 \
     X(ProbeTextureSlots,      PREFILTER,             23, PROBE_SLOT_PREFILTER,                samplerCubeArray of every probe prefilter)                                  \
@@ -152,6 +153,7 @@ namespace Vkm::Engine {
     X(ComputeGroups,          DECALS,                64, GROUP_DECALS,                        Invocations sharing the cells of one decal)                                 \
     X(ComputeGroups,          CULL,                  64, GROUP_CULL,                          Instances the GPU occlusion cull sorts per group)                           \
     X(ComputeGroups,          FILL,                  64, GROUP_FILL,                          Refused irradiance probes filled per group)                                 \
+    X(ComputeGroups,          FOLD,                  8,  GROUP_FOLD,                          Surfels of an irradiance probe made per group and axis)                     \
     X(ComputeGroups,          RIPPLE_FFT,            256, GROUP_RIPPLE_FFT,                   A butterfly each across a ripple field line: half its texels)               \
     X(ComputeGroups,          SWELL_FFT,             32, GROUP_SWELL_FFT,                     A butterfly each across a line of a swell cascade: half its texels)
 

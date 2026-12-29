@@ -40,6 +40,8 @@ The system's lane has three jobs, in this order: the pages of the plants' space,
 
 A piece is the frame thread's part of the work: a page made, a chunk read and its task begun, tiles looked at until one needs a task, or a result published. A result is counted in the plants it lists, and holds one chunk's tiles at the most (`TerrainSystem::MAX_TILE_DRAWS` each). The levels and the plants themselves are made on the thread pool.
 
+**Under the cover the pool never runs dry.** There a job begins all the tasks that its frame has time for. In play it has as many under way as the pool has workers, which leaves the workers free for the rest of the frame.
+
 Each job has its own room on the pool, so the chunks begun under strokes in every frame never hold back the plants. The terrains take turns: each job goes on from the terrain after the one it served last. So strokes in every frame hold back neither another terrain nor the rest of their own. The chunk under each terrain's stroke is made in the frame of the stroke, past the budget.
 
 ## In the cull
@@ -52,7 +54,7 @@ The cull tests a group's box before its plants, a group at a time, in parallel. 
 
 **The plants' space.** `TerrainPlantSpace` hands out the runs. A run is a power of two of slots, at a multiple of its size. It is less than twice a tile's draws when it is given, and kept until it is more than four times them (`ROOM_SLACK`). So a tile that is thinned and thickened again keeps its run.
 
-While a terrain has a plant layer, the space's pages are made ahead, up to `TerrainPlantSpace::LENGTH` slots, twice `MAX_PLANT_DRAWS`. The space takes that length at once with its first run, so the meshes' indices, which follow the plants', move only once. That length is where the space begins, not a bound. Tiles grown at older shares, runs kept while their plants thin, and the gaps between runs may ask for more. A tile that finds no run free is drawn as it was until one more page is made, the next frame in play. The pages are given back once no terrain has a plant layer. Nothing listed is copied as it grows (`PagedArray`).
+While a terrain has a plant layer, the space holds one page at the least, and as many as all the terrains' plants ask for (`TerrainPlantSpace::expect`): it doubles until twice their draws fit, as a run is under twice its draws when given. The pages are made ahead, before a tile is grown, and the space takes their length at once. So the meshes' indices, which follow the plants', move once as a terrain arrives, and again only when paint doubles the space, while a world with few plants holds little. That length is no bound. Tiles grown at older shares, runs kept while their plants thin, and the gaps between runs may ask for more. A tile that finds no run free is drawn as it was until one more page is made, the next frame in play. The pages are given back once no terrain has a plant layer. Nothing listed is copied as it grows (`PagedArray`).
 
 ## The collider
 

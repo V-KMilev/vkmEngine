@@ -9,7 +9,10 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#include "vkm_opengl/core/gl.h"
 
 #include "core/frame/arrival/scene_change.h"
 #include "gl_backend.h"
@@ -69,6 +72,58 @@ TEST("a world that arrives is covered by the loading screen until it is ready, t
     CHECK(differing(lift.later, before) <= SAME_SHARE);
 }
 
+namespace {
+
+// Stands in for a card with no memory left: the driver says so the first time that it is asked.
+class FullCard {
+    public:
+        FullCard() {
+            s_asked = 0;
+            s_error = std::exchange(glad_glGetError, error);
+        }
+
+        ~FullCard() { glad_glGetError = s_error; }
+
+        FullCard(const FullCard& other) = delete;
+        FullCard& operator=(const FullCard& other) = delete;
+
+        FullCard(FullCard && other) = delete;
+        FullCard& operator=(FullCard && other) = delete;
+
+    public:
+        int asked() const { return s_asked; }
+
+    private:
+        static GLenum GLAPIENTRY error() { return s_asked++ == 0 ? GL_OUT_OF_MEMORY : GL_NO_ERROR; }
+
+    private:
+        inline static int               s_asked = 0;
+        inline static PFNGLGETERRORPROC s_error = nullptr;
+};
+
+} // namespace
+
+TEST("a world that the graphics card has no memory left for says so in the log, and play never asks the driver again") {
+#ifndef NDEBUG
+    skip("a Debug build stops at the call that fails (VKM_OPENGL_CHECKS)");
+#endif
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    std::optional<FullCard> card;
+    int shown = 0;
+    arrival.play([&] { yard(screen.scene(), screen.resources()); }, [&] {
+        yard(screen.scene(), screen.resources());
+        card.emplace();
+    }, [&](int) {
+        if (!arrival.covered()) ++shown;
+        return shown == 3;
+    });
+    REQUIRE(shown == 3);
+    CHECK(countInLog("The graphics card has no memory left for this world") == 1);
+    // For the error, and for the end of the queue.
+    CHECK(card->asked() == 2);
+}
+
 TEST("a frame the loading screen covers ends its shadow cull with it, before the next rewrites what the cull reads") {
     Arriving arrival;
     Screen& screen = arrival.screen;
@@ -110,11 +165,11 @@ TEST("the renderer's programs are made ready while the viewport has no pixels, a
     CHECK(ready > 0);
 }
 
-TEST("a world emptied and its asset graph replaced is drawn while the next is still to come, with none of the levels it named") {
+TEST("a world emptied with its assets is drawn while the next is still to come, with none of the levels it named") {
     Screen screen;
     Scene& scene = screen.scene();
     {
-        // A fixed mesh with a level of detail, its level a mesh of the graph about to go.
+        // A fixed mesh with a level of detail, its level a mesh about to go.
         const Shapes shapes(screen.resources());
         const EntityId object = place(
             scene,
@@ -128,13 +183,12 @@ TEST("a world emptied and its asset graph replaced is drawn while the next is st
         addEye(scene, {0.0f, 2.0f, 8.0f}, {0.0f, 2.0f, 0.0f});
     }
 
-    // As an editor opening another project: the world emptied and its asset graph replaced, while the new world loads off the frame.
+    // As an editor opening another project: the world emptied with its assets, while the new world loads off the frame.
     int after = 0;
     screen.play(UNDER_WAY + 3, [&](int frame) {
         if (frame == UNDER_WAY) {
             scene.clear();
-            ResourceManager replaced;
-            screen.resources().swap(replaced);
+            screen.resources().clear();
         }
         if (frame > UNDER_WAY) ++after;
     });
@@ -185,7 +239,7 @@ TEST("a world's assets go up behind the loading screen over frames, what it owes
     CHECK(coveredWhileOwed);
 }
 
-TEST("a world keeps its loading screen until each mesh and map of it has loaded and is up") {
+TEST("a world keeps its loading screen until each mesh and map of it has loaded and is up, its maps in a page made for them all") {
     Arriving arrival;
     Screen& screen     = arrival.screen;
     ResourceManager& r = screen.resources();
@@ -206,9 +260,17 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
     };
     TextureHandle map, layerMap;
     MeshHandle plant, further;
+    const auto dot = [&] {
+        TextureAsset texel = color();
+        texel.params.width  = 1;
+        texel.params.height = 1;
+        texel.pixelData.assign(4, 255);
+        return texel;
+    };
     const auto build = [&] {
         Scene& scene = screen.scene();
         yard(scene, r);
+        r.add(dot(), "test:read_first");
         map      = decoding(color(), "test:map");
         layerMap = decoding(color(), "test:layer_map");
         plant    = decoding(MeshAsset{}, "test:plant");
@@ -231,11 +293,8 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         scene.add(ground, Terrain{r.add(std::move(land), "test:land"), true});
     };
     const auto fill = [&](TextureHandle texture) {
-        TextureAsset dot = color();
-        dot.params.width  = 1;
-        dot.params.height = 1;
-        dot.pixelData.assign(4, 255);
-        REQUIRE(r.swapValue(texture, dot));
+        TextureAsset read = dot();
+        REQUIRE(r.swapValue(texture, read));
     };
     // As the loader lands a mesh, with its levels.
     const auto shape = [&](MeshHandle mesh, const std::vector<MeshHandle>& levels) {
@@ -274,11 +333,17 @@ TEST("a world keeps its loading screen until each mesh and map of it has loaded 
         std::printf("  the screen waits for %u loads, then %s lands\n", arriving->left(), late[landed].what);
         CHECK(arriving->stage() == ArrivalStages::Stage::Loads);
         CHECK(arriving->left() == std::size(late) - landed);
+        // One that the game asks for meanwhile is no part of the world, and holds nothing up though it never lands.
+        if (landed == 0) decoding(color(), "test:asked_meanwhile");
         late[landed++].land();
         rested = 0;
         return false;
     });
 
     CHECK(landed == std::size(late));
-    CHECK(whole);
+    REQUIRE(whole);
+    // One page for the two that landed apart and the one that was there before them, and no layer empty.
+    const GLAssetMirror& mirror = screen.gl().mirror();
+    CHECK(mirror.getTexture(map)->place().page == mirror.getTexture(layerMap)->place().page);
+    CHECK(mirror.texturePages().layersOf(GLTexturePages::kindOf(dot().params)) == 3u);
 }

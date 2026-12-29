@@ -7,7 +7,7 @@
 /// Diffuse irradiance, as radiance (E / PI).
 layout(binding = IBL_SLOT_IRRADIANCE) uniform samplerCube u_irradiance;
 uniform int   u_hasIBL;        ///< 0 until a sky or an HDR is baked.
-uniform float u_iblIntensity;
+uniform float u_iblIntensity;  ///< The sky's strength. The probes and the volume were captured under it.
 
 /// The radiance that lights a frame with no baked environment.
 const float FLAT_AMBIENT = 0.03;
@@ -20,26 +20,21 @@ vec3 multiBounceOcclusion(float visibility, vec3 albedo) {
     return max(vec3(visibility), ((visibility * a + b) * visibility + c) * visibility);
 }
 
-/// The environment's diffuse light at a point, over PI and at the environment's intensity.
+/// The environment's diffuse light at a point, over PI.
 struct Ambient {
     vec3  captured;    ///< The sky's, with the probes' over it where their boxes cover the point.
     vec3  irradiance;  ///< captured, with the volume's over it where its box covers the point.
     float inVolume;    ///< The volume's weight where it was read; 0 outside its box.
 };
 
-/// The environment's diffuse light around @p n at @p worldPos. @p probes is the probes' light there (probeLight); @p Ng is a surface's geometric normal, zero for a point in the air.
-Ambient ambientAt(vec3 worldPos, vec3 Ng, vec3 n, ProbeLight probes) {
+/// The environment's diffuse light around @p n where @p probes is the probes' light (probeLight) and @p volume the volume's (volumeLightAt).
+Ambient ambientFrom(ProbeLight probes, VolumeLight volume, vec3 n) {
     const vec3 sky = u_hasIBL == 1 ? texture(u_irradiance, n).rgb : vec3(FLAT_AMBIENT);
     Ambient ambient;
-    ambient.captured   = (probes.irradiance + sky * (1.0 - probes.covered)) * u_iblIntensity;
+    ambient.captured   = probes.irradiance + sky * (u_iblIntensity * (1.0 - probes.covered));
     ambient.irradiance = ambient.captured;
-    ambient.inVolume   = 0.0;
-    if (u_hasIrradianceVolume == 1) {
-        // Weighted where it is read, so that a box fitted inside a room covers its walls.
-        const vec3 lookup = irradianceVolumeLookup(worldPos, Ng);
-        ambient.irradiance = blendIrradianceVolume(ambient.captured, lookup, n, u_iblIntensity);
-        ambient.inVolume   = irradianceVolumeWeight(lookup);
-    }
+    ambient.inVolume   = volume.weight;
+    if (volume.weight > 0.0) ambient.irradiance = mix(ambient.captured, irradianceOf(volume, n), volume.weight);
     return ambient;
 }
 
@@ -50,7 +45,7 @@ float bakedSkyVisibility(float texelSky, ProbeLight probes, float inVolume) {
     return mix(baked, 1.0, inVolume);
 }
 
-/// The environment's diffuse light at a point in the air around @p n, with that of @p probes, a bit each.
-vec3 environmentIrradiance(uint probes, vec3 worldPos, vec3 n) {
-    return ambientAt(worldPos, vec3(0.0), n, probeLight(probes, worldPos, n)).irradiance;
+/// The environment's diffuse light at a point in the air around @p n, with that of @p probes, a bit each. @p volume is the volume's there, read once for all directions.
+vec3 environmentIrradiance(uint probes, VolumeLight volume, vec3 worldPos, vec3 n) {
+    return ambientFrom(probeLight(probes, worldPos, n), volume, n).irradiance;
 }

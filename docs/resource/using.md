@@ -42,7 +42,7 @@ The fields are in each kind's header under `resource/asset/`. Four kinds are exp
 { "wrap": "clamp", "filter": "nearest" }
 ```
 
-While a game runs, a texture that was read from its file gives up its texels once the renderer has its own copy. On a server, which draws nothing, it gives them up as soon as it is read. From then on `pixelData` is empty, while the texture still draws and its `params` stay. A texture that your code makes, or commits a change to, keeps its texels, so you can write to it again as the game plays. The editor keeps the texels of every texture.
+While a game runs, a texture that was read from its file gives up its texels once the renderer has its own copy. From then on `pixelData` is empty, while the texture still draws and its `params` stay. On a server, which draws nothing, `pixelData` is empty from the start. A texture that your code makes, or commits a change to, keeps its texels, so you can write to it again as the game plays. The editor keeps the texels of every texture.
 
 **`MaterialAsset`** holds a type, a set of values, and a texture for each map. The type is `Opaque`, `AlphaMask` (a cut-out), `Transparent` or `Unlit`. Glass is `Transparent` with a `transmission` of 1. An `Opaque` or `AlphaMask` one with a `transmission` lets light shine through from behind, but shows nothing that is behind it.
 
@@ -58,6 +58,7 @@ An image file does not say what its numbers mean. The place that uses the image 
 
 - **A material's slot** says it. Albedo and emission are color, the normal map is a normal, and every other map is data. The albedo of a cut-out also keeps its coverage across the mip levels, so leaves do not thin out with distance.
 - **A component's field** reads color, unless its kind says otherwise (`io/asset/texture_uses.h`).
+- **The grading strip** of the render settings is a table. Its texels are kept as they are, with no mip levels.
 - **One image read in two ways is two textures**, each cooked in its own way.
 
 The cook makes the whole mip chain. It filters color, normals and roughness each in its own way, so that they still look right from far away. It compresses the levels in blocks where the content allows, so the running game only uploads them. Data wider than a byte, such as a 16-bit PNG or the light of an HDR image, keeps its precision as half floats.

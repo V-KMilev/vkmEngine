@@ -73,7 +73,6 @@ TEST("the blocks C++ fills are laid out as the shaders read them: each block's s
         {pbr,      MEMBER, "ShadowBlock.layers[0].params",               AT,     offsetof(ShadowUBOData, layers) + offsetof(Shadow2DGPU, params)},
         {pbr,      MEMBER, "ShadowBlock.s2d[0].params",                  AT,     offsetof(ShadowUBOData, s2d) + offsetof(Shadow2DGPU, params)},
         {pbr,      MEMBER, "ShadowBlock.s2d[1].shape",                   AT,     offsetof(ShadowUBOData, s2d) + TILE + offsetof(Shadow2DGPU, shape)},
-        {pbr,      MEMBER, "ShadowBlock.scube[0].params",                AT,     offsetof(ShadowUBOData, scube) + offsetof(ShadowCubeGPU, params)},
         {pbr,      RECORD, "LightsBlock.lights[0].position",             STRIDE, sizeof(GpuLight)},
         {pbr,      RECORD, "LightsBlock.lights[0].position",             AT,     LIGHTS},
         {pbr,      RECORD, "LightsBlock.lights[0].spot",                 AT,     LIGHTS + offsetof(GpuLight, spot)},

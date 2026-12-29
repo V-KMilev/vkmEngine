@@ -43,7 +43,7 @@ inline constexpr EngineImage IDENT_GLOW      {"assets/logo/vkm_engine_logo_mono_
 inline constexpr EngineImage IDENT_CAPTION   {"assets/logo/vkm_engine_notice.png", TextureUsage::Color, EngineReader::Game};          ///< The line of text under LOGO.
 inline constexpr EngineImage STUDIO          {"assets/editor/studio.hdr", TextureUsage::Data, EngineReader::Editor};                    ///< The room that lights the editor's previews, as an equirectangular image.
 inline constexpr EngineImage EDITOR_MARK     {"assets/logo/vkm_engine_mark.png", TextureUsage::Data, EngineReader::Editor};
-inline constexpr EngineImage NEUTRAL_GRADING {"assets/grading/neutral.png", TextureUsage::Data, EngineReader::Editor};                  ///< The grading strip that changes nothing. Render Settings copies it into a project.
+inline constexpr EngineImage NEUTRAL_GRADING {"assets/grading/neutral.png", TextureUsage::Table, EngineReader::Editor};                 ///< The grading strip that changes nothing. Render Settings copies it into a project.
 
 // What the effects of Create draw with (EngineDefaults::effect). They are copied into a project with the effect.
 inline constexpr EngineImage EFFECT_FLAMES             {"assets/effects/flames.png", TextureUsage::Color, EngineReader::Editor};

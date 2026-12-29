@@ -12,13 +12,14 @@ CardInfo cardInfo(Tag<ReflectionProbe>) {
     return {"Reflection Probe", AddSection::Light, "What shiny things nearby reflect", EditorIcon::Probe};
 }
 
-void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
+void drawCard(Rows<ReflectionProbe>& c, CardContext& card) {
     c.row<&ReflectionProbe::halfExtents>("%.1f m");
     c.row<&ReflectionProbe::falloff>();
+    noteMovable(card, c.value().halfExtents);
 }
 ```
 
-A row names a member of the component. Its label is the field's name in words, and its range and tip come from the field's `VKM_F` ([fields](../script/using.md#fields)), so a row holds no number of its own. The type of the member picks the widget (`ui/value_widgets.h`), as it does for the fields of a behavior. Rows that are rarely set fold under **More** (`Rows::more`), and a long card has sections (`Rows::section`). A list draws the rows of each of its elements (`Rows::each`), and takes out the one whose cross was pressed.
+The last line says how many meshes in the box the probe leaves out, as they may move. A row names a member of the component. Its label is the field's name in words, and its range and tip come from the field's `VKM_F` ([fields](../script/using.md#fields)), so a row holds no number of its own. The type of the member picks the widget (`ui/value_widgets.h`), as it does for the fields of a behavior. Rows that are rarely set fold under **More** (`Rows::more`), and a long card has sections (`Rows::section`). A list draws the rows of each of its elements (`Rows::each`), and takes out the one whose cross was pressed.
 
 The build and the tests catch what is missing. Every component that a scene file stores needs the two functions and a `VKM_COMPONENT_CARD` row in the same file, so one without a card does not link. The row compiles the rest of the card there, from `component_cards.h`. The docs suite fails on a reflected field that no card names. A component with no field to show (`NetLocal`) is a small label under the entity's name. The card of a behavior is drawn by `drawBehaviorCards`.
 

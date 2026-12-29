@@ -251,8 +251,8 @@ Reflections and indirect light for the inside of a box, such as a room. `#includ
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `halfExtents` | `glm::vec3` | `glm::vec3(5)` | 0.1 to 1000 | Half its box, which should match the room's walls |
-| `falloff` | `float` | `0.2` | 0 to 1 | The share of the box over which it fades into a larger probe around it, or the sky |
+| `halfExtents` | `glm::vec3` | `glm::vec3(5)` | 0.1 to 1000 | Half its box, which should reach to the middle of the room's walls, floor and ceiling |
+| `falloff` | `float` | `0` | 0 to 1 | The share of the box over which it fades into a larger probe around it, or the sky: 0 in a closed room |
 
 ## Net
 
@@ -430,7 +430,7 @@ Draws a mesh with a material at the entity. `#include "ecs/component/render/mesh
 | `color` | `glm::vec3` | `glm::vec3(1)` |  | Multiplies the material's albedo, so one material serves every color |
 | `castShadows` | `bool` | `true` |  |  |
 | `seenBy` | `SeenBy` | `SeenBy::All` | All, AllButEye, EyeOnly, Viewmodel | Who draws it through a scene camera; the editor's view draws all |
-| `movable` | `bool` | `true` |  | Off for scenery that never moves: the renderer keeps its work |
+| `movable` | `bool` | `true` |  | Off for scenery that never moves: the renderer keeps its work, and reflections and baked light show it |
 
 ### Outline
 

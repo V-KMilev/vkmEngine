@@ -1,15 +1,13 @@
 #pragma once
 
-#include <vector>
-
 #include <cstdint>
 
 #include "vkm_opengl/shader/compute_shader.h"
 #include "vkm_opengl/shader/shader.h"
 #include "vkm_opengl/texture/texture.h"
-#include "vkm_opengl/texture/texture_view.h"
 
 #include "pass/gl_pass.h"
+#include "storage/gl_mip_chain.h"
 #include "storage/gl_target.h"
 
 namespace Vkm::Engine {
@@ -61,9 +59,8 @@ class GLReflectionPass : public GLPass {
         Vkm::OpenGL::Shader        m_trace;       ///< Ray march, a hit a pixel or a 2x2 block.
         Vkm::OpenGL::Shader        m_resolve;     ///< Hits and the chain -> the scene with its reflections.
 
-        Vkm::OpenGL::Texture m_chain;  ///< The lit scene, filtered down from half size.
-        std::vector<Vkm::OpenGL::TextureView> m_levels;  ///< Each level of m_chain alone.
-        Vkm::OpenGL::Texture       m_found;  ///< One texel: whether this frame's trace met anything.
+        GLMipChain           m_chain{"reflection_chain", GL_RGBA16F, GL_LINEAR_MIPMAP_LINEAR, 2};  ///< The lit scene, filtered down from half size: level 0 of what a hit reads is the lit scene itself.
+        Vkm::OpenGL::Texture m_found;                                                              ///< One texel: whether this frame's trace met anything.
 
         GLTarget m_resolved{GLTarget::Layout::Color};         ///< The lit scene with the traced reflections in: the scene the later passes take.
         GLTarget m_hits{GLTarget::Layout::Color, GL_RGBA16};  ///< Per pixel: hit uv, trust, and chain level as a fraction of the last. Unorm 16-bit: a half float's uv past 0.5 steps by nearly a pixel on a wide screen.

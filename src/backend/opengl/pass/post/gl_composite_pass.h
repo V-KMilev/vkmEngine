@@ -55,7 +55,7 @@ class GLCompositePass : public GLPass {
 
     private:
         /**
-         * @brief Whether the strip the frame names grades it: up, of N squares N texels a side, and stored texel for texel.
+         * @brief Whether the strip the frame names grades it: up, and of N squares N texels a side.
          *
          * @param ctx The frame.
          * @return Whether to grade.

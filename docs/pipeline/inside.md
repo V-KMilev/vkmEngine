@@ -24,13 +24,22 @@ The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art
 - **An exception in a cook is a failure of that cook,** so whoever asked for it gets an answer.
 - **A cook that failed is not run again** until a file that it read changes, whoever asks ([io](../io/inside.md#loading-an-asset)). Only when the disk refused a cooked file does the next request cook again.
 
-**A cooked file is named by a key made of what it was cooked from** (`cookedKey`). The key hashes `COOKER_VERSION`, the kind, the part, the use and the bytes of each file that the cook read. It holds no times. So a new export moves the key, a file that was only touched keeps it, and two images of the same bytes share one cooked file. A model's key holds the file's name as well, because its parts name each other in what they store: a mesh names its rig, and a material its images.
+**A cooked file is named by what it is made from,** so what did not change keeps its file, and is not cooked again. The key is a hash of `COOKER_VERSION`, the kind, the use and that source (`cookedKey`):
 
-**A key never names bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
+| Of | The source |
+|---|---|
+| A sound, a font, a `.material`, a `.terrain`, an image | The bytes of its file. For an image those of its `.import` and of the normal map it is paired with too, and an image inside a model counts by its own bytes. |
+| A mesh, a material, the rig or a clip of a model | A parse gives them all at once, so each is made, and its key is the hash of the file made. |
+| A mesh with lightmap coordinates | The cooked file of the plain mesh, and the mesh's name |
+| A level of detail | The cooked file of the mesh that it is made from, and the share of the triangles |
 
-**A row lists the files that its cook read or looked for, and no others.** A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks the clips and the levels again, and no full mesh.
+So a new export of a model makes its parts from the parse, which is quick, and finds that most of them are the files it has. Only a mesh that changed is unwrapped or thinned out again, and only an image that changed is compressed again. Two images of the same bytes share one cooked file.
 
-**The table's check and the cook's own skip ask the same two things:** the key, and whether the cooked file can still be read (`AssetCook::isCookedCurrent`). So they cannot disagree.
+**A row never stands for bytes that its file was not made from.** Each file is stamped before it is read, and the parse of a model says which files it read, with their stamps (`ModelParse::files`). A cooked file gets its name only while those files are still as they were stamped. When one was saved meanwhile, the cook fails, and the next request cooks again.
+
+**A row lists the files that its cook read or looked for, and no others,** with one hash of their bytes (`TableRow::read`). A model's `.import` is an input of its levels and its clips, which read it, and of no other part. So a marker that moves cooks the clips again, and no mesh.
+
+**A row is current** while its files still give that hash and its cooked file can be read (`AssetFolder::isCurrent`). A row that is not leads to a cook, which may find the cooked file made and only write the row again.
 
 **Every name is UTF-8,** because the table, the scenes and the settings are JSON, which holds no other text. A file or a folder with any other name is no asset (`AssetName::kindOf`). A walk over a folder leaves it out and says to rename it (`listFiles`), an import refuses it, and a model that reads such a file beside it does not load.
 
@@ -47,10 +56,10 @@ The layouts of the cooked files (`.vkmc`) are in `asset_cook.cpp`. The writer an
 - **A color** is filtered as linear light and weighted by its alpha.
 - **A cut-out** keeps the share of its texels that pass the alpha test in every level, so that leaves do not thin out.
 - **A normal map** is filtered as a direction.
-- **A metallic-roughness map** gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
+- **A metallic-roughness map,** and the combined one with occlusion, gets rougher in each level, for the bumps of its normal map that the level can no longer show (Toksvig).
 - **Half floats** are averaged, because a sharper filter makes negative values around bright light.
 
-R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
+R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7. A table (`TextureUsage::Table`) is never compressed.
 
 ## The levels of detail
 
@@ -70,7 +79,7 @@ The lightmap coordinates of a mesh are cooked for a use of its own, `lightmap` (
 - **`cookUnwrapped` makes them** from the plain cooked mesh, without a parse of the model. It also makes the levels of the mesh again, so that they read the same lightmap. It holds no lock that another cook or a load of the mesh needs. A level that is asked for later is made from the unwrapped mesh too, by the cook of the model.
 - **A large mesh is cut into compact pieces** of `PIECE_TRIANGLES`, and no chart crosses from one to the next. The time that xatlas takes grows with the square of the triangles it makes charts of at once, and it can only be ended between two pieces.
 - **A load takes the unwrapped mesh where it is current,** and the plain one otherwise (`servingRow`). Nothing has to ask for it. When the plain mesh changes, its unwrapped row goes with it.
-- **The editor** unwraps on a thread beside its cook. It ends after the piece in hand when the world no longer wants the mesh, or when the mesh's file is saved. Once the row is there, the editor reads the mesh again as it does any changed asset, but does not say that a file changed.
+- **The editor** unwraps on a thread beside its cook. It ends after the piece in hand when the world no longer wants the mesh, or when a new export changed it. An export that left the mesh as it was does not end it. Once the row is there, the editor reads the mesh again as it does any changed asset, but does not say that a file changed.
 - **`vkm_cook`** unwraps after each world that it loads, one mesh on each worker. A package carries one cooked file of a mesh: the unwrapped one where a world wants it.
 
 `MeshAsset::lightmapSide` is the side of the lightmap that the charts were packed for. A mesh of many charts needs a larger one, and a smaller lightmap would let them run into each other.

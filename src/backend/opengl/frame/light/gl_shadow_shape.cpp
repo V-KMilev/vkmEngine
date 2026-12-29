@@ -1,5 +1,7 @@
 #include "frame/light/gl_shadow_shape.h"
 
+#include <algorithm>
+
 #include <glm/gtc/constants.hpp>
 
 #include "system/render/data/light_data.h"
@@ -19,6 +21,10 @@ bool spotCastsThroughCube(const LightData& light) {
 
 bool castsThroughCube(const LightData& light) {
     return light.type == LightType::Point || spotCastsThroughCube(light);
+}
+
+float shadowRange(const LightData& light) {
+    return std::max(light.radius, 2.0f * SHADOW_NEAR);
 }
 
 float spotMapFov(const LightData& light) {

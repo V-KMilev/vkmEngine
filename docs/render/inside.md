@@ -19,7 +19,7 @@ RenderSystem::update(FrameContext)
   |-- DebugDraw::collect          the frame's debug lines
   |-- RenderView::build(...)      borrow the frame's products; gather lights, probes, decals, particles, waves
   |-- backend.render(view, resources)              // GLBackend
-        |-- onWorldReplaced   drop every cache of a replaced world or asset graph
+        |-- onWorldReplaced   drop every cache of a replaced world
         |-- GLAssetMirror::sync      upload what the frame draws; the rest is owed to the assets' lane
         |-- the images' lane: the pictures that the splash and the loading screen draw
         |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels
@@ -63,20 +63,22 @@ RenderSystem::update(FrameContext)
 | 8 | FogCompute | Compute: the froxel fog volume ([Fog](#fog)) |
 | 9 | Atmosphere | Compute, procedural sky only: sky-view table and aerial perspective |
 | 10 | Skybox | The background, before geometry so transparents blend over it |
-| 11 | Forward | The PBR programs: opaque, alpha-mask, then transparents, farthest first by the middle of each one's box; each surface with its decals laid; the reflection inputs |
-| 12 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
-| 13 | ResolveColor | MSAA only: color, reflection inputs and depth |
-| 14 | Particles | Cards and strips, depth-tested, soft against the scene |
-| 15 | Reflections | Screen-space reflections over the probe or sky's |
-| 16 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
-| 17 | Bloom | Compute: bright-pass and mip chain |
-| 18 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
-| 19 | Upscale | A scene smaller than the window, upscaled and sharpened |
-| 20 | Grid | The editor's grid and axes |
-| 21 | DebugLines | The debug lines over the tonemapped frame |
-| 22 | UI | The screen-space UI |
-| 23 | Splash | The startup logo over black |
-| 24 | Loading | The loading screen, in the host's viewport |
+| 11 | Forward | The PBR programs: opaque, then alpha-mask; each surface with its decals laid; the reflection inputs |
+| 12 | UnderGlass | With particles behind a see-through surface only: the depth of the nearest one at each pixel, and the particles farther than it |
+| 13 | Transparent | The PBR programs: what can be seen through, farthest first by the middle of each one's box |
+| 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
+| 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
+| 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
+| 17 | Reflections | Screen-space reflections over the probe or sky's |
+| 18 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
+| 19 | Bloom | Compute: bright-pass and mip chain |
+| 20 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
+| 21 | Upscale | A scene smaller than the window, upscaled and sharpened |
+| 22 | Grid | The editor's grid and axes |
+| 23 | DebugLines | The debug lines over the tonemapped frame |
+| 24 | UI | The screen-space UI |
+| 25 | Splash | The startup logo over black |
+| 26 | Loading | The loading screen, in the host's viewport |
 
 **The forward programs.** One fragment file, `shaders/opengl/scene/forward/pbr`, is built from modules by their job: `shading.glsl`, `lobes.glsl`, `direct_light.glsl`, `environment_light.glsl` and `output.glsl`. `GLForwardPrograms` builds a fixed set of variants of it. Within one variant, the material switches features at run time.
 
@@ -124,7 +126,7 @@ The sky's light, the irradiance volume, the reflection probes and the lightmaps 
 
 So the sky's steps run before the captures'. A sun that moves is followed as far as the budget goes: a bake that has painted its sky goes on to its end, and the next one starts from the sky as it is then.
 
-The other three are captures of the world: of their region, lit by the lights that reach it, and by the sun past what shades it. They follow the fixed world alone. The lightmaps hold nothing else, while the volume and the probes also picture what may move, as it stands when they are captured. The fixed world is digested by parts (`GLFixedWorld`): the objects, each worked out again only when it changes, and the materials and meshes they are drawn with, each once. So a material that changes in every frame costs a look at those alone. The volume and the probes read all that a material draws, and the color of each object. The lightmaps and the captures' sun read only what cuts a shadow. What each one bakes is in [Inside the lighting](lighting-inside.md).
+The other three are captures of the world: of their region, lit by the lights that reach it, and by the sun past what shades it. They hold the fixed world alone, but for water, which the volume and the probes picture as it lies without waves (`ObjectDraw::inCaptures`). The fixed world is digested by parts (`GLFixedWorld`): the objects, each worked out again only when it changes, and the materials and meshes they are drawn with, each once. So a material that changes in every frame costs a look at those alone. The volume and the probes read all that a material draws, and the color of each object. The lightmaps and the captures' sun read only what cuts a shadow. What each one bakes is in [Inside the lighting](lighting-inside.md).
 
 **In play a capture follows what it is made from.** A capture never made before is made as soon as the assets of its region and of what shades it are up (`GLFixedWorld::isUp`, `isShadeUp`), whatever other assets still wait. It is made again once what it is made from has rested for `CAPTURE_REST` (`CaptureSettle`), so a dragged mesh bakes once it is let go. A region whose look never rests, such as one with a material animated in every frame, has its first bake and no other until it rests. A volume or a probe whose light changed is lit again even then, once what shades it has rested, where that is the change. A bake under way goes on to its end, whatever changed since it began, but for a probe's (`GLProbeManager::endStaleBake`). That ends when its probe loses its layer or the probes' resolution changes, when the volume that lights it is baked again during a bake the probe needed, or when a probe is owed a bake during a refresh. Nothing waits for a bake in play, and a frame with no camera takes no piece of one.
 

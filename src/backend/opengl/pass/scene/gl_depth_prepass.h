@@ -3,6 +3,7 @@
 #include "vkm_opengl/shader/shader.h"
 
 #include "pass/gl_pass.h"
+#include "frame/draw/gl_instance_batcher.h"
 #include "frame/draw/gl_occlusion_cull.h"
 
 namespace Vkm::Engine {
@@ -26,14 +27,32 @@ class GLDepthPrepass : public GLPass {
     public:
         void execute(GLFrameContext& ctx) override;
 
-    private:
         /**
-         * @brief Bind each of the opaque batch's draws' program, and submit it.
+         * @brief Lay the depth of the see-through objects of @p batch into the bound target, the nearest of each pixel.
          *
-         * @param ctx The frame.
-         * @param set Which of the cull's lists, while one runs (drawOpaque).
+         * @param ctx   The frame.
+         * @param batch Built this frame.
          */
-        void drawBatch(GLFrameContext& ctx, GLOcclusionCull::Set set);
+        void layDepth(GLFrameContext& ctx, const GLInstanceBatcher& batch);
+
+    private:
+        /// Bind the depth test, the culling and what the programs read.
+        void bindInputs(GLFrameContext& ctx);
+
+        /**
+         * @brief Bind each of @p batch's draws' program, and submit it.
+         *
+         * @param ctx   The frame.
+         * @param batch What is drawn.
+         * @param cull  The cull that ran over the batch, or null to draw it whole.
+         * @param set   Which of the cull's lists.
+         */
+        void drawBatch(
+            GLFrameContext& ctx,
+            const GLInstanceBatcher& batch,
+            const GLOcclusionCull* cull,
+            GLOcclusionCull::Set set
+        );
 
         /// Lay the depth of the frame's water grids (GLWater::grids).
         void drawGrids(GLFrameContext& ctx);

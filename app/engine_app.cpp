@@ -1,6 +1,7 @@
 #include "engine_app.h"
 
 #include "engine.h"
+#include "resource/async_load_queue.h"
 #include "system/async_loader/async_loader_system.h"
 #include "system/water/water_system.h"
 #include "system/script/behavior_system.h"
@@ -68,8 +69,7 @@ AppSystems setupEngineApp(Engine::Engine& engine, Shows shows) {
     if (shows != Shows::Frames) audioSystem.setSilent();
     if (shows == Shows::Nothing) {
         particleSystem.setUnseen();
-        // Nothing there reads them.
-        renderSystem.setFreesPixels(true);
+        engine.resources().loads()->setUnseen();
     }
 
     return AppSystems{audioSystem, behaviorSystem, renderSystem};

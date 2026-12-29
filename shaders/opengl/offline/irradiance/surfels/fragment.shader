@@ -1,4 +1,4 @@
-/** Irradiance volume: what a probe sees, kept as surfaces to light (shaders/opengl/offline/irradiance/surfel.glsl). Drawn a cube face at a time with culling off, so that a probe inside a solid sees the back of what encloses it; a double-sided material's back is a surface. The geometric normal alone, as a normal map averages away over a texel this coarse. */
+/** Irradiance volume: what a probe sees, kept as surfaces to light (shaders/opengl/offline/irradiance/surfel.glsl). Drawn a cube face at a time with culling off, so that a probe inside a solid sees the back of what encloses it; a double-sided material's back is a surface. The geometric normal alone, as a normal map averages away over a surfel. */
 
 #include "surface.glsl"
 #include "camera.glsl"

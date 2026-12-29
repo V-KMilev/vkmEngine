@@ -331,8 +331,16 @@ TEST("two probes whose blends overlap light a floor, chrome, glass, smoke and a 
         MaterialAsset glow;
         glow.albedo   = {0.0f, 0.0f, 0.0f, 1.0f};
         glow.emission = side < 0.0f ? glm::vec3(4.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 4.0f, 0.0f);
-        const char* name = side < 0.0f ? "test:red glow" : "test:green glow";
-        place(scene, shapes.cube, r.add(std::move(glow), name), {side * 4.0f, 4.0f, 0.0f}, {8.0f, 0.2f, 16.0f});
+
+        const char* name     = side < 0.0f ? "test:red glow" : "test:green glow";
+        const EntityId panel = place(
+            scene,
+            shapes.cube,
+            r.add(std::move(glow), name),
+            {side * 4.0f, 4.0f, 0.0f},
+            {8.0f, 0.2f, 16.0f}
+        );
+        scene.get<Mesh>(panel).movable = false;
         const EntityId probe = scene.createEntity();
         Transform center;
         center.position = at;

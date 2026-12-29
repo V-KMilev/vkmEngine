@@ -3,6 +3,7 @@
 #include "storage/light/gl_shadow_atlas.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <glm/ext/scalar_integer.hpp>
 
@@ -13,6 +14,7 @@
 #include "vkm_opengl/texture/sampler.h"
 #include "vkm_opengl/texture/texture.h"
 
+#include "asset/gl_spent_textures.h"
 #include "convention/gl_bindings.h"
 #include "convention/gl_depth.h"
 #include "io/project/render_settings.h"
@@ -104,7 +106,7 @@ void GLShadowAtlas::init(uint32_t layerRes) {
         m_rawSampler = std::make_unique<Vkm::OpenGL::Sampler>("shadow_raw", Vkm::OpenGL::Sampling{});
     }
 
-    // Made when first drawn into (beginSunLayer), and kept while the resolution stands.
+    // Made when first drawn into (beginSunLayer).
     m_sunLayers.reset();
 
     m_fbo2D.bind();
@@ -283,6 +285,12 @@ void GLShadowAtlas::beginSunLayer(
         static_cast<int32_t>(to.y - from.y)
     );
     Vkm::OpenGL::setScissorTest(true);
+}
+
+void GLShadowAtlas::releaseSunLayers(GLSpentTextures& spent) {
+    if (!m_sunLayers) return;
+    spent.add(std::move(*m_sunLayers));
+    m_sunLayers.reset();
 }
 
 glm::vec4 GLShadowAtlas::sunLayerUV(uint32_t layer) {

@@ -25,36 +25,50 @@ GLDepthPrepass::~GLDepthPrepass() = default;
 
 void GLDepthPrepass::execute(GLFrameContext& ctx) {
     ctx.sceneRender.clearForFrame();
-    Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST);
-    Vkm::OpenGL::setFaceCulling(true);
-    Vkm::OpenGL::setCullFace(GL_BACK);
     ctx.sceneRender.bindGBufferPass();
-
-    ctx.objects.bind();
-    ctx.skinPalette.bind();
-    // What water's vertices are moved by.
-    if (ctx.water.shown()) ctx.water.bind(m_waterShader);
+    bindInputs(ctx);
 
     if (!ctx.occlusion) {
-        drawBatch(ctx, GLOcclusionCull::Set::Shown);
+        drawBatch(ctx, ctx.opaqueBatch, nullptr, GLOcclusionCull::Set::Shown);
         drawGrids(ctx);
         return;
     }
 
     ctx.occlusion->cullSeen();
-    drawBatch(ctx, GLOcclusionCull::Set::Seen);
+    drawBatch(ctx, ctx.opaqueBatch, ctx.occlusion, GLOcclusionCull::Set::Seen);
     drawGrids(ctx);
     ctx.occlusion->cullAgainst(ctx.sceneRender, ctx.view.sceneWidth(), ctx.view.sceneHeight());
-    drawBatch(ctx, GLOcclusionCull::Set::Revealed);
+    drawBatch(ctx, ctx.opaqueBatch, ctx.occlusion, GLOcclusionCull::Set::Revealed);
 }
 
-void GLDepthPrepass::drawBatch(GLFrameContext& ctx, GLOcclusionCull::Set set) {
+void GLDepthPrepass::layDepth(GLFrameContext& ctx, const GLInstanceBatcher& batch) {
+    bindInputs(ctx);
+    drawBatch(ctx, batch, nullptr, GLOcclusionCull::Set::Shown);
+}
+
+void GLDepthPrepass::bindInputs(GLFrameContext& ctx) {
+    Vkm::OpenGL::setDepthFunc(GLDepth::EYE_TEST);
+    Vkm::OpenGL::setFaceCulling(true);
+    Vkm::OpenGL::setCullFace(GL_BACK);
+
+    ctx.objects.bind();
+    ctx.skinPalette.bind();
+    // What water's vertices are moved by.
+    if (ctx.water.shown()) ctx.water.bind(m_waterShader);
+}
+
+void GLDepthPrepass::drawBatch(
+    GLFrameContext& ctx,
+    const GLInstanceBatcher& batch,
+    const GLOcclusionCull* cull,
+    GLOcclusionCull::Set set
+) {
     // A double-sided material's back faces lay depth too, or the forward pass's GLDepth::EYE_TEST_EQUAL would find nothing to draw them against.
     const auto doubleSided = [&](const InstanceDraw& draw) {
         const GLMaterial* material = ctx.mirror.getMaterial(draw.material);
         return material && material->doubleSided();
     };
-    const std::vector<InstanceDraw>& draws = ctx.opaqueBatch.draws();
+    const std::vector<InstanceDraw>& draws = batch.draws();
     for (size_t i = 0; i < draws.size();) {
         const InstanceDraw& draw = draws[i];
         (draw.skinned ? m_skinnedShader : draw.water ? m_waterShader : m_shader).bind();
@@ -64,7 +78,7 @@ void GLDepthPrepass::drawBatch(GLFrameContext& ctx, GLOcclusionCull::Set set) {
         // No material is bound, so the next draws that need nothing else bound join this one; the occlusion cull keeps a list for each draw.
         InstanceDraw joined = draw;
         size_t next = i + 1;
-        while (!ctx.occlusion && next < draws.size()) {
+        while (!cull && next < draws.size()) {
             const InstanceDraw& after = draws[next];
             const bool alike = after.skinned == draw.skinned && after.water == draw.water
                 && after.mirrored == draw.mirrored && after.mesh->page() == draw.mesh->page()
@@ -73,7 +87,8 @@ void GLDepthPrepass::drawBatch(GLFrameContext& ctx, GLOcclusionCull::Set set) {
             joined.count += after.count;
             ++next;
         }
-        drawOpaque(ctx, joined, set);
+        if (cull) cull->draw(joined, set);
+        else batch.draw(joined);
         i = next;
     }
     Vkm::OpenGL::setFaceCulling(true);

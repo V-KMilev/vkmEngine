@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -122,22 +123,18 @@ ResourceManager::ResourceManager()
 ResourceManager::~ResourceManager() = default;
 
 void ResourceManager::clear() {
-    ResourceManager empty;
-    swap(empty);
-}
-
-void ResourceManager::swap(ResourceManager& other) noexcept {
-    m_slots.swap(other.m_slots);
-    // The reads under way land in the manager their assets went to.
-    m_loads.swap(other.m_loads);
-    m_missing.swap(other.m_missing);
-    // The fonts go back to the manager that had them, as they belong to the project.
-    m_slots[placeOf<FontAsset>()].swap(other.m_slots[placeOf<FontAsset>()]);
-    for (ResourceManager* each : {this, &other}) {
-        ++each->m_epoch;
-        ++each->m_revision;
-        each->m_kinds.fill({each->m_revision, each->m_revision});
-    }
+    forEachAssetKind([this](auto kind) {
+        using Asset = typename decltype(kind)::Type;
+        if constexpr (!std::is_same_v<Asset, FontAsset>) {
+            Slot<Asset>& slot = slotOf<Asset>();
+            // The generations count on, so a handle from before never names an asset that comes.
+            slot.allocator.clear();
+            slot.storage.clear();
+            slot.nameIndex.clear();
+            changed<Asset>();
+        }
+    });
+    m_missing.clear();
 }
 
 AssetSet ResourceManager::worldAssets() const {

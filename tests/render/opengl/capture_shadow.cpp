@@ -1,4 +1,4 @@
-// The sun map that captures are lit by (GLCaptureShadow).
+// What captures are lit by (GLCaptureShadow): the sun's map, and the cubes round the lamps.
 
 #include <algorithm>
 #include <functional>
@@ -14,7 +14,6 @@
 #include "convention/gl_bindings.h"
 #include "core/frame/render_objects.h"
 #include "frame/gl_object_buffer.h"
-#include "frame/light/gl_lights.h"
 #include "frame/light/gl_shadow_programs.h"
 #include "offline/capture/gl_caster_depth.h"
 #include "offline/capture/gl_capture_shadow.h"
@@ -44,7 +43,6 @@ struct Captures : Stage {
     GLShadowPrograms        programs;
     GLCasterDepth           depth{programs};
     GLCaptureShadow         shadow{depth};
-    GLLights                lights;
     GLObjectBuffer          buffer;
     GLFixedWorld            fixed;
     Vkm::OpenGL::StreamRing ring;
@@ -68,13 +66,22 @@ struct Captures : Stage {
         ring.endFrame();
     }
 
-    bool stands(const ListedWorld& world) {
+    // The draws that @p use makes in a frame.
+    int drawsIn(const ListedWorld& world, const std::function<void(const GLBakeFrame& frame)>& use) {
         g_draws = 0;
         inFrame(world, false, [&](const GLBakeFrame& frame) {
             const DrawHook hook{countDraw};
-            shadow.bind(frame, region, lights);
+            use(frame);
         });
-        return g_draws == 0;
+        return g_draws;
+    }
+
+    void bindSun(const ListedWorld& world) {
+        inFrame(world, false, [&](const GLBakeFrame& frame) {
+            shadow.setLights(frame, region);
+            while (shadow.nextStep()) shadow.step(frame);
+            shadow.bind(frame);
+        });
     }
 
     static std::vector<float> map() {
@@ -96,7 +103,7 @@ TEST("the captures' sun map is drawn from the meshes the objects were given, wha
     Captures captures;
     ListedWorld world(1, {captures.shapes.cube, captures.solid, true});
     world.move(0, glm::vec3(0.0f));
-    captures.stands(world);
+    captures.bindSun(world);
     const std::vector<float> given = Captures::map();
     REQUIRE(!given.empty());
     REQUIRE(std::any_of(given.begin(), given.end(), [&](float depth) { return depth != given.front(); }));
@@ -104,6 +111,43 @@ TEST("the captures' sun map is drawn from the meshes the objects were given, wha
     world.drawLevel(0, captures.shapes.sphere);
     world.next({0});
     captures.shadow.forget();
-    captures.stands(world);
+    captures.bindSun(world);
     CHECK(Captures::map() == given);
+}
+
+TEST("the lamps of a capture have their cubes drawn one a step, and while the capture goes on a lamp that is carried asks for no other") {
+    Captures captures;
+    const ListedWorld world(6, {captures.shapes.cube, captures.solid, true});
+    // The sun's map is drawn as a capture is bound, so only the lamps are left.
+    std::vector<LightData>& lights = captures.lit.lights();
+    lights.erase(lights.begin());
+    LightData lamp = lights.back();
+    for (int i = 0; i < 3; ++i) {
+        lamp.position.x -= 1.0f;
+        lights.push_back(lamp);
+    }
+
+    // The draws of each step, and then of the bind.
+    const auto capture = [&](bool begins) {
+        std::vector<int> draws;
+        if (begins) captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.setLights(frame, captures.region); });
+        while (captures.shadow.nextStep() && draws.size() < 100) {
+            draws.push_back(captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.step(frame); }));
+        }
+        CHECK(captures.drawsIn(world, [&](const GLBakeFrame& frame) { captures.shadow.bind(frame); }) == 0);
+        return draws;
+    };
+    const std::vector<int> first = capture(true);
+    REQUIRE(first.size() == lights.size() + 1);
+    CHECK(first.front() == 0);  // The array is made.
+    for (size_t step = 1; step < first.size(); ++step) CHECK(first[step] > 0);
+
+    lights.back().position.y += 1.0f;
+    CHECK(capture(false).empty());
+    CHECK(captures.shadow.lights().back().position == lamp.position);
+    CHECK(capture(true).size() == 1u);
+
+    // One that is switched off leaves the others theirs.
+    lights.erase(lights.begin());
+    CHECK(capture(true).empty());
 }

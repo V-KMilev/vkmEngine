@@ -31,7 +31,7 @@ void GLCasterDepth::draw(
     Vkm::OpenGL::setFaceCulling(false);
     if (casters.empty()) return;
 
-    // In their stored pose: a bake draws with no palette.
+    // What is fixed has no skin.
     const bool posed = false;
     const bool cut   = true;
 

@@ -384,33 +384,28 @@ TEST("past the lights a frame holds, it keeps the key light, then the baked ones
     CHECK(countInLog("farthest from the eye are left out") == 1);
 }
 
-TEST("a host that frees pixels frees those a file's read gave, once the backend took them or at once on a server, and keeps those made or changed in code") {
-    const auto play = [](Game& game) {
-        ResourceManager& r = game.resources();
-        TextureAsset texels;
-        texels.params.width  = 2;
-        texels.params.height = 2;
-        texels.pixelData.assign(16, 200);
-        const TextureHandle read    = r.add(TextureAsset(texels), "test:read");
-        const TextureHandle made    = r.add(TextureAsset(texels), "test:made");
-        const TextureHandle changed = r.add(TextureAsset(texels), "test:changed");
-        r.markRead(read);
-        r.markRead(changed);
-        r.commit(changed, GridRegion{0, 0, 0, 0});
-
-        game.run(1);
-        CHECK(r.get(read).pixelData.empty());
-        CHECK(r.get(made).pixelData.size() == 16u);
-        CHECK(r.get(changed).pixelData.size() == 16u);
-    };
-    Game drawn;
+TEST("a host that frees pixels frees those a file's read gave once the backend took them, and keeps those made or changed in code") {
+    Game game;
     std::vector<Recorder::Seen> frames;
-    drawn.systems().render.setBackend(std::make_unique<Recorder>(frames), drawn.engine().window());
-    drawn.systems().render.setFreesPixels(true);
-    play(drawn);
+    game.systems().render.setBackend(std::make_unique<Recorder>(frames), game.engine().window());
+    game.systems().render.setFreesPixels(true);
 
-    Game server(60, Vkm::App::Shows::Nothing);
-    play(server);
+    ResourceManager& r = game.resources();
+    TextureAsset texels;
+    texels.params.width  = 2;
+    texels.params.height = 2;
+    texels.pixelData.assign(16, 200);
+    const TextureHandle read    = r.add(TextureAsset(texels), "test:read");
+    const TextureHandle made    = r.add(TextureAsset(texels), "test:made");
+    const TextureHandle changed = r.add(TextureAsset(texels), "test:changed");
+    r.markRead(read);
+    r.markRead(changed);
+    r.commit(changed, GridRegion{0, 0, 0, 0});
+
+    game.run(1);
+    CHECK(r.get(read).pixelData.empty());
+    CHECK(r.get(made).pixelData.size() == 16u);
+    CHECK(r.get(changed).pixelData.size() == 16u);
 }
 
 namespace {
@@ -569,9 +564,11 @@ class ViewHash {
         }
 
         void add(const ParticleLists& l) {
-            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 2, "a list added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ParticleLists> == 4, "a list added is one the hash takes");
             add(l.billboards);
             add(l.strips);
+            add(l.boxes);
+            add(l.viewmodel);
         }
 
         void add(const Math::AABB& box) {

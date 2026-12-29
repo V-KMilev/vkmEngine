@@ -52,7 +52,7 @@ An index is an object's place in this frame and no more. What names an object fr
 
 The meshes begin past the most that the plants and the chunks have taken in this world. So a terrain that is hidden or gone moves no mesh, and a fixed mesh stays cached. The indices that are left free list nothing.
 
-Only a terrain that takes more than that moves the meshes: one that arrives, or one whose plants outgrow their space. Every mesh is then worked out again in that frame. The loading screen hides this for the terrains that a world arrives with. A terrain that is made while you play or edit costs one slower frame.
+Only a terrain that takes more than that moves the meshes: one that arrives, or one whose plants outgrow their space. Every mesh is then worked out again in that frame. The loading screen hides this for the terrains that a world arrives with. A terrain that is made while you play or edit costs one slower frame, and one more each time that its plants outgrow their space.
 
 `fixedSerial` moves on in any frame in which a fixed object changes in more than its levels of detail. While it stays the same, the fixed objects stand where they did, with the meshes, materials and colors that they were given. So the shadow maps and the bakes do not work out their fixed casters again ([Inside the lighting](lighting-inside.md)). In a frame that moves it on and that follows the last one taken, the bakes look only at the objects in `remade`.
 

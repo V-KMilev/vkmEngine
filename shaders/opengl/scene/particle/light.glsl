@@ -9,9 +9,10 @@ struct ParticleLight {
 
 /// The environment's mean radiance at @p p, with the light of @p probes there: its irradiance over PI averaged over the six axes, what an isotropic scatterer takes.
 vec3 meanAmbient(uint probes, vec3 p) {
-    vec3 sum = environmentIrradiance(probes, p, vec3(1.0, 0.0, 0.0)) + environmentIrradiance(probes, p, vec3(-1.0, 0.0, 0.0))
-        + environmentIrradiance(probes, p, vec3(0.0, 1.0, 0.0)) + environmentIrradiance(probes, p, vec3(0.0, -1.0, 0.0))
-        + environmentIrradiance(probes, p, vec3(0.0, 0.0, 1.0)) + environmentIrradiance(probes, p, vec3(0.0, 0.0, -1.0));
+    const VolumeLight volume = volumeLightAt(p, vec3(0.0));
+    vec3 sum = environmentIrradiance(probes, volume, p, vec3(1.0, 0.0, 0.0)) + environmentIrradiance(probes, volume, p, vec3(-1.0, 0.0, 0.0))
+        + environmentIrradiance(probes, volume, p, vec3(0.0, 1.0, 0.0)) + environmentIrradiance(probes, volume, p, vec3(0.0, -1.0, 0.0))
+        + environmentIrradiance(probes, volume, p, vec3(0.0, 0.0, 1.0)) + environmentIrradiance(probes, volume, p, vec3(0.0, 0.0, -1.0));
     return sum / 6.0;
 }
 
@@ -32,7 +33,7 @@ void gatherParticleLight(vec3 p, float size, out vec3 ambient, out vec3 sum, out
         vec3  L;
         float atten = punctualAttenuation(light, type, p, size, L);
         if (atten <= 0.0) continue;
-        vec3 radiance = lightCol * atten * pointShadow(shadowTypeOf(light, type), int(light.spot.w), p) / PI;
+        vec3 radiance = lightCol * atten * pointShadow(light, p) / PI;
         sum    += radiance;
         toward += L * luma(radiance);
     }

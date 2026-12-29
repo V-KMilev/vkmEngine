@@ -1,12 +1,11 @@
 #pragma once
 
-#include <vector>
+#include <cstdint>
 
 #include "vkm_opengl/shader/compute_shader.h"
-#include "vkm_opengl/texture/texture.h"
-#include "vkm_opengl/texture/texture_view.h"
 
 #include "pass/gl_pass.h"
+#include "storage/gl_mip_chain.h"
 
 namespace Vkm::Engine {
 
@@ -34,13 +33,9 @@ class GLBloomPass : public GLPass {
         void execute(GLFrameContext& ctx) override;
 
     private:
-        /// Makes the chain and its levels at the size given.
-        void makeChain(uint32_t width, uint32_t height);
-
-        Vkm::OpenGL::ComputeShader            m_down;
-        Vkm::OpenGL::ComputeShader            m_up;
-        Vkm::OpenGL::Texture                  m_chain;   ///< At half the scene's size, while it blooms.
-        std::vector<Vkm::OpenGL::TextureView> m_levels;  ///< Each level of m_chain alone.
+        Vkm::OpenGL::ComputeShader m_down;
+        Vkm::OpenGL::ComputeShader m_up;
+        GLMipChain                 m_chain{"bloom_chain", GL_RGBA16F, GL_LINEAR_MIPMAP_NEAREST, LAST_LEVEL_TEXELS};  ///< At half the scene's size, while it blooms.
 };
 
 } // namespace Vkm::Engine

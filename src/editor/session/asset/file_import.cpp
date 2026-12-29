@@ -39,6 +39,7 @@
 #include "resource/resource_manager.h"
 #include "session/asset/editor_cook.h"
 #include "session/play_session.h"
+#include "view/view_placement.h"
 
 namespace Vkm::Engine::FileImport {
 
@@ -74,7 +75,7 @@ std::string_view homeOf(Imported kind) {
 
 struct Placed {
     fs::path    file;  ///< Empty when it could not be copied into the project.
-    std::string note;  ///< Why the import failed, or which files were not copied.
+    std::string note;  ///< Why the import failed, or what did not come in as it was dropped.
 };
 
 bool sameBytes(const fs::path& a, const fs::path& b) {
@@ -104,14 +105,20 @@ Placed copied(const fs::path& file, const fs::path& target) {
     return {{}, "Could not copy " + file.string() + " into the project: " + refused.message()};
 }
 
+std::string besideAnother(const fs::path& wanted, const fs::path& given) {
+    return "The project has another " + wanted.filename().string() + ", so this one is beside it, as "
+        + given.filename().string();
+}
+
 Placed placeFile(const fs::path& file, const fs::path& dir) {
     std::error_code ec;
-    fs::path target = dir / file.filename();
-    if (fs::exists(target, ec)) {
-        if (sameBytes(file, target)) return {target, {}};
-        target = freeName(target);
-    }
-    return copied(file, target);
+    const fs::path wanted = dir / file.filename();
+    if (!fs::exists(wanted, ec)) return copied(file, wanted);
+    if (sameBytes(file, wanted)) return {wanted, {}};
+
+    Placed placed = copied(file, freeName(wanted));
+    if (!placed.file.empty()) placed.note = besideAnother(wanted, placed.file);
+    return placed;
 }
 
 // Copies a file that the model names to the same place beside its copy. The result says why that failed, or is empty.
@@ -122,7 +129,7 @@ std::string placeBeside(const fs::path& file, const fs::path& model, const fs::p
     const fs::path to       = (folder / relative).lexically_normal();
     if (relative.empty() || Roots::below(to, folder).empty()) return "it lies outside the model's folder";
     if (!Utf8::isValid(relative.string())) return "it is not named in UTF-8";
-    if (fs::exists(to, ec)) return {};
+    if (fs::exists(to, ec)) return sameBytes(file, to) ? "" : "the project has another file there, which is kept";
     const std::error_code refused = WholeFileWrite::copy(file, to);
     return refused ? refused.message() : std::string();
 }
@@ -146,16 +153,18 @@ size_t placeModelFiles(const fs::path& model, const fs::path& folder) {
 
 Placed placeModel(const fs::path& model, const fs::path& models) {
     std::error_code ec;
-    fs::path folder = models / model.stem();
-    if (fs::exists(folder, ec) && !sameBytes(model, folder / model.filename())) folder = freeName(folder);
-
+    const fs::path wanted = models / model.stem();
+    const bool another    = fs::exists(wanted, ec) && !sameBytes(model, wanted / model.filename());
+    const fs::path folder = another ? freeName(wanted) : wanted;
     const fs::path target = folder / model.filename();
+
     Placed placed = fs::exists(target, ec) ? Placed{target, {}} : copied(model, target);
     if (placed.file.empty()) return placed;
+    if (another) placed.note = besideAnother(wanted, folder);
     const size_t left = placeModelFiles(model, folder);
     if (left == 0) return placed;
     const std::string who = std::to_string(left) + " file(s) that " + model.filename().string();
-    placed.note = who + " names were not copied: the Console says why";
+    placed.note += (another ? ". " : "") + who + " names were not copied: the Console says why";
     return placed;
 }
 
@@ -183,6 +192,7 @@ void placeImported(const std::string& name, const std::weak_ptr<char>& world, Ed
     }
     const ModelImport imported = importModelIntoScene(name, ec.frame.resources, ec.frame.scene);
     if (imported.root) {
+        ViewPlacement::place(ec.frame.scene, ec.frame.resources, imported.root, state.shell.viewAim);
         // An undo step, because the new entities may have taken a slot that the undo of an earlier delete needs.
         SubtreeSnapshot made = SubtreeSnapshot::capture(ec.frame.scene, imported.root);
         state.document.commands.push(std::make_unique<CreateSubtreeCommand>(std::move(made), "Import Model"));
@@ -303,8 +313,8 @@ EditorCook::Completion bringIn(const fs::path& dropped, const std::weak_ptr<char
     const fs::path root    = folder.root().lexically_normal();
     const std::string name = placed.file.lexically_normal().lexically_relative(root).generic_string();
     const Cooked cooked    = cookPlaced(folder, name, *kind);
-    return [name, left = placed.note, cooked, kind = *kind, world](EditorCoreContext& ec) {
-        if (!left.empty()) ec.state.shell.toasts.push(ToastKind::Warning, left);
+    return [name, note = placed.note, cooked, kind = *kind, world](EditorCoreContext& ec) {
+        if (!note.empty()) ec.state.shell.toasts.push(ToastKind::Warning, note);
         if (!cooked.note.empty()) ec.state.shell.toasts.push(ToastKind::Warning, cooked.note);
         if (!cooked.usable) {
             sayNotImported(name, ec);

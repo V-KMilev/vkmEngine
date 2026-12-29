@@ -2,6 +2,7 @@
 
 #include "material.glsl"
 #include "brdf.glsl"
+#include "normal_map.glsl"
 
 layout(binding = MATERIAL_SLOT_ALBEDO) uniform sampler2DArray u_albedoTexture;
 layout(binding = MATERIAL_SLOT_NORMAL) uniform sampler2DArray u_normalTexture;
@@ -34,17 +35,12 @@ struct Surface {
     float roughness;
     float ao;
     vec3  emission;
-    vec3  normal;              ///< In the tangent frame: the normal map's, or straight up.
+    vec3  normal;              ///< In the tangent frame: the normal map's (mapNormal), or straight up. Not of unit length.
     // Lobe masks.
     float clearcoat;
     float transmission;
     float clearcoatRoughness;  ///< Clamped as roughness is.
 };
-
-/// The normal whose x and y are @p xy, all that a normal map holds (BC5 or RG8).
-vec3 normalOf(vec2 xy) {
-    return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
-}
 
 #ifdef LAYERED
 /// A share below this is left out, as it moves no 8-bit channel.
@@ -76,12 +72,12 @@ Surface sampleSurface(vec2 uv, vec3 tint) {
     const vec2 uvDx = dFdx(uv);
     const vec2 uvDy = dFdy(uv);
 
-    vec2    normal = vec2(0.0);
     Surface s;
     s.albedo    = vec3(0.0);
     s.ao        = 0.0;
     s.roughness = 0.0;
     s.metallic  = 0.0;
+    s.normal    = vec3(0.0, 0.0, 1.0 - dot(share, vec4(1.0)));  // Straight up where no layer has a share.
     for (int i = 0; i < MATERIAL_MAX_LAYERS; ++i) {
         if (share[i] == 0.0) continue;
         vec2 scale   = u_material.layerTiling[i].xy;
@@ -94,10 +90,9 @@ Surface sampleSurface(vec2 uv, vec3 tint) {
         s.ao        += color.a;
         s.roughness += share[i] * (surface.b * u_material.layerSurface[i].y);
         s.metallic  += share[i] * (surface.a * u_material.layerSurface[i].z);
-        normal      += share[i] * (surface.rg * 2.0 - 1.0) * u_material.layerTint[i].w;
+        s.normal    += share[i] * mapNormal(surface.rg, u_material.layerTint[i].w);
     }
     s.albedo            *= tint;
-    s.normal             = normalOf(normal);
     s.opacity            = 1.0;
     s.coverage           = 1.0;
     s.emission           = vec3(0.0);
@@ -133,8 +128,7 @@ Surface sampleSurface(vec2 uv, vec3 tint) {
 
     s.normal = vec3(0.0, 0.0, 1.0);
     if (hasTex(MATERIAL_SLOT_NORMAL)) {
-        s.normal     = normalOf(texture(u_normalTexture, mapAt(MATERIAL_SLOT_NORMAL, uv)).rg * 2.0 - 1.0);
-        s.normal.xy *= u_material.normalScale;
+        s.normal = mapNormal(texture(u_normalTexture, mapAt(MATERIAL_SLOT_NORMAL, uv)).rg, u_material.normalScale);
     }
 
     // Combined maps win over separate ones when both are present.

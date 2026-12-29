@@ -80,7 +80,7 @@ A pool on the graphics card grows before it is full, so an upload ahead of need 
 
 What the CPU can make off the frame, the thread pool makes (`addTask`, [threading](threading.md#the-pool)). A terrain chunk's levels and a tile's plants are made so, from a copy of the terrain around them (`TerrainWindow`). The frame's thread copies what a task reads, a piece at a time. The task writes its result alone, and its job publishes it on the frame's thread.
 
-A job keeps no more tasks running than the pool has workers, or one where it has none, so the frame's thread copies no more ahead than the pool can take. Each job has its own room, so none waits for another's. Work whose input costs about as much to copy as the work itself stays on the frame's thread, a piece at a time, as a world's lightmap places do (`GLLightmaps`).
+In play a job keeps no more tasks running than the pool has workers, or one where it has none, so the frame's thread copies no more ahead than the pool can take. Behind the loading screen a terrain begins as many as the frame has time for ([Inside terrain](../terrain/inside.md)). Each job has its own room, so none waits for another's. Work whose input costs about as much to copy as the work itself stays on the frame's thread, a piece at a time, as a world's lightmap places do (`GLLightmaps`).
 
 ## Limits are design numbers
 

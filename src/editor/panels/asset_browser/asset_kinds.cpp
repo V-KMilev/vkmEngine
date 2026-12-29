@@ -166,7 +166,7 @@ const char* textureBadge(const TileContext& tc, StorageIndex key) {
     // The colors of a data map look like a broken picture, so its tile says what it holds.
     const TextureAsset& texture = tc.ec.frame.resources.get(TextureHandle{key});
     if (texture.usage() == TextureUsage::Color) return nullptr;
-    if (texture.usage() == TextureUsage::Normal) return "Normal";
+    if (texture.usage() != TextureUsage::Data) return Reflect::enumName(texture.usage());
     const auto role = tc.roles.find(TextureHandle{key}.id());
     return role != tc.roles.end() ? role->second : "Data";
 }

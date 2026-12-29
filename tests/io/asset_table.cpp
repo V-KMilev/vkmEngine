@@ -194,7 +194,7 @@ TEST("a cook writes only into the cooked folder, and its table reads back as wri
     // The settings file is not there, so it has no stamp.
     folder.saveChanges();
     const json table = parseJson(readText(folder.tableFile()));
-    CHECK(table.value("version", 0) == 1);
+    CHECK(table.value("version", 0) == 2);
     const json& stamps = table.at("stamps");
     REQUIRE(stamps.contains("assets/rock.png"));
     CHECK(stamps["assets/rock.png"][0].get<uint64_t>() == fs::file_size(root / "assets/rock.png"));

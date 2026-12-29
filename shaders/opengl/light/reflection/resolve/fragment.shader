@@ -63,7 +63,9 @@ void main() {
 
             const vec4 hit = texelFetch(u_hits, h, 0);
             if (hit.z <= 0.0) continue;
-            traced += chainAt(hit.xy, hit.w * max(u_maxLod, 1.0)) * (w * hit.z);
+            // Of the sky, 1 - trust was added already and as much of that stays, so the picture's sky fills it up to a whole one.
+            const float share = showsSky(hit.xy) ? hit.z * (2.0 - hit.z) : hit.z;
+            traced += chainAt(hit.xy, hit.w * max(u_maxLod, 1.0)) * (w * share);
             found  += w * hit.z;
         }
     }

@@ -79,6 +79,9 @@ struct ParticleStrip {
 struct ParticleLists {
     std::vector<ParticleData>  billboards;
     std::vector<ParticleStrip> strips;
+
+    std::vector<Math::AABB> boxes;              ///< The world box round what each emitter shows, but for those on the viewmodel layer, which another projection draws.
+    bool                    viewmodel = false;  ///< Whether some are on the viewmodel layer.
 };
 
 } // namespace Vkm::Engine

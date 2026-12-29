@@ -45,8 +45,14 @@ float apartFrom(const glm::vec3& eye, const ProbeData& probe) {
 } // namespace
 
 // The arrays are bound before any probe is, and the first update() with a probe asks for its size.
-GLProbeManager::GLProbeManager(GLSceneCapture& capture, GLCubeConvolver& convolver, const GLIBL& ibl, GLSpentTextures& spent)
-    : m_baker(capture, convolver)
+GLProbeManager::GLProbeManager(
+    GLSceneCapture& capture,
+    GLCaptureShadow& shadow,
+    GLCubeConvolver& convolver,
+    const GLIBL& ibl,
+    GLSpentTextures& spent
+)
+    : m_baker(capture, shadow, convolver)
     , m_array(SMALLEST, spent)
     , m_ibl(ibl) {}
 
@@ -200,7 +206,7 @@ std::optional<FrameJob::Piece> GLProbeManager::next(const GLBakeFrame&) const {
     if (m_baker.baking()) return m_baker.nextPiece();
     const std::optional<GLProbeArray::Step> step = m_array.nextStep();
     if (!step) return std::nullopt;
-    return FrameJob::Piece{step->copies ? COPY_METER : MAKE_METER, step->bytes, true};
+    return FrameJob::Piece{step->copies ? COPY_METER : GLProbeBaker::MAKE_METER, step->bytes, true};
 }
 
 uint64_t GLProbeManager::run(const GLBakeFrame& frame, uint64_t most) {
@@ -253,13 +259,12 @@ void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const Captur
 }
 
 size_t GLProbeManager::firstDue(const GLBakeFrame& frame, size_t n) const {
-    const glm::vec3 sun = shadingSun(frame.view.lists.lights);
     for (const uint32_t i : m_nearest) {
         if (i >= n || m_layerOf[i] < 0 || !m_state[static_cast<size_t>(m_layerOf[i])].owed) continue;
         // Behind the loading screen all that went up is up, and what comes since is play's.
         if (frame.covered) return i;
         const Math::AABB box = m_state[static_cast<size_t>(m_layerOf[i])].seen.last().placed.bounds();
-        if (frame.fixed.isUp(captureRegion(box)) && frame.fixed.isShadeUp(box, sun)) return i;
+        if (frame.fixed.isUp(captureRegion(box)) && isShadeUp(frame, box)) return i;
     }
     return n;
 }
@@ -338,7 +343,7 @@ bool GLProbeManager::beginNext(const GLBakeFrame& frame, size_t n) {
     m_job.volumeBake = m_volumeBake;
     m_job.lighting   = lightOver(frame, st.light.now().ambient, m_job.from.placed.bounds());
     m_array.ensureCapture();
-    m_baker.begin(m_array, m_layerOf[probe], pd);
+    m_baker.begin(frame, m_array, m_layerOf[probe], pd);
     return true;
 }
 

@@ -19,7 +19,7 @@ struct TerrainWindow;
  */
 namespace TerrainPlants {
 
-inline constexpr size_t MAX_PLANT_DRAWS = 32768;  ///< The most draws all terrains' plants make together, a part of a plant each, give or take a square's chance at a fraction of a plant. Past it every square's ask is thinned alike (shareOf). It sizes the plants' space (TerrainPlantSpace::LENGTH).
+inline constexpr size_t MAX_PLANT_DRAWS = 32768;  ///< The most draws all terrains' plants make together, a part of a plant each, give or take a square's chance at a fraction of a plant. Past it every square's ask is thinned alike (shareOf). It bounds what the plants' space is made for (TerrainPlantSpace::expect).
 
 /// One plant: which layer, and where in the terrain it stands.
 struct Plant {

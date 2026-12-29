@@ -232,7 +232,7 @@ TEST("what is made of a model's parse is keyed by the bytes the parse read, its 
     CHECK(bones() > fewBones);
 }
 
-TEST("a marker moved in a model's settings cooks its clip again and no mesh, rig or material, and a level it makes again is the same") {
+TEST("a marker moved in a model's settings cooks its clip again and no mesh, level, rig or material") {
     const fs::path root   = openCookingProject();
     AssetFolder& folder   = AssetFolder::project();
     const std::string rig = "assets/bot.gltf";
@@ -241,30 +241,28 @@ TEST("a marker moved in a model's settings cooks its clip again and no mesh, rig
         return std::string(R"({"clips": {"clip0": {"markers": [{"name": "step", "time": )") + marker
             + R"(}]}}, "lods": {"mesh0": [0.5]}})";
     };
-    const auto cooked = [&](const char* part) { return folder.cookedFile(rowOf(rig + part).cooked); };
+    const auto cooked = [&](const std::string& part) { return folder.cookedFile(rowOf(rig + part).cooked); };
     const std::string level = ":" + AssetName::level("mesh0", 1);
     writeText(root / rig, riggedGltf());
     writeText(said, settings("0.5"));
     REQUIRE(Cook::cookFile(folder, rig));
-    const std::vector<const char*> kept = {":mesh0", ":skeleton"};
+    const std::vector<std::string> kept = {":mesh0", level, ":skeleton"};
     std::vector<fs::path>           files;
-    for (const char* part : kept) {
+    std::vector<fs::file_time_type> written;
+    for (const std::string& part : kept) {
         files.push_back(cooked(part));
-        fs::last_write_time(files.back(), fs::last_write_time(files.back()) - std::chrono::hours(1));
+        written.push_back(fs::last_write_time(files.back()) - std::chrono::hours(1));
+        fs::last_write_time(files.back(), written.back());
     }
-    const fs::file_time_type written = fs::last_write_time(files[0]);
-    const fs::path clip    = cooked(":clip0");
-    const fs::path coarser = cooked(level.c_str());
-    const std::string bytes = readText(coarser);
+    const fs::path clip = cooked(":clip0");
 
     saveAgain(said, [&] { writeText(said, settings("0.25")); });
     REQUIRE(Cook::cookFile(folder, rig));
     CHECK(cooked(":clip0") != clip);
-    for (size_t i = 0; i < kept.size(); ++i) CHECK(cooked(kept[i]) == files[i]);
-    CHECK(fs::last_write_time(files[0]) == written);
-    // It is made from the mesh as it was cooked, and not from the file.
-    CHECK(cooked(level.c_str()) != coarser);
-    CHECK(readText(cooked(level.c_str())) == bytes);
+    for (size_t i = 0; i < kept.size(); ++i) {
+        CHECK(cooked(kept[i]) == files[i]);
+        CHECK(fs::last_write_time(files[i]) == written[i]);
+    }
 }
 
 TEST("a folder with a part that does not cook fails at each run, this session's and the next's, until it cooks whole") {

@@ -26,7 +26,7 @@ struct TextureAsset;
  */
 namespace AssetCook {
 
-constexpr uint16_t COOKER_VERSION = 34;  ///< Raise it when anything that the cooker writes changes: the layout of a kind, an importer's flag, the rule for mips or for welding. It is in every file's key and header, so a new version cooks everything again.
+constexpr uint16_t COOKER_VERSION = 35;  ///< Raise it when anything that the cooker writes changes: the layout of a kind, an importer's flag, the rule for mips or for welding. It is in every file's key and header, so a new version cooks everything again.
 
 constexpr std::streamoff HEADER_BYTES = 4 + sizeof(uint32_t) + sizeof(uint16_t) * 2 + sizeof(uint64_t);  ///< The magic, the byte order marker, the kind, the version and the number of payload bytes. Written field by field, so without padding.
 
@@ -70,6 +70,12 @@ constexpr std::streamoff HEADER_BYTES = 4 + sizeof(uint32_t) + sizeof(uint16_t) 
 [[nodiscard]] bool readAnimationClip(const std::filesystem::path& path, AnimationClipAsset& out);
 [[nodiscard]] bool readAudioClip    (const std::filesystem::path& path, AudioClipAsset&     out);
 [[nodiscard]] bool readFont         (const std::filesystem::path& path, FontAsset&          out);
+
+/// readTexture() with no pixels read, for a host that shows none: @p out has its params alone.
+[[nodiscard]] bool readTextureParams(const std::filesystem::path& path, TextureAsset& out);
+
+/// readAudioClip() with no samples read, for a host that plays none: @p out has its length alone (Audio::Clip::makeUnheard).
+[[nodiscard]] bool readAudioClipLength(const std::filesystem::path& path, AudioClipAsset& out);
 
 /**
  * @brief Write and read the cooked file of a material.

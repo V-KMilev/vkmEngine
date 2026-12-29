@@ -14,13 +14,13 @@ A revision belongs to the manager, and a cache over many assets compares one of 
 
 | What is cached | Compares | What moves it |
 |---|---|---|
-| A list of assets, what each one holds, what names what | `revision<Kinds...>()` for the kinds it reads, or `revision()` for all | Anything that a walk over them could see: an add, a commit, a swap, a replacement, a rename, a removal, another graph |
+| A list of assets, what each one holds, what names what | `revision<Kinds...>()` for the kinds it reads, or `revision()` for all | Anything that a walk over them could see: an add, a commit, a swap, a replacement, a rename, a removal |
 | Values worked out from assets that exist already, such as a fixed mesh's box in the world | `revisionWithoutAdds<Kind>()` | The same, but for an add |
-| Handles and versions kept from frame to frame | `epoch()`, and each handle whole | Another graph, and another asset in the slot |
+| Handles and versions kept from frame to frame | Each handle whole | Another asset in the slot |
 
-**`revision` is the one to use.** It never repeats a number, whichever graph comes or goes, so a cache needs to compare nothing else. `revisionWithoutAdds` is for `VisibilitySystem`, which would otherwise work out its columns again at every asset that an arriving model adds.
+**`revision` is the one to use.** It never repeats a number, so a cache needs to compare nothing else. `revisionWithoutAdds` is for `VisibilitySystem`, which would otherwise work out its columns again at every asset that an arriving model adds.
 
-The **graph** is all the assets the manager holds. The editor empties it when it opens another project. The new graph starts again at the same indices, generations and versions, so the backend drops every copy when the epoch moves. A scene's load does not move the epoch, in a game or in the editor: the next world comes into the same graph, and what both worlds use is kept ([Loading a scene](../io/inside.md#loading-a-scene)). What the old world alone used goes, and the next asset takes its slot, under another generation and at the first version again. So a cache with something for each slot compares the generation too, and drops what is of another asset (`GLAssetMirror`, `PreviewCache::evictOther`).
+The **graph** is all the assets the manager holds. The editor empties it when it opens another project (`clear`). At a scene's load, in a game or in the editor, the next world comes into the same graph, and what both worlds use is kept ([Loading a scene](../io/inside.md#loading-a-scene)). What goes leaves its slot to the next asset, under another generation and at the first version again. So a cache with something for each slot compares the generation too, and drops what is of another asset (`GLAssetMirror`, `PreviewCache::evictOther`).
 
 **An asset that still holds what its file gave is marked as read** (`markRead`, `Resource::isAsRead`). A world's load takes such an asset as it is, and reads any other again as the new world takes its place. So a world starts from its files, whatever a game or an unsaved edit changed, and a load that fails leaves those changes. When a file does not read, the empty asset that stands in for it is marked as read too. When an asset is read again and its file no longer reads, the asset keeps what it held and is not marked.
 
@@ -29,8 +29,8 @@ The **graph** is all the assets the manager holds. The editor empties it when it
 - **The manager has a slot for each of the engine's kinds and for no other type.** Storing a type that a gameplay module declares does not compile, because the slot would keep using the module's code after a script reload unloads it.
 - **A skeleton and a clip are checked as they come in** (`add`, `swapValue`) and are never edited in place, so the code that poses them trusts every one that the manager holds.
 - **A texture is filed by its name and its use** (`findTexture(name, use)`), as one image read in two ways is two textures.
-- **Each manager has its own queue for what the workers read** (`loads()`). So two engines in one process, such as a test's server and client, each land their own reads, and a read for a manager that is gone is dropped. `swap` hands the queue over with the assets.
-- **The runtime frees a texture's texels** once the backend has uploaded them, and a server frees them as they land, when they are what its file gave (`RenderSystem::setFreesPixels`). The editor keeps them. [The kinds](using.md#the-kinds) says what this means for a game.
+- **Each manager has its own queue for what the workers read** (`loads()`). So two engines in one process, such as a test's server and client, each land their own reads, and a read for a manager or an asset that is gone is dropped.
+- **The runtime frees a texture's texels** once the backend has uploaded them, when they are what its file gave (`RenderSystem::setFreesPixels`). The editor keeps them. A server never reads them, nor the samples of a sound (`AsyncLoadQueue::setUnseen`). [The kinds](using.md#the-kinds) says what this means for a game.
 
 ## Key files
 

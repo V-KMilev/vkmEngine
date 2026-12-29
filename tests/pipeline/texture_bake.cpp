@@ -102,7 +102,7 @@ TEST("a baked texture holds its whole mip chain in the format its texels suit, a
     using F = TextureInternalFormat;
     const std::vector<Case> cases = {
         {"color", F::SRGBA8, 4, F::BC7SRGBA}, {"opaque color", F::SRGB8, 3, F::BC7SRGBA},
-        {"mask", F::RGBA8, 4, F::BC7RGBA},    {"packed data", F::RGB8, 3, F::BC7RGBA},
+        {"data", F::RGBA8, 4, F::BC7RGBA},    {"a table", F::RGB8, 3, F::RGB8},
         {"gray data", F::R8, 1, F::BC4R},     {"normal", F::RG8, 2, F::BC5RG},
         {"light", F::RGBA16F, 4, F::RGBA16F}, {"heights", F::R16F, 1, F::R16F},
     };

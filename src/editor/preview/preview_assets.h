@@ -23,7 +23,7 @@ enum class PreviewShape : uint8_t {
 inline constexpr float SPHERE_FRAMED = 0.70f;  ///< The distance of a material's sphere, in framed distances. A sphere does not fill the corners of its box.
 
 /**
- * @brief The engine's mesh for @p shape, read on the first call for an asset graph.
+ * @brief The engine's mesh for @p shape, read when @p resources does not hold it.
  *
  * @param resources Keeps the mesh, as a hidden asset.
  * @param shape     Not Count.

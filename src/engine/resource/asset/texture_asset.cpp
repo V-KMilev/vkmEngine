@@ -30,7 +30,10 @@ bool TextureUse::fromSpelling(const std::string& text, TextureUse& out) {
 }
 
 std::string findTextureFault(const TextureAsset& texture) {
-    const TextureParams& params = texture.params;
+    return findTextureFault(texture.params, texture.pixelData.size());
+}
+
+std::string findTextureFault(const TextureParams& params, uint64_t pixelBytes) {
     const std::string size = std::to_string(params.width) + "x" + std::to_string(params.height);
     if (std::max(params.width, params.height) > MAX_TEXTURE_EDGE) {
         return size + " texels, past the " + std::to_string(MAX_TEXTURE_EDGE) + " an edge may hold";
@@ -43,7 +46,7 @@ std::string findTextureFault(const TextureAsset& texture) {
     }
     // Each level is checked by division, as sides read from a file could make the sum of the bytes wrap.
     const uint64_t unitBytes = textureUnitBytes(params);
-    uint64_t left = texture.pixelData.size();
+    uint64_t left = pixelBytes;
     bool fits = true;
     for (uint32_t level = 0; fits && level < params.mipLevels; ++level) {
         const uint64_t units = textureLevelUnits(params, level);
@@ -51,7 +54,7 @@ std::string findTextureFault(const TextureAsset& texture) {
         if (fits) left -= units * unitBytes;
     }
     if (!fits || left != 0) {
-        return std::to_string(texture.pixelData.size()) + " pixel byte(s) are not "
+        return std::to_string(pixelBytes) + " pixel byte(s) are not "
             + std::to_string(params.mipLevels) + " level(s) of " + size;
     }
     return {};

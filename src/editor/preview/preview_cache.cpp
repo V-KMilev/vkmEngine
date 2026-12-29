@@ -419,9 +419,9 @@ void PreviewCache::evictOther(AssetType type, StorageIndex asset) {
     m_shown[key].generation = asset.generation;
 }
 
-void PreviewCache::follow(uint64_t graph) {
-    if (graph == m_graph) return;
-    m_graph = graph;
+void PreviewCache::follow(const std::filesystem::path& project) {
+    if (project == m_project) return;
+    m_project = project;
     m_shown.clear();
     for (auto& [key, keeping] : m_keeping) keeping = {};
     m_inMemory.clear();

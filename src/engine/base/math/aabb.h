@@ -38,6 +38,11 @@ struct AABB {
         return glm::distance(point, glm::clamp(point, min, max));
     }
 
+    /// Whether the two boxes share a point, be it on a face of both.
+    bool meets(const AABB& other) const noexcept {
+        return glm::all(glm::lessThanEqual(min, other.max)) && glm::all(glm::lessThanEqual(other.min, max));
+    }
+
     /**
      * @brief A box that holds nothing.
      *

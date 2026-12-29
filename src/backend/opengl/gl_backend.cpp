@@ -13,6 +13,7 @@
 
 #include "vkm_log/logger.h"
 #include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/debug.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/core/version.h"
 #include "vkm_opengl/shader/shader.h"
@@ -112,9 +113,9 @@ bool meetsLimits() {
 } // namespace
 
 GLBackend::GLBackend()
-    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_casterDepth, m_skyProgram)
+    : m_sceneCapture(m_unitCube, m_forwardPrograms, m_skyProgram)
     , m_cubeConvolver(m_unitCube)
-    , m_irradianceBaker(m_sceneCapture, m_irradiance, m_ibl)
+    , m_irradianceBaker(m_sceneCapture, m_volumeShadow, m_irradiance, m_ibl)
     , m_passes{{
         {"Water",        m_waterPass},
         {"DepthPrepass", m_depthPrepass},
@@ -127,6 +128,8 @@ GLBackend::GLBackend()
         {"Atmosphere",   m_atmospherePass},
         {"Skybox",       m_skyboxPass},
         {"Forward",      m_forwardPass},
+        {"UnderGlass",   m_underGlassPass},
+        {"Transparent",  m_transparentPass},
         {"Outline",      m_outlinePass},
         {"ResolveColor", m_resolveColorPass},
         {"Particles",    m_particlePass},
@@ -249,7 +252,7 @@ void GLBackend::render(const RenderView& view, const ResourceManager& resources)
 }
 
 void GLBackend::advance(const RenderView& view) {
-    if (!view.arrival) return;
+    if (!view.arrival || view.arrival->isOver()) return;
     using Stage = ArrivalStages::Stage;
     const RenderSettings& settings = *view.settings;
     const auto open = [&](Stage stage) -> uint64_t {
@@ -268,6 +271,8 @@ void GLBackend::advance(const RenderView& view) {
             case Stage::Captures:
                 m_spentDue.reset();
                 if (!view.hasCamera) return 0;
+                // Here alone, as their making anew in play would fall into a frame that one sees.
+                if (!lowestSlotDirectionalCaster(view.lists.lights) || view.objects->fixedCasterCount == 0) m_shadowAtlas.releaseSunLayers(m_spent);
                 m_irradianceBaker.arrive();
                 m_probes.arrive(view);
                 m_lightmapBaker.arrive();
@@ -287,14 +292,7 @@ void GLBackend::advance(const RenderView& view) {
         // A world with no camera draws nothing, so it has nothing to bring up.
         if (!view.hasCamera && stage != Stage::Captures) return 0;
         switch (stage) {
-            case Stage::Objects: {
-                // Each region of the stream takes its room in a frame of its own, so play makes none.
-                uint32_t lacks = m_stream.sized() ? 0u : 1u;
-                for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
-                    if (!copy->isCompleteFor(*view.objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
-                }
-                return lacks;
-            }
+            case Stage::Objects:  return objectsLeft(*view.objects, mark);
             case Stage::Warming:  return m_warming.left();
             case Stage::Captures: {
                 const uint32_t captures = view.hasCamera ? capturesLeft() : 0u;
@@ -307,6 +305,20 @@ void GLBackend::advance(const RenderView& view) {
         }
     };
     view.arrival->advance(Stage::Uploads, Stage::Over, open, left);
+
+    // Asked once a world, as the driver may wait for its own thread to answer.
+    if (view.arrival->isOver() && Vkm::OpenGL::ranOutOfMemory()) {
+        LOG_ERROR("The graphics card has no memory left for this world: parts of it are missing or black. A lower quality needs less of it");
+    }
+}
+
+uint32_t GLBackend::objectsLeft(const RenderObjects& objects, uint64_t mark) const {
+    // Each region of the stream takes its room in a frame of its own, so play makes none.
+    uint32_t lacks = m_stream.sized() ? 0u : 1u;
+    for (const GLHeldObjects* copy : {&m_objects.written(), &m_lightmaps.written()}) {
+        if (!copy->isCompleteFor(objects)) lacks += static_cast<uint32_t>(mark - std::min<uint64_t>(mark, copy->done()));
+    }
+    return lacks;
 }
 
 bool GLBackend::raises(const RenderView& view) {
@@ -344,8 +356,8 @@ void GLBackend::beginFrame(const RenderView& view, const ResourceManager& resour
 
     m_lightmaps.beginFrame(view.loadingCovers(), m_stream, m_spent);
 
-    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world or asset graph.
-    onWorldReplaced(view, resources);
+    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world.
+    onWorldReplaced(view);
 
     PROFILE_SCOPE("Render/SyncAssets");
     m_mirror.sync(view, resources);
@@ -606,8 +618,8 @@ void GLBackend::uploadFrameBlocks(const WorldSource& source) {
     const float height = static_cast<float>(view.sceneHeight());
     m_camera.update(view.camera, glm::vec2(width, height));
     const std::vector<LightData>& lights = view.lists.lights;
-    const bool steady = false;
-    m_lights.update(lights, source.plan.lightSlots(), steady, source.lightmaps.channels(lights));
+    const bool forCapture = false;
+    m_lights.update(lights, source.plan.lightSlots(), forCapture, source.lightmaps.channels(lights));
     source.plan.uploadAndBind();
 }
 
@@ -755,7 +767,9 @@ void GLBackend::runBakes(const RenderView& view) {
     }
     // What only a bake draws with is let go of (docs/render/gpu-memory.md). A light needs a second of play to rest, which a covered world's captures do not wait for.
     if (covered ? capturesLeft() == 0 : bakesRest()) {
-        m_sceneCapture.release(m_spent);
+        m_sceneCapture.release();
+        m_volumeShadow.release(m_spent);
+        m_probeShadow.release(m_spent);
         m_lightmaps.releaseBaking();
         m_probes.releaseCapture();
     }
@@ -770,10 +784,8 @@ void GLBackend::beginBakes(const GLBakeFrame& frame) {
     const RenderView& view = frame.view;
     m_fixedWorld.follow(*view.objects, m_mirror);
 
-    CaptureAmbient ambient;
-    ambient.sky      = m_ibl.version();
-    ambient.skyReady = m_ibl.isReady();
-    m_irradianceBaker.update(frame, ambient);
+    // No volume lights the volume.
+    m_irradianceBaker.update(frame, captureAmbient(view, nullptr));
 
     m_lightmapBaker.update(frame);
 
@@ -789,32 +801,30 @@ bool GLBackend::volumeDue(bool covered) const {
 void GLBackend::beginProbes(const GLBakeFrame& frame) {
     const bool lit = frame.view.lists.irradianceVolume && m_irradiance.isReady();
     const GLIrradianceVolume* volume = lit ? &m_irradiance : nullptr;
-    CaptureAmbient ambient;
-    ambient.sky         = m_ibl.version();
-    ambient.skyReady    = m_ibl.isReady();
-    ambient.volumeLight = volume ? volume->lightId() : 0u;
-    m_probes.update(frame, volume, ambient);
+    m_probes.update(frame, volume, captureAmbient(frame.view, volume));
 }
 
-void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& resources) {
-    const uint64_t assetEpoch = resources.epoch();
-    const uint64_t worldEpoch = view.worldEpoch;
-    if (assetEpoch != m_assetEpoch || worldEpoch != m_worldEpoch) {
+CaptureAmbient GLBackend::captureAmbient(const RenderView& view, const GLIrradianceVolume* volume) const {
+    CaptureAmbient ambient;
+    ambient.sky          = m_ibl.version();
+    ambient.skyReady     = m_ibl.isReady();
+    ambient.skyIntensity = view.environment->sky.intensity;
+    ambient.volumeLight  = volume ? volume->lightId() : 0u;
+    return ambient;
+}
+
+void GLBackend::onWorldReplaced(const RenderView& view) {
+    if (view.worldEpoch != m_worldEpoch) {
         PROFILE_SCOPE("Render/WorldReplaced");
 
-        if (assetEpoch != m_assetEpoch) {
-            m_assetEpoch = assetEpoch;
-            m_mirror.invalidate();      // handles and versions restart
-            LOG_INFO("Asset graph swapped; asset mirrors dropped");
-        }
-        if (worldEpoch != m_worldEpoch) {
-            m_worldEpoch = worldEpoch;
-            // The captures wait for the new world's own sky (GLSky::awaited).
-            m_sky.arrive();
-            m_worldUnseen = true;
-            m_exposurePass.forget();        // adapted to the last world's light
-            m_sceneCapture.forgetShadow();  // the captures' sun maps show another world's casters
-        }
+        m_worldEpoch = view.worldEpoch;
+        // The captures wait for the new world's own sky (GLSky::awaited).
+        m_sky.arrive();
+        m_worldUnseen = true;
+        m_exposurePass.forget();        // adapted to the last world's light
+        // The captures' shadow maps show the last world's casters.
+        m_volumeShadow.forget();
+        m_probeShadow.forget();
         m_warming.forget();
         m_kind = FrameKind::Empty;
         // Reused shadow tiles and sun layers picture the world and its meshes.

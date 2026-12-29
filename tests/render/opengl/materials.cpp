@@ -85,7 +85,7 @@ TEST("a box-mapped material goes on over pieces that never move as over one, whi
     CHECK(moving > 0.02f);
 }
 
-TEST("a layered material of one layer draws as that layer's material does alone, its color, normal, occlusion, roughness and metallic alike") {
+TEST("a layered material of one layer draws as that layer's material does alone, its color, normal and its strength, occlusion, roughness and metallic alike") {
     Screen screen;
     Scene& scene = screen.scene();
     ResourceManager& r = screen.resources();
@@ -103,6 +103,7 @@ TEST("a layered material of one layer draws as that layer's material does alone,
     look.metallic                   = 0.7f;
     look.albedoTexture              = flat("test:color", TextureUsage::Color, {0.9f, 0.5f, 0.3f, 1.0f});
     look.normalTexture              = flat("test:tilt", TextureUsage::Normal, {0.8f, 0.4f, 0.0f, 0.0f});
+    look.normalScale                = 1.5f;
     look.aoMetallicRoughnessTexture = flat("test:combined", TextureUsage::Data, {0.3f, 0.4f, 0.9f, 1.0f});
     const MaterialHandle alone = r.add(std::move(look), "test:alone");
     MaterialAsset blended;

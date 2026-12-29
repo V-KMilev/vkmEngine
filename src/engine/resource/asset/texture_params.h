@@ -47,7 +47,7 @@ enum class TextureWrapMode : uint8_t {
 /**
  * @brief A filter for one texture, in place of the trilinear filter that all others use.
  *
- * Nearest is for images that must not be blended, such as pixel art and lookup tables.
+ * Nearest is for images that must not be blended, such as pixel art.
  */
 enum class TextureFilterOverride : uint8_t {
     None    = 0,
@@ -82,22 +82,25 @@ enum class TextureUsage : uint8_t {
     Color,   ///< An sRGB color, such as albedo or emission. Its mip levels are averaged as light and weighted by alpha.
     Data,    ///< Linear values, such as roughness, a mask or a packed map. Each channel is filtered on its own.
     Normal,  ///< A tangent-space normal. Only x and y are stored, and the shader works out z.
+    Table,   ///< Values that are looked up texel by texel, such as a color grade. Three bytes a texel, with no mip levels and never compressed.
     Count
 };
 
 /**
  * @brief How many channels are stored for an image file.
  *
- * Gray with alpha becomes four, as a two-channel format would give a shader no alpha, and gray color too, as no sRGB format has one channel.
+ * Gray with alpha becomes four, as a two-channel format would give a shader no alpha, and gray color too, as no sRGB format has one channel. Data of three channels becomes four, as RGB8 is a table's.
  *
  * @param fileChannels How many channels the file has, as the decoder says.
  * @param usage        What the texels mean.
- * @return The number of channels to store, for inferInternalFormat(); 2 for a normal.
+ * @return The number of channels to store, for inferInternalFormat(); 2 for a normal and 3 for a table.
  */
 inline int decodeChannels(int fileChannels, TextureUsage usage) {
     if (usage == TextureUsage::Normal) return 2;
-    if (fileChannels == 2 || (fileChannels == 1 && usage == TextureUsage::Color)) return 4;
-    return fileChannels;
+    if (usage == TextureUsage::Table) return 3;
+    // The one other count that a format of the usage has.
+    const int narrow = usage == TextureUsage::Color ? 3 : 1;
+    return fileChannels == narrow ? narrow : 4;
 }
 
 /**
@@ -105,7 +108,7 @@ inline int decodeChannels(int fileChannels, TextureUsage usage) {
  *
  * No two usages share a format, so textureUsageOf() can tell the usage from it.
  *
- * @param channels The channels stored for each texel, from decodeChannels(). An unexpected count gives RGBA8 or SRGBA8.
+ * @param channels The channels stored for each texel, from decodeChannels(). An unexpected count gives the usage's widest format.
  * @param usage    What the texels mean.
  * @return The storage format.
  */
@@ -114,11 +117,8 @@ inline TextureInternalFormat inferInternalFormat(int channels, TextureUsage usag
         return (channels == 3) ? TextureInternalFormat::SRGB8 : TextureInternalFormat::SRGBA8;
     }
     if (usage == TextureUsage::Normal) return TextureInternalFormat::RG8;
-    switch (channels) {
-        case 1:  return TextureInternalFormat::R8;
-        case 3:  return TextureInternalFormat::RGB8;
-        default: return TextureInternalFormat::RGBA8;
-    }
+    if (usage == TextureUsage::Table) return TextureInternalFormat::RGB8;
+    return (channels == 1) ? TextureInternalFormat::R8 : TextureInternalFormat::RGBA8;
 }
 
 /**
@@ -150,13 +150,14 @@ inline bool isSrgbFormat(TextureInternalFormat format) {
  * It is the inverse of inferInternalFormat(), and covers the BC formats too.
  *
  * @param format The storage format.
- * @return Color for the sRGB formats, Normal for RG8 and BC5, Data otherwise.
+ * @return Color for the sRGB formats, Normal for RG8 and BC5, Table for RGB8, Data otherwise.
  */
 inline TextureUsage textureUsageOf(TextureInternalFormat format) {
     if (isSrgbFormat(format)) return TextureUsage::Color;
     if (format == TextureInternalFormat::RG8 || format == TextureInternalFormat::BC5RG) {
         return TextureUsage::Normal;
     }
+    if (format == TextureInternalFormat::RGB8) return TextureUsage::Table;
     return TextureUsage::Data;
 }
 
@@ -341,4 +342,4 @@ inline bool isMipmapped(const TextureParams& params) {
 
 } // namespace Vkm::Engine
 
-VKM_ENUM_NAMES(::Vkm::Engine::TextureUsage, "Color", "Data", "Normal")
+VKM_ENUM_NAMES(::Vkm::Engine::TextureUsage, "Color", "Data", "Normal", "Table")

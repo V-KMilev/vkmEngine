@@ -12,7 +12,6 @@
 
 #include "actions/editor_commands.h"
 #include "base/reflect/reflect.h"
-#include "cook/import_settings.h"
 #include "core/clock.h"
 #include "core/frame/arrival/scene_change.h"
 #include "core/graphics.h"
@@ -21,6 +20,7 @@
 #include "core/project_boot.h"
 #include "editor_settings.h"
 #include "input/editor_keybinds.h"
+#include "io/asset/asset_names.h"
 #include "io/json/json_file.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
@@ -484,7 +484,7 @@ TEST("Render Settings' Reset is one step, which undo takes back at once: the pro
     CHECK(!desk.said("discarded"));
 }
 
-TEST("an image that is no strip is refused as the grading table, which leaves the look and the way the image is read as they were") {
+TEST("an image that is no strip is refused as the grading table, and a strip is taken, neither with a word on how the image is read elsewhere") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path root = openProject();
@@ -522,10 +522,9 @@ TEST("an image that is no strip is refused as the grading table, which leaves th
     pick("wall");
     CHECK(desk.said("not a strip"));
     CHECK(table.empty());
-    CHECK(ImportSettings::of(root / wall).mips);
     pick("dusk");
     CHECK(table == dusk);
-    CHECK(!ImportSettings::of(root / dusk).mips);
+    for (const std::string& image : {wall, dusk}) CHECK(!std::filesystem::exists(root / AssetName::settingsOf(image)));
 }
 
 TEST("a bus crossed off the Sound page goes with the default that names it, as one step that leaves the scene saved") {

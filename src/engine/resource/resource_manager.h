@@ -461,20 +461,11 @@ class ResourceManager {
         TakenAssets dropWorldAssets(const Dropped& dropped);
 
         /**
-         * @brief Remove every asset but the fonts.
+         * @brief Remove every asset but the fonts, the hidden ones too, and forget which are missing (noteMissing).
          *
-         * Clear the scene first, as the manager does not know who holds handles.
+         * Clear the scene first, as the manager does not know who holds handles. A handle from before never names an asset again, and what a worker still reads for one is dropped.
          */
         void clear();
-
-        /**
-         * @brief Exchange all assets but the fonts with another manager, and the assets that each misses (noteMissing).
-         *
-         * A handle from before the swap names an asset of the OTHER manager.
-         *
-         * @param other The manager to exchange assets with.
-         */
-        void swap(ResourceManager& other) noexcept;
 
         /**
          * @brief Note that an asset was asked for and did not load.
@@ -501,7 +492,7 @@ class ResourceManager {
         size_t missingAssets() const { return m_missing.size(); }
 
         /**
-         * @brief A number that moves whenever an asset of @p Kinds is added, committed, swapped, replaced, renamed or removed, and when the managers' assets are swapped.
+         * @brief A number that moves whenever an asset of @p Kinds is added, committed, swapped, replaced, renamed or removed.
          *
          * Without @p Kinds it covers every asset.
          *
@@ -528,20 +519,11 @@ class ResourceManager {
         }
 
         /**
-         * @brief A number that moves with every swap().
-         *
-         * Code that keeps handles or versions from one frame to the next drops them when it has moved, as the assets that came in use the same handles and versions again. While it stands, a whole handle names an asset, and the slot alone does not: the slot of a removed asset goes to the next one, under another generation and at the first version again.
-         *
-         * @return The number, never 0.
-         */
-        uint64_t epoch() const { return m_epoch; }
-
-        /**
          * @brief The queue where reads on the pool put the meshes and textures they read for this manager, for AsyncLoaderSystem to take.
          *
          * Hold it weakly on the pool, so that a read for a manager that is gone is dropped.
          *
-         * @return The queue, never null. swap() exchanges it with the assets.
+         * @return The queue, never null.
          */
         const std::shared_ptr<AsyncLoadQueue>& loads() const { return m_loads; }
 
@@ -787,10 +769,9 @@ class ResourceManager {
         std::shared_ptr<AsyncLoadQueue>                                           m_loads;
         std::unordered_set<std::string>                                           m_missing;  ///< The assets that were asked for and did not load, by missingKey().
 
-        uint64_t m_epoch    = 1;  ///< From 1, so that a cache can use 0 for "never synced".
-        uint64_t m_revision = 1;  ///< From 1 for the same reason.
+        uint64_t m_revision = 1;  ///< From 1, so that a cache can use 0 for "not made yet".
 
-        std::array<KindRevision, static_cast<size_t>(AssetType::Count)> m_kinds;  ///< By AssetType. swap() does not exchange them, so no number comes back.
+        std::array<KindRevision, static_cast<size_t>(AssetType::Count)> m_kinds;  ///< By AssetType.
 };
 
 } // namespace Vkm::Engine

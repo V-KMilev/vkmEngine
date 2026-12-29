@@ -324,14 +324,14 @@ TEST_WITH_INFO_LOG("a world in which everything keeps changing is shown all the 
     }
 }
 
-TEST_WITH_INFO_LOG("a light changed as a world's volume bakes behind the loading screen is play's: the screen lifts after that one bake, and the volume is lit again in play") {
+TEST_WITH_INFO_LOG("a light changed as a world's volume is first lit behind the loading screen is play's: the screen lifts after that one bake, and the volume is lit again in play") {
     Arriving arrival;
     Screen& screen = arrival.screen;
     Scene& scene   = screen.scene();
     SlowWork& slow = screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
     EntityId lamp;
-    // The volume is all this world bakes: its captures and its gathers.
-    constexpr uint32_t WHOLE = 2 * 2 * 2 + static_cast<uint32_t>(GLIrradianceBaker::BOUNCES);
+    // The volume is all this world bakes, and its lights are those that stood before its first gather.
+    constexpr auto GATHERS = static_cast<uint32_t>(GLIrradianceBaker::BOUNCES);
     const auto baked = [] { return countInLog("Irradiance volume baked"); };
     bool changed   = false;
     int bakedFirst = 0;  // The volume's bakes as the screen lifted.
@@ -343,7 +343,7 @@ TEST_WITH_INFO_LOG("a light changed as a world's volume bakes behind the loading
         addGrid(scene, {0.0f, 1.5f, 0.0f});
     }, [&](int) {
         const uint32_t owed = arrival.owed();
-        if (!changed && reached(screen, Stage::Captures) && owed > 0 && owed < WHOLE) {
+        if (!changed && reached(screen, Stage::Captures) && owed > 0 && owed <= GATHERS) {
             REQUIRE(arrival.covered());
             changed = true;
             scene.get<Light>(lamp).color = {0.05f, 0.2f, 1.0f};

@@ -32,6 +32,9 @@ struct ObjectDraw {
 
     glm::vec3 color{1.0f};  ///< Its Mesh::color, white for whatever has no Mesh.
 
+    /// Whether the reflection probes and the irradiance volume picture it: what never moves, and water as it lies without its waves.
+    bool inCaptures() const { return fixed || water != 0; }
+
     bool operator==(const ObjectDraw& other) const {
         return mesh == other.mesh && material == other.material && skinCount == other.skinCount
             && water == other.water && viewmodel == other.viewmodel && fixed == other.fixed && color == other.color;
@@ -96,7 +99,7 @@ struct RenderObjects {
 
     std::vector<uint32_t> remade;  ///< Those of `changed` that differ in more than their place, pose and color, and every fixed one that changed.
 
-    bool allChanged = true;  ///< Every object may differ from the last frame's: the world or the asset graph was replaced, the frame before published none, or a fixed object moved. A copy is rebuilt whole.
+    bool allChanged = true;  ///< Every object may differ from the last frame's: the world was replaced, the frame before published none, or a fixed object moved. A copy is rebuilt whole.
 
     uint64_t fixedSerial = 0;  ///< Moves each frame in which a fixed object changed in more than its level of detail, or allChanged holds. `remade` names the fixed ones that drew another level or were given others (docs/render/visibility.md, What it produces).
 
@@ -113,6 +116,15 @@ struct RenderObjects {
             mesh = &level.mesh;
         }
         return *mesh;
+    }
+
+    /// How many of the scene's meshes that touch @p box the probes and the volume leave out (ObjectDraw::inCaptures).
+    size_t leftOutIn(const Math::AABB& box) const {
+        size_t count = 0;
+        for (const uint32_t object : scene) {
+            if (!draws[object].inCaptures() && bounds[object].meets(box)) ++count;
+        }
+        return count;
     }
 };
 

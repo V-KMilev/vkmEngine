@@ -67,7 +67,7 @@ void main() {
 #ifdef BAKED
     vLightmapUV   = vec2(0.0);
     vLightmapPage = -1;
-    if (u_hasLightmaps == 1) {
+    if (u_lightmapLayers > 0) {
         const ObjectLightmap lightmap = b_lightmaps[instanceObject()];
         vLightmapUV   = pageUV(lightmap, aLightmapUV);
         vLightmapPage = lightmap.page.x;

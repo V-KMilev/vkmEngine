@@ -1,4 +1,4 @@
-// What the GPU holds follows what draws with it: an asset removed lets go of its copy, and a feature turned off, a bake done, the stand-ins' round drawn or a scene with no water or fog lets go of what only they draw with, a texture a frame. What it holds that no frame draws with is still copied from, so that no driver finds it unused.
+// What the GPU holds follows what draws with it: an asset removed lets go of its copy, and a feature turned off, a bake done, the stand-ins' round drawn, a world without a sun or a scene with no water or fog lets go of what only they draw with, a texture a frame. What it holds that no frame draws with is still copied from, so that no driver finds it unused.
 
 #include <algorithm>
 #include <array>
@@ -22,6 +22,7 @@
 #include "core/clock.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/light/irradiance_volume.h"
+#include "ecs/component/render/mesh.h"
 #include "ecs/scene.h"
 #include "ecs/settings/environment.h"
 #include "gl_backend.h"
@@ -55,8 +56,18 @@ constexpr int MOST = 3000;  // The most frames a test plays; it only stops a han
 
 // Textures by their labels: what each effect draws into, what only a bake draws with, and what only water or fog does.
 constexpr const char* EFFECTS[] = {"gtao_depth", "reflection_chain", "bloom_chain"};
-constexpr const char* BAKING[]  = {"irradiance_capture_depth", "capture_shadow", "probe_env", "probe_depth"};
+constexpr const char* BAKING[]  = {"capture_shadow", "lamp_cubes", "probe_env", "probe_depth"};
 constexpr const char* WEATHER[] = {"water_ripples", "water_ripple_rows", "water_shore", "fog_scatter"};
+
+constexpr const char* SUN_LAYERS = "shadow_sun_layers";
+
+// A floor that never moves, which the sun's shadow map holds, and an eye over it.
+void addFixedFloor(Screen& screen) {
+    const Shapes shapes(screen.resources());
+    const MaterialHandle look = material(screen.resources(), "test:floor", {0.5f, 0.5f, 0.5f}, 0.2f);
+    screen.scene().get<Mesh>(addFloor(screen.scene(), shapes, look)).movable = false;
+    addEye(screen.scene(), {0.0f, 2.0f, 6.0f}, {0.0f, 0.0f, 0.0f});
+}
 
 template <size_t N>
 std::vector<uint32_t> heldOf(const char* const (&labels)[N]) {
@@ -223,6 +234,59 @@ TEST("a world at rest holds only what it draws with") {
         CHECK(dry[map] == 0u);
         CHECK(wet[map] > 0u);
     }
+}
+
+TEST("a world without a sun that takes a sunny one's place holds no shadow map of a sun, until it is given one") {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    uint32_t before  = 0;
+    uint32_t without = 0;
+    uint32_t given   = 0;
+    bool sunny = false;
+    arrival.play(
+        [&] {
+            addFixedFloor(screen);
+            addSun(screen.scene());
+        },
+        [&] {
+            before = texturesOf(SUN_LAYERS);
+            addFixedFloor(screen);
+        },
+        [&](int) {
+            // At rest nothing let go of is still to be freed, and nothing asked for is still to be made.
+            if (arrival.covered() || !screen.readiness().rests) return false;
+            if (sunny) {
+                given = texturesOf(SUN_LAYERS);
+                return true;
+            }
+            without = texturesOf(SUN_LAYERS);
+            addSun(screen.scene());
+            sunny = true;
+            return false;
+        }
+    );
+    CHECK(before == 1u);
+    CHECK(without == 0u);
+    CHECK(given == 1u);
+}
+
+TEST("a sunny world that takes another's place goes on with its shadow map of the sun, and never holds two") {
+    Arriving arrival;
+    Screen& screen = arrival.screen;
+    const auto sunny = [&] {
+        addFixedFloor(screen);
+        addSun(screen.scene());
+    };
+    uint32_t least = 1;
+    uint32_t most  = 1;
+    arrival.play(sunny, sunny, [&](int) {
+        const uint32_t held = texturesOf(SUN_LAYERS);
+        least = std::min(least, held);
+        most  = std::max(most, held);
+        return !arrival.covered() && screen.readiness().rests;
+    });
+    CHECK(least == 1u);
+    CHECK(most == 1u);
 }
 
 TEST("the stand-ins hold their world only while a round is drawn: its first slice makes it, and the round's end lets go of it") {

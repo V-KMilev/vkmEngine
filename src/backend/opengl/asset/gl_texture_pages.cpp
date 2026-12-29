@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <memory>
-#include <optional>
 #include <vector>
 
 #include "vkm_log/assert.h"
@@ -77,10 +76,9 @@ GLTexturePages::~GLTexturePages() = default;
 GLTexturePlace GLTexturePages::allocate(const Kind& kind) {
     const auto room = [&](const std::unique_ptr<Page>& page) { return page->kind == kind && !page->free.empty(); };
     const auto found = std::find_if(m_pages.begin(), m_pages.end(), room);
-    Page& page = found != m_pages.end() ? **found : makePage(kind);
+    Page& page = found != m_pages.end() ? **found : makePage(kind, layersOf(kind));
     const uint32_t layer = page.free.back();
     page.free.pop_back();
-    noteCrowded(kind);
     return {&page.texture, layer};
 }
 
@@ -110,12 +108,11 @@ void GLTexturePages::giveBack(const GLTexturePlace& place) {
     const auto alike = [&](const std::unique_ptr<Page>& page) { return page->kind == kind; };
     const auto holds = [&](const std::unique_ptr<Page>& page) { return alike(page) && !page->isEmpty(); };
     if (std::none_of(m_pages.begin(), m_pages.end(), holds)) {
-        // Nothing else lets go of a page made ahead that no texture entered.
+        // Nothing else lets go of a page that no texture entered.
         m_pages.erase(std::remove_if(m_pages.begin(), m_pages.end(), alike), m_pages.end());
-    } else if ((*found)->isEmpty() && !crowdedWithout(kind, found->get())) {
+    } else if ((*found)->isEmpty()) {
         m_pages.erase(found);
     }
-    noteCrowded(kind);
 }
 
 bool GLTexturePages::grows(const Kind& kind) const {
@@ -123,18 +120,12 @@ bool GLTexturePages::grows(const Kind& kind) const {
     return std::none_of(m_pages.begin(), m_pages.end(), room);
 }
 
-std::optional<GLTexturePages::Kind> GLTexturePages::crowded() const {
-    if (m_crowded.empty()) return std::nullopt;
-    return m_crowded.front();
+void GLTexturePages::grow(const Kind& kind, uint32_t layers) {
+    makePage(kind, layers);
 }
 
-uint64_t GLTexturePages::pageBytes(const Kind& kind) const {
-    return uint64_t{std::clamp(layersOf(kind), 1u, mostLayers(kind))} * layerBytes(kind);
-}
-
-void GLTexturePages::grow(const Kind& kind) {
-    makePage(kind);
-    noteCrowded(kind);
+uint64_t GLTexturePages::pageBytes(const Kind& kind, uint32_t layers) {
+    return uint64_t{std::clamp(layers, 1u, mostLayers(kind))} * layerBytes(kind);
 }
 
 void GLTexturePages::write(
@@ -222,15 +213,14 @@ Vkm::OpenGL::Sampling GLTexturePages::samplingOf(const Kind& kind, float anisotr
     return sampling;
 }
 
-GLTexturePages::Page& GLTexturePages::makePage(const Kind& kind) {
-    // As many layers as the kind holds already, so its layers double and none moves.
-    const uint32_t layers = std::clamp(layersOf(kind), 1u, mostLayers(kind));
+GLTexturePages::Page& GLTexturePages::makePage(const Kind& kind, uint32_t layers) {
+    const uint32_t held = std::clamp(layers, 1u, mostLayers(kind));
     const Vkm::OpenGL::TextureShape shape = {
         GL_TEXTURE_2D_ARRAY,
         toGLenum(kind.format),
         kind.width,
         kind.height,
-        layers,
+        held,
         kind.levels
     };
     auto page = std::make_unique<Page>(Page{
@@ -241,8 +231,10 @@ GLTexturePages::Page& GLTexturePages::makePage(const Kind& kind) {
     });
     // Every channel of a one-channel map reads as its gray, as a gray color file would.
     if (channelsOf(kind.format) == 1) page->texture.setSwizzle({GL_RED, GL_RED, GL_RED, GL_ONE});
-    // Drawn into once while empty: the driver lays a texture out again at its first draw, at no cost only while it is empty (docs/render/gpu-memory.md, "Textures").
-    if (!isCompressedFormat(kind.format)) {
+    // The card's first work with a page is done while it is empty, where it costs next to nothing (docs/render/gpu-memory.md, "Textures").
+    if (isCompressedFormat(kind.format)) {
+        if (held > 1) page->texture.copyFrom(page->texture, kind.levels - 1, 0, 1, 1);
+    } else {
         Vkm::OpenGL::setDefaultState(GL_ALWAYS, GL_BACK);
         m_target.attachLayer(GL_COLOR_ATTACHMENT0, page->texture, 0, 0);
         m_target.clearColor(0, glm::vec4(0.0f));
@@ -250,29 +242,9 @@ GLTexturePages::Page& GLTexturePages::makePage(const Kind& kind) {
             page->levels.emplace_back("texture_page_level", page->texture, shape.format, level, 1);
         }
     }
-    for (uint32_t layer = layers; layer-- > 0;) page->free.push_back(layer);
+    for (uint32_t layer = held; layer-- > 0;) page->free.push_back(layer);
     m_pages.push_back(std::move(page));
     return *m_pages.back();
-}
-
-bool GLTexturePages::crowdedWithout(const Kind& kind, const Page* without) const {
-    if (mostLayers(kind) == 1) return false;
-    uint64_t layers = 0;
-    uint64_t taken  = 0;
-    for (const std::unique_ptr<Page>& page : m_pages) {
-        if (page->kind != kind || page.get() == without) continue;
-        layers += page->texture.layers();
-        taken  += page->texture.layers() - page->free.size();
-    }
-    // A kind of one layer grows only for what takes its next, as most kinds hold one texture.
-    return layers > 1 && pastFillMark(taken, layers);
-}
-
-void GLTexturePages::noteCrowded(const Kind& kind) {
-    const auto listed  = std::find(m_crowded.begin(), m_crowded.end(), kind);
-    const bool crowded = crowdedWithout(kind, nullptr);
-    if (crowded && listed == m_crowded.end()) m_crowded.push_back(kind);
-    if (!crowded && listed != m_crowded.end()) m_crowded.erase(listed);
 }
 
 std::vector<std::unique_ptr<GLTexturePages::Page>>::iterator GLTexturePages::pageOf(const GLTexturePlace& place) {

@@ -27,8 +27,8 @@ using TextureLoadCompletion = LoadCompletion<TextureAsset>;
 /// Whether a decode gave anything to draw.
 inline bool hasContent(const MeshAsset& mesh) { return !mesh.vertices.empty(); }
 
-/// hasContent() for a texture.
-inline bool hasContent(const TextureAsset& texture) { return !texture.pixelData.empty(); }
+/// hasContent() for a texture, which has its size alone where nothing shows it (AsyncLoadQueue::isUnseen).
+inline bool hasContent(const TextureAsset& texture) { return texture.params.width != 0; }
 
 /**
  * @brief A thread-safe queue of decoded assets that wait for the main thread to take them.
@@ -60,10 +60,21 @@ class AsyncLoadQueue {
         std::vector<TextureLoadCompletion> drainTextures();
         std::vector<MeshLoadCompletion>    drainMeshes();
 
+        /**
+         * @brief Tell the reads that nothing shows what they give, as on a server.
+         *
+         * A texture requested from then on is read with its params alone, and its pixels stay empty. A sound is read with its length alone, and has no samples.
+         */
+        void setUnseen() { m_unseen = true; }
+
+        /// Whether nothing shows what the reads give, as setUnseen() said.
+        bool isUnseen() const { return m_unseen; }
+
     private:
         std::mutex                         m_mutex;
         std::vector<TextureLoadCompletion> m_textures;
         std::vector<MeshLoadCompletion>    m_meshes;
+        bool                               m_unseen = false;  ///< Set by setUnseen(). Read on the main thread alone, as a read is requested or a world's load begins.
 };
 
 } // namespace Vkm::Engine

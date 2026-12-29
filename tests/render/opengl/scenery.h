@@ -325,7 +325,7 @@ inline Room bakedRoom(Engine::Scene& scene, Engine::ResourceManager& r) {
     room.probe = scene.createEntity();
     scene.add(room.probe, filling);
     Engine::ReflectionProbe captured;
-    captured.halfExtents = {4.0f, 2.0f, 4.0f};
+    captured.halfExtents = {4.2f, 2.2f, 4.2f};
     scene.add(room.probe, captured);
     place(
         scene,
