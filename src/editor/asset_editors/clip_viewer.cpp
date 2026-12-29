@@ -18,6 +18,7 @@
 #include "resource/resource_manager.h"
 #include "system/animation/playback.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 #include "ui/clip_transport.h"
@@ -124,7 +125,7 @@ void ClipViewer::drawDetails(const AnimationClipAsset& clip, const SkeletonAsset
     factRow("Markers", line);
     std::snprintf(line, sizeof(line), "%zu mesh(es)", m_meshes);
     factRow("Played on", line);
-    ImGui::SetItemTooltip("The meshes rigged to its skeleton, each in its model's material where that is known");
+    itemTip("The meshes rigged to its skeleton, each in its model's material where that is known");
 }
 
 } // namespace Vkm::Engine

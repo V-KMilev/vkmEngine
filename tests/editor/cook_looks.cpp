@@ -135,6 +135,7 @@ TEST("a look cooks a loaded model again once the buffer it names is back, and re
     writeText(at.root / "assets/box.bin", low.bin);
     at.look();
     CHECK(folder.contains(name));
+    CHECK(!at.desk.said("do not cook"));
     CHECK(at.staysAt(mesh, read));
 
     // As an exporter writes them, with a look between the two files.
@@ -484,7 +485,7 @@ TEST("a save writes over no file that changed outside or no longer reads: it say
     raise(3.0f);
     roughen(0.75f);
     desk.state.document.path = (at.root / Roots::Folder::scenes / "level.json").string();
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
     desk.startPlay();
     const std::string theirs = R"({"roughness": 0.125})";
     for (const fs::path& file : {wallFile, floorFile}) saveAgain(file, [&] { writeText(file, theirs); });

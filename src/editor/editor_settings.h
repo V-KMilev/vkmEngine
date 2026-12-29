@@ -26,6 +26,12 @@ std::filesystem::path folder();
 /// The file of ImGui's dock layout, or empty when folder() is.
 std::filesystem::path layoutFile();
 
+/// The folder where each open editor that lets AI agents in leaves a file, by which `vkm mcp` finds it (AgentDoor), or empty when folder() is.
+std::filesystem::path agentDoors();
+
+/// The folder of the files that Chat starts Claude Code with, which go when it ends, or empty when folder() is.
+std::filesystem::path agentStarts();
+
 /// The folder of the crash copies (SceneRecovery), or empty when folder() is.
 std::filesystem::path recoveryFolder();
 

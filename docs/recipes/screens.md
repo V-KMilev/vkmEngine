@@ -19,7 +19,7 @@ A `UI::Style` as the last argument sets the font, size, colors and a shadow. `UI
 EntityId play = UI::button(scene(), m_menu, UIElement::at({0.5f, 0.5f}, {0, 0}, {240, 52}), "PLAY");
 onClick(play, [this] { startGame(); });
 
-const UIElement place = UIElement::at({0.5f, 0}, {0, 80}, {240, 12});
+const UIElement place = UIElement::at({0.5f, 0}, {0, 80}, {240, 12});  // its top middle on the parent's, 80 down, 240 wide
 EntityId speed = UI::slider(scene(), m_menu, place, 0.0f, 1.0f, m_speed);
 onChange(speed, [this](float value) { m_speed = value; });
 ```

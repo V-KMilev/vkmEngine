@@ -107,11 +107,11 @@ TEST("every edit is one step, which undo takes back to the scene as it was and r
         seen.push_back(desk.sceneText());
     };
 
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {});
     done();
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight, {});
     done();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     done();
     moveTo(desk, cube, 3.0f);
     seen.push_back(desk.sceneText());
@@ -199,7 +199,7 @@ TEST("a frame of the Animation panel that sets no key takes only the clip's head
     Bench bench;
     Desk& desk = bench.desk;
     Scene& scene = desk.scene();
-    const EntityId id = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId id = createEntity(desk.ec, EntityKind::Cube, {});
     Animation clip;
     clip.position.setKeyframe(0.0f, glm::vec3(0.0f));
     clip.position.setKeyframe(1.0f, glm::vec3(2.0f, 0.0f, 0.0f));
@@ -226,7 +226,7 @@ TEST("the scene shows as saved exactly while it is as its file, whatever steps a
     Bench bench;
     Desk& desk = bench.desk;
     CommandStack& history = desk.state.document.commands;
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {});
     moveTo(desk, cube, 1.0f);
     desk.session.saveAs(desk.ec.frame, desk.state, (root / Roots::Folder::scenes / "level.json").string());
     REQUIRE(!history.isDirty());
@@ -375,6 +375,35 @@ TEST("a drag is one step, and the next drag of the same field is another") {
     CHECK_NEAR(desk.resources().get(paint).roughness, 0.9f, 1e-6f);
 }
 
+TEST("a value that is typed is one step, which is over once another field has the keyboard, be it one that changes nothing") {
+    constexpr uint32_t FIELD = 1;
+    constexpr uint32_t CHAT  = 2;
+    Bench bench;
+    Desk& desk = bench.desk;
+    CommandStack& history = desk.state.document.commands;
+    const EntityId id = desk.scene().createEntity();
+    desk.scene().add(id, Transform{});
+    const auto type = [&](float x) {
+        EditScope<Transform> pose(desk.ec, id, "Edit Transform");
+        pose->position.x = x;
+    };
+
+    history.followWidget(FIELD);
+    for (const float x : {1.0f, 12.0f, 12.5f}) {
+        type(x);
+        history.followWidget(FIELD);
+    }
+    CHECK(history.undoDepth() == 1u);
+    CHECK(history.inGesture());
+
+    history.followWidget(CHAT);
+    CHECK(!history.inGesture());
+    type(3.0f);
+    CHECK(history.undoDepth() == 2u);
+    history.followWidget(0);
+    CHECK(!history.inGesture());
+}
+
 TEST("an edit carried to every selected entity is one step, and a box's collider follows its scale") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -440,10 +469,10 @@ TEST("undo brings a deleted entity back as the same one, with all it held, for w
     openProject();
     Scene& scene = desk.scene();
     CommandStack& history = desk.state.document.commands;
-    const EntityId frame = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId frame = createEntity(desk.ec, EntityKind::Cube, {});
     addComponent(desk.ec, {frame}, Joint{}, "Joint", "Add Joint");
     history.endGesture();
-    const EntityId door = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId door = createEntity(desk.ec, EntityKind::Cube, {});
     history.endGesture();
     {
         EditScope<Joint> joint(desk.ec, frame, "Edit Joint");
@@ -486,7 +515,7 @@ TEST("an edit made through a scope settles what it leaves, as a card's does: a b
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     addComponent(desk.ec, {crate}, Rigidbody{}, "Rigidbody", "Add Rigidbody");
     scene.get<Rigidbody>(crate).sleeping = true;
     {

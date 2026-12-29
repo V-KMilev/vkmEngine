@@ -63,8 +63,10 @@ void look(Desk& desk, const glm::vec3& from, const glm::vec3& at, float focus = 
     aim.known    = true;
 }
 
+EntityId make(Desk& desk, EntityKind kind, EntityId parent = {}) { return createEntity(desk.ec, kind, desk.state.shell.viewAim, parent); }
+
 EntityId block(Desk& desk, const glm::vec3& center, const glm::vec3& size) {
-    const EntityId id = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId id = make(desk, EntityKind::Cube);
     {
         EditScope<Transform> pose(desk.ec, id, "Edit Transform");
         pose->position = center;
@@ -85,7 +87,7 @@ TEST("a new entity stands on the first surface the view looks at, in front of a 
     Desk& desk = bench.desk;
     openProject();
     const auto placeOf = [&](EntityKind kind) {
-        const glm::vec3 place = at(desk, createEntity(desk.ec, kind));
+        const glm::vec3 place = at(desk, make(desk, kind));
         desk.state.document.commands.endGesture();
         undo(desk.ec);
         return place;
@@ -96,7 +98,7 @@ TEST("a new entity stands on the first surface the view looks at, in front of a 
     CHECK_NEAR(placeOf(EntityKind::Character), glm::vec3(0.0f), 1e-4f);
 
     slab(desk, 0.0f);
-    const EntityId shelf = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId shelf = make(desk, EntityKind::Cube);
     {
         EditScope<Transform> pose(desk.ec, shelf, "Edit Transform");
         pose->position = {0.0f, 2.0f, 2.0f};
@@ -104,24 +106,24 @@ TEST("a new entity stands on the first surface the view looks at, in front of a 
     }
 
     look(desk, {0.0f, 10.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
-    const EntityId onShelf = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId onShelf = make(desk, EntityKind::Cube);
     CHECK_NEAR(at(desk, onShelf), glm::vec3(0.0f, 3.0f, 2.5f), 1e-4f);
     look(desk, {0.0f, 10.0f, -10.0f}, {3.0f, 0.0f, 0.0f});
-    const EntityId onFloor = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId onFloor = make(desk, EntityKind::Cube);
     CHECK_NEAR(at(desk, onFloor), glm::vec3(3.0f, 0.5f, 0.0f), 1e-4f);
 
     // Beside the floor it lands on the ground plane as far as what the focus frames reaches, else ahead at the focus.
     look(desk, {100.0f, 3.0f, 0.0f}, {97.0f, 0.0f, 0.0f});
-    const EntityId onGround = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId onGround = make(desk, EntityKind::Cube);
     CHECK_NEAR(at(desk, onGround), glm::vec3(97.0f, 0.5f, 0.0f), 1e-4f);
     const float edge = glm::length(glm::vec3(30.0f, 30.0f, 0.0f)) / EditorViewpoint::FRAMED_FARTHEST;
     look(desk, {100.0f, 30.0f, 0.0f}, {70.0f, 0.0f, 0.0f}, edge * 1.01f);
-    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::PointLight)), glm::vec3(70.0f, Light::LAMP_HEIGHT, 0.0f), 1e-4f);
+    CHECK_NEAR(at(desk, make(desk, EntityKind::PointLight)), glm::vec3(70.0f, Light::LAMP_HEIGHT, 0.0f), 1e-4f);
     look(desk, {100.0f, 30.0f, 0.0f}, {70.0f, 0.0f, 0.0f}, edge * 0.99f);
-    const EntityId far = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId far = make(desk, EntityKind::PointLight);
     CHECK_NEAR(glm::length(at(desk, far) - glm::vec3(100.0f, 30.0f, 0.0f)), edge * 0.99f, 1e-3f);
     look(desk, {50.0f, 1.0f, 0.0f}, {50.0f, 2.0f, 1.0f}, 7.0f);
-    const EntityId above = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId above = make(desk, EntityKind::PointLight);
     CHECK_NEAR(
         at(desk, above),
         glm::vec3(50.0f, 1.0f, 0.0f) + glm::normalize(glm::vec3(0.0f, 1.0f, 1.0f)) * 7.0f,
@@ -133,7 +135,7 @@ TEST("a new entity stands on the first surface the view looks at, in front of a 
     look(desk, {190.0f, 6.0f, 0.0f}, {200.0f, 6.0f, 0.0f});
     CHECK_NEAR(placeOf(EntityKind::Cube), glm::vec3(199.5f, 6.5f, 0.0f), 1e-4f);
     CHECK_NEAR(placeOf(EntityKind::Character), glm::vec3(199.7f, 6.0f, 0.0f), 1e-4f);
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId lamp = make(desk, EntityKind::PointLight);
     const float bulb    = desk.scene().get<Light>(lamp).sourceRadius;
     CHECK_NEAR(at(desk, lamp), glm::vec3(200.0f - bulb, 6.0f, 0.0f), 1e-4f);
     look(desk, {190.0f, 3.0f, 0.0f}, {200.0f, 0.3f, 0.0f});
@@ -155,7 +157,7 @@ TEST("a camera takes the view's pose and is the game's only when the scene has n
     Scene& scene = desk.scene();
     look(desk, {4.0f, 3.0f, 9.0f}, {0.0f, 0.0f, 0.0f});
 
-    const EntityId first = createEntity(desk.ec, EntityKind::Camera);
+    const EntityId first = make(desk, EntityKind::Camera);
     CHECK(at(desk, first) == desk.state.shell.viewAim.ray.origin);
     CHECK_NEAR(
         Math::computeForward(scene.get<Transform>(first).rotation),
@@ -163,15 +165,15 @@ TEST("a camera takes the view's pose and is the game's only when the scene has n
         1e-5f
     );
     CHECK(scene.get<Camera>(first).active);
-    const EntityId second = createEntity(desk.ec, EntityKind::Camera);
+    const EntityId second = make(desk, EntityKind::Camera);
     CHECK(!scene.get<Camera>(second).active);
 
-    const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
-    const EntityId sea    = createEntity(desk.ec, EntityKind::Sea);
+    const EntityId ground = make(desk, EntityKind::Terrain);
+    const EntityId sea    = make(desk, EntityKind::Sea);
     CHECK(at(desk, ground) == glm::vec3(0.0f));
     CHECK(at(desk, sea) == glm::vec3(0.0f));
 
-    const EntityId child = createEntity(desk.ec, EntityKind::PointLight, second);
+    const EntityId child = make(desk, EntityKind::PointLight, second);
     CHECK(scene.get<Hierarchy>(child).parent() == second);
     CHECK(at(desk, child) == glm::vec3(0.0f));
     undo(desk.ec);
@@ -186,7 +188,7 @@ TEST("a new water lies a little over what is below it wherever the view looks, a
     openProject();
     Scene& scene = desk.scene();
     const auto lies = [&] {
-        const float height = at(desk, createEntity(desk.ec, EntityKind::Water)).y;
+        const float height = at(desk, make(desk, EntityKind::Water)).y;
         undo(desk.ec);
         return height;
     };
@@ -197,7 +199,7 @@ TEST("a new water lies a little over what is below it wherever the view looks, a
     look(desk, {0.0f, 6.0f, 8.0f}, {0.0f, 1.0f, 0.0f});
     CHECK_NEAR(lies(), 1.05f, 1e-4f);
 
-    const EntityId water = createEntity(desk.ec, EntityKind::Water);
+    const EntityId water = make(desk, EntityKind::Water);
     CHECK(scene.get<Rigidbody>(water).motion == Physics::Motion::Static);
     const Collider& ice = scene.get<Collider>(water);
     REQUIRE(ice.parts.size() == 1u);
@@ -212,9 +214,9 @@ TEST("primitives share one mesh and one material, and one given its own material
     openProject();
     Scene& scene = desk.scene();
     ResourceManager& resources = desk.resources();
-    const EntityId a = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId b = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId c = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId a = make(desk, EntityKind::Cube);
+    const EntityId b = make(desk, EntityKind::Cube);
+    const EntityId c = make(desk, EntityKind::Cube);
     const MaterialHandle shared = scene.get<Mesh>(a).material;
     CHECK(scene.get<Mesh>(b).mesh == scene.get<Mesh>(a).mesh);
     CHECK(scene.get<Mesh>(c).mesh == scene.get<Mesh>(a).mesh);
@@ -273,9 +275,9 @@ TEST("Create gives each physics entity the shape and the look that it needs, in 
     Desk& desk = bench.desk;
     openProject();
     Scene& scene = desk.scene();
-    const EntityId cube  = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId block = createEntity(desk.ec, EntityKind::StaticBody);
-    const EntityId zone  = createEntity(desk.ec, EntityKind::Trigger);
+    const EntityId cube  = make(desk, EntityKind::Cube);
+    const EntityId block = make(desk, EntityKind::StaticBody);
+    const EntityId zone  = make(desk, EntityKind::Trigger);
     for (const EntityId body : {block, zone}) {
         REQUIRE(scene.has<Rigidbody>(body));
         CHECK(scene.get<Rigidbody>(body).motion == Physics::Motion::Static);
@@ -291,7 +293,7 @@ TEST("Create gives each physics entity the shape and the look that it needs, in 
     CHECK(!scene.has<Mesh>(zone));
 
     desk.state.document.commands.endGesture();
-    const EntityId walker = createEntity(desk.ec, EntityKind::Character);
+    const EntityId walker = make(desk, EntityKind::Character);
     REQUIRE(scene.has<Collider>(walker));
     const ColliderPart& capsule = scene.get<Collider>(walker).parts[0];
     const Hierarchy* link = scene.tryGet<Hierarchy>(walker);
@@ -322,10 +324,10 @@ TEST("Drop to Ground rests what is selected on the surface that shows below it o
     Scene& scene = desk.scene();
     slab(desk, 1.0f);
     look(desk, {30.0f, 20.0f, 0.0f}, {30.0f, 30.0f, 0.0f}, 5.0f);
-    const EntityId high = createEntity(desk.ec, EntityKind::Cube);
-    const EntityId bulb = createEntity(desk.ec, EntityKind::Sphere, high);
+    const EntityId high = make(desk, EntityKind::Cube);
+    const EntityId bulb = make(desk, EntityKind::Sphere, high);
     look(desk, {5.0f, 600.0f, 5.0f}, {5.0f, 610.0f, 5.0f}, 5.0f);
-    const EntityId over = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId over = make(desk, EntityKind::Cube);
     // Its middle is under the slab's top.
     const EntityId sunk     = block(desk, {-5.0f, 0.9f, -5.0f}, glm::vec3(1.0f));
     const glm::vec3 highWas = at(desk, high);
@@ -343,7 +345,7 @@ TEST("Drop to Ground rests what is selected on the surface that shows below it o
     CHECK(at(desk, high) == highWas);
     CHECK(at(desk, over).y > 600.0f);
 
-    const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
+    const EntityId ground = make(desk, EntityKind::Terrain);
     desk.state.document.commands.endGesture();
     scene.get<Transform>(ground).position = {0.0f, 3.0f, 0.0f};
     desk.state.document.selection.select(over);
@@ -366,8 +368,8 @@ TEST("Drop to Ground rests what is selected on the surface that shows below it o
     }
 
     // A level that is one mesh, whose beam lies on the crate, still has its floor below: 5 m up, under a beam at 8.
-    const EntityId level = block(desk, {60.0f, 0.0f, 0.0f}, glm::vec3(1.0f));
-    const EntityId crate = block(desk, {60.0f, 7.5f, 0.0f}, glm::vec3(1.0f));
+    const EntityId level  = block(desk, {60.0f, 0.0f, 0.0f}, glm::vec3(1.0f));
+    const EntityId crate  = block(desk, {60.0f, 7.5f, 0.0f}, glm::vec3(1.0f));
     const MeshAsset& cube = desk.resources().get(scene.get<Mesh>(level).mesh);
     MeshAsset both;
     for (const float center : {4.5f, 8.5f}) {
@@ -395,7 +397,7 @@ TEST("the first Create of a shape takes its file into the project, so that a sce
     Bench bench;
     Desk& desk = bench.desk;
     ResourceManager& resources = desk.resources();
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId cube = make(desk, EntityKind::Cube);
     const std::string file = EngineShapes::CUBE;
     CHECK(readText(root / file) == readText(AssetFolder::engine().resolve(file)));
     CHECK(fs::exists(root / EngineDefaults::MATERIAL));
@@ -409,12 +411,12 @@ TEST("the first Create of a shape takes its file into the project, so that a sce
     CHECK(mesh.name() == AssetName::mesh(file, 0));
     CHECK_NEAR(mesh.bounds.min, glm::vec3(-0.5f), 1e-5f);
 
-    const EntityId sphere = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId sphere = make(desk, EntityKind::Sphere);
     CHECK(readText(root / EngineShapes::SPHERE) == own);
     CHECK_NEAR(resources.get(desk.scene().get<Mesh>(sphere).mesh).bounds.max, glm::vec3(1.0f), 1e-4f);
 
-    createEntity(desk.ec, EntityKind::Character);
-    createEntity(desk.ec, EntityKind::Plane);
+    make(desk, EntityKind::Character);
+    make(desk, EntityKind::Plane);
     const std::string path = (root / Roots::Folder::scenes / "shapes.json").string();
     REQUIRE(SceneSerializer::save(desk.scene(), resources, path));
     Scene opened;
@@ -449,7 +451,7 @@ TEST("a ready-made effect comes as a prefab of the project's own, with all that 
         }
     };
     for (const EntityKind kind : {EntityKind::Campfire, EntityKind::Torch, EntityKind::Smoke, EntityKind::Explosion}) {
-        const EntityId effect = createEntity(desk.ec, kind);
+        const EntityId effect = make(desk, kind);
         REQUIRE(static_cast<bool>(effect));
         const std::string file = scene.get<PrefabInstance>(effect).source;
         const auto prefab = Prefab::document(file);
@@ -472,5 +474,5 @@ TEST("a ready-made effect comes as a prefab of the project's own, with all that 
 
     // The project's own file at the path of an effect stays: here the torch is a plume of smoke.
     writeText(root / "prefabs/effects/torch.json", readText(root / "prefabs/effects/smoke.json"));
-    CHECK(scene.has<ParticleEmitter>(createEntity(desk.ec, EntityKind::Torch)));
+    CHECK(scene.has<ParticleEmitter>(make(desk, EntityKind::Torch)));
 }

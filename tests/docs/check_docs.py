@@ -217,8 +217,8 @@ BRITISH = re.compile(r'''(?x) (?:un|re|de|kilo|centi|milli|non|pre|sub|over|unde
       |kerb|pavement)s?
 )''')
 NAME_PART = re.compile(r'[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+')
-# Names as their authors published them, which a project's art keeps.
-AUTHORS_NAMES = ('brick_pavement_02', 'old_tyre', 'Old Tyre', 'large_grey_tiles', 'Large Grey Tiles', 'Brick Pavement 02')
+# Names as their authors published them, which a project's art keeps, and a word of the Agent Client Protocol.
+AUTHORS_NAMES = ('"cancelled"', 'brick_pavement_02', 'old_tyre', 'Old Tyre', 'large_grey_tiles', 'Large Grey Tiles', 'Brick Pavement 02')
 # A project's folder in the tree: an example's, a template's or one the tests read.
 PROJECTS = re.compile(r'(?:examples|templates|tests/projects)/[^/]+/')
 # Third-party code in the tree.
@@ -1187,8 +1187,9 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
 
     def test_only_the_named_walkers_include_every_scene_component(self):
         # Each of them compiles again when any component changes (docs/tools/building.md, "What a change rebuilds").
-        walkers = {'src/editor/undo/component_commands.cpp', 'src/editor/undo/entity_snapshot.cpp',
-                   'src/editor/undo/prefab_overrides.cpp', 'tests/io/scenes.cpp'}
+        walkers = {'src/editor/agent/agent_components.cpp', 'src/editor/undo/component_commands.cpp',
+                   'src/editor/undo/entity_snapshot.cpp', 'src/editor/undo/prefab_overrides.cpp', 'tests/io/examples.cpp',
+                   'tests/io/scenes.cpp'}
         files = source_files('src', 'app', 'tests', 'examples', 'templates')
         found = {p.relative_to(ROOT).as_posix() for p in files if 'io/scene/scene_component_types.h' in includes(p)}
         self.assertEqual(found, walkers)

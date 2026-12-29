@@ -1,4 +1,4 @@
-#include "panels/console/log_tail.h"
+#include "log_tail.h"
 
 #include <algorithm>
 #include <fstream>

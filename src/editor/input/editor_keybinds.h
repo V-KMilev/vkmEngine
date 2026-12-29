@@ -44,6 +44,7 @@ struct KeyBind {
     ROW(toggleRenderSettings, "Windows & Panels",                "Render Settings",  Platform::Key::Digit4,       KEY_MOD_CTRL) \
     ROW(toggleTerrain,        "Windows & Panels",                "Toggle Terrain",   Platform::Key::Digit5,       KEY_MOD_CTRL) \
     ROW(showConsole,          "Windows & Panels",                "Console",          Platform::Key::Digit6,       KEY_MOD_CTRL) \
+    ROW(toggleChat,           "Windows & Panels",                "Toggle AI Chat",   Platform::Key::Digit7,       KEY_MOD_CTRL) \
     ROW(openPreferences,      "Windows & Panels",                "Preferences",      Platform::Key::Comma,        KEY_MOD_CTRL) \
     ROW(deleteEntity,         "Entity",                          "Delete",           Platform::Key::Delete,       KEY_MOD_NONE) \
     ROW(deselect,             "Entity",                          "Deselect",         Platform::Key::Escape,       KEY_MOD_NONE) \

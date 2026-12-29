@@ -62,8 +62,9 @@ struct ProjectView {
     static constexpr int GRID_Y = 2;
     static constexpr int GRID_Z = 4;
 
-    bool    open = false;  ///< False on the start screen.
-    Project saved;         ///< project.json as last read or written.
+    bool    open   = false;  ///< False on the start screen.
+    bool    codeIn = true;   ///< False when the last build of the game's code could not be loaded.
+    Project saved;           ///< project.json as last read or written.
 
     uint64_t fileHash = 0;  ///< The hash of that project.json.
 

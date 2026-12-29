@@ -10,6 +10,7 @@
 
 #include "ecs/scene.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/value_widgets.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -373,4 +374,30 @@ TEST("a range's low end pulled past its high one stops at it, and does not move 
     pullLow(none);
     CHECK(none.min == 0.0f);
     CHECK(none.max == 0.0f);
+}
+
+TEST("a long tip stands on several lines") {
+    Pointer pointer;
+    applyEditorTheme(1.0f);
+    const auto tipSize = [&](const std::string& words) {
+        Seen button;
+        const auto draw = [&] {
+            ImGui::Button("Reset");
+            button.look();
+            itemTip("%s", words.c_str());
+        };
+        pointer.frame(draw);
+        // A few long frames without movement last longer than the tooltip's delay.
+        ImGui::GetIO().DeltaTime = 0.25f;
+        pointer.moveTo({button.center().x, button.center().y});
+        for (int rest = 0; rest < 4; ++rest) pointer.frame(draw);
+        const ImGuiWindow* tip = childWindow("##Tooltip");
+        REQUIRE(tip);
+        return tip->Size;
+    };
+    const std::string words = "Puts every value of the card back to its default. ";
+    const ImVec2 once      = tipSize(words);
+    const ImVec2 fourTimes = tipSize(words + words + words + words);
+    CHECK(fourTimes.x < once.x * 2.0f);
+    CHECK(fourTimes.y > once.y * 1.5f);
 }

@@ -6,7 +6,9 @@
 #include <imgui.h>
 
 #include "activity.h"
+#include "agent/agent_door.h"
 #include "actions/asset_users.h"
+#include "chat/chat.h"
 #include "core/system.h"
 #include "editor_state.h"
 #include "session/project/build_controller.h"
@@ -24,6 +26,7 @@
 #include "overlays/gizmo/gizmo_overlay.h"
 #include "overlays/viewport_toolbar.h"
 #include "overlays/terrain_tool_overlay.h"
+#include "panels/chat_panel.h"
 #include "panels/console/console_panel.h"
 #include "panels/preferences_panel.h"
 #include "chrome/start_screen.h"
@@ -373,6 +376,9 @@ class EditorSystem : public System {
         UnsavedChangesDialog m_unsavedChanges;
         ConsolePanel         m_console;
         PreferencesPanel     m_preferences;
+        AgentDoor            m_agents;
+        Chat                 m_chat;
+        ChatPanel            m_chatPanel;
 
         EditorState        m_state;
         NavigationAxes     m_navigationAxes;

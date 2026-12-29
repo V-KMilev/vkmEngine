@@ -14,6 +14,7 @@
 #include "ui/editor_keys.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 
 namespace Vkm::Engine::PlaybackBar {
 
@@ -71,7 +72,7 @@ void drawSpeed(Clock& clock, const char* text, ImVec2 size) {
     const ImVec4& ink  = speed != 1.0f ? EditorStyle::WARNING : rest;
     const float textY  = at.y + (size.y - ImGui::GetTextLineHeight()) * 0.5f;
     dl->AddText(ImVec2(at.x + EditorStyle::px(EditorStyle::PAD), textY), ImGui::GetColorU32(ink), text);
-    ImGui::SetItemTooltip("Playback speed; the game's own time scale is untouched");
+    itemTip("Playback speed; the game's own time scale is untouched");
     if (ImGui::BeginPopup("##Speeds")) {
         for (const float choice : SPEEDS) {
             if (ImGui::MenuItem(speedLabel(choice).buf, nullptr, choice == speed)) clock.setHostScale(choice);

@@ -15,6 +15,7 @@
 #include "resource/resource_manager.h"
 #include "toasts.h"
 #include "ui/asset/asset_drag.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 
 namespace Vkm::Engine {
@@ -107,8 +108,8 @@ bool pickAsset(
         chosen = slotTiles(TYPE, previews, resources, tiles);
         ImGui::EndCombo();
     }
-    if (current) ImGui::SetItemTooltip("%s", current->name().c_str());
-    if (lost) ImGui::SetItemTooltip("%s", ref.missingName.str().c_str());
+    if (current) itemTip("%s", current->name().c_str());
+    if (lost) itemTip("%s", ref.missingName.str().c_str());
 
     bool picked = false;
     if (ImGui::BeginDragDropTarget()) {

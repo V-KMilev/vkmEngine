@@ -73,7 +73,7 @@ A word of two or three letters has to stand alone, as in `wall_ao.png`. What sta
 
 A key that no setting has is reported, and the default is used. The editor writes the file for **Coarser Copies** on the Mesh card and for a file of clips, and deletes it when every setting is back at its default. The other settings of an image and the markers of a clip you write by hand. A file that does not parse is left as it is, and the log says so: mend it by hand.
 
-**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
+**`<name>.material`** is a material made in the editor. It holds the values by field and the maps by name, and [the list of them](../reference/materials.md) is all you need to write one by hand. A model's own materials are parts of the model. They are read from it, so they follow a new export, and the editor does not change them. **Edit a Copy** on the Mesh card makes a `.material` from one and gives it to the entity. **Copy to Edit** in the material's window makes one that no entity uses yet.
 
 **`<name>.terrain`** is a terrain ([terrain](../terrain.md#the-asset)).
 
@@ -124,7 +124,7 @@ Source art stays behind, and so do `.import`, `.material` and `.terrain` files. 
 
 ## The engine's own files
 
-The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder.
+The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder. What only the engine and the editor read, such as the fonts and the sounds of the weather, lies in `assets/engine/`. `assets/README.md` says what each folder is for.
 
 **A default that a scene names is the project's own copy.** The shapes of the **Create** menu (`assets/meshes/`) and the default material (`assets/materials/default.material`) are copied into the project, at the same path, the first time a scene uses one. So a project holds every file that its scenes name, and you may change the copy. A file that the project already has at that path is left alone.
 

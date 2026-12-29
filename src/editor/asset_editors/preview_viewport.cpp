@@ -18,6 +18,7 @@
 #include "preview/preview_assets.h"
 #include "preview/preview_cache.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 
 namespace Vkm::Engine {
@@ -110,7 +111,7 @@ void PreviewViewport::draw(
     drawPictureOrWait(tex, origin, extent);
     if (hovered && !ImGui::IsItemActive()) {
         const KeyLabel frames = keyLabel(ec.state.person.prefs.keybinds.frame);
-        ImGui::SetItemTooltip(
+        itemTip(
             "Drag to orbit, middle-drag or Shift-drag to pan, wheel to zoom, %s to frame",
             frames.buf
         );
@@ -194,7 +195,7 @@ void PreviewViewport::drawStrip(glm::vec2 corner) {
         }
         ImGui::EndCombo();
     } else {
-        ImGui::SetItemTooltip("What it stands on: the studio dark or gray, or the scene's sky and sun");
+        itemTip("What it stands on: the studio dark or gray, or the scene's sky and sun");
     }
 
     ImGui::SameLine(0.0f, EditorStyle::px(EditorStyle::TIGHT));
@@ -206,7 +207,7 @@ void PreviewViewport::drawStrip(glm::vec2 corner) {
         sliderFloat(&m_framing.lightYawDeg, {"##swing", -180.0f, 180.0f, 0.0f, "%.0f deg"});
         ImGui::EndCombo();
     } else {
-        ImGui::SetItemTooltip("Swing the studio's lights round the preview");
+        itemTip("Swing the studio's lights round the preview");
     }
     ImGui::PopStyleColor(2);
 }

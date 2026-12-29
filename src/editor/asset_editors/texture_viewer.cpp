@@ -19,6 +19,7 @@
 #include "resource/asset/texture_params.h"
 #include "system/render/editor_render_hooks.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -182,7 +183,7 @@ void TextureViewer::drawDetails(EditorContext& ec) {
         if (shown) ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::ACCENT);
         if (ImGui::Button(CHANNELS[c], ImVec2(EditorStyle::px(CHANNEL_BUTTON), 0.0f))) m_channels[c] = !shown;
         if (shown) ImGui::PopStyleColor(2);
-        ImGui::SetItemTooltip("%s", CHANNEL_TIPS[c]);
+        itemTip("%s", CHANNEL_TIPS[c]);
     }
     if (ImGui::Button("Fit", ImVec2(-1.0f, 0.0f))) {
         m_zoom   = 0.0f;

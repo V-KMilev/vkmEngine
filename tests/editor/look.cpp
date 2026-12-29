@@ -23,7 +23,7 @@
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("the editor's text is Geist, and still draws the Cyrillic and the Greek it drew in Roboto, and a compiler's output is in letters of one width") {
+TEST("the editor's text is Geist, and still draws the Cyrillic and the Greek it drew in Roboto, and what programs write is in letters and signs of one width") {
     Pointer pointer;
     loadEditorFonts();
 
@@ -37,13 +37,21 @@ TEST("the editor's text is Geist, and still draws the Cyrillic and the Greek it 
     // A Latin letter, one with a stroke, the Cyrillic Zhe and small Ya, and the Greek Omega, which Geist does not have.
     const ImWchar letters[] = {0x0041, 0x0142, 0x0416, 0x044F, 0x03A9};
     for (ImFont* face : {text, heading, code}) {
-        REQUIRE(face->Sources.Size == 2);
+        // The third holds the icons that stand for the signs an agent writes.
+        REQUIRE(face->Sources.Size == 3);
         CHECK(std::string(face->Sources[0]->Name).rfind("Geist", 0) == 0);
-        CHECK(std::string(face->Sources[1]->Name).rfind("Roboto-", 0) == 0);
+        CHECK(std::string(face->Sources[1]->Name).rfind(face == code ? "JuliaMono-" : "Roboto-", 0) == 0);
         for (const ImWchar letter : letters) CHECK(face->IsGlyphInFont(letter));
     }
     const auto width = [&](const char* line) { return code->CalcTextSizeA(EditorStyle::REFERENCE_FONT_SIZE, FLT_MAX, 0.0f, line).x; };
     CHECK(width("iiii il;.") == width("    ^~~WM"));
+    // What an agent draws in its terminal: frames, blocks, dots of Braille, stars that turn, arrows and marks.
+    const ImWchar signs[] = {0x2500, 0x256D, 0x2588, 0x259B, 0x2839, 0x28FF, 0x2722, 0x2733, 0x2736, 0x273B, 0x273D, 0x23BF, 0x23F5, 0x25D0, 0x25EF, 0x276F, 0x2315, 0x2714};
+    ImFontBaked* baked = code->GetFontBaked(EditorStyle::REFERENCE_FONT_SIZE);
+    for (const ImWchar sign : signs) {
+        CHECK(baked->FindGlyphNoFallback(sign) != nullptr);
+        CHECK(baked->GetCharAdvance(sign) < baked->GetCharAdvance('0') * 1.01f);
+    }
     EditorStyle::setHeadingFont(nullptr);
     EditorStyle::setCodeFont(nullptr);
 }

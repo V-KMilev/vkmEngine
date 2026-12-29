@@ -7,18 +7,22 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include "window_names.h"
+#include "agent/mcp_server.h"
 #include "core/system.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
 #include "ui/editor_keys.h"
 #include "ui/editor_dialogs.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/rows.h"
 
 #include "view/camera_controller_system.h"
@@ -29,11 +33,14 @@ namespace {
 
 constexpr float KEY_BUTTON = 120.0f;  ///< In design pixels. "Press key..." fits in it.
 
+constexpr const char* AGENTS_HELP = "https://vkmengine.com/docs/editor/agents/#connect-one-from-outside";  ///< On the web: docs/editor/agents.md, "Connect one from outside".
+
 constexpr SettingsPage PAGES[] = {
     {"Camera", EditorIcon::Camera},
     {"Gizmo", EditorIcon::Move},
     {"Display", EditorIcon::Display},
     {"Keys & Mouse", EditorIcon::Keyboard},
+    {"AI Agents", EditorIcon::Terminal},
 };
 static_assert(std::size(PAGES) == static_cast<size_t>(PreferencesPage::Count), "a rail row for every page");
 
@@ -142,7 +149,8 @@ void PreferencesPanel::draw(EditorContext& ec) {
             drawKeybinds(state);
             footer.button = "Reset to Defaults";
             break;
-        case PreferencesPage::Count: break;
+        case PreferencesPage::Agents: drawAgentsPage(state); break;
+        case PreferencesPage::Count:  break;
     }
     // No shortcut works while a row waits, so stop waiting when the row is not on the screen.
     if (m_page != PreferencesPage::KeysAndMouse) m_wait.stop();
@@ -190,6 +198,34 @@ void PreferencesPanel::drawDisplayPage(EditorState& state) {
     });
 }
 
+void PreferencesPanel::drawAgentsPage(EditorState& state) {
+    Rows<Preferences> rows(state.person.prefs, {}, nullptr);
+    rows.row<&Preferences::letAgentsIn>();
+    if (!state.project.open) {
+        cardNote(Note::Info, "Open a project first: an agent works in the one that is open here.");
+        return;
+    }
+    if (actionButton("Open the AI Chat", ButtonRole::Plain, buttonWidth("Open the AI Chat"))) showWindow(state, EditorWindow::Chat);
+    ImGui::Spacing();
+    ImGui::TextWrapped("For an agent in its own window, turn on Let Agents In and give it this MCP server:");
+    // A path of Linux may hold bytes that are no text.
+    const std::string server  = toolServerConfig(toolServer()).dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+    const ImGuiChildFlags box = ImGuiChildFlags_FrameStyle | ImGuiChildFlags_AutoResizeY;
+    ImGui::BeginChild("##server", ImVec2(0.0f, 0.0f), box, ImGuiWindowFlags_HorizontalScrollbar);
+    EditorStyle::pushCodeFont();
+    ImGui::TextUnformatted(server.c_str());
+    ImGui::PopFont();
+    ImGui::EndChild();
+    const bool copied = ImGui::GetTime() < m_copiedUntil;
+    if (actionButton(copied ? "Copied###copy" : "Copy###copy", ButtonRole::Plain, buttonWidth("Copied"))) {
+        ImGui::SetClipboardText(server.c_str());
+        m_copiedUntil = ImGui::GetTime() + Toasts::INFO_SECONDS;
+    }
+    ImGui::SameLine();
+    ImGui::TextLinkOpenURL("Where it goes, for each agent", AGENTS_HELP);
+    ImGui::TextWrapped("Then start the agent in the project's folder, and ask: which lamps are in the scene?");
+}
+
 void PreferencesPanel::drawKeybindRow(const EditorKeybinds& keybinds, const char* label, KeyBind& bind) {
     drawPropertyLabel(label);
     const KeyLabel key = keyLabel(bind);
@@ -205,7 +241,7 @@ void PreferencesPanel::drawKeybindRow(const EditorKeybinds& keybinds, const char
         ImGui::PushStyleColor(ImGuiCol_Text, EditorStyle::WARNING);
         ImGui::TextUnformatted("(!)");
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Also bound to:\n%s", others.c_str());
+        itemTip("Also bound to:\n%s", others.c_str());
     }
 
     if (!m_wait.waitsFor(label)) return;

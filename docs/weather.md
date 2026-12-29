@@ -77,4 +77,4 @@ push(entity(), 20.0f * dt * glm::vec3(here.wind.x, 0.0f, here.wind.y), worldPosi
 - `src/engine/ecs/settings/weather_settings.h` is what a scene asks for. The files named `weather_` beside it are one change of the weather, how it changes by itself, and what it leaves on the ground.
 - `src/engine/system/weather/` follows what is asked for. What it makes, the weather of the moment, is in `src/engine/core/frame/weather/`.
 - `src/backend/opengl/offline/gl_clouds.h`, `src/backend/opengl/pass/scene/gl_weather_pass.h` and `src/backend/opengl/frame/snow/` draw the clouds, what falls and what lies. [Inside the weather](weather/inside.md#key-files) names the rest.
-- `src/engine/system/audio/weather_sounds.h` plays the recordings, which lie in `assets/weather/`.
+- `src/engine/system/audio/weather_sounds.h` plays the recordings, which lie in `assets/engine/weather/`.

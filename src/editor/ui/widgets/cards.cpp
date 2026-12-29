@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -129,7 +130,7 @@ bool componentChip(const char* title, EditorIcon icon) {
     ImGui::SetCursorScreenPos(ImVec2(at.x + width - height, at.y));
     const bool removed = ImGui::InvisibleButton("##remove", ImVec2(height, height));
     const bool hot     = ImGui::IsItemHovered();
-    ImGui::SetItemTooltip("Remove %s", title);
+    itemTip("Remove %s", title);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 max(at.x + width, at.y + height);
@@ -211,7 +212,7 @@ bool foldRow(const char* label, bool& open, bool overridden, bool mixed) {
     ImGui::PushID(label);
     if (ImGui::InvisibleButton("##fold", ImVec2(width, height))) open = !open;
     ImGui::PopID();
-    if (mixed) ImGui::SetItemTooltip("%s", SOME_DIFFER);
+    if (mixed) itemTip("%s", SOME_DIFFER);
 
     const bool hovered = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -289,7 +290,7 @@ bool moreFold(int rows, bool overridden, bool mixed) {
         open = !open;
         storage->SetBool(id, open);
     }
-    if (mixed) ImGui::SetItemTooltip("%s", SOME_DIFFER);
+    if (mixed) itemTip("%s", SOME_DIFFER);
 
     const ImVec4& rest = overridden ? EditorStyle::ACCENT : EditorStyle::TEXT_SECONDARY;
     const ImVec4& hot  = overridden ? EditorStyle::ACCENT_HOV : EditorStyle::TEXT_LABEL;

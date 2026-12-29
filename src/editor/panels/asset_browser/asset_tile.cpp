@@ -33,6 +33,7 @@
 #include "ui/editor_context.h"
 #include "ui/editor_keys.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/surfaces.h"
 #include "ui/widgets/text_lines.h"
 
@@ -117,12 +118,12 @@ GpuTextureId tilePicture(const TileFrame& frame, const BrowserKind& kind, const 
 void drawTileTooltip(EditorContext& ec, const BrowserKind& kind, const AssetRow& row, bool orphan) {
     const char* name = shownName(row);
     if (!row.loaded) {
-        ImGui::SetTooltip("%s\nIn the project, not loaded: using it loads it", name);
+        itemTip("%s\nIn the project, not loaded: using it loads it", name);
         return;
     }
     const DetailText full = kind.detail(ec.frame.resources, row.key);
     const char* problem   = tileProblem(ec.frame.resources, kind.type, row);
-    ImGui::SetTooltip(
+    itemTip(
         "%s\n%s%s%s%s",
         name,
         full.buf,
@@ -233,7 +234,7 @@ void drawTileCaption(const TileFrame& frame, const BrowserKind& kind, const Asse
     } else {
         clippedLine(caption.c_str(), frame.face, !row.loaded);
     }
-    ImGui::SetItemTooltip("%s", shownName(row));
+    itemTip("%s", shownName(row));
 }
 
 } // namespace

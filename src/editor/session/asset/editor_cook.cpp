@@ -269,10 +269,10 @@ void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& lo
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
         if (!row) {
-            // Only a failure that is new is counted.
-            if (folder.failsStill(asset.name, rowUse(asset.type, asset.use))) continue;
-            if (!Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
-                ++found.failed;
+            const bool known = folder.failsStill(asset.name, rowUse(asset.type, asset.use));
+            if (known || !Cook::cookAsset(folder, asset.type, asset.name, asset.use)) {
+                found.failing.push_back(asset.name);
+                found.failed = found.failed || !known;
                 continue;
             }
             row = servingRow(folder, asset.type, asset.name, asset.use);
@@ -299,11 +299,32 @@ void EditorCook::applyLook(EditorCoreContext& ec, Found found) {
         ++m_filesRevision;
     }
     m_toReload = std::move(found.changed);
-    if (found.failed > 0) {
-        const std::string message = std::to_string(found.failed)
-            + " asset(s) changed on disk do not cook: the Console says why";
-        ec.state.shell.toasts.push(ToastKind::Error, message);
+    m_failing  = std::move(found.failing);
+    if (!found.failed && !m_failing.empty()) return;
+    Toasts& toasts = ec.state.shell.toasts;
+    toasts.dismiss(std::exchange(m_failingSays, {}));
+    if (m_failing.empty()) return;
+    m_failingSays = std::to_string(m_failing.size()) + " asset(s) changed on disk do not cook: the Console says why";
+    toasts.push(ToastKind::Error, m_failingSays);
+}
+
+std::vector<std::string> EditorCook::namesOf(AssetType type) const {
+    std::vector<std::string> table = AssetFolder::project().namesOf(type);
+    if (m_filesRevision == 0) return table;
+    std::vector<std::string> names;
+    const std::string assets = std::string(Roots::Folder::assets) + "/";
+    for (std::string& name : table) {
+        const std::string file = AssetName::fileOf(name);
+        const bool under = file.rfind(assets, 0) == 0;
+        if (!under || std::binary_search(m_files.begin(), m_files.end(), file)) names.push_back(std::move(name));
     }
+    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
+    for (const std::string& file : m_files) {
+        if (AssetName::kindOf(file) == type) names.push_back(file);
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
 }
 
 namespace {

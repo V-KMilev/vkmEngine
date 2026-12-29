@@ -33,7 +33,7 @@ TEST("while a world opens, no command and no key acts on the one it replaces, an
     Bench bench;
     Desk& desk = bench.desk;
     desk.state.project.open = true;
-    const EntityId made = EditorActions::createEntity(desk.ec, EntityKind::Empty);
+    const EntityId made = EditorActions::createEntity(desk.ec, EntityKind::Empty, {});
     desk.state.document.selection.select(made);
     REQUIRE(can(desk, C::Save));
     REQUIRE(can(desk, C::Undo));

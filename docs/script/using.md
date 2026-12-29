@@ -102,7 +102,7 @@ Before writing a second behavior, read [Time and pause](#time-and-pause).
 
 ## Behavior
 
-`BehaviorBase` (`system/script/behavior_base.h`) holds every hook and every call, and the comment at each says what it does. These are the rules that span several of them:
+`BehaviorBase` (`system/script/behavior_base.h`) holds every hook and every call, and the comment at each says what it does. For the exact form of a call, open the header: an SDK has the engine's headers in `include/`, and a source tree has them in `src/engine/`. These are the rules that span several of them:
 
 - **The services**, from `scene()` to `debugDraw()`, work in every hook and callback, and not in a constructor. Ask for them each time, as keeping one saves nothing.
 - **A game gets a part of some services.** `input()`, `clock()` and `net()` (`system/script/game_handles.h`) leave out what only the engine's programs may do. `window()` is read only: the window's mode, vsync and frame cap are the player's (`setPlayerSettings()`).
@@ -151,7 +151,7 @@ Three tick hooks, two timelines:
 6. **Within a frame `onUpdate` runs before `onRealtimeUpdate`**, and both see the same press: put a toggle in one of them.
 7. **In `onUpdate` a moving body, or what an `Animation` moves, stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
 8. **`clock()` is the game's clock.** It has `setPaused()`, `setTimeScale()` and `requestStep()`, and `isStopped()` says whether a pause, a menu or a time scale of 0 stops the game's time. The game's pause and the editor's are two: resuming one never resumes the other.
-9. **A world played alone begins as the player first sees it.** Its behaviors start behind the splash or the loading screen and run one frame there, as the loading waits for what they ask for. Then its time stands still until the screen begins to lift. In a network session the world is the server's and runs on behind the screen, so count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now. `onRealtimeUpdate` runs there too, as behind a pause, so an opening that it plays asks that first.
+9. **A world played alone begins as the player first sees it.** Its behaviors start behind the splash or the loading screen and run one frame there, as the loading waits for what they ask for. Then its time stands still until the screen begins to lift. In a network session the world is the server's and runs on behind the screen, so count a timer that the player must see by `playTime()`, a `double`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now. `onRealtimeUpdate` runs there too, as behind a pause, so an opening that it plays asks that first.
 
 Not supported: per-entity time scales, a nested pause stack, pausing single systems, behaviors in Edit mode.
 

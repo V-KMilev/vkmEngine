@@ -128,7 +128,7 @@ TEST("a scene with unsaved changes has a copy in the user's folder a minute on, 
         editor.frameOf(120.0f);
         CHECK(!std::filesystem::exists(copy));
 
-        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
+        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain, {});
         landName = desk.resources().get(desk.scene().get<Terrain>(ground).terrain).name();
         REQUIRE(desk.state.document.commands.isDirty());
         editor.frameOf(59.0f);
@@ -174,14 +174,14 @@ TEST("a crash's copy is offered when its scene opens or does not load, and Recov
     {
         Editor before(root);
         Desk& desk = before.desk;
-        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
+        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain, {});
         desk.session.save(desk.ec.frame, desk.state);
         const TerrainHandle land = desk.scene().get<Terrain>(ground).terrain;
         terrainFile = readText(Roots::resolveProjectPath(desk.resources().get(land).name()));
         REQUIRE(!terrainFile.empty());
 
         // No file of the project holds the second terrain and the material, which nothing in the scene uses.
-        const TerrainHandle moor = desk.scene().get<Terrain>(createEntity(desk.ec, EntityKind::Terrain)).terrain;
+        const TerrainHandle moor = desk.scene().get<Terrain>(createEntity(desk.ec, EntityKind::Terrain, {})).terrain;
         for (const TerrainHandle terrain : {land, moor}) {
             desk.resources().edit(terrain).heights[0] = 3.0f;
             desk.resources().commit(terrain);
@@ -250,7 +250,7 @@ TEST("a kept terrain that does not read is not dropped without a word: Recover s
     {
         Editor before(root);
         Desk& desk = before.desk;
-        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain);
+        const EntityId ground = createEntity(desk.ec, EntityKind::Terrain, {});
         desk.session.save(desk.ec.frame, desk.state);
         const TerrainHandle land = desk.scene().get<Terrain>(ground).terrain;
         desk.resources().edit(land).heights[0] = 3.0f;
@@ -277,7 +277,7 @@ TEST("a kept terrain that does not read is not dropped without a word: Recover s
     desk.session.save(desk.ec.frame, desk.state);
     REQUIRE(!desk.state.document.commands.isDirty());
     CHECK(holds(kept, "cut short"));
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     after.frameOf(60.0f);
     CHECK(holds(kept, "cut short"));
     after.offered();
@@ -289,7 +289,7 @@ TEST("a copy not answered is kept and offered again, whatever the editor saves, 
     const std::filesystem::path root = openProject();
     {
         Editor before(root);
-        createEntity(before.desk.ec, EntityKind::Cube);
+        createEntity(before.desk.ec, EntityKind::Cube, {});
         before.frameOf(60.0f);
     }
     Editor after(root);
@@ -304,7 +304,7 @@ TEST("a copy not answered is kept and offered again, whatever the editor saves, 
     pointer.frame([&] { desk.drawDialogs(); });
     desk.session.leaveCopy(desk.ec.frame, desk.state, false);
     CHECK(holds(after.copy(), kept));
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     after.frameOf(60.0f);
     CHECK(holds(after.copy(), kept));
     CHECK(SceneRecovery::copiesOf(after.copy()).size() == 2u);
@@ -330,7 +330,7 @@ TEST("a scene never saved is offered back where the project opens on its entry s
     {
         Editor before(root);
         before.openNew();
-        createEntity(before.desk.ec, EntityKind::Cube);
+        createEntity(before.desk.ec, EntityKind::Cube, {});
         entities = before.desk.scene().entityCount();
         before.frameOf(60.0f);
         REQUIRE(std::filesystem::exists(before.copyOf({})));
@@ -343,7 +343,7 @@ TEST("a scene never saved is offered back where the project opens on its entry s
     CHECK(after.offered() == std::string());
 
     // The prompt was closed without an answer, and another scene was saved.
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     desk.session.save(desk.ec.frame, desk.state);
     REQUIRE(!desk.state.document.commands.isDirty());
     CHECK(holds(after.copyOf({}), kept));
@@ -351,7 +351,7 @@ TEST("a scene never saved is offered back where the project opens on its entry s
     // A new scene is not the one that the crash left. That one is offered, and neither the new scene's changes nor its first save goes over the copy.
     after.openNew();
     CHECK(after.offered() == std::string());
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     after.frameOf(60.0f);
     CHECK(holds(after.copyOf({}), kept));
     const std::string second = (root / Roots::Folder::scenes / "second.json").string();
@@ -375,7 +375,7 @@ TEST("a project that opens offers its entry scene's copy, and names each other s
         Editor before(root);
         Desk& desk = before.desk;
         desk.session.saveAs(desk.ec.frame, desk.state, (root / scene).string());
-        createEntity(desk.ec, EntityKind::Cube);
+        createEntity(desk.ec, EntityKind::Cube, {});
         before.frameOf(60.0f);
     }
     const auto namedOver = [&](const std::string& entryScene) {
@@ -421,7 +421,7 @@ TEST("an offer goes with its project: opened under it, another shows none, and t
     const std::filesystem::path one = projectOf("one");
     {
         Editor before(one);
-        createEntity(before.desk.ec, EntityKind::Cube);
+        createEntity(before.desk.ec, EntityKind::Cube, {});
         before.frameOf(60.0f);
     }
     Bench bench;
@@ -459,7 +459,7 @@ TEST("a save that fails in part or whole leaves one copy of every change, under 
     const std::filesystem::path root = openProject();
     Editor editor(root);
     Desk& desk = editor.desk;
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     REQUIRE(createNewMaterial(desk.resources(), desk.state));
     editor.frameOf(60.0f);
     REQUIRE(std::filesystem::exists(editor.copy()));
@@ -476,7 +476,7 @@ TEST("a save that fails in part or whole leaves one copy of every change, under 
     CHECK(SceneRecovery::isUnsaved(editor.copy(), editor.file, desk.state.project.saved));
 
     // A folder stands where the file would be, so nothing can be written there.
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     const std::string taken = (root / Roots::Folder::scenes / "taken.json").string();
     std::filesystem::create_directories(std::filesystem::path(taken) / "in");
     desk.session.saveAs(desk.ec.frame, desk.state, taken);
@@ -491,7 +491,7 @@ TEST("a save that fails in part or whole leaves one copy of every change, under 
 TEST("Play keeps a copy of the unsaved changes before the game runs, and the minute goes on after Stop") {
     Editor editor(openProject());
     Desk& desk = editor.desk;
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     editor.frameOf(40.0f);
     REQUIRE(!std::filesystem::exists(editor.copy()));
     desk.startPlay();
@@ -499,12 +499,12 @@ TEST("Play keeps a copy of the unsaved changes before the game runs, and the min
     const std::string kept = readText(editor.copy());
 
     // What the game's world gets is not the person's work.
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     desk.session.updateRecoveryCopy(desk.ec.frame, desk.state, true);
     desk.session.leaveCopy(desk.ec.frame, desk.state, true);
     CHECK(holds(editor.copy(), kept));
     desk.stop();
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     editor.frameOf(20.0f);
     CHECK(!holds(editor.copy(), kept));
 }
@@ -523,7 +523,7 @@ TEST("an editor that ends without asking leaves a copy of the last edits, and Do
         changes.resolve(desk.ec, module);
         desk.ec.frame.sceneChange.update(desk.ec.frame);
     };
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     desk.session.leaveCopy(desk.ec.frame, desk.state, false);
     REQUIRE(std::filesystem::exists(editor.copy()));
 
@@ -534,7 +534,7 @@ TEST("an editor that ends without asking leaves a copy of the last edits, and Do
     CHECK(!desk.state.document.commands.isDirty());
     CHECK(!std::filesystem::exists(editor.copy()));
 
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     editor.seat(8);
     editor.frameOf(60.0f);
     REQUIRE(std::filesystem::exists(editor.copyOf({})));
@@ -599,7 +599,7 @@ TEST("a copy that one editor holds is not another's to take or delete until that
     std::filesystem::path copy;
     {
         Editor first(root);
-        createEntity(first.desk.ec, EntityKind::Cube);
+        createEntity(first.desk.ec, EntityKind::Cube, {});
         first.frameOf(60.0f);
         copy = first.copy();
         REQUIRE(std::filesystem::exists(copy));
@@ -614,8 +614,8 @@ TEST("a copy that one editor holds is not another's to take or delete until that
         second.desk.session.discardRecovery();
         second.recover(second.file);
         CHECK(second.desk.scene().entityCount() == 0u);
-        createEntity(second.desk.ec, EntityKind::Cube);
-        createEntity(second.desk.ec, EntityKind::Cube);
+        createEntity(second.desk.ec, EntityKind::Cube, {});
+        createEntity(second.desk.ec, EntityKind::Cube, {});
         second.frameOf(60.0f);
         second.desk.session.save(second.desk.ec.frame, second.desk.state);
         CHECK(!second.desk.state.document.commands.isDirty());
@@ -646,7 +646,7 @@ TEST("of the copies that crashes left of one scene the newest is offered, and Di
     std::filesystem::path first;
     for (int crash = 1; crash <= 3; ++crash) {
         Editor editor(root);
-        for (int i = 0; i < crash; ++i) createEntity(editor.desk.ec, EntityKind::Cube);
+        for (int i = 0; i < crash; ++i) createEntity(editor.desk.ec, EntityKind::Cube, {});
         editor.frameOf(60.0f);
         first = editor.copy();
         const std::filesystem::path made = SceneRecovery::copiesOf(first).front();
@@ -689,7 +689,7 @@ TEST("Recover names the files that changed since the crash, which a save then wr
         wood = desk.resources().get(made).name();
         desk.resources().edit(made).roughness = 0.25f;
         desk.resources().commit(made);
-        createEntity(desk.ec, EntityKind::Cube);
+        createEntity(desk.ec, EntityKind::Cube, {});
         before.frameOf(60.0f);
         writeText(root / wood, R"({"roughness": 0.75})");
         writeText(before.file, readText(before.file) + "\n");

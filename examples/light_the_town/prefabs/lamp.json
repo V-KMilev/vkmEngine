@@ -653,7 +653,7 @@
           },
           "stretch": 0.0,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.3,
           "turbulenceScale": 4.0,
           "wind": 1.0

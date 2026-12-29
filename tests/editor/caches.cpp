@@ -32,7 +32,7 @@ TEST("who uses an asset is one walk for the Assets panel and its window, held th
     ResourceManager& resources = desk.resources();
     const MaterialHandle first  = resources.add(MaterialAsset{}, "test:first");
     const MaterialHandle second = resources.add(MaterialAsset{}, "test:second");
-    const EntityId holder = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
+    const EntityId holder = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty, {});
     Mesh drawn;
     drawn.material = first;
     desk.scene().add(holder, drawn);

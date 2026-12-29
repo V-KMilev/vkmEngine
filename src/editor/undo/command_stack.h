@@ -11,6 +11,7 @@
 #include "ecs/entity.h"
 #include "resource/asset_type.h"
 #include "undo/command.h"
+#include "undo/composite_command.h"
 
 namespace Vkm::Engine {
 
@@ -50,15 +51,42 @@ class CommandStack {
          */
         void beginGesture() { m_gesture = Gesture::Begun; }
 
-        /**
-         * @brief End the gesture, so that nothing pushed later is merged into the top step.
-         *
-         * Call it once no mouse button is down and no widget is active.
-         */
+        /// End the gesture, so that nothing pushed later is merged into the top step.
         void endGesture() { m_gesture = Gesture::None; }
+
+        /**
+         * @brief End the gesture unless the same widget still makes it, such as a field that a value is typed into.
+         *
+         * Call it in every frame in which no mouse button is down.
+         *
+         * @param widget The id of the active one, or 0 for none.
+         */
+        void followWidget(uint32_t widget);
 
         /// Whether a gesture is open, which may change the world again before it ends.
         bool inGesture() const { return m_gesture != Gesture::None; }
+
+        /**
+         * @brief Gather every step that is pushed from now on into @p step, so that one undo takes all of them back.
+         *
+         * End it in the same frame, with endGroup() or dropGroup(). An open gesture ends.
+         *
+         * @param step It gets the steps.
+         */
+        void beginGroup(std::unique_ptr<CompositeCommand> step);
+
+        /// Push the step of beginGroup(), unless nothing was gathered.
+        void endGroup();
+
+        /**
+         * @brief Undo what was gathered since beginGroup(), and drop it.
+         *
+         * The history is then as it was before.
+         *
+         * @param scene The open world.
+         * @param state What else it may change.
+         */
+        void dropGroup(Scene& scene, EditorState& state);
 
         /**
          * @brief Undo the newest step, if there is one.
@@ -160,6 +188,9 @@ class CommandStack {
             return open ? m_live.undo.back().command.get() : nullptr;
         }
 
+        /// The step that undo() would take back, or null.
+        const Command* newest() const { return m_live.undo.empty() ? nullptr : m_live.undo.back().command.get(); }
+
         bool canUndo() const { return !m_live.undo.empty(); }
         bool canRedo() const { return !m_live.redo.empty(); }
 
@@ -232,9 +263,12 @@ class CommandStack {
         History                m_live;
         std::optional<History> m_parked;           ///< The history from before Play, while a play session runs.
         Gesture                m_gesture     = Gesture::None;
+        uint32_t               m_widget      = 0;  ///< The one of the last followWidget().
         uint64_t               m_revision    = 0;
         uint64_t               m_serials     = 0;  ///< The serial of the last step that changes the scene. None of those has 0.
         bool                   m_limitLogged = false;
+
+        std::unique_ptr<CompositeCommand> m_group;  ///< Gathers what is pushed, from beginGroup() on. Null outside a group.
 };
 
 } // namespace Vkm::Engine

@@ -9956,7 +9956,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -24252,7 +24252,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -35739,7 +35739,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -49603,7 +49603,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -60623,7 +60623,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -76165,7 +76165,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7
@@ -88627,7 +88627,7 @@
           },
           "stretch": 0.16,
           "texture": "",
-          "trailLength": 0.0,
+          "trailLength": 0.3,
           "turbulence": 0.4,
           "turbulenceScale": 0.8,
           "wind": 0.7

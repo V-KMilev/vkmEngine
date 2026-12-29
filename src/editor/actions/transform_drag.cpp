@@ -32,6 +32,9 @@ void TransformDrag::begin(const EditorCoreContext& ec, EntityId eye, bool scales
         m_dragged.push_back({id, *start, collider ? std::optional<Collider>(*collider) : std::nullopt});
     }
     m_active = true;
+    // The copy that Alt makes has opened one, and the drag is part of its step.
+    CommandStack& history = ec.state.document.commands;
+    if (!history.inGesture()) history.beginGesture();
 }
 
 void TransformDrag::place(EditorCoreContext& ec, const Dragged& dragged, const Transform& now) const {

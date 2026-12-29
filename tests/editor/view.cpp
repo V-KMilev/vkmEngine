@@ -185,7 +185,7 @@ TEST("Frame puts all that is selected in view, be it tiny or huge, and with noth
 
     std::vector<EntityId> cubes;
     for (const float x : {-10.0f, 14.0f}) {
-        cubes.push_back(createEntity(desk.ec, EntityKind::Cube));
+        cubes.push_back(createEntity(desk.ec, EntityKind::Cube, {}));
         desk.scene().get<Transform>(cubes.back()).position = {x, 2.0f, -30.0f};
     }
     desk.state.document.selection.select(cubes[0]);
@@ -220,7 +220,7 @@ TEST("Frame puts all that is selected in view, be it tiny or huge, and with noth
         return away;
     };
     for (const float side : {0.02f, 8.0f, 8000.0f}) {
-        const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
+        const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {});
         Transform& pose     = desk.scene().get<Transform>(cube);
         pose.position = place;
         pose.scale    = glm::vec3(side);
@@ -228,7 +228,7 @@ TEST("Frame puts all that is selected in view, be it tiny or huge, and with noth
     }
 
     // A lamp has no size. The view does not back away from it.
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight, {});
     desk.scene().get<Transform>(lamp).position = place;
     CHECK(framedFrom(lamp, 0.0f) > 0.5f);
     flying.view.setViewpoint(at(place + glm::vec3(0.0f, 0.0f, 0.5f)));
@@ -245,7 +245,7 @@ TEST("a scene a hundred times smaller or larger is framed, copied in and added t
         openProject();
         Desk& desk = flying.desk;
         desk.state.project.open = true;
-        const EntityId box = createEntity(desk.ec, EntityKind::Cube);
+        const EntityId box = createEntity(desk.ec, EntityKind::Cube, {});
         Transform& pose    = desk.scene().get<Transform>(box);
         pose.position = glm::vec3(4.0f, 2.0f, -30.0f) * scale;
         pose.scale    = glm::vec3(3.0f, 1.0f, 1.0f) * scale;
@@ -263,7 +263,7 @@ TEST("a scene a hundred times smaller or larger is framed, copied in and added t
         up.pitch = 1.0f;
         flying.view.setViewpoint(up);
         desk.state.shell.viewAim = flying.view.aim(desk.scene());
-        const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
+        const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight, desk.state.shell.viewAim);
         seen.lamp = desk.scene().get<Transform>(lamp).position / scale;
         return seen;
     };
@@ -281,7 +281,7 @@ TEST("a view that is held still, stood down or looking through a scene camera do
     Flying flying;
     openProject();
     Desk& desk = flying.desk;
-    const EntityId camera = createEntity(desk.ec, EntityKind::Camera);
+    const EntityId camera = createEntity(desk.ec, EntityKind::Camera, {});
     const Transform pose = desk.scene().get<Transform>(camera);
     const glm::vec3 eye(0.0f);
     flying.view.setViewpoint(at(eye));

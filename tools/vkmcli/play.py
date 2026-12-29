@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 
@@ -15,6 +16,9 @@ from .shell import die, note, run, say, show, stop
 # What a server says once it takes players (app/server/main.cpp).
 SERVING = "Serving '"
 
+# Makes the editor's program the server that an AI agent talks to (AGENT_FLAG, app/editor/main.cpp).
+AGENT = "--agent"
+
 
 def cmd_edit(args) -> int:
     """Build a project and open it in the editor, even when the build fails."""
@@ -22,6 +26,13 @@ def cmd_edit(args) -> int:
     if build_module(project, development(), jobs=args.jobs):
         say("the build failed; opening the editor on the module built last")
     return run([development().host("editor"), project.root])
+
+
+def cmd_mcp(args) -> int:
+    """Serve the AI agent that started this, which talks over the input and the output (docs/editor/agents.md)."""
+    project = describe(args.project)
+    # Named, because on Windows a program does not get a pipe otherwise.
+    return run([development().host("editor"), project.root, AGENT], stdin=sys.stdin, stdout=sys.stdout)
 
 
 def cmd_run(args) -> int:

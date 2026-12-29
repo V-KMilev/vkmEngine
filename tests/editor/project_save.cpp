@@ -52,7 +52,7 @@ TEST("File > Save writes the scene and project.json together, and the work is un
     desk.state.document.path = level;
     Project& project = desk.ec.frame.project;
     REQUIRE(!unsaved(desk.state, project));
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
     CHECK(!desk.state.project.unsaved(project));
     CHECK(unsaved(desk.state, project));
     project.tickRate     = 50;
@@ -80,7 +80,7 @@ TEST("a scene and a project.json changed outside the editor are written over by 
     desk.session.saveAs(desk.ec.frame, desk.state, level);
     REQUIRE(!unsaved(desk.state, desk.ec.frame.project));
 
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
     desk.ec.frame.project.tickRate = 50;
     const std::string scene   = readText(level) + "\n";
     const std::string project = readText(root / Project::FILE) + "\n";

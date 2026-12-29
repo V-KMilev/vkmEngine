@@ -18,6 +18,7 @@
 #include "editor_state.h"
 #include "ui/editor_dialogs.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -172,7 +173,7 @@ bool addedName(const char* id, const char* hint, std::string& typed, Taken&& tak
     ImGui::BeginDisabled(!canAdd);
     const bool pressed = actionButton("Add", ButtonRole::Plain, addWidth);
     ImGui::EndDisabled();
-    if (isTaken) ImGui::SetItemTooltip("'%s' is taken", typed.c_str());
+    if (isTaken) itemTip("'%s' is taken", typed.c_str());
     return canAdd && (entered || pressed);
 }
 
@@ -205,11 +206,11 @@ bool ProjectSettingsPanel::drawAction(InputAction& action, size_t index, const P
         InputBinding& binding = action.bindings[b];
         const bool below = binding.scale < 0.0f;
         if (ImGui::Button(((below ? "-" : "") + bindingName(binding) + "###key").c_str())) ImGui::OpenPopup("##binding");
-        if (std::abs(binding.scale) != 1.0f) ImGui::SetItemTooltip("Scale %g", binding.scale);
+        if (std::abs(binding.scale) != 1.0f) itemTip("Scale %g", binding.scale);
         bool removed = false;
         if (ImGui::BeginPopup("##binding")) {
             if (ImGui::MenuItem("Pushes Below Zero", nullptr, below)) binding.scale = -binding.scale;
-            ImGui::SetItemTooltip("axis() is negative while this key is down, as for S on Move/Forward and A on Move/Right");
+            itemTip("axis() is negative while this key is down, as for S on Move/Forward and A on Move/Right");
             removed = ImGui::MenuItem("Remove");
             ImGui::EndPopup();
         }
@@ -368,7 +369,7 @@ void ProjectSettingsPanel::drawFonts(EditorContext& ec, Project& project) {
     drawEntries(fonts, [&](size_t i) {
         ImGui::AlignTextToFramePadding();
         clippedLine(fonts[i].c_str(), ImGui::GetContentRegionAvail().x - removeRoom(), false);
-        ImGui::SetItemTooltip("%s", fonts[i].c_str());
+        itemTip("%s", fonts[i].c_str());
         const bool removed = removeButton("remove", "Remove this font");
         noteMissing(fonts[i], "no text draws in it.");
         return removed;

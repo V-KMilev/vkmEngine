@@ -21,8 +21,10 @@
 #include "editor_state.h"
 #include "resource/resource_manager.h"
 #include "ui/asset/asset_drag.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
@@ -47,30 +49,6 @@ namespace Vkm::Engine {
 
 namespace {
 
-std::vector<std::string> projectNames(
-    AssetType type,
-    const std::vector<std::string>& table,
-    const std::vector<std::string>& files,
-    bool walked
-) {
-    if (!walked) return table;
-    std::vector<std::string> names;
-    const std::filesystem::path folder = Roots::assets().lexically_relative(Roots::projectRoot());
-    const std::string assets = folder.generic_string() + "/";
-    for (const std::string& name : table) {
-        const std::string file = AssetName::fileOf(name);
-        const bool under = file.rfind(assets, 0) == 0;
-        if (!under || std::binary_search(files.begin(), files.end(), file)) names.push_back(name);
-    }
-    // The extension of a file tells its kind. A model file is not an asset itself: the table lists its parts.
-    for (const std::string& file : files) {
-        if (AssetName::kindOf(file) == type) names.push_back(file);
-    }
-    std::sort(names.begin(), names.end());
-    names.erase(std::unique(names.begin(), names.end()), names.end());
-    return names;
-}
-
 // Plus one, because 0 means never read.
 uint64_t namesAt(const EditorCook& cook) {
     return AssetFolder::project().namesRevision() + (cook.filesRevision() << 32) + 1;
@@ -83,12 +61,7 @@ const std::vector<std::string>& AssetBrowserPanel::libraryNames(EditorContext& e
     const EditorCook& cook = *ec.state.project.cook;
     const uint64_t now = namesAt(cook);
     if (m_libraryAt[at] != now) {
-        m_library[at]   = projectNames(
-            type,
-            AssetFolder::project().namesOf(type),
-            cook.files(),
-            cook.filesRevision() > 0
-        );
+        m_library[at]   = cook.namesOf(type);
         m_libraryAt[at] = now;
     }
     return m_library[at];
@@ -185,17 +158,17 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     if (kind) {
         flowTo(pillSize(kind->action.label).x);
         if (ImGui::Button(kind->action.label)) runVerb(ec, *kind);
-        ImGui::SetItemTooltip("%s", kind->action.hint);
+        itemTip("%s", kind->action.hint);
         if (m_kind == AssetType::Material) {
             constexpr const char* FROM_FOLDER = "From Folder...";
             flowTo(pillSize(FROM_FOLDER).x);
             if (ImGui::Button(FROM_FOLDER)) openMaterialFolder();
-            ImGui::SetItemTooltip("Build a material from each set of maps in a folder, named the usual way, and open the first");
+            itemTip("Build a material from each set of maps in a folder, named the usual way, and open the first");
         }
         constexpr const char* UNUSED = "Unused";
         flowTo(pillSize(UNUSED).x);
         toggleChip(UNUSED, &m_unusedOnly, EditorStyle::ACCENT);
-        ImGui::SetItemTooltip("Only what nothing in this scene uses");
+        itemTip("Only what nothing in this scene uses");
     }
 
     const float glyph   = ImGui::GetTextLineHeight();
@@ -218,7 +191,7 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
     drawEditorIcon(ImGui::GetWindowDrawList(), EditorIcon::Texture, center, glyph * 0.40f, ink);
     ImGui::SameLine(0.0f, gap);
     trackSlider("##tileSize", &m_cell, MIN_CELL, MAX_CELL, sizeWidth);
-    ImGui::SetItemTooltip("Tile size; Ctrl+wheel over the tiles too");
+    itemTip("Tile size; Ctrl+wheel over the tiles too");
 }
 
 void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
@@ -229,7 +202,7 @@ void AssetBrowserPanel::runVerb(EditorContext& ec, const BrowserKind& kind) {
             }
             break;
         case BrowserKind::Verb::NewTerrain:
-            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain);
+            EditorActions::createEntity(ec, EditorActions::EntityKind::Terrain, ec.state.shell.viewAim);
             break;
         case BrowserKind::Verb::ImportModel: ec.state.shell.requests.post(Request::ImportModel); break;
         case BrowserKind::Verb::ImportTexture:
@@ -320,7 +293,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         ImGui::TextUnformatted(prefab.caption.c_str());
         ImGui::EndDragDropSource();
     }
-    ImGui::SetItemTooltip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
+    itemTip("%s\nDrag it into the view, or double-click, to place one", prefab.path.c_str());
     if (faceHovered && !ec.input.playing && renameKeyPressed()) m_modals.openRename({}, {}, prefab.path);
     if (ImGui::BeginPopupContextItem("##tilectx")) {
         drawPrefabMenu(ec, prefab.path);
@@ -330,7 +303,7 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         EditorActions::placePrefab(ec, prefab.path, ec.state.shell.viewAim);
     }
     clippedLine(prefab.caption.c_str(), face, false);
-    ImGui::SetItemTooltip("%s", prefab.path.c_str());
+    itemTip("%s", prefab.path.c_str());
     ImGui::EndGroup();
     ImGui::PopID();
     return built;

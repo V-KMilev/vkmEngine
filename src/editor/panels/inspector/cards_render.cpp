@@ -22,6 +22,7 @@
 #include "io/asset/asset_names.h"
 #include "actions/asset_actions.h"
 #include "actions/component_actions.h"
+#include "ui/style/editor_tips.h"
 #include "undo/component_commands.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -108,14 +109,14 @@ void drawCard(Rows<Mesh>& c, CardContext& card) {
         bool fork = false;
         if (EditorActions::isOfModel(card.resources(), mesh.material)) {
             fork = ImGui::Button("Edit a Copy", ImVec2(whole, 0.0f));
-            ImGui::SetItemTooltip("The material is read from its model. The copy is a file of the project, and this entity is drawn in it.");
+            itemTip("The material is read from its model. The copy is a file of the project, and this entity is drawn in it.");
         } else {
             if (ImGui::Button("Edit Material", ImVec2(half, 0.0f))) {
                 card.state().shell.openAssetEditor(AssetType::Material, mesh.material.key);
             }
             ImGui::SameLine();
             fork = ImGui::Button("Duplicate", ImVec2(half, 0.0f));
-            ImGui::SetItemTooltip("Fork the material and edit the copy safely");
+            itemTip("Fork the material and edit the copy safely");
         }
         // After the card, which first pushes an undo step for anything else that changed.
         const EntityId id = card.id;

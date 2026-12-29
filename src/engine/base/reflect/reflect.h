@@ -171,7 +171,11 @@ bool same(const V& a, const V& b) {
 /// Copy every reflected field of @p from into @p into, whose other fields stay as they are.
 template<typename T>
 void copyFields(T& into, const T& from) {
-    const auto copy = [&](const auto&... field) { ((into.*(field.ptr) = from.*(field.ptr)), ...); };
+    const auto copyOne = [](auto& to, const auto& value) {
+        if constexpr (std::is_array_v<std::remove_reference_t<decltype(to)>>) std::copy(std::begin(value), std::end(value), std::begin(to));
+        else                                                                  to = value;
+    };
+    const auto copy = [&](const auto&... field) { (copyOne(into.*(field.ptr), from.*(field.ptr)), ...); };
     std::apply(copy, Traits<T>::fields());
 }
 
@@ -203,6 +207,17 @@ void clampField(M& member, float lo, float hi) {
 template<typename T>
 void clampToRanges(T& value) {
     const auto all = [&](const auto&... field) { (clampField(value.*(field.ptr), field.min, field.max), ...); };
+    std::apply(all, Traits<T>::fields());
+}
+
+/// Do as clampToRanges() with those fields of @p value alone that differ from @p was, so what was past its range before stays so.
+template<typename T>
+void clampChanges(T& value, const T& was) {
+    const auto clampOne = [](auto& member, const auto& before, float lo, float hi) {
+        if constexpr (IS_REFLECTED<std::decay_t<decltype(member)>>) clampChanges(member, before);
+        else if (!same(member, before))                             clampField(member, lo, hi);
+    };
+    const auto all = [&](const auto&... field) { (clampOne(value.*(field.ptr), was.*(field.ptr), field.min, field.max), ...); };
     std::apply(all, Traits<T>::fields());
 }
 

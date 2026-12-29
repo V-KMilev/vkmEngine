@@ -59,7 +59,7 @@ class Command {
         /**
          * @brief The name that the Undo and Redo entries show.
          *
-         * @return A literal, or another text that outlives the command.
+         * @return A text that is there for as long as the command.
          */
         virtual const char* label() const = 0;
 

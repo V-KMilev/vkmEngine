@@ -88,6 +88,29 @@ void removeComponent(
 }
 
 /**
+ * @brief Give the saved fields of @p source to the T of one entity.
+ *
+ * @tparam T A reflected component of VKM_SCENE_COMPONENTS other than ScriptComponent.
+ * @param ec     The frame.
+ * @param entity It must have a T.
+ * @param source The values to give.
+ * @param label  The text of the history entry. The command keeps the pointer.
+ * @return The undo step, for the caller to push.
+ */
+template<typename T>
+std::unique_ptr<Command> giveValues(EditorCoreContext& ec, EntityId entity, const T& source, const char* label) {
+    Scene& scene = ec.frame.scene;
+    ResourceManager& resources = ec.frame.resources;
+    T& value = scene.get<T>(entity);
+    const T was = value;
+    value = withAuthored(value, source);
+    settleEdit(value, resources);
+    const ComponentEdit<T> edit{scene, resources, entity, was, value, label};
+    if constexpr (std::is_same_v<T, Transform>) return transformStep(edit);
+    else                                        return editStep(edit);
+}
+
+/**
  * @brief Give the saved fields of @p source to every selected entity that has a T, as one undo step.
  *
  * @tparam T A reflected component of VKM_SCENE_COMPONENTS other than ScriptComponent.
@@ -97,18 +120,10 @@ void removeComponent(
  */
 template<typename T>
 void pasteValues(EditorCoreContext& ec, const T& source, const char* label) {
-    Scene& scene = ec.frame.scene;
-    ResourceManager& resources = ec.frame.resources;
+    const Scene& scene = ec.frame.scene;
     auto step = std::make_unique<CompositeCommand>(label);
     for (const EntityId target : ec.state.document.selection.entities()) {
-        if (!scene.isAlive(target) || !scene.has<T>(target)) continue;
-        T& value    = scene.get<T>(target);
-        const T was = value;
-        value = withAuthored(value, source);
-        settleEdit(value, resources);
-        const ComponentEdit<T> edit{scene, resources, target, was, value, label};
-        if constexpr (std::is_same_v<T, Transform>) step->add(transformStep(edit));
-        else step->add(editStep(edit));
+        if (scene.isAlive(target) && scene.has<T>(target)) step->add(giveValues(ec, target, source, label));
     }
     if (!step->empty()) ec.state.document.commands.push(std::move(step));
 }

@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "base/named_value.h"
 #include "base/reflect/reflect.h"
 #include "io/project/tick_rate.h"
@@ -134,6 +136,9 @@ struct Project {
  * @return The project, named after its folder when the file gives no name. None, after logging why, when there is no project.json or it does not parse.
  */
 std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
+
+/// What a project.json that names every setting of @p project holds.
+nlohmann::json projectToJson(const Project& project);
 
 /**
  * @brief Write @p project to the project.json in @p projectRoot.

@@ -16,6 +16,7 @@
 #include "resource/resource_manager.h"
 #include "ui/asset/asset_combo.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/text_lines.h"
 
@@ -71,14 +72,14 @@ void MeshEditor::drawDetails(EditorContext& ec) {
     ImGui::Spacing();
     sectionLabel("Preview");
     pickAsset({"##look", "Material"}, resources, ec.previews, ec.state.shell.toasts, m_look);
-    ImGui::SetItemTooltip("What the preview draws it in; (none) is a plain clay");
+    itemTip("What the preview draws it in; (none) is a plain clay");
 
     ImGui::Spacing();
     sectionLabel("Scene");
     if (ImGui::Button("Place in Scene", ImVec2(-1.0f, 0.0f))) {
         EditorActions::placeAsset(ec, AssetType::Mesh, key(), ec.state.shell.viewAim);
     }
-    ImGui::SetItemTooltip("Add an entity drawing it where the viewport looks, and select it");
+    itemTip("Add an entity drawing it where the viewport looks, and select it");
 }
 
 } // namespace Vkm::Engine

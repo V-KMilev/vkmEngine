@@ -3,6 +3,7 @@
 import _thread
 import contextlib
 import io
+import json
 import os
 import signal
 import subprocess
@@ -15,6 +16,7 @@ from unittest import mock
 import _vkm
 
 from vkmcli import play, shell  # noqa: E402 - _vkm put tools/ on the path
+from vkmcli.engine import PRIMARY_PROGRAMS  # noqa: E402
 
 # Both programs. The server leaves a player that does not wait for it two seconds to come too early, and a player ends with 0 when the server had said that it serves.
 HOST = """
@@ -92,6 +94,23 @@ class Playing(unittest.TestCase):
         self.assertIsInstance(ended, SystemExit)
         self.assertIn("booting\nvkm: the server exited before any player started (code 7)", said)
         self.assertFalse((root / "came").exists())
+
+    def test_an_agent_hears_of_the_tools_through_vkm_with_no_editor_open(self):
+        root = _vkm.scratch("agent")
+        asked = root / "asked"
+        lines = [{"jsonrpc": "2.0", "id": n, "method": method} for n, method in enumerate(("initialize", "tools/list"))]
+        asked.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        tree = types.SimpleNamespace(host=lambda role: _vkm.BUILD / PRIMARY_PROGRAMS.name / f"vkm_{role}{shell.EXE}")
+        with asked.open() as given, (root / "said").open("w") as said, \
+                mock.patch.object(play, "development", lambda: tree), \
+                mock.patch.object(play, "describe", lambda where: types.SimpleNamespace(root=where)), \
+                mock.patch.object(sys, "stdin", given), mock.patch.object(sys, "stdout", said):
+            self.assertEqual(play.cmd_mcp(types.SimpleNamespace(project=root)), 0)
+        # Nothing but the answers, one to a line.
+        shaken, listed = map(json.loads, (root / "said").read_text(encoding="utf-8").splitlines())
+        self.assertIn("instructions", shaken["result"])
+        self.assertIn("find", [tool["name"] for tool in listed["result"]["tools"]])
+
 
 class Stopping(unittest.TestCase):
     def listening(self, name: str, goodbye: float):

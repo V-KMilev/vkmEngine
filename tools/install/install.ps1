@@ -76,7 +76,7 @@ try {
 }
 
 # The .ico holds the PNG that is beside it.
-$icon = Join-Path $dest 'assets\logo\vkm_engine_icon.ico'
+$icon = Join-Path $dest 'assets\engine\logo\vkm_engine_icon.ico'
 
 # vkm.cmd is in the engine's root folder. The PATH is read and written as the registry holds it, because [Environment] would put the value that each %NAME% in it has today in the name's place.
 $environment = 'HKCU:\Environment'

@@ -37,7 +37,8 @@ bool throwsWork(WorldChange change) {
 void reloadCode(EditorCoreContext& ec, ScriptModule& module, bool played) {
     // AudioSystem would notice the world from Stop only at its next update.
     ec.audioSystem.stopEverything();
-    if (!ec.session.reloadCode(ec.frame, ec.state.document.commands, module)) {
+    ec.state.project.codeIn = ec.session.reloadCode(ec.frame, ec.state.document.commands, module);
+    if (!ec.state.project.codeIn) {
         const char* failed = "Script reload failed; fix the build and reload again";
         ec.state.shell.toasts.push(ToastKind::Error, failed, ConsoleView::Errors);
         return;

@@ -74,7 +74,7 @@ int countEntities(const Scene& scene) {
 std::string sceneFile(const fs::path& root, const char* name, int cubes) {
     Bench maker;
     Desk& desk = maker.desk;
-    for (int i = 0; i < cubes; ++i) createEntity(desk.ec, EntityKind::Cube);
+    for (int i = 0; i < cubes; ++i) createEntity(desk.ec, EntityKind::Cube, {});
     const std::string file = (root / Roots::Folder::scenes / name).string();
     REQUIRE(SceneSerializer::save(desk.scene(), desk.resources(), file));
     return file;
@@ -107,7 +107,7 @@ TEST("a scene that will not load ends play first and leaves the open scene as it
     Bench bench;
     Desk& desk = bench.desk;
     desk.open(level);
-    const EntityId added = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId added = createEntity(desk.ec, EntityKind::Sphere, {});
     desk.state.document.selection.select(added);
 
     writeText(root / Roots::Folder::scenes / "broken.json", "{ \"version\": ");
@@ -145,7 +145,7 @@ TEST("the old world stands until the loading screen covers it, and an open given
     Bench bench;
     Desk& desk = bench.desk;
     desk.open(level);
-    const EntityId added = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId added = createEntity(desk.ec, EntityKind::Sphere, {});
     REQUIRE(desk.state.document.commands.canUndo());
 
     // The cover is up from the request, though the frame shown is still of the old world.
@@ -204,7 +204,7 @@ TEST("an open is a clean break: history, selection, eye and lock go, and an impo
     Bench bench;
     Desk& desk = bench.desk;
     desk.open(level);
-    const EntityId added = createEntity(desk.ec, EntityKind::Sphere);
+    const EntityId added = createEntity(desk.ec, EntityKind::Sphere, {});
     desk.state.document.selection.select(added);
     desk.state.document.hiddenInView.push_back(added);
     desk.state.document.lockedInView.push_back(added);
@@ -235,11 +235,11 @@ TEST("a copy pastes with its parent and its references in its own scene, and wit
     Desk& desk   = bench.desk;
     Scene& scene = desk.scene();
     desk.open(level);
-    const EntityId holder = createEntity(desk.ec, EntityKind::Empty);
+    const EntityId holder = createEntity(desk.ec, EntityKind::Empty, {});
     scene.get<Transform>(holder).position = {10.0f, 0.0f, 0.0f};
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, holder);
+    const EntityId cube = createEntity(desk.ec, EntityKind::Cube, {}, holder);
     scene.add(cube, Joint{}).connected = holder;
-    const auto worldAt  = [&](EntityId id) { return glm::vec3(
+    const auto worldAt = [&](EntityId id) { return glm::vec3(
         HierarchyOperations::computeWorldMatrix(scene, id)[3]
     ); };
     const auto pasted = [&] {
@@ -281,7 +281,7 @@ TEST("what would throw a dirty scene away asks first: Save writes it, by a new n
     Desk& desk = bench.desk;
     ScriptModule module;
     desk.open(level);
-    createEntity(desk.ec, EntityKind::Sphere);
+    createEntity(desk.ec, EntityKind::Sphere, {});
     const std::string saved = readText(level);
     Pointer pointer;
     const auto frame = [&] {
@@ -334,7 +334,7 @@ TEST("what would throw a dirty scene away asks first: Save writes it, by a new n
     REQUIRE(desk.state.document.path.empty());
 
     // The new scene has no file, so its Save asks for a name, and the change waits for that.
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     const int entities = countEntities(desk.scene());
     desk.state.shell.changes.request(WorldChange::New);
     frame();
@@ -351,7 +351,7 @@ TEST("Save As names the scene's file, and the first scene saved is where the gam
     writeText(root / Project::FILE, "{ \"name\": \"Test\" }");
     Bench bench;
     Desk& desk = bench.desk;
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     REQUIRE(desk.state.document.path.empty());
 
     desk.session.save(desk.ec.frame, desk.state);
@@ -381,7 +381,7 @@ TEST("a new build of the module, seen by its stamp, is reloaded, and a stamp alr
     openProject();
     Bench bench;
     Desk& desk = bench.desk;
-    createEntity(desk.ec, EntityKind::Cube);
+    createEntity(desk.ec, EntityKind::Cube, {});
     ScriptModule module;
     REQUIRE(module.load(Roots::gameplayModule(), &desk.ec.frame.events) == ModuleLoad::Missing);
     const fs::path stamp = ReloadWatcher::stampOf(Roots::gameplayModule());
@@ -424,7 +424,7 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     Scene& scene = desk.scene();
     REQUIRE(module.load(installModule("game_v1"), &desk.ec.frame.events) == ModuleLoad::Loaded);
 
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube, {});
     desk.state.document.commands.endGesture();
     ScriptComponent script;
     EntityPlaces places;
@@ -461,6 +461,42 @@ TEST("a script reload in Edit mode takes each behavior through its fields in pla
     undo(desk.ec);
     CHECK(scene.has<ScriptComponent>(crate));
     copy.clear();
+}
+
+TEST("a script reload names a behavior that the new code lacks as an error, but not when only a deleted entity had it") {
+    ScriptModule module;
+    openProject();
+    Bench bench;
+    Desk&  desk  = bench.desk;
+    Scene& scene = desk.scene();
+    REQUIRE(module.load(installModule("game_v1"), &desk.ec.frame.events) == ModuleLoad::Loaded);
+
+    // The second build of the module has no Retired.
+    const auto retire = [&] {
+        const EntityId old = createEntity(desk.ec, EntityKind::Cube, {});
+        ScriptComponent script;
+        EntityPlaces places;
+        ComponentSerializer::load(parseJson(R"({"behaviors": [{"type": "Retired"}]})"), script, {desk.resources(), places});
+        REQUIRE(script.behaviors.size() == 1);
+        scene.add(old, std::move(script));
+        desk.state.document.commands.endGesture();
+        return old;
+    };
+    const auto reload = [&](const char* build) {
+        installModule(build);
+        desk.state.shell.changes.request(WorldChange::ReloadCode);
+        desk.state.shell.changes.resolve(desk.ec, module);
+    };
+    const int before = countInLog("names the behavior 'Retired'");
+    deleteEntity(scene, desk.state, retire());
+    desk.state.document.commands.endGesture();
+    reload("game_v2");
+    CHECK(countInLog("names the behavior 'Retired'") == before);
+
+    reload("game_v1");
+    retire();
+    reload("game_v2");
+    CHECK(countInLog("names the behavior 'Retired'") == before + 1);
 }
 
 TEST("a project's first world opens under the loading screen, and a project asked for meanwhile follows with its own") {

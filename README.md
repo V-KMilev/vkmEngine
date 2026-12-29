@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/vkm_engine_logo_mono.png">
-  <img src="assets/logo/vkm_engine_logo.png" alt="vkmEngine" width="300">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/engine/logo/vkm_engine_logo_mono.png">
+  <img src="tools/logo/vkm_engine_logo.png" alt="vkmEngine" width="300">
 </picture>
 
 <h3>Build games, not engines.</h3>

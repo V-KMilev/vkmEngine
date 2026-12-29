@@ -148,7 +148,7 @@ A change to a header rebuilds every file that includes it, directly or through a
 | Rule | Test |
 |------|------|
 | A file includes a component's header only if it names one of the header's types. `scene_component_types.h`, which gathers every component for the walkers below, is the exception | `test_a_file_includes_a_components_header_only_to_name_it` |
-| Only the walkers that need the type of every component include `scene_component_types.h`: the component commands, entity snapshots and prefab overrides of the editor's undo, and the round trip of every component in the tests | `test_only_the_named_walkers_include_every_scene_component` |
+| Only the walkers that need the type of every component include `scene_component_types.h`: the component commands, entity snapshots and prefab overrides of the editor's undo, what an AI agent finds and changes in a scene, and in the tests the round trip of every component and the ranges of the shipped scenes' values | `test_only_the_named_walkers_include_every_scene_component` |
 | No header includes every component, or the code compiled for each one (`component_rows.h`, `component_cards.h`). The row and the card of a component are compiled in a file of its folder ([ComponentSerializer](../io/inside.md#componentserializer)) | `test_no_header_includes_every_scene_component_or_its_code` |
 
 The engine's larger libraries and its test programs precompile the standard and glm headers that most files include (`cmake/precompiled_headers.cmake`), and the editor's UI precompiles ImGui too. A file still includes every header it names. The Test job of CI builds with Clang without them (`-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`), so a file that misses an include fails there.

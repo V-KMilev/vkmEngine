@@ -15,8 +15,10 @@
 #include "io/project/roots.h"
 
 #include "ui/editor_dialogs.h"
+#include "search.h"
 #include "ui/style/editor_icons.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/cards.h"
 #include "ui/widgets/fields.h"
 #include "ui/widgets/lists.h"
@@ -387,7 +389,7 @@ int FilePicker::drawTiles(const std::vector<int>& view, const PictureFn& picture
         ImGui::BeginGroup();
         if (tile("tile", look, face, sel)) click(view, i);
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) doubled = i;
-        ImGui::SetItemTooltip("%s", path.c_str());
+        itemTip("%s", path.c_str());
         clippedLine(fs::path(path).stem().string().c_str(), face, false);
         ImGui::EndGroup();
         ImGui::PopID();
@@ -417,7 +419,7 @@ bool FilePicker::pathRow(std::string& path, const Options& options, const Pictur
     }
     ImGui::AlignTextToFramePadding();
     clippedLine(none ? "None" : path.c_str(), width - buttons - gap, none);
-    if (!none) ImGui::SetItemTooltip("%s", path.c_str());
+    if (!none) itemTip("%s", path.c_str());
     ImGui::SameLine(left + width - buttons);
     bool changed = false;
     if (!none) {

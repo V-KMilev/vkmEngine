@@ -53,6 +53,7 @@ class PreferencesPanel {
         void drawCameraPage(EditorState& state);
         void drawGizmoPage(EditorState& state);
         void drawDisplayPage(EditorState& state);
+        void drawAgentsPage(EditorState& state);
 
         /// Draw the key bindings by group.
         void drawKeybinds(EditorState& state);
@@ -75,6 +76,8 @@ class PreferencesPanel {
         PreferencesPage m_page = PreferencesPage::Camera;
 
         bool m_confirmReset = false;  ///< Whether drawReset's dialog is open.
+
+        double m_copiedUntil = 0.0;  ///< When Copy stops saying "Copied", on ImGui's clock.
 
         BindWait<const char*> m_wait;  ///< The label of the row that waits for a key.
 };

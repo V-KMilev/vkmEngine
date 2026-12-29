@@ -20,6 +20,7 @@
 #include "base/math/axes.h"
 #include "ui/field_label.h"
 #include "ui/style/editor_style.h"
+#include "ui/style/editor_tips.h"
 #include "ui/widgets/text_lines.h"
 
 namespace Vkm::Engine {
@@ -311,6 +312,11 @@ bool playhead(const char* id, float& time, float duration, float width) {
     std::snprintf(format, sizeof(format), "%%.2f / %.2f s", static_cast<double>(duration));
     ImGui::SetNextItemWidth(width);
     return sliderFloat(&time, {id, 0.0f, duration, 0.0f, format});
+}
+
+float comboWidth(const char* preview) {
+    const ImGuiStyle& style = ImGui::GetStyle();
+    return ImGui::CalcTextSize(preview).x + style.FramePadding.x * 2.0f + style.ItemInnerSpacing.x + ImGui::GetFontSize();
 }
 
 bool beginCombo(const char* id, const char* preview, EditorIcon glyph, MixedParts mixed) {
@@ -785,7 +791,7 @@ void drawPropertyLabel(const char* label, const char* tip, const ImVec4& ink) {
     ImGui::PopStyleColor();
     if ((!fits || tip) && ImGui::BeginItemTooltip()) {
         if (!fits) ImGui::TextUnformatted(label);
-        if (tip) ImGui::TextUnformatted(tip);
+        if (tip) tipText(tip);
         ImGui::EndTooltip();
     }
 
@@ -852,7 +858,7 @@ void factRow(const char* label, const char* value) {
     drawPropertyLabel(label);
     const std::string shown = elidedLine(value, ImGui::GetContentRegionAvail().x);
     ImGui::TextUnformatted(shown.c_str());
-    if (shown != value) ImGui::SetItemTooltip("%s", value);
+    if (shown != value) itemTip("%s", value);
 }
 
 } // namespace Vkm::Engine

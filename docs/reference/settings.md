@@ -27,7 +27,7 @@ The sky, and the light that the scene gets from it. `#include "ecs/settings/sky_
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `hdrPath` | `std::string` |  |  | The sky's image, an .hdr of the project's |
-| `intensity` | `float` | `1` | 0 to 3 | How bright the sky is, and the light that comes from it |
+| `intensity` | `float` | `1` | 0 to 10 | How bright the sky is, and the light that comes from it |
 | `showSkybox` | `bool` | `true` |  | Off hides the sky's picture; it still lights the scene |
 | `procedural` | `bool` | `true` |  | Bakes an atmosphere instead of the HDR, and drives the key light |
 | `mie` | `float` | `5` | 0 to 10 | Haze: the white round the sun; 1 is pristine air |

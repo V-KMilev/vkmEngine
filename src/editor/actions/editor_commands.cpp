@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 #include "vkm_platform/input/input_state.h"
@@ -98,9 +99,9 @@ void saveAs(EditorCoreContext& ec) { ec.session.requestSaveAs(ec.state); }
 
 void openScene(EditorCoreContext& ec) { ec.state.shell.requests.post(Request::OpenScene); }
 
-void build(EditorCoreContext& ec) {
-    ec.state.shell.requests.post(VkmRun{{"build", Roots::projectRoot().string()}, {}, {}});
-}
+VkmRun buildRun() { return {{"build", Roots::projectRoot().string()}, {}, {}}; }
+
+void build(EditorCoreContext& ec) { ec.state.shell.requests.post(buildRun()); }
 
 void undo(EditorCoreContext& ec) { EditorActions::undo(ec); }
 
@@ -137,6 +138,8 @@ void toggleAssets(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::
 void toggleRenderSettings(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::RenderSettings); }
 
 void toggleTerrain(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Terrain); }
+
+void toggleChat(EditorCoreContext& ec) { toggleWindow(ec.state, EditorWindow::Chat); }
 
 void showConsole(EditorCoreContext& ec) { showWindow(ec.state, EditorWindow::Console); }
 
@@ -312,6 +315,7 @@ constexpr Row ROWS[] = {
     {C::ToggleAssets,         &Keys::toggleAssets,         haveProject,          toggleAssets},
     {C::ToggleRenderSettings, &Keys::toggleRenderSettings, haveProject,          toggleRenderSettings},
     {C::ToggleTerrain,        &Keys::toggleTerrain,        haveProject,          toggleTerrain},
+    {C::ToggleChat,           &Keys::toggleChat,           haveProject,          toggleChat},
     {C::ShowConsole,          &Keys::showConsole,          haveProject,          showConsole},
     {C::OpenPreferences,      &Keys::openPreferences,      always,               openPreferences},
     {C::DeleteEntity,         &Keys::deleteEntity,         haveSelection,        deleteSelection},
@@ -407,6 +411,14 @@ bool runCommand(EditorCoreContext& ec, EditorCommand command) {
     const Row& row = rowOf(command);
     if (!row.can(ec)) return false;
     row.run(ec);
+    return true;
+}
+
+bool buildQuietly(EditorCoreContext& ec) {
+    if (!canRun(ec, EditorCommand::Build)) return false;
+    VkmRun run = buildRun();
+    run.quiet = true;
+    ec.state.shell.requests.post(std::move(run));
     return true;
 }
 

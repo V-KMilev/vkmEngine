@@ -171,6 +171,7 @@ def reflected_types(path, root, enums, declared):
         name = scope.split('::')[-1]
         start, body = body_of(source, name)
         members, fields = declared_fields(body), []
+        nested = re.findall(r'\benum class (\w+)', body)
         for row in re.finditer(r'VKM_F(?:_COLOR)?\(', block.group(2)):
             given = arguments_after(block.group(2), row.end() - 1)
             kind, default = members.get(given[0], ('', ''))
@@ -178,7 +179,7 @@ def reflected_types(path, root, enums, declared):
                 default = valued(default, scope, declared)
             tip = STRING.fullmatch(given[-1]) if len(given) > 1 else None
             lowest, highest = [spelled(valued(limit, scope, declared)) for limit in given[1:3]] if len(given) >= 3 else (None, None)
-            fields.append(Field(given[0], spelled(kind), spelled(default), lowest, highest,
+            fields.append(Field(given[0], f'{name}::{kind}' if kind in nested else spelled(kind), spelled(default), lowest, highest,
                                 tip.group(1).replace('\\"', '"') if tip else '', listed.get(given[0], '')))
         found.append(Reflected(name, path.relative_to(root / 'src/engine').as_posix(), brief_before(source, start), fields))
     return found
@@ -290,6 +291,24 @@ def settings_page(root):
     return lines
 
 
+MATERIAL_MAP = re.compile(r'X\((\w+),\s*\w+,\s*\w+,\s*(\w+)\)')
+
+
+def materials_page(root):
+    header = root / 'src/engine/resource/asset/material_asset.h'
+    material, = reflected_types(header, root, enum_names(root), declared_in(root))
+    held = {'Color': 'colors', 'Normal': 'the direction of the surface', 'Data': 'numbers'}
+    maps = [(code(key), held[usage]) for key, usage in MATERIAL_MAP.findall(header.read_text(encoding='utf-8'))]
+    return ['# Materials', '', 'Every value and every map that the file of a material may hold. Look here when you write one by hand. The editor makes one with **New** in the Assets window, and shows the same values.', '', NOTE, '',
+            'A material is a `.material` file under `assets/`: a JSON object with the values below by name. A value that it leaves out has its default. So this is a whole material:', '',
+            '```json', '{"albedo": [0.8, 0.1, 0.1, 1.0], "roughness": 0.3, "textures": {"normal": "assets/dents.png"}}', '```', '',
+            'The colors are linear, as in glTF: the middle gray of a picture, 128 of 255, is about 0.22 here. The code has the same values in `MaterialAsset` (`resource/asset/material_asset.h`).', '',
+            '## Values', '', *table(('Name', 'Type', 'Default', 'Range or names', 'What it is for'), field_rows(material, enum_names(root))),
+            '## Maps', '', '`textures` names the images, each by its path in the project. A value above multiplies its map.', '',
+            *table(('Name', 'The image holds'), maps),
+            'A `metallicRoughness` map has the roughness in green and the metalness in blue, as in glTF, and an `aoMetallicRoughness` map has the occlusion in red as well. Each other map of numbers is read from its red channel.', '']
+
+
 ADD_SYSTEM = re.compile(r'addSystem<(?:[\w:]+::)?(\w+)>\(\s*((?:[\w:]+::)?\w+)')
 
 
@@ -355,7 +374,7 @@ def jobs_page(root):
     return lines
 
 
-PAGES = {'systems.md': systems_page, 'components.md': components_page, 'settings.md': settings_page, 'jobs.md': jobs_page}
+PAGES = {'systems.md': systems_page, 'components.md': components_page, 'settings.md': settings_page, 'materials.md': materials_page, 'jobs.md': jobs_page}
 
 
 def made(root):

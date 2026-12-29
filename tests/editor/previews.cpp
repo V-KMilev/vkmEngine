@@ -249,7 +249,7 @@ constexpr const char* BOT = "assets/bot.gltf";
 // The rig of riggedGltf in a material of its own.
 std::string dressedBot() {
     nlohmann::json bot = parseJson(riggedGltf());
-    bot["materials"][0]["name"] = "suit";
+    bot["materials"][0]["name"]                   = "suit";
     bot["meshes"][0]["primitives"][0]["material"] = 0;
     return bot.dump();
 }
@@ -415,7 +415,7 @@ TEST("a prefab whose figure lost an asset is pictured once it is built again, wh
             ImGui::ActivateItemByID(prefabs);
             frame();
         }
-        const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+        const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube, {});
         desk.state.document.commands.endGesture();
         REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
         desk.state.document.commands.endGesture();
@@ -425,7 +425,7 @@ TEST("a prefab whose figure lost an asset is pictured once it is built again, wh
 
         // Not a prefab, and listed first. Its tile uses up the one figure that a frame may build. Changing the document makes the panel list the files again.
         writeText(Roots::prefabs() / (std::string("0") + SCENE_EXTENSION), "not a prefab");
-        EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
+        EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty, {});
         desk.state.document.commands.endGesture();
         // As when loading a world drops what that world does not use.
         desk.resources().remove(desk.scene().get<Mesh>(crate).mesh);
@@ -457,7 +457,7 @@ TEST("a prefab whose files have changed gets its figure once the cook has read t
         Transform turned;
         turned.rotation = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
         authoring.add(body, turned);
-        const MeshHandle skin = loadAsset<MeshAsset>(AssetName::mesh(BOT, 0), resources);
+        const MeshHandle skin     = loadAsset<MeshAsset>(AssetName::mesh(BOT, 0), resources);
         const MaterialHandle suit = loadAsset<MaterialAsset>(AssetName::material(BOT, 0), resources);
         authoring.add(body, Mesh{skin, suit});
         Animator animator;

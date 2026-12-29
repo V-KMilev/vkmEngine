@@ -10,7 +10,7 @@ namespace Vkm::Engine {
 /**
  * @brief Several commands that are undone and redone as one step.
  *
- * Groups with the same label merge within a gesture. No two commands of a group may edit the same component of the same entity.
+ * Groups with the same label merge within a gesture. In a group that may merge, no two commands may edit the same component of the same entity.
  */
 class CompositeCommand : public Command {
     public:
@@ -46,6 +46,13 @@ class CompositeCommand : public Command {
             for (const auto& c : m_commands) held += c->bytes();
             return held;
         }
+        bool changesScene() const override {
+            for (const auto& c : m_commands) {
+                if (c->changesScene()) return true;
+            }
+            return false;
+        }
+
         bool changesAsset(AssetType type, StorageIndex key) const override {
             for (const auto& c : m_commands) {
                 if (c->changesAsset(type, key)) return true;

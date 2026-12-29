@@ -197,6 +197,7 @@ TEST("the Window menu brings a panel behind another forward and hides one in fro
         {EditorCommand::ToggleAssets,         EditorWindow::Assets,         &Panels::showAssets},
         {EditorCommand::ToggleRenderSettings, EditorWindow::RenderSettings, &Panels::showRenderSettings},
         {EditorCommand::ToggleTerrain,        EditorWindow::Terrain,        &Panels::showTerrain},
+        {EditorCommand::ToggleChat,           EditorWindow::Chat,           &Panels::showChat},
     };
     Bench bench;
     Desk& desk = bench.desk;
