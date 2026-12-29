@@ -85,7 +85,7 @@ Type=Application
 Name=vkmEngine
 Comment=Make games with vkmEngine $version
 Exec="$dest/bin/vkm_editor"
-Icon=$dest/assets/logo/vkm_engine_icon.png
+Icon=$dest/assets/engine/logo/vkm_engine_icon.png
 Terminal=false
 Categories=Development;
 EOF

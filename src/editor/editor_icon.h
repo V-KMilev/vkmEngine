@@ -2,7 +2,7 @@
 
 namespace Vkm::Engine {
 
-/// The editor's icons, each a glyph of `assets/fonts/lucide.ttf`.
+/// The editor's icons, each a glyph of `assets/engine/fonts/lucide.ttf`.
 enum class EditorIcon {
     Select, Move, Rotate, Scale,
     SpaceLocal, SpaceWorld, Snap,

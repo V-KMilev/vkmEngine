@@ -124,7 +124,7 @@ Source art stays behind, and so do `.import`, `.material` and `.terrain` files. 
 
 ## The engine's own files
 
-The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder.
+The engine's folder has the same shape as a project's: files under `assets/`, and a cook of them. Each build tree of the engine keeps its cook in its own `cooked/` (`engineCooked` in its `engine.json`), so two trees never write to one folder. An SDK and a package keep it in their copy of the engine's folder. What only the engine and the editor read, such as the fonts and the sounds of the weather, lies in `assets/engine/`. `assets/README.md` says what each folder is for.
 
 **A default that a scene names is the project's own copy.** The shapes of the **Create** menu (`assets/meshes/`) and the default material (`assets/materials/default.material`) are copied into the project, at the same path, the first time a scene uses one. So a project holds every file that its scenes name, and you may change the copy. A file that the project already has at that path is left alone.
 

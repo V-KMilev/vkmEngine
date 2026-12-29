@@ -80,7 +80,7 @@ using nlohmann::json;
 using Stage   = ChatSession::Stage;
 using Seconds = std::chrono::duration<float>;
 
-constexpr const char* AGENTS_FILE = "assets/editor/chat_agents.json";
+constexpr const char* AGENTS_FILE = "assets/engine/editor/chat_agents.json";
 
 constexpr size_t LONGEST_LINE = 64 * 1024 * 1024;  ///< In bytes. A message with a picture has some MB at most, so what is longer never ends.
 constexpr size_t MOST_ERRORS  = 2 * 1024;          ///< In bytes, of the words that say why an agent's program ended.

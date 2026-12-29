@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build the VKM Engine logo set in assets/logo/ from the traced outlines: the monogram (polys.json) and the wordmark (word_smooth.json).
+"""Draw the logo from the traced outlines: the monogram (polys.json) and the wordmark (word_smooth.json).
 
-Run it again to write its three SVGs and five PNGs, each byte for byte as the file in assets/logo/. The other files there are not made by this script.
+It writes three SVGs and two PNGs beside itself, and the three PNGs that the engine shows into assets/engine/logo/, each byte for byte as the file that is there. The other files in that folder are not made by this script.
 """
 import json, os, cairosvg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOGO = os.path.join(os.path.dirname(os.path.dirname(HERE)), "assets", "logo")
+SHOWN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "assets", "engine", "logo")  # What the engine and the editor read.
 
 INK   = "#141414"   # for light backgrounds
 PAPER = "#FFFFFF"   # for dark backgrounds
@@ -74,7 +74,7 @@ hdr = {
 }
 for name, content in files.items():
     content = '<?xml version="1.0" encoding="UTF-8"?>\n' + hdr[name] + content
-    open(os.path.join(LOGO, name), "w", encoding="utf-8", newline="\n").write(content)
+    open(os.path.join(HERE, name), "w", encoding="utf-8", newline="\n").write(content)
     print("wrote", name)
 
 # Written only to make the PNG of the menu bar's mark.
@@ -90,20 +90,13 @@ badge = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bcx-r:g} {bcy-r:g} 
          f'  <g fill="{PAPER}" fill-rule="evenodd">{mono_paths}</g>\n</svg>\n')
 open(os.path.join(HERE, "_badge.svg"), "w", encoding="utf-8").write(badge)
 
-def png(src, out, **kw):
-    cairosvg.svg2png(url=os.path.join(LOGO if not src.startswith("_") else HERE, src),
-                     write_to=os.path.join(LOGO, out), **kw)
+def png(src, folder, out, **kw):
+    cairosvg.svg2png(url=os.path.join(HERE, src), write_to=os.path.join(folder, out), **kw)
     print("wrote", out)
 
-png("vkm_engine_logo.svg",       "vkm_engine_logo.png",       output_width=1200)
-png("vkm_engine_logo_mono.svg",  "vkm_engine_logo_mono.png",  output_width=1200)
-png("vkm_engine_logo_small.svg", "vkm_engine_logo_small.png", output_width=512, output_height=512)
-cairosvg.svg2png(url=os.path.join(HERE, "_mark_white.svg"),
-                 write_to=os.path.join(LOGO, "vkm_engine_mark.png"),
-                 output_width=128, output_height=128)
-print("wrote vkm_engine_mark.png")
-cairosvg.svg2png(url=os.path.join(HERE, "_badge.svg"),
-                 write_to=os.path.join(LOGO, "vkm_engine_icon.png"),
-                 output_width=256, output_height=256)
-print("wrote vkm_engine_icon.png")
+png("vkm_engine_logo.svg",       HERE,  "vkm_engine_logo.png",       output_width=1200)
+png("vkm_engine_logo_small.svg", HERE,  "vkm_engine_logo_small.png", output_width=512, output_height=512)
+png("vkm_engine_logo_mono.svg",  SHOWN, "vkm_engine_logo_mono.png",  output_width=1200)
+png("_mark_white.svg",           SHOWN, "vkm_engine_mark.png",       output_width=128, output_height=128)
+png("_badge.svg",                SHOWN, "vkm_engine_icon.png",       output_width=256, output_height=256)
 print("done")

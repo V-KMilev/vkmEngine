@@ -103,7 +103,7 @@ In the editor, `AgentDoor` listens while the preference is on. It leaves a file 
 
 `McpServer` answers version 2026-07-28 of the protocol, which has no handshake, and the four versions before it, which begin with one. The code is in `src/editor/agent/`, in the editor's core.
 
-The chat is in `src/editor/chat/`. `Chat` starts the agent as a program beside the editor and ends it, and `ChatSession` holds the conversation as the window shows it. A class for each way to speak with an agent writes it, and knows of no programs or windows. The agents that the window offers stand in `assets/editor/chat_agents.json`, with the line that installs one or logs in, and the models and efforts of Claude Code, which has no list of them to ask for.
+The chat is in `src/editor/chat/`. `Chat` starts the agent as a program beside the editor and ends it, and `ChatSession` holds the conversation as the window shows it. A class for each way to speak with an agent writes it, and knows of no programs or windows. The agents that the window offers stand in `assets/engine/editor/chat_agents.json`, with the line that installs one or logs in, and the models and efforts of Claude Code, which has no list of them to ask for.
 
 An agent of the chat comes in by the same door as one from outside, but its MCP server is the editor's own program with `--agent` and the port of the door (`toolServer`). So its tools work in the editor that it was started from, also while another one has the same project open.
 

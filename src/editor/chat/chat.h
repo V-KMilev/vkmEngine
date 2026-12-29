@@ -41,7 +41,7 @@ struct KnownAgent {
 };
 
 /**
- * @brief The agents that the chat offers, as `assets/editor/chat_agents.json` lists them.
+ * @brief The agents that the chat offers, as `assets/engine/editor/chat_agents.json` lists them.
  *
  * The last stands for any other, which the person starts by a command of their own. There are none when that file cannot be read.
  */

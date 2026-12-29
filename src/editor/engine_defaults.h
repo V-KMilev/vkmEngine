@@ -38,8 +38,8 @@ inline constexpr const char* EXPLOSION = "assets/effects/explosion.json";  ///< 
  */
 namespace Preview {
 
-inline constexpr const char* CLAY = "assets/editor/clay.material";  ///< A matte gray, for a mesh whose material is not known.
-inline constexpr const char* BONE = "assets/editor/bone.material";  ///< For a skeleton's figure.
+inline constexpr const char* CLAY = "assets/engine/editor/clay.material";  ///< A matte gray, for a mesh whose material is not known.
+inline constexpr const char* BONE = "assets/engine/editor/bone.material";  ///< For a skeleton's figure.
 
 } // namespace Preview
 

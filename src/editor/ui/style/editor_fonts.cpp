@@ -9,7 +9,7 @@
 #include "vkm_log/logger.h"
 
 #include "io/asset/asset_folder.h"
-#include "io/project/roots.h"
+#include "io/asset/engine_assets.h"
 #include "ui/style/editor_style.h"
 
 namespace Vkm::Engine {
@@ -60,7 +60,7 @@ ImFont* addFace(const char* file, const char* behindIt) {
 } // namespace
 
 std::filesystem::path editorFontFile(std::string_view name) {
-    return AssetFolder::engine().assetsDir() / Roots::FONTS_FOLDER / name;
+    return AssetFolder::engine().resolve(ENGINE_FONTS) / name;
 }
 
 void loadEditorFonts() {
