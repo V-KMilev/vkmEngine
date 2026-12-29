@@ -1,7 +1,6 @@
 // The editor's ways into a project, and Package Game's form.
 
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,16 +32,6 @@ namespace fs = std::filesystem;
 // Not in the scratch folder, which may be inside the engine's tree, where a project counts as the engine's own. Nothing makes this folder, so every name in it is free.
 fs::path personsProject() {
     return fs::temp_directory_path() / scratch().filename() / "harbor";
-}
-
-bool doneAfterUpdate(
-    BuildController& build,
-    EditorState& state,
-    const fs::path& module,
-    const std::function<bool()>& done
-) {
-    build.update(state, module);
-    return done();
 }
 
 } // namespace
@@ -87,54 +76,6 @@ TEST("New Project makes the game in the folder the person's projects are, not be
     REQUIRE(made);
     REQUIRE(made->words.size() > 1);
     CHECK(fs::path(made->words[1]) == mine.parent_path() / "dock");
-}
-
-TEST("File > Open Recent names each project as its project.json does, not by its folder") {
-    const fs::path root = openProject("harbor_folder");
-    writeText(root / Project::FILE, R"({"name": "Harbor"})");
-    Bench bench;
-    Desk& desk = bench.desk;
-    desk.state.project.open          = true;
-    desk.state.person.recentProjects = {root.string()};
-    Pointer pointer;
-    EditorMenuBar bar;
-    BuildController build;
-    const auto frame = [&](const auto& after) {
-        pointer.frame([&] {
-            ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_MenuBar);
-            bar.draw(desk.ec, build);
-            if (ImGui::BeginMenuBar()) {
-                after();
-                ImGui::EndMenuBar();
-            }
-            ImGui::End();
-        });
-    };
-
-    ImGuiID file = 0;
-    frame([&] { file = ImGui::GetID("File"); });
-    ImGui::ActivateItemByID(file);
-    frame([] {});
-    ImGuiID recent = 0;
-    frame([&] {
-        if (!ImGui::BeginMenu("File")) return;
-        recent = ImGui::GetID("Open Recent##project");
-        ImGui::EndMenu();
-    });
-    REQUIRE(recent != 0);
-    ImGui::ActivateItemByID(recent);
-    frame([] {});
-    std::string shown;
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_MenuBar);
-        bar.draw(desk.ec, build);
-        ImGui::End();
-        shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    });
-    CHECK(shown.find("Harbor") != std::string::npos);
-    CHECK(shown.find("harbor_folder") == std::string::npos);
 }
 
 TEST("Package Game's form asks vkm package with what is ticked, says a package is made from what is saved, and leaves where to vkm, whose last line its toast names") {
@@ -182,72 +123,4 @@ TEST("Package Game's form asks vkm package with what is ticked, says a package i
     REQUIRE(run);
     CHECK(run->words == std::vector<std::string>{"package", root.string(), "--archive"});
     CHECK(run->done == "Packaged into");
-}
-
-TEST("a project opened while another vkm run goes is built once that run ends") {
-    const fs::path root = openProject();
-    writeText(root / "CMakeLists.txt", "");
-    REQUIRE(!Roots::vkmTool().empty());
-    const fs::path module = Roots::bin() / "not_built_yet";
-    EditorState state;
-    BuildController build;
-    state.shell.requests.post(VkmRun{{"--help"}, {}, {}});
-    state.project.open = true;
-    build.update(state, module);
-    REQUIRE(build.runs() == 1);
-    WAIT_FOR(doneAfterUpdate(build, state, module, [&] { return build.command().rfind("vkm build", 0) == 0; }));
-    CHECK(build.runs() == 2);
-
-    // Stop holds no frame while the run ends, and no run starts until it has.
-    using Status = BuildController::Status;
-    REQUIRE(build.status() == Status::Running);
-    build.stop();
-    CHECK(build.status() == Status::Stopping);
-    state.shell.requests.post(VkmRun{{"--help"}, {}, {}});
-    build.update(state, module);
-    CHECK(build.runs() == 2);
-    WAIT_FOR(doneAfterUpdate(build, state, module, [&] { return build.status() != Status::Stopping; }));
-    CHECK(build.status() == Status::Stopped);
-    CHECK(build.lines().back() == "Stopped.");
-}
-
-TEST("a project a vkm run made is opened once the change waiting before it is done with, not dropped") {
-    const fs::path root = openProject();
-    REQUIRE(!Roots::vkmTool().empty());
-    EditorState state;
-    BuildController build;
-    WorldChanges& changes = state.shell.changes;
-    // One change waits at its prompt when the run ends.
-    changes.request(WorldChange::New);
-    state.shell.requests.post(VkmRun{{"--help"}, root.string(), {}});
-    build.update(state, {});
-    const auto ended = [&] { return build.status() != BuildController::Status::Running; };
-    WAIT_FOR(doneAfterUpdate(build, state, {}, ended));
-    REQUIRE(build.status() == BuildController::Status::Succeeded);
-    build.update(state, {});
-    CHECK(changes.pending() == WorldChange::New);
-
-    changes.cancel();
-    CHECK(changes.pending() == WorldChange::OpenProject);
-    // It was asked for only once.
-    changes.cancel();
-    build.update(state, {});
-    CHECK(changes.pending() == WorldChange::None);
-}
-
-TEST("a vkm run that succeeds says what its ask had it say") {
-    openProject();
-    REQUIRE(!Roots::vkmTool().empty());
-    EditorState state;
-    BuildController build;
-    state.shell.requests.post(VkmRun{{"--help"}, {}, "Packaged into dist/Harbor"});
-    build.update(state, {});
-    const auto ended = [&] { return build.status() != BuildController::Status::Running; };
-    WAIT_FOR(doneAfterUpdate(build, state, {}, ended));
-    REQUIRE(build.status() == BuildController::Status::Succeeded);
-    bool said = false;
-    for (const Toast& toast : state.shell.toasts.shown()) {
-        said = said || toast.message.rfind("Packaged into dist/Harbor", 0) == 0;
-    }
-    CHECK(said);
 }

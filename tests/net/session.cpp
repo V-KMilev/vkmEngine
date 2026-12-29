@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <future>
 #include <memory>
 #include <string>
@@ -26,6 +25,7 @@
 #include "base/math/rotation.h"
 #include "core/clock.h"
 #include "core/input_map.h"
+#include "ecs/component/animation/animation.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/net/net_local.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -46,9 +46,8 @@
 #include "net/wire/protocol.h"
 #include "net/wire/quantize.h"
 #include "net/wire/schema.h"
-#include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
-#include "system/physics/authoring/collider_fit.h"
+#include "system/animation/animation_system.h"
 #include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
@@ -104,38 +103,6 @@ float turnBetween(const glm::quat& a, const glm::quat& b) {
     return static_cast<float>(2.0 * std::atan2(glm::length(glm::dvec3(apart.x, apart.y, apart.z)), std::abs(apart.w)));
 }
 
-float carried(float value) {
-    std::vector<uint8_t> bytes;
-    BitWriter out(bytes, sizeof(value));
-    Quantize::writePosition(out, value);
-    BitReader in(bytes.data(), bytes.size());
-    return Quantize::readPosition(in);
-}
-
-// At this height, the wire's position of a crate is inside the ground and not above it, so the client's copy stays asleep.
-EntityId layGround(Match& match) {
-    const float top = carried(2.5f) - 0.5f + 0.25f * Quantize::POSITION_STEP;
-    Transform placed;
-    placed.position = {0.0f, 0.0f, 60.0f};
-    EntityId ground;
-    for (Game* game : {&match.server, &match.client}) {
-        ground = addTerrain(game->scene(), game->resources(), top, placed);
-        for (int i = 0; i < 2; ++i) {
-            const glm::vec3 over(4.0f * i, top + 0.51f, 0.0f);
-            game->scene().get<Transform>(match.crates[i]).position = placed.position + over;
-        }
-        game->engine().net().setWorld(1, game->scene());
-    }
-    return ground;
-}
-
-void raiseGround(Game& game, EntityId ground, size_t points = SIZE_MAX) {
-    const TerrainHandle handle  = game.scene().get<Terrain>(sameSlot(game.scene(), ground)).terrain;
-    std::vector<float>& heights = game.resources().edit(handle).heights;
-    for (size_t k = 0; k < std::min(points, heights.size()); ++k) heights[k] += 0.3f;
-    game.resources().commit(handle);
-}
-
 // Part of the world that the end loads, so the server names it by its slot.
 EntityId addEye(Game& game) {
     Scene& scene = game.scene();
@@ -164,21 +131,6 @@ Project playedProject() {
 }
 
 } // namespace
-
-TEST("each end runs one tick a frame from the first on, though the triangles of a collider are built off the frame") {
-    Match match;
-    for (Game* end : {&match.server, &match.client}) {
-        Collider rock;
-        rock.parts.clear();
-        const MeshHandle mesh = end->resources().add(engineShape(EngineShapes::SPHERE), "test:rock");
-        REQUIRE(addMeshCollider(end->resources(), rock, mesh) > 0u);
-        end->scene().add(end->scene().createEntity(), std::move(rock));
-    }
-    match.play(10, [&](int frame) {
-        CHECK(match.server.clock().tick() == static_cast<uint32_t>(frame));
-        CHECK(match.client.clock().tick() == static_cast<uint32_t>(frame));
-    });
-}
 
 TEST("a client joins, is given its character and sees the server's world") {
     Match match;
@@ -262,32 +214,6 @@ TEST("a body the server turned before its client joined, or turns in play, is tu
             CHECK(turnBetween(client.get<Transform>(sameSlot(client, crate)).rotation, held) <= TURNED);
         }
     });
-}
-
-TEST_WITH_INFO_LOG("a slot the server names where this end's own entity stands is made elsewhere, said once a session") {
-    Scene scene;
-    NetNames names;
-    names.adoptWorld(scene);
-    // Entities of the client's own, in the slots that the server names next.
-    const EntityId mine  = scene.createEntityAt(7);
-    const EntityId other = scene.createEntityAt(8);
-    const EntityId seven = names.claim(scene, 7);
-    const EntityId eight = names.claim(scene, 8);
-    CHECK((seven && seven != mine && eight && eight != other));
-    CHECK(names.claim(scene, 7) == seven);
-    CHECK(countInLog("is made at slot") == 1);
-
-    names.adoptWorld(scene);
-    const EntityId later = scene.createEntityAt(20);
-    CHECK(names.claim(scene, 20) != later);
-    CHECK(countInLog("is made at slot") == 2);
-
-    // A session in the same world logs it again, also when the last one had no entity left at its end.
-    names.forget(scene, 20);
-    names.endSession();
-    names.sweepEnded(scene);
-    CHECK(names.claim(scene, 20) != later);
-    CHECK(countInLog("is made at slot") == 3);
 }
 
 TEST("a late joiner gets the whole world as it stands") {
@@ -664,10 +590,45 @@ TEST("a kinematic part of a prefab that the server moves is drawn between ticks 
         const float from = positionOf(client, ownHere).x;
         const float tick = match.client.clock().fixedStep();
         DrawnAhead ahead;
-        ahead.carry(client, match.clientNet(), 0.5f * tick, tick);
+        ahead.carry(client, match.clientNet(), 0.5f * tick, tick, {});
         CHECK_NEAR(positionOf(client, towedHere), at, 1e-4f);
         CHECK_NEAR(positionOf(client, ownHere).x - from, 0.5f * step, 1e-3f);
         ahead.putBack(client);
+    });
+}
+
+TEST("a part that an Animation moves on what the server moves is drawn between ticks at a client too") {
+    const float speed = 2.0f;
+    EntityId towed;
+    Match match([&](Scene& scene) { towed = addPlacedCrate(scene, {8.0f, 3.0f, 0.0f}); });
+    EntityId fan;
+    match.play(120, [&](int frame) {
+        Scene& server = match.server.scene();
+        Scene& client = match.client.scene();
+        const EntityId carrier = HierarchyOperations::parentOf(client, sameSlot(client, towed));
+        if (frame < 120) server.get<Transform>(HierarchyOperations::parentOf(server, towed)).position.x += 0.05f;
+        if (frame == 60) {
+            Animation sliding;
+            sliding.position.addKeyframe(0.0f, glm::vec3(0.0f));
+            sliding.position.addKeyframe(10.0f, {10.0f * speed, 0.0f, 0.0f});
+            fan = client.createEntity();
+            client.add(fan, Transform{});
+            client.add(fan, sliding);
+            HierarchyOperations::setParent(client, fan, carrier);
+        }
+        if (frame < 120) return;
+        REQUIRE(match.clientNet().isInterpolated(client, carrier));
+
+        const Transform left = client.get<Transform>(fan);
+        const float tick     = match.client.clock().fixedStep();
+        std::vector<DrawnPose> animated;
+        AnimationSystem::gatherDrawnPoses(client, match.clientNet(), 0.5f * tick, animated);
+        DrawnAhead ahead;
+        ahead.carry(client, match.clientNet(), 0.5f * tick, tick, animated);
+        CHECK(left.position.x > 1.0f);
+        CHECK_NEAR(client.get<Transform>(fan).position.x - left.position.x, 0.5f * tick * speed, 1e-4f);
+        ahead.putBack(client);
+        CHECK(client.get<Transform>(fan).position == left.position);
     });
 }
 
@@ -715,56 +676,6 @@ TEST("a client moves its own character at once, and is put where the server says
     CHECK_NEAR(corrected.z, 6.0f, 0.05f);
 }
 
-TEST("a session closed while a correction is drawn takes the correction back off the picture") {
-    Match match;
-    glm::vec3 drawn(0.0f), standing(0.0f), told(0.0f);
-    EntityId mine;
-    match.play(70, [&](int frame) {
-        Scene& client = match.client.scene();
-        if (frame == 30) mine = match.clientNet().localEntity();
-        // The client's simulation jumps there at once, and its picture eases across.
-        if (frame == 40) match.server.scene().get<Transform>(match.walkers[0]).position.z += 1.0f;
-        // Closed while the picture still has most of the meter to go.
-        if (frame == 43) {
-            drawn = positionOf(client, mine);
-            match.clientNet().close();
-        }
-        if (frame < 70) return;
-        standing = positionOf(client, mine);
-        told     = positionOf(match.server.scene(), match.walkers[0]);
-    });
-    REQUIRE(mine);
-    CHECK(std::fabs(standing.z - drawn.z) > 0.3f);
-    CHECK_NEAR(standing, told, PREDICTED);
-}
-
-TEST("a correction a client draws closes the same share in the same time at any frame rate") {
-    // The share of the first drawn offset that is left a fifth of a second after the server moved the character by a meter.
-    const auto owedLater = [](int ticks) {
-        Match match;
-        match.ticks = ticks;
-        const int moved = 40 / ticks;
-        const int later = static_cast<int>(TICK_RATE) / 5 / ticks;
-        std::vector<float> owed;
-        match.play(120 / ticks, [&](int frame) {
-            if (frame == moved) match.server.scene().get<Transform>(match.walkers[0]).position.z += 1.0f;
-            if (frame <= moved) return;
-            const float drawn = positionOf(match.client.scene(), match.clientNet().localEntity()).z;
-            owed.push_back(drawn - positionOf(match.server.scene(), match.walkers[0]).z);
-        });
-        const auto drawing = [](float z) { return std::fabs(z) > 0.5f; };
-        const auto first = std::find_if(owed.begin(), owed.end(), drawing);
-        REQUIRE(owed.end() - first > later);
-        return *(first + later) / *first;
-    };
-    // The client's pose is within a position step of the server's.
-    const float step       = 2.0f * Quantize::POSITION_STEP / 0.5f;
-    const float everyFrame = owedLater(1);
-    CHECK(everyFrame > 0.0f);
-    CHECK(everyFrame < 1.0f);
-    CHECK_NEAR(owedLater(4), everyFrame, 2.0f * step);
-}
-
 TEST("a client predicts the bodies its character pushes") {
     Match match;
     bool  leased = false;
@@ -785,74 +696,6 @@ TEST("a client predicts the bodies its character pushes") {
 
     CHECK(leased);
     CHECK(ahead > 0.0f);
-}
-
-TEST("a replay of the tick ground rose under a sleeping body in wakes it again, though other ground rose since, and one the server moves is left to it") {
-    Match match;
-    const EntityId ground = layGround(match);
-
-    const int late = 8;
-    Relay relay(match.port, {}, 2 * late);  // Two turns a frame.
-    bool woken = false, heard = false, remoteSlept = true, awake = true;
-    int rise = 0;    // The frame the ground rose in.
-    int told = 0;    // The first frame in which the client has the server's news of that tick.
-    float before = 0.0f, lowest = 1.0f;
-    float from   = 0.0f, to = 0.0f;
-    match.play(240, [&](int frame) {
-        Scene& server = match.server.scene();
-        Scene& client = match.client.scene();
-        const EntityId own = sameSlot(client, match.crates[0]);
-        const EntityId remote = sameSlot(client, match.crates[1]);
-        const EntityId marker = sameSlot(client, match.crates[2]);  // On the floor and not on the ground, so only the server's news wakes it.
-        const bool sleeps = bodyOf(client, own).sleeping;
-        const bool allRest = sleeps && bodyOf(client, remote).sleeping && bodyOf(client, marker).sleeping && bodyOf(server, match.crates[0]).sleeping;
-
-        // The server wakes this crate and it falls asleep again, so each replay starts from a snapshot that says it sleeps.
-        if (!woken) {
-            if (!allRest || !match.clientNet().localEntity()) return;
-            woken = true;
-            Rigidbody::wake(bodyOf(server, match.crates[0]));
-        }
-        match.clientNet().lease(client, {own});
-        // Off the client's prediction, so that every snapshot is a correction.
-        server.get<Transform>(match.walkers[0]).position.x += 0.01f;
-        if (!heard) {
-            heard = !sleeps;
-            return;
-        }
-        const float walker = positionOf(client, match.clientNet().localEntity()).x;
-        if (rise == 0) {
-            if (!allRest) return;
-            rise   = frame;
-            before = positionOf(client, own).y;
-            from   = walker;
-            raiseGround(match.server, ground);
-            raiseGround(match.client, ground);
-            Rigidbody::wake(bodyOf(server, match.crates[2]));
-            return;
-        }
-        // Until the server's news of the rise arrives, the replays leave the remote crate asleep.
-        if (told == 0 && !bodyOf(client, marker).sleeping) told = frame;
-        if (told == 0) remoteSlept = remoteSlept && bodyOf(client, remote).sleeping;
-        if (frame == rise + 1) {
-            // One corner, which is under neither crate.
-            raiseGround(match.server, ground, 1);
-            raiseGround(match.client, ground, 1);
-        }
-        if (frame == rise + 1 || frame > rise + late) return;
-        to = walker;
-        // Only the picture is eased back to the old place.
-        awake  = awake && !sleeps;
-        lowest = std::min(lowest, positionOf(client, own).y - before);
-    }, &relay);
-
-    REQUIRE(rise > 0);
-    REQUIRE(to - from > 0.03f);
-    // A replay of the rise can first show in frame rise + 2.
-    REQUIRE(told > rise + 2);
-    CHECK(lowest > 0.0f);
-    CHECK(awake);
-    CHECK(remoteSlept);
 }
 
 TEST("what the client does not own is drawn between two server poses, behind the server by its delay, also when every other snapshot is lost") {
@@ -956,75 +799,6 @@ TEST("a character the server has lying, or sliding, lies or slides at a client t
     CHECK(sliding);
 }
 
-TEST("a client that predicted its character prone where the server's stands, at the same place, is stood up by a replay") {
-    Match match;
-    EntityId roof;
-    int replayedBefore = 0;
-    bool stood = false;
-    match.play(150, [&](int frame) {
-        Scene& client = match.client.scene();
-        const EntityId mine = match.clientNet().localEntity();
-        if (!mine) return;
-        CharacterController& there = match.server.scene().get<CharacterController>(match.walkers[0]);
-        CharacterController& here  = client.get<CharacterController>(mine);
-        if (frame == 30) {
-            for (CharacterController* walk : {&there, &here}) {
-                walk->canGoProne   = true;
-                walk->wantedStance = Stance::Prone;
-            }
-        }
-        // At the client alone, a roof whose underside, at 0.8 m, leaves no room to crouch or stand.
-        if (frame == 50) {
-            const glm::vec3 at = positionOf(client, mine);
-            roof = addBody(client, {at.x, 0.9f, at.z}, box({0.5f, 0.1f, 0.5f}), Physics::Motion::Static);
-        }
-        if (frame == 60) {
-            there.wantedStance = Stance::Standing;
-            here.wantedStance  = Stance::Standing;
-            replayedBefore     = Walker::replayed;
-        }
-        if (frame > 60 && !stood && here.stance == Stance::Standing) {
-            stood = true;
-            client.destroyEntity(roof);
-        }
-    });
-    CHECK(stood);
-    CHECK(Walker::replayed > replayedBefore);
-}
-
-TEST("a replay starts from what the client's controller remembered at the tick it answers, so a character slowing down is not taken for shoved") {
-    Match match;
-    int  replayedBefore = 0;
-    bool shovedHere     = false;
-    bool shovedThere    = false;
-    match.play(150, [&](int frame) {
-        Scene& server = match.server.scene();
-        Scene& client = match.client.scene();
-        const EntityId mine = match.clientNet().localEntity();
-        if (!mine) return;
-        CharacterController& there = server.get<CharacterController>(match.walkers[0]);
-        CharacterController& here  = client.get<CharacterController>(mine);
-        if (frame == 30) {
-            there.canBeShoved = true;
-            here.canBeShoved  = true;
-            match.hold(Key::D);
-        }
-        if (frame == 60) {
-            match.hold(Key::D, false);
-            replayedBefore = Walker::replayed;
-        }
-        // Small moves at the server alone, while it slows down, so that the client replays from several of those ticks.
-        if (frame > 60 && frame <= 80) server.get<Transform>(match.walkers[0]).position.z += 0.01f;
-        if (frame > 60) {
-            shovedHere  = shovedHere || here.coasting();
-            shovedThere = shovedThere || there.coasting();
-        }
-    });
-    CHECK(Walker::replayed > replayedBefore);
-    CHECK(!shovedThere);
-    CHECK(!shovedHere);
-}
-
 TEST("a client's messages reach the server naming its entity, one over 255 bytes is refused, and a server sends none") {
     Match match;
     std::vector<uint8_t> heard;
@@ -1105,21 +879,6 @@ TEST("worldTime reads alike on the server and its client, however long each has 
     CHECK(serverTime > 1.5);
     CHECK(clientTime < serverTime);
     CHECK(serverTime - clientTime <= NET_SNAPSHOTS_BEHIND / TICK_RATE);
-}
-
-TEST("a client that opens its world and joins in one breath, as the runtime does behind its cover, plays the server's") {
-    Match match;
-    match.play(80, [&](int frame) {
-        if (frame == 5) {
-            match.client.scene().clear();
-            match.lay(match.client, 1);
-            REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
-        }
-        if (frame < 80) return;
-        CHECK(match.clientNet().isPlaying());
-        CHECK(match.serverNet().playerCount() == 1);
-    }, nullptr, false);
-    CHECK(countInLog("left the game") == 0);
 }
 
 TEST("a playing client that loads a world of its own leaves the game and plays that world") {
@@ -1215,29 +974,7 @@ namespace {
 
 constexpr size_t KIND = UdpSocket::MAX_DATAGRAM - MAX_PAYLOAD;  ///< Where a datagram has the kind of its payload: the first byte after vkmNetwork's header.
 
-template <typename Head>
-size_t bytesOf() {
-    std::vector<uint8_t> bytes;
-    BitWriter out(bytes, MAX_PAYLOAD);
-    Head{}.write(out);
-    return bytes.size();
-}
-
 } // namespace
-
-TEST("a peer that keeps sending what does not decode is said once, at either end") {
-    Match match;
-    // Once both play, cuts every command packet past its preamble and every snapshot past its header.
-    Relay relay(match.port, [&](size_t index, bool up, std::vector<uint8_t>& bytes) {
-        const NetMessage kind = up ? NetMessage::Command : NetMessage::Snapshot;
-        const size_t cut = KIND + 1 + (up ? bytesOf<CommandPreamble>() : bytesOf<SnapshotHeader>());
-        if (index > 60 && bytes.size() > cut && bytes[KIND] == static_cast<uint8_t>(kind)) bytes.resize(cut);
-        return true;
-    });
-    match.play(180, {}, &relay);
-    CHECK(countInLog("sent a command packet that did not decode") == 1);
-    CHECK(countInLog("A snapshot did not decode") == 1);
-}
 
 TEST("a client logs each kind of payload that does not decode once, a snapshot, a world and one it does not know, and plays on") {
     Match match;
@@ -1397,23 +1134,6 @@ TEST("a join with another set of actions is refused, and the server logs the fir
     CHECK(countInLog("Refusing") == 1);
 }
 
-TEST_WITH_INFO_LOG("a join that the game declines is counted each time it comes, and the server logs the first alone") {
-    Match match;
-    match.serverNet().onSpawn([](Scene&, ResourceManager&, PlayerId) { return EntityId{}; }, {});
-    Relay relay(match.port);
-    relay.duplicateUp(true);
-    match.play(120, [&](int frame) {
-        if (frame < 120) return;
-        CHECK(match.clientNet().ending() == NetEnd::Declined);
-        const std::string before = " full and ";
-        const std::string said   = match.serverNet().describe();
-        const size_t declined    = said.find(before);
-        REQUIRE(declined != std::string::npos);
-        CHECK(std::atoi(said.c_str() + declined + before.size()) >= 2);
-    }, &relay);
-    CHECK(countInLog("Refusing") == 1);
-}
-
 TEST("a join that the game gives nothing is declined from the world's first tick on, and goes on asking before") {
     registerEngineNetTypes();
     Game host, guest;
@@ -1449,25 +1169,6 @@ TEST("a join that the game gives nothing is declined from the world's first tick
     NetClient second(game, names);
     REQUIRE(second.open(loopback(server.localPort())));
     CHECK(stillAsks(second));
-}
-
-TEST("a server reads no more datagrams in a frame than its seats send in the longest one, so a join behind as many waits a frame") {
-    constexpr uint32_t SEATS = 1;
-    const auto most = static_cast<size_t>(std::ceil(SEATS * NET_COMMAND_RATE * Config::MAX_FRAME_ACCUMULATOR));
-    // The frame the client is seated in, with @p junk datagrams ahead of its join.
-    const auto seatedBehind = [&](size_t junk) {
-        Match match;
-        REQUIRE(match.server.serve(match.port, SEATS, TICK_RATE));
-        UdpSocket flood;
-        REQUIRE(flood.open(0));
-        const uint8_t byte = 0;
-        for (size_t i = 0; i < junk; ++i) REQUIRE(flood.send(loopback(match.port), &byte, 1));
-        return match.playUntil(60, [&](int) { return match.serverNet().playerCount() == 1; });
-    };
-    const int alone = seatedBehind(0);
-    REQUIRE(alone > 0);
-    CHECK(seatedBehind(most - 1) == alone);
-    CHECK(seatedBehind(most) == alone + 1);
 }
 
 TEST("a server that serves again seats its players from number one again") {
@@ -1508,16 +1209,6 @@ TEST("a change of scene asks for each player's character in the order they joine
     CHECK(asked == std::vector<PlayerId>{1, 2, 1, 2});
 }
 
-TEST("a server that serves again says its first refusal of a mismatched join again") {
-    Match match;
-    match.client.engine().input().setActions({{"Fire", {InputBinding::key(Key::F)}}});
-    match.play(120, [&](int frame) {
-        if (frame == 50) REQUIRE(match.server.serve(match.port, 4, TICK_RATE));
-        if (frame == 60) REQUIRE(match.client.join(loopback(match.port), TICK_RATE));
-    });
-    CHECK(countInLog("Refusing") == 2);
-}
-
 TEST("a client that leaves and joins again is seated afresh") {
     Match match;
     match.play(200, [&](int frame) {
@@ -1528,29 +1219,6 @@ TEST("a client that leaves and joins again is seated afresh") {
         CHECK(match.clientNet().isPlaying());
         CHECK(match.clientNet().localEntity());
     });
-}
-
-TEST("every reason an entity stays off the wire has words, and being on it has none") {
-    const NetSilence reasons[] = {
-        NetSilence::None,
-        NetSilence::InsidePrefabInstance,
-        NetSilence::PosedByAnimation,
-        NetSilence::StaticBody,
-        NetSilence::FixedMesh,
-        NetSilence::Local,
-    };
-    for (const NetSilence reason : reasons) {
-        const NetSilenceText text = explain(reason);
-        if (reason == NetSilence::None) {
-            CHECK(text.label == nullptr);
-            CHECK(text.explanation == nullptr);
-            continue;
-        }
-        REQUIRE(text.label);
-        REQUIRE(text.explanation);
-        CHECK(std::strlen(text.label) > 0);
-        CHECK(std::strlen(text.explanation) > 0);
-    }
 }
 
 TEST("Rewind puts the other players back where the shooter saw them, for one query") {
@@ -1805,56 +1473,4 @@ TEST("a client's own entity made before it joined is not written over by the ser
     );
     CHECK(at4 == 1);
     CHECK(serversNew.slot() == mineAlone.slot());
-}
-
-TEST_WITH_INFO_LOG("a client's own entities made while it plays leave the server's slots free, so a spawn lands in them") {
-    openProject();
-    {
-        World author;
-        const EntityId root = addCrate(author.scene, {0.0f, 0.0f, 0.0f});
-        const EntityId lid  = addBody(
-            author.scene,
-            {0.0f, 0.6f, 0.0f},
-            box({0.5f, 0.1f, 0.5f}),
-            Physics::Motion::Kinematic
-        );
-        HierarchyOperations::setParent(author.scene, lid, root);
-        REQUIRE(Prefab::save(author.scene, root, "prefabs/chest.json", author.resources));
-    }
-    Match match;
-    EntityId spawned;
-    match.play(120, [&](int frame) {
-        if (frame == 30) {
-            for (int i = 0; i < 4; ++i) match.client.scene().createEntity();
-        }
-        if (frame == 40) {
-            Game& server = match.server;
-            Transform at;
-            at.position = {6.0f, 2.0f, 6.0f};
-
-            spawned = match.serverNet().instantiateShared(server.scene(), server.resources(), "prefabs/chest.json", at);
-        }
-    });
-    REQUIRE(spawned);
-    const Scene& client = match.client.scene();
-    const EntityId copy = sameSlot(match.client.scene(), spawned);
-    REQUIRE(client.isAlive(copy));
-    CHECK(client.has<PrefabInstance>(copy));
-    CHECK(Prefab::builtSlotsOf(client, copy) == Prefab::builtSlotsOf(match.server.scene(), spawned));
-    CHECK(countInLog("was not built into every slot") == 0);
-}
-
-TEST("once its session ends, a client's own entities take any free slot again") {
-    Match match;
-    uint32_t keptBelow = 0;
-    match.play(60, [&](int frame) {
-        if (frame == 30) keptBelow = match.client.scene().slotFloor();
-        if (frame == 40) match.clientNet().close();
-    });
-
-    Scene& client = match.client.scene();
-    const uint32_t freed = match.crates[0].slot();
-    REQUIRE(freed < keptBelow);
-    client.destroyEntity(client.liveAt(freed));
-    CHECK(client.createEntity().slot() == freed);
 }

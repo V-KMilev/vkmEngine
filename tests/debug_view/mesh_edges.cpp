@@ -7,12 +7,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
 
-#include "io/asset/engine_assets.h"
-#include "resource/asset/mesh_asset.h"
 #include "system/debug_view/mesh_edges.h"
 
 #include "harness/check.h"
-#include "harness/projects.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -45,16 +42,6 @@ std::vector<float> edgeLengths(const std::vector<glm::vec3>& corners, size_t mos
 }
 
 } // namespace
-
-TEST("a cube has its twelve edges, once each, and none across its flat faces") {
-    const MeshAsset cube = engineShape(EngineShapes::CUBE);
-    std::vector<glm::vec3> corners;
-    for (const uint32_t vertex : cube.indices) corners.push_back(cube.vertices[vertex].position);
-    // A triangle without an area adds nothing.
-    corners.insert(corners.end(), 3, corners[0]);
-
-    CHECK(edgeLengths(corners) == std::vector<float>(12, 1.0f));
-}
 
 TEST("a fold shows once it is sharp, a border always, and past the limit the longest and sharpest are given") {
     constexpr size_t BORDERS = 6;

@@ -118,6 +118,12 @@ void fitSides(unsigned int dockspace, float width) {
     }
 }
 
+bool isBehind(const char* window) {
+    const ImGuiWindow* found  = ImGui::FindWindowByName(window);
+    const ImGuiDockNode* node = found ? found->DockNode : nullptr;
+    return node && node->VisibleWindow && node->VisibleWindow != found;
+}
+
 void setViewportWindowClass() {
     ImGuiWindowClass viewport;
     viewport.DockNodeFlagsOverrideSet = ImGuiDockNodeFlags_NoTabBar;

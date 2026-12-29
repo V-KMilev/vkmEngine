@@ -31,7 +31,7 @@ Four effects are the project's to allow: ambient occlusion, reflections, bloom a
 | A player's choice, from their file or a game | The game's value | A warning in the log |
 | The game's code | What it was before | An assert, and a warning |
 
-**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. A game opens fullscreen with vsync until its player chooses otherwise. When `vkm` starts it, it opens in a window (`vkm_runtime --windowed`).
+**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. Until its player chooses otherwise, a packaged game opens fullscreen and one you are making opens in a window, both with vsync. The players of `vkm run --players` always get a window each (`vkm_runtime --windowed`).
 
 **Debug views** (`RenderMode`) show one part of the picture, such as the lighting alone or the normals. The editor has them in its view, and a run shows one with `vkm_runtime --view "Lighting Only"`, by the name that the editor lists.
 

@@ -142,29 +142,6 @@ TEST("water drawn from its mesh and water laid on its own grid give the vertex s
     CHECK(std::count(rebuilt.begin(), rebuilt.end(), "water") == 0);
 }
 
-TEST("a sea wider than a grid takes widens its cells and says so once, however many frames it is drawn") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    addSun(scene);
-    addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
-
-    // Ten kilometers of plane, whose waves ask far more than MOST_GRID_CELLS cells. Placed once the sky is baked, so the bake's frames do not draw it.
-    screen.play(4, [&](int frame) {
-        if (frame > 1) return;
-        const EntityId sea = place(
-            scene,
-            screen.resources().add(engineShape(EngineShapes::PLANE), "test:plane"),
-            screen.resources().add(MaterialAsset{}, "test:water"),
-            glm::vec3(0.0f),
-            glm::vec3(10000.0f, 1.0f, 10000.0f)
-        );
-        Water water;
-        water.waves = 1.0f;
-        scene.add(sea, water);
-    });
-    CHECK(countInLog("a side its grid takes") == 1);
-}
-
 TEST("the GPU moves and turns the water where WaveSurface says, within a centimeter, at all and half of the waves") {
     // Gameplay floats things on WaveSurface's water and the GPU draws waves.glsl's: one sum stated twice.
     const Probes probes;

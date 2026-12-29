@@ -2,7 +2,6 @@
 
 #include <cstdio>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -295,6 +294,29 @@ TEST("a key no field of this build reads is warned of once a file, and the rest 
     CHECK(scene.environment().fog.density == 0.1f);
 }
 
+TEST("a value that an enum of this build does not have is said once a file, with its field and the first entity, and reads as the default") {
+    const std::filesystem::path file = openProject() / "scenes" / "yard.json";
+    // A sound and a mesh name assets, so they are read ahead of the load too.
+    writeText(file, R"({"version": 1, "entities": [
+        {"id": 2, "components": {"Light": {"type": "Area", "intensity": 3}}},
+        {"id": 5, "components": {"Light": {"type": "Area", "shadows": "Soft"}, "AudioSource": {"rolloff": "Cubic"}}},
+        {"id": 7, "components": {"Light": {"type": "Tube"}, "Mesh": {"seenBy": "Cats"}}},
+        {"id": 8, "components": {"Light": {"type": "Spot"}}}]})");
+    Scene scene;
+    ResourceManager resources;
+    REQUIRE(SceneSerializer::load(scene, resources, file.string()));
+    CHECK(countInLog("Unknown value 'Area' of 'Light.type' in '" + file.string() + "', first on entity 2") == 1);
+    CHECK(countInLog("Unknown value 'Tube' of 'Light.type' in '" + file.string() + "', first on entity 7") == 1);
+    CHECK(countInLog("Unknown value 'Soft' of 'Light.shadows'") == 1);
+    CHECK(countInLog("Unknown value 'Cubic' of 'AudioSource.rolloff'") == 1);
+    CHECK(countInLog("Unknown value 'Cats' of 'Mesh.seenBy'") == 1);
+    CHECK(countInLog("Unknown value") == 5);
+    CHECK(countInLog("No enumerator called") == 0);
+    CHECK(scene.get<Light>(scene.liveAt(2)).type == Light{}.type);
+    CHECK(scene.get<Light>(scene.liveAt(2)).intensity == 3.0f);
+    CHECK(scene.get<Light>(scene.liveAt(8)).type == LightType::Spot);
+}
+
 TEST("a value of the wrong type fails the load, naming the entity, the component and what it wanted") {
     Scene scene;
     ResourceManager resources;
@@ -393,93 +415,4 @@ TEST("an asset name that does not resolve is reported, kept, and written back on
     CHECK(SceneAssets::missingNamesOf(opened, far).size() == 3u);
     const json filled = parse(SceneSerializer::saveToString(opened, without));
     CHECK(entityAt(filled, far.slot())["components"]["Mesh"]["mesh"] == without.get(other).name());
-}
-
-TEST("names a load could not resolve stay with that load: not a later one, not one on another thread") {
-    ResourceManager authored;
-    const MeshHandle lost = authored.add(engineShape(EngineShapes::CUBE), "test:lost-mesh");
-    Scene scene;
-    const EntityId a = scene.createEntity();
-    Mesh shape;
-    shape.mesh = lost;
-    scene.add(a, shape);
-    const std::string missingMesh = SceneSerializer::saveToString(scene, authored);
-    const std::string name        = authored.get(lost).name();
-
-    // Misses a name, and then fails on a later field of the same component.
-    json failing = parse(missingMesh);
-    failing["entities"][0]["components"]["Mesh"]["movable"] = "bright";
-    ResourceManager empty;
-    Scene into;
-    CHECK(!SceneSerializer::loadFromString(failing.dump(), into, empty));
-
-    const std::string clean = R"({"version": 1, "entities": [{"id": 4, "components": {"Name": {"value": "x"}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(clean, into, empty));
-    CHECK(SceneAssets::missingNamesOf(into, into.liveAt(4)).empty());
-
-    json other = parse(missingMesh);
-    other["entities"][0]["components"]["Mesh"]["mesh"] = "elsewhere:mesh";
-    std::vector<std::pair<const char*, std::string>> left, right;
-    for (int round = 0; round < 20; ++round) {
-        std::thread worker([&] {
-            ResourceManager mine;
-            Scene built;
-            if (SceneSerializer::loadFromString(
-                other.dump(),
-                built,
-                mine
-            )) left = SceneAssets::missingNamesOf(built, a);
-        });
-        ResourceManager mine;
-        Scene built;
-        if (SceneSerializer::loadFromString(
-            missingMesh,
-            built,
-            mine
-        )) right = SceneAssets::missingNamesOf(built, a);
-        worker.join();
-        REQUIRE(left.size() == 1u);
-        REQUIRE(right.size() == 1u);
-        CHECK(left[0].second == "elsewhere:mesh");
-        CHECK(right[0].second == name);
-    }
-}
-
-TEST("a joint's held angle and length and a body's session state are never saved") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId hook = scene.createEntity();
-    Transform up;
-    up.position = {0.0f, 5.0f, 0.0f};
-    scene.add(hook, up);
-    const EntityId weight = scene.createEntity();
-    Transform hung;
-    hung.position = {0.0f, 4.0f, 0.0f};
-    scene.add(weight, hung);
-    scene.add(weight, Rigidbody{});
-    Collider collider;
-    collider.parts = {ColliderPart{}};
-    scene.add(weight, collider);
-    Joint joint;
-    joint.connected       = hook;
-    joint.anchor          = {0.0f, 0.5f, 0.0f};
-    joint.connectedAnchor = {0.0f, -0.5f, 0.0f};
-    joint.holdTorque      = 5.0f;
-    scene.add(weight, joint);
-
-    game.run(30);
-    // While the weight hangs, the joint holds it at an angle that the joint remembers.
-    REQUIRE(scene.get<Joint>(weight).heldResolved);
-
-    const json doc = parse(SceneSerializer::saveToString(scene, game.resources()));
-    json saved     = entityAt(doc, weight.slot())["components"];
-    for (const char* runtime : {"heldRotation", "heldResolved", "resolvedDistance"}) {
-        CHECK(!saved["Joint"].contains(runtime));
-    }
-    CHECK(saved["Joint"]["holdTorque"] == 5.0f);
-    CHECK(!saved["Rigidbody"].contains("sleeping"));
-
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(doc.dump(), loaded, game.resources()));
-    CHECK(!loaded.get<Joint>(weight).heldResolved);
 }

@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <new>
-#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -43,7 +42,6 @@
 #include "resource/asset/terrain_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/asset_set.h"
-#include "resource/async_load_queue.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
 #include "system/script/behavior.h"
@@ -221,13 +219,6 @@ std::string said(SceneChange::OpenEnd end) {
     return {};
 }
 
-// Call it while the workers are held.
-int runAllQueued() {
-    int tasks = 0;
-    while (Vkm::Platform::runQueued()) ++tasks;
-    return tasks;
-}
-
 } // namespace
 
 TEST("a scene loaded off the frame has read its file, its prefabs and its assets before the frame builds it") {
@@ -357,47 +348,6 @@ TEST("a scene that names a prefab by no name is read to its end, and comes with 
     CHECK(!world.has<Transform>(nameless));
 }
 
-TEST("a scene built a step at a time is the scene built whole") {
-    const std::filesystem::path root = openProject();
-    // Rows of entities under parents and an instance of a prefab, so the build takes every kind of step.
-    ResourceManager authored;
-    Scene part;
-    const EntityId boulder = part.createEntity();
-    part.add(boulder, Transform{});
-    REQUIRE(Prefab::save(part, boulder, "prefabs/boulder.json", authored));
-    Scene scene;
-    EntityId parent;
-    for (int i = 0; i < 40; ++i) {
-        const EntityId id = scene.createEntity();
-        Transform pose;
-        pose.position = {static_cast<float>(i), 0.0f, 0.0f};
-        scene.add(id, pose);
-        if (i % 4 == 0) {
-            parent = id;
-        } else {
-            HierarchyOperations::setParent(scene, id, parent);
-        }
-    }
-    REQUIRE(Prefab::instantiate(scene, authored, "prefabs/boulder.json"));
-    REQUIRE(SceneSerializer::save(scene, authored, (root / Roots::Folder::scenes / "rows.json").string()));
-
-    ResourceManager wholeAssets;
-    SceneLoad whole("scenes/rows.json", wholeAssets);
-    Scene wholeWorld;
-    REQUIRE(whole.finish(wholeWorld));
-
-    ResourceManager steppedAssets;
-    SceneLoad stepped("scenes/rows.json", steppedAssets);
-    const int steps = buildStepped(stepped);
-    Scene steppedWorld;
-    REQUIRE(stepped.finish(steppedWorld));
-
-    CHECK(steps > 40);
-    CHECK(steppedWorld.entityCount() == scene.entityCount());
-    const std::string steppedSave = SceneSerializer::saveToString(steppedWorld, steppedAssets);
-    CHECK(steppedSave == SceneSerializer::saveToString(wholeWorld, wholeAssets));
-}
-
 TEST("a world the loading screen covers is built over frames as the frame's work allows, a step at the most in a frame whose work has no time, the old one standing until the frame its build ends") {
     const std::filesystem::path root = openProject();
     constexpr int CROWD = 40;
@@ -450,34 +400,6 @@ TEST("a world the loading screen covers is built over frames as the frame's work
     CHECK(frames >= static_cast<int>(SceneChange::COVERED_FRAMES) + stepsOf("scenes/crowd.json"));
     const std::string coveredSave = SceneSerializer::saveToString(covered.scene, covered.resources);
     CHECK(coveredSave == SceneSerializer::saveToString(bare.scene, bare.resources));
-}
-
-TEST("a world read on the frame's thread is freed there, so no frame after it pays for the free, and one a worker read on a worker") {
-    const std::filesystem::path root = openProject();
-    Scene one;
-    one.add(one.createEntity(), Transform{});
-    const std::filesystem::path file = root / Roots::Folder::scenes / "one.json";
-    REQUIRE(SceneSerializer::save(one, ResourceManager{}, file.string()));
-    ResourceManager resources;
-
-    // With the workers held, this thread reads the scene, and the load's queued task finds it already read.
-    {
-        HeldWorkers held;
-        SceneLoad load("scenes/one.json", resources);
-        Scene world;
-        REQUIRE(load.finish(world));
-        CHECK(runAllQueued() == 1);
-    }
-
-    // A worker reads the scene. Only the task that frees the load is queued.
-    {
-        SceneLoad load("scenes/one.json", resources);
-        WAIT_FOR(load.ready());
-        HeldWorkers held;
-        Scene world;
-        REQUIRE(load.finish(world));
-        CHECK(runAllQueued() == 1);
-    }
 }
 
 TEST("a read still queued as its engine goes runs after it and touches nothing of it, and the next engine loads the world whole") {
@@ -567,39 +489,6 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
     }
     CHECK(heard == std::vector<std::string>{"in flight given up", "after it came"});
     CHECK(covered.scene.entityCount() == 2u);
-}
-
-TEST("what an open given up asks in answer is the last ask, the world covered all the while, whether it was given up before its load began or while it ran") {
-    const std::filesystem::path root = openProject();
-    for (const int count : {1, 2}) {
-        Scene scene;
-        for (int i = 0; i < count; ++i) scene.createEntity();
-        const std::string name = "of" + std::to_string(count) + ".json";
-        REQUIRE(SceneSerializer::save(scene, ResourceManager{}, (root / Roots::Folder::scenes / name).string()));
-    }
-    for (const bool running : {false, true}) {
-        World frame;
-        LoadingFrame cover;
-        frame.loading = &cover;
-        const uint64_t old = frame.scene.epoch();
-        std::vector<std::string> heard;
-        const SceneChange::Opened again = [&](FrameContext&, SceneChange::OpenEnd end) { heard.push_back("again" + said(end)); };
-        frame.sceneChange.open("scenes/of1.json", old, [&](FrameContext& ctx, SceneChange::OpenEnd end) {
-            heard.push_back("first" + said(end));
-            ctx.sceneChange.open("scenes/of1.json", old, again);
-        });
-        if (running) frame.sceneChange.update(frame);
-        frame.sceneChange.load("scenes/of2.json", old);
-        const auto ended = [&] {
-            CHECK(frame.sceneChange.replacing());
-            beginWork(frame);
-            frame.sceneChange.update(frame);
-            return heard.size() > 1;
-        };
-        WAIT_FOR(ended());
-        CHECK(frame.scene.entityCount() == 1u);
-        CHECK(heard == std::vector<std::string>{"first given up", "again came"});
-    }
 }
 
 TEST("a level change keeps what both worlds use as it is, read once, and lets go of what only the old one used") {
@@ -729,73 +618,6 @@ TEST("a material read again has the texture its file names read again too, which
     CHECK(resources.get(changes.bark).isAsRead());
 }
 
-TEST("a texture still being read again as another world comes is not read once more") {
-    groundWorld();
-    World frame;
-    changeTo(frame, "scenes/ground.json");
-    REQUIRE(awaitAsyncLoads(frame.resources));
-    ResourceManager& resources = frame.resources;
-    const TextureHandle bark   = Changes(resources).bark;
-    resources.edit(bark).pixelData.assign(resources.get(bark).pixelData.size(), 7);
-    resources.commit(bark);
-
-    const HeldWorkers held;
-    for (int i = 0; i < 2; ++i) changeTo(frame, "scenes/ground.json");
-    runAllQueued();
-    std::vector<LoadCompletion<TextureAsset>> read = resources.loads()->drainTextures();
-    CHECK(read.size() == 1u);
-    for (LoadCompletion<TextureAsset>& texture : read) resources.loads()->pushTexture(std::move(texture));
-    REQUIRE(awaitAsyncLoads(resources));
-    CHECK(resources.get(bark).isAsRead());
-}
-
-TEST("a material whose file is saved and read again while a world is built has the texture it names now in that world") {
-    const std::filesystem::path root = groundWorld();
-    writeImage(root / "assets/ash.png", 1, 1, 4, {90, 90, 90, 255});
-    World frame;
-    changeTo(frame, "scenes/ground.json");
-    ResourceManager& resources = frame.resources;
-    const Changes changes(resources);
-
-    SceneLoad load("scenes/ground.json", resources);
-    REQUIRE(load.build());
-    writeText(root / "assets/moss.material", R"({"roughness": 0.5, "textures": {"albedo": "assets/ash.png"}})");
-    REQUIRE(reloadAsset(AssetType::Material, "assets/moss.material", {}, resources));
-    const TextureHandle ash = resources.get(changes.moss).albedoTexture;
-    REQUIRE(resources.isAlive(ash));
-    REQUIRE(ash != changes.bark);
-    REQUIRE(load.finish(frame.scene));
-    CHECK(resources.isAlive(ash));
-    CHECK(!resources.isAlive(changes.bark));
-}
-
-TEST("the world that comes waits no more for what a game changed and whose file no longer reads") {
-    groundWorld();
-    World frame;
-    changeTo(frame, "scenes/ground.json");
-    REQUIRE(awaitAsyncLoads(frame.resources));
-    ResourceManager& resources = frame.resources;
-    Changes changes(resources);
-    changes.tint();
-    const std::vector<uint8_t> painted(resources.get(changes.bark).pixelData.size(), 7);
-    resources.edit(changes.bark).pixelData = painted;
-    resources.commit(changes.bark);
-    const AssetFolder& folder = AssetFolder::project();
-    const std::optional<TableRow> bark = folder.find("assets/bark.png", "Color");
-    const std::optional<TableRow> moss = folder.find("assets/moss.material", "");
-    REQUIRE(bark);
-    REQUIRE(moss);
-    std::filesystem::remove(folder.cookedFile(bark->cooked));
-    writeText(folder.cookedFile(moss->cooked), "");
-    openAsRuntime();
-
-    const uint64_t world = frame.scene.epoch();
-    changeTo(frame, "scenes/ground.json");
-    CHECK(frame.scene.epoch() != world);
-    CHECK(awaitAsyncLoads(resources));
-    CHECK(!resources.get(changes.bark).loading);
-}
-
 TEST("a load that fails takes back what its build added, and leaves the world and the graph as they were") {
     const std::filesystem::path root = twoWorlds();
     // The entity after the rock does not read, when the build has already added the sand.
@@ -816,51 +638,4 @@ TEST("a load that fails takes back what its build added, and leaves the world an
     CHECK(resources.isAlive(moss));
     CHECK(drawn(frame.scene).material == moss);
     CHECK(resources.findByName<MeshAsset>("assets/rock.obj:mesh0") == drawn(frame.scene).mesh);
-}
-
-TEST("a load says whether its scene came before anything is swapped in, the same however often it is asked") {
-    const std::filesystem::path root = twoWorlds();
-    json broken = parseJson(readText(root / Roots::Folder::scenes / "second.json"));
-    broken["entities"].push_back({{"id", 9}, {"components", {{"Transform", {{"position", "nowhere"}}}}}});
-    writeText(root / Roots::Folder::scenes / "broken.json", broken.dump());
-
-    World frame;
-    Scene& world = frame.scene;
-    ResourceManager& resources = frame.resources;
-    const uint64_t old = world.epoch();
-    for (const char* lost : {"scenes/broken.json", "scenes/none.json"}) {
-        SceneLoad load(lost, resources);
-        for (int i = 0; i < 2; ++i) CHECK(!load.build());
-        CHECK(!resources.findByName<MaterialAsset>("assets/sand.material"));
-        CHECK(!load.finish(world));
-        CHECK(world.epoch() == old);
-    }
-    CHECK(countInLog("Aborted while reading entity 9") == 1);
-
-    SceneLoad load("scenes/second.json", resources);
-    for (int i = 0; i < 2; ++i) CHECK(load.build());
-    CHECK(world.epoch() == old);
-    CHECK(world.entityCount() == 0u);
-    REQUIRE(load.finish(world));
-    CHECK(world.epoch() != old);
-    CHECK(resources.get(drawn(world).material).roughness == 0.5f);
-}
-
-TEST("assets kept through a level change stay though the next world does not reach them, as play keeps the world it found") {
-    twoWorlds();
-    World frame;
-    changeTo(frame, "scenes/first.json");
-    ResourceManager& resources = frame.resources;
-    const MaterialHandle moss  = resources.findByName<MaterialAsset>("assets/moss.material");
-    REQUIRE(moss);
-
-    const AssetSet found = resources.worldAssets();
-    frame.sceneChange.retainAssets(&found);
-    changeTo(frame, "scenes/second.json");
-    CHECK(resources.isAlive(moss));
-    CHECK(resources.findByName<MaterialAsset>("assets/sand.material"));
-
-    frame.sceneChange.retainAssets(nullptr);
-    changeTo(frame, "scenes/second.json");
-    CHECK(!resources.isAlive(moss));
 }

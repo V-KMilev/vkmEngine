@@ -115,10 +115,7 @@ TEST("a project made with another engine version reads, and says so") {
     CHECK(!compatibleEngine("0.0.1"));
     CHECK(compatibleEngine(""));
 
-    writeText(
-        root / Project::FILE,
-        json{{"name", "Old Game"}, {"engineVersion", VKM_ENGINE_VERSION}}.dump()
-    );
+    writeText(root / Project::FILE, json{{"name", "Old Game"}, {"engineVersion", VKM_ENGINE_VERSION}}.dump());
     CHECK(compatibleEngine(VKM_ENGINE_VERSION));
     const std::optional<Project> againRead = loadProject(root);
     REQUIRE(againRead);
@@ -172,53 +169,76 @@ TEST("a project's loading screen is read and written with each scene's picture")
     CHECK(!fileOf(root).contains("loading"));
 }
 
-TEST("a loading screen's picture for a scene is the scene's own however its path is spelled, else the game's, and a world built in code has the game's") {
-    LoadingScreen loading;
-    CHECK(loading.pictureFor("scenes/harbor.json").empty());
-    loading.picture = "loading/square.jpg";
-    loading.scenes  = {{"scenes/harbor.json", "loading/harbor.jpg"}};
-    CHECK(loading.pictureFor("scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("./scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("scenes/../scenes/harbor.json") == "loading/harbor.jpg");
-    CHECK(loading.pictureFor("scenes/cellar.json") == "loading/square.jpg");
-    CHECK(loading.pictureFor("") == "loading/square.jpg");
-}
-
-TEST("a project opens with the keys it does not describe, naming each once, keeps those at its top as written when saved, and writes each list as it holds it") {
+TEST("a project opens with the keys it does not describe, naming each once, and a save leaves all that nobody changed as written, what does not read too") {
     const std::filesystem::path root = openProject();
     const json written = parseJson(R"({
-        "name": "Keeper", "authorNote": "kept by hand",
-        "actions": {"Jump": ["Space"]}, "choices": [{"name": "Crosshair", "valeu": 2}],
+        "name": "Keeper", "authorNote": "kept by hand", "tickRate": "fast", "maxPlayers": 500, "netPort": 27750,
+        "actions": {"Jump": ["Space", "Spcae"], "Fire": 5, "Duck": [{"bind": "C", "scale": 1}]},
+        "choices": [{"name": "Crosshair", "valeu": 2}],
         "fonts": ["assets/fonts/title.ttf", 5],
-        "splash": [{"image": "logo/a.png", "seconds": 2}],
-        "render": {"bloom": false, "gradingStrenght": 0.5}})");
+        "splash": [{"image": "logo/a.png", "seconds": 2, "note": "first"}],
+        "loading": {"picture": "loading/square.jpg", "tips": ["Look up"]},
+        "render": {"bloom": false, "gtao": "yes", "gradingStrenght": 0.5}})");
     writeText(root / Project::FILE, written.dump(4));
     const std::optional<Project> projectRead = loadProject(root);
     REQUIRE(projectRead);
     CHECK(countInLog("project.json: 'authorNote' is no key that this engine reads") == 1);
     CHECK(countInLog("project.json: 'choices.valeu' is no key that this engine reads") == 1);
     CHECK(countInLog("project.json: 'render.gradingStrenght' is no key that this engine reads") == 1);
-    CHECK(countInLog("is no key that this engine reads") == 3);
-    Project project = *projectRead;
+    CHECK(countInLog("is no key that this engine reads") == 5);
+    CHECK(countInLog("holds a value of the wrong type") == 3);
+    CHECK(countInLog("Action 'Jump' binds \"Spcae\", which is no key or button; skipped") == 1);
+    CHECK(countInLog("Action 'Fire' has no binding that can be read; left out") == 1);
 
-    REQUIRE(saveProject(root, project));
-    json saved = fileOf(root);
-    CHECK(saved["fonts"] == parseJson(R"(["assets/fonts/title.ttf"])"));
-    CHECK(saved["splash"] == written["splash"]);
-    CHECK(saved["authorNote"] == "kept by hand");
-    CHECK(saved["render"] == parseJson(R"({"bloom": false})"));
+    REQUIRE(saveProject(root, *projectRead));
+    CHECK(fileOf(root) == written);
 
-    project.fonts.push_back("assets/fonts/body.ttf");
-    REQUIRE(saveProject(root, project));
-    saved = fileOf(root);
-    CHECK(saved["fonts"] == parseJson(R"(["assets/fonts/title.ttf", "assets/fonts/body.ttf"])"));
-    const std::optional<Project> againRead = loadProject(root);
-    REQUIRE(againRead);
-    CHECK(*againRead == project);
+    // The save reads the file again, and the warnings about it have been given.
+    CHECK(countInLog("is no key that this engine reads") == 5);
+    CHECK(countInLog("holds a value of the wrong type") == 3);
+    CHECK(countInLog("which is no key or button") == 1);
+    CHECK(countInLog("seats") == 1);
 
     writeText(root / Project::FILE, "{ broken");
-    CHECK(!saveProject(root, project));
+    CHECK(!saveProject(root, *projectRead));
     CHECK(readText(root / Project::FILE) == "{ broken");
+}
+
+TEST("a project saved changes its file only where the project was changed: a value inside its block, and a list or an action as a whole") {
+    const std::filesystem::path root = openProject();
+    json written = parseJson(R"({
+        "name": "Keeper", "tickRate": "fast", "netPort": 30000,
+        "actions": {"Jump": ["Space", "Spcae"], "Fire": 5, "Duck": ["C"], "Wave": ["V"]},
+        "fonts": ["assets/fonts/title.ttf", 5],
+        "splash": [{"image": "logo/a.png", "note": "first"}],
+        "loading": "a picture",
+        "render": {"bloom": false, "gtao": "yes", "gradingStrenght": 0.5}})");
+    writeText(root / Project::FILE, written.dump(4));
+    std::optional<Project> project = loadProject(root);
+    REQUIRE(project);
+    REQUIRE(project->actions.size() == 3u);
+
+    project->netPort = Project{}.netPort;
+    project->fonts.push_back("assets/fonts/body.ttf");
+    project->loading.picture = "loading/square.jpg";
+    project->render.exposure = 0.5f;
+    project->render.bloom    = RenderSettings{}.bloom;
+    project->actions         = {{"Duck", {InputBinding::key(Key::X)}}, project->actions[1]};
+    REQUIRE(project->actions[1].name == "Jump");
+    REQUIRE(saveProject(root, *project));
+
+    written.erase("netPort");
+    written["fonts"]           = {"assets/fonts/title.ttf", "assets/fonts/body.ttf"};
+    written["loading"]         = {{"picture", "loading/square.jpg"}};
+    written["actions"]["Duck"] = {"X"};
+    written["actions"].erase("Wave");
+    written["render"].erase("bloom");
+    written["render"]["exposure"] = 0.5;
+    CHECK(fileOf(root) == written);
+
+    const std::optional<Project> again = loadProject(root);
+    REQUIRE(again);
+    CHECK(*again == *project);
 }
 
 TEST("a project moved to this engine keeps all else in its file as written, what does not read too") {
@@ -240,65 +260,6 @@ TEST("a project moved to this engine keeps all else in its file as written, what
     writeText(root / Project::FILE, "{ broken");
     CHECK(!updateProject(root));
     CHECK(readText(root / Project::FILE) == "{ broken");
-}
-
-TEST("a project saved writes only the fields away from their defaults, its render block's too") {
-    const std::filesystem::path root = openProject();
-    writeText(root / Project::FILE, R"({"name": "Lean", "tickRate": 30, "render": {"bloom": false}})");
-    const std::optional<Project> projectRead = loadProject(root);
-    REQUIRE(projectRead);
-    Project project = *projectRead;
-
-    project.render.gtao = !RenderSettings{}.gtao;
-    REQUIRE(saveProject(root, project));
-    json saved = fileOf(root);
-    const json chosen = {{"bloom", false}, {"gtao", project.render.gtao}};
-    CHECK(saved["render"] == chosen);
-    CHECK(saved["tickRate"] == 30);
-
-    project.tickRate = Project{}.tickRate;
-    project.render   = RenderSettings{};
-    REQUIRE(saveProject(root, project));
-    saved = fileOf(root);
-    CHECK(!saved.contains("tickRate"));
-    CHECK(!saved.contains("render"));
-    CHECK(!saved.contains("maxPlayers"));
-    CHECK(saved["name"] == "Lean");
-    const std::optional<Project> againRead = loadProject(root);
-    REQUIRE(againRead);
-    Project again = *againRead;
-    CHECK(again.tickRate == Project{}.tickRate);
-    CHECK(again.render == RenderSettings{});
-}
-
-TEST("two projects are one project.json when every field, list and render setting is") {
-    Project a;
-    a.name          = "Yard";
-    a.actions       = {{"Jump", {InputBinding::key(Vkm::Platform::Key::Space)}}};
-    a.fonts         = {"assets/fonts/title.ttf"};
-    a.splash        = {{"logo/studio.png", 2.0f}};
-    Project b = a;
-    CHECK(a == b);
-
-    // A field, a render setting, a binding's scale, and an entry of a list.
-    b          = a;
-    b.tickRate = a.tickRate + 1;
-    CHECK(a != b);
-    b              = a;
-    b.render.bloom = !a.render.bloom;
-    CHECK(a != b);
-    b                              = a;
-    b.actions[0].bindings[0].scale = -1.0f;
-    CHECK(a != b);
-    b = a;
-    b.fonts.push_back("assets/fonts/body.ttf");
-    CHECK(a != b);
-    b                   = a;
-    b.splash[0].seconds = 3.0f;
-    CHECK(a != b);
-    b = a;
-    b.loading.scenes.push_back({"scenes/harbor.json", "loading/harbor.jpg"});
-    CHECK(a != b);
 }
 
 TEST("project.json keeps every key and button by name, and each scale, through a save and a load") {

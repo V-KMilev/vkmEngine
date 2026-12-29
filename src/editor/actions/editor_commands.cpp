@@ -20,7 +20,7 @@
 #include "editor_core_context.h"
 #include "editor_state.h"
 #include "io/project/roots.h"
-#include "preferences.h"
+#include "project_view.h"
 #include "session/play_session.h"
 #include "session/asset/file_import.h"
 #include "session/scene_session.h"
@@ -232,19 +232,19 @@ void toggleOrthographic(EditorCoreContext& ec) {
 }
 
 int gridAxes(const HostChrome::Display& display) {
-    return (display.gridAxisX ? Preferences::GRID_X : 0) | (display.gridAxisY ? Preferences::GRID_Y : 0)
-        | (display.gridAxisZ ? Preferences::GRID_Z : 0);
+    return (display.gridAxisX ? ProjectView::GRID_X : 0) | (display.gridAxisY ? ProjectView::GRID_Y : 0)
+        | (display.gridAxisZ ? ProjectView::GRID_Z : 0);
 }
 
 void toggleGrid(EditorCoreContext& ec) {
     HostChrome::Display& display = ec.state.project.display;
-    int& hidden = ec.state.person.prefs.hiddenGrid;
+    int& hidden = ec.state.project.hiddenGrid;
     const int shown = gridAxes(display);
     const int back  = hidden != 0 ? hidden : gridAxes(editorDisplay());
     hidden            = shown;
-    display.gridAxisX = shown == 0 && (back & Preferences::GRID_X) != 0;
-    display.gridAxisY = shown == 0 && (back & Preferences::GRID_Y) != 0;
-    display.gridAxisZ = shown == 0 && (back & Preferences::GRID_Z) != 0;
+    display.gridAxisX = shown == 0 && (back & ProjectView::GRID_X) != 0;
+    display.gridAxisY = shown == 0 && (back & ProjectView::GRID_Y) != 0;
+    display.gridAxisZ = shown == 0 && (back & ProjectView::GRID_Z) != 0;
 }
 
 void selectTool(EditorCoreContext& ec) { ec.state.person.tool = EditorTool::Select; }

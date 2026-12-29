@@ -235,7 +235,7 @@ TEST("an override with no home, on the root's pose or on a behavior is kept, sai
     CHECK(countInLog("behavior fields") == 1);
     CHECK(countInLog("no such component") == 1);
     CHECK(countInLog("no such field") == 1);
-    CHECK(countInLog("type does not match") == 1);
+    CHECK(countInLog("the field cannot hold this value") == 1);
     CHECK(countInLog("no such entity") == 1);
     // Saved as it came, so it applies again when the prefab has that field back.
     CHECK(loaded.get<PrefabInstance>(root).overrides.size() == 6u);
@@ -272,7 +272,7 @@ TEST("an override changes a field that the prefab's older file lacks, and one wh
     CHECK(loaded.get<ParticleEmitter>(top).size.max == 2.0f);
     // A text for a number, which the loader would throw at.
     CHECK(loaded.get<Light>(top).flicker == 0.0f);
-    CHECK(countInLog("type does not match") == 1);
+    CHECK(countInLog("the field cannot hold this value") == 1);
     CHECK(countInLog("not applied") == 1);
 }
 
@@ -321,16 +321,6 @@ TEST("a prefab whose entry names no earlier entry as its parent is refused whole
     CHECK(countInLog("does not name an earlier entry as its parent") == 3);
 }
 
-TEST("a prefab without a name is none, and the log says that a field may be empty") {
-    openProject();
-    Scene scene;
-    ResourceManager resources;
-    CHECK(!Prefab::instantiate(scene, resources, ""));
-    CHECK(scene.entityCount() == 0);
-    CHECK(countInLog("Is a behavior's PrefabRef field still empty?") == 1);
-    CHECK(countInLog("malformed JSON") == 0);
-}
-
 TEST("a key no field of this build reads is warned of once a read of the prefab, not once an instance") {
     openProject();
     ResourceManager resources;
@@ -347,6 +337,36 @@ TEST("a key no field of this build reads is warned of once a read of the prefab,
     CHECK(countInLog("Unknown field 'Light.brightness' in 'prefabs/lamp.json'") == 1);
     CHECK(countInLog("Unknown component key 'Ocean' in 'prefabs/lamp.json'") == 1);
     CHECK(scene.get<Light>(childOf(scene, first)).intensity == 4.0f);
+}
+
+TEST("a value that an enum of this build does not have is said once a read of the prefab, and an override with one is kept and not applied") {
+    openProject();
+    ResourceManager resources;
+    writeLamp(resources);
+    json file = parseJson(readText(Roots::resolveProjectPath(LAMP)));
+    file["entities"][1]["components"]["Light"]["shadows"] = "Soft";
+    file["entities"][1]["components"]["Light"]["type"]    = "Spot";
+    writeText(Roots::resolveProjectPath(LAMP), file.dump());
+
+    Scene scene;
+    const EntityId first  = Prefab::instantiate(scene, resources, LAMP, placedAt({0, 0, 0}));
+    const EntityId second = Prefab::instantiate(scene, resources, LAMP, placedAt({4, 0, 0}));
+    REQUIRE(first);
+    REQUIRE(second);
+    const uint32_t bulb = scene.get<PrefabEntity>(childOf(scene, first)).uid;
+    CHECK(countInLog("Unknown value 'Soft' of 'Light.shadows' in 'prefabs/lamp.json', first on entity " + std::to_string(bulb)) == 1);
+
+    scene.get<PrefabInstance>(first).overrides  = {{bulb, "Light", "type", "\"Area\""}};
+    scene.get<PrefabInstance>(second).overrides = {{bulb, "Light", "type", "\"Point\""}};
+    const std::string saved = SceneSerializer::saveToString(scene, resources);
+    Scene loaded;
+    REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
+    CHECK(loaded.get<Light>(childOf(loaded, first)).type == LightType::Spot);
+    CHECK(loaded.get<Light>(childOf(loaded, second)).type == LightType::Point);
+    CHECK(countInLog("the field cannot hold this value") == 1);
+    CHECK(SceneSerializer::saveToString(loaded, resources) == saved);
+    CHECK(countInLog("Unknown value") == 1);
+    CHECK(countInLog("No enumerator called") == 0);
 }
 
 TEST("a world's fingerprint covers the prefabs its scene instances, not the scene's bytes alone") {

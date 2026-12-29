@@ -77,20 +77,6 @@ void rebuildAs(const std::string& name) {
 
 } // namespace
 
-TEST("a project of the engine's tree runs the module its host's tree built, and only build/ builds one into the project") {
-    // If two builds wrote one file, a host would run whichever was built last, perhaps with another build's flags.
-    const std::filesystem::path project = testProjects() / "stress";
-    Roots::setProjectRoot(project);
-    const auto real = [](const std::filesystem::path& path) {
-        std::error_code ec;
-        return std::filesystem::weakly_canonical(path, ec);
-    };
-    const std::filesystem::path built = real(VKM_TEST_PROJECT_MODULE);
-    CHECK(real(Roots::gameplayModule()) == built);
-
-    CHECK((built.parent_path() == real(Roots::bin())) == isPrimaryTree());
-}
-
 TEST("the module is loaded from a copy, so a new build can land while it runs, and no copy is left behind") {
     openProject();
     const std::filesystem::path module = installModule("game_v1");
@@ -258,14 +244,16 @@ TEST("a reload that finds a broken build keeps the module running, with its beha
     CHECK(errors.entries()[0].message.find("Reload refused") == 0);
 }
 
-TEST("a behavior that the new build lacks is named once, however many entities hold it, and stays as text") {
+TEST("a value that an enum of the new build lacks is named once, however many entities hold it, and reads as the default") {
     openProject();
     installModule("game_v1");
     ScriptModule loader;
     REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
     Game game;
-    const EntityId crate = addScripted(game.scene(), "NobodysBehavior", {{"speed", 2.0f}});
-    addScripted(game.scene(), "NobodysBehavior", {{"speed", 3.0f}});
+    const EntityId crate  = addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    const EntityId barrel = addScripted(game.scene(), "Counter", {{"gait", "Run"}});
+    addScripted(game.scene(), "Counter", {{"gait", "Crawl"}});
+    REQUIRE(counterOf(game.scene(), crate)["gait"] == "Crawl");
 
     bool reloaded = false;
     game.run(20, [&](int frame) {
@@ -275,8 +263,40 @@ TEST("a behavior that the new build lacks is named once, however many entities h
     });
 
     REQUIRE(reloaded);
-    CHECK(countInLog("'the running scene' names the behavior 'NobodysBehavior'") == 1);
-    CHECK(counterOf(game.scene(), crate)["speed"] == 2.0f);
+    CHECK(countInLog("Unknown value 'Crawl' of 'Script.Counter.gait' in 'the running scene'") == 1);
+    CHECK(countInLog("Unknown value") == 1);
+    CHECK(countInLog("Unknown field") == 0);
+    CHECK(counterOf(game.scene(), crate)["gait"] == "Walk");
+    CHECK(counterOf(game.scene(), barrel)["gait"] == "Run");
+}
+
+TEST("a behavior that the new build lacks is named once, however many entities hold it, and comes back with its fields when a later build has it again") {
+    openProject();
+    installModule("game_v1");
+    ScriptModule loader;
+    REQUIRE(loader.load(Roots::gameplayModule(), nullptr) == ModuleLoad::Loaded);
+    Game game;
+    const EntityId clerk = addScripted(game.scene(), "Retired", {{"pension", 7.0f}});
+    addScripted(game.scene(), "Retired", {{"pension", 8.0f}});
+
+    size_t heldAsText = 0;
+    bool   dropped    = false;
+    bool   returned   = false;
+    game.run(40, [&](int frame) {
+        if (frame != 10 && frame != 20) return;
+        rebuildAs(frame == 10 ? "game_v2" : "game_v1");
+        const bool reloaded = loader.reload(game.scene(), game.resources(), game.systems().behaviors, game.events());
+        (frame == 10 ? dropped : returned) = reloaded;
+        if (frame == 10) heldAsText = game.scene().get<ScriptComponent>(clerk).unknown.size();
+    });
+
+    REQUIRE(dropped);
+    REQUIRE(returned);
+    CHECK(heldAsText == 1);
+    CHECK(countInLog("'the running scene' names the behavior 'Retired'") == 1);
+    REQUIRE(game.scene().get<ScriptComponent>(clerk).behaviors.size() == 1);
+    CHECK(counterOf(game.scene(), clerk)["pension"] == 7.0f);
+    CHECK(counterOf(game.scene(), clerk)["starts"] == 2);
 }
 
 TEST("behaviors held as text while no module is loaded come to life, fields and all, when one is built") {

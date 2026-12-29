@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <set>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -77,15 +79,32 @@ inline void leafFromJson(const nlohmann::json& j, char (&v)[N]) {
 }
 
 /**
+ * @brief The context for plain data in a scene, which names no assets and no entities.
+ *
+ * A value of the wrong type throws.
+ */
+struct PlainData {
+    static constexpr bool KEEPS_WRONG_FIELDS = false;
+
+    bool silent = false;  ///< Logs nothing of what does not read.
+
+    /// Says that an enum has no value called @p name, so its field stays as it was.
+    void unknownName(const std::string& name) const {
+        if (silent) return;
+        LOG_WARNING_C("IO", "No enumerator called '%s' in this build; leaving the field at its default", name.c_str());
+    }
+};
+
+/**
  * @brief Read an enumerator by its name.
  *
- * One that this build lacks is said and leaves @p v as it was, and the answer is false.
+ * One that this build lacks goes to the context's unknownName() and leaves @p v as it was, and the answer is false.
  */
-template<typename E>
-inline bool enumFromJson(const nlohmann::json& j, E& v) {
+template<typename E, typename Ctx>
+bool enumFromJson(const nlohmann::json& j, E& v, const Ctx& ctx) {
     const std::string name = j.get<std::string>();
     if (Reflect::enumFromNameChecked(name, v)) return true;
-    LOG_WARNING_C("IO", "No enumerator called '%s' in this build; leaving the field at its default", name.c_str());
+    ctx.unknownName(name);
     return false;
 }
 
@@ -98,17 +117,8 @@ inline nlohmann::json leafToJson(E v) {
 template<typename E>
 inline void leafFromJson(const nlohmann::json& j, E& v) {
     static_assert(std::is_enum_v<E>, "a leaf is a number, string, glm value, char buffer or named enum");
-    enumFromJson(j, v);
+    enumFromJson(j, v, PlainData{});
 }
-
-/**
- * @brief The context for plain data in a scene, which names no assets and no entities.
- *
- * A value of the wrong type throws.
- */
-struct PlainData {
-    static constexpr bool KEEPS_WRONG_FIELDS = false;
-};
 
 /**
  * @brief The context for plain data in a project's own file.
@@ -139,31 +149,82 @@ inline std::string childPath(const char* parent, const std::string& step) {
     return (parent && *parent) ? std::string(parent) + "." + step : step;
 }
 
+constexpr const char* ENUM_NAMES = "one of";  ///< The key under which a shape has the names of an enum. No field can be called so.
+
+/**
+ * @brief Every key that a save of a @p V can write, whatever its value.
+ *
+ * A list holds one element, and an enum is `{"one of": [its names]}`.
+ */
+template<typename V>
+nlohmann::json shapeOf() {
+    if constexpr (IsAssetRef<V>::value) {
+        return "";
+    } else if constexpr (std::is_same_v<V, EntityId>) {
+        return 0u;
+    } else if constexpr (Reflect::IsVector<V>::value) {
+        return nlohmann::json::array({shapeOf<typename V::value_type>()});
+    } else if constexpr (Reflect::IsTextMap<V>::value) {
+        return nlohmann::json::object();
+    } else if constexpr (Reflect::IsOptional<V>::value) {
+        return shapeOf<typename V::value_type>();
+    } else if constexpr (Reflect::IS_REFLECTED<V>) {
+        nlohmann::json out = nlohmann::json::object();
+        V value{};
+        Reflect::forEachField(value, [&](std::string_view name, auto& field) {
+            out[std::string(name)] = shapeOf<std::remove_reference_t<decltype(field)>>();
+        });
+        return out;
+    } else if constexpr (std::is_enum_v<V>) {
+        return {{ENUM_NAMES, Reflect::EnumNames<V>::values}};
+    } else {
+        const V value{};
+        return leafToJson(value);
+    }
+}
+
+/// The names that an enum can have, or null where @p shape is not the shape of an enum.
+inline const nlohmann::json* enumNames(const nlohmann::json& shape) {
+    const auto names = shape.find(ENUM_NAMES);
+    return names != shape.end() ? &*names : nullptr;
+}
+
+/// Whether @p value is one of the names that enumNames() returned.
+inline bool isOneOf(const nlohmann::json& names, const nlohmann::json& value) {
+    return std::find(names.begin(), names.end(), value) != names.end();
+}
+
+using UnknownNames = std::set<std::pair<std::string, std::string>>;  ///< The path of an enum, with a name there that this build does not have.
+
 /**
  * @brief Find the keys that @p read has and @p written does not, at any depth.
  *
  * A list's elements are compared with the first one in @p written.
  *
  * @param read    The value as a file has it.
- * @param written The same value as this build writes it.
+ * @param written The same value as this build writes it, or its shape (shapeOf).
  * @param path    The path of both, as childPath() makes it.
  * @param out     Receives the path of each such key. The elements of a list share the list's path.
+ * @param names   Receives the unknown names of the enums, which only a shape can tell. Null drops them.
  */
 inline void unreadKeys(
     const nlohmann::json& read,
     const nlohmann::json& written,
     const std::string& path,
-    std::set<std::string>& out
+    std::set<std::string>& out,
+    UnknownNames* names = nullptr
 ) {
-    if (read.is_object() && written.is_object()) {
+    if (const nlohmann::json* known = enumNames(written)) {
+        if (names && read.is_string() && !isOneOf(*known, read)) names->emplace(path, read.get<std::string>());
+    } else if (read.is_object() && written.is_object()) {
         for (const auto& [key, value] : read.items()) {
             const auto held = written.find(key);
             const std::string step = childPath(path.c_str(), key);
             if (held == written.end()) out.insert(step);
-            else                       unreadKeys(value, *held, step, out);
+            else                       unreadKeys(value, *held, step, out, names);
         }
     } else if (read.is_array() && written.is_array() && !written.empty()) {
-        for (const nlohmann::json& element : read) unreadKeys(element, written.front(), path, out);
+        for (const nlohmann::json& element : read) unreadKeys(element, written.front(), path, out, names);
     }
 }
 
@@ -207,9 +268,9 @@ template<typename V, typename Ctx>
 bool elementFromJson(const nlohmann::json& j, V& element, const Ctx& ctx, const std::string& path) {
     if constexpr (Ctx::KEEPS_WRONG_FIELDS) {
         try {
-            valueFromJson(j, element, PlainData{}, nullptr);
+            valueFromJson(j, element, PlainData{ctx.silent}, nullptr);
         } catch (const nlohmann::json::exception&) {
-            LOG_WARNING_C("IO", "%s: '%s' holds a value of the wrong type; leaving it out", ctx.source, path.c_str());
+            if (!ctx.silent) LOG_WARNING_C("IO", "%s: '%s' holds a value of the wrong type; leaving it out", ctx.source, path.c_str());
             return false;
         }
     } else {
@@ -251,13 +312,15 @@ void valueFromJson(const nlohmann::json& j, V& val, const Ctx& ctx, const char* 
     } else if constexpr (Reflect::IsOptional<V>::value) {
         typename V::value_type item{};
         if constexpr (std::is_enum_v<typename V::value_type>) {
-            if (!enumFromJson(j, item)) return;
+            if (!enumFromJson(j, item, ctx)) return;
         } else {
             valueFromJson(j, item, ctx, field);
         }
         val = std::move(item);
     } else if constexpr (Reflect::IS_REFLECTED<V>) {
         loadFields(j, val, ctx, field);
+    } else if constexpr (std::is_enum_v<V>) {
+        enumFromJson(j, val, ctx);
     } else {
         leafFromJson(j, val);
     }
@@ -291,7 +354,7 @@ void loadField(const nlohmann::json& j, std::string_view name, V& val, const Ctx
         try {
             valueFromJson(*it, val, ctx, field.c_str());
         } catch (const nlohmann::json::exception&) {
-            LOG_WARNING_C(
+            if (!ctx.silent) LOG_WARNING_C(
                 "IO",
                 "%s: '%s' holds a value of the wrong type; leaving the field as it was",
                 ctx.source,
@@ -318,7 +381,7 @@ void loadFields(const nlohmann::json& j, T& obj, const Ctx& ctx, const char* pat
         // A value of the wrong type, like any other: get_ref throws.
         if constexpr (Ctx::KEEPS_WRONG_FIELDS) {
             const char* where = path ? path : "its top level";
-            LOG_WARNING_C("IO", "%s: %s holds no object; leaving it as it was", ctx.source, where);
+            if (!ctx.silent) LOG_WARNING_C("IO", "%s: %s holds no object; leaving it as it was", ctx.source, where);
         } else {
             (void)j.get_ref<const nlohmann::json::object_t&>();
         }
@@ -326,29 +389,6 @@ void loadFields(const nlohmann::json& j, T& obj, const Ctx& ctx, const char* pat
     }
     Reflect::forEachField(obj, [&](std::string_view name, auto& val) { loadField(j, name, val, ctx, path); });
     if constexpr (Reflect::HAS_FIELDS_READ<T>) Reflect::Traits<T>::fieldsRead(obj);
-}
-
-/// Give each empty list in @p value one element, and each element's lists one too, so that a save writes every key that can exist.
-template<typename T>
-void growLists(T& value) {
-    if constexpr (Reflect::IsVector<T>::value) {
-        if (value.empty()) value.emplace_back();
-        growLists(value.front());
-    } else if constexpr (Reflect::IS_REFLECTED<T>) {
-        Reflect::forEachField(value, [](std::string_view, auto& field) { growLists(field); });
-    }
-}
-
-/**
- * @brief A default @p T whose every list holds one element (growLists).
- *
- * Its save has every key that a save of a @p T can write.
- */
-template<typename T>
-T shapeOf() {
-    T value{};
-    growLists(value);
-    return value;
 }
 
 /**
@@ -375,6 +415,19 @@ template<typename T>
 void fromJson(const nlohmann::json& j, T& obj, const std::string& source) {
     OwnFile file;
     file.source = source.c_str();
+    loadFields(j, obj, file);
+}
+
+/**
+ * @brief Read as fromJson() does and give no warnings, for a file that fromJson() has read before.
+ *
+ * @param j   As toJson() writes it.
+ * @param obj A reflected struct.
+ */
+template<typename T>
+void fromJsonAgain(const nlohmann::json& j, T& obj) {
+    OwnFile file;
+    file.silent = true;
     loadFields(j, obj, file);
 }
 

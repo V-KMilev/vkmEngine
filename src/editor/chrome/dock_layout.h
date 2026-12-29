@@ -36,6 +36,16 @@ void buildDefaultLayout(unsigned int dockspace, float width, float height);
 void fitSides(unsigned int dockspace, float width);
 
 /**
+ * @brief Whether a docked window has another one in front of it, whose tab is the chosen one.
+ *
+ * Call it after the dockspace is submitted in the frame.
+ *
+ * @param window The window's title.
+ * @return False for a window that floats, and for one that has not been drawn yet.
+ */
+bool isBehind(const char* window);
+
+/**
  * @brief Give the next window the class of the viewport, whose dock node never has a tab bar.
  *
  * ImGui would mark a hidden tab bar with a triangle over the scene.

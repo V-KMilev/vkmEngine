@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cfloat>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -131,9 +132,10 @@ class ConsolePanel {
         bool   m_ownsKeys = false;
 
         char        m_search[128] = {};
-        bool        m_toEnd       = false;  ///< Whether to scroll to the newest line in the next frame.
-        size_t      m_seen        = 0;      ///< The index of the first line that came after the list was last at its end.
-        uint32_t    m_buildRuns   = 0;      ///< BuildController::runs when the Build view was last drawn.
+        bool        m_toEnd       = false;    ///< Whether to scroll to the newest line in the next frame.
+        float       m_end         = FLT_MAX;  ///< Where the list stood when it was last at its end. FLT_MAX while the user reads further up.
+        size_t      m_seen        = 0;        ///< The index of the first line that came after the list was last at its end.
+        uint32_t    m_buildRuns   = 0;        ///< BuildController::runs when the Build view was last drawn.
         ConsoleView m_view        = ConsoleView::Log;
 };
 

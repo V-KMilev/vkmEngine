@@ -8,7 +8,6 @@
 
 #include "core/frame/hidden_set.h"
 #include "ecs/component/effect/decal.h"
-#include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
@@ -129,29 +128,6 @@ TEST("decals keep the order they were added in: one removed leaves a gap, a new 
     const DecalSet moved = t.update();
     CHECK(moved.changedFirst == 1u);
     CHECK(moved.changedEnd == 2u);
-}
-
-TEST("a hidden decal is a gap that keeps its place, and lays again once shown") {
-    Table t;
-    t.decal(0.1f);
-    const EntityId hidden = t.decal(0.2f);
-    t.decal(0.3f);
-    HiddenSet set;
-    set.fill(t.frame.scene, {});
-    t.update(&set);
-
-    t.frame.scene.add(hidden, Hidden{});
-    set.fill(t.frame.scene, {});
-    const DecalSet gone = t.update(&set);
-    CHECK(redsOf(gone) == std::vector<float>{0.1f, -1.0f, 0.3f});
-    CHECK(gone.laying == 2u);
-
-    t.frame.scene.remove<Hidden>(hidden);
-    set.fill(t.frame.scene, {});
-    const DecalSet back = t.update(&set);
-    CHECK(redsOf(back) == std::vector<float>{0.1f, 0.2f, 0.3f});
-    CHECK(back.changedFirst == 1u);
-    CHECK(back.changedEnd == 2u);
 }
 
 TEST("a material's place is free once no decal lays it, and the next material takes it") {

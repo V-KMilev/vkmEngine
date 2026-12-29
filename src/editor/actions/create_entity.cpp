@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
@@ -9,6 +10,8 @@
 #include "actions/asset_actions.h"
 #include "actions/copy_parent.h"
 #include "asset_labels.h"
+#include "base/math/axes.h"
+#include "base/math/ray.h"
 #include "base/math/rotation.h"
 #include "core/frame_context.h"
 #include "ecs/component/audio/audio_listener.h"
@@ -356,6 +359,17 @@ EntityId assetEntity(Scene& scene, ResourceManager& resources, AssetType type, S
     }
 }
 
+// LAMP_HEIGHT, or halfway up to a ceiling that is too low for it.
+float lampHeight(const Scene& scene, const ResourceManager& resources, const ViewAim& aim, float bulb) {
+    // The ray starts in front of the surface by the bulb's size. From the surface itself it could meet that surface, or run inside a wall.
+    const glm::vec3 seen = ViewPlacement::placeInView(scene, resources, aim, 0.0f);
+    const Math::Ray up{seen - aim.ray.direction * bulb, Math::WORLD_UP};
+    const auto ceiling = ViewPlacement::firstSurface(scene, resources, up);
+    if (!ceiling) return Light::LAMP_HEIGHT;
+    const float headroom = up.origin.y + ceiling->t - seen.y;
+    return headroom > Light::LAMP_HEIGHT + bulb ? Light::LAMP_HEIGHT : 0.5f * headroom;
+}
+
 float heightAboveSurface(
     const Scene& scene,
     const ResourceManager& resources,
@@ -367,7 +381,13 @@ float heightAboveSurface(
     // A surface seen from below is a ceiling, and a lamp above it would light another room.
     const Light* lamp = scene.tryGet<Light>(entity);
     const bool hangs  = lamp && lamp->type != LightType::Directional && aim.ray.direction.y < 0.0f;
-    return hangs ? Light::LAMP_HEIGHT : 0.0f;
+    return hangs ? lampHeight(scene, resources, aim, lamp->sourceRadius) : 0.0f;
+}
+
+// Light falls off with the square of the distance, so a lamp that hangs lower needs less to light what is under it alike.
+void dimForHeight(Light& lamp, float height) {
+    const float share = height / Light::LAMP_HEIGHT;
+    lamp.intensity *= share * share;
 }
 
 } // namespace
@@ -390,8 +410,11 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
             placed->position = state.shell.viewAim.ray.origin;
             placed->rotation = state.shell.viewAim.rotation;
         } else {
-            const float height = heightAboveSurface(scene, resources, state.shell.viewAim, entity);
-            placed->position = ViewPlacement::placeInView(scene, resources, state.shell.viewAim, height);
+            const ViewAim& aim = state.shell.viewAim;
+            const float height = heightAboveSurface(scene, resources, aim, entity);
+            const std::vector<EntityId> own = HierarchyOperations::collectSubtree(scene, entity);
+            placed->position = ViewPlacement::placeInView(scene, resources, aim, height, own);
+            if (Light* lamp = scene.tryGet<Light>(entity); lamp && height > 0.0f) dimForHeight(*lamp, height);
         }
     }
 

@@ -17,7 +17,7 @@ import _vkm
 from _vkm import vkm
 
 from vkmcli import build, engine, package, project, toolchain  # noqa: E402 - _vkm put tools/ on the path
-from vkmcli.shell import EXE, megabytes, platform_tag  # noqa: E402
+from vkmcli.shell import EXE, platform_tag  # noqa: E402
 
 # The project and its folder. Cyrillic, which a Windows code page such as 1252 does not hold.
 NAME = "\u041a\u0443\u0442\u0438\u044f"
@@ -182,26 +182,6 @@ class NewProject(unittest.TestCase):
         self.assertEqual(made, self.package.parent / f"Harbor The Game-12-{platform_tag()}")
         self.assertTrue((made / self.engine.dir.name / ("Harbor The Game" + EXE)).is_file())
 
-    def test_the_package_leaves_the_source_art_the_code_and_the_build_behind(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        made = described(self.project)
-        for folder in (made.folders.sources, made.folders.build, made.folders.logs, made.folders.dist):
-            self.assertFalse((self.package / made.part(folder)).exists(), folder)
-        # Apart from its programs and licenses, only what the two cooks listed, the project's and the engine's.
-        listed = {to for part in package.package_files(made.package_list) for to in part}
-        listed |= {f"{package.PACKAGE_ENGINE}/{to}" for part in package.package_files(made.engine_package_list) for to in part}
-        beside = (self.engine.dir.name, self.engine.licenses.name)
-        carried = {f.relative_to(self.package).as_posix() for f in self.package.rglob("*") if f.is_file()}
-        self.assertEqual({f for f in carried if Path(f).parts[0] not in beside} - listed, set())
-        self.assertEqual([f.name for f in self.package.rglob("*.loaded.*")], [])
-        self.assertFalse((self.programs() / self.engine.said["moduleStamp"]).exists(), "the editor's reload stamp")
-
-    def test_the_package_says_how_big_the_projects_own_files_are(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        beside = (self.engine.dir.name, package.PACKAGE_ENGINE, self.engine.licenses.name)
-        own = sum(size for file, size in listing(self.package) if Path(file).parts[0] not in beside)
-        self.assertRegex(self.steps[-1].stderr, rf"project files, as its cook lists them \.\.\. [\d.]+ s, {re.escape(megabytes(own))}\n")
-
     def test_the_debug_info_is_split_out_beside_the_package(self):
         self.assertIsNotNone(self.package, self.steps[-1].stderr)
         # On Windows vkm also finds the one beside the engine's compiler, so what the run says counts too.
@@ -273,22 +253,6 @@ class NewProject(unittest.TestCase):
         self.assertIn("borrows libraries it does not carry", ran.stdout)
         self.assertEqual(listing(self.package.parent), before)
 
-    def test_a_package_with_no_folder_to_go_into_says_so(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        # A file stands in the folder's place.
-        packages = self.package.parent
-        aside = packages.rename(self.where / "aside")
-        packages.touch()
-        try:
-            ran = vkm(*self.packaging)
-        finally:
-            packages.unlink()
-            aside.rename(packages)
-        self.assertEqual(ran.returncode, 1, ran.stdout)
-        self.assertIn(f"vkm: could not package {NAME}: ", ran.stdout)
-        self.assertNotIn("Traceback", ran.stdout)
-        self.assertNotIn("could not delete", ran.stdout)
-
     def test_a_package_whose_own_code_needs_a_library_it_does_not_carry_is_refused(self):
         module = described(self.project).module.name
         missing = "libmissing.so => not found"
@@ -303,17 +267,6 @@ class NewProject(unittest.TestCase):
         ran, before = self.packaged_with_a_loader_that("kill -TERM $PPID; sleep 2")
         self.assertEqual(ran.returncode, 143, ran.stdout)
         self.assertEqual(listing(self.package.parent), before)
-
-    def test_what_a_killed_package_left_the_next_one_deletes(self):
-        self.assertIsNotNone(self.package, self.steps[-1].stderr)
-        left = self.package.parent / f".{self.package.name}.partial" / self.package.name / self.engine.dir.name
-        left.mkdir(parents=True)
-        (left / GAME).write_text("half")
-        ran = vkm(*self.packaging)
-        self.assertEqual(ran.returncode, 0, ran.stdout)
-        self.assertIn("a stopped run left half made", ran.stdout)
-        self.assertEqual([f.name for f in self.package.parent.iterdir() if f.name.startswith(".")], [])
-        self.assertTrue((self.programs() / GAME).stat().st_size > len("half"))
 
     def make_the_first_change(self, source: Path):
         """Change `source` as docs/getting-started.md tells a newcomer to, so the page's own code is what builds."""

@@ -74,12 +74,12 @@ void RagdollSystem::pinRoot(Scene& scene, Ragdoll& ragdoll) {
     if (ragdoll.active && rootAt) {
         // Otherwise whatever moves the character would drag the fallen body along.
         if (!ragdoll.pinned) {
-            ragdoll.pinnedWorld = HierarchyOperations::spaceOf(scene, ragdoll.root).toWorld;
+            ragdoll.pinnedWorld = HierarchyOperations::bodySpaceOf(scene, ragdoll.root).toWorld;
             ragdoll.rootRest    = *rootAt;
             ragdoll.pinned      = true;
         } else {
             const EntityId parent    = HierarchyOperations::parentOf(scene, ragdoll.root);
-            const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, parent).fromWorld;
+            const glm::mat4 toParent = HierarchyOperations::bodySpaceOf(scene, parent).fromWorld;
             *rootAt = Transform::fromModelMatrix(toParent * ragdoll.pinnedWorld);
         }
     } else if (ragdoll.pinned) {
@@ -105,11 +105,11 @@ void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll
     const PoseSlice* slice = nullptr;
     if (ctx.poses && rigNode) slice = ctx.poses->sliceOf(rigNode);
 
-    const glm::mat4 rigWorld = HierarchyOperations::spaceOf(scene, rigNode).toWorld;
+    const glm::mat4 rigWorld = HierarchyOperations::bodySpaceOf(scene, rigNode).toWorld;
 
     // The bones are children of the group entity.
     const EntityId under     = ragdoll.root ? ragdoll.root : self;
-    const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, under).fromWorld;
+    const glm::mat4 toParent = HierarchyOperations::bodySpaceOf(scene, under).fromWorld;
     warnIfRescaled(scene, self, ragdoll, rigWorld);
 
     ragdoll.held = true;

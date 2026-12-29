@@ -32,7 +32,7 @@ const glm::vec3 onCart(deck.fromWorld * glm::vec4(point, 1.0f));  // a point of 
 const glm::vec3 again(deck.toWorld * glm::vec4(onCart, 1.0f));    // and back
 ```
 
-Never take the inverse of an entity's world matrix yourself: while the entity is scaled to 0 on an axis, or a parent above it is, there is none. `spaceOf` and `localTransformUnder` count that axis as 1, so what they place stands right once the axis is at 1 again.
+Never take the inverse of an entity's world matrix yourself: while the entity is scaled to 0 on an axis, or a parent above it is, there is none. `spaceOf` and `localTransformUnder` count that axis as 1, so what they place stands right once the axis is at 1 again. The physics places bodies with `bodySpaceOf`, which counts an axis as 1 as soon as [bodies wait for it](../physics/using.md#collider).
 
 The link is not sent over the network: each computer of a networked game sets it ([what does not replicate](../net/using.md#what-does-not-replicate)).
 

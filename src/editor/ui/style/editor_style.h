@@ -173,6 +173,20 @@ ImFont* headingFont();
  */
 void setHeadingFont(ImFont* font);
 
+/**
+ * @brief The font for text that is laid out by its columns, such as a compiler's output: its letters are all equally wide.
+ *
+ * @return The font, or null when it is not loaded. ImGui then keeps the text font.
+ */
+ImFont* codeFont();
+
+/**
+ * @brief Set the font that codeFont returns.
+ *
+ * @param font The loaded code font, or null.
+ */
+void setCodeFont(ImFont* font);
+
 /// Draw the text that follows as a caption, until ImGui::PopFont.
 inline void pushCaptionFont() { ImGui::PushFont(nullptr, CAPTION_FONT_SIZE); }
 
@@ -181,6 +195,9 @@ inline void pushHeadingFont() { ImGui::PushFont(headingFont(), 0.0f); }
 
 /// Draw the text that follows as a title, until ImGui::PopFont.
 inline void pushTitleFont() { ImGui::PushFont(headingFont(), TITLE_FONT_SIZE); }
+
+/// Draw the text that follows in the code font, at the current size, until ImGui::PopFont.
+inline void pushCodeFont() { ImGui::PushFont(codeFont(), 0.0f); }
 
 /// Screen pixels for one design pixel, not rounded: the display's scale times the user's UI Scale.
 inline float designScale() {

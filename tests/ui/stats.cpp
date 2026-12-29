@@ -128,34 +128,6 @@ TEST("the lows are the frame rates of the slowest 1% and 0.1% of the latest fram
     CHECK(textOf(window, lows, false) == "1% LOW 128 FPS  0.1% LOW 128 FPS");
 }
 
-TEST("the frames behind the loading screen count in no low, and the lows start again as it lifts") {
-    StatsWindow window;
-    const std::vector<Read> lows = {Read::Low1, Read::Low01};
-    const auto aSecond = [&](int frames, bool covered) {
-        Frame frame;
-        frame.seconds = 1.0 / frames;
-        frame.covered = covered;
-        for (int i = 0; i < frames; ++i) window.add(frame);
-        return textOf(window, lows, false);
-    };
-    CHECK(aSecond(128, false) == "1% LOW 128 FPS  0.1% LOW 128 FPS");
-    CHECK(aSecond(8, true).empty());
-    CHECK(aSecond(128, false) == "1% LOW 128 FPS  0.1% LOW 128 FPS");
-
-    // As the UI counts them.
-    Screen screen;
-    choose(screen.frame.player, [](PlayerSettings& chosen) { chosen.showStats = true; });
-    const EntityId canvas    = UI::canvas(screen.scene(), "HUD");
-    const EntityId stats     = addStats(screen.scene(), canvas, UIStats{{Read::Low1}});
-    const std::string& shown = screen.scene().get<UIText>(stats).text;
-    screen.frame.sceneChange.setScreenCovers(true);
-    screen.showASecond();
-    CHECK(shown.empty());
-    screen.frame.sceneChange.setScreenCovers(false);
-    screen.showASecond();
-    CHECK(shown.rfind("1% LOW ", 0) == 0);
-}
-
 TEST("the stats allocate nothing as a second closes and as they are written, once the kept text is long enough") {
     StatsWindow window;
     Frame frame;

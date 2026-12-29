@@ -135,9 +135,8 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends $LINUX_HEADERS
 
-      # The compiler too, as each library's own CI has it: a library's suite builds programs of its own and runs them.
       - name: Fetch the pinned tools
-        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python ${{ matrix.compiler }} --path >> "$GITHUB_PATH"
+        run: ${{ matrix.python }} tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
 
       # Build everything, which the Build job does not. A target that nothing ships must still compile. Clang builds without the precompiled headers, so a file that misses an include fails here.
       - name: Build
@@ -192,12 +191,11 @@ jobs:
       - name: Fetch the pinned tools
         run: python3 tools/vkm.py toolchain cmake ninja python --path >> "$GITHUB_PATH"
 
-      # Build every suite that the label below runs, the engine's and vkmOpenGL's, and nothing else. Until a suite is built, ctest shows one test in its place, which is named for the suite's target.
-      - name: Build the GPU suites
+      # Build nothing but the suite that the label below runs.
+      - name: Build the GPU suite
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVKM_COMPILER=${{ matrix.compiler }} -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          suites="$(ctest --test-dir build --label-regex '^gpu$' --show-only | sed -n 's/.*: \([^ ]*\) is built$/\1/p')"
-          cmake --build build --target $suites
+          cmake --build build --target vkm_render_tests
 
       # Run every n-th test, starting at this shard's number. All the shards together run every test. A test that stops answering is ended at --timeout, as in the Test step above.
       - name: Test
@@ -236,6 +234,12 @@ jobs:
           name: sdk-${{ matrix.compiler }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/release
 
+      # A PATH with a variable in it, as many a user has. The step that removes the SDK checks that it is still written so.
+      - name: Give the user a PATH
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Set-ItemProperty HKCU:\Environment -Name Path -Type ExpandString -Value '%USERPROFILE%\bin'
+
       # Serve the archive with a SHA256SUMS beside it, as a release carries it. Then install it with this platform's installer, as a person does.
       - name: Install the SDK
         timeout-minutes: 15
@@ -252,7 +256,10 @@ jobs:
           done
           run_installer() {
             if [ "$RUNNER_OS" = Windows ]; then
-              VKM_VERSION="$version" powershell -NoProfile -ExecutionPolicy Bypass \
+              # A person may run it from either PowerShell.
+              shell=powershell
+              if [ "$VKM_COMPILER" = clang ]; then shell=pwsh; fi
+              VKM_VERSION="$version" "$shell" -NoProfile -ExecutionPolicy Bypass \
                 -File "$GITHUB_WORKSPACE/tools/install/install.ps1"
             else
               HOME="$RUNNER_TEMP/home" VKM_VERSION="$version" sh "$GITHUB_WORKSPACE/tools/install/install.sh"
@@ -320,26 +327,49 @@ jobs:
           [ "$failed" = 0 ]
           ls "$RUNNER_TEMP/games"
 
-      # A game that takes players hosts with the server in its package, so each packaged server must serve. The server has no window. It prints `Serving` once it takes players (SERVING, tools/vkmcli/play.py). Each is killed before the next one starts, because two games may use the same port. Where no package holds a server, the pattern itself is run, and the step fails.
+      # A game that takes players hosts with the server in its package, so each packaged server must serve, and end with code 0 when vkm asks it to stop. The server has no window. Each has stopped before the next one starts, because two games may use the same port. Where no package holds a server, the pattern itself is run, and the step fails.
       - name: Host with the packaged games
         timeout-minutes: 5
         run: |
           cd "$RUNNER_TEMP/use-the-sdk"
-          for server in */dist/*/bin/*-server*; do
-            log="$(basename "$server").log"
-            "$server" > "$log" 2>&1 &
-            until grep -s "Serving '" "$log"; do
-              kill -0 $! || { cat "$log"; exit 1; }
-              sleep 0.2
-            done
-            kill -9 $!
-            wait $! || true
-          done
+          ${{ matrix.python }} - "$SDK/bin" */dist/*/bin/*-server* <<'HOST'
+          import os, subprocess, sys, threading
+          sys.path.insert(0, sys.argv[1])
+          from vkmcli import play, shell
+          for program in sys.argv[2:]:
+              server = subprocess.Popen([os.path.abspath(program)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+              serves = any(play.SERVING in line for line in play.passed_on(server))
+              if serves:
+                  threading.Thread(target=list, args=[play.passed_on(server)]).start()
+              shell.stop(server)
+              if not serves or server.returncode:
+                  sys.exit(f"{program} ended with code {server.returncode}")
+          HOST
 
       - name: Use the SDK from cmd.exe
         if: runner.os == 'Windows'
         shell: cmd
         run: call "%LOCALAPPDATA%\Programs\vkmEngine\vkm.cmd" --version
+
+      # As Apps & features does.
+      - name: Remove the SDK
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          function CheckPath($expected) {
+            $key  = Get-Item HKCU:\Environment
+            $path = "$($key.GetValueKind('Path')) $($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+            if ($path -ne "ExpandString $expected") { throw "the user's PATH is $path, not $expected" }
+          }
+          $sdk = Join-Path $env:LOCALAPPDATA 'Programs\vkmEngine'
+          CheckPath "$sdk;%USERPROFILE%\bin"
+          # The mark by which Windows PowerShell reads the uninstaller as UTF-8. It names the user's folder.
+          $mark = [IO.File]::ReadAllBytes("$sdk\uninstall.ps1")[0..2] -join ' '
+          if ($mark -ne '239 187 191') { throw "the uninstaller begins with $mark, which is not the mark of UTF-8" }
+          Invoke-Expression (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\vkmEngine).UninstallString
+          CheckPath '%USERPROFILE%\bin'
+          if (Test-Path $sdk) { throw "$sdk is still there" }
 
       - uses: actions/upload-artifact@v7
         if: matrix.compiler == 'gcc'

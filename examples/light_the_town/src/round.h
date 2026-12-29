@@ -65,6 +65,9 @@ class Round : public Engine::Behavior<Round> {
          */
         Result best(std::string_view level = {}) const;
 
+        /// This level, as the menus list it.
+        const Level& level() const { return m_level; }
+
         /// This run's levels, each once its every lamp is lit.
         const std::vector<Result>& levels() const { return m_levels; }
 
@@ -95,11 +98,9 @@ class Round : public Engine::Behavior<Round> {
 
     public:
         std::string title;
-        float       gold   = 60.0f;
-        float       silver = 80.0f;
-        float       bronze = 110.0f;
 
     private:
+        Level               m_level;
         int                 m_lamps       = 0;
         int                 m_lit         = 0;
         int                 m_lanterns    = 0;
@@ -133,7 +134,4 @@ VKM_REFLECT_END()
 
 VKM_BEHAVIOR(::Town::Round)
     VKM_F(title, "The level's name, which its bests are kept under, as the menus' `levels` lists it")
-    VKM_F(gold, 0.0f, 600.0f, "The most seconds the level may take for gold")
-    VKM_F(silver, 0.0f, 600.0f, "For silver")
-    VKM_F(bronze, 0.0f, 600.0f, "For bronze")
 VKM_REFLECT_END()

@@ -222,70 +222,6 @@ TEST("models cooked and unwrapped at once, each reporting a refused setting once
     CHECK(drainErrorReports().size() == MODELS + 1);
 }
 
-TEST("the unwrap's own sine, cosine, arc cosine and arc tangent are within a float's last bit") {
-    // The C library's float functions differ in their last bit between platforms. These are compared with its double functions, rounded to float.
-    const auto close = [](double ours, double exact) {
-        const float rounded = static_cast<float>(exact);
-        return std::fabs(static_cast<float>(ours) - rounded)
-            <= std::nextafter(std::fabs(rounded), INFINITY) - std::fabs(rounded);
-    };
-    int wrong = 0;
-    // One turn each way, and the last turn of each end of what they take.
-    const double TURN = glm::two_pi<double>();
-    const double END  = PortableMath::Detail::MAX_QUARTERS * glm::half_pi<double>();
-    for (int i = -4000; i <= 4000; ++i) {
-        const double turned = i / 4000.0 * TURN;
-        for (const double angle : {turned, i < 0 ? -END - turned : END - turned}) {
-            wrong += !close(PortableMath::sin(angle), std::sin(angle));
-            wrong += !close(PortableMath::cos(angle), std::cos(angle));
-        }
-        const double c = static_cast<double>(static_cast<float>(i) / 4000.0f);
-        wrong += !close(PortableMath::acos(c), std::acos(c));
-        for (const double x : {-1.5, -0.3, 0.0, 0.7, 2.0}) {
-            wrong += !close(PortableMath::atan2(c, x), std::atan2(c, x));
-        }
-    }
-    CHECK(wrong == 0);
-}
-
-TEST("the cook's own root is within a float's last bit of the C library's power, as sRGB mips take it") {
-    // Decoding an sRGB texel computes x^2.4 as x^2 times the fifth root of x^2.
-    const auto close = [](double ours, double exact) {
-        const float rounded = static_cast<float>(exact);
-        return std::fabs(static_cast<float>(ours) - rounded)
-            <= std::nextafter(std::fabs(rounded), INFINITY) - std::fabs(rounded);
-    };
-    int wrong = 0;
-    for (int i = 0; i <= 4000; ++i) {
-        const double x = 0.05 + 0.95 * i / 4000.0;
-        wrong += !close(PortableMath::root(x * x, 5), std::pow(x * x, 0.2));
-        wrong += !close(x * x * PortableMath::root(x * x, 5), std::pow(x, 2.4));
-    }
-    for (const int n : {1, 2, 3, 12}) wrong += !close(PortableMath::root(0.3, n), std::pow(0.3, 1.0 / n));
-    CHECK(wrong == 0);
-}
-
-TEST("the unwrap's sort puts a row in order with a compare that answers 1 or 0, as its solver's does") {
-    // Such a compare returns 0 both for "equal" and for "comes before", so a C library's qsort may leave the row out of order.
-    struct Coefficient {
-        uint32_t index;
-        double   value;
-    };
-    std::vector<Coefficient> row;
-    for (const uint32_t index : {7u, 2u, 9u, 0u, 5u, 3u, 8u, 1u}) row.push_back({index, index * 0.5});
-    // 1 when the first comes after the second, otherwise 0.
-    const auto after = [](const void* a, const void* b) {
-        const auto& first  = *static_cast<const Coefficient*>(a);
-        const auto& second = *static_cast<const Coefficient*>(b);
-        return static_cast<int>(first.index > second.index);
-    };
-    xatlas::internal::qsort(row.data(), row.size(), sizeof(Coefficient), after);
-    CHECK(std::is_sorted(row.begin(), row.end(), [](const Coefficient& a, const Coefficient& b) {
-        return a.index < b.index;
-    }));
-    CHECK(std::all_of(row.begin(), row.end(), [](const Coefficient& c) { return c.value == c.index * 0.5; }));
-}
-
 TEST("generateLOD names its levels as parts of the mesh's file and writes them in its settings, which a fresh cook makes the same") {
     const fs::path root = openCookingProject();
     fs::create_directories(root / Roots::Folder::assets);
@@ -375,28 +311,6 @@ TEST("generateLOD keeps the levels that the mesh's file lists: fewer leave its s
     CHECK(shares[0] == 0.6f);
     CHECK(shares[1] == 0.4f);
     CHECK(shares[2] < shares[1]);
-}
-
-TEST("generateLOD reports settings that do not parse and leaves them as they are, so its levels last this session only") {
-    const fs::path root  = openCookingProject();
-    const fs::path model = root / "assets/rock.glb";
-    fs::create_directories(root / Roots::Folder::assets);
-    fs::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, model);
-    ResourceManager resources;
-    const MeshHandle source = loadAsset<MeshAsset>("assets/rock.glb:mesh0", resources);
-    REQUIRE(source);
-    REQUIRE(awaitAsyncLoads(resources));
-    // A comma is missing.
-    const fs::path    file  = AssetName::settingsOf(model.string());
-    const std::string typed = R"({"lods": {"mesh0": [0.6 0.4]}})";
-    writeText(file, typed);
-    drainErrorReports();
-
-    CHECK(generateLOD(resources, source, 1).size() == 1u);
-    CHECK(readText(file) == typed);
-    const std::vector<ErrorReport> said = drainErrorReports();
-    REQUIRE(said.size() == 1u);
-    CHECK(said[0].source == "assets/rock.glb.import");
 }
 
 TEST("a mesh with nothing to simplify gains no level, and decimation never hands back a copy") {

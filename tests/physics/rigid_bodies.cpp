@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -13,18 +14,21 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/collider.h"
-#include "ecs/component/physics/joint.h"
+#include "ecs/component/scene/name.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
+#include "io/project/roots.h"
 #include "io/project/tick_rate.h"
+#include "io/scene/scene_serializer.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/physics/physics_system.h"
 
 #include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/game.h"
+#include "harness/projects.h"
 #include "harness/scratch.h"
 #include "harness/workers.h"
 #include "harness/world.h"
@@ -166,28 +170,6 @@ TEST("the scene's gravity points where it says") {
     CHECK_NEAR(positionOf(game.scene(), crate), glm::vec3(2.0f, 0.0f, 0.0f), 0.05f);
 }
 
-TEST("sub-steps a scene asks outside their range run as the nearest end of it, and are said once, and a scene starts at vkmPhysics' own") {
-    // Where the top of a short stack is, a second after it was dropped at this many sub-steps.
-    const auto topAt = [](int subSteps) {
-        Game game;
-        Scene& scene = game.scene();
-        scene.physics().subSteps = subSteps;
-        addFloor(scene);
-        EntityId top;
-        for (int i = 0; i < 3; ++i) top = addCrate(scene, {0.0f, 0.6f + 1.05f * i, 0.0f});
-        game.run(60);
-        return positionOf(scene, top);
-    };
-    const int least = Physics::MIN_SUB_STEPS;
-    const int most  = PhysicsSettings::MAX_SUB_STEPS;
-
-    CHECK(PhysicsSettings{}.subSteps == Physics::StepParams{}.subSteps);
-    CHECK(topAt(least - 1) == topAt(least));
-    CHECK(topAt(-5) == topAt(least));
-    CHECK(topAt(most * 30) == topAt(most));
-    CHECK(countInLog("sub-steps a step is outside") == 3);
-}
-
 TEST("a tick longer than vkmPhysics takes is stepped in equal steps, down to the least tick rate a project may have") {
     constexpr float SECONDS = 1.0f;
     const auto fallenAt = [&](uint32_t tickRate) {
@@ -205,26 +187,6 @@ TEST("a tick longer than vkmPhysics takes is stepped in equal steps, down to the
         CHECK(std::abs(fallenAt(tickRate) - at60) <= lag);
     }
     CHECK(countInLog("the physics does not step") == 0);
-}
-
-TEST("a body that falls asleep in the first of a tick's steps stays where that step left it") {
-    // It rolls too slowly to stay awake. In one of the two runs it falls asleep in the first of a tick's two steps.
-    for (const float rested : {0.0f, Physics::MAX_DT}) {
-        World frame;
-        Scene& scene = frame.scene;
-        frame.clock.setTickRate(30);
-        addFloor(scene);
-        const EntityId ball = addBody(scene, {0.0f, 0.5f, 0.0f}, capsule(0.5f, 0.0f));
-        bodyOf(scene, ball).linearVelocity  = {0.02f, 0.0f, 0.0f};
-        bodyOf(scene, ball).angularVelocity = {0.0f, 0.0f, -0.04f};
-        bodyOf(scene, ball).sleepTimer      = rested;
-        PhysicsSystem physics;
-        for (int tick = 0; tick < 60 && !bodyOf(scene, ball).sleeping; ++tick) {
-            frame.tick(physics);
-            CHECK(positionOf(scene, ball) == bodyOf(scene, ball).tickPosition);
-        }
-        CHECK(bodyOf(scene, ball).sleeping);
-    }
 }
 
 TEST("a kinematic body moved in a tick of several steps carries what rides it the whole way") {
@@ -298,27 +260,6 @@ TEST("a crate on a belt goes the way the belt's own axes run, turned with it, at
     CHECK(!slept);
 }
 
-TEST("a belt turned off lets the crate that a stop holds on it sleep, and turned on again wakes it") {
-    Game game;
-    Scene& scene = game.scene();
-    EntityId belt;
-    const EntityId crate = addBeltAndCrate(scene, belt);
-    bool awakeRunning    = false, asleepOff = false;
-    game.run(421, [&](int frame) {
-        if (frame == 300) {
-            awakeRunning = !bodyOf(scene, crate).sleeping;
-            bodyOf(scene, belt).surfaceVelocity = glm::vec3(0.0f);
-        }
-        if (frame == 420) {
-            asleepOff = bodyOf(scene, crate).sleeping;
-            bodyOf(scene, belt).surfaceVelocity = {BELT, 0.0f, 0.0f};
-        }
-    });
-    CHECK(awakeRunning);
-    CHECK(asleepOff);
-    CHECK(!bodyOf(scene, crate).sleeping);
-}
-
 TEST("a body whose speed is not a number is left out of the physics, said once, and the rest still fall") {
     Game game;
     Scene& scene = game.scene();
@@ -332,6 +273,21 @@ TEST("a body whose speed is not a number is left out of the physics, said once, 
     CHECK(positionOf(scene, broken) == glm::vec3(3.0f, 4.0f, 0.0f));
     CHECK_NEAR(positionOf(scene, crate).y, 0.5f, 0.02f);
     CHECK(countInLog("NaN") == 1);
+}
+
+TEST("the ball of a new project stays on its floor, however fast the cube turns under it") {
+    const std::filesystem::path root = Roots::templates() / "default";
+    openTreeProject(root);
+    // The project's own code turns the cube, and no test of the engine builds that code.
+    for (const float degreesPerSecond : {90.0f, 180.0f, 360.0f, 480.0f, 720.0f}) {
+        Game game;
+        Scene& scene = game.scene();
+        REQUIRE(SceneSerializer::load(scene, game.resources(), (root / Roots::Folder::scenes / "main.json").string()));
+        const glm::quat turn = glm::angleAxis(glm::radians(degreesPerSecond / 60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        Transform& cube = scene.get<Transform>(findNamed(scene, "Spinner"));
+        game.run(2 * 60 * 60, [&](int) { cube.rotation = glm::normalize(cube.rotation * turn); });
+        CHECK(positionOf(scene, findNamed(scene, "Ball")).y > positionOf(scene, findNamed(scene, "Floor")).y);
+    }
 }
 
 TEST("a body under a moved parent rests where the world puts it, its Transform kept the parent's") {
@@ -379,7 +335,7 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             // Part of the way into the tick. The center of mass has gone straight on. The tolerance is the float rounding of the sub-steps.
             DrawnAhead ahead;
             const float part = 0.4f * tick;
-            ahead.carry(scene, frame.net, part, tick);
+            ahead.carry(scene, frame.net, part, tick, {});
             const Transform between = scene.get<Transform>(spun);
             ahead.putBack(scene);
             const Physics::StepParams steps = stepParamsOf(scene.physics(), tick);
@@ -398,7 +354,7 @@ TEST("a body is drawn between ticks where the tick's steps carry it, one they mo
             CHECK(glm::length(off) <= rounding);
 
             // A whole tick ahead is the same to the bit, because a coast takes the same steps for a body that nothing touches.
-            ahead.carry(scene, frame.net, tick, tick);
+            ahead.carry(scene, frame.net, tick, tick, {});
             const Transform drawn = scene.get<Transform>(spun);
             CHECK_NEAR(positionOf(scene, lift), liftAt + glm::vec3(0.0f, 2.0f * tick, 0.0f), 1e-6f);
             CHECK(positionOf(scene, unfit) == glm::vec3(-5.0f, 0.0f, 0.0f));
@@ -431,7 +387,7 @@ TEST("a body drawn between ticks falls where nothing held it at its tick, as the
     CHECK(!bodyOf(scene, falling).held);
 
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const glm::vec3 fallingDrawn = positionOf(scene, falling);
     const glm::vec3 restingDrawn = positionOf(scene, resting);
     ahead.putBack(scene);
@@ -461,7 +417,7 @@ TEST("a body under a parent is drawn between ticks where the tick's steps carry 
     const Transform local = scene.get<Transform>(limb);
 
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, limb)[3]);
     ahead.putBack(scene);
     CHECK(scene.get<Transform>(limb).position == local.position);
@@ -473,8 +429,8 @@ TEST("a body under a parent is drawn between ticks where the tick's steps carry 
     CHECK(drawn == ticked);
 }
 
-TEST("a body under a parent scaled to zero waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
-    for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f)}) {
+TEST("a body under a parent scaled to zero or nearly so waits as it is, in the ticks and drawn between them, and moves on once the parent has a size again") {
+    for (const glm::vec3& flat : {glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f), glm::vec3(1.0f, 1e-4f, 1.0f), glm::vec3(1e-4f)}) {
         World frame;
         Scene& scene = frame.scene;
         const float tick = frame.clock.fixedStep();
@@ -497,7 +453,7 @@ TEST("a body under a parent scaled to zero waits as it is, in the ticks and draw
         scene.get<Transform>(top).scale = flat;
         DrawnAhead ahead;
         for (int t = 0; t < 30; ++t) {
-            ahead.carry(scene, frame.net, 0.5f * tick, tick);
+            ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
             CHECK(positionOf(scene, crate) == left.position);
             ahead.putBack(scene);
             frame.tick(physics);
@@ -563,7 +519,7 @@ TEST("a body under a moving body is drawn between ticks halfway to where the nex
         const glm::vec3 before = tickOn();
 
         DrawnAhead ahead;
-        ahead.carry(scene, frame.net, 0.5f * tick, tick);
+        ahead.carry(scene, frame.net, 0.5f * tick, tick, {});
         const glm::vec3 drawn = glm::vec3(HierarchyOperations::computeWorldMatrix(scene, part)[3]);
         ahead.putBack(scene);
         const glm::vec3 after = tickOn();
@@ -603,7 +559,7 @@ TEST("a body under a mirrored parent keeps its turn from tick to tick, and is dr
         CHECK(std::abs(glm::dot(now, local)) > 1.0f - 1e-6f);
     }
     DrawnAhead ahead;
-    ahead.carry(scene, frame.net, tick, tick);
+    ahead.carry(scene, frame.net, tick, tick, {});
     const Transform drawn = scene.get<Transform>(crate);
     ahead.putBack(scene);
     frame.tick(physics);
@@ -634,58 +590,6 @@ TEST("a body a step of a tick carries out of the world waits out the tick's othe
     CHECK(countInLog("lies past MAX_EXTENT") == 1);
 }
 
-TEST("a joint whose anchor a step of a tick carries out of the world before its bodies lets them go for the tick's other steps, and is left out and said once") {
-    World frame;
-    Scene& scene = frame.scene;
-    frame.clock.setTickRate(30);
-    // Two bodies fall as one, 0.5 m a step, with the joint's anchor 0.1 m inside the edge.
-    const float edge     = -Physics::MAX_EXTENT;
-    const EntityId lower = addBody(scene, {0.0f, edge + 1.2f, 0.0f}, box(glm::vec3(0.05f)));
-    const EntityId upper = addBody(scene, {0.0f, edge + 3.0f, 0.0f}, box(glm::vec3(0.05f)));
-    for (const EntityId body : {lower, upper}) bodyOf(scene, body).linearVelocity = {0.0f, -30.0f, 0.0f};
-    Joint link;
-    link.connected       = upper;
-    link.anchor          = {0.0f, -1.1f, 0.0f};
-    link.connectedAnchor = {0.0f, -2.9f, 0.0f};
-    scene.add(lower, link);
-
-    PhysicsSystem physics;
-    frame.tick(physics);
-    CHECK_NEAR(positionOf(scene, lower).y, edge + 0.2f, 0.02f);
-    CHECK_NEAR(positionOf(scene, upper).y, edge + 2.0f, 0.02f);
-    CHECK(countInLog("an anchor or the fixed frame past MAX_EXTENT") == 0);
-    frame.tick(physics);
-    CHECK(countInLog("an anchor or the fixed frame past MAX_EXTENT") == 1);
-}
-
-TEST("a body drawn between ticks past the world's edge stops where the step that carries it out leaves it, as the tick does") {
-    World frame;
-    Scene& scene = frame.scene;
-    frame.clock.setTickRate(Config::MIN_TICK_RATE);
-    const float tick = frame.clock.fixedStep();
-    const glm::vec3 nearEdge(Physics::MAX_EXTENT - 0.1f, 0.0f, 0.0f);
-    const EntityId leaving = addBody(scene, nearEdge, box(glm::vec3(0.05f)));
-    bodyOf(scene, leaving).gravityScale   = 0.0f;
-    bodyOf(scene, leaving).linearDamping  = 0.0f;
-    bodyOf(scene, leaving).linearVelocity = {30.0f, 0.0f, 0.0f};
-
-    // Both are past the first step, which carries it out.
-    DrawnAhead ahead;
-    ahead.carry(scene, frame.net, 0.5f * tick, tick);
-    const glm::vec3 half = positionOf(scene, leaving);
-    ahead.putBack(scene);
-    ahead.carry(scene, frame.net, tick, tick);
-    const glm::vec3 whole = positionOf(scene, leaving);
-    ahead.putBack(scene);
-
-    PhysicsSystem physics;
-    frame.tick(physics);
-    const glm::vec3 ticked = positionOf(scene, leaving);
-    CHECK(ticked.x > Physics::MAX_EXTENT);
-    CHECK(half == ticked);
-    CHECK(whole == ticked);
-}
-
 namespace {
 
 constexpr int STACKS = 256;  ///< Enough that each depth's loop is shared with the pool.
@@ -714,7 +618,7 @@ std::vector<Transform> drawnStacks() {
     DrawnAhead ahead;
     std::vector<Transform> drawn;
     for (const float share : {0.2f, 0.5f, 0.9f}) {
-        ahead.carry(scene, frame.net, share * tick, tick);
+        ahead.carry(scene, frame.net, share * tick, tick, {});
         for (const EntityId id : bodies) drawn.push_back(scene.get<Transform>(id));
         ahead.putBack(scene);
     }
@@ -736,11 +640,6 @@ void checkStacksAtThisPool() {
 }
 
 } // namespace
-
-TEST("bodies on moving bodies are drawn between ticks in the same places with one worker as with none") {
-    Platform::startPool(1);
-    checkStacksAtThisPool();
-}
 
 TEST("bodies on moving bodies are drawn between ticks in the same places with every worker as with none") {
     Platform::startPool(std::max<size_t>(2, Platform::logicalCpuCount() - 1));

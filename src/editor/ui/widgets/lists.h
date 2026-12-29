@@ -200,9 +200,16 @@ void endRail();
  * @param label    The name, which is also the row's id in the rail.
  * @param selected Whether this row's content is the one shown.
  * @param count    A short text in the hint color, or null for none.
+ * @param height   In screen pixels, or 0 for the height of a list's row.
  * @return Whether the row was clicked.
  */
-bool railRow(EditorIcon icon, const char* label, bool selected, const char* count = nullptr);
+bool railRow(
+    EditorIcon icon,
+    const char* label,
+    bool selected,
+    const char* count = nullptr,
+    float height = 0.0f
+);
 
 /**
  * @brief Draw a list that a person edits, one entry after another, and take out the entry whose row asks for it.

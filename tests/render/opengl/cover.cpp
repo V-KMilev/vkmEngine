@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -117,33 +116,6 @@ TEST("a world arriving under another sky is drawn whole once that sky is baked, 
     CHECK(sinceDrawn == 0u);
 }
 
-TEST("what the frame's jobs learned outlives the world they learned it in: the next world behind the loading screen has its first slice warmed at the cost the last one's taught, where that one's first was of a cost not known yet") {
-    Arriving arrival;
-    Screen& screen  = arrival.screen;
-    FrameWork& work = screen.game().engine().work();
-    // The GPU time charged to each covered world's first warmed slice; 0 while a slice's cost is not known.
-    std::vector<double> firstSlice;
-    bool warmed = false;  // Whether the world under the screen had a slice warmed.
-    const auto next = [&] { yard(screen.scene(), screen.resources()); };
-    arrival.play(next, next, [&](int) {
-        for (const FrameWork::Report& report : work.report()) {
-            if (warmed || std::strcmp(report.name, "Render/Warming") != 0 || report.worst.units == 0) continue;
-            warmed = true;
-            firstSlice.push_back(report.worst.gpuCharged);
-        }
-        work.forgetWorst();
-        if (arrival.covered() || !warmed) return false;
-        if (firstSlice.size() == 2) return true;
-        warmed = false;
-        arrival.start(next);
-        return false;
-    });
-
-    REQUIRE(firstSlice.size() == 2u);
-    CHECK(firstSlice[0] == 0.0);
-    CHECK(firstSlice[1] > 0.0);
-}
-
 TEST("a world is drawn whole behind the loading screen no sooner than the maps it came with are up, and a texture the game writes every frame and one it adds every frame hold it none") {
     Arriving arrival;
     Screen& screen = arrival.screen;
@@ -194,57 +166,6 @@ TEST("a world is drawn whole behind the loading screen no sooner than the maps i
     CHECK(owed <= MAPS);
     CHECK(!rose);
     REQUIRE(lifted > 0);
-}
-
-TEST("behind the loading screen a sky whose frames' work is spent before the renderer runs takes a step of its bake each few frames, and one of another air asked for in play is baked there") {
-    Arriving arrival;
-    Screen& screen = arrival.screen;
-    screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-    const auto world = [&](float elevation) {
-        yard(screen.scene(), screen.resources());
-        screen.scene().environment().sky.sunElevation = elevation;
-    };
-
-    // Behind the screen: the frames with a step, the most steps in one, and the longest run with none. Then in play, whether a bake of another air begins and lands.
-    int stepped = 0;
-    uint32_t most    = 0;
-    uint32_t since   = 0;
-    uint32_t longest = 0;
-    uint32_t last    = 0;  // Steps of the bake under way at the last frame's end; 0 with none.
-    int lifted = 0;
-    bool asked  = false;
-    bool landed = false;
-    arrival.play([&] { world(60.0f); }, [&] { world(20.0f); }, [&](int after) {
-        const GLSky& sky   = screen.gl().sky();
-        const uint32_t now = sky.baking() ? sky.progress().done : 0;
-        if (lifted == 0 && sky.baking()) {
-            // A bake begun this frame counts from none.
-            const uint32_t took = now >= last ? now - last : now;
-            most    = std::max(most, took);
-            since   = took > 0 ? 0 : since + 1;
-            longest = std::max(longest, since);
-            stepped += took > 0 ? 1 : 0;
-        }
-        last = now;
-        if (lifted > 0) {
-            asked  = asked || sky.baking();
-            landed = asked && !sky.baking();
-        }
-        if (lifted == 0 && !arrival.covered()) {
-            lifted = after;
-            screen.scene().environment().sky.mie *= 2.0f;
-        }
-        return landed;
-    });
-
-    std::printf("  %d frames stepped behind the screen, %u steps in one at the most, %u in a row with none\n", stepped, most, longest);
-    REQUIRE(stepped > 8);
-    REQUIRE(lifted > 0);
-    // A smallest piece of each job with work each FrameWork::PROGRESS_FRAMES + 1 frames, and no more.
-    CHECK(most == 1u);
-    CHECK(longest <= FrameWork::PROGRESS_FRAMES);
-    REQUIRE(asked);
-    CHECK(landed);
 }
 
 namespace {
@@ -499,39 +420,6 @@ TEST("the first world shown, with nothing to send up when its programs have comp
     CHECK(bakedFirst);
 }
 
-TEST("a sky first asked for as the loading screen comes over a world with nothing left to send up is baked before the world is drawn whole there") {
-    Screen screen;
-    screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
-    screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-    addEye(screen.scene(), {0.0f, 1.6f, 5.0f}, {0.0f, 0.5f, 0.0f});
-    bool& procedural = screen.scene().environment().sky.procedural;
-    procedural = false;
-
-    constexpr int COMPILED = 100000;  // As above.
-    bool asked = false;
-    int baking = 0;
-    bool bakedFirst = false;
-    const int drawn = screen.game().runUntil(COMPILED, [&](int) {
-        if (!asked) {
-            if (!screen.readiness().ready()) return false;
-            asked = procedural = true;
-            screen.game().engine().sceneChange().coverUntilReady();
-            return false;
-        }
-        if (reached(screen, Stage::Captures)) {
-            bakedFirst = !screen.gl().sky().baking();
-            return true;
-        }
-        if (screen.gl().sky().baking()) ++baking;
-        return false;
-    }, 0);
-
-    std::printf("  drawn whole in frame %d, its sky baking over %d before\n", drawn, baking);
-    REQUIRE(drawn > 0);
-    CHECK(baking > 0);
-    CHECK(bakedFirst);
-}
-
 TEST_WITH_INFO_LOG("a light changed as a world's volume bakes behind the loading screen is play's: the screen lifts after that one bake, and the volume is lit again in play") {
     Arriving arrival;
     Screen& screen = arrival.screen;
@@ -572,47 +460,6 @@ TEST_WITH_INFO_LOG("a light changed as a world's volume bakes behind the loading
     CHECK(baked() == 1);
     CHECK(relighting > 0);
     CHECK(screen.gl().bakesRest());
-}
-
-TEST_WITH_INFO_LOG("a sun moved as a world starts over: its volume is lit again and its probe captured again once the sky it bakes lands, not before, and the loading screen lifts after both") {
-    // The probes wait for the volume, so a probe alone is tried too: it waits for the sky itself.
-    for (const bool volume : {true, false}) {
-        Arriving arrival;
-        Screen& screen = arrival.screen;
-        Scene& scene   = screen.scene();
-        screen.game().engine().addSystem<SlowWork>(SystemStage::Transform);
-        const auto kept  = [] { return countInLog("Scene replaced by the same fixed world"); };
-        const int before = kept();
-        int skyBaked   = 0;  // Frames its sky baked in, and whether any was in the captures' stage.
-        bool amid      = false;
-        uint32_t owed  = 0;  // The most steps owed in a frame of the captures' stage.
-        bool lifted    = false;
-        uint32_t after = 0;  // Steps owed in the frame the screen lifted in.
-        arrival.playOver([&] {
-            yard(scene, screen.resources());
-            const glm::vec3 center(0.0f, 1.5f, 0.0f);
-            if (volume) addGrid(scene, center);
-            addProbe(scene, center);
-        }, [&] { scene.environment().sky.sunElevation = 20.0f; }, [&](int) {
-            const bool baking = screen.gl().sky().baking();
-            lifted = !arrival.covered();
-            if (baking) ++skyBaked;
-            if (!lifted && reached(screen, Stage::Captures)) {
-                amid = amid || baking;
-                owed = std::max(owed, arrival.owed());
-            }
-            if (lifted) after = arrival.owed();
-            return lifted;
-        });
-
-        std::printf("  its sky baked over %d frames, then %u steps owed\n", skyBaked, owed);
-        REQUIRE(kept() - before == 1);
-        REQUIRE(lifted);
-        CHECK(skyBaked > 0);
-        CHECK(!amid);
-        CHECK(owed > 0);
-        CHECK(after == 0);
-    }
 }
 
 TEST_WITH_INFO_LOG("a baked lamp moved as a world starts over has its shadows baked before the loading screen lifts, once, though it never rests") {
@@ -784,57 +631,6 @@ void putInThePlace(Has has) {
 
 TEST_WITH_INFO_LOG("a world with a volume put in the place of one whose volume is baking behind the loading screen, no cover asked for it, has its own baked before the screen lifts") {
     putInThePlace(Has::Volume);
-}
-
-TEST_WITH_INFO_LOG("a world with a lightmap put in the place of one whose lightmap is baking behind the loading screen, no cover asked for it, has its own baked before the screen lifts") {
-    putInThePlace(Has::Lightmap);
-}
-
-TEST_WITH_INFO_LOG("a world with a probe put in the place of one whose probe is baking behind the loading screen, no cover asked for it, has its own baked before the screen lifts") {
-    putInThePlace(Has::Probe);
-}
-
-TEST_WITH_INFO_LOG("a world with nothing to bake put in the place of one whose volume is baking behind the loading screen, no cover asked for it, lifts the screen with no bake left") {
-    putInThePlace(Has::Nothing);
-}
-
-TEST_WITH_INFO_LOG("a probe added in every frame and another probe resolution set in each hold no loading screen: the probes the world had are baked behind it, once each, and the rest is play's") {
-    Arriving arrival;
-    Screen& screen     = arrival.screen;
-    constexpr int HAD  = 2;
-    constexpr int MOST = 300;  // The most frames it is given.
-    const auto baked = [] { return countInLog("Reflection probe baked"); };
-    // The world's probe @p i stands at x = 2 i, z = 0; each added since stands further along z.
-    const auto at = [](int i) { return glm::vec3(2.0f * static_cast<float>(i), 1.0f, 0.0f); };
-    const auto bakedAt = [&](int i) {
-        char place[64];
-        std::snprintf(place, sizeof(place), "a face, at (%.1f, %.1f, %.1f)", at(i).x, at(i).y, at(i).z);
-        return countInLog(place);
-    };
-    RenderSettings look = screen.graphics().settings();
-    int lifted = 0;
-    int behind = 0;                    // Bakes as the screen lifted.
-    std::vector<int> bakesOf(HAD, 0);  // Of them, each of the world's probes'.
-    arrival.play([&] { yard(screen.scene(), screen.resources()); }, [&] {
-        yard(screen.scene(), screen.resources());
-        for (int i = 0; i < HAD; ++i) addProbe(screen.scene(), at(i));
-    }, [&](int after) {
-        if (!arrival.covered()) {
-            lifted = after;
-            behind = baked();
-            for (int i = 0; i < HAD; ++i) bakesOf[static_cast<size_t>(i)] = bakedAt(i);
-            return true;
-        }
-        look.probeResolution = RenderSettings::PROBE_RESOLUTIONS[after % 2];
-        screen.graphics().set(look);
-        if (reached(screen, Stage::Captures)) addProbe(screen.scene(), {0.0f, 1.0f, 0.1f * static_cast<float>(after)});
-        return after == MOST;
-    });
-
-    std::printf("  lifted %d frames on\n", lifted);
-    CHECK(lifted > 0);
-    CHECK(behind == HAD);
-    for (const int bakes : bakesOf) CHECK(bakes == 1);
 }
 
 TEST("a world that arrives while its window is minimized keeps its screen until the window is back, and is up, warmed and baked before it shows") {

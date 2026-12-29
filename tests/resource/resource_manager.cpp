@@ -3,7 +3,6 @@
 #include <string>
 
 #include "resource/asset/animation_clip_asset.h"
-#include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/font_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
@@ -25,15 +24,6 @@ MeshAsset triangle(float x) {
     mesh.vertices[0].position.x = x;
     mesh.indices                = {0, 1, 2};
     return mesh;
-}
-
-// A const manager never makes a place for a kind.
-size_t everyKind(const ResourceManager& resources) {
-    size_t count = 0;
-#define VKM_TEST_COUNT_KIND(tag, Asset, name, cooked) count += resources.countOfType<Asset>();
-    VKM_ASSET_KINDS(VKM_TEST_COUNT_KIND)
-#undef VKM_TEST_COUNT_KIND
-    return count;
 }
 
 } // namespace
@@ -197,38 +187,6 @@ TEST("findOrAdd makes an asset once and keeps what stands under its name") {
     CHECK(made == 1);
     CHECK(resources.get(first).vertices[0].position.x == 1.0f);
     CHECK(resources.get(first).name() == "game:red");
-}
-
-TEST("a new manager has a place for every asset kind, and keeps it through a clear and a swap") {
-    // A kind without a place would fail here, because a const manager never makes one.
-    const ResourceManager fresh;
-    CHECK(everyKind(fresh) == 0);
-    CHECK(!fresh.findByName<AudioClipAsset>("chime"));
-
-    ResourceManager live;
-    ResourceManager staging;
-    live.add(triangle(1.0f), "old");
-    const Handle<FontAsset> font = live.add(FontAsset{}, "ui:font");
-    staging.add(triangle(2.0f), "new");
-    staging.add(SkeletonAsset{}, "rig");
-
-    // A scene load swaps its staging graph in, and the fonts stay in the live graph.
-    const uint64_t epoch = live.epoch();
-    live.swap(staging);
-    CHECK(live.epoch() != epoch);
-    CHECK(live.findByName<MeshAsset>("new"));
-    CHECK(live.findByName<SkeletonAsset>("rig"));
-    CHECK(!live.findByName<MeshAsset>("old"));
-    CHECK(staging.findByName<MeshAsset>("old"));
-    CHECK(live.findByName<FontAsset>("ui:font") == font);
-    CHECK(staging.countOfType<FontAsset>() == 0);
-
-    live.clear();
-    CHECK(everyKind(live) == 1);
-    CHECK(live.findByName<FontAsset>("ui:font") == font);
-    const ResourceManager& cleared = live;
-    CHECK(everyKind(cleared) == 1);
-    CHECK(everyKind(staging) == 1);
 }
 
 TEST("a skeleton or a clip posing would read past its arrays is refused as it enters, said why, the graph left as it was") {

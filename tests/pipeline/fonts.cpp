@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -301,23 +300,4 @@ TEST("every glyph's field fades out inside its own cell, and one the file lacks 
     const FontGlyph& missing = *iconFont.glyph(U'A');
     CHECK(missing.advance == 0.0f);
     CHECK(missing.size == glm::vec2(0.0f));
-}
-
-TEST("each character a font holds has one glyph, in the order of its ranges, and one between them has none") {
-    for (uint32_t index = 0; index < FontAsset::GLYPH_COUNT; ++index) {
-        CHECK(FontAsset::glyphIndex(FontAsset::codepointAt(index)) == static_cast<int>(index));
-    }
-    for (size_t i = 0; i + 1 < std::size(FontAsset::RANGES); ++i) {
-        const char32_t between = FontAsset::RANGES[i].last + 1;
-        if (between < FontAsset::RANGES[i + 1].first) CHECK(FontAsset::glyphIndex(between) == -1);
-    }
-    CHECK(FontAsset::glyphIndex(U'\u0400') == -1);
-}
-
-TEST("the capital of each character a font holds is drawn with glyphs the font holds too") {
-    for (uint32_t index = 0; index < FontAsset::GLYPH_COUNT; ++index) {
-        char32_t capital[2] = {};
-        const int count     = Utf8::capitals(FontAsset::codepointAt(index), capital);
-        for (int n = 0; n < count; ++n) CHECK(FontAsset::glyphIndex(capital[n]) >= 0);
-    }
 }

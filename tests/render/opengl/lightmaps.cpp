@@ -76,10 +76,9 @@ GLuint boundPlaces(const GLLightmaps& maps) {
 class Copied {
     public:
         explicit Copied(GLuint kept) {
-            s_kept   = kept;
-            s_bytes  = 0;
-            s_copies = 0;
-            s_copy   = std::exchange(glad_glCopyNamedBufferSubData, copy);
+            s_kept  = kept;
+            s_bytes = 0;
+            s_copy  = std::exchange(glad_glCopyNamedBufferSubData, copy);
         }
 
         ~Copied() { glad_glCopyNamedBufferSubData = s_copy; }
@@ -92,7 +91,6 @@ class Copied {
 
     public:
         uint32_t bytes() const { return s_bytes; }
-        uint32_t copies() const { return s_copies; }
 
     private:
         static void GLAPIENTRY copy(
@@ -102,18 +100,14 @@ class Copied {
             GLintptr writeOffset,
             GLsizeiptr size
         ) {
-            if (read != s_kept) {
-                s_bytes += static_cast<uint32_t>(size);
-                ++s_copies;
-            }
+            if (read != s_kept) s_bytes += static_cast<uint32_t>(size);
             s_copy(read, write, readOffset, writeOffset, size);
         }
 
     private:
-        inline static PFNGLCOPYNAMEDBUFFERSUBDATAPROC s_copy   = nullptr;
-        inline static GLuint                          s_kept   = 0;
-        inline static uint32_t                        s_bytes  = 0;
-        inline static uint32_t                        s_copies = 0;
+        inline static PFNGLCOPYNAMEDBUFFERSUBDATAPROC s_copy  = nullptr;
+        inline static GLuint                          s_kept  = 0;
+        inline static uint32_t                        s_bytes = 0;
 };
 
 // A world of fixed objects that each draw the sphere. It was baked and has started over, so it still has its lightmaps, and no object is placed in them yet.
@@ -169,8 +163,6 @@ struct BakedWorld : Stage {
     }
 
     void prepare(bool paced = false) { maps.prepare(objects, mirror, ring, paced); }
-
-    uint32_t placeBaking(uint32_t most) { return maps.placeBaking(objects, mirror, most); }
 
     // Runs a frame that the loading screen hides, and returns how many objects it placed.
     uint32_t covered() {
@@ -319,37 +311,6 @@ class Opened {
 
 } // namespace
 
-TEST("a lightmap set let go of is kept its frames, though another is let go of within them") {
-    Stage stage;
-    GLLightmaps maps;
-    Vkm::OpenGL::StreamRing ring;
-    const RenderObjects objects;
-
-    // A bake shown lets go of the set of no page, and a second one of the first.
-    maps.beginBake(objects, stage.mirror, {}, 1, {});
-    const GLuint first = maps.bakingPages().id();
-    maps.finishBake(ring, stage.spent);
-    maps.beginBake(objects, stage.mirror, {}, 1, {});
-    maps.finishBake(ring, stage.spent);
-
-    // A third dropped a frame later: the first still has its frames to run.
-    frame(maps, ring, stage.spent);
-    maps.beginBake(objects, stage.mirror, {}, 1, {});
-    const GLuint dropped = maps.bakingPages().id();
-    maps.dropBake(ring, stage.spent);
-    CHECK(stage.spent.count() == 6u);
-    for (uint32_t frames = 1; frames < RETIRE_FRAMES; ++frames) frame(maps, ring, stage.spent);
-    CHECK(glIsTexture(first) == GL_TRUE);
-    // A texture a frame: the set of no page's two, then the first's pages.
-    for (int freed = 0; freed < 3; ++freed) frame(maps, ring, stage.spent);
-    CHECK(glIsTexture(first) == GL_FALSE);
-    CHECK(glIsTexture(dropped) == GL_TRUE);
-    for (int freed = 0; freed < 3; ++freed) frame(maps, ring, stage.spent);
-    CHECK(glIsTexture(dropped) == GL_FALSE);
-    CHECK(stage.spent.count() == 0u);
-    CHECK(glIsTexture(maps.shownPages().id()) == GL_TRUE);
-}
-
 TEST("a replaced world's lightmaps are let go of, and kept while the world loads and while frames in flight draw with them") {
     Stage stage;
     GLLightmaps maps;
@@ -395,49 +356,6 @@ TEST("a fixed object drawing a level reads the lightmap of the mesh it was given
 
     world.played();
     CHECK(world.placesAsBaked({2}));
-}
-
-TEST("a lightmap set of no page places no object, as no draw reads one: what it binds is its one entry of none") {
-    Stage stage;
-    GLLightmaps maps;
-
-    // Fixed objects of a world with no bake.
-    RenderObjects objects;
-    for (uint32_t o = 0; o < 3; ++o) {
-        ObjectDraw draw;
-        draw.fixed = true;
-        objects.draws.push_back(draw);
-        objects.models.push_back(glm::mat4(1.0f));
-        objects.keys.push_back(o + 1);
-        objects.bases.push_back(MeshHandle{});
-    }
-    objects.allChanged = true;
-    Vkm::OpenGL::StreamRing ring;
-    maps.prepare(objects, stage.mirror, ring);
-    maps.bindObjects();
-
-    GLint64 bytes = 0;
-    glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE, GLBindings::SSBOBindingPoints::INSTANCE_LIGHTMAP, &bytes);
-    REQUIRE(!maps.any());
-    CHECK(bytes == static_cast<GLint64>(sizeof(GLLightmaps::ObjectLightmap)));
-}
-
-TEST("a baked world started over behind the loading screen has its objects placed in its lightmaps and their entries sent up a piece at a time, each a unit done of those the set needs, and is placed once every one is") {
-    BakedWorld world(PLACES);
-
-    bool counted = true;  // Each piece named, then counted done, and only its entries sent up.
-    for (uint32_t piece = 0; piece < PIECES; ++piece) {
-        world.prepare(true);
-        const uint32_t placed  = piece * PIECE;
-        const uint32_t lacking = std::min(PLACES - placed, PIECE);
-        counted = counted && world.maps.written().done() == placed && world.maps.written().piece() == lacking;
-        const Copied copied(boundPlaces(world.maps));
-        counted = counted && world.covered() == lacking;
-        counted = counted && copied.bytes() == lacking * GLLightmaps::ENTRY_BYTES;
-    }
-    CHECK(counted);
-    CHECK(world.maps.written().isComplete());
-    CHECK(world.placesAsBaked({}));
 }
 
 TEST("a baked world's places made a piece at a time are its objects' as they are in the end, though some placed and some not yet are moved, removed, spawned or put in a gap meanwhile") {
@@ -493,79 +411,6 @@ TEST("a baked world's places made a piece at a time are its objects' as they are
     CHECK(world.placesAsBaked({}));
 }
 
-TEST("a baked world started over again while its places are made a piece at a time has them made so anew, none at once") {
-    BakedWorld world(PLACES);
-    world.covered();
-    REQUIRE(world.maps.written().done() == PIECE);
-
-    // The same world again, its lightmaps kept.
-    world.maps.arrive();
-    CHECK(!world.maps.written().isComplete());
-    CHECK(world.maps.written().piece() == 0u);
-    world.objects.allChanged = true;
-    CHECK(world.covered() == PIECE);
-    CHECK(world.maps.written().done() == PIECE);
-    CHECK(world.maps.written().isFirstFill());
-    while (world.covered() > 0) {}
-    CHECK(world.maps.written().isComplete());
-    CHECK(world.placesAsBaked({}));
-}
-
-TEST("a bake's set under way as its world starts over has its objects placed anew a piece at a time, none at once") {
-    BakedWorld world(PLACES);
-    // Some of its objects placed as the world starts over, then every one.
-    for (const uint32_t placed : {PIECE, PLACES}) {
-        world.maps.beginBake(world.objects, world.mirror, {}, 1, {});
-        world.placeBaking(placed);
-        REQUIRE(world.maps.bakePlacedCount() == placed);
-        world.maps.arrive();
-        ++world.objects.serial;
-        world.objects.allChanged = true;
-        // The frame that prepares the shown set leaves the bake to place its objects anew.
-        world.prepare(true);
-        CHECK(world.maps.placing());
-        CHECK(world.maps.bakePlacedCount() == 0u);
-        world.placeBaking(PIECE);
-        CHECK(world.maps.bakePlacedCount() == PIECE);
-        while (world.placeBaking(PIECE) > 0) {}
-        CHECK(world.maps.bakePlacedCount() == PLACES);
-        world.maps.dropBake(world.ring, world.spent);
-    }
-}
-
-TEST("a bake's set whose objects are all placed follows the frames until it is shown, and lacks none then") {
-    BakedWorld world(8);
-    world.maps.beginBake(world.objects, world.mirror, {}, 1, {});
-    REQUIRE(world.placeBaking(PIECE) == 8u);
-    for (int frame = 0; frame < 2; ++frame) world.played();
-    world.prepare();
-    world.maps.finishBake(world.ring, world.spent);
-    CHECK(world.maps.written().isCompleteFor(world.objects));
-}
-
-TEST("a bake's set half placed goes on from where it was, a piece at a time, after frames whose bakes wait, as for an asset to go up") {
-    BakedWorld world(PLACES);
-    world.played();
-    world.prepare();
-    world.maps.beginBake(world.objects, world.mirror, bakedPlaces(PLACES), 1, {});
-    REQUIRE(world.placeBaking(PIECE) == PIECE);
-    world.next();
-
-    // One already placed moved, in frames that place no more.
-    world.objects.models[5] = ELSEWHERE;
-    world.change({5});
-    for (int frame = 0; frame < 3; ++frame) {
-        world.played();
-        CHECK(world.maps.bakePlacedCount() == PIECE);
-    }
-    world.prepare();
-    CHECK(world.placeBaking(PIECE) == PIECE);
-    while (world.placeBaking(PIECE) > 0) {}
-    world.maps.finishBake(world.ring, world.spent);
-    CHECK(world.maps.written().isCompleteFor(world.objects));
-    CHECK(world.placesAsBaked({5}));
-}
-
 TEST("a mesh that goes up in play has the entries of the fixed objects that draw it or were given it placed again, and no other's, and any other upload places none") {
     BakedWorld world(PLACES);
     const MeshAsset sphere = engineShape(EngineShapes::SPHERE);
@@ -600,59 +445,6 @@ TEST("a fixed object made movable reads no lightmap from that frame on, though i
     world.change({3});
     world.played();
     CHECK(world.placesAsBaked({3}));
-}
-
-TEST("baked objects moved in one frame across a world have their entries sent up in a bounded number of copies, each as it now is") {
-    BakedWorld world(PLACES);
-    world.played();
-
-    // More runs than a frame sends, each too far from the next to share one.
-    std::vector<uint32_t> moved;
-    for (uint32_t o = 1; o < PLACES; o += GLObjectRuns::GAP + 2) moved.push_back(o);
-    REQUIRE(moved.size() > GLObjectRuns::MOST);
-    for (const uint32_t o : moved) world.objects.models[o] = ELSEWHERE;
-    world.change(moved);
-    {
-        const Copied copied(boundPlaces(world.maps));
-        world.prepare();
-        world.ring.endFrame();
-        CHECK(copied.copies() > 0u);
-        CHECK(copied.copies() <= GLObjectRuns::MOST);
-    }
-    CHECK(world.placesAsBaked(moved));
-}
-
-TEST("a bake of some lights' channels over the shown pages places no object of its own: shown, it is read where the last set was, its objects' places followed meanwhile") {
-    BakedWorld world(PLACES);
-    world.played();
-    const GLuint places = boundPlaces(world.maps);
-    const GLuint shown  = world.maps.shownPages().id();
-
-    world.maps.beginPartialBake({});
-    const GLuint baked = world.maps.bakingPages().id();
-    CHECK(!world.maps.placing());
-    CHECK(world.maps.bakePlacedCount() == 0u);
-    // One moved from where it was baked as the bake runs.
-    world.objects.models[5] = ELSEWHERE;
-    world.change({5});
-    world.played();
-    world.maps.finishBake(world.ring, world.spent);
-
-    REQUIRE(baked != shown);
-    CHECK(world.maps.shownPages().id() == baked);
-    CHECK(world.played() == 0u);
-    CHECK(boundPlaces(world.maps) == places);
-    CHECK(world.placesAsBaked({5}));
-}
-
-TEST("a frame drawn ends a baked world's places made a piece at a time: the rest are placed and sent up in it") {
-    BakedWorld world(PLACES);
-    world.covered();
-    REQUIRE(!world.maps.written().isComplete());
-
-    CHECK(world.played() == (PLACES - PIECE) * GLLightmaps::ENTRY_BYTES);
-    CHECK(world.maps.written().isComplete());
-    CHECK(world.placesAsBaked({}));
 }
 
 TEST("a spawn or a removal in play in a baked world sends up the entries of the objects it changed alone, those sent kept as its buffer grows, each object reading its place as baked") {

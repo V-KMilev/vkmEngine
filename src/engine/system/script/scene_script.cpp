@@ -42,17 +42,16 @@ namespace {
 using ReflectJson::leafFromJson;
 using ReflectJson::leafToJson;
 
-// What a writer does with an empty list.
-enum class EmptyLists {
-    Written,  ///< As it is. The behavior is not changed (see the const_cast in save()).
-    Grown,    ///< With one element, so that every key a file can hold is written (ReflectJson::growLists).
+enum class Writes {
+    Values,  ///< What the behavior holds. The behavior is not changed (see the const_cast in save()).
+    Shape,   ///< As ReflectJson::shapeOf(): an empty list grows by one element, and an enum gives all its names.
 };
 
 class BehaviorJsonWriter : public BehaviorFieldVisitor {
     public:
-        BehaviorJsonWriter(nlohmann::json& out, const ResourceManager& resources, EmptyLists empty)
+        BehaviorJsonWriter(nlohmann::json& out, const ResourceManager& resources, Writes writes)
             : m_resources(resources)
-            , m_empty(empty)
+            , m_writes(writes)
         {
             m_scopes.push_back(&out);
         }
@@ -82,7 +81,8 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         ) override {
             // The name, so that a scene stays valid when the enum's values change their order. A value with none is null, so a list keeps its length.
             nlohmann::json& name = slot(info);
-            if (index >= 0 && static_cast<std::size_t>(index) < count) name = names[index];
+            if (m_writes == Writes::Shape) name = {{ReflectJson::ENUM_NAMES, std::vector<std::string>(names, names + count)}};
+            else if (index >= 0 && static_cast<std::size_t>(index) < count) name = names[index];
         }
 
         // The kind of asset is not written, because the field's type gives it.
@@ -101,7 +101,7 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
         void endStruct() override { m_scopes.pop_back(); }
 
         bool beginList(const FieldInfo& info, ListField list) override {
-            if (m_empty == EmptyLists::Grown && list.size() == 0) list.resize(1);
+            if (m_writes == Writes::Shape && list.size() == 0) list.resize(1);
             m_scopes.push_back(&(slot(info) = nlohmann::json::array()));
             return true;
         }
@@ -116,7 +116,7 @@ class BehaviorJsonWriter : public BehaviorFieldVisitor {
 
     private:
         const ResourceManager&       m_resources;
-        EmptyLists                   m_empty;
+        Writes                       m_writes;
         std::vector<nlohmann::json*> m_scopes;
 };
 
@@ -177,8 +177,7 @@ class BehaviorJsonReader : public BehaviorFieldVisitor {
                     return;
                 }
             }
-            // The value was removed or renamed.
-            warnUnreadable(info.name, *node, "no value this build has");
+            // The value was removed or renamed, which unreadBehaviors() gathers for the whole file.
         }
 
         bool beginStruct(const FieldInfo& info) override {
@@ -284,7 +283,7 @@ nlohmann::json save(const ScriptComponent& sc, const ResourceManager& resources)
         const std::unique_ptr<BehaviorBase>& behavior = sc.behaviors[at];
         if (!behavior) continue;
         nlohmann::json props = nlohmann::json::object();
-        BehaviorJsonWriter writer(props, resources, EmptyLists::Written);
+        BehaviorJsonWriter writer(props, resources, Writes::Values);
         // The writer only reads, so the cast is safe.
         const_cast<BehaviorBase&>(*behavior).visitFields(writer);
         behaviors.push_back({{"type", behavior->typeName()}, {"properties", std::move(props)}});
@@ -322,7 +321,8 @@ void load(const nlohmann::json& j, ScriptComponent& sc, const Loader& loader) {
 void unreadBehaviors(
     const nlohmann::json& script,
     std::set<std::string>& missing,
-    std::set<std::string>& fields
+    std::set<std::string>& fields,
+    ReflectJson::UnknownNames& names
 ) {
     const auto behaviors = script.find("behaviors");
     if (behaviors == script.end() || !behaviors->is_array()) return;
@@ -340,10 +340,10 @@ void unreadBehaviors(
             continue;
         }
         if (properties == entry.end()) continue;
-        nlohmann::json written = nlohmann::json::object();
-        BehaviorJsonWriter writer(written, noAssets, EmptyLists::Grown);
+        nlohmann::json shape = nlohmann::json::object();
+        BehaviorJsonWriter writer(shape, noAssets, Writes::Shape);
         BehaviorRegistry::create(name)->visitFields(writer);
-        ReflectJson::unreadKeys(*properties, written, "Script." + name, fields);
+        ReflectJson::unreadKeys(*properties, shape, "Script." + name, fields, &names);
     }
 }
 

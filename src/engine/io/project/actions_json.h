@@ -18,6 +18,9 @@ namespace Vkm::Engine {
  */
 std::vector<InputAction> actionsFromJson(const nlohmann::json& doc);
 
+/// The actions of actionsFromJson(), without its warnings.
+std::vector<InputAction> readableActions(const nlohmann::json& doc);
+
 /// Write @p actions as actionsFromJson() reads them.
 nlohmann::json actionsToJson(const std::vector<InputAction>& actions);
 

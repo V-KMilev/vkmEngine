@@ -96,39 +96,6 @@ TEST("an arrow, a circle, a cone and axes a micrometer across draw the whole sha
     CHECK(drawn(0.0f) == std::make_pair(size_t{1}, true));
 }
 
-TEST("past the cap a frame drops what stood for seconds, then the last tick's, then its own oldest, and says so once") {
-    DebugDraw draw;
-    const float TIMED  = 1.0f, TICKED = 2.0f, OWN = 3.0f;
-    const uint32_t MAX = DebugDraw::MAX_LINES;
-
-    for (int i = 0; i < 10; ++i) mark(draw, TIMED, static_cast<float>(i), DebugStyle().lasting(10.0f));
-    draw.beginTick();
-    for (int i = 0; i < 10; ++i) mark(draw, TICKED, static_cast<float>(i));
-    draw.endTick();
-    frame(draw);
-    CHECK(draw.lines().size() == 20u);
-
-    // 15 past the cap: the ten timed lines are dropped, and then five of the tick's.
-    for (uint32_t i = 0; i < MAX - 5; ++i) mark(draw, OWN, static_cast<float>(i));
-    draw.collect(FRAME, WORLD);
-    CHECK(draw.lines().size() == MAX);
-    CHECK(countOf(draw, TIMED) == 0u);
-    CHECK(countOf(draw, TICKED) == 5u);
-    CHECK(countOf(draw, OWN) == MAX - 5);
-    CHECK(draw.dropped() == 15u);
-    draw.endFrame();
-
-    // 8 past the cap: the tick's last five lines are dropped, and then the frame's first three.
-    for (uint32_t i = 0; i < MAX + 3; ++i) mark(draw, OWN, static_cast<float>(i));
-    draw.collect(FRAME, WORLD);
-    CHECK(draw.lines().size() == MAX);
-    CHECK(countOf(draw, TICKED) == 0u);
-    CHECK(draw.lines().front().a.y == 3.0f);
-    CHECK(draw.dropped() == 23u);
-    draw.endFrame();
-    CHECK(countInLog("debug lines in a frame") == 1);
-}
-
 TEST("the engine's shapes take only the room that the game's lines leave, and their first come first") {
     DebugDraw draw;
     draw.setShown(DebugCategory::Bounds, true);

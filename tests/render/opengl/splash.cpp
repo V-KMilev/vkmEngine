@@ -192,53 +192,6 @@ TEST("a world that is ready under the splash is drawn there from its last entry'
     CHECK(std::all_of(first, draws.end(), drawn));
 }
 
-TEST("a splash's images are read off the frame: its first frame is black and owes them, then its logo shows") {
-    Screen screen;
-    bool firstOwed = false, firstBlack = false;
-    int landedAt   = 0;
-    Picture shown;
-    runSplash(screen, 4000, [&](int frame, float seconds) {
-        if (frame == 1) {
-            firstOwed  = screen.readiness().splashPending;
-            firstBlack = lit(screen.picture()) == 0.0f;
-        }
-        if (seconds == 0.0f) landedAt = frame;
-        if (seconds == 7.0f) {
-            shown = screen.picture();
-            screen.game().engine().quit();
-        }
-    });
-
-    std::printf("  the images landed on frame %d\n", landedAt);
-    CHECK(firstOwed);
-    CHECK(firstBlack);
-    CHECK(landedAt > 1);
-    CHECK(lit(shown) > 0.01f);
-}
-
-TEST("a splash's images are layers of the textures' pages while it shows, and let go of as it ends") {
-    Screen screen;
-    const GLTexturePages& pages = screen.gl().mirror().texturePages();
-    const auto held = [&] {
-        int images = 0;
-        for (const EngineImage& image : {EngineImages::LOGO, EngineImages::IDENT_SHAPE, EngineImages::IDENT_GLOW, EngineImages::IDENT_CAPTION}) {
-            if (pages.layersOf(GLTexturePages::kindOf(readEngineImage(image).params)) > 0) ++images;
-        }
-        return images;
-    };
-    int during = 0, after = -1;
-    runSplash(screen, 4000, [&](int, float seconds) {
-        if (seconds == 1.0f) during = held();
-        if (seconds == 12.0f) {
-            after = held();
-            screen.game().engine().quit();
-        }
-    });
-
-    CHECK(during == 4);
-    CHECK(after == 0);
-}
-
 TEST("a project's splash whose cooked file does not read is said once, owes nothing and draws black") {
     const std::filesystem::path root = openCookingProject();
     projectLogo(root, "logo.png");

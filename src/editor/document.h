@@ -2,6 +2,7 @@
 
 #include <any>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -23,6 +24,8 @@ namespace Vkm::Engine {
 struct Document {
     std::string path;          ///< Empty while the world has no file.
     uint64_t    fileHash = 0;  ///< The hash of the scene's file as last read or saved. 0 while it has none.
+
+    std::map<std::string, uint64_t> refusedFiles;  ///< By its path, the hash of each file that a save or an Apply last refused to write over. It goes once the file may be written.
 
     CommandStack commands;
 

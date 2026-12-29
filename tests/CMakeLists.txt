@@ -1,4 +1,4 @@
-# The engine's tests, written on vkmTest (docs/tools/testing.md, "Tests"). vkm_engine_tests needs no GPU and no display, and the end-to-end tests (e2e/) and the GPU tests (render/<api>/) are binaries of their own.
+# The engine's tests, written on vkmTest (docs/tools/testing.md, "Tests"). vkm_engine_tests needs no GPU and no display, and the end-to-end tests (e2e/, play/) and the GPU tests (render/<api>/) are binaries of their own.
 include(${PROJECT_SOURCE_DIR}/cmake/fixture_module.cmake)
 include(${PROJECT_SOURCE_DIR}/cmake/determinism_tests.cmake)
 
@@ -43,7 +43,7 @@ else()
 endif()
 
 file(GLOB _sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/backend/*/*.cpp)
-list(FILTER _sources EXCLUDE REGEX "/tests/(harness|fixture|determinism|e2e)/")
+list(FILTER _sources EXCLUDE REGEX "/tests/(harness|fixture|determinism|e2e|play)/")
 
 # The gameplay modules of tests/fixture/ that a binary loads once it links this.
 add_library(vkm_test_fixtures INTERFACE)
@@ -81,13 +81,16 @@ target_link_libraries(vkm_engine_tests PRIVATE
 vkm_discover_tests(vkm_engine_tests engine WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 target_compile_definitions(vkm_engine_tests PRIVATE
     VKM_TEST_EXECUTABLE_SUFFIX="${CMAKE_EXECUTABLE_SUFFIX}"
-    VKM_TEST_PROJECT_MODULE="$<TARGET_FILE:stress_module>"
     VKM_TEST_EDITOR_DIR="$<TARGET_PROPERTY:vkm_editor,SOURCE_DIR>"  # for a test that reads the editor's sources
 )
 vkm_precompile_headers(vkm_engine_tests)
 
-# The end-to-end tests run the hosts and play the examples, so they have a binary of their own and no unit test waits for those to build. The examples' bench plans are read as the runtime reads them.
-file(GLOB _e2e_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.cpp)
+# The end-to-end tests run the hosts (e2e/) and play whole games of the examples (play/), so they have a binary of their own and no unit test waits for those to build. The examples' bench plans are read as the runtime reads them.
+file(GLOB _e2e_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/e2e/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/play/*.cpp)
+if(WIN32)
+    # Its rules are the same on every system.
+    list(FILTER _e2e_sources EXCLUDE REGEX "/play/paintball\\.cpp$")
+endif()
 add_executable(vkm_e2e_tests
     ${_e2e_sources}
 )
@@ -100,6 +103,7 @@ target_link_libraries(vkm_e2e_tests PRIVATE
     vkm_render
     vkm_warnings
 )
+target_include_directories(vkm_e2e_tests PRIVATE ${PROJECT_SOURCE_DIR}/examples)
 vkm_discover_tests(vkm_e2e_tests engine LABELS e2e WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_dependencies(vkm_e2e_tests vkm_cook_app vkm_runtime_app vkm_server_app)
 target_compile_definitions(vkm_e2e_tests PRIVATE

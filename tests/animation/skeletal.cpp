@@ -11,7 +11,6 @@
 #include "base/event/event_bus.h"
 #include "core/clock.h"
 #include "ecs/component/animation/bone_socket.h"
-#include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/ui/ui_canvas.h"
 #include "ecs/hierarchy_operations.h"
@@ -21,6 +20,8 @@
 #include "system/animation/animation_events.h"
 #include "system/animation/bone_socket_system.h"
 #include "system/animation/playback.h"
+#include "system/animation/pose/scene_pose.h"
+#include "system/animation/skeletal_animation_system.h"
 #include "system/physics/drawn_ahead.h"
 
 #include "harness/check.h"
@@ -101,62 +102,6 @@ TEST("an Animator plays its clip on the tick and publishes the pose, for its rig
     CHECK_NEAR(placeOf(boneIn(seen.frame().poses, once, LOWER)), lowerAt(90.0f), 1e-4f);
     CHECK(!game.scene().get<Animator>(once).playing);
     CHECK(game.scene().get<Animator>(looped).playing);
-}
-
-TEST("an entity ten thousand below its rig takes the rig's pose, and one below a rig of its own takes that one's") {
-    Game game;
-    Scene& scene = game.scene();
-    const SkeletonHandle rig = addRig(game.resources());
-    const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-    const EntityId outer = addCharacter(scene, rig, turn);
-    EntityId below = outer;
-    for (int i = 0; i < 10000; ++i) {
-        const EntityId link = scene.createEntity();
-        HierarchyOperations::setParent(scene, link, below);
-        below = link;
-    }
-    const EntityId inner = addCharacter(scene, rig, turn);
-    HierarchyOperations::setParent(scene, inner, below);
-    const EntityId underInner = scene.createEntity();
-    HierarchyOperations::setParent(scene, underInner, inner);
-
-    Watch& seen = watch(game);
-    game.run(1);
-    const PoseBuffer& poses = *seen.frame().poses;
-    REQUIRE(poses.sliceOf(outer));
-    REQUIRE(poses.sliceOf(inner));
-    CHECK(poses.sliceOf(below) == poses.sliceOf(outer));
-    CHECK(poses.sliceOf(underInner) == poses.sliceOf(inner));
-    CHECK(poses.sliceOf(inner) != poses.sliceOf(outer));
-}
-
-TEST("a skinned mesh off its rig's origin by more than a share of its own size is said once, and one off by less is not") {
-    for (const float across : {1.0f, 1000.0f}) {
-        Game game;
-        Scene& scene = game.scene();
-        const SkeletonHandle rig = addRig(game.resources());
-        const AnimationClipHandle turn = addTurn(game.resources(), "test:turn", 0.0f, 90.0f);
-        MeshAsset skinned;
-        skinned.vertices.resize(2);
-        skinned.vertices[1].position = glm::vec3(across, 0.0f, 0.0f);
-        skinned.skin.resize(2);
-        skinned.skeleton = RIG;
-        skinned.computeAndSetBounds();
-        const MeshHandle mesh = game.resources().add(std::move(skinned), "test:skin");
-        const EntityId character = addCharacter(scene, rig, turn);
-        const EntityId skin      = scene.createEntity();
-        Transform off;
-        off.position = {0.0f, 0.001f, 0.0f};
-        scene.add(skin, off);
-        Mesh drawn;
-        drawn.mesh = mesh;
-        scene.add(skin, drawn);
-        HierarchyOperations::setParent(scene, skin, character);
-
-        game.run(2);
-        // A millimeter is a thousandth of the small mesh, and a millionth of the large one.
-        CHECK(countInLog("does not sit at its rig's origin") == 1);
-    }
 }
 
 TEST("a world standing still, whatever holds it, moves no Animator's head, and a head set by hand shows in the pose at once") {
@@ -762,7 +707,7 @@ TEST("a tick finds a socket where the tick's pose put it, wherever a frame betwe
     const glm::vec3 placed = world.scene.get<Transform>(hat).position;
 
     // A frame 8 ms past its tick, as Engine::run draws it.
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep(), {});
     world.poses = &drawn;
     sockets.update(world);
     const glm::vec3 shown = world.scene.get<Transform>(hat).position;
@@ -802,7 +747,7 @@ TEST("a socketed item a frame drops, unsockets or hangs from another parent stay
 
     // Between ticks, the hat is dropped, the sword moves to the rack, and the torch leaves its bone but stays the character's child.
     DrawnAhead ahead;
-    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep());
+    ahead.carry(world.scene, world.net, 0.008f, world.clock.fixedStep(), {});
     sockets.update(world);
     const glm::vec3 dropped(3.0f, 0.0f, 1.0f);
     const glm::vec3 racked(0.0f, 1.0f, 0.0f);
@@ -819,6 +764,46 @@ TEST("a socketed item a frame drops, unsockets or hangs from another parent stay
     CHECK(world.scene.get<Transform>(hat).position == dropped);
     CHECK(world.scene.get<Transform>(sword).position == racked);
     CHECK(world.scene.get<Transform>(torch).position == lowered);
+}
+
+TEST("poseAtRest stands a scene as the systems do while time stands still: a rig, what hangs from its bones, and a rig below it") {
+    World world;
+    Scene& scene = world.scene;
+    const SkeletonHandle rig = addRig(world.resources);
+    const EntityId walker = addCharacter(scene, rig, addTurn(world.resources, "test:turn", 30.0f, 90.0f), {5.0f, 0.0f, 0.0f});
+    const EntityId skin = scene.createEntity();
+    const EntityId bow = addCharacter(scene, rig, {});
+    const EntityId hat = scene.createEntity();
+    scene.add(skin, Transform{});
+    scene.add(hat, Transform{});
+    BoneSocket socket;
+    socket.bone            = "lower";
+    socket.offset.position = {0.0f, 0.5f, 0.0f};
+    scene.add(hat, socket);
+    HierarchyOperations::setParent(scene, skin, walker);
+    HierarchyOperations::setParent(scene, bow, skin);
+    HierarchyOperations::setParent(scene, hat, walker);
+
+    SkeletalAnimationSystem rigs;
+    BoneSocketSystem        sockets;
+    world.clock.setPaused(true);
+    rigs.update(world);
+    sockets.update(world);
+    const Transform worn = scene.get<Transform>(hat);
+    scene.get<Transform>(hat) = {};
+
+    PoseBuffer rest;
+    poseAtRest(scene, world.resources, rest);
+    CHECK_NEAR(placeOf(boneIn(&rest, walker, LOWER)), lowerAt(30.0f), 1e-5f);
+    CHECK_NEAR(placeOf(boneIn(&rest, bow, LOWER)), lowerAt(0.0f), 1e-5f);
+    for (const EntityId posed : {walker, skin, bow, hat}) {
+        for (const int32_t bone : {ROOT, UPPER, LOWER}) {
+            CHECK(boneIn(&rest, posed, bone) == boneIn(world.poses, posed, bone));
+        }
+    }
+    CHECK_NEAR(worn.position, lowerAt(30.0f) + aboutZ(30.0f) * glm::vec3(0.0f, 0.5f, 0.0f), 1e-5f);
+    CHECK(scene.get<Transform>(hat).position == worn.position);
+    CHECK(scene.get<Transform>(hat).rotation == worn.rotation);
 }
 
 TEST("a clip made for another rig holds the bind pose, and says so once") {

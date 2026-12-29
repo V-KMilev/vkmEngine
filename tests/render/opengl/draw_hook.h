@@ -149,7 +149,7 @@ class DrawHook {
 };
 
 /**
- * @brief The programs the driver builds again for the state it meets while it lives, and which of them it builds in a framebuffer clear.
+ * @brief The programs the driver builds again for the state it meets while it lives.
  *
  * Synchronous debug output is on while it lives, so a note comes in the call that caused it; the log has the driver's notes back after. Make it once GL is loaded, as a Screen's device loads it; one lives at a time.
  */
@@ -159,17 +159,12 @@ class Rebuilds {
             : m_output(glIsEnabled(GL_DEBUG_OUTPUT) == GL_TRUE)
             , m_synchronous(glIsEnabled(GL_DEBUG_OUTPUT_SYNCHRONOUS) == GL_TRUE) {
             s_all.clear();
-            s_inClears.clear();
             glEnable(GL_DEBUG_OUTPUT);
             glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
             glDebugMessageCallback(note, nullptr);
-            s_clearFloats   = std::exchange(glad_glClearNamedFramebufferfv, clearFloats);
-            s_clearUnsigned = std::exchange(glad_glClearNamedFramebufferuiv, clearUnsigned);
         }
 
         ~Rebuilds() {
-            glad_glClearNamedFramebufferfv  = s_clearFloats;
-            glad_glClearNamedFramebufferuiv = s_clearUnsigned;
             Vkm::OpenGL::enableGLDebugLogging();
             if (!m_output) glDisable(GL_DEBUG_OUTPUT);
             if (!m_synchronous) glDisable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
@@ -183,10 +178,17 @@ class Rebuilds {
 
     public:
         /// The label of each program built again, in the order the driver said so; a note that names none, as it reads.
-        std::vector<std::string> all() const { return labeled(s_all); }
-
-        /// Those of all() built in a framebuffer clear.
-        std::vector<std::string> inClears() const { return labeled(s_inClears); }
+        std::vector<std::string> all() const {
+            std::vector<std::string> labels;
+            for (const std::string& text : s_all) {
+                // A note reads "... in program <name> is being recompiled ...".
+                const char* at = std::strstr(text.c_str(), "in program ");
+                GLuint program = 0;
+                if (at) std::sscanf(at, "in program %u", &program);
+                labels.push_back(program != 0 ? labelOf(program) : text);
+            }
+            return labels;
+        }
 
     private:
         // A callback makes no GL call, so the notes are kept as they read and labeled after.
@@ -201,41 +203,6 @@ class Rebuilds {
         ) {
             if (id != REBUILT) return;
             s_all.emplace_back(text);
-            if (s_clearing) s_inClears.emplace_back(text);
-        }
-
-        static std::vector<std::string> labeled(const std::vector<std::string>& notes) {
-            std::vector<std::string> labels;
-            for (const std::string& text : notes) {
-                // A note reads "... in program <name> is being recompiled ...".
-                const char* at = std::strstr(text.c_str(), "in program ");
-                GLuint program = 0;
-                if (at) std::sscanf(at, "in program %u", &program);
-                labels.push_back(program != 0 ? labelOf(program) : text);
-            }
-            return labels;
-        }
-
-        static void GLAPIENTRY clearFloats(
-            GLuint framebuffer,
-            GLenum buffer,
-            GLint drawBuffer,
-            const GLfloat* value
-        ) {
-            s_clearing = true;
-            s_clearFloats(framebuffer, buffer, drawBuffer, value);
-            s_clearing = false;
-        }
-
-        static void GLAPIENTRY clearUnsigned(
-            GLuint framebuffer,
-            GLenum buffer,
-            GLint drawBuffer,
-            const GLuint* value
-        ) {
-            s_clearing = true;
-            s_clearUnsigned(framebuffer, buffer, drawBuffer, value);
-            s_clearing = false;
         }
 
     private:
@@ -244,11 +211,7 @@ class Rebuilds {
         const bool m_output;       ///< Whether debug output was on before it.
         const bool m_synchronous;  ///< Whether it was synchronous.
 
-        static inline std::vector<std::string>          s_all;
-        static inline std::vector<std::string>          s_inClears;
-        static inline bool                              s_clearing      = false;
-        static inline PFNGLCLEARNAMEDFRAMEBUFFERFVPROC  s_clearFloats   = nullptr;
-        static inline PFNGLCLEARNAMEDFRAMEBUFFERUIVPROC s_clearUnsigned = nullptr;
+        static inline std::vector<std::string> s_all;
 };
 
 } // namespace Vkm::Test

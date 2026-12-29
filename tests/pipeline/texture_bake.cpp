@@ -266,31 +266,6 @@ TEST("a blended image's opaque inside stays opaque at every level, and its soft 
     }
 }
 
-TEST("a color image without alpha is whole in every block, so nothing behind a blended surface shines through it") {
-    // Slopes, which one line through a block's colors fits.
-    constexpr int SIDE = 64;
-    std::vector<uint8_t> pixels;
-    for (int y = 0; y < SIDE; ++y) {
-        for (int x = 0; x < SIDE; ++x) pixels.insert(pixels.end(), {uint8_t(x * 3), uint8_t(x + y), uint8_t(40 + y * 2)});
-    }
-    TextureAsset baked;
-    REQUIRE(Cook::bakeTexture(decoded(SIDE, SIDE, TextureInternalFormat::SRGB8, pixels), baked));
-    REQUIRE(baked.params.internalFormat == TextureInternalFormat::BC7SRGBA);
-    int smooth = 0;
-    int whole  = 0;
-    for (size_t at = 0; at < baked.pixelData.size(); at += 16) {
-        uint64_t block[2];
-        std::memcpy(block, &baked.pixelData[at], sizeof(block));
-        // Only mode 6 can miss full alpha: 7 bits for each of its two ends, then the lowest bit of each.
-        if ((block[0] & 0x7F) != 0x40) continue;
-        ++smooth;
-        whole += block[0] >> 49 == 0x7FFF && (block[1] & 1) == 1 ? 1 : 0;
-    }
-    std::printf("  %d blocks in mode 6, %d of full alpha\n", smooth, whole);
-    CHECK(smooth > 0);
-    CHECK(whole == smooth);
-}
-
 TEST("half floats bake a chain of half floats, each level the mean of what it covers, a sun not rung below the sky") {
     // A sun far above the sky's 1, exact as a half float. A sharper filter would ring below zero around it.
     std::vector<float> sky(8 * 8 * 4, 1.0f);

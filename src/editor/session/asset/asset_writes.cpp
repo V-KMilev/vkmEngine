@@ -5,12 +5,12 @@
 #include <optional>
 #include <string>
 #include <system_error>
-#include <utility>
 #include <vector>
 
 #include "vkm_log/logger.h"
 
 #include "cook/cook.h"
+#include "editor_state.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/list_files.h"
@@ -18,7 +18,6 @@
 #include "resource/resource.h"
 #include "session/asset/material_files.h"
 #include "session/asset/terrain_files.h"
-#include "toasts.h"
 
 namespace Vkm::Engine {
 
@@ -61,12 +60,14 @@ uint64_t hashNow(const std::filesystem::path& path) {
     return stamp ? stamp->hash : 0;
 }
 
-bool mayWriteOver(const std::filesystem::path& path, uint64_t& known, const char* action, Toasts& toasts) {
+bool mayWriteOver(const std::filesystem::path& path, uint64_t known, const char* action, EditorState& state) {
     const uint64_t now = hashNow(path);
-    const uint64_t was = std::exchange(known, now);
-    if (was == 0 || was == now || now == 0) return true;
+    const bool changed = known != 0 && now != 0 && now != known;
+    const auto refused = state.document.refusedFiles.extract(path.string());
+    if (!changed || (refused && refused.mapped() == now)) return true;
+    state.document.refusedFiles[path.string()] = now;
     const std::string shown = path.filename().string();
-    toasts.push(
+    state.shell.toasts.push(
         ToastKind::Warning,
         shown + " changed outside the editor since it was read: " + action + " again to write over it"
     );

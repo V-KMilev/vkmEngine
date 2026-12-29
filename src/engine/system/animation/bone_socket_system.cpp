@@ -19,6 +19,7 @@
 #include "resource/asset/skeleton_asset.h"
 #include "resource/resource_manager.h"
 #include "core/frame/pose_buffer.h"
+#include "system/animation/pose/scene_pose.h"
 
 namespace Vkm::Engine {
 
@@ -63,7 +64,7 @@ void BoneSocketSystem::placeSockets(FrameContext& ctx) {
             continue;
         }
         if (const glm::mat4* bone = bonePose(ctx, entity, socket)) {
-            *placed = Transform::fromModelMatrix(*bone * Transform::computeModelMatrix(socket.offset));
+            *placed = placeOnBone(socket, *bone);
         }
     }
 }

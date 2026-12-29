@@ -49,6 +49,8 @@ void cardNote(Note kind, const char* format, ...) IM_FMTARGS(2);
  * @return Whether the card is open.
  */
 bool beginComponentCard(const char* title, EditorIcon icon, bool defaultOpen, const char* menu = nullptr);
+
+/// End the card, right under its header when it drew no row, as a closed one.
 void endComponentCard();
 
 /**

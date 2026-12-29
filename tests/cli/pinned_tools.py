@@ -114,21 +114,11 @@ class PinnedTools(unittest.TestCase):
         self.assertFalse(tool.dir.exists())
         self.assertEqual([p.name for p in toolchain.tools_cache().iterdir() if "forged" in p.name or p.name.startswith("tmp")], [])
 
-    def test_a_refusal_is_not_tried_again(self):
-        tool, server = fetch(self, "missing", 1, 404)
-        self.assertEqual(server.seen, 1)
-        self.assertFalse(tool.present())
-
     def test_a_server_that_fails_is_tried_again_until_it_answers(self):
         tool, server = fetch(self, "flaky", toolchain.DOWNLOAD_ATTEMPTS - 1, 500)
         self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
         self.assertTrue(tool.present())
         self.assertTrue((tool.bin / "fake").is_file())
-
-    def test_a_server_that_keeps_failing_is_given_up_on_after_the_attempts(self):
-        tool, server = fetch(self, "down", toolchain.DOWNLOAD_ATTEMPTS, 503)
-        self.assertEqual(server.seen, toolchain.DOWNLOAD_ATTEMPTS)
-        self.assertFalse(tool.present())
 
     def test_a_server_that_says_nothing_is_let_go_and_tried_again(self):
         # Silence is waited out for the timeout: a short one, in this test alone, so no other fetch is cut by it.

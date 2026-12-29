@@ -145,7 +145,7 @@ Three tick hooks, two timelines:
 4. **`destroy()` and `loadScene()` work while paused**, so a pause menu can quit to the main menu. The game's own pause outlasts a load: in the new world time stands still until one of its behaviors resumes the clock.
 5. **Contact hooks run at the start of the next tick**, before its `onFixedUpdate`. By then the body's velocity has changed, so read the hit from the hook's `Collision`, not from the body.
 6. **Within a frame `onUpdate` runs before `onRealtimeUpdate`**, and both see the same press: put a toggle in one of them.
-7. **In `onUpdate` a moving body stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
+7. **In `onUpdate` a moving body, or what an `Animation` moves, stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
 8. **`clock()` is the game's clock.** It has `setPaused()`, `setTimeScale()` and `requestStep()`, and `isStopped()` says whether a pause, a menu or a time scale of 0 stops the game's time. The game's pause and the editor's are two: resuming one never resumes the other.
 9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now.
 
@@ -258,5 +258,6 @@ The engine holds no gameplay: **the project brings its code**, built into `game.
 The editor reloads a new build on its own ([editor](../editor/using.md#projects-and-builds)). During play it stops, swaps the module and plays again. Every behavior is made again from its fields, so `onStart` runs again.
 
 - **Nothing that the running game changed survives a reload**: not a member, a component or a static, nor what the game carries ([carried state](#carried-state)). Play begins again from the scene as you made it. Only what the game wrote to [a file of its own](../io/using.md#a-games-own-files) is still there. To come back to one place quickly, give a behavior a field that says where to start.
+- **A field or an enum's value that the new build no longer has is named in the log**, once for all entities. The field's value is gone, and an enum takes its default.
 - **Assets made in `onStart` need no check**: `resources().add` replaces the asset that has the same name.
 - **A reload that fails is reported**, and play stays stopped. The module that ran stays loaded, so you can play the old build. Only when two behaviors of the new build share a name does the old one go too: the scene then keeps its behaviors as text, until a build that loads.

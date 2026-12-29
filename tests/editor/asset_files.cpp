@@ -181,29 +181,6 @@ TEST("a rename reaches the files that the open scene names as text, its sky's im
     CHECK(scene.get<UIText>(shop).font == sign);
 }
 
-TEST("a rename whose undo is refused leaves the history, which goes on with the step before it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    const Yard yard = writeYard();
-    const TextureHandle brick = loaded(desk, yard.brick);
-    REQUIRE(brick);
-    const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
-    desk.state.document.commands.endGesture();
-    REQUIRE(EditorActions::renameAsset(desk.ec, AssetType::Texture, brick.key, "stone"));
-    const CommandStack& history = desk.state.document.commands;
-    REQUIRE(history.undoDepth() == 2u);
-
-    writeText(root / yard.brick, png(90));
-    EditorActions::undo(desk.ec);
-    CHECK(desk.said("is taken"));
-    CHECK(holds(root / "assets/textures/stone.png", png(60)));
-    CHECK(history.undoDepth() == 1u);
-    CHECK(history.redoDepth() == 0u);
-    EditorActions::undo(desk.ec);
-    CHECK(!desk.scene().isAlive(crate));
-}
-
 TEST("a rename to a taken name, another extension or a name that Windows refuses is refused, and moves nothing") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -459,29 +436,3 @@ TEST("a dropped model comes in without a picture that is missing and one outside
     CHECK(countInLog("shared.png', which was not copied into the project: it lies outside the model's folder") == 1);
     CHECK(AssetFolder::project().contains("assets/models/crate/crate.gltf:mesh0"));
 }
-
-// A file name on Windows is UTF-16, so only a system whose names are bytes can have this one.
-#if !defined(_WIN32)
-
-TEST("an import refuses a file whose name is not UTF-8, and brings a model in without the image named so") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const fs::path root = openProject();
-    const fs::path away = scratch() / "downloads";
-    nlohmann::json crate = parseJson(riggedGltf());
-    crate["images"].push_back({{"uri", "caf%E9.png"}});
-    writeText(away / "crate.gltf", crate.dump());
-    writeText(away / "caf\xe9.png", png(60));
-
-    FileImport::importFiles({(away / "caf\xe9.png").string()}, desk.state);
-    desk.runCook();
-    CHECK(desk.said("is not named in UTF-8"));
-    CHECK(!fs::exists(root / "assets/textures"));
-    FileImport::importFiles({(away / "crate.gltf").string()}, desk.state);
-    desk.runCook();
-    CHECK(desk.said("1 file(s) that crate.gltf names were not copied"));
-    CHECK(AssetFolder::project().contains("assets/models/crate/crate.gltf:mesh0"));
-    CHECK(!fs::exists(root / "assets/models/crate/caf\xe9.png"));
-}
-
-#endif

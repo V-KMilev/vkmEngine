@@ -11,6 +11,7 @@
 #include "ui/editor_context.h"
 #include "editor_state.h"
 #include "view/view_placement.h"
+#include "preview/asset_pictures.h"
 #include "preview/preview_assets.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
@@ -33,7 +34,7 @@ const Resource* MeshEditor::asset(const ResourceManager& resources) const {
 void MeshEditor::draw(EditorContext& ec) {
     ResourceManager& resources = ec.frame.resources;
     if (!m_opened) {
-        m_look   = resources.findByName<MaterialAsset>(resources.get(MeshHandle{key()}).material);
+        m_look   = ownMaterial(resources, resources.get(MeshHandle{key()}).material);
         m_opened = true;
     }
     if (m_look && !resources.tryGet(m_look)) m_look = {};

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_lock.h"
 
 #include "base/free_name.h"
 #include "editor_settings.h"
@@ -37,6 +38,10 @@ bool sameBytes(const fs::path& a, const fs::path& b) {
 
 fs::path sourceOf(const fs::path& copy) {
     return fs::path(copy).concat(SOURCE_EXTENSION);
+}
+
+fs::path lockOf(const fs::path& copy) {
+    return fs::path(copy).concat(".lock");
 }
 
 // Every name of a scene's copies starts with the same hash.
@@ -88,6 +93,10 @@ std::vector<fs::path> copiesOf(const fs::path& first) {
         return writtenAt(a) > writtenAt(b);
     });
     return copies;
+}
+
+Platform::FileLock claim(const fs::path& copy) {
+    return Platform::FileLock(lockOf(copy));
 }
 
 fs::path terrainsOf(const fs::path& copy) {
@@ -166,7 +175,7 @@ std::set<std::string> scenesWithCopy(const fs::path& dir) {
 
 void discard(const fs::path& copy) {
     if (copy.empty()) return;
-    for (const fs::path& gone : {copy, terrainsOf(copy), sourceOf(copy)}) {
+    for (const fs::path& gone : {copy, terrainsOf(copy), sourceOf(copy), lockOf(copy)}) {
         std::error_code ec;
         fs::remove_all(gone, ec);
         if (ec) LOG_WARNING("Could not remove %s: %s", gone.string().c_str(), ec.message().c_str());

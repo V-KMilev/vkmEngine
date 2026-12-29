@@ -134,7 +134,9 @@ std::optional<Project> loadProject(const std::filesystem::path& projectRoot);
 /**
  * @brief Write @p project to the project.json in @p projectRoot.
  *
- * Fields at their default are left out. A key that this struct does not know is kept at the top of the file, and dropped inside a block.
+ * Only what differs from what the file reads as is changed. A field back at its default is taken out, and an edited list or action is written whole.
+ *
+ * All else stays as written, also a key that this struct does not know and a value that does not read.
  *
  * @param projectRoot Created when it is missing.
  * @param project     The project to write.

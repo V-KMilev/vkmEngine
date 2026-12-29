@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bitset>
+#include <cstddef>
 #include <memory>
 
 #include "requests.h"
@@ -8,6 +10,7 @@
 #include "terrain_tool.h"
 #include "toasts.h"
 #include "view/view_placement.h"
+#include "window_names.h"
 
 namespace Vkm::Engine {
 
@@ -28,6 +31,8 @@ struct Shell {
     TerrainToolSettings terrainTool;
 
     ViewAim viewAim;  ///< Where the view looks, for Create. Set every frame.
+
+    std::bitset<static_cast<size_t>(EditorWindow::Count)> behind;  ///< The docked panels that have another one in front of them, by EditorWindow. Set as they are drawn.
 
     std::shared_ptr<const EntityClipboard> entityClipboard;  ///< What Copy and Cut took.
 

@@ -184,7 +184,7 @@ curl -fsSL https://github.com/V-KMilev/vkmEngine/releases/latest/download/instal
 irm https://github.com/V-KMilev/vkmEngine/releases/latest/download/install.ps1 | iex
 ```
 
-You need no administrator and no compiler, but on Linux you need the C library's headers ([what you need](docs/getting-started.md#what-you-need)). The installer checks the download against the release's `SHA256SUMS` before it unpacks anything, and your first build fetches the compiler that the engine was built with. Then open **vkmEngine** from your app menu, or:
+You need no administrator and no compiler. On Linux you need a system no older than Ubuntu 22.04, Debian 12 or Fedora 36, and the C library's headers ([what you need](docs/getting-started.md#what-you-need)). The installer checks the download against the release's `SHA256SUMS` before it unpacks anything, and your first build fetches the compiler that the engine was built with. Then open **vkmEngine** from your app menu, or:
 
 ```bash
 vkm new mygame                   # or: vkm new town -t light_the_town, a copy of an example

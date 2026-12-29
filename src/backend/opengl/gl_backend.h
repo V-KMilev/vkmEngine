@@ -155,15 +155,6 @@ class GLBackend : public RenderBackend {
         bool collectFrame(FramePixels& frame, bool wait) override;
 
         /**
-         * @brief The shadow plan the last frame that drew the world left.
-         *
-         * For tests.
-         *
-         * @return The backend's.
-         */
-        const GLShadowPlan& shadowPlan() const { return m_shadowPlan; }
-
-        /**
          * @brief The warming of the world drawn last.
          *
          * For tests.

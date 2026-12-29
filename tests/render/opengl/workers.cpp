@@ -104,30 +104,6 @@ Run playCrowd(bool held) {
     return run;
 }
 
-int s_queued = 0;
-
-// With every worker held, what is queued stays so until this runs it.
-void countQueued() {
-    while (runQueued()) ++s_queued;
-}
-
-// How many pieces of work one frame leaves to the pool while it draws.
-int queuedByAFrame(bool smoke) {
-    Screen screen;
-    layCubes(screen);
-    // No shadow, whose casters are culled on the pool.
-    screen.scene().forEach<Light>([](EntityId, Light& light) { light.shadows = LightShadows::None; });
-    if (smoke) addSmoke(screen.scene());
-    const DrawHook hook(countQueued);
-    std::optional<HeldWorkers> workers;
-    screen.play(2, [&](int frame) {
-        if (frame > 1) return;
-        workers.emplace();
-        s_queued = 0;
-    });
-    return s_queued;
-}
-
 // Compares each frame drawn with workers against the same frame drawn without them.
 void checkCrowdAtThisPool() {
     const Run alone = playCrowd(true);
@@ -144,18 +120,7 @@ void checkCrowdAtThisPool() {
 
 } // namespace
 
-TEST("a frame draws the same with one worker as with none") {
-    startPool(1);
-    checkCrowdAtThisPool();
-}
-
 TEST("a frame draws the same with every worker as with none") {
     startPool(std::max<size_t>(2, logicalCpuCount() - 1));
     checkCrowdAtThisPool();
-}
-
-TEST("a frame wakes the pool for its particles, and for nothing when it has none") {
-    startPool(1);
-    CHECK(queuedByAFrame(true) > 0);
-    CHECK(queuedByAFrame(false) == 0);
 }

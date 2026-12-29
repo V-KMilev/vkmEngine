@@ -75,7 +75,7 @@ void UIRectDrag::begin(const EditorCoreContext& ec, RectHandle handle) {
     }
 }
 
-void UIRectDrag::move(EditorCoreContext& ec, glm::vec2 travel, float viewHeight) const {
+void UIRectDrag::move(EditorCoreContext& ec, glm::vec2 travel, glm::vec2 viewSize) const {
     static constexpr char LABEL[] = "Move UI Element";
     Scene& scene = ec.frame.scene;
     auto step = std::make_unique<CompositeCommand>(LABEL);
@@ -84,7 +84,7 @@ void UIRectDrag::move(EditorCoreContext& ec, glm::vec2 travel, float viewHeight)
         if (!live) continue;
         const EntityId holder = HierarchyOperations::findInSelfOrAncestors<UICanvas>(scene, dragged.id);
         const UICanvas* canvas = scene.tryGet<UICanvas>(holder);
-        const float scale = canvas ? UICanvas::scaleIn(*canvas, viewHeight) : 1.0f;
+        const float scale = canvas ? UICanvas::scaleIn(*canvas, viewSize) : 1.0f;
         const UIElement now = dragRect(dragged.start, m_handle, travel / scale);
         if (now.position == live->position && now.size == live->size) continue;
         const UIElement was = *live;

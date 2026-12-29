@@ -347,7 +347,7 @@ void GizmoOverlay::drawUIRectTool(EditorContext& ec) {
             (mouse.y - m_rectFrom.y) / rect->scale.y
         );
         const HostChrome::ViewportRect vp = ec.frame.chrome.viewportIn(ec.frame.window.get());
-        m_rectDrag.move(ec, travel, static_cast<float>(vp.height));
+        m_rectDrag.move(ec, travel, glm::vec2(vp.width, vp.height));
     }
     const RectHandle held = m_rectDrag.handle();
     drawRectHandles(dl, rect->min, rect->max, held != RectHandle::None ? held : m_rectHover);

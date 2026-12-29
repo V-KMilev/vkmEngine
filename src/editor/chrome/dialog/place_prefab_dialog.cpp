@@ -9,7 +9,6 @@
 #include "editor_state.h"
 #include "io/project/roots.h"
 #include "io/scene/scene_file.h"
-#include "preview/asset_pictures.h"
 #include "ui/editor_context.h"
 #include "ui/style/editor_icons.h"
 #include "view/view_placement.h"

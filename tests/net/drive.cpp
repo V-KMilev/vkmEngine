@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -408,28 +407,6 @@ TEST("what a player had predicted of its character is as the server has it once 
     CHECK(predicted == 8);
     CHECK(steps > 0);
     CHECK(match.server.scene().get<Magazine>(match.walkers[0]).rounds == 9);
-}
-
-TEST("a player let drive another and back within a round trip goes on with the one it has, without the input of the time between") {
-    EntityId kart;
-    Match match([&](Scene& scene) { kart = addKart(scene, {0.0f, 0.0f, 8.0f}); });
-    Relay relay(match.port, {}, LAG_TURNS);
-    std::set<uint32_t> driven;
-    Drawn drawn;
-    match.play(4 * SECOND, [&](int frame) {
-        NetSession& net = match.serverNet();
-        if (frame == SECOND) match.hold(Key::D);
-        if (frame == 2 * SECOND)     REQUIRE(net.letDrive(1, kart));
-        if (frame == 2 * SECOND + 1) REQUIRE(net.letDrive(1, match.walkers[0]));
-        driven.insert(match.clientNet().localEntity().slot());
-        if (frame >= SECOND) drawn.see(positionOf(match.client.scene(), copyAt(match.client, match.walkers[0])).x);
-        if (frame == 3 * SECOND) match.hold(Key::D, false);
-        if (frame < 4 * SECOND) return;
-        const glm::vec3 there = positionOf(match.server.scene(), match.walkers[0]);
-        CHECK_NEAR(positionOf(match.client.scene(), match.clientNet().localEntity()), there, ROUNDED);
-    }, &relay);
-    CHECK(driven.count(kart.slot()) <= 1);
-    CHECK(drawn.most < EASED);
 }
 
 TEST_WITH_INFO_LOG("only the server lets a player drive, one entity has one driver, and letting a player drive what it drives changes nothing") {

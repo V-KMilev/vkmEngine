@@ -156,12 +156,6 @@ class ListedWorld {
             objects.bounds[o] = {to - glm::vec3(half), to + glm::vec3(half)};
         }
 
-        void removeLast() {
-            const size_t left = m_casts.size() - 1;
-            m_fixedChanged = m_fixedChanged || objects.draws[left].fixed;
-            resize(left);
-        }
-
         /// The next frame: @p remade the objects it changed other than by moving, @p moved those that only moved, each sorted.
         void next(std::vector<uint32_t> remade = {}, const std::vector<uint32_t>& moved = {}) {
             ++objects.serial;

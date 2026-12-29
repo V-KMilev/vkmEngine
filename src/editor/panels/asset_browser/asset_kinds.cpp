@@ -180,6 +180,10 @@ struct KindOps {
         });
     }
 
+    static uint64_t revision(const ResourceManager& resources) {
+        return resources.revision<Asset>();
+    }
+
     static DetailText detail(const ResourceManager& resources, StorageIndex key) {
         return detailOf(resources.get(Handle<Asset>{key}), resources);
     }
@@ -204,6 +208,7 @@ constexpr BrowserKind kind(
         action,
         assign,
         &KindOps<Asset>::rows,
+        &KindOps<Asset>::revision,
         &KindOps<Asset>::detail,
         &KindOps<Asset>::find,
         badge

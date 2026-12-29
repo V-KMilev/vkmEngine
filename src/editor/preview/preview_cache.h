@@ -44,7 +44,7 @@ class PreviewCache {
         /**
          * @brief Gives what a thumbnail draws, empty when there is nothing to show.
          *
-         * It is called only when the thumbnail is asked of the disk or drawn.
+         * It is called only when the thumbnail is asked of the disk or drawn. A draw without a material stands for the mesh's own (MeshAsset::material) while that is not loaded: the disk is asked for a picture with it, and none is drawn.
          */
         using Figure = std::function<std::vector<PreviewDraw>()>;
 
@@ -103,6 +103,9 @@ class PreviewCache {
          */
         static uint64_t materialStamp(const ResourceManager& resources, MaterialHandle material);
 
+        /// Whether no map of @p material is still being read.
+        static bool mapsRead(const ResourceManager& resources, const MaterialAsset& material);
+
         /**
          * @brief The picture of a viewport, drawn again when @p version, the stage or a material changes.
          *
@@ -154,6 +157,15 @@ class PreviewCache {
             std::initializer_list<Pictured> pictured,
             float framed = PreviewFraming{}.distance
         );
+
+        /**
+         * @brief Whether the thumbnail of @p key is drawn next, and not asked of the disk.
+         *
+         * A Figure asks it before it loads an asset, so that nothing is loaded for a picture that the disk has.
+         *
+         * @param key The thumbnail's key.
+         */
+        bool isToBeDrawn(uint64_t key) const;
 
         /**
          * @brief A thumbnail whose pixels the CPU makes.
@@ -309,6 +321,12 @@ class PreviewCache {
             std::vector<uint8_t> pixels;        ///< Empty when the GPU made them.
         };
 
+        /// A picture that is being read back from the GPU.
+        struct Keeping {
+            PictureMaking making;  ///< Empty for one released since, which is not kept.
+            PictureMaking next;    ///< Of a newer picture of the same key, to be read back after this one. Empty for none.
+        };
+
         /// The last comparison of an asset in memory with the library.
         struct InMemory {
             uint64_t version  = 0;  ///< The asset's Resource::version then.
@@ -390,12 +408,13 @@ class PreviewCache {
          *
          * @param key    The key.
          * @param making What the picture would be made from, empty when it is not kept.
-         * @param exact  Whether @p making lists every asset shown (KeptPictures::read).
          */
-        void readFromDisk(uint64_t key, PictureMaking making, bool exact);
+        void readFromDisk(uint64_t key, PictureMaking making);
 
         /**
          * @brief Record that the picture of @p key was drawn, and keep it on disk if it can be.
+         *
+         * One that comes while an older one is still being read back is read after it, if it still shows then.
          *
          * @param key    The key.
          * @param look   From looked().
@@ -408,9 +427,9 @@ class PreviewCache {
         EditorRenderHooks& m_hooks;
         KeptPictures       m_disk;
 
-        std::unordered_map<uint64_t, Shown>         m_shown;
-        std::unordered_map<uint64_t, PictureMaking> m_keeping;   ///< Being read back from the GPU, each with what it was made from. Empty for one released since, which is not kept.
-        std::unordered_map<uint64_t, InMemory>      m_inMemory;  ///< By Resource::uid.
+        std::unordered_map<uint64_t, Shown>    m_shown;
+        std::unordered_map<uint64_t, Keeping>  m_keeping;
+        std::unordered_map<uint64_t, InMemory> m_inMemory;  ///< By Resource::uid.
 
         MemberJob<PreviewCache> m_job{*this, &PreviewCache::nextPiece, &PreviewCache::runPiece};
         FrameLane               m_lane;

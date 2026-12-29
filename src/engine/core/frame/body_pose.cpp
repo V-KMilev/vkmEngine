@@ -40,11 +40,13 @@ void placeAtWorldPose(
     }
     // The turn from where it stands, made in the world and read under the parent: a mirroring parent's flip is no turn.
     const glm::quat was = Math::worldRotationOf(parentWorld * Transform::computeModelMatrix(local));
-    const glm::mat4 parentLocal = glm::inverse(parentWorld);
-    local.position = glm::vec3(parentLocal * glm::vec4(position, 1.0f));
+    // In double: under a thin parent, a float's rounding of the inverse alone would throw the body.
+    const glm::dmat4 parentLocal = glm::inverse(glm::dmat4(parentWorld));
+    local.position = glm::vec3(parentLocal * glm::dvec4(position, 1.0));
     if (rotation == was) return;
     const glm::mat4 turn = glm::mat4_cast(rotation * glm::conjugate(was));
-    local.rotation = glm::normalize(Math::worldRotationOf(parentLocal * turn * parentWorld) * local.rotation);
+    const glm::mat4 turnHere(parentLocal * glm::dmat4(turn * parentWorld));
+    local.rotation = glm::normalize(Math::worldRotationOf(turnHere) * local.rotation);
 }
 
 } // namespace Vkm::Engine

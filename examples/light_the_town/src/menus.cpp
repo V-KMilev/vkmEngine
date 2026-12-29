@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "ecs/component/scene/hidden.h"
+#include "ecs/component/ui/ui_button.h"
 #include "ecs/component/ui/ui_text.h"
 
 #include "round.h"
@@ -20,7 +21,8 @@ constexpr std::string_view SETTINGS = "Settings";
 constexpr std::string_view PAUSE    = "Pause Menu";
 constexpr std::string_view END      = "End Screen";
 
-constexpr const char* UNSET = "\u2013";  ///< A best not yet set
+constexpr const char* UNSET      = "\u2013";                                          ///< A best not yet set
+constexpr const char* TOWN_MEDAL = "The town takes the lowest of its levels' medals";  ///< What LEVELS says of the town, which has no times of its own.
 
 // A level's row in the bests, on LEVELS and on the end screen: Level 1 for the town's first.
 std::string levelRow(size_t at) {
@@ -74,8 +76,8 @@ void Menus::onRealtimeUpdate(float) {
     if (!round) return;
     // A level opens under the main menu, still from its first frame; a run carried into it closes it.
     if (shown(MAIN) && !round->fresh()) setHidden(findPart(MAIN), true);
-    // These show without the game's call, the main menu from the start and on Back, the pause on its toggleAction: they are written while they show.
-    for (const std::string_view menu : {MAIN, PAUSE}) {
+    // Written while they show: the main menu and the pause show without the game's call, from the start, on Back and on the toggleAction, and LEVELS follows the pointer.
+    for (const std::string_view menu : {MAIN, LEVELS, PAUSE}) {
         if (shown(menu)) fill(menu);
     }
 }
@@ -98,7 +100,17 @@ void Menus::fill(std::string_view menu) {
         showResult(findPart(canvas, "Town"), round->best());
     }
     if (menu == LEVELS) {
-        setText(findPart(canvas, "Medal Times"), joined({round->title, medalTimes(*round)}));
+        const auto pointedAt = [&](std::string_view row) {
+            const UIButton* button = tryGet<UIButton>(findPart(canvas, row));
+            return button && (button->state == UIButton::State::Hover || button->state == UIButton::State::Pressed);
+        };
+        // Of the level under the pointer, else of the one that is open.
+        const Level* level = &round->level();
+        for (size_t at = 0; at < levels.size(); ++at) {
+            if (pointedAt(levelRow(at))) level = &levels[at];
+        }
+        const std::string times = joined({level->title, medalTimes(*level)});
+        setText(findPart(canvas, "Medal Times"), pointedAt("Town") ? TOWN_MEDAL : times);
     }
     if (menu == PAUSE) {
         const Result best = round->best(round->title);
@@ -110,7 +122,7 @@ void Menus::fill(std::string_view menu) {
         value("Lamps", outOf(round->lit(), round->lamps()));
         value("Lanterns", outOf(round->lanternsLit(), round->lanterns()));
         value("Best", best.seconds > 0.0f ? clockText(best.seconds) : UNSET);
-        setText(findPart(canvas, "Medal Times"), medalTimes(*round));
+        setText(findPart(canvas, "Medal Times"), medalTimes(round->level()));
     }
     if (menu == END) {
         const Result run    = round->total();
@@ -152,11 +164,11 @@ void Menus::showResult(EntityId row, const Result& result) {
     setText(findPart(row, "Lanterns"), set ? outOf(result.lanterns, result.of) : "");
 }
 
-std::string Menus::medalTimes(const Round& round) {
+std::string Menus::medalTimes(const Level& level) {
     return joined({
-        medalText(Medal::Gold) + " " + clockText(round.gold),
-        medalText(Medal::Silver) + " " + clockText(round.silver),
-        medalText(Medal::Bronze) + " " + clockText(round.bronze),
+        medalText(Medal::Gold) + " " + clockText(level.gold),
+        medalText(Medal::Silver) + " " + clockText(level.silver),
+        medalText(Medal::Bronze) + " " + clockText(level.bronze),
     });
 }
 

@@ -2689,9 +2689,6 @@
           "behaviors": [
             {
               "properties": {
-                "bronze": 68.0,
-                "gold": 22.0,
-                "silver": 34.0,
                 "title": "THE SQUARE"
               },
               "type": "Round"

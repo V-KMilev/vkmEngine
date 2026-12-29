@@ -233,6 +233,7 @@ void drawTileCaption(const TileFrame& frame, const BrowserKind& kind, const Asse
     } else {
         clippedLine(caption.c_str(), frame.face, !row.loaded);
     }
+    ImGui::SetItemTooltip("%s", shownName(row));
 }
 
 } // namespace

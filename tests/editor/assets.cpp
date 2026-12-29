@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
-#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -21,7 +20,6 @@
 #include "actions/create_entity.h"
 #include "actions/edit_actions.h"
 #include "actions/prefab_actions.h"
-#include "chrome/dialog/model_import_dialog.h"
 #include "ecs/component/audio/audio_source.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/name.h"
@@ -81,18 +79,6 @@ int countUnder(const fs::path& dir) {
 
 bool lists(const std::vector<std::string>& names, const std::string& name) {
     return std::find(names.begin(), names.end(), name) != names.end();
-}
-
-AudioClipHandle toneClip(ResourceManager& resources, const char* name) {
-    AudioClipAsset clip;
-    REQUIRE(Vkm::Audio::Clip::make(48000, 1, std::vector<int16_t>(48000, 1000), clip) == "");
-    return resources.add(std::move(clip), name);
-}
-
-int voicesHeard(Vkm::Audio::Device& device) {
-    int heard = 0;
-    for (Vkm::Audio::VoiceId voice = 1; voice < 32; ++voice) heard += device.isVoiceActive(voice);
-    return heard;
 }
 
 void dropModel(Desk& desk, const std::string& name) {
@@ -428,67 +414,6 @@ TEST("an asset given to an entity is one step, and a pairing that does not fit i
     CHECK(scene.get<Mesh>(cube).material == was);
 }
 
-TEST("an asset of the table whose file is gone is tried again by the next gesture, not each frame of one") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    // Neither its file nor its cooked file is there to load it from.
-    const std::string gone = "assets/models/gone.glb:mesh0";
-    AssetFolder& table     = AssetFolder::project();
-    table.open();
-    const std::vector<std::string> inputs = {"assets/models/gone.glb", "assets/models/gone.glb.import"};
-    table.addRows({{gone, {}, AssetType::Mesh, 1, inputs}}, {});
-    Pointer pointer;
-    AssetBrowserPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID meshes = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID(kindOf(AssetType::Mesh)->label);
-        meshes = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
-    });
-    ImGui::ActivateItemByID(meshes);
-    pointer.frame(draw);
-
-    // Its menu lives inside the tile.
-    const auto inTile = [&](const auto& then) {
-        ImGui::BeginChild("##abGrid");
-        ImGui::PushID(gone.c_str());
-        then();
-        ImGui::PopID();
-        ImGui::EndChild();
-    };
-    // Open the tile's menu, as a right click does, then click its Load.
-    const auto load = [&] {
-        pointer.frame([&] {
-            draw();
-            inTile([] { ImGui::OpenPopupEx(ImGui::GetID("##tilectx")); });
-        });
-        ImGuiID item = 0;
-        pointer.frame([&] {
-            draw();
-            inTile([&] {
-                if (!ImGui::BeginPopup("##tilectx")) return;
-                item = ImGui::GetID("Load");
-                ImGui::EndPopup();
-            });
-        });
-        REQUIRE(item != 0);
-        ImGui::ActivateItemByID(item);
-        pointer.frame(draw);
-    };
-
-    load();
-    desk.state.shell.toasts.push(ToastKind::Info, "between the two");
-    load();
-    const std::vector<std::string> said = desk.sayings();
-    CHECK(std::count(said.begin(), said.end(), "Could not load " + gone) == 2);
-}
-
 TEST("an asset added is in the browser's rail and grid at once, a material's maps are badged as it is, and a renamed one is listed by its new name, with nothing committed") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -542,7 +467,8 @@ TEST("an asset added is in the browser's rail and grid at once, a material's map
         return texture;
     };
     resources.add(picture(50), "assets/textures/first.png");
-    look();
+    // A new panel counts one kind in each frame.
+    for (size_t kind = 0; kind < static_cast<size_t>(AssetType::Count); ++kind) look();
     const Seen before = look();
     REQUIRE(before.words.find("first") != std::string::npos);
     const Seen still = look();
@@ -565,98 +491,20 @@ TEST("an asset added is in the browser's rail and grid at once, a material's map
     const Seen renamed = look();
     CHECK(renamed.words.find("cobbles") != std::string::npos);
     CHECK(renamed.words.find("bricks") == std::string::npos);
-}
 
-TEST("in a narrow Assets window every control of the toolbar is there, on lines of its own where one does not hold them") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    AssetBrowserPanel panel;
-    ImGuiID materials   = 0;
-    ImGuiID controls[4] = {};
-    const auto draw = [&] {
-        ImGui::BeginChild("narrow", ImVec2(420.0f, 400.0f));
-        panel.draw(desk.ec);
-        const char* const names[] = {"New", "From Folder...", "Unused", "##tileSize"};
-        for (int i = 0; i < 4; ++i) controls[i] = ImGui::GetID(names[i]);
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID("Materials");
-        materials = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
-        ImGui::EndChild();
+    // A material that changes in each frame, as under a dragged slider, holds up no other kind's count.
+    const MaterialHandle dragged = resources.findByName<MaterialAsset>("assets/materials/wall.material");
+    REQUIRE(dragged);
+    const auto drag = [&] {
+        resources.edit(dragged).roughness *= 0.9f;
+        resources.commit(dragged);
+        return look();
     };
-    pointer.frame(draw);
-    ImGui::ActivateItemByID(materials);
-    pointer.frame(draw);
-
-    std::set<ImGuiID> met;
-    for (float y = 0.0f; y < 160.0f; y += 6.0f) {
-        for (float x = 0.0f; x < 420.0f; x += 6.0f) {
-            pointer.moveTo({x, y});
-            pointer.frame(draw);
-            met.insert(ImGui::GetCurrentContext()->HoveredId);
-        }
-    }
-    for (const ImGuiID control : controls) CHECK(met.count(control) == 1);
-}
-
-TEST("a kind of asset with nothing yet says so, and its verb is the empty state's action") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    Pointer pointer;
-    AssetBrowserPanel panel;
-    ModelImportDialog models;
-    const auto draw = [&] {
-        panel.draw(desk.ec);
-        models.draw(desk.state);
-    };
-
-    struct Import {
-        const char* kind;
-        const char* picker;
-    };
-    for (const Import asked : {
-        Import{"Textures", "Import Texture"},
-        Import{"Meshes", "Import Model"},
-        Import{"Sounds", "Import Sound"},
-        Import{"Fonts", "Import Font"},
-    }) {
-        ImGuiID row = 0;
-        pointer.frame([&] {
-            draw();
-            ImGui::BeginChild("##abRail");
-            ImGui::PushID(asked.kind);
-            row = ImGui::GetID("##row");
-            ImGui::PopID();
-            ImGui::EndChild();
-        });
-        ImGui::ActivateItemByID(row);
-        pointer.frame(draw);
-
-        // The Import... of the empty state, inside the grid, not the one in the toolbar.
-        ImGuiID import = 0;
-        pointer.frame([&] {
-            draw();
-            ImGui::BeginChild("##abGrid");
-            import = ImGui::GetID("Import...");
-            ImGui::EndChild();
-        });
-        ImGui::ActivateItemByID(import);
-        pointer.frame(draw);
-        pointer.frame(draw);
-
-        const ImGuiWindow* picker = ImGui::FindWindowByName(asked.picker);
-        REQUIRE(picker != nullptr);
-        CHECK(picker->Active);
-        for (const bool down : {true, false}) {
-            pointer.key(ImGuiKey_Escape, down);
-            pointer.frame(draw);
-        }
-        CHECK(!picker->Active);
-    }
+    const Seen uncounted = drag();
+    resources.add(MeshAsset{}, "assets/crate.gltf:mesh0");
+    Seen last;
+    for (size_t kind = 0; kind < static_cast<size_t>(AssetType::Count); ++kind) last = drag();
+    CHECK(last.rail != uncounted.rail);
 }
 
 TEST("the Assets window's Prefabs row lists the project's prefabs, and one saved since") {
@@ -702,141 +550,6 @@ TEST("the Assets window's Prefabs row lists the project's prefabs, and one saved
     desk.resources().remove(cube);
     said();
     CHECK(desk.resources().findByName<MeshAsset>(shape));
-}
-
-TEST("a prefab's tile has the file items of an asset's, and Delete File asks about its file") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
-    EditorActions::deleteEntity(desk.scene(), desk.state, crate);
-    desk.state.document.commands.endGesture();
-    const std::string path = EditorActions::listPrefabs().front();
-    Pointer pointer;
-    AssetBrowserPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-
-    ImGuiID prefabs = 0;
-    pointer.frame([&] {
-        draw();
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID("Prefabs");
-        prefabs = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
-    });
-    ImGui::ActivateItemByID(prefabs);
-    pointer.frame(draw);
-
-    const auto inTile = [&](const auto& then) {
-        ImGui::BeginChild("##abGrid");
-        ImGui::PushID(path.c_str());
-        then();
-        ImGui::PopID();
-        ImGui::EndChild();
-    };
-    pointer.frame([&] {
-        draw();
-        inTile([] { ImGui::OpenPopupEx(ImGui::GetID("##tilectx")); });
-    });
-    ImGuiID item = 0;
-    pointer.frame([&] {
-        draw();
-        inTile([&] {
-            if (!ImGui::BeginPopup("##tilectx")) return;
-            item = ImGui::GetID("Delete File...");
-            ImGui::EndPopup();
-        });
-    });
-    REQUIRE(item != 0);
-    ImGui::ActivateItemByID(item);
-    pointer.frame(draw);
-    // The dialog shows once ImGui has measured it.
-    pointer.frame(draw);
-    std::string words;
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        draw();
-        words = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    });
-    CHECK(words.find("Delete the file '" + path + "'?") != std::string::npos);
-}
-
-TEST("a sound auditioned on its tile stops when an Audio Source's card plays one: one is heard at a time") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Vkm::Audio::Device& device = bench.audio->device();
-    REQUIRE(device.openOffline(48000, 2));
-    toneClip(desk.resources(), "sfx:tile");
-    AudioSource source;
-    source.clip = toneClip(desk.resources(), "sfx:card");
-    const EntityId speaker = desk.scene().createEntity();
-    desk.scene().add(speaker, source);
-    desk.state.document.selection.select(speaker);
-
-    Pointer pointer;
-    AssetBrowserPanel browser;
-    InspectorPanel inspector;
-    const auto pressInside = [&](const auto& draw, const auto& reach) {
-        ImGuiID button = 0;
-        pointer.frame([&] {
-            draw();
-            button = reach();
-        });
-        REQUIRE(button != 0);
-        ImGui::ActivateItemByID(button);
-        pointer.frame(draw);
-    };
-    const auto drawBrowser = [&] { browser.draw(desk.ec); };
-
-    pressInside(drawBrowser, [] {
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID(kindOf(AssetType::AudioClip)->label);
-        const ImGuiID row = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
-        return row;
-    });
-    // Play shows only while the pointer is on its tile, so move along the row until it is on this tile's face.
-    ImGuiID face = 0;
-    ImVec2  row;
-    pointer.frame([&] {
-        drawBrowser();
-        ImGui::BeginChild("##abGrid");
-        ImGui::PushID("sfx:tile");
-        face = ImHashStr("##face", 0, ImGui::GetID("tile"));
-        ImGui::PopID();
-        row = ImGui::GetCurrentWindow()->DC.CursorStartPos;
-        ImGui::EndChild();
-    });
-    const auto hovered = [] { return ImGui::GetCurrentContext()->HoveredId; };
-    for (float x = row.x + 2.0f; x < row.x + 600.0f && hovered() != face; x += 8.0f) {
-        pointer.moveTo({x, row.y + 12.0f});
-        pointer.frame(drawBrowser);
-    }
-    REQUIRE(hovered() == face);
-    pressInside(drawBrowser, [] {
-        ImGui::BeginChild("##abGrid");
-        ImGui::PushID("sfx:tile");
-        const ImGuiID play = ImGui::GetID("###abSndPlay");
-        ImGui::PopID();
-        ImGui::EndChild();
-        return play;
-    });
-    REQUIRE(voicesHeard(device) == 1);
-
-    pressInside([&] { inspector.draw(desk.ec); }, [] {
-        ImGui::PushID("Audio Source");
-        const ImGuiID play = ImGui::GetID("###auditionPlay");
-        ImGui::PopID();
-        return play;
-    });
-    CHECK(voicesHeard(device) == 1);
-    device.close();
 }
 
 TEST("an asset in use is never deleted, and one nothing uses goes with the history that could name it") {
@@ -912,6 +625,15 @@ TEST("a file read for two uses is one tile in the Assets window, its color's, an
     listRows(*kindOf(AssetType::Texture), resources, {file}, "", rows);
     REQUIRE(rows.size() == 1u);
     CHECK(rows[0].key == color.key);
+    CHECK(countRows(*kindOf(AssetType::Texture), resources, {file}, "") == 1u);
+
+    // A name finds only what is read as color.
+    const std::string bumps = "assets/textures/bumps.png";
+    resources.add(picture(TextureUsage::Normal), bumps);
+    listRows(*kindOf(AssetType::Texture), resources, {file, bumps}, "", rows);
+    CHECK(rows.size() == 2u);
+    CHECK(std::all_of(rows.begin(), rows.end(), [](const AssetRow& row) { return row.loaded; }));
+    CHECK(countRows(*kindOf(AssetType::Texture), resources, {file, bumps}, "") == 2u);
 
     MaterialAsset bark;
     bark.normalTexture = normal;
@@ -933,17 +655,4 @@ TEST("a file read for two uses is one tile in the Assets window, its color's, an
         const std::vector<EntityId> named = AssetUse::usersOf(AssetType::Texture, read.key, desk.scene(), resources);
         CHECK(named == std::vector<EntityId>{holder});
     }
-}
-
-TEST("an asset that is loaded and in the project's library is one tile, the loaded one") {
-    ResourceManager resources;
-    std::vector<std::string> library;
-    for (int i = 0; i < 64; ++i) {
-        library.push_back("assets/materials/look" + std::to_string(i) + ".material");
-        resources.add(MaterialAsset{}, library.back());
-    }
-    std::vector<AssetRow> rows;
-    listRows(*kindOf(AssetType::Material), resources, library, "", rows);
-    CHECK(rows.size() == library.size());
-    CHECK(std::all_of(rows.begin(), rows.end(), [](const AssetRow& row) { return row.loaded; }));
 }

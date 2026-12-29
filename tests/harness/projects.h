@@ -58,7 +58,7 @@ bool isPrimaryTree();
 /**
  * @brief The folder of the projects that the tests read.
  *
- * A test names no example, because an example is free to change.
+ * A test names no example, because an example is free to change. Only those that test an example's own rules do (tests/play/).
  */
 std::filesystem::path testProjects();
 

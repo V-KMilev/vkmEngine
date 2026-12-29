@@ -511,6 +511,7 @@ The root of one layer of UI on the screen. `#include "ecs/component/ui/ui_canvas
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `referenceHeight` | `float` | `1080` | 0 to 8192 | The height it is laid out at, scaled to the view's; 0 draws it at its own size |
+| `referenceWidth` | `float` | `0` | 0 to 8192 | The width that it needs: in a view too narrow for it, all of it is drawn smaller; 0 looks at the height alone |
 | `sortOrder` | `int32_t` | `0` | -1000 to 1000 | Higher draws on top across canvases |
 | `pausesGame` | `bool` | `false` |  | While it shows, the world stands still, the cursor is free and the canvases under it hide |
 | `toggleAction` | `std::string` |  |  | An action whose press shows or hides it, such as Menu, unless another menu is on top |

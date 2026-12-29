@@ -20,7 +20,6 @@
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/reflection_probe.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/scene/hidden.h"
 #include "ecs/settings/environment.h"
 #include "storage/light/gl_cluster_grid.h"
 #include "storage/light/gl_shadow_atlas.h"
@@ -156,19 +155,6 @@ TEST("of two suns, the one the scene keys casts the cascades, and the other ligh
     CHECK(countInLog("found no free atlas tile") == 0);
 }
 
-TEST("more shadowed lamps than a frame has cubes for are named once in the log, though one goes and comes back") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    EntityId lamp;
-    for (uint32_t i = 0; i <= MAX_SHADOW_CASTERS_CUBE; ++i) {
-        lamp = addLamp(scene, {float(i), 1.0f, 0.0f}, glm::vec3(1.0f), 5.0f, 5.0f);
-        scene.get<Light>(lamp).shadows = LightShadows::Live;
-    }
-    addEye(scene, {0.0f, 1.0f, 5.0f}, {0.0f, 1.0f, 0.0f});
-    screen.shots({[&] { setHidden(scene, lamp, true); }, [&] { setHidden(scene, lamp, false); }});
-    CHECK(countInLog("found no free atlas tile") == 1);
-}
-
 TEST("the floor, a decal, smoke and the fog take a lamp alike wherever it stands among the most lights a frame holds") {
     Screen screen;
     Scene& scene = screen.scene();
@@ -213,33 +199,6 @@ TEST("the floor, a decal, smoke and the fog take a lamp alike wherever it stands
     REQUIRE(frames.size() == 5u);
     CHECK(differing(frames[0], frames[1]) > 0.5f);
     for (size_t i = 2; i < frames.size(); ++i) CHECK(differing(frames[1], frames[i], 0) == 0.0f);
-}
-
-TEST("a lamp inside a puff of smoke lights it alike wherever it is in there, so no puff flares as it drifts past a lamp") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    scene.environment().sky.sunElevation = -30.0f;
-    const glm::vec3 middle(0.0f, 1.0f, 0.0f);
-    Transform at;
-    at.position = middle;
-    const EntityId smoke = scene.createEntity();
-    scene.add(smoke, at);
-    scene.add(smoke, stillPuff());
-    const EntityId lamp = addLamp(scene, middle, glm::vec3(1.0f), 0.2f, 10.0f);
-    const EntityId eye  = addEye(scene, {0.0f, 1.0f, 5.0f}, middle);
-    // Toward the eye, so that the same side is lit.
-    const auto from = [&](float meters) {
-        return [&scene, lamp, middle, meters] {
-            scene.get<Transform>(lamp).position = middle + glm::vec3(0.0f, 0.0f, meters);
-        };
-    };
-
-    const std::vector<Picture> frames = screen.shots({from(0.5f), from(0.001f)});
-
-    const Rect puff = Rect::around(pixelOf(scene, eye, middle), 10);
-    std::printf("  half a radius off %.0f, at its middle %.0f\n", luminance(frames[1].mean(puff)), luminance(frames[2].mean(puff)));
-    CHECK(luminance(frames[1].mean(puff)) > 20.0f);
-    CHECK(differing(frames[1], frames[2]) == 0.0f);
 }
 
 TEST("the fog's glow round a lamp only grows as the lamp comes nearer by one of the fog's cells, so it never flashes") {

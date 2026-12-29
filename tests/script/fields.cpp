@@ -278,27 +278,6 @@ TEST("an asset a behavior names loads with its scene as its kind") {
     CHECK(back.shape == loaded.resources.findByName<MeshAsset>("assets/rock.glb:mesh0"));
 }
 
-TEST("a prefab a behavior names stays a path, and the assets a spawn of it uses load with the scene") {
-    openProject();
-    cookedInProject("assets/sfx/boom.wav", "assets/shard.glb:mesh0");
-    World author;
-    const EntityId boom = author.scene.createEntity();
-    const AudioClipHandle blast = loadAsset<AudioClipAsset>("assets/sfx/boom.wav", author.resources);
-    REQUIRE(blast);
-    addBehavior<AssetNamer>(author.scene, boom).thud = blast;
-    REQUIRE(Prefab::save(author.scene, boom, "prefabs/boom.json", author.resources));
-
-    World world;
-    const std::string doc = R"({"version": 1, "entities": [{"id": 3, "components": {"Script": {"behaviors": [
-        {"type": "AssetNamer", "properties": {"thud": "", "shape": "", "spawns": "prefabs/boom.json"}}]}}}]})";
-    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
-    CHECK(static_cast<bool>(world.resources.findByName<AudioClipAsset>("assets/sfx/boom.wav")));
-    CHECK(world.scene.entityCount() == 1u);
-    const ScriptComponent& script = world.scene.get<ScriptComponent>(world.scene.liveAt(3));
-    REQUIRE(script.behaviors.size() == 1);
-    CHECK(static_cast<const AssetNamer&>(*script.behaviors[0]).spawns.path == "prefabs/boom.json");
-}
-
 TEST("a behavior's asset field nothing serves keeps its name, is reported, and is written back on the next save") {
     // As the editor opens it: where nothing loads, the host has said so once instead (loadsNothing).
     openCookingProject();
@@ -400,6 +379,29 @@ TEST("a behavior's key no field of its type reads is warned of once a file, and 
     REQUIRE(read.behaviors.size() == 1);
     CHECK(static_cast<const TunedFields&>(*read.behaviors[0]).speed == 2.0f);
     CHECK(static_cast<const TunedFields&>(*read.behaviors[0]).reach.distance == 3.0f);
+}
+
+TEST("a value that a behavior's enum does not have is said once a file, with its field and the first entity, and reads as the default") {
+    World world;
+    const std::string doc = R"({"version": 1, "entities": [
+        {"id": 4, "components": {"Script": {"behaviors": [{"type": "TunedFields", "properties": {"mood": "Bored", "lives": 5}}]}}},
+        {"id": 6, "components": {"Script": {"behaviors": [
+            {"type": "TunedFields", "properties": {"mood": "Bored"}},
+            {"type": "Itinerary", "properties": {"moods": ["Wary", "Asleep"]}}]}}}]})";
+    REQUIRE(SceneSerializer::loadFromString(doc, world.scene, world.resources));
+    CHECK(countInLog("Unknown value 'Bored' of 'Script.TunedFields.mood'") == 1);
+    CHECK(countInLog("first on entity 4") == 1);
+    CHECK(countInLog("Unknown value 'Asleep' of 'Script.Itinerary.moods'") == 1);
+    CHECK(countInLog("Unknown value") == 2);
+    CHECK(countInLog("keeping its current value") == 0);
+
+    const ScriptComponent& first = world.scene.get<ScriptComponent>(world.scene.liveAt(4));
+    REQUIRE(first.behaviors.size() == 1);
+    CHECK(static_cast<const TunedFields&>(*first.behaviors[0]).mood == Mood::Calm);
+    CHECK(static_cast<const TunedFields&>(*first.behaviors[0]).lives == 5);
+    const ScriptComponent& second = world.scene.get<ScriptComponent>(world.scene.liveAt(6));
+    REQUIRE(second.behaviors.size() == 2);
+    CHECK(static_cast<const Itinerary&>(*second.behaviors[1]).moods == std::vector<Mood>{Mood::Wary, Mood::Calm});
 }
 
 TEST("a list's elements are visited as fields of their own, with the list's range and tip, between its two calls") {

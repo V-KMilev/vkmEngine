@@ -252,13 +252,14 @@ More in [queries](../../docs/physics/using.md#queries) and [a source](../../docs
 
 ## The level
 
-`Round` (`src/round.h`) is a level's rules. In the square it rides the gate, whose trigger box spans the way out. Its fields name the level, as the menus' `levels` lists it, and the most seconds each medal allows:
+`Round` (`src/round.h`) is a level's rules. In the square it rides the gate, whose trigger box spans the way out. Its one field, `title`, names the level. The menus list the levels by that name, each with its scene and the most seconds each medal allows, so LEVELS can show the times of a level that is not loaded:
 
-<!-- snippet: scenes/square.json -->
+<!-- snippet: prefabs/screens.json -->
 ```json
-"properties": {
+{
   "bronze": 68.0,
   "gold": 22.0,
+  "scene": "scenes/square.json",
   "silver": 34.0,
   "title": "THE SQUARE"
 },
@@ -270,9 +271,9 @@ It counts the level's lamps and lanterns with `forEachBehavior<Lamp>` rather tha
 ```cpp
 m_done = true;
 const float time = m_seconds - m_start;
-Medal medal = time <= bronze ? Medal::Bronze : Medal::None;
-if (time <= silver) medal = Medal::Silver;
-if (time <= gold) medal = Medal::Gold;
+Medal medal = time <= m_level.bronze ? Medal::Bronze : Medal::None;
+if (time <= m_level.silver) medal = Medal::Silver;
+if (time <= m_level.gold) medal = Medal::Gold;
 m_levels.push_back(Result{title, time, medal, m_lanternsLit, m_lanterns, m_splits});
 ```
 
@@ -307,9 +308,9 @@ void Round::onTriggerEnter(EntityId other) {
 }
 ```
 
-`loadScene` waits for the frame to end, and the new world loads under the loading screen. The menus start a run the same way: `play` carries a level alone or the town, `restart` the run as it came into the level, and `again` a new one. The gate leads to the level after this one in the town's order, and a new run of the town starts at its first: the order is `levels`, which `Menus` keeps in `prefabs/screens.json`, each level's title and scene. The harbor is the last, so its last lamp ends the run. A round whose title the list lacks says so in the log.
+`loadScene` waits for the frame to end, and the new world loads under the loading screen. The menus start a run the same way: `play` carries a level alone or the town, `restart` the run as it came into the level, and `again` a new one. The gate leads to the level after this one in the town's order, and a new run of the town starts at its first: the order is `levels`, which `Menus` keeps in `prefabs/screens.json`. The harbor is the last, so its last lamp ends the run. A round whose title the list lacks says so in the log.
 
-A level of your own needs its title and scene in `levels`, and a row in the main menu, on LEVELS and on the end screen: copy `Level 2` in each and call the copy `Level 3`. The log names a row that is not there. Every level but the last needs a way on, a trigger on its `Round`'s entity as the square's gate has. The harbor has none, so give it one when your level comes after it. When you take a level out of the list, delete its three rows too, because nothing hides them.
+A level of your own needs its title, scene and medal times in `levels`, and a row in the main menu, on LEVELS and on the end screen: copy `Level 2` in each and call the copy `Level 3`. The log names a row that is not there. Every level but the last needs a way on, a trigger on its `Round`'s entity as the square's gate has. The harbor has none, so give it one when your level comes after it. When you take a level out of the list, delete its three rows too, because nothing hides them.
 
 The loading screen is the game's own. `loading` in `project.json` shows the finished square while a run starts, and the finished harbor while the gate leads there:
 
@@ -421,6 +422,7 @@ Every other screen is a canvas in `prefabs/screens.json` that pauses the game wh
   "backAction": "",
   "pausesGame": true,
   "referenceHeight": 1080.0,
+  "referenceWidth": 1680.0,
   "sortOrder": 10,
   "toggleAction": "Menu"
 }
@@ -435,11 +437,11 @@ onClick(findPart(home, "Levels"), [this] { openOver(LEVELS); });
 onClick(findPart(home, "Settings"), [this] { openOver(SETTINGS); });
 ```
 
-PLAY plays the town from its first level in `levels`, and LEVELS a level alone, each by the round's `play`: from where it stands when the menu is over that level, else from its scene. MAIN MENU loads `project().entryScene`, the scene `project.json` opens on, rather than naming it a second time. The card in the main menu's corner holds the player's bests, each level's and the whole run's, written by the same `showResult` as the rows of LEVELS; the pause menu's holds the level so far: its time, lamps and lanterns, its best and the time for each medal. The main menu and the pause menu show without the game's call, the one from the start and on Back, the other on the Menu action, so they are written while they show; the others where `openOver` opens them:
+PLAY plays the town from its first level in `levels`, and LEVELS a level alone, each by the round's `play`: from where it stands when the menu is over that level, else from its scene. MAIN MENU loads `project().entryScene`, the scene `project.json` opens on, rather than naming it a second time. The card in the main menu's corner holds the player's bests, each level's and the whole run's, written by the same `showResult` as the rows of LEVELS; the pause menu's holds the level so far: its time, lamps and lanterns, its best and the time for each medal. The main menu and the pause menu show without the game's call, the one from the start and on Back, the other on the Menu action, so they are written while they show, and so is LEVELS, which gives the medal times of the level under the pointer, and for THE TOWN how its medal is won; the end screen is written where `openOver` opens it:
 
 <!-- snippet: src/menus.cpp -->
 ```cpp
-for (const std::string_view menu : {MAIN, PAUSE}) {
+for (const std::string_view menu : {MAIN, LEVELS, PAUSE}) {
     if (shown(menu)) fill(menu);
 }
 ```

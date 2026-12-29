@@ -103,7 +103,10 @@ void removeFromParent(Scene& scene, EntityId entity) {
 namespace {
 
 // An inverse divides by the determinant, which for one scale on every axis is its cube. Below this the cube is no normal float, and one over it may be infinite.
-const float LEAST_SCALE = std::cbrt(std::numeric_limits<float>::min());
+const float LEAST_WITH_INVERSE = std::cbrt(std::numeric_limits<float>::min());
+
+// The world rounds a place, and under a scale s that rounding comes back 1/s times as large. Below this it takes more of a float's digits than it leaves.
+const float LEAST_WITH_PLACES = std::sqrt(std::numeric_limits<float>::epsilon());
 
 float leastAxis(const glm::vec3& scale) {
     const glm::vec3 size = glm::abs(scale);
@@ -128,16 +131,34 @@ glm::mat4 multiplyChain(const Scene& scene, EntityId entity, ModelOf modelOf) {
     return worldMatrix;
 }
 
-// The world matrix as if each axis scaled to zero were at 1. From the Transforms, because a matrix with two axes at zero no longer says how it was turned.
-glm::mat4 computeUnflattened(const Scene& scene, EntityId entity) {
+// Multiplied along the chain, as an inverse sees what the scales make together.
+float leastScaleOf(const Scene& scene, EntityId entity) {
+    float least = 1.0f;
+    forSelfAndAncestors(scene, entity, [&](EntityId at) {
+        const Transform* pose = scene.tryGet<Transform>(at);
+        if (pose) least *= leastAxis(pose->scale);
+        return pose != nullptr;
+    });
+    return least;
+}
+
+// The world matrix as if each axis scaled below @p limit were at 1. From the Transforms, because a matrix with two axes at zero no longer says how it was turned.
+glm::mat4 computeUnflattened(const Scene& scene, EntityId entity, float limit) {
     float least = 1.0f;
     return multiplyChain(scene, entity, [&](Transform at) {
         for (int axis = 0; axis < 3; ++axis) {
-            if (least * std::abs(at.scale[axis]) < LEAST_SCALE) at.scale[axis] = 1.0f;
+            if (least * std::abs(at.scale[axis]) < limit) at.scale[axis] = 1.0f;
         }
         least *= leastAxis(at.scale);
         return Transform::computeModelMatrix(at);
     });
+}
+
+Space spaceDownTo(const Scene& scene, EntityId entity, float limit) {
+    const glm::mat4 toWorld = leastScaleOf(scene, entity) < limit
+        ? computeUnflattened(scene, entity, limit)
+        : computeWorldMatrix(scene, entity);
+    return {toWorld, glm::inverse(toWorld)};
 }
 
 } // namespace
@@ -147,21 +168,15 @@ glm::mat4 computeWorldMatrix(const Scene& scene, EntityId entity) {
 }
 
 bool isFlattened(const Scene& scene, EntityId entity) {
-    // Multiplied along the chain, as an inverse sees what the scales make together.
-    float least = 1.0f;
-    forSelfAndAncestors(scene, entity, [&](EntityId at) {
-        const Transform* pose = scene.tryGet<Transform>(at);
-        if (pose) least *= leastAxis(pose->scale);
-        return pose != nullptr;
-    });
-    return least < LEAST_SCALE;
+    return leastScaleOf(scene, entity) < LEAST_WITH_PLACES;
 }
 
 Space spaceOf(const Scene& scene, EntityId entity) {
-    const glm::mat4 toWorld = isFlattened(scene, entity)
-        ? computeUnflattened(scene, entity)
-        : computeWorldMatrix(scene, entity);
-    return {toWorld, glm::inverse(toWorld)};
+    return spaceDownTo(scene, entity, LEAST_WITH_INVERSE);
+}
+
+Space bodySpaceOf(const Scene& scene, EntityId entity) {
+    return spaceDownTo(scene, entity, LEAST_WITH_PLACES);
 }
 
 Transform localTransformUnder(const Scene& scene, EntityId parent, const Transform& pose, EntityId from) {

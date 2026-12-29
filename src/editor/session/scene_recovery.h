@@ -9,6 +9,10 @@
 
 #include "io/project/project.h"
 
+namespace Vkm::Platform {
+class FileLock;
+}
+
 namespace Vkm::Engine {
 
 /**
@@ -60,6 +64,14 @@ std::filesystem::path freePath(const std::filesystem::path& first);
  * @return Their paths, the newest first.
  */
 std::vector<std::filesystem::path> copiesOf(const std::filesystem::path& first);
+
+/**
+ * @brief Claim a copy for as long as the answer lives, so that another editor does not take it for one that a crash left.
+ *
+ * @param copy The copy, which may not be there yet. Its folder must exist.
+ * @return The claim. While another editor has the copy it is heldElsewhere(). It is not held either where the system cannot lock its file, which is logged.
+ */
+Platform::FileLock claim(const std::filesystem::path& copy);
 
 /**
  * @brief The folder beside @p copy for the scene's unsaved terrains and materials (writeAssetCopies).
@@ -114,9 +126,9 @@ std::vector<std::string> changedSince(const Source& source);
 std::set<std::string> scenesWithCopy(const std::filesystem::path& dir);
 
 /**
- * @brief Delete a copy with its terrains and materials, and its Source.
+ * @brief Delete a copy with its terrains and materials, its Source and the file of its claim.
  *
- * @param copy The copy. Nothing happens when it is empty or not there.
+ * @param copy The copy, which nobody holds a claim on. Nothing happens when it is empty or not there.
  */
 void discard(const std::filesystem::path& copy);
 

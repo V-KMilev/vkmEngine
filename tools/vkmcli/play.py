@@ -35,9 +35,8 @@ def cmd_run(args) -> int:
         return rc
     if args.players:
         return play_together(project, args.players, args.port)
-    # Whatever the player's settings say, so the frames of one run compare with those of the last.
     joins = ["--connect", args.connect] if args.connect else []
-    return run([development().host("runtime"), project.root, "--windowed", *joins])
+    return run([development().host("runtime"), project.root, *joins])
 
 
 def cmd_serve(args) -> int:
@@ -52,6 +51,7 @@ def passed_on(program: subprocess.Popen):
     for line in program.stdout:
         note(line, end="")
         yield line
+    program.stdout.close()
 
 
 def play_together(project: Project, players: int, port: int | None) -> int:
@@ -82,6 +82,7 @@ def play_together(project: Project, players: int, port: int | None) -> int:
         threading.Thread(target=list, args=[passed_on(server)]).start()
 
         for _ in range(players):
+            # Fullscreen, one player would hide the other.
             client = [client_exe, d, "--connect", address, "--windowed"]
             if shell.VERBOSE:
                 show(client)
@@ -93,7 +94,7 @@ def play_together(project: Project, players: int, port: int | None) -> int:
             for child in children:
                 if child.poll() is not None:
                     return child.returncode
-            time.sleep(0.2)
+            time.sleep(shell.LOOK_EVERY)
     except KeyboardInterrupt:
         return 0
     finally:

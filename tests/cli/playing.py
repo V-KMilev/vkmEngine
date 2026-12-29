@@ -1,11 +1,13 @@
 """How vkm starts a server and its players, and how it stops what it started."""
 
+import _thread
 import contextlib
 import io
 import os
 import signal
 import subprocess
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -46,8 +48,23 @@ os.kill(os.getppid(), signal.SIGTERM)
 time.sleep(60)
 """
 
-# A program that hears no request to stop.
-DEAF = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('started', flush=True); time.sleep(60)"
+# Listens for a stop as the engine's programs do (modules/vkmPlatform/vkm_platform/process/this_process.cpp), on Windows by an event whose name starts with the first argument. Its goodbye takes the seconds that the second one says.
+LISTENING = """
+import ctypes, os, pathlib, signal, sys, time
+if os.name == "nt":
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    event = ctypes.c_void_p(kernel.CreateEventW(None, True, False, sys.argv[1] + str(os.getpid())))
+else:
+    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+print("listening", flush=True)
+if os.name == "nt":
+    kernel.WaitForSingleObject(event, 60000)
+else:
+    signal.sigtimedwait([signal.SIGTERM], 60)
+time.sleep(float(sys.argv[2]))
+pathlib.Path(__file__).with_name("goodbye").touch()
+"""
 
 
 class Playing(unittest.TestCase):
@@ -77,8 +94,21 @@ class Playing(unittest.TestCase):
         self.assertFalse((root / "came").exists())
 
 
-@unittest.skipIf(os.name == "nt", "Windows has no SIGTERM between processes")
 class Stopping(unittest.TestCase):
+    def listening(self, name: str, goodbye: float):
+        """Start LISTENING in the folder `name`. Return it once it listens, and the file that it makes at the end of its goodbye, which takes `goodbye` seconds."""
+        source = _vkm.scratch(name) / "program.py"
+        source.write_text(LISTENING, encoding="utf-8")
+        program = subprocess.Popen(
+            [sys.executable, str(source), shell.STOP_EVENT, str(goodbye)],
+            stdout=subprocess.PIPE,
+            encoding="utf-8"
+        )
+        self.addCleanup(program.stdout.close)
+        self.assertEqual(program.stdout.readline(), "listening\n")
+        return program, source.with_name("goodbye")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGTERM between processes")
     def test_a_server_has_the_time_to_say_goodbye_when_vkm_is_told_to_stop(self):
         root = _vkm.scratch("stopped")
         host = root / "host.py"
@@ -89,13 +119,32 @@ class Stopping(unittest.TestCase):
             shell.run([sys.executable, host])
         self.assertTrue((root / "goodbye").exists())
 
+    def test_a_program_is_stopped_as_soon_as_ctrl_c_is_pressed(self):
+        ended = _vkm.scratch("interrupted") / "ended"
+        threading.Timer(0.5, _thread.interrupt_main).start()
+        with self.assertRaises(KeyboardInterrupt):
+            shell.run([sys.executable, "-c", "import pathlib, sys, time; time.sleep(4); pathlib.Path(sys.argv[1]).touch()", ended])
+        self.assertFalse(ended.exists())
+
+    def test_a_program_that_listens_for_a_stop_is_asked_and_waited_for(self):
+        program, goodbye = self.listening("asked", 0.5)
+        shell.stop(program)
+        self.assertEqual(program.returncode, 0)
+        self.assertTrue(goodbye.exists())
+
     def test_a_program_that_does_not_stop_when_asked_is_ended(self):
-        deaf = subprocess.Popen([sys.executable, "-c", DEAF], stdout=subprocess.PIPE, encoding="utf-8")
-        self.addCleanup(deaf.stdout.close)
-        self.assertEqual(deaf.stdout.readline(), "started\n")
+        program, goodbye = self.listening("deaf", 60)
         with mock.patch.object(shell, "STOP_TIMEOUT", 0.1):
-            shell.stop(deaf)
-        self.assertEqual(deaf.returncode, -signal.SIGKILL)
+            shell.stop(program)
+        self.assertNotEqual(program.returncode, 0)
+        self.assertFalse(goodbye.exists())
+
+    def test_a_program_that_listens_for_no_stop_is_ended_at_once(self):
+        # Without a limit, one that is only waited for ends by itself, with 0.
+        program = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+        with mock.patch.object(shell, "STOP_TIMEOUT", None):
+            shell.stop(program)
+        self.assertNotEqual(program.returncode, 0)
 
 
 if __name__ == "__main__":

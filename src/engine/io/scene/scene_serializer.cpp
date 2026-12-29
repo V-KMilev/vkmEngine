@@ -429,7 +429,7 @@ struct SceneBuild::State {
             const bool     linked = parent != std::numeric_limits<uint32_t>::max() && parent != 0;
             if (linked) parentLinks.emplace_back(entity.slot(), parent);
         }
-        collectUnread(components, unread);
+        collectUnread(components, entity.slot(), unread);
     }
 
     EntityId savedSlot(uint32_t slot) const {

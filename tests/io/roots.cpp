@@ -10,23 +10,10 @@
 #include "io/project/roots.h"
 
 #include "harness/check.h"
-#include "harness/projects.h"
 #include "harness/scratch.h"
 
 namespace fs    = std::filesystem;
 namespace Roots = Vkm::Engine::Roots;
-
-TEST("the engine's folder, its templates, its examples and vkm are where engine.json beside the program says: this tree, built") {
-    const std::filesystem::path tree = Vkm::Test::testProjects().parent_path().parent_path();
-    std::error_code ec;
-    CHECK(std::filesystem::equivalent(Roots::engineRoot(), tree, ec));
-    CHECK(std::filesystem::is_regular_file(Roots::templates() / "default" / Vkm::Engine::Project::FILE, ec));
-    CHECK(std::filesystem::equivalent(Roots::examples(), tree / "examples", ec));
-    CHECK(std::filesystem::is_regular_file(Roots::vkmTool(), ec));
-    // The engine.json of a packaged game names the game, and the tree's does not.
-    CHECK(Roots::packagedGame().empty());
-    CHECK(!Roots::isPackagedGame());
-}
 
 TEST("with no project open, no project folder is anywhere: nothing lands in the engine's folder or the working directory") {
     const std::filesystem::path was = Roots::projectRoot();

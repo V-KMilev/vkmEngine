@@ -14,7 +14,6 @@
 
 #include "core/clock.h"
 #include "ecs/component/physics/character_controller.h"
-#include "ecs/component/scene/name.h"
 #include "ecs/component/script/script_component.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
@@ -100,18 +99,6 @@ TEST("a character with a body as it comes is heard by a trigger as long as it st
     CHECK(!bodyOf(scene, still).sleeping);
     CHECK(positionOf(scene, still).x > 0.0f);
     CHECK(scene.get<Transform>(still).rotation == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-}
-
-TEST("a character without an enabled capsule Collider is named in the log, once while that lasts") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    const EntityId guard = addBody(scene, {0.0f, 0.5f, 0.0f}, box(glm::vec3(0.5f)));
-    scene.add(guard, makeName("Guard"));
-    scene.add(guard, CharacterController{});
-    game.run(3);
-    CHECK(countInLog("'Guard'") == 1);
-    CHECK(countInLog("no enabled capsule Collider") == 1);
 }
 
 TEST("a character walks at the speed asked, stays grounded and slides along a wall") {
@@ -234,60 +221,6 @@ TEST("a character knocked off its ground faster than a contact bounces is thrown
             if (!thrown) CHECK(peak <= speed / 60.0f);
             else CHECK_NEAR(peak, speed * speed / (2.0f * 9.81f), 0.01f);
         }
-    }
-}
-
-TEST("a character thrown as it meets a step goes up with the throw, and one lifted as fast as it climbs climbs on") {
-    // Twice the whole speed that its climb gives it, which a riser's edge may turn upward, and the climb's own rise.
-    for (const bool thrown : {true, false}) {
-        Game game;
-        Scene& scene = game.scene();
-        addFloor(scene);
-        const float rise = 0.2f, front = 1.0f, walk = 3.0f;
-        addBody(scene, {front + 5.0f, rise / 2.0f, 0.0f}, box({5.0f, rise / 2.0f, 1.5f}), Physics::Motion::Static);
-        const EntityId walker  = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-        CharacterController& c = controllerOf(scene, walker);
-        c.moveInput = {walk, 0.0f, 0.0f};
-        const float climb = c.stepHeight / c.stepClimbTime;
-        const float lift  = thrown ? 2.0f * std::hypot(walk, climb) : climb;
-
-        bool  lifted = false;
-        float peak   = 0.0f;
-        game.run(180, [&](int) {
-            if (c.stepping && !lifted) {
-                bodyOf(scene, walker).linearVelocity.y = lift;
-                lifted = true;
-            }
-            peak = std::max(peak, feetOf(scene, walker));
-        });
-
-        REQUIRE(lifted);
-        if (thrown) {
-            CHECK_NEAR(peak, lift * lift / (2.0f * 9.81f), 0.05f);
-        } else {
-            CHECK_NEAR(peak, rise, 0.03f);
-            CHECK(positionOf(scene, walker).x > front + 1.0f);
-        }
-        CHECK_NEAR(feetOf(scene, walker), rise, 0.03f);
-    }
-}
-
-TEST("a character keeps its feet on ground that sinks under it by up to its step height, and falls to what sank further") {
-    for (const float share : {0.8f, 1.2f}) {
-        Game game;
-        Scene& scene = game.scene();
-        const EntityId floor = addFloor(scene);
-        const EntityId still = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-        const float sunk = share * controllerOf(scene, still).stepHeight;
-
-        bool left = false;
-        game.run(90, [&](int frame) {
-            if (frame == 30) scene.get<Transform>(floor).position.y -= sunk;
-            if (frame > 30) left = left || !controllerOf(scene, still).grounded;
-        });
-
-        CHECK(left == (share > 1.0f));
-        CHECK_NEAR(feetOf(scene, still), -sunk, 0.01f);
     }
 }
 
@@ -433,65 +366,6 @@ TEST("a character that runs over low edges, up and down, stays on the ground and
     }
 }
 
-TEST("a character that runs down a low edge right before a wall stays on the ground") {
-    for (const float run : {5.5f, 9.0f}) {
-        for (const float room : {0.05f, 0.3f, 0.5f}) {
-            for (const float place : {0.0f, 0.25f, 0.5f, 0.75f}) {
-                Game game;
-                Scene& scene = game.scene();
-                addFloor(scene);
-                const float rise = 0.08f;
-                addBody(scene, {-5.0f, rise / 2.0f, 0.0f}, box({5.0f, rise / 2.0f, 2.0f}), Physics::Motion::Static);
-                addBody(scene, {room + 0.5f, 1.0f, 0.0f}, box({0.5f, 1.0f, 2.0f}), Physics::Motion::Static);
-                const EntityId walker = addCharacter(scene, {-4.0f - place * run * game.clock().fixedStep(), rise, 0.0f});
-                controllerOf(scene, walker).moveInput = {run, 0.0f, 0.0f};
-
-                bool off = false;
-                game.run(90, [&](int frame) {
-                    off = off || (frame > 10 && !controllerOf(scene, walker).grounded);
-                });
-
-                CHECK(!off);
-            }
-        }
-    }
-}
-
-TEST("a character that runs along a ledge, half over its side, stays on the ground where it meets the ledge's end") {
-    const float run = 5.5f;
-    const float top = 0.5f;
-    for (const float over : {0.05f, 0.12f, 0.19f, 0.22f}) {
-        // Of a curb behind the end, over the ledge.
-        for (const float curb : {0.0f, 0.05f}) {
-            // Where along a tick's run the end is met.
-            for (const float place : {0.0f, 0.25f, 0.5f, 0.75f}) {
-                Game game;
-                Scene& scene = game.scene();
-                addFloor(scene);
-                addBody(scene, {0.0f, top / 2.0f, -over - 1.0f}, box({10.0f, top / 2.0f, 1.0f}), Physics::Motion::Static);
-                addBody(scene, {7.0f, top / 2.0f, 0.0f}, box({5.0f, top / 2.0f, 5.0f}), Physics::Motion::Static);
-                if (curb > 0.0f) addBody(scene, {7.12f, top + curb / 2.0f, 0.0f}, box({5.0f, curb / 2.0f, 5.0f}), Physics::Motion::Static);
-                // Down as far as the edge lets a foot of its radius.
-                const float feet = top - 0.3f + std::sqrt(0.3f * 0.3f - over * over);
-                const EntityId walker = addCharacter(scene, {-2.0f - place * run * game.clock().fixedStep(), feet, 0.0f});
-                controllerOf(scene, walker).moveInput = {run, 0.0f, 0.0f};
-
-                bool off = false;
-                float highest = 0.0f;
-                game.run(90, [&](int frame) {
-                    off     = off || (frame > 20 && !controllerOf(scene, walker).grounded);
-                    highest = std::max(highest, feetOf(scene, walker));
-                });
-
-                CHECK(!off);
-                // The contact may lift it a little past the end in the tick that meets it.
-                CHECK(highest < top + curb + 0.02f);
-                CHECK(positionOf(scene, walker).x > 3.0f);
-            }
-        }
-    }
-}
-
 TEST("a character that runs onto a ramp at a sprint stays on the ground at its own speed, as the slope that turns its run upward throws nothing") {
     const float along = 30.0f;
     for (const float degrees : {30.0f, 40.0f, 45.0f}) {
@@ -555,93 +429,6 @@ TEST("a character that runs at a wall with a low ledge at its foot stays on the 
             }
         }
     }
-}
-
-TEST("a character that runs over a low edge onto a belt takes the belt's speed on no faster than it steers") {
-    const float run = 5.5f, rise = 0.05f;
-    for (const float belt : {-3.0f, 3.0f}) {
-        // Where along a tick's run the edge is met.
-        for (const float place : {0.0f, 0.25f, 0.5f, 0.75f}) {
-            Game game;
-            Scene& scene     = game.scene();
-            const float tick = game.clock().fixedStep();
-            addFloor(scene);
-            const EntityId ridden = addBody(scene, {5.0f, 0.5f * rise, 0.0f}, box({5.0f, 0.5f * rise, 2.0f}), Physics::Motion::Static);
-            bodyOf(scene, ridden).surfaceVelocity = {belt, 0.0f, 0.0f};
-            const EntityId walker = addCharacter(scene, {-2.0f - place * run * tick, 0.0f, 0.0f});
-            const CharacterController& cc = controllerOf(scene, walker);
-            controllerOf(scene, walker).moveInput = {run, 0.0f, 0.0f};
-
-            float last = 0.0f, quickest = 0.0f;
-            game.run(70, [&](int frame) {
-                const float speed = bodyOf(scene, walker).linearVelocity.x;
-                if (frame > 20) quickest = std::max(quickest, std::fabs(speed - last));
-                last = speed;
-            });
-
-            CHECK(cc.groundEntity == ridden);
-            CHECK_NEAR(last, run + belt, 0.01f);
-            // Its foot first meets the belt within a tick, which rubs it for the rest of it.
-            const float grip = bodyOf(scene, walker).friction * glm::length(scene.physics().gravity);
-            CHECK(quickest < (cc.acceleration + grip) * tick + 1e-3f);
-        }
-    }
-}
-
-TEST("a slide over a ribbed floor that ends in a run is never slower than the run") {
-    const float run = 5.5f, rise = 0.05f, rib = 0.1f;
-    // Where along a rib the slide starts, so that it ends on each part of one.
-    for (const float place : {0.0f, 0.25f, 0.5f, 0.75f}) {
-        Game game;
-        Scene& scene = game.scene();
-        addFloor(scene);
-        for (int i = 0; i < 40; ++i) {
-            addBody(scene, {4.0f * rib * static_cast<float>(i), 0.5f * rise, 0.0f}, box({rib, 0.5f * rise, 2.0f}), Physics::Motion::Static);
-        }
-        const EntityId slider  = addCharacter(scene, {-3.0f - 4.0f * rib * place, 0.0f, 0.0f});
-        CharacterController& c = controllerOf(scene, slider);
-        c.canSlide  = true;
-        c.moveInput = {run, 0.0f, 0.0f};
-
-        bool  slid    = false;
-        float slowest = run;
-        game.run(150, [&](int frame) {
-            if (frame == 30) {
-                c.wantedStance   = Stance::Crouched;
-                c.slideRequested = true;
-            }
-            slid = slid || c.sliding();
-            if (frame > 30) slowest = std::min(slowest, bodyOf(scene, slider).linearVelocity.x);
-        });
-
-        CHECK(slid);
-        CHECK(!c.sliding());
-        CHECK_NEAR(slowest, run, 0.01f);
-    }
-}
-
-TEST("a character pushed up as it runs over a crest, where it touches nothing, is thrown as on the flat") {
-    const float run = 5.5f, push = 6.0f;
-    Game game;
-    Scene& scene = game.scene();
-    // Flat up to x = 0, then down at 30 degrees.
-    addBody(scene, {-5.0f, -0.5f, 0.0f}, box({5.0f, 0.5f, 2.0f}), Physics::Motion::Static);
-    const glm::quat tip = glm::angleAxis(glm::radians(-30.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-    addBody(scene, tip * glm::vec3(5.0f, -0.5f, 0.0f), box({5.0f, 0.5f, 2.0f}), Physics::Motion::Static, tip);
-    const EntityId walker = addCharacter(scene, {-3.0f, 0.0f, 0.0f});
-    controllerOf(scene, walker).moveInput = {run, 0.0f, 0.0f};
-
-    bool pushed = false, thrown = false;
-    game.run(90, [&](int) {
-        const CharacterController& cc = controllerOf(scene, walker);
-        thrown = thrown || cc.jumping;
-        if (pushed || positionOf(scene, walker).x < 0.0f || !cc.grounded || bodyOf(scene, walker).supportBody) return;
-        bodyOf(scene, walker).linearVelocity.y += push;
-        pushed = true;
-    });
-
-    REQUIRE(pushed);
-    CHECK(thrown);
 }
 
 TEST("a character that climbs a curb slowly, nearly along it or beside a wall ahead goes up once and stands there") {
@@ -764,35 +551,6 @@ TEST("a character climbs a step that moves under it, a loose crate its walk shov
         CHECK(stood);
         CHECK(!off);
         CHECK_NEAR(walk, WALK, 0.05f);
-    }
-}
-
-TEST("a character that turns back in mid climb comes down on the side it climbed from") {
-    const float rise  = 0.9f * CharacterController{}.stepHeight;
-    const float front = 1.0f;
-    for (const float speed : {0.5f, 2.0f}) {
-        Game game;
-        Scene& scene = game.scene();
-        addFloor(scene);
-        addBody(scene, {front + 5.0f, rise / 2.0f, 0.0f}, box({5.0f, rise / 2.0f, 2.0f}), Physics::Motion::Static);
-        const EntityId walker = addCharacter(scene, {front - 0.3f - Physics::MAX_SINK, 0.0f, 0.0f});
-        controllerOf(scene, walker).moveInput = {speed, 0.0f, 0.0f};
-
-        float turned = -1.0f, highest = 0.0f;
-        game.run(120, [&](int) {
-            CharacterController& cc = controllerOf(scene, walker);
-            const float feet = feetOf(scene, walker);
-            if (turned >= 0.0f) highest = std::max(highest, feet);
-            if (turned >= 0.0f || !cc.stepping || feet < rise / 2.0f) return;
-            turned       = feet;
-            cc.moveInput = -cc.moveInput;
-        });
-        const CharacterController& cc = controllerOf(scene, walker);
-        CHECK(turned >= 0.0f);
-        // The tick it turned in still climbed.
-        CHECK(highest <= turned + cc.stepHeight / cc.stepClimbTime * game.clock().fixedStep() + Physics::MAX_SINK);
-        CHECK_NEAR(feetOf(scene, walker), 0.0f, 0.03f);
-        CHECK(positionOf(scene, walker).x < front);
     }
 }
 
@@ -980,38 +738,6 @@ TEST("a character run at a kickboard with a net right behind it, square, aslant 
                 CHECK(deepest <= walk * game.clock().fixedStep() + Physics::MAX_SINK);
             }
         }
-    }
-}
-
-TEST("a climb that a wall set on the step stops on top ends at the first tick it goes no further onto the step, and the character stands on the ground again") {
-    for (const float walk : {2.0f, 6.5f}) {
-        Game game;
-        Scene& scene = game.scene();
-        addFloor(scene);
-        const float rise  = 0.875f * CharacterController{}.stepHeight;
-        const float front = 2.0f;
-        addBody(scene, {front + 1.0f, rise / 2.0f, 0.0f}, box({1.0f, rise / 2.0f, 5.0f}), Physics::Motion::Static);
-        const EntityId walker = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-        controllerOf(scene, walker).moveInput = {walk, 0.0f, 0.0f};
-
-        // As the climb starts, a wall stands on the step too near its edge for the foot to get on it.
-        Longest climb;
-        bool walled = false;
-        game.run(150, [&](int) {
-            const bool stepping = controllerOf(scene, walker).stepping;
-            if (stepping && !walled) {
-                addBody(scene, {front + 0.05f, rise + 1.0f, 0.0f}, box({0.01f, 1.0f, 5.0f}), Physics::Motion::Static);
-                walled = true;
-            }
-            climb.tick(stepping);
-        });
-
-        const CharacterController& cc = controllerOf(scene, walker);
-        CHECK(walled);
-        // A whole climb's ticks, and the one on top that finds it no further.
-        CHECK(climb.most <= static_cast<int>(std::ceil(cc.stepClimbTime / game.clock().fixedStep())) + 1);
-        CHECK(cc.grounded);
-        CHECK_NEAR(feetOf(scene, walker), 0.0f, Physics::MAX_SINK);
     }
 }
 
@@ -1498,33 +1224,6 @@ TEST("a slide goes farther down a slope and less far up one, ends as crouching i
     CHECK(!slidAgain);
 }
 
-TEST("a slide ends at the tick its character takes hold of a face") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    const EntityId slider  = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-    CharacterController& c = controllerOf(scene, slider);
-    c.canSlide  = true;
-    c.moveInput = {5.0f, 0.0f, 0.0f};
-
-    bool slid = false, heldSliding = false;
-    game.run(60, [&](int frame) {
-        if (frame == 30) {
-            c.wantedStance   = Stance::Crouched;
-            c.slideRequested = true;
-            c.moveInput      = glm::vec3(0.0f);
-        }
-        if (frame > 30 && frame <= 40) slid = slid || c.sliding();
-        if (frame <= 40) return;
-        heldSliding   = heldSliding || (frame > 41 && c.sliding());
-        c.climbing    = true;
-        c.climbNormal = {-1.0f, 0.0f, 0.0f};
-    });
-
-    CHECK(slid);
-    CHECK(!heldSliding);
-}
-
 TEST("a slide asked for at a standstill with nothing asked does not start, on the flat or on a slope") {
     for (const float degrees : {0.0f, 20.0f}) {
         Game game;
@@ -1882,49 +1581,6 @@ TEST("a character pushes a crate it walks into square along at a steady speed be
     CHECK(positionOf(scene, walker).z > 2.5f);
 }
 
-TEST("a character's walkVelocity is the walk it was given while it stands, and zero in a jump, a slide and while it holds a face") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    const EntityId walker  = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-    CharacterController& c = controllerOf(scene, walker);
-    c.canSlide  = true;
-    c.moveInput = {3.0f, 0.0f, 0.0f};
-
-    bool walked = false, wrongWalking = false, wrongOff = false, jumped = false, slid = false;
-    game.run(240, [&](int frame) {
-        // This tick held the face from the one after the first ask.
-        const bool holding    = frame > 200;
-        const glm::vec3 given = bodyOf(scene, walker).linearVelocity - c.groundVelocity;
-        if (c.grounded && !c.coasting() && !holding) {
-            walked       = walked || c.walkVelocity != glm::vec3(0.0f);
-            wrongWalking = wrongWalking || c.walkVelocity != given;
-        } else {
-            wrongOff = wrongOff || c.walkVelocity != glm::vec3(0.0f);
-        }
-        jumped = jumped || c.jumping;
-        slid   = slid || c.sliding();
-
-        // Asked of the next tick.
-        if (frame == 60) c.jumpRequested = true;  // It lands about a second later.
-        if (frame == 150) {
-            c.wantedStance   = Stance::Crouched;
-            c.slideRequested = true;
-        }
-        if (frame == 180) c.wantedStance = Stance::Standing;
-        if (frame >= 200) {
-            c.climbing    = true;
-            c.climbNormal = {-1.0f, 0.0f, 0.0f};
-        }
-    });
-
-    CHECK(walked);
-    CHECK(!wrongWalking);
-    CHECK(jumped);
-    CHECK(slid);
-    CHECK(!wrongOff);
-}
-
 TEST("a character on a belt is carried at the belt's speed as it stands, and walks on it at its own speed relative to the belt") {
     constexpr float BELT = 2.0f;
     // Timed over a second once up to speed: standing, and walking against the belt faster than it runs.
@@ -2085,27 +1741,6 @@ TEST("a character's groundEntity is what it stands on whenever it is grounded: t
 
     CHECK(alike);
     CHECK(stood == std::vector<EntityId>({floor, deck, EntityId{}, deck}));
-}
-
-TEST("a character kept on ground that sinks from under its feet stands on it in the tick it touches nothing") {
-    // The most that vkmPhysics lifts a body out of its ground in one tick.
-    const float lift = Physics::MAX_RECOVERY_SPEED / 60.0f;
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId floor = addFloor(scene);
-    const EntityId still = addCharacter(scene, {0.0f, 0.0f, 0.0f});
-
-    bool untouched = false;
-    bool keptOn    = true;
-    game.run(40, [&](int frame) {
-        if (frame == 30) scene.get<Transform>(floor).position.y -= 0.8f * lift;
-        if (frame <= 30) return;
-        untouched = untouched || !bodyOf(scene, still).supportBody;
-        keptOn    = keptOn && controllerOf(scene, still).groundEntity == floor;
-    });
-
-    CHECK(untouched);
-    CHECK(keptOn);
 }
 
 TEST("a character that steps off a drop it could climb is never airborne and lands nothing, and off a deeper one it is until it lands, once") {

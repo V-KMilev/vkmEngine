@@ -25,7 +25,7 @@ void gatherRagdollBodies(const Scene& scene, const Ragdoll& ragdoll, std::vector
     // If the character moved since its root was pinned (Ragdoll::pinnedWorld), the bodies do not move with it.
     glm::mat4 unmoved(1.0f);
     if (ragdoll.active && ragdoll.pinned && scene.has<Transform>(ragdoll.root)) {
-        unmoved = ragdoll.pinnedWorld * HierarchyOperations::spaceOf(scene, ragdoll.root).fromWorld;
+        unmoved = ragdoll.pinnedWorld * HierarchyOperations::bodySpaceOf(scene, ragdoll.root).fromWorld;
     }
     for (const RagdollBone& bone : ragdoll.bones) {
         RagdollBodyPose& pose = out.emplace_back();

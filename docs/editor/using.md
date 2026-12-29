@@ -4,6 +4,8 @@ What you can rely on in the editor: how the view, Play, prefabs, assets and sett
 
 `vkm edit` starts the editor. Its menus, its tips and **Help > Keys & Mouse** say what each control does, so this page does not list them.
 
+The item of a window in the **Window** menu, or its key, brings that window to the front, and hides it only when it is there already. The Console's item never hides it.
+
 ## The view
 
 The editor looks through an eye of its own, which is not an entity. So flying around changes nothing that is saved, and a scene needs no camera to be edited. The bar over the view can look through any camera of the scene instead, without changing it. The editor remembers where you looked in each scene.
@@ -61,7 +63,7 @@ Save as Prefab and Apply to Prefab also save the materials and the terrains that
 
 ## Creating
 
-**Entity > Create** places a new entity where you look: on the first surface at the center of the view, else on the ground, else ahead of you. A lamp and a spot hang above it, [where they light it well](../recipes/light-a-scene.md), and a spot shines straight down. A camera takes the view's own place and direction. A terrain and a sea stay at the origin. **Create > UI** makes the engine's own controls ([the controls](../ui/using.md#the-engines-controls)). A control goes on the canvas or the element that is selected, else on the scene's first canvas that shows. When there is none, a canvas is made in the same step.
+**Entity > Create** places a new entity where you look: on the first surface at the center of the view, else on the ground, else ahead of you. A lamp and a spot hang above it, [where they light it well](../recipes/light-a-scene.md), or lower under a low ceiling. A spot shines straight down. A camera takes the view's own place and direction. A terrain and a sea stay at the origin. **Create > UI** makes the engine's own controls ([the controls](../ui/using.md#the-engines-controls)). A control goes on the canvas or the element that is selected, else on the scene's first canvas that shows. When there is none, a canvas is made in the same step.
 
 **All basic shapes share one material,** and all cubes one mesh. They are the engine's own files, copied into the project the first time a scene uses them ([The engine's own files](../pipeline/importing.md#the-engines-own-files)). To give a shape a material of its own, use **Duplicate** on the Mesh card, or **New** in the Assets window. The next save writes it into `assets/materials/`. A material that is part of a model cannot be changed, so the card then has **Edit a Copy** instead, which gives the entity a `.material` of its own and opens it.
 
@@ -77,7 +79,7 @@ While a scene or the project's settings have unsaved changes, the editor keeps a
 
 As the project opens, a message names each other scene that has such a copy: open the scene to recover its changes. A scene that had no file yet is offered as the project opens, and by **File > New**. So is one whose file was renamed or deleted since. Once recovered, it has the name that it had.
 
-**The files of the project may have changed since the copy was made,** by a colleague's change or by a save of yours. **Recover** then says how many, and the Console names them, because your next save writes over them.
+**The files of the project may have changed since the editor that crashed read them,** by a colleague's change or by a save of yours. **Recover** then says how many, and the Console names them, because your next save writes over them.
 
 **The copy stays until you answer.** If you cancel the offer, it comes again the next time, even when you have saved the scene meanwhile, because that save has nothing of the copy in it. Your new changes get a copy of their own. When some assets cannot be brought back, the editor says how many and in which folder they are, and the Console says why. The copy then stays, and is offered again.
 

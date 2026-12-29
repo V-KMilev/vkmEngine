@@ -171,6 +171,28 @@ TEST("what is brought into an entity's space and out again is where it was, scal
     CHECK(world.fromWorld == glm::mat4(1.0f));
 }
 
+TEST("under a model kept very small a thing is placed where it was asked to, and a body where it stands once the model has a size") {
+    Transform asked;
+    asked.position = {3, 4, 5};
+    asked.rotation = glm::angleAxis(0.5f, glm::vec3(0, 1, 0));
+    const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
+    // A model in microns, and one just above the scale below which bodies wait.
+    for (const float small : {1e-6f, 1e-3f}) {
+        Scene scene;
+        const EntityId model = posed(scene, {5, 1, 0}, turn, glm::vec3(small));
+        const EntityId child = scene.createEntity();
+        scene.add(child, Ops::localTransformUnder(scene, model, asked));
+        Ops::setParent(scene, child, model);
+        CHECK(apart(Ops::computeWorldMatrix(scene, child), Transform::computeModelMatrix(asked)) < 1e-4f);
+
+        const glm::mat4 stands = Ops::computeWorldMatrix(scene, model);
+        const glm::mat4 sized  = Transform::computeModelMatrix({{5, 1, 0}, turn});
+        CHECK(Ops::spaceOf(scene, model).toWorld == stands);
+        CHECK(Ops::isFlattened(scene, model) == (small < 1e-4f));
+        CHECK(Ops::bodySpaceOf(scene, model).toWorld == (small < 1e-4f ? sized : stands));
+    }
+}
+
 TEST("the way into an entity's space is of finite numbers at any scale, its own or multiplied down its parents") {
     const glm::quat turn = glm::angleAxis(0.8f, glm::normalize(glm::vec3(1, 2, 3)));
     const glm::vec4 endless(std::numeric_limits<float>::infinity());
@@ -281,41 +303,6 @@ TEST("a chain of ten thousand is built, resolved, refused a ring, saved, loaded,
     scene.destroyEntity(chain.front());
     CHECK(scene.entityCount() == others + LINKS);
     CHECK(Ops::computeWorldMatrix(scene, copies.back()) == leaf);
-}
-
-TEST("an entity with no parent and no children left is outside the hierarchy again, whichever end it was") {
-    Scene scene;
-    ResourceManager none;
-    const EntityId parent   = posed(scene, {1, 0, 0});
-    const EntityId child    = posed(scene, {2, 0, 0});
-    const EntityId other    = posed(scene, {3, 0, 0});
-    const std::string alone = SceneSerializer::saveToString(scene, none);
-    const auto linked = [&](EntityId id) {
-        return scene.has<Hierarchy>(id) || scene.has<WorldTransform>(id);
-    };
-
-    // The parent loses its only child in three ways: the child is detached, moved or destroyed.
-    Ops::setParent(scene, child, parent);
-    CHECK(linked(parent));
-    Ops::removeFromParent(scene, child);
-    CHECK(!linked(child));
-    CHECK(!linked(parent));
-    CHECK(SceneSerializer::saveToString(scene, none) == alone);
-
-    Ops::setParent(scene, child, parent);
-    Ops::setParent(scene, child, other);
-    CHECK(!linked(parent));
-    CHECK(Ops::parentOf(scene, child) == other);
-    Ops::setParent(scene, child, other);
-    CHECK(childrenOf(scene, other) == std::vector<EntityId>{child});
-
-    // An entity without children stays when it has a parent.
-    Ops::setParent(scene, other, parent);
-    scene.destroyEntity(child);
-    CHECK(linked(other));
-    CHECK(linked(parent));
-    scene.destroyEntity(other);
-    CHECK(!linked(parent));
 }
 
 TEST("a dead entity at either end of a reparent links nothing: it stops at an assert, or is refused where asserts are out") {

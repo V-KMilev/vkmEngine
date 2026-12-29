@@ -26,6 +26,8 @@ The [reference](../reference/components.md#ui) gives every field.
 
 **Units.** `position` and `size` are in the canvas's reference pixels. They are scaled by the height of the view over the canvas's `referenceHeight`, so an element keeps its corner and its proportions on any screen. At a `referenceHeight` of 0 the canvas is not scaled: one of its pixels is one of the screen's.
 
+**A narrow screen.** By its height alone, a canvas on a 4:3 screen shows less of its width than on a 16:9 one, so a wide menu loses its edges. Give such a canvas a `referenceWidth`, the width that all of it needs. In a view too narrow for that width, the canvas is scaled by the width and nothing is cut. In a wider view the height decides, as before.
+
 **Size from the parent.** `relativeSize` adds a share of the parent's size to `size`. So `(1, 1)` with a `size` of zero covers the whole parent, and with a negative `size` it leaves a margin. A size below zero counts as zero.
 
 **Rows and columns.** A `UIStack` places its children one after another, in a column or a row. A hidden child takes no room, so the rest close up. The stack itself keeps its size.

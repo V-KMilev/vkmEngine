@@ -66,6 +66,9 @@ struct RowLookup {
     void entityFromJson(const nlohmann::json& j, EntityId& entity) const {
         entity = resolver.entities(jsonToNumber<uint32_t>(j));
     }
+
+    // Said once for the whole file (SceneSerializer::UnreadKeys).
+    void unknownName(const std::string&) const {}
 };
 
 struct NameGathering {
@@ -83,6 +86,8 @@ struct NameGathering {
     }
 
     void entityFromJson(const nlohmann::json&, EntityId&) const {}
+
+    void unknownName(const std::string&) const {}
 };
 
 template <typename T>
@@ -151,8 +156,9 @@ void loadInto(
 }
 
 template <typename T>
-nlohmann::json saveShape(const Namer& namer) {
-    return save(ReflectJson::shapeOf<T>(), namer);
+nlohmann::json shape() {
+    if constexpr (Detail::WRITES_ITSELF<T>) return save(T{}, ResourceManager{});
+    else                                    return ReflectJson::shapeOf<T>();
 }
 
 template <typename T>
@@ -194,7 +200,7 @@ void addMissingNames(
     template void assetNames<Type>(const nlohmann::json&, AssetNames&);                                     \
     template void saveFrom<Type>(const Scene&, EntityId, const char*, nlohmann::json&, const Namer&);       \
     template void loadInto<Type>(const nlohmann::json&, const char*, Scene&, EntityId, const Resolver&);    \
-    template nlohmann::json saveShape<Type>(const Namer&);                                                  \
+    template nlohmann::json shape<Type>();                                                                  \
     template void addAssetRefs<Type>(const Scene&, EntityId, SceneAssets::EntityAssetRefs&);                \
     template void addMissingNames<Type>(const Scene&, EntityId, const char*, std::vector<std::pair<const char*, std::string>>&);
 

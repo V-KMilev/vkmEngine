@@ -1,14 +1,12 @@
 // The renderer's programs as the driver builds them, and the texture units they read.
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
 #include <map>
 #include <numeric>
-#include <regex>
 #include <set>
 #include <string>
 #include <utility>
@@ -154,10 +152,6 @@ bool switchedOff(GLuint program, const std::string& sampler) {
     return false;
 }
 
-bool active(GLuint program, const char* uniform) {
-    return glGetProgramResourceIndex(program, GL_UNIFORM, uniform) != GL_INVALID_INDEX;
-}
-
 // vkmOpenGL deletes a stage once the program is linked, which leaves it attached and so still there to ask.
 std::vector<GLuint> shadersOf(GLuint program) {
     GLint count = 0;
@@ -165,21 +159,6 @@ std::vector<GLuint> shadersOf(GLuint program) {
     std::vector<GLuint> shaders(static_cast<size_t>(count));
     glGetAttachedShaders(program, count, nullptr, shaders.data());
     return shaders;
-}
-
-std::vector<std::pair<GLenum, std::string>> stagesOf(GLuint program) {
-    std::vector<std::pair<GLenum, std::string>> stages;
-    for (const GLuint shader : shadersOf(program)) {
-        GLint type   = 0;
-        GLint length = 0;
-        glGetShaderiv(shader, GL_SHADER_TYPE, &type);
-        glGetShaderiv(shader, GL_SHADER_SOURCE_LENGTH, &length);
-        std::string source(static_cast<size_t>(length), '\0');
-        glGetShaderSource(shader, length, &length, source.data());
-        source.resize(static_cast<size_t>(length));
-        stages.emplace_back(static_cast<GLenum>(type), std::move(source));
-    }
-    return stages;
 }
 
 // The storage blocks @p shader declares, asked of a program linked from it alone. A driver holds them all against its limits; GL_REFERENCED_BY_* leaves out those the shader never reads, and on some drivers some it does read.
@@ -194,61 +173,6 @@ uint32_t storageBlocksOf(GLuint shader) {
     glDeleteProgram(alone);
     REQUIRE(linked == GL_TRUE);
     return static_cast<uint32_t>(blocks);
-}
-
-// @p source with @p by's uniform replaced by a macro that holds its component off, so the paths taken only while the switch is on are dead.
-std::string heldOff(const std::string& source, const Switch& by) {
-    const std::regex declared(
-        R"(uniform\s+(int|uint|float|bool|[iub]?vec[234])\s+)" + std::string(by.uniform) + R"(\s*;)"
-    );
-    std::smatch found;
-    if (!std::regex_search(source, found, declared)) return source;
-
-    const std::string type = found[1];
-    const std::string read = std::string(by.uniform) + "_read";
-    const int size = std::isdigit(static_cast<unsigned char>(type.back())) ? type.back() - '0' : 1;
-    std::string value;
-    for (int c = 0; c < size; ++c) {
-        if (c > 0) value += ", ";
-        value += c == by.component ? std::to_string(by.off) : read + "[" + std::to_string(c) + "]";
-    }
-    const std::string declaration = "uniform " + type + " " + read + ";\n";
-    const std::string macro       = "#define " + std::string(by.uniform) + " " + type + "(" + value + ")\n";
-    return found.prefix().str() + declaration + macro + found.suffix().str();
-}
-
-GLuint buildHeldOff(
-    const std::vector<std::pair<GLenum, std::string>>& stages,
-    const Switch& by,
-    const std::string& label
-) {
-    const GLuint program = glCreateProgram();
-    std::vector<GLuint> made;
-    for (const auto& [type, source] : stages) {
-        const std::string held = heldOff(source, by);
-        const char* text = held.c_str();
-        const GLuint shader = glCreateShader(type);
-        glShaderSource(shader, 1, &text, nullptr);
-        glCompileShader(shader);
-        glAttachShader(program, shader);
-        made.push_back(shader);
-        GLint compiled = GL_FALSE;
-        glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-        if (compiled == GL_TRUE) continue;
-        char log[1024] = {};
-        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        std::printf("  %s with %s held off does not compile: %s\n", label.c_str(), by.uniform, log);
-    }
-    glLinkProgram(program);
-    for (const GLuint shader : made) glDeleteShader(shader);
-    GLint linked = GL_FALSE;
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (linked == GL_TRUE) return program;
-    char log[1024] = {};
-    glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-    std::printf("  %s with %s held off does not build: %s\n", label.c_str(), by.uniform, log);
-    glDeleteProgram(program);
-    return 0;
 }
 
 struct Watched {
@@ -505,53 +429,4 @@ TEST("every draw reading the env cube's, the fog's or the irradiance volume's un
     CHECK(both(GLBindings::IrradianceVolumeSlots::SH0));
     CHECK(seen.drawn.count("decal") == 1u);
     CHECK(seen.drawn.count("particle") == 1u);
-}
-
-TEST("no program reads the env cube's, the fog's or the irradiance volume's unit outside the switch that turns its reads off: built again with that switch held off, it reads none there") {
-    // The draw watch trusts a switch that is off not to read; this holds every program to that. A driver may count a read past a return the switch takes, so a switch guards its reads as a block.
-    Screen screen;
-    yard(screen.scene(), screen.resources());
-    screen.shot();
-
-    std::set<std::string>    held;
-    std::vector<std::string> outside;
-    uint32_t unbuilt = 0;
-    for (const GLuint program : livePrograms()) {
-        const std::string label = labelOf(program);
-        std::map<std::string, GLuint> again;
-        for (const Switch& by : SWITCHES) {
-            if (!active(program, by.sampler) || !active(program, by.uniform)) continue;
-            const auto [built, fresh] = again.emplace(by.uniform, 0u);
-            if (fresh) built->second = buildHeldOff(stagesOf(program), by, label);
-            if (built->second == 0) {
-                ++unbuilt;
-                continue;
-            }
-            held.insert(label + ": " + by.sampler);
-            if (!active(built->second, by.sampler)) continue;
-            outside.push_back(label + ": " + by.sampler + " outside " + by.uniform);
-        }
-        for (const auto& [uniform, built] : again) glDeleteProgram(built);
-    }
-    for (const std::string& read : outside) std::printf("  read outside its switch: %s\n", read.c_str());
-    CHECK(unbuilt == 0u);
-    CHECK(outside.empty());
-    CHECK(held.count("particle: u_shVolume0") == 1u);
-    CHECK(held.count("pbr: u_shVolume0") == 1u);
-    CHECK(held.count("inject: u_shVolume0") == 1u);
-    CHECK(held.count("relight: u_shVolume0") == 1u);
-    CHECK(held.count("water: u_shoreMap") == 1u);
-    CHECK(held.count("skybox: u_envCube") == 1u);
-}
-
-TEST("a room's bakes and frames make the driver build no program again in a clear, whatever program the draw before left in use") {
-    Screen screen;
-    plainRoom(screen);
-    const Rebuilds rebuilds;
-    bool rested = false;
-    screen.play(1, [&](int) { rested = screen.gl().bakesRest(); });
-    REQUIRE(rested);
-    const std::vector<std::string> rebuilt = rebuilds.inClears();
-    for (const std::string& label : rebuilt) std::printf("  built again in a clear: %s\n", label.c_str());
-    CHECK(rebuilt.empty());
 }

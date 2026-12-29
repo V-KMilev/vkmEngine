@@ -32,6 +32,7 @@
 #include "io/project/roots.h"
 #include "io/json/json_file.h"
 #include "io/json/json_number.h"
+#include "io/json/reflect_json.h"
 #include "io/scene/scene_components.h"
 #include "io/scene/scene_serializer.h"
 #include "io/scene/unread_keys.h"
@@ -156,9 +157,10 @@ ReadPrefab readPrefab(const std::string& path) {
     // Once for each read of the file, not for each instance.
     SceneSerializer::UnreadKeys unread;
     SceneSerializer::collectUnreadBlocks(doc, DOCUMENT_KEYS, unread);
-    for (const json& entry : doc.at("entities")) {
-        const auto components = entry.find("components");
-        if (components != entry.end()) SceneSerializer::collectUnread(*components, unread);
+    const json& entities = doc.at("entities");
+    for (size_t i = 0; i < entities.size(); ++i) {
+        const auto components = entities[i].find("components");
+        if (components != entities[i].end()) SceneSerializer::collectUnread(*components, uidAt(entities, i), unread);
     }
     SceneSerializer::warnUnread(unread, path.c_str());
 
@@ -177,6 +179,7 @@ std::string driftMessage(const std::string& what, const PrefabOverride& o, const
 
 // Whether the loader reads the value as a field of this shape (componentShape).
 bool fitsShape(const json& shape, const json& value) {
+    if (const json* names = ReflectJson::enumNames(shape)) return ReflectJson::isOneOf(*names, value);
     if (shape.is_number()) return value.is_number();
     if (shape.type() != value.type()) return false;
 
@@ -243,9 +246,9 @@ json applyOverrides(
             continue;
         }
 
-        // A field whose type has changed would throw in the loader, and the whole instance would be lost.
+        // A field whose type has changed would throw in the loader, and the whole instance would be lost. An unknown name would read as the default, and hide the prefab's own value.
         if (!fitsShape(shape->at(o.field), value)) {
-            report("type does not match the field's");
+            report("the field cannot hold this value");
             continue;
         }
 

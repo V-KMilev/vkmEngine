@@ -10,7 +10,7 @@
 
 #include "vkm_opengl/buffer/readback_buffer.h"
 #include "vkm_opengl/buffer/buffer.h"
-#include "vkm_opengl/shader/compute_shader.h"
+#include "vkm_opengl/shader/shader.h"
 #include "vkm_opengl/target/frame_buffer.h"
 
 #include "editor/gl_studio.h"
@@ -32,7 +32,6 @@
 #include "resource/asset/texture_params.h"
 
 namespace Vkm::OpenGL {
-    class Shader;
     class Texture;
 }
 
@@ -58,7 +57,7 @@ struct PreviewScene {
 /**
  * @brief Renders editor previews offscreen: a material on a shape, a mesh, a model's meshes.
  *
- * A request's meshes stand in the studio's room (GLStudio) with a pool of light and a contact shadow under them, or in the scene's sky and sun with no ground. They draw through drawLit into an HDR target at twice the picture's size, are tonemapped by the project's operator, then are laid over the backdrop and reduced into the key's own texture (shaders/opengl/editor/stage). It rebinds the camera UBO and lights SSBO, so it runs outside the frame's passes. Its programs and targets are built on the first request.
+ * A request's meshes stand in the studio's room (GLStudio) with a pool of light and a contact shadow under them, or in the scene's sky and sun with no ground. They draw through drawLit into an HDR target at twice the picture's size, are tonemapped by the project's operator, then are laid over the backdrop and reduced into the key's own texture (shaders/opengl/editor/stage). It rebinds the camera UBO and lights SSBO, so it runs outside the frame's passes. Its programs are made with the backend, so a loading screen waits for them, and its targets on the first request.
  */
 class GLPreview {
     public:
@@ -211,10 +210,8 @@ class GLPreview {
          */
         Entry& ensureEntry(uint64_t key, uint32_t width, uint32_t height, bool levels);
 
-        /**
-         * @brief Builds the programs and the targets every request shares, at the first render(), where a live GL context is sure.
-         */
-        void init();
+        /// Makes the targets that every request shares, unless they are there.
+        void ensureTargets();
 
         /**
          * @brief Mirrors @p req's assets onto the GPU and lists them as the objects to draw, opaque apart from transparent.
@@ -310,11 +307,11 @@ class GLPreview {
         static constexpr uint32_t GROUND_SIZE = 256;  ///< The contact shadow's edge, in texels.
 
     private:
-        std::unique_ptr<Vkm::OpenGL::Shader> m_composite;  ///< The scene's tonemap, built to write the scene's alpha too.
-        std::unique_ptr<Vkm::OpenGL::Shader> m_stage;      ///< Backdrop, floor and shadow, and the asset over them.
-        std::unique_ptr<Vkm::OpenGL::Shader> m_blur;       ///< One direction of the contact shadow's blur.
-        std::unique_ptr<Vkm::OpenGL::Shader> m_swatch;     ///< A texture's picture.
-        std::unique_ptr<GLScreenTriangle>    m_tri;        ///< The fullscreen draws.
+        Vkm::OpenGL::Shader m_composite;  ///< The scene's tonemap, built to write the scene's alpha too.
+        Vkm::OpenGL::Shader m_stage;      ///< Backdrop, floor and shadow, and the asset over them.
+        Vkm::OpenGL::Shader m_blur;       ///< One direction of the contact shadow's blur.
+        Vkm::OpenGL::Shader m_swatch;     ///< A texture's picture.
+        GLScreenTriangle    m_tri;        ///< The fullscreen draws.
 
         GLStudio m_studio;  ///< The room and lights of every backdrop but the scene's sky.
 

@@ -27,6 +27,7 @@
           "backAction": "",
           "pausesGame": false,
           "referenceHeight": 1080.0,
+          "referenceWidth": 0.0,
           "sortOrder": 0,
           "toggleAction": ""
         }

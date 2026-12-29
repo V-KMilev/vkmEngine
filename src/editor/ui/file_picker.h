@@ -78,12 +78,12 @@ class FilePicker {
         bool draw(std::string& outPath, const PictureFn& picture = nullptr);
 
         /**
-         * @brief Draw a row for a path that is picked and never typed, with Pick... and Clear buttons.
+         * @brief Draw a row for a path that is picked and never typed, with a folder that opens the picker and a cross that clears the path.
          *
          * One picker can serve several rows, each in an ImGui id scope of its own. The row that opened it receives the pick, so it must be drawn every frame.
          *
-         * @param path    Relative to the project's root. Written by a pick or by Clear.
-         * @param options What the picker lists when Pick... opens it.
+         * @param path    Relative to the project's root. Written by a pick or by the cross.
+         * @param options What the picker lists.
          * @param picture Gives the picture of a path, for the row and for the picker's tiles. Null for no pictures.
          * @return Whether @p path changed this frame.
          */
@@ -223,7 +223,7 @@ class FilePicker {
         std::string              m_searched;            ///< The search that m_view was made for.
         std::vector<uint8_t>     m_pictured;            ///< For each entry, whether its picture was ready when last asked for.
         int                      m_askFrom    = 0;      ///< The first entry that may ask for a new picture this frame.
-        ImGuiID                  m_row        = 0;      ///< The id of the Pick... button of the row that opened the picker, while it is open. 0 for none.
+        ImGuiID                  m_row        = 0;      ///< The id of the folder button of the row that opened the picker, while it is open. 0 for none.
 
         std::filesystem::path       m_folder;
         size_t                      m_folders    = 0;      ///< How many entries, at the start of a walk's list, are folders.

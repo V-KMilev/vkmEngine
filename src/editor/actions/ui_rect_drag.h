@@ -67,11 +67,11 @@ class UIRectDrag {
         /**
          * @brief Move or resize each element from what it was at the start.
          *
-         * @param ec         The frame.
-         * @param travel     How far the pointer has gone, in pixels of the viewport, with y down.
-         * @param viewHeight The height of the viewport, in its pixels.
+         * @param ec       The frame.
+         * @param travel   How far the pointer has gone, in pixels of the viewport, with y down.
+         * @param viewSize The viewport's, in its pixels.
          */
-        void move(EditorCoreContext& ec, glm::vec2 travel, float viewHeight) const;
+        void move(EditorCoreContext& ec, glm::vec2 travel, glm::vec2 viewSize) const;
 
         void end() { m_handle = RectHandle::None; }
 

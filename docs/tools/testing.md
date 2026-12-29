@@ -10,6 +10,7 @@ The tests are built with the engine, so a build is all you need. CTest runs them
 ctest --test-dir build                  # everything this machine can run
 ctest --test-dir build -L '^physics$'   # one part
 ctest --test-dir build -LE '^gpu$'      # all but the GPU's
+ctest --test-dir build -LE '^play$'     # all but the whole games
 ./build/bin/vkm_engine_tests "physics: a chain hangs at its length"
 ```
 
@@ -18,22 +19,27 @@ Each test is a ctest of its own, named `<area>: <promise>`. The area is the sour
 | Runs | Tests | Needs |
 |------|-------|-------|
 | `vkm_engine_tests` | every part but what the GPU draws, `tests/<area>/<topic>.cpp`, and the backend's parts that need no device, `tests/backend/<api>/` | the art that Git LFS holds; no GPU or display |
-| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
+| `vkm_e2e_tests` | the hosts, the examples and a package, run as a user runs them, `tests/e2e/`, and whole games of the examples, `tests/play/`, all labeled `e2e` | the art that Git LFS holds, and the hosts and the examples' modules, which it is built after; no GPU or display |
 | `vkm_render_tests` | what the GPU draws, `tests/render/opengl/`, labeled `gpu` | an EGL device |
 | `tests/cli/*.py` | `tools/vkm`, the installer for Linux and the start of the engine's configure, run as a user runs them | Python |
 | `tests/docs/check_docs.py` | `docs: the docs and the tree agree` | Python and Git |
 | `vkm_physics_hash` | `determinism:` the stress project ends in the recorded state at 1, 2 and 3 steps a frame, and on pools of 0, 1 and 2 workers and a game's | no GPU or display |
-| `vkm_<library>_tests` | each library's own tests | an EGL device for a part of vkmOpenGL's |
+
+A library under `modules/` that is the engine's own has its tests in its own repository, and they run there alone. Its `CONTRIBUTING.md` says how.
 
 ### How a test is written
 
 [Add a test](../recipes/add-a-test.md) writes one, step by step, and lists the stages that a test may stand on, from one system to a server with its clients. Each test runs in a process of its own, with a scratch folder of its own. These facts come up later:
 
 - **A project of the test's own:** `openProject()` makes an empty one in the scratch folder (`tests/harness/projects.h`).
-- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change.
+- **A project of the tree:** `openTreeProject()` opens it without its module, because the test binary is a module itself, and its behaviors could share a name with the project's. A test names only the projects in `tests/projects/`, which are built with the tests and never installed or packaged. It names no example, because an example is free to change. Only `tests/play/` does.
 - **A gameplay module:** `tests/fixture/` holds the ones that the script tests load.
 - **A test that this machine cannot run** calls `skip()`.
 - **A wait for what takes its own time**, such as a read on a worker or another program, is `WAIT_FOR(condition)`. It has no limit and says what it waits for, so ctest's `--timeout` ends a test that waits for what never comes. Work done between two looks goes in a named lambda, whose name is what it says.
+
+### Whole games
+
+`tests/play/` plays the examples by their keys and their menus, from the first screen to the last, and holds them to the rules that their READMEs promise. A game's rule and its test change together. Light the Town is walked along ways that are written down (`tests/play/lamplighter.cpp`), as its lamps stand still. In Paintball a server and its players run in step in one process, each player hunts the others, and a referee looks at every one of them after every frame (`tests/play/referee.h`). Its rules are the same on every system, so its rounds are played on Linux only.
 
 ### Tests of the picture
 

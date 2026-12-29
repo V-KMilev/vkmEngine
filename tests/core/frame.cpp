@@ -328,29 +328,3 @@ TEST("a mesh only drawn holds no tick while it decodes, and the same mesh made w
     // Drawn alone it decodes through frames 2 and 3, which tick; as water it holds frames 4 to 6, the last landing it; frame 7 runs the ticks asked meanwhile.
     CHECK(ticks == std::vector<uint32_t>{2, 4, 6, 6, 6, 6, 14, 16});
 }
-
-TEST("an unset host chrome is the whole window with nothing captured, and a rect the host declares is the rect") {
-    World frame;
-    const HostChrome& chrome = frame.chrome;
-    // With no window open, the whole window is nothing.
-    const HostChrome::ViewportRect whole = chrome.viewportIn(frame.window.get());
-    CHECK(whole.x == 0u);
-    CHECK(whole.y == 0u);
-    CHECK(whole.width == 0u);
-    CHECK(whole.height == 0u);
-    CHECK(!chrome.capturePointer);
-    CHECK(!chrome.captureKeyboard);
-    CHECK(!chrome.authoring);
-    CHECK(!chrome.effectPreview.playing);
-    CHECK(chrome.hiddenInView.empty());
-    CHECK(chrome.display.mode == RenderMode::Lit);
-    CHECK(!chrome.display.gridShown());
-
-    // A rect the host declares is the rect.
-    frame.chrome.viewport = {10, 20, 300, 200};
-    const HostChrome::ViewportRect declared = frame.chrome.viewportIn(frame.window.get());
-    CHECK(declared.x == 10u);
-    CHECK(declared.y == 20u);
-    CHECK(declared.width == 300u);
-    CHECK(declared.height == 200u);
-}

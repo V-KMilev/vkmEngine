@@ -324,7 +324,7 @@
           "friction": 0.5,
           "gravityScale": 1.0,
           "layer": 1,
-          "linearDamping": 0.01,
+          "linearDamping": 0.5,
           "linearVelocity": [
             0.0,
             0.0,

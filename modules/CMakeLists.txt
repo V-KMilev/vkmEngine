@@ -9,21 +9,12 @@ target_compile_definitions(glm INTERFACE
     GLM_FORCE_XYZW_ONLY
 )
 
-# A library's suite runs in the engine's ctest, in every tree but a shipping one.
-if(VKM_SHIPPING)
-    set(_vkm_library_tests OFF)
-else()
-    set(_vkm_library_tests ON)
-endif()
-
-# First, because every suite runs on it.
-if(_vkm_library_tests)
-    set(VKM_TEST_BUILD_TESTS ON CACHE BOOL "" FORCE)
+# The engine's tests run on it. A library's own suite is built in the library's repository alone.
+if(NOT VKM_SHIPPING)
     add_subdirectory(vkmTest)
 endif()
 
 set(VKM_LOG_ASSERTS ${VKM_ASSERTS} CACHE BOOL "" FORCE)
-set(VKM_LOG_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmLog)
 
 # Before the libraries that profile through its client. On localhost alone, so a game that carries it opens no port to the network.
@@ -44,17 +35,13 @@ endif()
 # Shared, because a static one absorbed into the shared engine would be defined twice in a target that also links ImGui, a link error on Windows.
 set(GLFW_LIBRARY_TYPE SHARED CACHE STRING "" FORCE)
 set(VKM_PLATFORM_PROFILER ${VKM_PROFILER} CACHE BOOL "" FORCE)
-set(VKM_PLATFORM_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmPlatform)
 
-set(VKM_AUDIO_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmAudio)
 
-set(VKM_NETWORK_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmNetwork)
 
 set(VKM_PHYSICS_PROFILER ${VKM_PROFILER} CACHE BOOL "" FORCE)
-set(VKM_PHYSICS_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmPhysics)
 
 # A header library's implementation is compiled once, by a unit of its own here.
@@ -74,7 +61,6 @@ target_include_directories(stb_truetype SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 
 # vkmOpenGL's error check reads GL's queue after every call, a round trip to the driver, so only a Debug build has it.
 set(VKM_OPENGL_CHECKS "$<CONFIG:Debug>" CACHE STRING "" FORCE)
-set(VKM_OPENGL_BUILD_TESTS ${_vkm_library_tests} CACHE BOOL "" FORCE)
 add_subdirectory(vkmOpenGL)
 
 add_subdirectory(json SYSTEM)

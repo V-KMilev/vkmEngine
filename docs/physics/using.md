@@ -50,7 +50,7 @@ To put a body somewhere instead of moving it there, call `teleport` with a place
 
 A `Collider` does nothing without a `Rigidbody` on the same entity. It is one or more parts in the entity's frame. Each part is a `Box`, a `Capsule`, a `Mesh` or a `Terrain`. The Inspector shows the values of each. Add Part puts a new one last, and where there are several, each has a cross that takes it out.
 
-- **The `Transform`'s scale does not count.** When you scale an entity in the editor, the editor writes the new sizes into the parts. Only a parent scaled to 0 on an axis counts: a dynamic body under it waits, and neither moves nor touches anything, until that axis has a size again.
+- **The `Transform`'s scale does not count.** When you scale an entity in the editor, the editor writes the new sizes into the parts. Only a parent scaled to nothing, or nearly so, counts. A dynamic body waits while an axis of a parent above it is at 0, or while the thinnest axes of all of them, multiplied together, come to less than about 1/2,900. It then neither moves nor touches anything, and goes on from where it was once that axis has a size again. A dynamic body that spins under a parent scaled more on one axis than on another is turned too far in a tick, so give such a parent the same scale on all three.
 - **A mesh part meets boxes and capsules, never another mesh.** So a mesh is for walls and floors, and the physics takes no `Dynamic` body that has one. For a body that falls, fill the mesh with boxes: the editor's [Fit to Mesh](../editor/using.md#the-view) does that.
 - **A terrain part** collides with the ground of the entity's terrain, as it is drawn.
 - **A trigger** (`isTrigger`) never notices a static body, or it would report the floor. One made of a mesh is hollow: it notices what touches its surface, not what is wholly inside. Make a zone of boxes and capsules.
@@ -131,7 +131,8 @@ A behavior hears of its own entity's contacts through its hooks, such as `onColl
 - The events of a tick come in the same order on every computer.
 - They are queued, so a listener runs after the tick and never while the bodies move ([events](../core/events.md)).
 - A tick that a client runs again for the network sends no events a second time.
-- A very fast body can pass through a dynamic body or a trigger with no event. The physics looks for what touches where the bodies are as a step begins, so it misses them once the body moves farther in a step than the two are thick. Static and kinematic bodies stop it all the same. Shoot a bullet with `cast` instead ([queries](#queries)), with `hitTriggers` in its filter to meet triggers too.
+- A trigger notices a body that crosses it within one tick, however fast: Began comes in that tick and Ended in the next. What the physics does not move itself is not followed: a kinematic body, and on a client whatever the server moves. Such a body can still cross a trigger with no event, and one that is a trigger, such as a swung blade, can pass a slow body. A trigger that spins fast can miss what only brushes its edge.
+- A very fast body can pass through a dynamic body with no event. The physics looks for what touches there only where the bodies are as a step begins, so it misses the other once the body moves farther in a step than the two are thick. Static and kinematic bodies stop it all the same. Shoot a bullet with `cast` instead ([queries](#queries)), with `hitTriggers` in its filter to meet triggers too.
 
 To see the contacts, play in the editor and turn on **Contacts** under View > Show. After **Eject** they show without that.
 

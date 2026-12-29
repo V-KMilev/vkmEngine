@@ -1,22 +1,29 @@
 // A game's own files, such as a player's settings or a save, and the JSON files they are written as.
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
+
+#include "vkm_platform/threading/thread_pool.h"
 
 #include "base/reflect/enum_names.h"
 #include "base/reflect/reflect.h"
 #include "io/json/json_file.h"
 #include "io/json/own_file.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 
 #include "harness/check.h"
 #include "harness/projects.h"
 #include "harness/scratch.h"
+#include "harness/workers.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
@@ -224,10 +231,60 @@ TEST("an own file is written whole or not at all") {
     const std::filesystem::path blocked = folder / "slot2.json";
     std::filesystem::create_directories(blocked);
     CHECK(!writeOwnFile(blocked, {{"level", 6}}));
+    CHECK(countInLog("cannot publish") == 1);
     CHECK(std::filesystem::is_directory(blocked));
     int entries = 0;
     for (const auto& entry : std::filesystem::directory_iterator(folder)) entries += entry.path() != blocked;
     CHECK(entries == 1);
+}
+
+TEST("a save is there when the call returns, and a worker flushes it afterwards, saying nothing about one that is deleted by then") {
+    const fs::path file = scratch() / "save.json";
+    HeldWorkers held;
+    REQUIRE(writeOwnFile(file, {{"level", 3}}));
+    CHECK(readOwnFile(file)["level"] == 3);
+    CHECK(Vkm::Platform::runQueued());
+    CHECK(!Vkm::Platform::runQueued());
+
+    REQUIRE(writeOwnFile(file, {{"level", 4}}));
+    fs::remove(file);
+    CHECK(Vkm::Platform::runQueued());
+    CHECK(!fs::exists(file));
+    CHECK(countInLog("flush") == 0);
+}
+
+TEST("the worker flushes the very file that was saved") {
+    const fs::path file = scratch() / "save.json";
+    HeldWorkers held;
+    REQUIRE(writeOwnFile(file, {{"level", 3}}));
+    // One that cannot be opened is named in the log.
+    fs::permissions(file, fs::perms::none, fs::perm_options::replace);
+    const bool opens = std::ofstream(file, std::ios::app).is_open();
+    CHECK(Vkm::Platform::runQueued());
+    fs::permissions(file, fs::perms::owner_all, fs::perm_options::replace);
+    if (opens) skip("this user opens every file");
+    CHECK(countInLog("Cannot open '" + file.string() + "' to flush it") == 1);
+}
+
+TEST("a save, and a damaged one that is kept, are tried again on Windows for as long as the file stays open in another program") {
+#if defined(_WIN32)
+    using Clock = std::chrono::steady_clock;
+    const fs::path file = scratch() / "save.json";
+    writeText(file, "{ half");
+    const std::ifstream reading(file);
+    REQUIRE(reading.is_open());
+
+    Clock::time_point began = Clock::now();
+    CHECK(readOwnFile(file).empty());
+    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
+
+    began = Clock::now();
+    CHECK(!writeOwnFile(file, {{"level", 4}}));
+    CHECK(Clock::now() - began >= WholeFileWrite::PATIENCE);
+    CHECK(readText(file) == "{ half");
+#else
+    skip("only Windows keeps an open file from being replaced");
+#endif
 }
 
 TEST("a JSON file that would hold text that is not UTF-8 is not written, said, and the one there is left") {

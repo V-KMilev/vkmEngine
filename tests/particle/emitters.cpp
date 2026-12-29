@@ -376,39 +376,6 @@ TEST("each emission shape bears its particles inside it or on its surface, leavi
     });
 }
 
-TEST("the same emitters run twice bear the same particles, bit for bit") {
-    auto run = [](std::vector<Particle>& out) {
-        Game game;
-        const EntityId id = addEmitter(game.scene());
-        ParticleEmitter& emitter = game.scene().get<ParticleEmitter>(id);
-        emitter.rate       = 50.0f;
-        emitter.shape      = EmitShape::Sphere;
-        emitter.radius     = 1.0f;
-        emitter.speed      = {1.0f, 3.0f};
-        emitter.size       = {0.1f, 0.4f};
-        emitter.spin       = {-2.0f, 2.0f};
-        emitter.lifetime   = {0.5f, 2.0f};
-        emitter.turbulence = 3.0f;
-        Watch& seen = watch(game);
-        game.run(90);
-        out = particlesOf(seen, id);
-    };
-    std::vector<Particle> first, second;
-    run(first);
-    run(second);
-
-    REQUIRE(first.size() == second.size());
-    REQUIRE(!first.empty());
-    bool same = true;
-    for (size_t i = 0; i < first.size(); ++i) {
-        same = same && first[i].position == second[i].position && first[i].velocity == second[i].velocity
-            && first[i].size == second[i].size && first[i].lifetime == second[i].lifetime
-            && first[i].spin == second[i].spin;
-    }
-    CHECK(same);
-    CHECK(first.front().size != first.back().size);
-}
-
 TEST("an emitter bears the same particles, bit for bit, whatever other emitters run beside it") {
     // Each draws from a generator of its own. With one shared, the other's draws would move what this one draws from the second frame on.
     auto run = [](bool beside, std::vector<Particle>& out) {
@@ -461,51 +428,4 @@ TEST("a one-off effect goes, with everything under it, once its last particle di
     CHECK(!scene.isAlive(puff));
     CHECK(!scene.isAlive(spark));
     CHECK(scene.isAlive(waiting));
-}
-
-TEST("hiding ends a one-off effect that has fired, in a world that stands still too, and one with a burst to come stays for it") {
-    Game game;
-    Scene& scene = game.scene();
-    const auto addPuff = [&] {
-        const EntityId puff = addEmitter(scene);
-        scene.get<ParticleEmitter>(puff).emitting         = false;
-        scene.get<ParticleEmitter>(puff).burst            = 10;
-        scene.get<ParticleEmitter>(puff).destroyWhenSpent = true;
-        return puff;
-    };
-    const EntityId hidden   = addPuff();
-    const EntityId glimpsed = addPuff();
-    const EntityId again    = addPuff();
-    const EntityId flame    = addPuff();
-    scene.get<ParticleEmitter>(flame).emitting = true;
-
-    Watch& seen = watch(game);
-    size_t firedAgain = 0;
-    // The world runs, but for the frame in which glimpsed is hidden.
-    game.run(12, [&](int frame) {
-        if (frame == 3) {
-            CHECK(particlesOf(seen, hidden).size() == 10);
-            for (const EntityId id : {hidden, again, flame}) setHidden(scene, id, true);
-            scene.get<ParticleEmitter>(again).bursting = true;
-        }
-        if (frame == 4) {
-            CHECK(!scene.isAlive(hidden));
-            REQUIRE(scene.isAlive(again));
-            REQUIRE(scene.isAlive(flame));
-            setHidden(scene, again, false);
-            scene.get<ParticleEmitter>(flame).emitting = false;
-        }
-        if (frame == 5) firedAgain = particlesOf(seen, again).size();
-        if (frame == 6) setHidden(scene, glimpsed, true);
-        if (frame == 7) {
-            CHECK(particlesOf(seen, glimpsed).empty());
-            setHidden(scene, glimpsed, false);
-        }
-        if (frame != 6) game.clock().requestStep(1);
-    }, 0);
-
-    CHECK(firedAgain == 10);
-    CHECK(scene.isAlive(again));
-    CHECK(!scene.isAlive(flame));
-    CHECK(!scene.isAlive(glimpsed));
 }

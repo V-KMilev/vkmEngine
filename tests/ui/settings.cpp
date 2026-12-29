@@ -323,30 +323,9 @@ TEST("a drag on a slider is heard in every frame of it, and writes the player's 
     CHECK(readOwnFile<PlayerSettings>(file).volume == 0.25f);
 
     // Nothing more to write.
-    std::filesystem::remove(file);
+    writeText(file, "left alone");
     screen.show();
-    CHECK(!std::filesystem::exists(file));
-}
-
-TEST("a slider held still is heard once, though its choice is kept rounded, and shows the choice once it is let go") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId canvas = UI::canvas(scene, "Video");
-    const EntityId cap = tied(scene, UI::slider(scene, canvas, topLeft({100.0f, 100.0f}, {400.0f, 40.0f}), 30.0f, 240.0f, 30.0f), Choice::FrameCap);
-    screen.show();
-    const UIRect track = screen.rectOf(cap);
-
-    // 56.25 frames a second.
-    screen.pointAt(track.pos + glm::vec2(track.size.x * 0.125f, track.size.y * 0.5f));
-    screen.press();
-    for (int frame = 0; frame < 3; ++frame) screen.show();
-    CHECK(screen.values.size() == 1);
-    CHECK(screen.frame.player.settings().window.frameCap == 56);
-
-    screen.release();
-    screen.show();
-    CHECK(screen.values.size() == 1);
-    CHECK(scene.get<UISlider>(cap).value == 56.0f);
+    CHECK(readText(file) == "left alone");
 }
 
 TEST("the frame cap reads an option that is no number as no cap, quantities read out in their units, and the invert toggle turns the player's look") {

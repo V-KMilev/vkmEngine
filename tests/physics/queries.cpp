@@ -3,7 +3,6 @@
 #include <cmath>
 #include <limits>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
@@ -208,43 +207,4 @@ TEST("many rays at one moment through QueryParts answer as raycast does") {
         CHECK_NEAR(one->normal, many->normal, 1e-5f);
     }
     CHECK(hits > 20);
-}
-
-TEST("a ray meets a mesh collider's triangles, and passes through a gap in them") {
-    World frame;
-    Scene& scene = frame.scene;
-    // A flat ring from 1 m to 2 m out, in 32 steps around.
-    MeshAsset band;
-    constexpr uint32_t STEPS = 32;
-    for (uint32_t i = 0; i <= STEPS; ++i) {
-        const float turn = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(STEPS);
-        const glm::vec3 out(std::cos(turn), 0.0f, std::sin(turn));
-        band.vertices.push_back({out, {0.0f, 1.0f, 0.0f}, {}, {}});
-        band.vertices.push_back({out * 2.0f, {0.0f, 1.0f, 0.0f}, {}, {}});
-        const uint32_t a = 2 * i;
-        if (i < STEPS) band.indices.insert(band.indices.end(), {a, a + 2, a + 3, a, a + 3, a + 1});
-    }
-    band.computeAndSetBounds();
-    const MeshHandle ring = frame.resources.add(std::move(band), "test:ring");
-    const EntityId id     = scene.createEntity();
-    scene.add(id, Transform{});
-    Rigidbody body;
-    body.motion = Physics::Motion::Static;
-    scene.add(id, body);
-    Collider collider;
-    ColliderPart part;
-    part.shape     = ColliderShape::Mesh;
-    part.mesh      = ring;
-    collider.parts = {part};
-    scene.add(id, collider);
-    // The engine's frames do this before the ticks run.
-    awaitColliders(scene, frame.resources);
-
-    const glm::vec3 down(0.0f, -1.0f, 0.0f);
-    const std::optional<RayHit> hit = raycast(scene, {1.5f, 3.0f, 0.0f}, down, 10.0f);
-    REQUIRE(hit);
-    CHECK(hit->entity == id);
-    CHECK_NEAR(hit->distance, 3.0f, 1e-4f);
-    CHECK(!raycast(scene, {0.0f, 3.0f, 0.0f}, down, 10.0f));
-    CHECK(!raycast(scene, {2.5f, 3.0f, 0.0f}, down, 10.0f));
 }

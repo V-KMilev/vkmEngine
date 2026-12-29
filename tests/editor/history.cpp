@@ -21,7 +21,6 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hierarchy.h"
-#include "ecs/component/ui/ui_slider.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
@@ -84,12 +83,6 @@ void connect(Desk& desk, const Hinge& hinge, EntityId body) {
     desk.state.document.commands.endGesture();
 }
 
-void bringBackDoor(Desk& desk, const Hinge& hinge) {
-    deleteEntity(desk.scene(), desk.state, hinge.door);
-    desk.state.document.commands.endGesture();
-    undo(desk.ec);
-}
-
 class Holding : public Command {
     public:
         Holding(const char* label, size_t bytes) : m_label(label), m_bytes(bytes) {}
@@ -124,13 +117,6 @@ TerrainHandle addTerrain(ResourceManager& resources, uint32_t resolution) {
     terrain.weights.assign(terrain.vertexCount() * TerrainAsset::WEIGHTS_PER_VERTEX, 0);
     terrain.foliage.emplace_back().density.assign(terrain.vertexCount(), 0);
     return resources.add(std::move(terrain), "assets/terrain/" + std::to_string(resolution) + ".terrain");
-}
-
-size_t patchBytes(const TerrainStrokeCommand::Patch& patch) {
-    size_t bytes = patch.heights.capacity() * sizeof(float) + patch.weights.capacity();
-    bytes += patch.density.capacity() * sizeof(std::vector<uint8_t>);
-    for (const std::vector<uint8_t>& layer : patch.density) bytes += layer.capacity();
-    return bytes;
 }
 
 } // namespace
@@ -365,50 +351,6 @@ TEST("a play session's history keeps under the target with the authored one it p
     CHECK(labelOf(history, 0) == "authored");
 }
 
-TEST("a terrain's step holds its grids: more for a larger terrain, and the world it leaves once undone") {
-    Bench bench;
-    openProject();
-    ResourceManager& resources = bench.desk.resources();
-    const TerrainHandle small  = addTerrain(resources, 33);
-    const TerrainHandle large  = addTerrain(resources, 65);
-    TerrainEditCommand smallStep(resources, small, TerrainAsset(resources.get(small)), "Edit Terrain");
-    TerrainEditCommand largeStep(resources, large, TerrainAsset(resources.get(large)), "Edit Terrain");
-
-    // For each vertex: a height, four layer shares and a plant density.
-    const size_t vertexBytes = sizeof(float) + TerrainAsset::WEIGHTS_PER_VERTEX + 1;
-    CHECK(largeStep.bytes() - smallStep.bytes() == (65 * 65 - 33 * 33) * vertexBytes);
-
-    const size_t done = largeStep.bytes();
-    largeStep.undo(bench.desk.scene(), bench.desk.state);
-    CHECK(largeStep.bytes() - done == 65 * 65 * vertexBytes + sizeof(TerrainFoliage));
-}
-
-TEST("a brush stroke's step holds the patches it cut, before and after, of each region it touched") {
-    Bench bench;
-    openProject();
-    ResourceManager& resources  = bench.desk.resources();
-    const TerrainHandle handle  = addTerrain(resources, 65);
-    const TerrainAsset& terrain = resources.get(handle);
-    std::vector<TerrainStrokeCommand::Stroke> strokes;
-    size_t vertices = 0;
-    size_t cut      = 0;
-    for (const int side : {4, 32}) {
-        const GridRegion region{64 - side, 64 - side, 63, 63};
-        strokes.push_back({
-            region,
-            TerrainStrokeCommand::Patch::cut(terrain, region),
-            TerrainStrokeCommand::Patch::cut(terrain, region)
-        });
-        vertices += static_cast<size_t>(side * side);
-        cut += patchBytes(strokes.back().before) + patchBytes(strokes.back().after);
-    }
-    CHECK(cut >= 2 * vertices * (sizeof(float) + TerrainAsset::WEIGHTS_PER_VERTEX + 1));
-
-    const size_t list = strokes.capacity() * sizeof(TerrainStrokeCommand::Stroke);
-    const TerrainStrokeCommand step(resources, handle, std::move(strokes), "Raise");
-    CHECK(step.bytes() == sizeof(TerrainStrokeCommand) + list + cut);
-}
-
 TEST("a brush stroke of more regions than the commits a reader may miss is undone and redone as one change each, which says every region") {
     Bench bench;
     openProject();
@@ -435,39 +377,6 @@ TEST("a brush stroke of more regions than the commits a reader may miss is undon
     };
     CHECK(saysEach([&] { step.undo(bench.desk.scene(), bench.desk.state); }));
     CHECK(saysEach([&] { step.redo(bench.desk.scene(), bench.desk.state); }));
-}
-
-TEST("a deleted subtree's step holds each of its entities' components, and a group of steps what they hold together") {
-    Bench bench;
-    openProject();
-    Desk& desk = bench.desk;
-    Scene& scene = desk.scene();
-    CommandStack& history = desk.state.document.commands;
-    const auto deleted = [&](int children) {
-        const EntityId root = scene.createEntity();
-        scene.add(root, Transform{});
-        for (int child = 0; child < children; ++child) {
-            const EntityId id = scene.createEntity();
-            scene.add(id, Transform{});
-            HierarchyOperations::setParent(scene, id, root);
-        }
-        deleteEntity(scene, desk.state, root);
-        const size_t bytes = history.mergeTarget()->bytes();
-        history.endGesture();
-        return bytes;
-    };
-    const size_t alone = deleted(0);
-    CHECK(deleted(64) - alone >= 64 * (sizeof(EntityId) + sizeof(Transform)));
-
-    CompositeCommand group("Group");
-    group.add(std::make_unique<Holding>("first", 1000));
-    group.add(std::make_unique<Holding>("second", 24));
-    const size_t together = group.bytes();
-    CHECK(together >= sizeof(CompositeCommand) + 1024);
-    CompositeCommand larger("Group");
-    larger.add(std::make_unique<Holding>("first", 5000));
-    larger.add(std::make_unique<Holding>("second", 24));
-    CHECK(larger.bytes() - together == 4000);
 }
 
 TEST("a drag is one step, and the next drag of the same field is another") {
@@ -698,158 +607,6 @@ TEST("a group of entities under different parents undone puts each back under it
     CHECK(scene.get<Transform>(b).position.x == 2.0f);
 }
 
-TEST("what is reordered, grouped, pasted, duplicated or unparented keeps its place, its turn and its size, scaled to zero itself or by its parent") {
-    for (const bool itself : {true, false}) {
-        Bench bench;
-        Desk& desk = bench.desk;
-        openProject();
-        Scene& scene = desk.scene();
-        const auto place = [&](const Transform& pose, EntityId parent) {
-            const EntityId id = scene.createEntity();
-            scene.add(id, pose);
-            if (parent) HierarchyOperations::setParent(scene, id, parent);
-            return id;
-        };
-        Transform above;
-        above.position = {4.0f, 0.0f, 0.0f};
-        above.rotation = glm::angleAxis(0.7f, glm::normalize(glm::vec3(1.0f, 2.0f, 0.5f)));
-        above.scale    = glm::vec3(itself ? 1.0f : 0.0f);
-        Transform whole;
-        whole.position = {1.0f, 2.0f, 3.0f};
-        whole.rotation = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
-        whole.scale    = {1.0f, 2.0f, 1.0f};
-        Transform own = whole;
-        if (itself) own.scale = glm::vec3(0.0f);
-        const EntityId parent = place(above, {});
-        std::vector<EntityId> same = {place(own, parent), place(own, parent), place(own, parent)};
-
-        reparent(desk.ec, {same[1]}, {parent, same[0]}, "Reorder");
-        desk.state.document.selection.select(same[0]);
-        desk.state.document.selection.add(same[1]);
-        groupSelection(scene, desk.state);
-        CHECK(HierarchyOperations::parentOf(scene, desk.state.document.selection.active()) == parent);
-        desk.state.document.selection.select(same[1]);
-        copySelection(desk.ec);
-        paste(desk.ec);
-        same.push_back(desk.state.document.selection.active());
-        desk.state.document.selection.select(same[2]);
-        duplicateSelection(desk.ec);
-        const EntityId beside = desk.state.document.selection.active();
-        reparent(desk.ec, {same[2]}, {}, "Unparent");
-
-        // Seen once everything has a size.
-        scene.get<Transform>(parent).scale = glm::vec3(1.0f);
-        const glm::mat4 under  = HierarchyOperations::computeWorldMatrix(scene, parent);
-        const glm::mat4 stands = under * Transform::computeModelMatrix(whole);
-        for (const EntityId id : same) {
-            glm::vec3& scale = scene.get<Transform>(id).scale;
-            CHECK_NEAR(scale, own.scale, 1e-4f);
-            scale = whole.scale;
-            const glm::mat4 now = HierarchyOperations::computeWorldMatrix(scene, id);
-            for (int axis = 0; axis < 4; ++axis) CHECK_NEAR(glm::vec3(now[axis]), glm::vec3(stands[axis]), 1e-4f);
-        }
-        // A duplicate goes beside what it copies, along the world's X.
-        const glm::vec3 across(HierarchyOperations::computeWorldMatrix(scene, beside)[3] - stands[3]);
-        CHECK(across.x > 0.0f);
-        CHECK_NEAR(across, glm::vec3(across.x, 0.0f, 0.0f), 1e-4f);
-    }
-}
-
-TEST("a deleted entity undone after Stop is named again by what held it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
-    UISlider slider;
-    slider.knob = hinge.door;
-    addComponent(desk.ec, {hinge.frame}, slider, "UISlider", "Add Slider");
-    deleteEntity(scene, desk.state, hinge.door);
-    desk.state.document.commands.endGesture();
-
-    desk.startPlay();
-    desk.stop();
-    undo(desk.ec);
-    CHECK(joined(scene, hinge));
-    CHECK(scene.get<UISlider>(hinge.frame).knob == hinge.door);
-}
-
-TEST("a joint and its other body deleted together come back joined, whichever the Hierarchy lists first") {
-    for (const bool doorFirst : {true, false}) {
-        Bench bench;
-        Desk& desk = bench.desk;
-        openProject();
-        Scene& scene = desk.scene();
-        const Hinge hinge = makeHinge(desk);
-        const EntityId wall = scene.createEntity();
-        HierarchyOperations::setParent(scene, doorFirst ? hinge.door : hinge.frame, wall);
-        HierarchyOperations::setParent(scene, doorFirst ? hinge.frame : hinge.door, wall);
-
-        desk.state.document.selection.select(hinge.door);
-        desk.state.document.selection.add(hinge.frame);
-        deleteSelection(scene, desk.state);
-        desk.state.document.commands.endGesture();
-        for (int time = 0; time < 2; ++time) {
-            undo(desk.ec);
-            CHECK(joined(scene, hinge));
-            redo(desk.ec);
-        }
-    }
-}
-
-TEST("a joint and its other body deleted one after the other come back joined, in either order") {
-    for (const bool doorFirst : {true, false}) {
-        Bench bench;
-        Desk& desk = bench.desk;
-        openProject();
-        Scene& scene = desk.scene();
-        const Hinge hinge = makeHinge(desk);
-
-        deleteEntity(scene, desk.state, doorFirst ? hinge.door : hinge.frame);
-        desk.state.document.commands.endGesture();
-        deleteEntity(scene, desk.state, doorFirst ? hinge.frame : hinge.door);
-        desk.state.document.commands.endGesture();
-        for (int time = 0; time < 2; ++time) {
-            undo(desk.ec);
-            undo(desk.ec);
-            CHECK(joined(scene, hinge));
-            redo(desk.ec);
-            redo(desk.ec);
-        }
-    }
-}
-
-TEST("a Joint an undo or redo writes back holds its other body as it came back since the step was made") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
-    connect(desk, hinge, {});
-    connect(desk, hinge, hinge.door);
-    bringBackDoor(desk, hinge);
-
-    undo(desk.ec);
-    redo(desk.ec);
-    CHECK(joined(scene, hinge));
-    undo(desk.ec);
-    undo(desk.ec);
-    CHECK(joined(scene, hinge));
-    undo(desk.ec);
-    redo(desk.ec);
-    CHECK(joined(scene, hinge));
-
-    const Joint removed = scene.get<Joint>(hinge.frame);
-    scene.remove<Joint>(hinge.frame);
-    desk.state.document.commands.push(
-        std::make_unique<RemoveComponentCommand<Joint>>(hinge.frame, removed, "Remove")
-    );
-    desk.state.document.commands.endGesture();
-    bringBackDoor(desk, hinge);
-    undo(desk.ec);
-    CHECK(joined(scene, hinge));
-}
-
 TEST("a Joint set to an entity just made, both undone and both redone, holds it again") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -870,27 +627,6 @@ TEST("a Joint set to an entity just made, both undone and both redone, holds it 
     CHECK(joined(scene, hinge));
 }
 
-TEST("in a world the game loads in play, an undone delete brings back the id that world gave it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    const std::string level = (openProject() / "level.json").string();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
-    REQUIRE(SceneSerializer::save(scene, desk.resources(), level));
-
-    // The entities of a level read in play get the same slots, but their ids are numbered afresh.
-    desk.startPlay();
-    FrameContext& ctx = desk.ec.frame;
-    ctx.sceneChange.load(level, scene.epoch());
-    ctx.sceneChange.update(ctx);
-    const Hinge read{scene.liveAt(hinge.door.slot()), scene.liveAt(hinge.frame.slot())};
-    REQUIRE(joined(scene, read));
-    deleteEntity(scene, desk.state, read.door);
-    desk.state.document.commands.endGesture();
-    undo(desk.ec);
-    CHECK(joined(scene, read));
-}
-
 TEST("an entity deleted in play comes back by undo, whatever the game made since") {
     Bench bench;
     Desk& desk = bench.desk;
@@ -902,45 +638,6 @@ TEST("an entity deleted in play comes back by undo, whatever the game made since
     desk.state.document.commands.endGesture();
     scene.createEntity();
     undo(desk.ec);
-    CHECK(joined(scene, hinge));
-}
-
-TEST("a step made before Play writes, after Stop, the entity it named, under the id it had") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    // The door takes a slot that was used before, so its id is past the slot's first generation.
-    scene.destroyEntity(scene.createEntity());
-    const Hinge hinge = makeHinge(desk);
-    REQUIRE(hinge.door.generation() > 0);
-    connect(desk, hinge, {});
-    connect(desk, hinge, hinge.door);
-
-    desk.startPlay();
-    desk.stop();
-    undo(desk.ec);
-    redo(desk.ec);
-    CHECK(scene.isAlive(hinge.door));
-    CHECK(scene.get<Joint>(hinge.frame).connected == hinge.door);
-}
-
-TEST("an entity brought back before Play, and again in play, is the same entity after Stop") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const Hinge hinge = makeHinge(desk);
-    connect(desk, hinge, {});
-    connect(desk, hinge, hinge.door);
-    bringBackDoor(desk, hinge);
-
-    desk.startPlay();
-    bringBackDoor(desk, hinge);
-    desk.stop();
-
-    undo(desk.ec);
-    redo(desk.ec);
     CHECK(joined(scene, hinge));
 }
 

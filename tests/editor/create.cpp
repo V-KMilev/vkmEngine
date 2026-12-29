@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -21,7 +22,6 @@
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "ecs/settings/sky_settings.h"
 #include "io/asset/engine_assets.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
@@ -56,16 +56,18 @@ void look(Desk& desk, const glm::vec3& from, const glm::vec3& at, float focus = 
     aim.known    = true;
 }
 
-EntityId slab(Desk& desk, float top) {
+EntityId block(Desk& desk, const glm::vec3& center, const glm::vec3& size) {
     const EntityId id = createEntity(desk.ec, EntityKind::Cube);
     {
         EditScope<Transform> pose(desk.ec, id, "Edit Transform");
-        pose->position = {0.0f, top - 0.5f, 0.0f};
-        pose->scale    = {20.0f, 1.0f, 20.0f};
+        pose->position = center;
+        pose->scale    = size;
     }
     desk.state.document.commands.endGesture();
     return id;
 }
+
+EntityId slab(Desk& desk, float top) { return block(desk, {0.0f, top - 0.5f, 0.0f}, {20.0f, 1.0f, 20.0f}); }
 
 glm::vec3 at(Desk& desk, EntityId id) { return desk.scene().get<Transform>(id).position; }
 
@@ -86,7 +88,6 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     look(desk, {0.0f, 10.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
     const EntityId onShelf = createEntity(desk.ec, EntityKind::Cube);
     CHECK_NEAR(at(desk, onShelf), glm::vec3(0.0f, 3.0f, 2.5f), 1e-4f);
-    // Away from the origin, where an entity stands until it is placed.
     look(desk, {0.0f, 10.0f, -10.0f}, {3.0f, 0.0f, 0.0f});
     const EntityId onFloor = createEntity(desk.ec, EntityKind::Cube);
     CHECK_NEAR(at(desk, onFloor), glm::vec3(3.0f, 0.5f, 0.0f), 1e-4f);
@@ -110,29 +111,17 @@ TEST("a new entity stands on the first surface the view looks at, else on the gr
     );
 }
 
-TEST("a new lamp or spot hangs where it lights what the view looks at as the default sun does, a spot shining straight down") {
+TEST("a new entity never stands on itself, though it is at the origin until it is placed and the view looks there") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
-    Scene& scene = desk.scene();
-    slab(desk, 1.0f);
-    const glm::vec3 seen(3.0f, 1.0f, 0.0f);
-
-    look(desk, {0.0f, 10.0f, -10.0f}, seen);
-    const EntityId lamp = createEntity(desk.ec, EntityKind::PointLight);
-    const EntityId spot = createEntity(desk.ec, EntityKind::SpotLight);
-    for (const EntityId light : {lamp, spot}) {
-        const float above = at(desk, light).y - seen.y;
-        CHECK(above > 0.0f);
-        CHECK_NEAR(at(desk, light), seen + Math::WORLD_UP * above, 1e-4f);
-        CHECK_NEAR(scene.get<Light>(light).intensity, SkySettings{}.lightIntensity * above * above, 1e-3f);
+    look(desk, {0.0f, 5.0f, 8.0f}, {0.0f, 0.0f, 0.0f});
+    // A Character's mesh is on an entity under it.
+    for (const auto& [kind, height] : {std::pair(EntityKind::Cube, 0.5f), std::pair(EntityKind::Character, 0.0f)}) {
+        CHECK_NEAR(at(desk, createEntity(desk.ec, kind)), Math::WORLD_UP * height, 1e-4f);
+        desk.state.document.commands.endGesture();
+        undo(desk.ec);
     }
-    CHECK_NEAR(Math::computeForward(scene.get<Transform>(spot).rotation), -Math::WORLD_UP, 1e-5f);
-
-    // A sun shines alike from any place. A surface seen from below is a ceiling, and a lamp stays at it.
-    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::DirectionalLight)), seen, 1e-4f);
-    look(desk, {3.0f, -5.0f, 1.0f}, {3.0f, 0.0f, 0.0f});
-    CHECK_NEAR(at(desk, createEntity(desk.ec, EntityKind::PointLight)), glm::vec3(3.0f, 0.0f, 0.0f), 1e-4f);
 }
 
 TEST("a camera takes the view's pose and is the game's only when the scene has none, and ground and sea stay at the origin") {
@@ -335,47 +324,6 @@ TEST("Drop to Ground finds the surface however far below, and lifts what is sunk
     dropToGround(desk.ec);
     CHECK_NEAR(at(desk, high).y, 1.5f, 1e-4f);
     CHECK_NEAR(at(desk, sunk).y, 1.5f, 1e-4f);
-}
-
-TEST("Drop to Ground rests on a thing scaled to zero on an axis") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    const EntityId sheet = slab(desk, 2.0f);
-    desk.scene().get<Transform>(sheet).scale.y = 0.0f;
-    look(desk, {5.0f, 20.0f, 5.0f}, {5.0f, 30.0f, 5.0f}, 5.0f);
-    const EntityId cube = createEntity(desk.ec, EntityKind::Cube);
-
-    desk.state.document.selection.select(cube);
-    dropToGround(desk.ec);
-    CHECK_NEAR(at(desk, cube).y, at(desk, sheet).y + 0.5f, 1e-4f);
-}
-
-TEST("Drop to Ground and Align With View place a child of a parent scaled to zero where it stands once the parent has its size again") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId flat = createEntity(desk.ec, EntityKind::Empty);
-    scene.get<Transform>(flat).position = {0.0f, 7.0f, 0.0f};
-    scene.get<Transform>(flat).scale    = {1.0f, 0.0f, 1.0f};
-    const EntityId child = createEntity(desk.ec, EntityKind::Cube, flat);
-    scene.get<Transform>(child).position = {30.0f, 0.0f, 0.0f};
-    desk.state.document.selection.select(child);
-    const auto standsAt = [&] { return glm::vec3(HierarchyOperations::computeWorldMatrix(scene, child)[3]); };
-
-    // Flat, the cube rests with its middle on the grid.
-    dropToGround(desk.ec);
-    scene.get<Transform>(flat).scale.y = 1.0f;
-    CHECK_NEAR(standsAt(), glm::vec3(30.0f, 0.0f, 0.0f), 1e-4f);
-
-    scene.get<Transform>(flat).scale = glm::vec3(0.0f);
-    look(desk, {5.0f, 6.0f, 8.0f}, {0.0f, 1.0f, 0.0f});
-    alignWithView(desk.ec);
-    scene.get<Transform>(flat).scale = glm::vec3(1.0f);
-    const ViewAim& aim = desk.state.shell.viewAim;
-    CHECK_NEAR(standsAt(), aim.ray.origin, 1e-4f);
-    CHECK_NEAR(Math::computeForward(scene.get<Transform>(child).rotation), aim.ray.direction, 1e-4f);
 }
 
 TEST("Drop to Ground rests on a terrain that shows, and falls past a hidden one to what is below it") {

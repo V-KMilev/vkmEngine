@@ -46,6 +46,8 @@ A cooked file that does not read costs its asset. Where a cook is installed the 
 
 **Two processes may cook into one folder,** such as the editor and a game run from it. A cooked file is put in place whole, under a key of its inputs, so both make the same file. Each holds its own table and writes it whole, so a save first takes the rows the other saved since, except the ones it changed itself (`AssetFolder::save`). A process holds `cooked/table.lock` while it reads and writes the table, so no save comes between. It holds it too while it puts a cooked file in place, and leaves one that the other process put there first (`AssetFolder::putCooked`), because Windows lets nobody open a file while it is replaced.
 
+**A copy of an engine's file is made whole or not at all** (`AssetFolder::copyFileFrom`), its cooked files too. A file from an earlier copy that was stopped half way holds the start of the engine's file and no more. It is copied again, and any other file of that name is the project's own and stays.
+
 **What a cook could not make is remembered.** The row leaves the table, and the folder keeps the key that its files made for the rest of the session (`AssetFolder::fail`). It is cooked again once one of those files changes, appears or goes away (`AssetFolder::failsStill`), or at the next request when only the disk refused it. The table also keeps the name of each file whose cook left a part out (`isIncomplete`), because the rows of its other parts do not say so. The cook of a folder cooks such a file again in every run until it is whole.
 
 **An asset keeps the key of the cooked file it was last read from or saved as** (`Resource::cooked`). When the editor looks at the project's files, it reads an asset again where its row names another key, whichever load cooked that one. For a file that is cooked alone, such as a `.material` or a `.terrain`, `Cook::keyNow` makes the key from the file as it is, without a row.
@@ -70,11 +72,19 @@ A name whose asset is there means that asset, and its copy on the graphics card 
 
 `SceneSerializer::load` is a `SceneLoad` finished at once.
 
+## Putting a file in place
+
+What the engine writes whole goes into a temporary file beside its place, which then takes the name (`WholeFileWrite::putInPlace`). So it is with JSON, cooked files and copies of the engine's files.
+
+**On Windows a file that another program has open may refuse to be replaced.** The write then tries again until that program lets go, for as long as the longest frame that the game's clock makes up for (`Config::MAX_FRAME_ACCUMULATOR`). So a game that saves on the frame loses next to nothing of its world's time to a file that is held open for a moment. Each further file that stays held costs its world another such wait. A folder in the file's place and a file that is read-only are refused at once, and the log says which it was.
+
 ## ComponentSerializer
 
 One pair of templates saves and loads every reflected component, with no code for any one of them. The list of components is `VKM_SCENE_COMPONENTS` (`scene_components.h`). It only declares the types, so a file that names a key compiles no component. The saving and loading code of each component is compiled once, in the file of its folder in `io/scene/rows/`, and the files that walk the list only call it. A change to one component rebuilds its folder's file, not every file that saves or loads a scene.
 
 The templates are handed what a field may name. The `ResourceManager` turns a handle into a name and back. An `EntityNamer` and an `EntityResolver` do the same for an entity, because what an entity is called depends on the file: a scene names it by its slot, and a prefab by its place in the file.
+
+The keys and the enum names that a file has and this build does not read are gathered for the whole file, so that each is said once (`UnreadKeys`, `io/scene/unread_keys.h`). They are found by comparing each component and each behavior with its shape, which has every key that a save can write and the names of every enum (`ReflectJson::shapeOf`).
 
 A field that describes one session, such as `AudioSource::playing` or whether a body sleeps, is not reflected, so it is not saved.
 

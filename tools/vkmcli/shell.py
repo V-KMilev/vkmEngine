@@ -45,14 +45,39 @@ def show(cmd):
     note("+ " + " ".join(map(typed, cmd)))
 
 
+# The name of the event that asks one of the engine's programs to stop on Windows, up to the program's id. The engine's own is in stopEventName (modules/vkmPlatform/vkm_platform/detail/stop_event.h), and tests/cli compares the two.
+STOP_EVENT = "Local\\vkm-stop-"
+
+
+def set_stop_event(pid: int) -> bool:
+    """Set the event by which the program `pid` is asked to stop on Windows. Return False when it listens for none."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenEventW.restype = wintypes.HANDLE
+    kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.SetEvent.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    EVENT_MODIFY_STATE = 2
+    event = kernel.OpenEventW(EVENT_MODIFY_STATE, False, f"{STOP_EVENT}{pid}")
+    if not event:
+        return False
+    asked = kernel.SetEvent(event)
+    kernel.CloseHandle(event)
+    return bool(asked)
+
+
 # How long, in seconds, a program that was asked to stop may take before it is ended.
 STOP_TIMEOUT = 5
 
 
 def stop(*children: subprocess.Popen):
-    """Ask the programs that still run to stop, in the order given, and end one that takes longer than STOP_TIMEOUT. Windows has no SIGTERM, so there each is ended at once."""
+    """Ask the programs that still run to stop, in the order given, and end one that takes longer than STOP_TIMEOUT. Windows has no SIGTERM, so there the engine's programs are asked by their event, and any other is ended at once."""
     for child in children:
-        child.terminate()
+        if os.name != "nt" or not set_stop_event(child.pid):
+            child.terminate()
     for child in children:
         try:
             child.wait(timeout=STOP_TIMEOUT)
@@ -61,13 +86,26 @@ def stop(*children: subprocess.Popen):
             child.wait()
 
 
+# How often, in seconds, a program that runs is looked at.
+LOOK_EVERY = 0.2
+
+
+def wait(child: subprocess.Popen) -> int:
+    """Wait for a program to end, and return its code. Many short waits, because on Windows one hears of Ctrl+C only once it is over."""
+    while True:
+        try:
+            return child.wait(timeout=LOOK_EVERY)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def run(cmd, **kw) -> int:
     """Run a command with its output on stderr, and stop it when vkm is stopped meanwhile. Say so when it fails."""
     if VERBOSE:
         show(cmd)
     child = subprocess.Popen([str(c) for c in cmd], stdout=sys.stderr, **kw)
     try:
-        rc = child.wait()
+        rc = wait(child)
     finally:
         stop(child)
     if rc and not VERBOSE:

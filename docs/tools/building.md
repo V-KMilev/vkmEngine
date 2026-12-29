@@ -46,7 +46,7 @@ cmake --build build
 
 A configure with no build type gets `RelWithDebInfo`. Asserts stay on in every build type, also in `Release`. Turn them off in a tree that you profile, with `-DVKM_ASSERTS=OFF`.
 
-These programs run what was built last. `tools/vkm run <project>` builds the module and cooks first ([the commands](../tools.md#the-command)). Each one stops cleanly on Ctrl+C, when its terminal closes and, on Linux, on SIGTERM. So when `timeout 10 vkm_runtime ...` answers 124, it started and ran.
+These programs run what was built last. `tools/vkm run <project>` builds the module and cooks first ([the commands](../tools.md#the-command)). Each one stops cleanly on Ctrl+C, when its terminal closes, when the `vkm` that started it asks it to and, on Linux, on SIGTERM. So when `timeout 10 vkm_runtime ...` answers 124, it started and ran.
 
 The programs land in `build/bin/` beside `engine.json`, the file that describes the build. The programs and `vkm` read from it where everything is, and which compiler and switches it was built with ([Where the engine is](../io/inside.md#where-the-engine-is)).
 
@@ -80,7 +80,7 @@ A module built with another tree's flags may be refused, or may disagree with th
 | `<project>_module` | Shared lib | A project's gameplay module, `game.dll` or `libgame.so`, into its `bin/` |
 | `vkm_runtime_app`, `vkm_editor_app`, `vkm_cook_app`, `vkm_server_app` | Executables | The programs, run as `vkm_runtime`, `vkm_editor`, `vkm_cook` and `vkm_server`. On Windows the runtime and the editor open no console |
 | `vkm_engine_assets` | Custom | [The engine's own files](../pipeline/importing.md#the-engines-own-files), cooked by `vkm_cook --engine` into the tree's own `cooked/`, again whenever one of them or a shader changes |
-| `vkm_engine_tests`, `vkm_e2e_tests`, `vkm_render_tests`, `vkm_<library>_tests`, `vkm_physics_hash` | Executables | [The tests](testing.md#tests), never installed |
+| `vkm_engine_tests`, `vkm_e2e_tests`, `vkm_render_tests`, `vkm_physics_hash` | Executables | [The tests](testing.md#tests), never installed |
 | `docs` | Custom | The API reference, made by Doxygen into `build/docs/html` where CMake finds Doxygen (`cmake/docs.cmake`) |
 
 `vkm_core` is a shared library so that a gameplay module uses the engine's one copy of everything. With a copy of its own it would have its own type registry and its own singletons. The runtime links neither the pipeline nor the editor, so it holds no importer and no ImGui. On Windows every program and test runs with UTF-8 as its code page (`cmake/utf8_code_page.cmake`), because the C libraries open paths with a narrow `fopen`.
@@ -102,6 +102,8 @@ A module built with another tree's flags may be refused, or may disagree with th
 <prefix>/shipping/      the shipping engine, when VKM_SHIPPING_ENGINE names it
 <prefix>/licenses/      the licenses of the engine, its modules and its compiler's runtime (cmake/licenses.cmake)
 ```
+
+On Linux an SDK may need the glibc that it was built with, or a newer one. The configure writes that version into the SDK's `README.md`.
 
 `cmake --build build --target package` packs the same into one archive with CPack. From an SDK, `vkm package` copies into a game's `engine/` folder only what that game reads, as the cook lists it ([a package](../pipeline/importing.md#a-package)).
 
@@ -125,7 +127,7 @@ Nothing runs on a push. A branch is built by hand, with `gh workflow run ci.yml 
 - **Build** makes the shipping engine and the SDK, and packs it.
 - **Test** builds everything, cooks the examples, and runs every test but the GPU's.
 - **GPU suite** runs the GPU's tests on a software renderer, on Linux.
-- **Use the SDK** installs the archive on a clean machine, makes, builds and packs games with it, and starts the server of each package that has one.
+- **Use the SDK** installs the archive on a clean machine, makes, builds and packs games with it, starts and stops the server of each package that has one and, on Windows, removes the engine again.
 
 A compiler warning fails the build. A release then publishes the archives, the examples as games, the installers and `SHA256SUMS`, with its notes from `CHANGELOG.md`.
 

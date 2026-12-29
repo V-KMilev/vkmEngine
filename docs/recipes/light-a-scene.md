@@ -10,7 +10,7 @@ This recipe takes a level from the first sun to light that looks right indoors. 
 
 ## Indoors
 
-4. **Add lamps,** with **Entity > Create > Point Light** or **Spot Light**. A new one hangs 2 m above the floor that you look at, and lights it as the default sun does at noon. A spot shines straight down until you turn it. Give each its color, its **Intensity**, and a **Radius** as far as its light should reach. Keep shadows for the few that need them.
+4. **Add lamps,** with **Entity > Create > Point Light** or **Spot Light**. A new one hangs 2 m above the floor that you look at, and lights it as the default sun does at noon. Under a ceiling too low for that, it hangs halfway up to it, and is as much weaker, so the floor is no brighter. A spot shines straight down until you turn it. Give each its color, its **Intensity**, and a **Radius** as far as its light should reach. Keep shadows for the few that need them.
 5. **Add a reflection probe to each room.** First turn **Movable** off on the walls, the floor and the furniture, as a probe takes its picture again only when something fixed changes. Then put the faces of its box on the walls. A floor and a window now reflect the room, and not the sky.
 6. **Add one irradiance volume** for the rooms that you see. It holds the light that bounces from the walls. Let its box reach to the middle of them, and keep its **Blend Distance** under half a wall's thickness, or the walls take light from the sky. Keep its **Spacing** under the width of the smallest room, so that each room has probes of its own. Light now reaches the corners, and a closed room is dark. With a probe and no volume it glows, as if its walls stood under the open sky.
 

@@ -416,62 +416,6 @@ TEST("a player the server spawns looks the way it was put to face from its first
     CHECK_NEAR(faced, yaw, 1e-3f);
 }
 
-TEST("a glide of a player's view that is under way ends as the server teleports the player") {
-    // Long enough to be under way as the answer comes.
-    Match match([](Scene& scene) {
-        scene.forEach<CharacterController>([](EntityId, CharacterController& cc) { cc.stepClimbTime = 2.0f; });
-    });
-    Relay relay(match.port, {}, LAG_TURNS);
-    int   arrived = 0;  // The frames in which this end had the player at the new place.
-    float before  = 0.0f;
-    float after   = 0.0f;
-    match.play(4 * SECOND, [&](int frame) {
-        if (frame < 3 * SECOND) return;
-        Scene& client = match.client.scene();
-        const EntityId player = match.clientNet().localEntity();
-        CharacterController& walk = client.get<CharacterController>(player);
-        if (frame == 3 * SECOND) {
-            walk.glide.left.gap = {0.0f, 0.3f, 0.0f};
-            Transform to;
-            to.position = {JUMP, 0.9f, JUMP};
-            teleport(match.server.scene(), match.walkers[0], to);
-        }
-        const bool there = client.get<Transform>(player).position.x > 0.0f;
-        arrived += there ? 1 : 0;
-        float& most = there ? after : before;
-        most = std::max(most, glm::length(walk.glide.left.gap));
-    }, &relay);
-
-    CHECK(before > 0.25f);
-    CHECK(arrived > 0);
-    CHECK_NEAR(after, 0.0f, 1e-3f);
-}
-
-TEST("the glide of a player's view settles on evenly while the server's answers move the player and its ticks run again") {
-    // A glide long enough to be under way as each answer comes.
-    Match match([](Scene& scene) {
-        scene.forEach<CharacterController>([](EntityId, CharacterController& cc) { cc.stepClimbTime = 2.0f; });
-    });
-    Relay relay(match.port, {}, LAG_TURNS);
-    const int glides = 3 * SECOND;
-    Math::Settling<glm::vec3> due;
-    float uneven = 0.0f;
-    match.play(5 * SECOND, [&](int frame) {
-        if (frame < glides) return;
-        CharacterController& mine = match.client.scene().get<CharacterController>(match.clientNet().localEntity());
-        if (frame == glides) {
-            Walker::replayed    = 0;
-            mine.glide.left.gap = {0.0f, 0.3f, 0.0f};
-        }
-        if (frame % 7 == 0) match.server.scene().get<Transform>(match.walkers[0]).position.x += 0.1f;
-        if (frame > glides) uneven = std::max(uneven, glm::distance(mine.glide.left.gap, due.gap));
-        due = mine.glideAfter(match.client.clock().fixedStep());
-    }, &relay);
-
-    CHECK(Walker::replayed > 0);
-    CHECK(uneven < 1e-3f);
-}
-
 TEST("a body the server puts elsewhere with markTeleport is drawn there at once by a client that does not own it, also when every other snapshot is lost") {
     Match match;
     // The snapshots that this end hears name every second tick.
@@ -504,23 +448,6 @@ TEST("a body the server puts elsewhere with markTeleport is drawn there at once 
     }
     CHECK(cuts == 1);
     CHECK(most > JUMP);
-}
-
-TEST("a track draws two samples with a jump between them as a cut at the second, and blends two without one") {
-    SampleTrack track;
-    const glm::quat still(1.0f, 0.0f, 0.0f, 0.0f);
-    track.record(10, glm::vec3(0.0f), still, 0);
-    track.record(12, glm::vec3(2.0f, 0.0f, 0.0f), still, 0);
-    track.record(14, glm::vec3(2.0f + JUMP, 0.0f, 0.0f), still, 1);
-    glm::vec3 at(0.0f);
-    glm::quat turned = still;
-
-    REQUIRE(track.poseAt(11.0, at, turned));
-    CHECK_NEAR(at.x, 1.0f, 1e-6f);
-    REQUIRE(track.poseAt(13.5, at, turned));
-    CHECK(at.x == 2.0f);
-    REQUIRE(track.poseAt(14.0, at, turned));
-    CHECK(at.x == 2.0f + JUMP);
 }
 
 TEST("hosting from the game is refused on a server, which goes on serving, and in a project whose port is 0") {

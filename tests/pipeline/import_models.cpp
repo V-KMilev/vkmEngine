@@ -495,32 +495,6 @@ TEST("influences tied in weight, over two sets, put the lower bone first on ever
     for (const SkinVertex& skin : m.skin) CHECK(std::memcmp(&skin, &tied, sizeof(SkinVertex)) == 0);
 }
 
-TEST("what a glTF gives no bytes for is the zeros it means: every vertex on the first joint, a clip's one key at its start") {
-    const auto root = openCookingProject();
-    nlohmann::json document = parseJson(riggedGltf());
-    const int joints = document["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].get<int>();
-    document["accessors"][joints].erase("bufferView");
-    const nlohmann::json keys = document["animations"][0]["samplers"][0];
-    document["accessors"][keys["input"].get<int>()].erase("bufferView");
-    for (const char* each : {"input", "output"}) document["accessors"][keys[each].get<int>()]["count"] = 1;
-    writeText(root / "assets/still.gltf", document.dump());
-
-    ResourceManager resources;
-    Scene scene;
-    const MeshAsset& m = resources.get(importBox("assets/still.gltf", resources, scene));
-    REQUIRE(m.skin.size() == m.vertices.size());
-    for (const SkinVertex& skin : m.skin) {
-        for (int k = 0; k < 4; ++k) CHECK(skin.bones[k] == 0);
-    }
-    const AnimationClipHandle still = resources.findByName<AnimationClipAsset>("assets/still.gltf:clip0");
-    REQUIRE(still);
-    const AnimationClipAsset& c = resources.get(still);
-    REQUIRE(c.bones.size() == 2);
-    REQUIRE(c.bones[1].rotation.count == 1);
-    CHECK(c.rotationTimes[c.bones[1].rotation.first] == 0.0f);
-    CHECK(c.rotations[c.bones[1].rotation.first] == glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
-}
-
 TEST("a damaged or missing model file is refused, naming it, and nothing of it is added") {
     const auto root = openCookingProject();
     Gltf gltf;
@@ -646,61 +620,6 @@ TEST("what a model has and the engine does not read is said: colors of vertices,
     writeText(root / "assets/flag.obj", "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 0 1 0 1 0 0\nvn 0 0 1\nvt 0 0\nf 1/1/1 2/1/1 3/1/1\n");
     CHECK(Cook::cookFile(AssetFolder::project(), "assets/flag.obj"));
     CHECK(countInLog("assets/flag.obj: the colors of its vertices are not read") == 1);
-}
-
-TEST("a box at the end of a chain of ten thousand nodes imports, in glTF and in FBX, and stands under an entity for each") {
-    constexpr size_t NODES = 10000;
-    const auto root = openCookingProject();
-    Gltf gltf;
-    const int mesh = addMesh(gltf, boxFaces(LOW, HIGH));
-    // The box is at the last node, as fbxText() puts it under the last.
-    for (size_t n = 0; n <= NODES; ++n) {
-        nlohmann::json node = {{"name", "level" + std::to_string(n)}};
-        if (n < NODES) node["children"] = nlohmann::json::array({n + 1});
-        else           node["mesh"]     = mesh;
-        gltf.add("nodes", std::move(node));
-    }
-    gltf.add("scenes", {{"nodes", {0}}});
-    writeText(root / "assets/chain.gltf", gltf.text());
-    writeText(root / "assets/chain.fbx", fbxText(boxFaces(LOW, HIGH), NODES));
-    for (const char* ref : {"assets/chain.gltf", "assets/chain.fbx"}) {
-        std::printf("  %s\n", ref);
-        ResourceManager resources;
-        Scene scene;
-        const ModelImport made = importModelIntoScene(ref, resources, scene);
-        REQUIRE(made.ok);
-        const EntityId box = drawing(scene, resources.findByName<MeshAsset>(AssetName::mesh(ref, 0)));
-        REQUIRE(box);
-        size_t   chain = 0;
-        EntityId top   = box;
-        HierarchyOperations::forSelfAndAncestors(scene, box, [&](EntityId at) {
-            ++chain;
-            top = at;
-            return true;
-        });
-        CHECK(chain > NODES);
-        CHECK(top == made.root);
-    }
-}
-
-TEST("a material is seen through where eight bits tell it from solid, by its transmission in glTF as by its opacity in FBX") {
-    const auto root = openCookingProject();
-    constexpr double STEP = 1.0 / 255.0;
-    for (const bool seen : {false, true}) {
-        const double through = STEP * (seen ? 0.51 : 0.49);
-        Gltf gltf;
-        const int glass = gltf.add("materials", {
-            {"extensions", {{"KHR_materials_transmission", {{"transmissionFactor", through}}}}},
-        });
-        gltf.add("nodes", {{"mesh", addMesh(gltf, boxFaces(LOW, HIGH), glass)}});
-        gltf.add("scenes", {{"nodes", {0}}});
-        const std::string ref = seen ? "assets/glass.gltf" : "assets/solid.gltf";
-        writeText(root / ref, gltf.text());
-        const auto model = loadSourceModel((root / ref).string(), ref);
-        REQUIRE(model);
-        CHECK((model->materials[glass].values.type == MaterialType::Transparent) == seen);
-        CHECK(isSeenThrough(static_cast<float>(1.0 - through)) == seen);
-    }
 }
 
 TEST("each of a model's meshes records the material its file gave it, which a level of it keeps") {

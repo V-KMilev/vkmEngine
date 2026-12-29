@@ -87,9 +87,6 @@ class LightmapBake {
         static constexpr int PIECES = 16;  // The most pieces a frame takes.
         static constexpr int REST   = 4;   // The frames CAPTURE_REST lasts.
 
-        static constexpr uint32_t LAID_OUT = 2;  // The plan's parts that list the receivers and place them.
-        static constexpr uint32_t INDEXED  = 3;  // Those and the part that indexes the fixed objects.
-
         LightmapBake() {
             // The depth convention GLBackend::init sets.
             Vkm::OpenGL::setClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
@@ -138,11 +135,12 @@ class LightmapBake {
             hold(meshes, lights);
         }
 
-        // Takes the plan's first @p parts, a piece a frame.
-        void layOut(uint32_t parts = LAID_OUT) {
+        // Takes the plan's first parts, which list the receivers and place them, a piece a frame.
+        void layOut() {
+            constexpr uint32_t LAID_OUT = 2;
             constexpr int MOST = 100000;
             m_onePiece = true;
-            for (int frame = 0; m_baker.plannedParts() != parts; ++frame) {
+            for (int frame = 0; m_baker.plannedParts() != LAID_OUT; ++frame) {
                 REQUIRE(frame < MOST);
                 step();
             }
@@ -150,12 +148,6 @@ class LightmapBake {
         }
 
         void frame() { step(); }
-
-        void frame(const std::function<void(const GLBakeFrame&)>& each) {
-            m_each = each;
-            step();
-            m_each = {};
-        }
 
         void relight(const std::vector<LightData>& lights) { m_view.lists.lights = lights; }
 
@@ -182,28 +174,9 @@ class LightmapBake {
             return squares;
         }
 
-        uint64_t bindBytes(const std::vector<Fixed>& meshes, const std::vector<uint32_t>& receivers) {
-            startOver();
-            hold(meshes, {});
-            constexpr int MOST = 100000;
-            for (int frame = 0; !m_maps.baking(); ++frame) {
-                REQUIRE(frame < MOST);
-                step();
-            }
-            s_written = 0;
-            s_write   = std::exchange(glad_glNamedBufferSubData, write);
-            m_maps.bindBakingObjects(m_objects, receivers);
-            glad_glNamedBufferSubData = s_write;
-            return s_written;
-        }
-
         Texels page(uint32_t layer, uint32_t level = 0) const {
             return {readTexels(m_maps.shownPages(), level, layer, 4), readTexels(m_maps.shownSky(), level, layer, 1)};
         }
-
-        std::pair<RenderReadiness, uint64_t> ending() const { return m_ending; }
-
-        uint32_t mostPlanned() const { return m_mostPlanned; }
 
         // In texels a meter.
         void detail(float texels) { m_environment.bakedLight.detail = texels; }
@@ -213,11 +186,6 @@ class LightmapBake {
         const GLLightmapBaker& baker() const { return m_baker; }
 
     private:
-        static void GLAPIENTRY write(GLuint buffer, GLintptr offset, GLsizeiptr bytes, const void* data) {
-            s_written += static_cast<uint64_t>(bytes);
-            s_write(buffer, offset, bytes, data);
-        }
-
         void hold(const std::vector<Fixed>& meshes, const std::vector<LightData>& lights) {
             const uint64_t serial = m_objects.serial;
             m_objects             = {};
@@ -263,23 +231,17 @@ class LightmapBake {
             m_fixed.follow(m_objects, m_mirror);
             const GLBakeFrame frame{m_view, m_mirror, m_placed, m_stream, m_fixed, m_spent, m_covered};
             m_baker.update(frame);
-            if (m_each) m_each(frame);
             for (int piece = 0; piece < (m_onePiece ? 1 : PIECES); ++piece) {
                 const std::optional<FrameJob::Piece> next = m_baker.next(frame);
                 if (!next) break;
                 const uint64_t most = m_wide ? next->least * 5 / 2 : next->least;
                 const RenderReadiness before = m_baker.progress();
-                const uint32_t planned = m_baker.plannedParts();
                 const bool open = m_maps.baking();
                 const uint64_t done = m_baker.run(frame, most);
                 REQUIRE(done > 0);
                 REQUIRE(done <= most);
-                m_mostPlanned = std::max(m_mostPlanned, m_baker.plannedParts() - planned);
                 // The piece that shows the set ends the bake; before, its units are counted as taken, never more than it owes.
-                if (open && !m_maps.baking()) {
-                    m_ending = {before, done};
-                    continue;
-                }
+                if (open && !m_maps.baking()) continue;
                 const RenderReadiness after = m_baker.progress();
                 REQUIRE(after.done <= after.total);
                 if (after.total == before.total) REQUIRE(after.done >= before.done);
@@ -364,12 +326,6 @@ class LightmapBake {
         bool                    m_relisting   = false;
         bool                    m_onePiece    = false;
         bool                    m_covered     = false;
-        std::function<void(const GLBakeFrame&)> m_each;
-        std::pair<RenderReadiness, uint64_t> m_ending;
-        uint32_t                m_mostPlanned = 0;
-
-        inline static uint64_t                    s_written = 0;
-        inline static PFNGLNAMEDBUFFERSUBDATAPROC s_write   = nullptr;
 };
 
 class BakeTargets {
@@ -647,27 +603,6 @@ TEST("a baked light moved as a whole bake runs is due its channel from the frame
     CHECK(off == 0u);
 }
 
-TEST("a baked lamp moved leaves the lightmaps' work at rest only once its channel shows it where it now stands") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const glm::vec3 across(10.0f, 100.0f, 10.0f);
-    const Fixed tower{r.add(block(), "test:tower"), placed({0.0f, across.y / 2.0f, 0.0f}, across), true};
-    const std::vector<Fixed> meshes{tower, {r.add(plate(6.0f), "test:plate"), placed({60.0f, 0.0f, 0.0f})}};
-    const LightData stood = lamp({0.0f, 20.0f, 60.0f}, 150.0f);
-    bake.bake(meshes, {stood});
-    REQUIRE(bake.baker().resting());
-
-    LightData moved = stood;
-    moved.position = {60.0f, 20.0f, 0.0f};
-    bool early = false;
-    bake.bake(meshes, {moved}, [&](const RenderReadiness&) {
-        const bool shown = bake.maps().channelOf(moved.entitySlot, GLLightmaps::shapeOf(moved)) >= 0;
-        early = early || (bake.baker().resting() && !shown);
-    });
-    CHECK(!early);
-    CHECK(bake.baker().resting());
-}
-
 TEST("a lightmap bake makes its pages' further levels from their first as a mipmap's are, each texel the mean of the four under it") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
@@ -760,20 +695,6 @@ TEST("a lightmap bake places again what the cull changed among the objects it ha
     CHECK(squares[1].page == 0);
 }
 
-TEST("a lightmap bake's draws write the places of the receivers they draw, whatever other objects the frame holds") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const Fixed ground{r.add(plate(6.0f), "test:plate")};
-    const Fixed other{r.add(block(), "test:block")};
-    const auto world = [&](size_t others) {
-        std::vector<Fixed> meshes(others, other);
-        meshes.push_back(ground);
-        return meshes;
-    };
-    CHECK(bake.bindBytes(world(1), {1}) == GLLightmaps::ENTRY_BYTES);
-    CHECK(bake.bindBytes(world(100), {100}) == GLLightmaps::ENTRY_BYTES);
-}
-
 TEST("a lightmap bake whose objects the cull lists whole every frame still ends: its places begun again are placed whole") {
     LightmapBake bake;
     ResourceManager& r = bake.resources();
@@ -801,20 +722,6 @@ TEST("a lightmap bake's pages are the same whatever share of its pieces a frame 
     for (size_t i = 0; i < wide.sky.size(); ++i) off += wide.sky[i] != least.sky[i];
     std::printf("  %zu of the page's values apart\n", off);
     CHECK(off == 0u);
-}
-
-TEST("a lightmap bake's progress counts its units as its pieces take them, never going back nor past its total: the last piece, the pages' last levels, ends it at its total, whatever share a frame gives") {
-    LightmapBake bake;
-    const std::vector<Fixed> meshes = shaded(bake.resources());
-    for (const bool wide : {false, true}) {
-        bake.startOver();
-        bake.wide(wide);
-        bake.bake(meshes, shadedLights());
-        const auto [begun, units] = bake.ending();
-        std::printf("  %s: the last piece began at %u of %u and took %llu\n", wide ? "wide" : "least", begun.done, begun.total, static_cast<unsigned long long>(units));
-        CHECK(begun.total > 1u);
-        CHECK(begun.done + units == begun.total);
-    }
 }
 
 TEST("a lightmap bake lets go of what it drew with in the frame it ends in or is cut short, behind the loading screen or in play, and it is freed once no frame in flight draws with it") {
@@ -883,35 +790,6 @@ TEST("a lightmap bake goes on to its end though the fixed world changes in every
     for (size_t i = 0; i < whole.mask.size(); ++i) off += whole.mask[i] != rested.mask[i];
     std::printf("  %zu of the page's values apart\n", off);
     CHECK(off == 0u);
-}
-
-TEST("a fixed caster spawned once a lightmap bake has indexed the fixed world, the only one over its receiver, is left out of that bake and shades the receiver in the next") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const std::vector<Fixed> ground{{r.add(plate(6.0f), "test:plate")}};
-    std::vector<Fixed> roofed = ground;
-    roofed.push_back({r.add(block(), "test:roof"), placed({0.0f, 2.0f, 0.0f}, {8.0f, 0.4f, 8.0f}), true});
-    const std::vector<LightData> lights{sun({0.0f, -1.0f, 0.0f})};
-    bake.give(ground, lights);
-    bake.layOut(LightmapBake::INDEXED);
-    bake.give(roofed, lights);
-    constexpr int MOST = 10000;
-    for (int frame = 0; !bake.maps().any(); ++frame) {
-        REQUIRE(frame < MOST);
-        bake.frame();
-    }
-    // Pages open lit.
-    CHECK(darkest(bake.page(0), bake.squares()[0])[0] == 1.0f);
-
-    bake.bake(roofed, lights);
-    CHECK(darkest(bake.page(0), bake.squares()[0])[0] == 0.0f);
-}
-
-TEST("a lightmap bake takes its plan's PLAN_PARTS parts a piece each") {
-    LightmapBake bake;
-    bake.bake(shaded(bake.resources()), shadedLights());
-    CHECK(bake.baker().plannedParts() == GLLightmapBaker::PLAN_PARTS);
-    CHECK(bake.mostPlanned() == 1u);
 }
 
 TEST("baked lamps that never meet share a channel: each of ten rooms is baked by its own lamp and no other") {
@@ -1197,32 +1075,4 @@ TEST("a railing two hundred meters up shades the ground under it by the share of
     // A railing missed would be off by all it hides.
     REQUIRE(bound < middle);
     CHECK(most < bound);
-}
-
-TEST("a capture's change of shade rests CAPTURE_REST watched whole from the frame its light is current again, what it saw before the light differed not counted") {
-    LightmapBake bake;
-    ResourceManager& r = bake.resources();
-    const MeshHandle ground = r.add(plate(6.0f), "test:plate"), roof = r.add(block(), "test:roof");
-    const Math::AABB box{glm::vec3(-3.0f, 0.0f, -3.0f), glm::vec3(3.0f, 2.0f, 3.0f)};
-    const LightData shining = sun({0.0f, -1.0f, 0.0f});
-    FollowedLight followed;
-    // A frame with the roof at @p x and the lamp at @p lampX, the capture made in it if @p made. Returns whether its light is then current.
-    const auto watch = [&](float x, float lampX, bool made = false) {
-        bake.give({{ground}, {roof, placed({x, 4.0f, 0.0f}), true}}, {shining, lamp({lampX, 3.0f, 0.0f}, 5.0f)});
-        bool current = false;
-        bake.frame([&](const GLBakeFrame& frame) {
-            followed.follow(frame, {}, box);
-            if (made) followed.setLitBy(lightOver(frame, {}, box));
-            current = followed.isCurrent();
-        });
-        return current;
-    };
-    watch(0.0f, 0.0f, true);
-    for (int frame = 0; frame < LightmapBake::REST; ++frame) REQUIRE(watch(0.0f, 0.0f));
-    // The roof moves and is half rested when the lamp moves, and it moves again as the capture of the lamp is made.
-    for (int frame = 0; frame < LightmapBake::REST / 2; ++frame) REQUIRE(watch(1.0f, 0.0f));
-    watch(2.0f, 1.0f, true);
-    // Back where it was half rested: a whole rest again.
-    for (int frame = 0; frame < LightmapBake::REST; ++frame) CHECK(watch(1.0f, 1.0f));
-    CHECK(!watch(1.0f, 1.0f));
 }

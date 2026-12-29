@@ -16,14 +16,14 @@ struct EditorContext;
 struct FileModals;
 class ResourceManager;
 
-/// What a list of rows was made from: the revision of the assets, the revision of the library, and the search.
+/// What the list of a kind was made from: the revision of its loaded assets, the revision of the library's names, and the search.
 struct ListedAt {
-    uint64_t    resources = ~0ull;
-    uint64_t    library   = ~0ull;
+    uint64_t    loaded  = ~0ull;
+    uint64_t    library = ~0ull;
     std::string filter;
 
-    bool operator!=(const ListedAt& other) const {
-        return resources != other.resources || library != other.library || filter != other.filter;
+    bool operator==(const ListedAt& other) const {
+        return loaded == other.loaded && library == other.library && filter == other.filter;
     }
 };
 
@@ -33,7 +33,7 @@ struct ListedAt {
  * @param kind      The kind to list.
  * @param resources Holds the loaded assets.
  * @param library   The names of the project's assets of this kind. One that is loaded too is listed once.
- * @param filter    An empty one matches every row.
+ * @param filter    What was typed in the search. An empty one matches every asset but the levels of a mesh (listsAsset).
  * @param out       Receives the rows. What was in it is removed.
  */
 void listRows(
@@ -44,11 +44,19 @@ void listRows(
     std::vector<AssetRow>& out
 );
 
+/// How many rows listRows() gives for the same arguments, without keeping them.
+size_t countRows(
+    const BrowserKind& kind,
+    const ResourceManager& resources,
+    const std::vector<std::string>& library,
+    const char* filter
+);
+
 /// What the Asset Browser gives its grid in each frame.
 struct GridView {
     const std::vector<std::string>& library;     ///< The names of the project's assets of the kind.
     uint64_t                        libraryAt;   ///< The revision that the names were read at.
-    const char*                     filter;      ///< An empty one matches every row.
+    const char*                     filter;      ///< What was typed in the search.
     bool                            unusedOnly;  ///< Whether to show only the assets that nothing uses.
     float                           face;        ///< The side of a tile's picture, in screen pixels.
 };
@@ -78,7 +86,7 @@ class AssetGrid {
         bool draw(EditorContext& ec, const BrowserKind& kind, const GridView& view, FileModals& modals);
 
     private:
-        /// List the assets again when the assets, the library, the kind or the search has changed.
+        /// List the assets again when the kind, its loaded assets, the library or the search has changed.
         void list(EditorContext& ec, const BrowserKind& kind, const GridView& view);
 
         /**
