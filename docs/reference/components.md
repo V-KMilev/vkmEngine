@@ -156,6 +156,7 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `lifetime` | `FloatRange` | `{1.5, 1.5}` | 0.01 to 60 | How long each lives, picked between the two |
 | `speed` | `FloatRange` | `{2, 2}` | 0 to 200 | How fast each leaves, picked between the two |
 | `inheritVelocity` | `float` | `0` | 0 to 1 | The share of the emitter's own velocity it is born with |
+| `follow` | `float` | `0` | 0 to 1 | How much of the emitter's way the living ones go along: near 1 for the flame of a torch in a hand |
 | `acceleration` | `glm::vec3` | `{0, -2, 0}` | -100 to 100 | A world-space push on each, as gravity |
 | `drag` | `float` | `0` | 0 to 50 | It keeps exp(-drag) of its velocity a second |
 | `turbulence` | `float` | `0` | 0 to 200 | How hard the swirls push |

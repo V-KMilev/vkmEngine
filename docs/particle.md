@@ -42,7 +42,7 @@ How many particles a burst has stays in the prefab, as its `burst`. While you ed
 
 Some things are easy to get wrong:
 
-- **Particles do not follow their emitter.** They live in the world, so moving the emitter leaves them where they are. With `inheritVelocity`, they start with a share of its speed.
+- **Particles neither follow their emitter nor take its scale.** `inheritVelocity` gives them its speed, and `follow` takes them along, as in a torch that is carried. A larger effect needs a larger `size` and `speed`.
 - **`destroyWhenSpent` waits for the end.** It removes the entity, and everything under it, once it no longer emits and its last particle has died. Hiding the emitter takes its particles, so that is its end too. One that has given off nothing yet stays, because a behavior may still fire it.
 - **How many particles live at once follows from your numbers:** a rate times the `lifetime`, and the `burst`. An emitter that holds 50,000 (`ParticleEmitter::MAX_PARTICLES`) makes no more until some die, and the log names it once.
 - **A particle that collides never hits its own emitter's entity.** A hit takes `lifeLostOnHit` only when the particle comes in faster than one that is settling on the ground.

@@ -228,6 +228,12 @@ void bounce(
     if (counts) p.age += std::max(emitter.lifeLostOnHit, 0.0f) * p.lifetime;
 }
 
+void carry(LiveParticles::Pool& pool, const glm::vec3& way) {
+    if (way == glm::vec3(0.0f)) return;
+    for (Particle& particle : pool.particles) particle.position += way;
+    for (glm::vec3& point : pool.trails)      point += way;
+}
+
 void dropParticles(LiveParticles::Pool& pool) {
     pool.particles.clear();
     pool.trails.clear();
@@ -258,7 +264,7 @@ void ParticleSystem::update(FrameContext& ctx) {
     const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
     if (dt <= 0.0f) {
         for (auto& [slot, pool] : m_live.pools) {
-            // A move while nothing is simulated counts neither for ratePerMeter nor for inheritVelocity.
+            // A move while nothing is simulated is no travel of the emitter's.
             pool.placed = false;
             if (isHidden(ctx.hidden, pool.emitter)) dropParticles(pool);
         }
@@ -326,6 +332,7 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     const glm::vec3 from  = pool.placed ? pool.lastOrigin : here;
     const Origin    origin{here, rotationOf(model), moved / dt * emitter.inheritVelocity};
 
+    carry(pool, moved * emitter.follow);
     if (m_unseen) pool.lasts -= dt;
     else          step(ctx, id, emitter, pool, struck, dt);
     pool.lastOrigin = here;
@@ -337,7 +344,7 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     for (uint32_t i = 0; fits && i < due; ++i) {
         const float share = (static_cast<float>(i) + 1.0f) / static_cast<float>(due);
         Origin along = origin;
-        along.position = glm::mix(from, here, share);
+        along.position = glm::mix(from, here, share + (1.0f - share) * emitter.follow);
         fits           = spawn(pool, emitter, along, (1.0f - share) * dt);
     }
     if (!fits && !std::exchange(pool.toldFull, true)) {

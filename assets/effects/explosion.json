@@ -71,6 +71,7 @@
           "drag": 0.9,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -233,6 +234,7 @@
           "drag": 2.0,
           "emission": 1.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": true,
           "halfExtents": [
             0.5,
@@ -366,6 +368,7 @@
           "drag": 2.6,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": true,
           "halfExtents": [
             0.5,
@@ -508,6 +511,7 @@
           "drag": 0.6,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -650,6 +654,7 @@
           "drag": 0.25,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,

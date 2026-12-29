@@ -8678,6 +8678,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.03,
@@ -8822,6 +8823,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.03,
@@ -8966,6 +8968,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.03,
@@ -9110,6 +9113,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.03,
@@ -10057,6 +10061,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,
@@ -10230,6 +10235,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,
@@ -10403,6 +10409,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,
@@ -10576,6 +10583,7 @@
           "drag": 0.0,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,

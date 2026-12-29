@@ -81,6 +81,7 @@ void drawMotion(Rows<ParticleEmitter>& c) {
         c.row<&ParticleEmitter::lifetime>("%.2f s");
         c.row<&ParticleEmitter::speed>("%.2f m/s");
         c.row<&ParticleEmitter::inheritVelocity>();
+        c.row<&ParticleEmitter::follow>();
         c.row<&ParticleEmitter::acceleration>();
         c.row<&ParticleEmitter::drag>("%.2f /s");
         c.row<&ParticleEmitter::turbulence>();

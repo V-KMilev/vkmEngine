@@ -65,6 +65,7 @@ struct ParticleEmitter {
     Math::FloatRange lifetime{1.5f, 1.5f};
     Math::FloatRange speed{2.0f, 2.0f};
     float            inheritVelocity = 0.0f;
+    float            follow          = 0.0f;
     glm::vec3        acceleration{0.0f, -2.0f, 0.0f};
     float            drag            = 0.0f;
     float            turbulence      = 0.0f;
@@ -195,6 +196,7 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::ParticleEmitter)
     VKM_F(lifetime, 0.01f, 60.0f, "How long each lives, picked between the two")
     VKM_F(speed, 0.0f, 200.0f, "How fast each leaves, picked between the two")
     VKM_F(inheritVelocity, 0.0f, 1.0f, "The share of the emitter's own velocity it is born with")
+    VKM_F(follow, 0.0f, 1.0f, "How much of the emitter's way the living ones go along: near 1 for the flame of a torch in a hand")
     VKM_F(acceleration, -100.0f, 100.0f, "A world-space push on each, as gravity")
     VKM_F(drag, 0.0f, 50.0f, "It keeps exp(-drag) of its velocity a second")
     VKM_F(turbulence, 0.0f, 200.0f, "How hard the swirls push")

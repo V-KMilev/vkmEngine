@@ -151,6 +151,49 @@ TEST("an emitter on a body that is teleported bears nothing along the way, and n
     }
 }
 
+TEST("living particles and their trails go along with a moving emitter by its share of following, and with a teleport not at all") {
+    for (const float follow : {0.0f, 0.5f, 1.0f}) {
+        Game game;
+        Scene& scene = game.scene();
+        const EntityId torch = addCrate(scene, glm::vec3(0.0f));
+        bodyOf(scene, torch).gravityScale = 0.0f;
+        const EntityId flame = addEmitter(scene);
+        HierarchyOperations::setParent(scene, flame, torch);
+        ParticleEmitter& emitter = scene.get<ParticleEmitter>(flame);
+        emitter.shape    = EmitShape::Point;
+        emitter.emitting = false;
+        emitter.burst    = 1;
+        emitter.speed    = {0.0f, 0.0f};
+        emitter.render   = ParticleRender::Trail;
+        emitter.follow   = follow;
+        Transform far;
+        far.position = {60.0f, 0.0f, 0.0f};
+
+        Watch& seen = watch(game);
+        const auto at = [&](EntityId id) { return scene.get<Transform>(id).position.x; };
+        const auto particle = [&] { return particlesOf(seen, flame).at(0).position.x; };
+        float before = 0.0f;
+        float left   = 0.0f;
+        game.run(30, [&](int frame) {
+            if (frame == 4) {
+                before = particle() - at(torch) * follow;
+                bodyOf(scene, torch).linearVelocity = {3.0f, 0.0f, 0.0f};
+            }
+            if (frame == 24) {
+                REQUIRE(at(torch) > 0.5f);
+                CHECK_NEAR(particle() - at(torch) * follow, before, 0.06f);
+                bodyOf(scene, torch).linearVelocity = glm::vec3(0.0f);
+            }
+            if (frame == 26) {
+                left = particle();
+                teleport(scene, torch, far);
+            }
+        });
+        CHECK(at(torch) > 50.0f);
+        CHECK_NEAR(particle(), left, 0.06f);
+    }
+}
+
 TEST("a hidden emitter keeps no particles, and a burst that came due meanwhile fires once it is shown, that one time") {
     Game game;
     Scene& scene = game.scene();
