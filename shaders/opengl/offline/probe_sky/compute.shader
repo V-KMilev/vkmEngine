@@ -3,9 +3,9 @@ layout(local_size_x = GROUP_IMAGE, local_size_y = GROUP_IMAGE) in;
 
 layout(binding = BAKE_SLOT_SOURCE) uniform sampler2D u_depth;
 
-/// Per layer: x the sky's weight that the faces showed, y every direction's above the horizon.
+/// Per layer: x the sky's weight that the faces showed, y every direction's above the horizon. The rest is room, as a uniform block has it (probes.glsl).
 layout(std430, binding = SSBO_PROBE_SKY) buffer ProbeSky {
-    vec2 b_probeSky[];
+    vec4 b_probeSky[];
 };
 
 uniform mat3 u_toWorld;  ///< The face's view directions into the world's.
@@ -36,5 +36,5 @@ void main() {
         if (i < apart) s_sum[i] += s_sum[i + apart];
         barrier();
     }
-    if (i == 0u) b_probeSky[u_layer] = (u_face == 0 ? vec2(0.0) : b_probeSky[u_layer]) + s_sum[0];
+    if (i == 0u) b_probeSky[u_layer].xy = (u_face == 0 ? vec2(0.0) : b_probeSky[u_layer].xy) + s_sum[0];
 }

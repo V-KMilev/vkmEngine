@@ -20,6 +20,7 @@ namespace Vkm::Engine {
     X(UBOBindingPoints,       SHADOW,                3,  UBO_SHADOW,                          Shadow casters (cascades / spot / cube))                                    \
     X(UBOBindingPoints,       PROBES,                4,  UBO_PROBES,                          Reflection-probe boxes + layers (ProbeBlock))                               \
     X(UBOBindingPoints,       WAVES,                 5,  UBO_WAVES,                           The scene waves and their foam (WaveBlock))                                 \
+    X(UBOBindingPoints,       PROBE_SKY,             6,  UBO_PROBE_SKY,                       Per probe layer: the sky its center sees as a frame reads it)               \
     X(SSBOBindingPoints,      LIGHTS,                0,  SSBO_LIGHTS,                         Scene light list (grows past the UBO size limit))                           \
     X(SSBOBindingPoints,      CLUSTER_GRID,          1,  SSBO_CLUSTER_GRID,                   Per-cluster light lists)                                                    \
     X(SSBOBindingPoints,      PARTICLES,             2,  SSBO_PARTICLES,                      Billboard particle instances)                                               \
@@ -42,7 +43,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      SWELL_SPECTRUM,        18, SSBO_SWELL_SPECTRUM,                 The swell cascades spectra the swell is drawn from)                         \
     X(SSBOBindingPoints,      DEBUG_LINES,           19, SSBO_DEBUG_LINES,                    The frame debug lines (shaders/opengl/overlay/debug_draw))                  \
     X(SSBOBindingPoints,      CULL_LAST,             20, SSBO_CULL_LAST,                      Per object: what the last cull saw (read while this one writes))            \
-    X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      Per probe layer: the sky its center sees in its own capture)               \
+    X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      The same as the capture of a probe measures it)                             \
     X(SSBOBindingPoints,      WATER_BODIES,          22, SSBO_WATER_BODIES,                   Each Water: its shares of the waves and ripples and its foam)               \
     X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: what a bake reads back of it)                         \
     X(SSBOBindingPoints,      DECALS,                24, SSBO_DECALS,                         The frame decals: their boxes and tints and materials (GLDecalBins))        \

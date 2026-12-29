@@ -105,7 +105,7 @@ bool GLProbeBaker::advance(
         m_capture.captureFace(capture, step, m_probe.position, attach);
         // Before the next face draws over the depth: what of the sky this one shows.
         arr.bindDepth(GLBindings::BakeTextureSlots::SOURCE);
-        arr.bindSky();
+        arr.bindSkyToMeasure();
         if (step > 0) Vkm::OpenGL::memoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         measureSky(step, arr.stagingLayer());
     } else {
@@ -131,7 +131,7 @@ void GLProbeBaker::warm() {
     nearest.minFilter = GL_NEAREST;
     nearest.magFilter = GL_NEAREST;
     const Vkm::OpenGL::Texture depth("probe_warm_depth", {GL_TEXTURE_2D, GLDepth::EYE_FORMAT, 1, 1}, nearest);
-    const Vkm::OpenGL::Buffer  sums("probe_warm_sky", static_cast<uint32_t>(sizeof(glm::vec2)));
+    const Vkm::OpenGL::Buffer  sums("probe_warm_sky", static_cast<uint32_t>(sizeof(glm::vec4)));
     depth.bindSlot(GLBindings::BakeTextureSlots::SOURCE);
     Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::PROBE_SKY, sums.span());
     measureSky(0, 0);
