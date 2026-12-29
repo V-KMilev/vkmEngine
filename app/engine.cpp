@@ -200,7 +200,7 @@ void Engine::runTicks() {
         PROFILE_SCOPE("FixedUpdate");
         ticked = true;
         m_parts->debug.beginTick();
-        m_frame.input.beginTick(m_frame.clock.tick());
+        m_frame.input.beginTick(m_frame.clock.tick(), m_frame.cursor.menu);
         m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command(), m_frame.clock.ticksToFrame());
         runStages(&System::fixedUpdate);
 

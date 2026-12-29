@@ -51,7 +51,7 @@ A pause menu is a canvas with two fields set. It needs no code but a Resume butt
 
 Save the canvas with a `Hidden` on it, so the game starts without it. Leave the `Hidden` away for a main menu over the first level: the world then stands still from its first frame, and the behaviors under the canvas still start, so they can answer its buttons.
 
-Neither field does anything while the editor holds the world, by its Pause or because the scene is only open. In a network game the world belongs to the server, so `pausesGame` does not stop it.
+Neither field does anything while the editor holds the world, by its Pause or because the scene is only open. In a network game the world belongs to the server, so `pausesGame` does not stop it. The player's character gets no keys there while the menu shows: each tick's command has every action up.
 
 **Write a menu's words while it shows.** The engine shows some menus without a call of the game's: a main menu at the world's start or on a Back, a pause menu on its `toggleAction`. Write such a menu in `onRealtimeUpdate` while it is not hidden: that runs after the Menu action and before the canvas is laid out, so the menu never shows a frame of old words. Write one that only the game opens where it calls `openMenu`.
 

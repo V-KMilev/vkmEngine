@@ -122,12 +122,12 @@ TEST("a tick's command carries every press and release since the last tick, once
     const uint8_t item[3] = {9, 8, 7};
     CHECK(input.map.setPayload(item, sizeof item));
     // Pressed and let go in the frames between two ticks.
-    input.map.beginTick(1);
+    input.map.beginTick(1, false);
     input.key(Key::F, true);
     input.frame();
     input.key(Key::F, false);
     input.frame();
-    input.map.beginTick(2);
+    input.map.beginTick(2, false);
     const int fire = input.map.indexOf("Fire");
     REQUIRE(fire >= 0);
     const InputCommand first = input.map.command();
@@ -139,7 +139,7 @@ TEST("a tick's command carries every press and release since the last tick, once
     uint8_t tooMany[17] = {};
     CHECK(!input.map.setPayload(tooMany, sizeof tooMany));
     input.frame();
-    input.map.beginTick(3);
+    input.map.beginTick(3, false);
     CHECK(input.map.command().payloadSize == 3);
     CHECK((input.map.command().pressed & (1u << fire)) == 0);
     CHECK(input.map.command().tick > first.tick);
@@ -147,11 +147,30 @@ TEST("a tick's command carries every press and release since the last tick, once
     CHECK(input.map.setPayload(nullptr, 0));
     input.key(Key::W, true);
     input.frame();
-    input.map.beginTick(4);
+    input.map.beginTick(4, false);
     input.frame();
-    input.map.beginTick(5);
+    input.map.beginTick(5, false);
     CHECK(input.map.command().axis[input.map.indexOf("Move/Forward")] == 1.0f);
     CHECK(input.map.command().payloadSize == 0);
+}
+
+TEST("a tick's command has every action up while a menu shows, and after it the keys still held but no press made meanwhile") {
+    Keyboard input;
+    const int fire    = input.map.indexOf("Fire");
+    const int forward = input.map.indexOf("Move/Forward");
+    REQUIRE(fire >= 0);
+    REQUIRE(forward >= 0);
+    input.key(Key::W, true);
+    input.key(Key::F, true);
+    input.frame();
+    input.map.beginTick(1, true);
+    CHECK(input.map.command().axis[forward] == 0.0f);
+    CHECK(input.map.command().pressed == 0);
+    CHECK(input.map.held("Move/Forward"));
+    input.frame();
+    input.map.beginTick(2, false);
+    CHECK(input.map.command().axis[forward] == 1.0f);
+    CHECK(input.map.command().pressed == 0);
 }
 
 TEST("two ends listing the same actions in any order agree on every slot and fingerprint") {
