@@ -29,6 +29,7 @@ struct TerrainPlantLayers {
         MaterialHandle                       material;
         glm::mat4                            local{1.0f};  ///< In its plant.
         Math::AABB                           bounds;       ///< The mesh's.
+        float                                sway = 0.0f;  ///< Its material's (MaterialAsset::sway).
         std::array<MeshHandle, PLANT_LEVELS> levels{};     ///< Its mesh's coarser levels that are drawn, near to far.
         std::array<float, PLANT_LEVELS>      diagonals{};  ///< Where each begins, in the plant's diagonals from the eye.
     };

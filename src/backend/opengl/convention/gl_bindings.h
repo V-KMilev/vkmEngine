@@ -16,10 +16,12 @@ namespace Vkm::Engine {
  */
 #define VKM_GL_BINDINGS(X)                                                                                                                                                \
     X(UBOBindingPoints,       MATERIAL,              0,  UBO_MATERIAL,                        Per-material PBR properties)                                                \
+    X(UBOBindingPoints,       WEATHER,               1,  UBO_WEATHER,                         The scene weather (WeatherBlock))                                           \
     X(UBOBindingPoints,       CAMERA,                2,  UBO_CAMERA,                          CameraBlock: matrices + position + viewport + planes)                       \
     X(UBOBindingPoints,       SHADOW,                3,  UBO_SHADOW,                          Shadow casters (cascades / spot / cube))                                    \
     X(UBOBindingPoints,       PROBES,                4,  UBO_PROBES,                          Reflection-probe boxes + layers (ProbeBlock))                               \
     X(UBOBindingPoints,       WAVES,                 5,  UBO_WAVES,                           The scene waves and their foam (WaveBlock))                                 \
+    X(UBOBindingPoints,       PROBE_SKY,             6,  UBO_PROBE_SKY,                       Per probe layer: the sky its center sees as a frame reads it)               \
     X(SSBOBindingPoints,      LIGHTS,                0,  SSBO_LIGHTS,                         Scene light list (grows past the UBO size limit))                           \
     X(SSBOBindingPoints,      CLUSTER_GRID,          1,  SSBO_CLUSTER_GRID,                   Per-cluster light lists)                                                    \
     X(SSBOBindingPoints,      PARTICLES,             2,  SSBO_PARTICLES,                      Billboard particle instances)                                               \
@@ -42,13 +44,18 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      SWELL_SPECTRUM,        18, SSBO_SWELL_SPECTRUM,                 The swell cascades spectra the swell is drawn from)                         \
     X(SSBOBindingPoints,      DEBUG_LINES,           19, SSBO_DEBUG_LINES,                    The frame debug lines (shaders/opengl/overlay/debug_draw))                  \
     X(SSBOBindingPoints,      CULL_LAST,             20, SSBO_CULL_LAST,                      Per object: what the last cull saw (read while this one writes))            \
-    X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      Per probe layer: the sky its center sees in its own capture)               \
+    X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      The same as the capture of a probe measures it)                             \
     X(SSBOBindingPoints,      WATER_BODIES,          22, SSBO_WATER_BODIES,                   Each Water: its shares of the waves and ripples and its foam)               \
     X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: what a bake reads back of it)                         \
     X(SSBOBindingPoints,      DECALS,                24, SSBO_DECALS,                         The frame decals: their boxes and tints and materials (GLDecalBins))        \
     X(SSBOBindingPoints,      DECAL_MATERIALS,       25, SSBO_DECAL_MATERIALS,                The frame decal materials: factors and layer of the decal arrays)           \
     X(SSBOBindingPoints,      DECAL_CELLS,           26, SSBO_DECAL_CELLS,                    Per decal cell: a bit per decal that may reach it and its summary bits)     \
     X(SSBOBindingPoints,      OUTLINE_RIMS,          27, SSBO_OUTLINE_RIMS,                   The frame outline rims: object and width and color (GLOutlinePass))         \
+    X(SSBOBindingPoints,      LEVEL_WATERS,          28, SSBO_LEVEL_WATERS,                   The waters round the eye that lie level (GLLevelWaters))                    \
+    X(SSBOBindingPoints,      SNOW_DRAWN,            28, SSBO_SNOW_DRAWN,                     What of it a frame draws (GLSnow) - no program reads the waters too)        \
+    X(SSBOBindingPoints,      SNOW_GROUND,           29, SSBO_SNOW_GROUND,                    What snow lies on round the eye (GLSnowGround))                             \
+    X(SSBOBindingPoints,      SNOW_KNOTS,            30, SSBO_SNOW_KNOTS,                     What the surface of deep snow hangs on (GLSnow))                            \
+    X(SSBOBindingPoints,      SNOW_BLOCKS,           31, SSBO_SNOW_BLOCKS,                    The cells between those (GLSnow))                                           \
     X(ShadowTextureSlots,     ATLAS_2D,              11, SHADOW_SLOT_ATLAS_2D,                Tiled 2D depth atlas (sampler2DShadow))                                     \
     X(ShadowTextureSlots,     CUBE,                  12, SHADOW_SLOT_CUBE,                    Point-light depth cubes: a layer each (samplerCubeArrayShadow))             \
     X(ShadowTextureSlots,     SUN_LAYERS,            5,  SHADOW_SLOT_SUN_LAYERS,              The sun cascades fixed casters: a layer each (sampler2DShadow))             \
@@ -58,7 +65,7 @@ namespace Vkm::Engine {
     X(IBLTextureSlots,        PREFILTER,             15, IBL_SLOT_PREFILTER,                  Roughness-prefiltered specular cubemap (samplerCube))                       \
     X(IBLTextureSlots,        BRDF_LUT,              16, IBL_SLOT_BRDF_LUT,                   Split-sum BRDF/DFG LUT (sampler2D))                                         \
     X(IBLTextureSlots,        ENV_CUBE,              17, IBL_SLOT_ENV_CUBE,                   Sharp environment cubemap for the skybox (samplerCube))                     \
-    X(WaterTextureSlots,      SHORE,                 17, WATER_SLOT_SHORE,                    Meters to what breaks the water - ENV_CUBE unit: the sky is drawn)          \
+    X(WaterTextureSlots,      SHORE,                 25, WATER_SLOT_SHORE,                    Meters to what breaks the water - ATLAS_2D_RAW unit: water lays no decal)   \
     X(WaterTextureSlots,      SHORE_WATER,           0,  WATER_SLOT_SHORE_WATER,              The water height the shore draw reads (u_water) - a free unit)              \
     X(WaterTextureSlots,      SHORE_UNDER,           0,  WATER_SLOT_SHORE_UNDER,              The shore drawn under the water - what its rows read (u_under))             \
     X(WaterTextureSlots,      SHORE_OVER,            1,  WATER_SLOT_SHORE_OVER,               And the one over it (u_over))                                               \
@@ -73,6 +80,19 @@ namespace Vkm::Engine {
     X(BakeTextureSlots,       TRANSMITTANCE,         1,  BAKE_SLOT_TRANSMITTANCE,             The atmosphere transmittance table (u_transmittance))                       \
     X(BakeTextureSlots,       MULTISCATTERING,       2,  BAKE_SLOT_MULTISCATTERING,           The atmosphere multiple-scattering table (u_multiScattering))               \
     X(SkyTextureSlots,        VIEW,                  0,  SKY_SLOT_VIEW,                       The sky-view table the skybox draws the sky from (u_skyViewLut))            \
+    X(CloudTextureSlots,      BODY,                  0,  CLOUD_SLOT_BODY,                     The body of the clouds a dome is drawn from (u_body))                         \
+    X(CloudTextureSlots,      EDGE,                  1,  CLOUD_SLOT_EDGE,                     What frays their edges (u_edge))                                              \
+    X(CloudTextureSlots,      DOMES,                 3,  CLOUD_SLOT_DOMES,                    The domes of clouds laid over a sky (u_cloudDomes))                           \
+    X(CloudTextureSlots,      COVER,                 13, CLOUD_SLOT_COVER,                    Where clouds stand (u_cloudCover) - GRADING unit: the composite reads no light)\
+    X(WeatherTextureSlots,    OPEN_SKY,              17, WEATHER_SLOT_OPEN_SKY,               The heights rain falls on (u_openSky) - ENV_CUBE unit: a cube stands beside it)\
+    X(WeatherTextureSlots,    SHELTER,               0,  WEATHER_SLOT_SHELTER,                What keeps off what falls (u_shelter) - a free material unit)              \
+    X(WeatherTextureSlots,    SNOW,                  0,  WEATHER_SLOT_SNOW,                   How high deep snow stands (u_snow) - a free material unit)                 \
+    X(WeatherTextureSlots,    TRACKS,                18, WEATHER_SLOT_TRACKS,                 The tracks in the snow (u_tracks) - SCENE_COLOR unit: snow refracts none)  \
+    X(WeatherTextureSlots,    TRACKS_AT,             6,  WEATHER_SLOT_TRACKS_AT,              How high what left them stood (u_tracksAt) - CLEARCOAT unit: snow has none) \
+    X(SnowTextureSlots,       TOPS,                  0,  SNOW_SLOT_TOPS,                      What stands highest on a tile of the ground (u_tops) - a free unit)        \
+    X(SnowTextureSlots,       GROUND,                1,  SNOW_SLOT_GROUND,                    And what does under the level (u_ground))                                  \
+    X(SnowTextureSlots,       COVERS,                2,  SNOW_SLOT_COVERS,                    How often what is over it faces up (u_covers))                             \
+    X(SnowTextureSlots,       LEVEL,                 3,  SNOW_SLOT_LEVEL,                     Up to where a place is ground (u_level))                                   \
     X(ParticleTextureSlots,   SPRITE,                0,  PARTICLE_SLOT_SPRITE,                What a run of particles shows (u_sprite) - a free material unit)            \
     X(DecalTextureSlots,      DEPTH,                 0,  DECAL_SLOT_DEPTH,                    The scene depth the decal boxes lay on (u_depth) - a free material unit)    \
     X(ParticleTextureSlots,   NORMAL,                1,  PARTICLE_SLOT_NORMAL,                The normal map an alpha run lights its puffs by (u_normalMap))              \
@@ -96,6 +116,7 @@ namespace Vkm::Engine {
     X(ReflectionTextureSlots, WEIGHT,                0,  REFLECT_SLOT_WEIGHT,                 The forward pass reflection weight (rgb) + roughness (a))                   \
     X(ReflectionTextureSlots, ENV,                   1,  REFLECT_SLOT_ENV,                    That weight times the probe / sky radiance)                                 \
     X(ReflectionTextureSlots, TRACE,                 2,  REFLECT_SLOT_TRACE,                  Each pixel hit: uv + trust + the chain level its lobe spans)                \
+    X(ReflectionTextureSlots, FILM,                  4,  REFLECT_SLOT_FILM,                   The same for wet ground: one each two by two pixels)                        \
     X(ReflectionTextureSlots, CHAIN,                 3,  REFLECT_SLOT_CHAIN,                  The lit scene as a filtered mip chain that a hit reads)                     \
     X(PostTextureSlots,       SCENE_COLOR,           18, POST_SLOT_SCENE_COLOR,               Scene color: refraction backdrop and a post pass source)                    \
     X(PostTextureSlots,       SCENE_DEPTH,           19, POST_SLOT_SCENE_DEPTH,               Scene depth texture)                                                        \
@@ -214,6 +235,8 @@ namespace GLBindings {
 #undef VKM_GL_BINDING_SSBO
         return highest;
     }
+
+    static_assert(highestSSBOBinding() < 32, "Desktop drivers that have 32 storage-buffer binding points would be refused");
 
     // The boundaries between the families, checked: a unit goes wrong only by meeting another.
     static_assert(

@@ -45,7 +45,7 @@ struct QueryFilter {
     /**
      * @brief Whether a query with this filter can hit a body with @p body and @p collider.
      *
-     * It does not check `ignore`.
+     * It checks neither `ignore` nor whether a water's ice is there (collidesNow).
      */
     bool sees(const Rigidbody& body, const Collider& collider) const;
 };
@@ -53,7 +53,7 @@ struct QueryFilter {
 /**
  * @brief Cast a ray through the scene and return the nearest body it hits.
  *
- * It finds entities with a Rigidbody and an enabled Collider.
+ * It finds entities with a Rigidbody and a Collider that collides now (collidesNow).
  *
  * Each call looks at every body. For many rays at one moment, use QueryParts.
  *

@@ -8,6 +8,7 @@ Short answers to "how do I". Each page does one task, step by step, and links to
 |---|---|
 | Make the ground of an outdoor level | [Make a terrain](recipes/make-a-terrain.md) |
 | Light a level, outdoors and indoors | [Light a scene](recipes/light-a-scene.md) |
+| Give a level its weather, and change it while the game runs | [Weather](weather.md#changing-it) |
 | Bring in a person who walks and runs | [Add a character](recipes/add-a-character.md) |
 | Let several people play together | [Make it multiplayer](recipes/make-it-multiplayer.md) |
 | Use a library that somebody else wrote, such as one for voice chat | [Bring a library](recipes/bring-a-library.md) |

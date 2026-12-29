@@ -26,7 +26,7 @@ struct LightData;
 /// Which casters a 2D tile draws.
 enum class TileCasters : uint8_t {
     Scene,      ///< All of the scene's: a spot's map.
-    Movers,     ///< Those that move, under the sun: a cascade's tile.
+    Movers,     ///< Those that move or sway, under the sun: a cascade's tile.
     Viewmodel,  ///< What casts on a viewmodel, under the sun (RenderObjects::viewmodelCasters).
 };
 
@@ -68,7 +68,7 @@ struct ShadowCasterBatch {
     std::vector<uint32_t>  order;
     std::vector<ShadowRun> runs;  ///< The groups of `order`: the solid runs first, then the cut runs, those of one material together.
 
-    uint64_t signature = 0;  ///< A hash of the matrix and of each survivor. Zero, drawn in every frame, for a batch with a posed caster or of a sun layer's rectangle.
+    uint64_t signature = 0;  ///< A hash of the matrix and of each survivor. Zero, drawn in every frame, for a batch with a posed caster or of what is fixed in a sun layer's rectangle.
 
     glm::mat4 culledFor{0.0f};  ///< The matrix it was culled against.
     uint32_t  culledEdge = 0;   ///< The edge of the tile or face it was culled for, in texels.
@@ -99,11 +99,12 @@ class GLShadowPlan {
          *
          * Call before GLLights::update and uploadAndBind, and only for a frame whose shadow pass runs.
          *
-         * @param view    Its lights, its camera, and its objects, which the cull reads until finishCull().
-         * @param mirror  Already synced, and unchanged until finishCull().
-         * @param tileRes The largest tile's edge as the atlas built it (GLShadowAtlas::tileResolution), not as asked.
+         * @param view      Its lights, its camera, and its objects, which the cull reads until finishCull().
+         * @param mirror    Already synced, and unchanged until finishCull().
+         * @param tileRes   The largest tile's edge as the atlas built it (GLShadowAtlas::tileResolution), not as asked.
+         * @param sunShines Whether any of the sunlight comes through the clouds. Without it the sun's layers alone are kept, so that they are there as the sky opens.
          */
-        void build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes);
+        void build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes, bool sunShines);
 
         /// Cull every tile and draw every sun layer again in the next plan: for a new world or program.
         void invalidate();
@@ -169,8 +170,14 @@ class GLShadowPlan {
          */
         const std::vector<SunLayerJob>& layerJobs() const { return m_sunLayers.jobs(); }
 
+        /// Whether OPEN_SKY_LAYER shows this frame's world.
+        bool seesOpenSky() const { return m_data.openSky != 0; }
+
+        /// Have OPEN_SKY_LAYER drawn again, as another plan has drawn into it.
+        void forgetOpenSky() { m_sunLayers.forgetOpenSky(); }
+
         /**
-         * @brief Fixed casters surviving the cull for layer job @p jobIndex.
+         * @brief Casters surviving the cull for layer job @p jobIndex.
          *
          * @param jobIndex Index into layerJobs().
          * @return The batch.
@@ -244,12 +251,13 @@ class GLShadowPlan {
             const uint32_t* first          = nullptr;          ///< The casters to test, a range of a list.
             const uint32_t* end            = nullptr;
             bool            movingOnly     = false;            ///< Only the moving casters; the fixed survivors are the last cull's.
+            bool            swaying        = false;            ///< RenderObjects::swaying too, which no list of movers holds.
             glm::mat4       viewProjection = glm::mat4(1.0f);  ///< The tile's or face's matrix.
             uint32_t        edge           = 0;                ///< The tile's or face's edge, in texels: a caster spanning fewer than MIN_CASTER_TEXELS of them is culled.
             bool            everySize      = false;            ///< Culls no caster for its size: the viewmodel's tile, which is seen from close by.
             bool            underSun       = false;            ///< Culled with no near plane (Shadow2DJob::underSun).
 
-            const SunLayerJob* layer = nullptr;  ///< What of a sun layer it draws; null for a tile or face. Never signed.
+            const SunLayerJob* layer = nullptr;  ///< What of a sun layer it draws; null for a tile or face. Signed for its movers alone.
         };
 
     private:
@@ -389,7 +397,7 @@ class GLShadowPlan {
          *
          * @param light     The sun.
          * @param halfWidth Half the width it covers, in meters.
-         * @param next2D    The next free 2D slot, advanced past the one taken.
+         * @param next2D    The next free 2D slot, advanced past the one taken. Its tile is drawn while the sun shines.
          */
         void fitMovers(const LightData& light, float halfWidth, uint32_t& next2D);
 
@@ -458,7 +466,8 @@ class GLShadowPlan {
         float     m_focalPixels  = 1.0f;  ///< projection[1][1] times half the scene's height.
         bool      m_orthographic = false;
 
-        bool m_soft = true;  ///< RenderSettings::softShadows: a sun with a size filters its movers' tile and the viewmodel's.
+        bool m_soft      = true;  ///< RenderSettings::softShadows: a sun with a size filters its movers' tile and the viewmodel's.
+        bool m_sunShines = true;  ///< As build() was told.
 
         GLSunLayerCache m_sunLayers;
 
@@ -478,10 +487,11 @@ class GLShadowPlan {
         std::vector<uint8_t>               m_recull;          ///< Per cull task: whether its batch is culled again this frame, or reused from the last.
         std::vector<uint8_t>               m_movingOnly;      ///< Per 2D job culled again: whether only its moving casters are (fixedSurvivors stand).
 
-        uint64_t m_changes         = 1;  ///< The plans that found an object or a caster's copy changed (noteChanges()). A batch culled since the last of them stands.
-        uint64_t m_serial          = 0;  ///< RenderObjects::serial of the last plan.
-        size_t   m_casterCount     = 0;  ///< The last plan's casters, the viewmodel's among them.
-        uint64_t m_castersRevision = 0;  ///< GLAssetMirror::castersRevision() of the last plan.
+        uint64_t m_changes         = 1;      ///< The plans that found an object or a caster's copy changed (noteChanges()). A batch culled since the last of them stands.
+        uint64_t m_serial          = 0;      ///< RenderObjects::serial of the last plan.
+        size_t   m_casterCount     = 0;      ///< The last plan's casters, the viewmodel's among them.
+        bool     m_windy           = false;  ///< Whether a wind blew (RenderObjects::windy).
+        uint64_t m_castersRevision = 0;      ///< GLAssetMirror::castersRevision() of the last plan.
 
         // The forked cull: what it reads, its task body, and the batch finishCull() waits for.
         const RenderView*    m_cullView   = nullptr;

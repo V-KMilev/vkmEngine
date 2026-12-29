@@ -1,6 +1,8 @@
 #include "panels/inspector/cards.h"
 
+#include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <imgui.h>
@@ -10,6 +12,7 @@
 #include "ecs/settings/environment.h"
 #include "ecs/settings/physics_settings.h"
 #include "ecs/scene.h"
+#include "core/frame/visibility.h"
 #include "core/frame/water/swell.h"
 #include "core/frame/water/water_data.h"
 #include "editor_state.h"
@@ -93,22 +96,63 @@ void drawProceduralSkyCard(CardContext& card, const Environment& env) {
     });
 }
 
-void drawFogCard(CardContext& card, const Environment& env) {
-    const WorldCardHead head{"Volumetric Fog", EditorIcon::Fog, "Edit Volumetric Fog"};
-    worldCard(card, head, env, [&](Rows<Environment>& c) {
-        c.nested<&Environment::fog>([&](Rows<FogSettings>& fog) {
-            fog.row<&FogSettings::enabled>();
-            ImGui::BeginDisabled(!fog.value().enabled);
-            fog.slider<&FogSettings::density>("%.3f");
-            fog.row<&FogSettings::height>("%.1f m");
-            fog.row<&FogSettings::heightFalloff>("%.3f");
-            ImGui::EndDisabled();
-            fog.more([&] {
-                ImGui::BeginDisabled(!fog.value().enabled);
-                fog.slider<&FogSettings::anisotropy>();
-                fog.row<&FogSettings::albedo>();
-                fog.row<&FogSettings::maxDistance>("%.0f m");
+bool pickWeather(WeatherSettings& weather) {
+    using Presets = Reflect::EnumNames<WeatherPreset>;
+    const std::optional<WeatherPreset> now = weather.preset();
+    if (!beginCombo("##preset", now ? Reflect::enumName(*now) : "Your own")) return false;
+    bool picked = false;
+    for (size_t i = 0; i < Presets::count; ++i) {
+        const auto preset = static_cast<WeatherPreset>(i);
+        if (!ImGui::Selectable(Presets::values[i], now == preset)) continue;
+        weather.set(preset);
+        picked = true;
+    }
+    ImGui::EndCombo();
+    return picked;
+}
+
+void drawWeatherCard(CardContext& card, const Environment& env) {
+    worldCard(card, {"Weather", EditorIcon::Fog, "Edit Weather"}, env, [&](Rows<Environment>& c) {
+        c.rowWith<&Environment::weather>([](WeatherSettings& weather, const FieldInfo&, MixedParts) { return pickWeather(weather); });
+        c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+            weather.row<&WeatherSettings::clouds>();
+            weather.row<&WeatherSettings::fog>();
+            weather.row<&WeatherSettings::rain>();
+            weather.row<&WeatherSettings::snow>();
+            weather.slider<&WeatherSettings::snowDepth>("%.2f m");
+            weather.row<&WeatherSettings::ice>();
+            weather.row<&WeatherSettings::lightning>();
+            weather.slider<&WeatherSettings::windSpeed>("%.1f m/s");
+            weather.row<&WeatherSettings::windDirection>("%.0f deg");
+            weather.row<&WeatherSettings::gusts>();
+        });
+        // The fold gives its rows ids of their own, as both structs have a fog, a rain and a snow.
+        if (beginFold("Changes by itself", false)) {
+            c.nested<&Environment::weatherChances>([](Rows<WeatherChances>& chances) {
+                chances.row<&WeatherChances::minutes>("%.1f min");
+                ImGui::BeginDisabled(chances.value().minutes <= 0.0f);
+                chances.row<&WeatherChances::clear>();
+                chances.row<&WeatherChances::cloudy>();
+                chances.row<&WeatherChances::fog>();
+                chances.row<&WeatherChances::rain>();
+                chances.row<&WeatherChances::storm>();
+                chances.row<&WeatherChances::hurricane>();
+                chances.row<&WeatherChances::snow>();
+                chances.row<&WeatherChances::blizzard>();
+                chances.row<&WeatherChances::sandstorm>();
                 ImGui::EndDisabled();
+            });
+            endFold();
+        }
+        c.more([&] {
+            c.nested<&Environment::weather>([&](Rows<WeatherSettings>& weather) {
+                ImGui::BeginDisabled(weather.value().fog <= 0.0f);
+                weather.row<&WeatherSettings::fogHeight>("%.1f m");
+                weather.row<&WeatherSettings::fogFalloff>("%.1f m");
+                weather.row<&WeatherSettings::fogIndoors>();
+                weather.row<&WeatherSettings::fogColor>();
+                ImGui::EndDisabled();
+                weather.row<&WeatherSettings::changeSeconds>("%.0f s");
             });
         });
     });
@@ -121,6 +165,7 @@ void drawAcousticsCard(CardContext& card, const Environment& env) {
             ImGui::BeginDisabled(!acoustics.value().enabled);
             acoustics.slider<&AcousticsSettings::reverb>();
             ImGui::EndDisabled();
+            acoustics.slider<&AcousticsSettings::weather>();
         });
     });
 }
@@ -188,7 +233,7 @@ void drawWorldCards(CardContext& card) {
     const Environment& env = card.scene().environment();
     drawEnvironmentCard(card, env);
     drawProceduralSkyCard(card, env);
-    drawFogCard(card, env);
+    drawWeatherCard(card, env);
     drawAcousticsCard(card, env);
     drawWavesCard(card, env);
     drawBakedLightCard(card, env);

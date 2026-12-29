@@ -29,6 +29,7 @@
 #include "ecs/component/light/reflection_probe.h"
 #include "ecs/settings/environment.h"
 #include "core/frame/water/water_data.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/frame_context.h"
 #include "core/frame/hidden_set.h"
 #include "core/frame/pose_buffer.h"
@@ -48,6 +49,10 @@ void buildLights(RenderView& view, const Scene& scene, const HiddenSet* hidden) 
     view.lists.lights.clear();
     view.lists.lights.reserve(scene.count<Light>());
     view.lists.keyIndex.reset();
+
+    // In steps, so that what is baked under the sun is lit again a few times on the way to another weather and not in every frame.
+    constexpr float SHARE_STEPS = 16.0f;
+    const float skyShare = std::round(view.weather.clouds.sunlight() * SHARE_STEPS) / SHARE_STEPS;
 
     const EntityId key = findKeyLight(scene);
     scene.forEach<Light, Transform>([&](EntityId id, const Light& light, const Transform& transform) {
@@ -70,6 +75,7 @@ void buildLights(RenderView& view, const Scene& scene, const HiddenSet* hidden) 
         data.outerConeAngle = light.outerConeAngle;
 
         data.inCaptures     = light.inCaptures;
+        data.captureShare   = light.type == LightType::Directional ? skyShare : 1.0f;
         data.shadows        = light.shadows;
         data.shadowDistance = light.shadowDistance;
         data.shadowPriority = light.shadowPriority;
@@ -481,6 +487,11 @@ void RenderView::build(const Scene& scene, const FrameProducts& products, DecalT
     // Before the no-camera early-out: a world replaced while unrendered must still reach downstream caches.
     environment = &scene.environment();
     worldEpoch  = scene.epoch();
+
+    const WeatherData* over = scene.findState<WeatherData>();
+    weather = over ? *over : WeatherData{};
+    // An image sky has the clouds in its picture.
+    if (!environment->sky.procedural) weather.clouds.cover = 0.0f;
 
     // These draw without a camera too.
     ui      = products.ui;

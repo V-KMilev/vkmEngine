@@ -123,7 +123,7 @@ Every feature, area by area: [Features](docs/features.md). Under the engine are 
 <td width="33%" valign="top">
 
 **Rendering**<br>
-<sub>Forward+ clustered lighting, cascaded, spot and cube shadows, lightmaps for fixed lights, a procedural sky, an irradiance volume and reflection probes, screen-space reflections, GTAO, volumetric fog, a spectral sea, lakes and rivers, terrain, decals, particles, bloom, color grading, and a render scale enlarged along edges and sharpened.</sub>
+<sub>Forward+ clustered lighting, cascaded, spot and cube shadows, lightmaps for fixed lights, a procedural sky, weather with clouds, volumetric fog, rain, snow and storms, an irradiance volume and reflection probes, screen-space reflections, GTAO, a spectral sea, lakes and rivers, terrain, decals, particles, bloom, color grading, and a render scale enlarged along edges and sharpened.</sub>
 </td>
 <td width="33%" valign="top">
 

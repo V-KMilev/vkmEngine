@@ -64,19 +64,23 @@ void GLShadowPlan::invalidate() {
     m_batchesCube.clear();
 }
 
-void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes) {
+void GLShadowPlan::build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes, bool sunShines) {
     // A cull still in flight, from a frame that threw between the plan and the pass, writes the batches.
     finishCull();
     reset(view, tileRes);
+    m_sunShines = sunShines;
     orderLights(view);
     fitLights(view, mirror);
+    if (view.weather.meetsGround()) m_sunLayers.fitOpenSky(m_eye, *view.objects, mirror, m_data);
+    // The atlas lets go of it (GLShadowAtlas::releaseOpenSky).
+    if (!seesOpenSky()) m_sunLayers.forgetOpenSky();
     cullCasters(view, mirror);
 }
 
 void GLShadowPlan::reset(const RenderView& view, uint32_t tileRes) {
     m_jobs2D.clear();
     m_jobsCube.clear();
-    m_sunLayers.clearJobs();
+    m_sunLayers.beginFrame();
     m_data            = ShadowUBOData{};
     m_sunLight        = -1;
     m_viewmodelShaded = false;
@@ -213,17 +217,26 @@ void GLShadowPlan::collectSurvivors(
         return w > 0.0f && glm::length(box.max - box.min) * texels < MIN_CASTER_TEXELS * w;
     };
 
+    // A kept layer has nothing that the wind bends now, and the open sky's nothing that rain and snow pass.
+    const auto leftOut = [&](uint32_t object) {
+        if (!job.layer) return false;
+        const bool openSky = job.layer->layer == OPEN_SKY_LAYER;
+        return openSky ? !objects.draws[object].stopsWeather() : objects.swaysNow(object);
+    };
+
     // The fixed ones first, as the scene lists them.
     scratch.survivors.clear();
     if (job.movingOnly) scratch.survivors = batch.fixedSurvivors;
-    for (const uint32_t* at = job.first; at != job.end; ++at) {
-        const uint32_t object = *at;
+    const auto test = [&](uint32_t object) {
         const Math::AABB& box = objects.bounds[object];
-        if (!Math::frustumIntersectsAABB(frustum, box)) continue;
-        if (!job.everySize && tooSmall(box)) continue;
-        if (job.layer && !job.layer->draws(box)) continue;
+        if (!Math::frustumIntersectsAABB(frustum, box)) return;
+        if (!job.everySize && tooSmall(box)) return;
+        if (job.layer && !job.layer->draws(box)) return;
+        if (leftOut(object)) return;
         scratch.survivors.push_back(object);
-    }
+    };
+    std::for_each(job.first, job.end, test);
+    if (job.swaying) std::for_each(objects.swaying.begin(), objects.swaying.end(), test);
     if (job.movingOnly || job.layer) return;
     batch.culledFixedSerial = objects.fixedSerial;
     batch.fixedPlaces       = FNV1A_OFFSET_BASIS;
@@ -243,7 +256,7 @@ void GLShadowPlan::signSurvivors(
     const RenderObjects& objects = *m_cullView->objects;
 
     uint64_t signature = signMatrix(job.viewProjection, batch.fixedPlaces);
-    bool sign = !job.layer;
+    bool sign = !job.layer || job.layer->movers;
     GLCasterLook look;
     scratch.grouped.clear();
     for (const uint32_t object : scratch.survivors) {
@@ -254,7 +267,7 @@ void GLShadowPlan::signSurvivors(
         if (look.shape && look.shape->isSkinned()) kind = draw.skinCount > 0 ? Kind::Posed : Kind::Skinned;
         scratch.grouped.push_back({groupOf(kind, look.cut ? draw.material.id() : 0, mesh.id()), object});
 
-        sign = sign && kind != Kind::Posed;
+        sign = sign && kind != Kind::Posed && !objects.swaysNow(object);
         if (!sign) continue;
         signature = fnv1a64Words(&look.drawn, 1, signature);
         // Where the fixed ones stand was hashed as they were collected.
@@ -307,7 +320,8 @@ void GLShadowPlan::cullCasters(const RenderView& view, const GLAssetMirror& mirr
     m_batchesCube.resize(m_jobsCube.size() * 6);
     m_layerBatches.resize(m_sunLayers.jobs().size());
 
-    m_data.moverCount = objects.casterCount > objects.fixedCasterCount ? m_data.csmCount : 0;
+    const bool moves = objects.casterCount > objects.fixedCasterCount || !objects.swaying.empty();
+    m_data.moverCount = moves ? m_data.csmCount : 0;
 
     noteChanges(objects, mirror);
     markRecull(objects);
@@ -322,11 +336,13 @@ void GLShadowPlan::cullCasters(const RenderView& view, const GLAssetMirror& mirr
 void GLShadowPlan::noteChanges(const RenderObjects& objects, const GLAssetMirror& mirror) {
     // A caster gone from the end is in no list: the count alone tells.
     const size_t casters = objects.casterCount + objects.viewmodelCasters.size();
-    const bool unchanged = objects.followsOn(m_serial) && objects.changed.empty() && casters == m_casterCount;
+    const bool unchanged = objects.followsOn(m_serial) && objects.changed.empty() && casters == m_casterCount
+        && objects.windy == m_windy;
     const bool sameFrame = objects.serial == m_serial;
     if (!(sameFrame || unchanged) || mirror.castersRevision() != m_castersRevision) ++m_changes;
     m_serial          = objects.serial;
     m_casterCount     = casters;
+    m_windy           = objects.windy;
     m_castersRevision = mirror.castersRevision();
 }
 
@@ -406,6 +422,7 @@ void GLShadowPlan::cullTask(size_t task) {
             cull.end       = cull.first + objects.viewmodelCasters.size();
             cull.everySize = true;
         }
+        cull.swaying        = job.casters == TileCasters::Movers;
         cull.viewProjection = job.lightVP;
         cull.edge           = edgeOf(task);
         cull.underSun       = job.underSun();
@@ -415,8 +432,8 @@ void GLShadowPlan::cullTask(size_t task) {
     if (task >= jobs2D + cubeFaces) {
         const size_t rect = task - jobs2D - cubeFaces;
         const SunLayerJob& job = m_sunLayers.jobs()[rect];
-        cull.first          = casters;
-        cull.end            = movers;
+        cull.first          = job.movers ? movers : casters;
+        cull.end            = job.movers ? castersEnd : movers;
         cull.viewProjection = job.lightVP;
         cull.edge           = job.rect.height;
         cull.underSun       = true;
@@ -481,7 +498,7 @@ void GLShadowPlan::fitSun(
     }
     m_sunLayers.fit(sun, *view.objects, mirror, m_data);
     m_lightSlot[lightIndex] = m_data.csmBase;  // any >= 0 flags "this light has a shadow"
-    m_viewmodelShaded       = !view.objects->viewmodelCasters.empty();
+    m_viewmodelShaded       = m_sunShines && !view.objects->viewmodelCasters.empty();
 }
 
 void GLShadowPlan::fitMovers(const LightData& light, float halfWidth, uint32_t& next2D) {
@@ -514,7 +531,7 @@ void GLShadowPlan::fitMovers(const LightData& light, float halfWidth, uint32_t& 
 
     const glm::vec2 half = glm::vec2(0.5f * static_cast<float>(m_tileRes));
     const glm::vec2 grid = glm::round(center / texel) - half;
-    m_jobs2D.push_back({lightVP, slot, TileCasters::Movers, grid});
+    if (m_sunShines) m_jobs2D.push_back({lightVP, slot, TileCasters::Movers, grid});
 }
 
 void GLShadowPlan::fitViewmodel(const LightData& light, const RenderObjects& objects, uint32_t slot) {

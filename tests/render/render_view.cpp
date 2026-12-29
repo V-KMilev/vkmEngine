@@ -31,6 +31,7 @@
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/render/outline.h"
 #include "core/frame/terrain_frame.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/scene/transform.h"
@@ -384,6 +385,40 @@ TEST("past the lights a frame holds, it keeps the key light, then the baked ones
     CHECK(countInLog("farthest from the eye are left out") == 1);
 }
 
+TEST("captures take of the sun what the clouds let through on average, all of it under an image sky and of a lamp") {
+    World frame;
+    frame.chrome.viewport = {0, 0, 320, 180};
+    const EntityId eye = frame.scene.createEntity();
+    frame.scene.add(eye, Transform{});
+    frame.scene.add(eye, Camera{});
+    for (const LightType type : {LightType::Directional, LightType::Point}) {
+        const EntityId light = frame.scene.createEntity();
+        frame.scene.add(light, Transform{});
+        frame.scene.add(light, generateLight(type));
+    }
+    VisibilitySystem cull;
+    RenderView view;
+    DecalTable decals;
+    Clouds& clouds = frame.scene.state<WeatherData>().clouds;
+    // The sun's share, then the lamp's.
+    const auto shares = [&](float cover, bool procedural) {
+        clouds.cover = cover;
+        frame.scene.environment().sky.procedural = procedural;
+        beginWork(frame);
+        cull.update(frame);
+        view.build(frame.scene, frame, decals);
+        REQUIRE(view.lists.lights.size() == 2u);
+        const bool sunFirst = view.lists.lights.front().type == LightType::Directional;
+        return glm::vec2(view.lists.lights[sunFirst ? 0 : 1].captureShare, view.lists.lights[sunFirst ? 1 : 0].captureShare);
+    };
+    CHECK(shares(0.0f, true) == glm::vec2(1.0f));
+    CHECK(shares(0.5f, true).x < 0.9f);
+    CHECK(shares(0.5f, true).x > 0.4f);
+    CHECK(shares(1.0f, true).x < 0.1f);
+    CHECK(shares(1.0f, true).y == 1.0f);
+    CHECK(shares(1.0f, false) == glm::vec2(1.0f));
+}
+
 TEST("a host that frees pixels frees those a file's read gave once the backend took them, and keeps those made or changed in code") {
     Game game;
     std::vector<Recorder::Seen> frames;
@@ -467,7 +502,7 @@ class ViewHash {
         }
 
         void add(const LightData& l) {
-            static_assert(Reflect::FIELD_COUNT<LightData> == 15, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<LightData> == 16, "a field added is one the hash takes");
             add(l.type);
             add(l.entitySlot);
             add(l.color);
@@ -483,6 +518,7 @@ class ViewHash {
             add(l.shadowPriority);
             add(l.sourceRadius);
             add(l.inCaptures);
+            add(l.captureShare);
         }
 
         void add(const ProbeData& p) {
@@ -577,11 +613,12 @@ class ViewHash {
         }
 
         void add(const ObjectDraw& d) {
-            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 7, "a field added is one the hash takes");
+            static_assert(Reflect::FIELD_COUNT<ObjectDraw> == 8, "a field added is one the hash takes");
             add(d.mesh);
             add(d.material);
             add(d.skinCount);
             add(d.water);
+            add(d.sway);
             add(d.viewmodel);
             add(d.fixed);
             add(d.color);
@@ -610,6 +647,8 @@ class ViewHash {
             add(o.fades);
             add(o.visible);
             add(o.scene);
+            add(o.windy);
+            add(o.swaying);
             add(o.changed);
             add(o.remade);
             add(o.fixedCasterCount);

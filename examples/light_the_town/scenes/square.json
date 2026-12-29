@@ -8616,7 +8616,7 @@
           "flow": 0.0,
           "foam": 0.0,
           "ripples": 0.6,
-          "waterline": 0.2,
+          "waterline": 0.0,
           "waves": 0.0
         }
       },
@@ -8675,7 +8675,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -8744,7 +8744,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -8820,7 +8821,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -8889,7 +8890,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -8965,7 +8967,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -9034,7 +9036,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -9110,7 +9113,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -9179,7 +9182,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -10058,7 +10062,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -10127,7 +10131,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -10232,7 +10237,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -10301,7 +10306,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -10406,7 +10412,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -10475,7 +10481,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -10580,7 +10587,7 @@
           },
           "destroyWhenSpent": false,
           "distortion": 0.0,
-          "drag": 0.0,
+          "drag": 0.4,
           "emission": 0.0,
           "emitting": true,
           "follow": 0.0,
@@ -10649,7 +10656,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -14809,9 +14817,9 @@
         },
         "Transform": {
           "position": [
-            -10.5187,
+            -10.6505,
             0.982,
-            9.4768
+            9.4941
           ],
           "rotation": [
             0.9847265,
@@ -14850,9 +14858,9 @@
         },
         "Transform": {
           "position": [
-            -0.3466,
+            -0.02,
             0.0,
-            -0.1887
+            0.22
           ],
           "rotation": [
             1.0,
@@ -14891,9 +14899,9 @@
         },
         "Transform": {
           "position": [
-            0.1534,
-            0.0,
-            0.0613
+            0.21,
+            0.004,
+            0.17
           ],
           "rotation": [
             1.0,
@@ -14932,9 +14940,9 @@
         },
         "Transform": {
           "position": [
-            0.4034,
+            -0.21,
             0.0,
-            -0.1887
+            -0.17
           ],
           "rotation": [
             1.0,
@@ -14973,9 +14981,9 @@
         },
         "Transform": {
           "position": [
-            -0.0966,
+            0.02,
             0.0,
-            -0.1887
+            -0.22
           ],
           "rotation": [
             1.0,
@@ -15014,9 +15022,9 @@
         },
         "Transform": {
           "position": [
-            -0.0966,
+            0.02,
             0.0,
-            0.0613
+            0.0
           ],
           "rotation": [
             1.0,
@@ -15055,9 +15063,9 @@
         },
         "Transform": {
           "position": [
-            -0.3466,
+            -0.21,
             0.0,
-            0.0613
+            0.1
           ],
           "rotation": [
             1.0,
@@ -15096,9 +15104,9 @@
         },
         "Transform": {
           "position": [
-            0.4034,
-            0.0,
-            0.0613
+            -0.21,
+            0.004,
+            -0.17
           ],
           "rotation": [
             1.0,
@@ -15137,9 +15145,9 @@
         },
         "Transform": {
           "position": [
-            0.1534,
+            0.21,
             0.0,
-            -0.1887
+            0.17
           ],
           "rotation": [
             1.0,
@@ -15178,9 +15186,9 @@
         },
         "Transform": {
           "position": [
-            -0.0966,
+            0.02,
             0.0003,
-            0.0613
+            0.0
           ],
           "rotation": [
             1.0,
@@ -15219,9 +15227,9 @@
         },
         "Transform": {
           "position": [
-            -0.3466,
+            -0.21,
             0.0015,
-            0.0613
+            0.1
           ],
           "rotation": [
             1.0,
@@ -17366,6 +17374,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4062
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17398,15 +17409,15 @@
             2.435,
             0.05
           ]
-        },
-        "Hierarchy": {
-          "parent": 4062
         }
       },
       "id": 4063
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4062
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17439,15 +17450,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 4062
         }
       },
       "id": 525
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4062
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17480,9 +17491,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 4062
         }
       },
       "id": 526
@@ -17613,6 +17621,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4064
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17645,15 +17656,15 @@
             2.435,
             0.05
           ]
-        },
-        "Hierarchy": {
-          "parent": 4064
         }
       },
       "id": 4065
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4064
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17686,15 +17697,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 4064
         }
       },
       "id": 527
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 4064
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -17727,9 +17738,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 4064
         }
       },
       "id": 528
@@ -17778,23 +17786,11 @@
   "environment": {
     "acoustics": {
       "enabled": true,
-      "reverb": 1.0
+      "reverb": 1.0,
+      "weather": 1.0
     },
     "bakedLight": {
       "detail": 8.0
-    },
-    "fog": {
-      "albedo": [
-        0.6,
-        0.6,
-        0.65
-      ],
-      "anisotropy": 0.7,
-      "density": 0.003,
-      "enabled": true,
-      "height": 0.0,
-      "heightFalloff": 0.35,
-      "maxDistance": 100.0
     },
     "night": {
       "moonIntensity": 0.5,
@@ -17845,6 +17841,39 @@
         "windSpeed": 5.5
       },
       "stillRadius": 0.0
+    },
+    "weather": {
+      "changeSeconds": 20.0,
+      "clouds": 0.45,
+      "fog": 0.2257,
+      "fogColor": [
+        0.6,
+        0.6,
+        0.65
+      ],
+      "fogFalloff": 2.857,
+      "fogHeight": 0.0,
+      "fogIndoors": 1.0,
+      "gusts": 0.5,
+      "ice": 0.0,
+      "lightning": 0.0,
+      "rain": 0.0,
+      "snow": 0.0,
+      "snowDepth": 0.0,
+      "windDirection": 40.0,
+      "windSpeed": 0.0
+    },
+    "weatherChances": {
+      "blizzard": 0.0,
+      "clear": 1.0,
+      "cloudy": 1.0,
+      "fog": 0.2,
+      "hurricane": 0.0,
+      "minutes": 0.0,
+      "rain": 0.5,
+      "sandstorm": 0.0,
+      "snow": 0.0,
+      "storm": 0.2
     }
   },
   "physics": {

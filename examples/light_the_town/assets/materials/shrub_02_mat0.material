@@ -39,6 +39,7 @@
     1.0,
     1.0
   ],
+  "sway": 0.15,
   "textures": {
     "albedo": "assets/models/shrub_02/shrub_02_diff_rgba_1k.png",
     "aoMetallicRoughness": "assets/models/shrub_02/shrub_02_arm_1k.jpg",

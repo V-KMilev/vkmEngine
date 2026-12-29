@@ -6669,6 +6669,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6701,15 +6704,15 @@
             0.245,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 434
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6742,15 +6745,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 435
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 57
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -6783,9 +6786,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 57
         }
       },
       "id": 436
@@ -7652,6 +7652,9 @@
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7684,15 +7687,15 @@
             0.245,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 431
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7725,15 +7728,15 @@
             0.03,
             0.03
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 432
     },
     {
       "components": {
+        "Hierarchy": {
+          "parent": 58
+        },
         "Mesh": {
           "castShadows": true,
           "color": [
@@ -7766,9 +7769,6 @@
             0.05,
             0.015
           ]
-        },
-        "Hierarchy": {
-          "parent": 58
         }
       },
       "id": 433
@@ -9331,7 +9331,8 @@
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -10542,46 +10543,6 @@
         }
       },
       "id": 217
-    },
-    {
-      "components": {
-        "AudioSource": {
-          "acoustics": true,
-          "bus": "",
-          "clip": "assets/audio/wind.flac",
-          "loop": true,
-          "maxDistance": 50.0,
-          "minDistance": 1.0,
-          "pitch": 1.0,
-          "playOnStart": true,
-          "priority": 0,
-          "rolloff": "Inverse",
-          "spatial": false,
-          "volume": 0.4
-        },
-        "Name": {
-          "value": "Wind"
-        },
-        "Transform": {
-          "position": [
-            0.0,
-            6.0,
-            70.0
-          ],
-          "rotation": [
-            1.0,
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
-        }
-      },
-      "id": 218
     },
     {
       "components": {
@@ -16494,13 +16455,9 @@
                 "cost": 4.0,
                 "every": 15.0,
                 "first": 8.0,
-                "from": [
-                  0.0,
-                  0.0,
-                  1.0
-                ],
                 "length": 2.0,
                 "shelter": 4.0,
+                "speed": 16.0,
                 "warning": 1.3
               },
               "type": "Wind"
@@ -16692,23 +16649,11 @@
   "environment": {
     "acoustics": {
       "enabled": true,
-      "reverb": 1.0
+      "reverb": 1.0,
+      "weather": 1.0
     },
     "bakedLight": {
       "detail": 8.0
-    },
-    "fog": {
-      "albedo": [
-        0.35,
-        0.4,
-        0.5
-      ],
-      "anisotropy": 0.7,
-      "density": 0.02,
-      "enabled": true,
-      "height": -1.0,
-      "heightFalloff": 0.8,
-      "maxDistance": 300.0
     },
     "night": {
       "moonIntensity": 1.8,
@@ -16759,6 +16704,39 @@
         "windSpeed": 5.5
       },
       "stillRadius": 0.0
+    },
+    "weather": {
+      "changeSeconds": 20.0,
+      "clouds": 0.55,
+      "fog": 0.4249,
+      "fogColor": [
+        0.35,
+        0.4,
+        0.5
+      ],
+      "fogFalloff": 1.25,
+      "fogHeight": -1.0,
+      "fogIndoors": 1.0,
+      "gusts": 0.3,
+      "ice": 0.0,
+      "lightning": 0.0,
+      "rain": 0.0,
+      "snow": 0.0,
+      "snowDepth": 0.0,
+      "windDirection": 180.0,
+      "windSpeed": 5.0
+    },
+    "weatherChances": {
+      "blizzard": 0.0,
+      "clear": 1.0,
+      "cloudy": 1.0,
+      "fog": 0.2,
+      "hurricane": 0.0,
+      "minutes": 0.0,
+      "rain": 0.5,
+      "sandstorm": 0.0,
+      "snow": 0.0,
+      "storm": 0.2
     }
   },
   "physics": {

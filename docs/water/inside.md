@@ -21,6 +21,8 @@ Water has programs of its own, and only they read the waves. `shaders/opengl/sce
 
 Each pixel then takes its share of the ripples and of the foam (`waterShade`), and scatters the water's color (`waterScatter`). Both are in `shaders/opengl/scene/forward/water/water.glsl`.
 
+**Ice** is laid on the water by the same programs (`shaders/opengl/scene/forward/water/ice.glsl`). The engine hands them each water as the cold has left it (`IcedWater`): its waves, ripples, flow and foam die down as it closes, on the processor, so that what floats and what is drawn still agree. The cracks are upright sheets between plates. The ray of the eye meets each of them once, so their depth costs no steps.
+
 **What the graphics card holds** is all in `GLWater`: the waves' settings, the values of each water, the swell, the ripples, the shore and the grids. Its work is the first pass of a frame ([the passes](../render/inside.md#the-passes)):
 
 1. Find what water the frame draws. A frame without water sends the waves' values and does nothing more.
@@ -33,6 +35,7 @@ The swell is computed while a drawn water has waves, the ripples are drawn while
 ## Key files
 
 - `src/engine/core/frame/water/wave_frame.h` - `WaveFrame`, the waves at the moment
+- `src/engine/core/frame/water/iced_water.h` - `IcedWater`, a water as the cold has left it, and `collidesNow`, whether its ice is there
 - `src/engine/core/frame/water/wave_spectrum.h`, `swell.h`, `ripples.h` - the spectrum, `Swell`, `SwellMoment`, `Ripples`
 - `src/engine/system/water/water_system.h` - `WaterSystem`
 - `src/backend/opengl/frame/water/gl_water.h` - `GLWater`

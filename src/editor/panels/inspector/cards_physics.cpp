@@ -26,6 +26,7 @@
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/landscape/terrain.h"
+#include "ecs/component/landscape/water.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "editor_state.h"
@@ -279,8 +280,11 @@ void drawCard(Rows<Collider>& c, CardContext& card) {
 
     // PhysicsSystem uses a Collider only together with a Rigidbody on the same entity.
     if (const Rigidbody* rb = card.scene().tryGet<Rigidbody>(card.id)) {
-        if (rb->motion == Physics::Motion::Dynamic && hasTriangles(col)) {
+        const bool dynamic = rb->motion == Physics::Motion::Dynamic;
+        if (dynamic && hasTriangles(col)) {
             cardNote(Note::Danger, "Dynamic with a part of triangles: physics leaves it out. Use boxes, or make it Static.");
+        } else if (!dynamic && !col.isTrigger && card.scene().has<Water>(card.id)) {
+            cardNote(Note::Info, "It is the ice of the water here: it stops things only while the water is frozen over.");
         }
     } else if (col.isTrigger) {
         cardNote(Note::Danger, "No Rigidbody: it senses nothing. Add one, Static where it stays put.");

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "debug/error/engine_error_log.h"
+#include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/asset_type.h"
 #include "resource/handle.h"
@@ -261,6 +262,15 @@ void startReads(DeferredReads& reads);
  * @return The texture. It has no pixels, and the reason is logged, when nothing serves the name or the file cannot be read.
  */
 TextureAsset readTexture(AssetFolder& folder, const std::string& name, const TextureUse& use);
+
+/**
+ * @brief Read a sound at once on the calling thread, which may be any, without putting it in any graph.
+ *
+ * @param folder The engine's or the project's.
+ * @param name   The sound's path from the root of @p folder.
+ * @return The sound. It is empty, and the reason is logged, when nothing serves the name or the file cannot be read.
+ */
+AudioClipAsset readSound(AssetFolder& folder, const std::string& name);
 
 /**
  * @brief The assets that the load of one world brings into a graph (SceneLoad).

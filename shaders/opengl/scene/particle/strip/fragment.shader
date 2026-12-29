@@ -11,6 +11,7 @@ in vec2  vAcross;
 flat in vec3 vLook;
 
 void main() {
+    if (!shownHere()) discard;
     // Bare, it fades across its width as its softness says; a texture's own alpha does that.
     float across  = vUV.y * 2.0 - 1.0;
     float edge    = abs(across);

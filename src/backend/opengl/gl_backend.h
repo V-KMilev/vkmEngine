@@ -30,6 +30,8 @@
 #include "asset/gl_spent_textures.h"
 #include "storage/light/gl_atmosphere.h"
 #include "frame/gl_camera.h"
+#include "frame/gl_weather.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/gl_gpu_timer.h"
 #include "frame/gl_frame_times.h"
 #include "frame/gl_frame_reader.h"
@@ -83,6 +85,7 @@
 #include "pass/scene/gl_skybox_pass.h"
 #include "pass/scene/gl_under_glass_pass.h"
 #include "pass/scene/gl_water_pass.h"
+#include "pass/scene/gl_weather_pass.h"
 
 namespace Vkm::Platform {
     class WindowSurface;
@@ -272,7 +275,7 @@ class GLBackend : public RenderBackend {
             GLPass&     pass;
         };
 
-        static constexpr size_t PASS_COUNT    = 26;
+        static constexpr size_t PASS_COUNT    = 27;
         static constexpr size_t CHROME_PASSES = 3;  ///< The last passes: the UI, the splash and the loading screen.
 
         /// What a frame draws, decided before it draws (kindOf()).
@@ -291,6 +294,7 @@ class GLBackend : public RenderBackend {
             GLObjectBuffer&   objects;
             GLShadowPlan&     plan;
             GLLightmaps&      lightmaps;
+            ShownClouds       clouds;  ///< None over the stand-ins.
         };
 
     private:
@@ -550,6 +554,16 @@ class GLBackend : public RenderBackend {
          */
         uint64_t warmingRun(uint64_t most);
 
+        /// The next piece, in tiles, of the ground under the snow (GLSnow::next()).
+        std::optional<FrameJob::Piece> snowNext();
+
+        /**
+         * @brief Works out that piece of at most @p most tiles.
+         *
+         * @return The tiles done.
+         */
+        uint64_t snowRun(uint64_t most);
+
         /// The irradiance volume's next piece (GLIrradianceBaker::next()).
         std::optional<FrameJob::Piece> volumeNext();
 
@@ -644,6 +658,7 @@ class GLBackend : public RenderBackend {
         GLTarget m_scratch{GLTarget::Layout::Color};  ///< GLFrameContext::scratch, allocated by its first user.
 
         GLCamera      m_camera;
+        GLWeather     m_weather;
         GLLights      m_lights;
 
         GLShadowAtlas m_shadowAtlas;
@@ -668,6 +683,7 @@ class GLBackend : public RenderBackend {
         GLClusterGrid m_clusterGrid;                           ///< The Forward+ grid: which lights and probes reach each cluster, filled by compute.
 
         GLWater            m_water;            ///< Its block, bodies, swell, ripples, shore and grids.
+        GLSnow             m_snow;             ///< Its map and grids, where it lies deep.
         GLLightmaps        m_lightmaps;        ///< The fixed lights' shadows on fixed meshes.
         GLIrradianceVolume m_irradiance;       ///< Baked SH irradiance (GI).
         GLIrradianceBaker  m_irradianceBaker;  ///< Its bake and relight.
@@ -710,7 +726,7 @@ class GLBackend : public RenderBackend {
         GLGpuTimer         m_assetTimer;
         FrameLane          m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
         GLGpuTimer         m_gpuTimer;
-        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the stand-ins' and a covered world's.
+        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the snow's, the stand-ins' and a covered world's.
         GLGpuTimer         m_bakeTimer;
         FrameLane          m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
 
@@ -729,6 +745,7 @@ class GLBackend : public RenderBackend {
         GLOutlinePass    m_outlinePass;
         GLResolvePass    m_resolveColorPass{GLResolvePass::Scope::Color};
         GLParticlePass   m_particlePass;
+        GLWeatherPass    m_weatherPass;
         GLUnderGlassPass m_underGlassPass{m_particlePass, m_depthPrepass};
         GLReflectionPass m_reflectionPass;
         GLDecalPass      m_decalPass;

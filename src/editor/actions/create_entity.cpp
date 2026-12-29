@@ -50,6 +50,7 @@
 #include "io/asset/engine_assets.h"
 #include "resource/asset/terrain_asset.h"
 #include "resource/resource_manager.h"
+#include "system/physics/authoring/collider_fit.h"
 #include "system/physics/authoring/ragdoll_build.h"
 #include "undo/entity_commands.h"
 #include "undo/entity_snapshot.h"
@@ -67,6 +68,7 @@ struct CreateKit {
 namespace {
 
 constexpr float SEA_SIZE = 200.0f;  ///< The width of Create > Sea's surface, in meters.
+constexpr float ICE_GRIP = 0.05f;   ///< Rigidbody::friction of a new water's ice.
 
 const glm::vec2 LINE(240.0f, 36.0f);  ///< A text, a button or a choice.
 const glm::vec2 SLIDER(240.0f, 12.0f);
@@ -207,6 +209,15 @@ EntityId waterSurface(CreateKit& kit, const char* file, const char* look, const 
 EntityId water(CreateKit& kit) {
     const EntityId entity = waterSurface(kit, EngineShapes::POOL, EngineDefaults::WATER_LOOK, "Water");
     kit.scene.add(entity, Water{});
+    // Its ice, once it is frozen over (docs/water.md).
+    Rigidbody body;
+    body.motion   = Physics::Motion::Static;
+    body.friction = ICE_GRIP;
+    kit.scene.add(entity, std::move(body));
+    Collider collider;
+    collider.parts.clear();
+    addMeshCollider(kit.resources, collider, kit.scene.get<Mesh>(entity).mesh);
+    kit.scene.add(entity, std::move(collider));
     return entity;
 }
 
@@ -382,6 +393,14 @@ void hangLamp(Scene& scene, const ResourceManager& resources, EntityId entity) {
     lamp.intensity *= share * share;
 }
 
+// On what is below it. A little over it, as the two would show in stripes on one plane.
+void layPool(Scene& scene, const ResourceManager& resources, EntityId entity) {
+    constexpr float LIES_OVER = 0.05f;
+    glm::vec3& position = scene.get<Transform>(entity).position;
+    position.y += LIES_OVER;
+    if (const std::optional<float> drop = ViewPlacement::dropBelow(scene, resources, entity)) position.y += LIES_OVER - *drop;
+}
+
 } // namespace
 
 EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
@@ -404,6 +423,7 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
             const bool isLamp    = light && light->type != LightType::Directional;
             // A surface seen from below is a ceiling, and a lamp above it would light another room.
             if (isLamp && atSurface && aim.ray.direction.y < 0.0f) hangLamp(scene, resources, entity);
+            if (kind == EntityKind::Water) layPool(scene, resources, entity);
         }
     }
 

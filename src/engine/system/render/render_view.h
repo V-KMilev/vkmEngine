@@ -19,6 +19,7 @@
 #include "system/render/data/particle_data.h"
 #include "system/render/data/irradiance_volume_data.h"
 #include "core/frame/water/wave_frame.h"
+#include "core/frame/weather/weather_data.h"
 #include "io/project/render_settings.h"
 #include "core/host_chrome.h"
 #include "core/frame/arrival/loading_frame.h"
@@ -107,7 +108,8 @@ struct RenderView {
 
     const RenderSettings* settings    = nullptr;  ///< What the frame is drawn with (Graphics::drawnWith); set by RenderSystem, never null in a frame a backend draws.
     HostChrome::Display   display;                ///< What the host has it display: a debug view, the grid.
-    const Environment*    environment = nullptr;  ///< The scene's: its sky, night sky and fog. Never null once build() has run.
+    WeatherData           weather;                ///< The scene's, as it is at the frame's moment; still air until WeatherSystem has run.
+    const Environment*    environment = nullptr;  ///< The scene's: its sky and night sky. Never null once build() has run.
     TextureHandle         skyImage;               ///< The image the sky names (SkySettings::hdrPath), as the frame's graph holds it; none for none.
     TextureHandle         grading;                ///< The grading strip (RenderSettings::gradingLut), as the frame's graph holds it; none for none.
     const UIDrawData*     ui          = nullptr;  ///< Borrowed; null when the UISystem has not run.

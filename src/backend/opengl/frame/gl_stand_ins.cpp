@@ -64,7 +64,7 @@ struct Item {
 };
 
 constexpr std::array ITEMS{
-    Item{bit(STATIC_WHOLE), NO_LISTS},    // baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
+    Item{bit(STATIC_WHOLE), NO_LISTS},    // the rain, which falls in every slice; baked; the prepass's static; the solid shadow, into a cascade clamped and a spot's tile; the cubes
     Item{bit(STATIC_PLAIN), NO_LISTS},    // bakedPlain
     Item{bit(STATIC_LAYERED), NO_LISTS},  // layered
     Item{bit(CUT_WHOLE), NO_LISTS},       // pbr, alpha to coverage; the masked shadow
@@ -106,6 +106,8 @@ constexpr uint8_t meterOf(const Item& item) {
 }
 
 constexpr float SIDE = 0.4f;  ///< A cube's edge, meters.
+
+constexpr double A_SLICE = 1.0 / 60.0;  // The seconds that pass from slice to slice, as in a frame of play, so that what appears in one presses the snow. The world's own clock stands still behind the splash.
 
 // The static row and the posed row, both through the water's top for the shore.
 glm::vec3 placeOf(uint32_t object) {
@@ -152,7 +154,7 @@ RenderObjects laidOut(MeshHandle cube, MeshHandle posed, const std::array<Materi
     Water shore;
     shore.ripples   = 0.0f;
     shore.waterline = 1.0f;
-    objects.waters  = {pond, sea, shore};
+    objects.waters  = {{pond, 0.0f}, {sea, 0.0f}, {shore, 0.0f}};
     return objects;
 }
 
@@ -274,19 +276,25 @@ size_t GLStandIns::slice(const RenderView& frame, size_t count) {
     }
     if (!m_whole) m_next = ITEMS.size();
 
+    m_view.worldSeconds += A_SLICE;
     // The frame's own, but for its world.
-    m_view.viewportX      = frame.viewportX;
-    m_view.viewportY      = frame.viewportY;
-    m_view.viewportWidth  = frame.viewportWidth;
-    m_view.viewportHeight = frame.viewportHeight;
-    m_view.surfaceWidth   = frame.surfaceWidth;
-    m_view.surfaceHeight  = frame.surfaceHeight;
-    m_view.frameSeconds   = frame.frameSeconds;
-    m_view.worldSeconds   = frame.worldSeconds;
-    m_view.settings       = &m_settings;
-    m_view.environment    = &m_environment;
-    m_view.objects        = &m_objects;
-    m_view.hasCamera      = true;
+    m_view.viewportX        = frame.viewportX;
+    m_view.viewportY        = frame.viewportY;
+    m_view.viewportWidth    = frame.viewportWidth;
+    m_view.viewportHeight   = frame.viewportHeight;
+    m_view.surfaceWidth     = frame.surfaceWidth;
+    m_view.surfaceHeight    = frame.surfaceHeight;
+    m_view.frameSeconds     = frame.frameSeconds;
+    m_view.settings         = &m_settings;
+    m_view.environment      = &m_environment;
+    m_view.objects          = &m_objects;
+    m_view.hasCamera        = true;
+    m_view.weather.now.rain = 0.5f;
+    m_view.weather.now.snow = 0.5f;
+    m_view.weather.ground   = WeatherGround::under(m_view.weather.now);
+    // Half rain leaves the snow no depth.
+    m_view.weather.ground.snow = 1.0f;
+    m_view.weather.ground.deep = 0.5f;
 
     const glm::vec3 eye(0.0f, 2.0f, 4.0f);
     const float aspect = static_cast<float>(std::max(m_view.sceneWidth(), 1u))
@@ -353,8 +361,6 @@ bool GLStandIns::make() {
     // The waves as at time 0.
     m_wind   = {WaveSurface::at(m_environment.waves, 0.0), Ripples::at(m_environment.waves, 0.0), glm::vec2(0.0f)};
     m_lights = lightsUnder(m_environment.sunDirection());
-    // In fog, so the fog's programs and the programs that read it are drawn first here too.
-    m_environment.fog.enabled = true;
 
     const glm::mat4 box = glm::scale(glm::translate(glm::mat4(1.0f), placeOf(STATIC_WHOLE)), glm::vec3(1.5f * SIDE));
     DecalData decal;

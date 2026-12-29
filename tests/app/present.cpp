@@ -1,5 +1,6 @@
 // How long a frame lasts under the loading screen, and what the Engine says of each as it ends.
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -211,6 +212,17 @@ TEST("a frame in play of a minimized window lasts a refresh of the display, with
         const double lasted = std::chrono::duration<double>(frames[i].began - frames[i - 1].began).count();
         // A microsecond for the clock's nanosecond steps and a float's rounding.
         CHECK(lasted >= FrameWork::DEFAULT_REFRESH - 1e-6);
+    }
+}
+
+TEST("the work ahead of need takes its share of the last frame in play, and never more than its share of a refresh") {
+    // Frames shorter than a refresh, and longer ones.
+    for (const uint32_t rate : {240u, 20u}) {
+        Game game(rate);
+        game.engine().addSystem<Display>(SystemStage::Input, FrameWork::DEFAULT_REFRESH);
+        game.run(IN_PLAY);
+        const float lasts = std::min(game.clock().deltaTime(), FrameWork::DEFAULT_REFRESH);
+        CHECK(game.engine().work().share() == double(FrameWork::PLAY_SHARE) * double(lasts));
     }
 }
 

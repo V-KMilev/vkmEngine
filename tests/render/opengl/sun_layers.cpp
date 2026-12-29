@@ -1,4 +1,4 @@
-// The sun's layers (GLSunLayerCache) keep the fixed casters' shadows: each shows what a whole draw would, and a frame draws only what changed.
+// The sun's layers (GLSunLayerCache) keep the fixed casters' shadows, and one more keeps what the rain falls on: each shows what a whole draw would, and a frame draws only what changed.
 
 #include <algorithm>
 #include <cstddef>
@@ -154,6 +154,88 @@ TEST("frames that plan no shadow, as those behind the loading screen, cost the s
     CHECK(castersOf(walk.plan) == (std::set<uint32_t>{MIDDLE, MIDDLE + 1}));
 }
 
+TEST("the map of what the rain falls on shows each fixed thing but a plant, in still air too, as the eye walks, and what moved while it was dry is there when it rains again") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    world.objects.draws[MIDDLE].sway = 0.5f;
+    Walk walk(stage, world);
+    float& rain = walk.lit.weather().now.rain;
+    glm::vec3 eye(0.0f, 2.0f, 4.0f);
+    walk.lit.standAt(eye);
+    REQUIRE(walk.draw());
+    CHECK(!walk.plan.seesOpenSky());
+
+    rain = 1.0f;
+    world.next();
+    CHECK(walk.draw());
+    CHECK(walk.plan.seesOpenSky());
+    CHECK(layersOf(walk.plan) == std::set<uint32_t>{OPEN_SKY_LAYER});
+    CHECK(castersOf(walk.plan).count(MIDDLE) == 0u);
+    CHECK(castersOf(walk.plan).count(MIDDLE + 1) == 1u);
+    bool right = true;
+    for (int i = 0; i < 40; ++i) {
+        eye.x += 1.0f;
+        walk.lit.standAt(eye);
+        world.next();
+        right = walk.draw() && right;
+    }
+    CHECK(right);
+
+    rain = 0.0f;
+    // To places that LayersShown looks at, whichever way its lattice runs.
+    const std::vector<uint32_t> moved = {MIDDLE - 3 * ROW - 3, MIDDLE - 3 * ROW + 3, MIDDLE + 3 * ROW - 3, MIDDLE + 3 * ROW + 3};
+    for (const uint32_t o : moved) world.move(o, world.objects.bounds[o].center() * (9.6f / 9.0f), 0.4f);
+    world.next(moved);
+    CHECK(walk.draw());
+    rain = 1.0f;
+    world.next();
+    CHECK(walk.draw());
+}
+
+TEST("where nothing is fixed, the map of what the rain falls on is emptied once, and then only what moves is drawn over it") {
+    const Stage stage;
+    ListedWorld world(2, {stage.shapes.cube, stage.solid, false});
+    world.move(0, {0.0f, 0.0f, 0.0f}, 0.4f);
+    world.move(1, {3.0f, 0.0f, 0.0f}, 0.4f);
+    Lit lit;
+    lit.weather().now.rain = 1.0f;
+    lit.standAt({0.0f, 2.0f, 4.0f});
+    GLShadowPlan plan;
+    const auto emptied = [&] {
+        world.next();
+        lit.build(plan, world.objects, stage.mirror);
+        const std::vector<SunLayerJob>& jobs = plan.layerJobs();
+        CHECK(plan.seesOpenSky());
+        CHECK(std::any_of(jobs.begin(), jobs.end(), [](const SunLayerJob& job) { return job.movers; }));
+        return std::any_of(jobs.begin(), jobs.end(), [](const SunLayerJob& job) { return !job.movers; });
+    };
+    CHECK(emptied());
+    CHECK(!emptied());
+    CHECK(!emptied());
+}
+
+TEST("under a closed cover the sun draws no tile of what moves, while its layers are kept for when the sky opens") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    Lit lit;
+    GLShadowPlan plan;
+    lit.build(plan, world.objects, stage.mirror);
+    const size_t clear = plan.jobs2D().size();
+
+    lit.weather().clouds.cover = 1.0f;
+    lit.standAt({40.0f, 6.0f, 14.0f});
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear - NUM_CASCADES);
+    CHECK(!plan.layerJobs().empty());
+
+    lit.weather().clouds.cover = 0.9f;
+    world.next();
+    lit.build(plan, world.objects, stage.mirror);
+    CHECK(plan.jobs2D().size() == clear);
+    CHECK(plan.layerJobs().empty());
+}
+
 TEST("a fixed caster whose mesh is replaced by a smaller one, as ground dug away out of view, casts as its old copy until the new one is up or it is given another level of detail, and from that frame none of the sun's layers shows the old one") {
     Stage stage;
     const auto shaped = [&](const glm::vec3& size) {
@@ -237,4 +319,31 @@ TEST("as the eye walks past fixed casters whose levels it picks anew, no place o
     REQUIRE(picked > ROW);
     CHECK(right);
     CHECK(stale == 0u);
+}
+
+TEST("a wind that rises takes the casters that sway out of the sun's layers, blowing on it draws nothing there, and once it dies they are back") {
+    const Stage stage;
+    ListedWorld world = field(stage);
+    const std::vector<uint32_t> plants = {MIDDLE, MIDDLE + 1};
+    for (const uint32_t plant : plants) world.objects.draws[plant].sway = 0.5f;
+    Walk walk(stage, world);
+    walk.lit.standAt({0.0f, 2.0f, 4.0f});
+    REQUIRE(walk.draw());
+    REQUIRE(castersOf(walk.plan).count(MIDDLE) == 1u);
+
+    world.objects.windy   = true;
+    world.objects.swaying = plants;
+    world.next();
+    CHECK(walk.draw());
+    CHECK(drawn(walk.plan) > 0u);
+    CHECK(drawn(walk.plan) < LAYER_TEXELS / 2);
+    world.next();
+    CHECK(walk.draw());
+    CHECK(drawn(walk.plan) == 0u);
+
+    world.objects.windy = false;
+    world.objects.swaying.clear();
+    world.next();
+    CHECK(walk.draw());
+    CHECK(castersOf(walk.plan).count(MIDDLE) == 1u);
 }

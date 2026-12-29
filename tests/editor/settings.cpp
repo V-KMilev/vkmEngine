@@ -10,14 +10,17 @@
 #include <imgui_internal.h>
 #include <nlohmann/json.hpp>
 
+#include "actions/component_actions.h"
 #include "actions/editor_commands.h"
 #include "base/reflect/reflect.h"
 #include "core/clock.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/graphics.h"
 #include "core/host_chrome.h"
 #include "core/input_map.h"
 #include "core/project_boot.h"
+#include "ecs/settings/environment.h"
 #include "editor_settings.h"
 #include "input/editor_keybinds.h"
 #include "io/asset/asset_names.h"
@@ -32,6 +35,7 @@
 #include "session/scene_recovery.h"
 #include "system/render/render_system.h"
 #include "system/ui/ui_fonts.h"
+#include "system/weather/weather_system.h"
 #include "ui/rows.h"
 #include "undo/settings_edit_command.h"
 #include "vkm_platform/input/input_state.h"
@@ -437,6 +441,28 @@ TEST("the project's edits in one gesture are one step, and undo gives the sessio
     history.undo(desk.scene(), desk.state);
     CHECK_NEAR(desk.ec.frame.clock.fixedStep(), 1.0f / static_cast<float>(Project{}.tickRate), 1e-6f);
     CHECK(project.entryScene == "scenes/level.json");
+}
+
+TEST("the weather that one sets in the editor is there at once while the game plays, with its ground, and so is the one that undo brings back") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    FrameContext& frame = desk.ec.frame;
+    WeatherSystem system;
+    system.update(frame);
+    REQUIRE(frame.clock.isWorldPlayed());
+
+    Environment edited = desk.scene().environment();
+    edited.weather.set(WeatherPreset::Snow);
+    EditorActions::setSceneValue(desk.ec, edited, "Edit Weather");
+    system.update(frame);
+    const WeatherData& weather = desk.scene().state<WeatherData>();
+    CHECK(weather.now.snow == edited.weather.snow);
+    CHECK(weather.ground.deep == edited.weather.snowDepth);
+
+    desk.state.document.commands.undo(desk.scene(), desk.state);
+    system.update(frame);
+    CHECK(weather.now.snow == 0.0f);
+    CHECK(weather.ground.isBare());
 }
 
 TEST("Render Settings' Reset is one step, which undo takes back at once: the project's look, or in play the game's own, which an edit of another setting leaves alone") {

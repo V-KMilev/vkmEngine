@@ -92,6 +92,9 @@ class GLShadowPass : public GLPass {
          */
         bool uploadCasters(GLFrameContext& ctx);
 
+        /// What the copy of the heights shows once the plan's movers are drawn over it (GLShadowAtlas::beginMovers()); 0 where none are near.
+        uint64_t signMovers(const GLShadowPlan& plan);
+
         /**
          * @brief Turn one tile's or face's pre-culled casters into commands and draws.
          *
@@ -123,6 +126,9 @@ class GLShadowPass : public GLPass {
         glm::mat4 m_lightVP{1.0f};      ///< The matrix of the tile being drawn.
         glm::vec2 m_ditherShift{0.0f};  ///< Its beginTile() dither shift.
         uint32_t  m_tilesDrawn = 0;     ///< Tiles and faces drawn this frame; the rest were reused.
+
+        uint64_t m_heightsDrawn = 0;  ///< How often OPEN_SKY_LAYER was drawn into, all in all.
+        uint64_t m_moversSigned = 0;  ///< This frame's signMovers().
 
         GLDrawList              m_list;        ///< The drawn tiles' and faces' caster lists, end to end, and a command per run.
         std::vector<ShadowDraw> m_draws;       ///< Every drawn tile's draws, tile after tile.

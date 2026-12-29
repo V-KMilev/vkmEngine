@@ -1,10 +1,5 @@
 #include "pass/light/gl_fog_pass.h"
 
-#include <algorithm>
-
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_inverse.hpp>
-
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/shader/compute_shader.h"
@@ -12,7 +7,6 @@
 #include "pass/gl_frame_context.h"
 #include "storage/light/gl_shadow_atlas.h"
 #include "convention/gl_bindings.h"
-#include "ecs/settings/environment.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -24,21 +18,15 @@ GLFogPass::GLFogPass()
 GLFogPass::~GLFogPass() = default;
 
 void GLFogPass::execute(GLFrameContext& ctx) {
-    const RenderView&  view = ctx.view;
-    const Environment& env  = *view.environment;
+    const RenderView& view = ctx.view;
     // None is held without fog (docs/render/gpu-memory.md).
-    if (!env.fog.enabled) {
+    if (!view.weather.haze().any()) {
         m_drawn = false;
         m_volume.release(ctx.spent);
         return;
     }
 
-    const glm::uvec3 dims(FogSettings::FROXELS_X, FogSettings::FROXELS_Y, FogSettings::FROXELS_Z);
-    m_volume.resize(dims.x, dims.y, dims.z);
-
-    // Slices reach the fog's maxDistance, not the far plane, so the near ones stay fine.
-    const float depth = std::max(std::min(env.fog.maxDistance, view.camera.zFar), 2.0f * view.camera.zNear);
-    m_volume.setDepth(depth);
+    m_volume.make();
 
     // The volume is laid out in the eye's view, so it is read again only while the eye holds still.
     if (!m_cap.due(view.camera.viewProjection, view.frameSeconds, m_drawn && ctx.continues)) {
@@ -48,8 +36,8 @@ void GLFogPass::execute(GLFrameContext& ctx) {
     m_drawn = true;
 
     namespace Groups  = GLBindings::ComputeGroups;
-    const uint32_t gx = Groups::covering(dims.x, Groups::IMAGE);
-    const uint32_t gy = Groups::covering(dims.y, Groups::IMAGE);
+    const uint32_t gx = Groups::covering(GLFogVolume::ACROSS, Groups::IMAGE);
+    const uint32_t gy = Groups::covering(GLFogVolume::DOWN, Groups::IMAGE);
 
     // Lights, cluster grid and ShadowBlock are bound already.
     ctx.shadowAtlas.bind2D(GLBindings::ShadowTextureSlots::ATLAS_2D);
@@ -57,21 +45,12 @@ void GLFogPass::execute(GLFrameContext& ctx) {
 
     m_volume.bindScatterImage(0, GL_WRITE_ONLY);
     bindAmbient(ctx).set(m_inject);
-    m_inject.setUniform1f("u_density",        env.fog.density);
-    m_inject.setUniform1f("u_height",         env.fog.height);
-    m_inject.setUniform1f("u_heightFalloff",  env.fog.heightFalloff);
-    // At +-1 the phase function divides zero by zero, and a game can write any value.
-    const float most = FogSettings::MAX_ANISOTROPY;
-    m_inject.setUniform1f("u_anisotropy",     std::clamp(env.fog.anisotropy, -most, most));
-    m_inject.setUniform3fv("u_albedo",        env.fog.albedo);
-    m_inject.setUniform1f("u_fogDepth",       depth);
-    m_inject.dispatch(gx, gy, dims.z);
+    m_inject.dispatch(gx, gy, GLFogVolume::SLICES);
 
     Vkm::OpenGL::memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
     m_volume.bindScatterImage(0, GL_READ_ONLY);
     m_volume.bindIntegratedImage(1, GL_WRITE_ONLY);
-    m_integrate.setUniform1f("u_fogDepth", depth);
     m_integrate.dispatch(gx, gy, 1);
 
     // Order the integrated writes before the passes that fog sample the volume.

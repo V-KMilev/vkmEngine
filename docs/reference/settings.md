@@ -8,13 +8,14 @@ Every setting that a scene or a project keeps, with its default and what it is f
 
 ### Environment
 
-What holds for the whole scene: the sky, the night sky, the fog, how its spaces sound, its waves, and how finely its light is baked. `#include "ecs/settings/environment.h"`.
+What holds for the whole scene: the sky, the night sky, the weather, how its spaces sound, its waves, and how finely its light is baked. `#include "ecs/settings/environment.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `sky` | `SkySettings` |  |  |  |
 | `night` | `NightSkySettings` |  |  |  |
-| `fog` | `FogSettings` |  |  |  |
+| `weather` | `WeatherSettings` |  |  | A weather to start from: it sets the clouds, the fog, the wind and what falls |
+| `weatherChances` | `WeatherChances` |  |  |  |
 | `acoustics` | `AcousticsSettings` |  |  |  |
 | `waves` | `WaveSettings` |  |  |  |
 | `bakedLight` | `BakedLightSettings` |  |  |  |
@@ -47,28 +48,54 @@ How the sky looks and lights the scene at night. `#include "ecs/settings/night_s
 | `moonlightColor` | `glm::vec3` | `{0.55, 0.65, 1}` |  | The key light's color after dark |
 | `moonlightIntensity` | `float` | `0.12` | 0 to 2 | How much the moon lights the world |
 
-### FogSettings
+### WeatherSettings
 
-Fog that the scene's lights shine through. `#include "ecs/settings/fog_settings.h"`.
+The weather that is asked for, to which the scene's own glides (WeatherSystem). `#include "ecs/settings/weather_settings.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
-| `enabled` | `bool` | `false` |  | Fog scattering the scene's lights, thinning with height |
-| `density` | `float` | `0.03` | 0 to 0.3 | How thick it is where densest |
-| `height` | `float` | `5` | -100 to 1000 | The world height where it is densest |
-| `heightFalloff` | `float` | `0.15` | 0 to 1 | How fast it thins above Height |
-| `anisotropy` | `float` | `0.7` | -0.95 to 0.95 | How much it scatters forward, toward the light |
-| `albedo` | `glm::vec3` | `{0.8, 0.85, 1}` |  | The tint of the light it scatters |
-| `maxDistance` | `float` | `100` | 10 to 2000 | How far from the eye it is drawn |
+| `clouds` | `float` | `0` | 0 to 1 | How much of the sky they cover: 0.5 leaves gaps for the sun, 1 none. Over a procedural sky only |
+| `fog` | `float` | `0` | 0 to 1 | How thick it lies: 0.2 a mist, 0.5 hides what is 120 m off, 1 what is 15 m off. A thick one hides the sun. The lights shine through it, and a gale whirls it up over the ground |
+| `rain` | `float` | `0` | 0 to 1 | How hard it rains: 0.1 a drizzle, 0.5 a steady rain, 1 a downpour. It gathers the clouds it needs |
+| `snow` | `float` | `0` | 0 to 1 | How hard it snows: 0.1 a few flakes, 0.5 a steady snowfall, 1 a blizzard. It gathers clouds as rain does, and lies on what is open |
+| `snowDepth` | `float` | `0` | 0 to 1 | How deep snow lies on open ground, in meters, whether or not more falls: 0.1 hides the grass, 0.5 buries a bench. It grows and melts over minutes |
+| `ice` | `float` | `0` | 0 to 1 | How far still water is frozen over: 0.7 closes it within minutes, and it carries who walks there, 1 is thick and white. Under 0.5 it stays open in places. The more waves a water takes, the later it freezes, and the open sea never does |
+| `lightning` | `float` | `0` | 0 to 1 | How often it strikes, with its thunder: 0.3 a storm far and wide, 1 a strike every few seconds |
+| `fogHeight` | `float` | `0` | -1000 to 1000 | The world height up to which the fog is thickest |
+| `fogFalloff` | `float` | `120` | 0.1 to 1000 | Over how many meters above Fog Height it thins to a third: 3 lies low over the ground, 120 stands high over the houses |
+| `fogIndoors` | `float` | `0` | 0 to 1 | How much of the fog lies under a roof too: 0 none, 1 all of it, as for a cave or a hall |
+| `fogColor` | `glm::vec3` | `glm::vec3(1)` | 0 to 1 | The tint of the light that the fog scatters: white for water, darker for smoke, brown for dust |
+| `windSpeed` | `float` | `0` | 0 to 60 | Between the gusts, in m/s: 3 stirs leaves, 8 moves branches, 20 is a gale, 33 a hurricane |
+| `windDirection` | `float` | `0` | -360 to 360 | Degrees round from +Z toward +X: the way the wind blows |
+| `gusts` | `float` | `0.5` | 0 to 1 | How far the wind swells and drops: 0 blows evenly |
+| `changeSeconds` | `float` | `20` | 0 to 600 | How long the weather takes to become this one |
+
+### WeatherChances
+
+How a scene's weather changes by itself: how long each one stays, and how often each preset comes beside the others. `#include "ecs/settings/weather_chances.h"`.
+
+| Field | Type | Default | Range or names | What it is for |
+|---|---|---|---|---|
+| `minutes` | `float` | `0` | 0 to 1440 | How many minutes each weather stays, also one that the game asked for, until the next is picked at random from those below. 0: it never changes by itself |
+| `clear` | `float` | `1` | 0 to 1 | How often the sky is clear, beside the others: 0 never |
+| `cloudy` | `float` | `1` | 0 to 1 | How often it is cloudy and dry, beside the others: 0 never |
+| `fog` | `float` | `0.2` | 0 to 1 | How often fog lies, beside the others: 0 never |
+| `rain` | `float` | `0.5` | 0 to 1 | How often it rains, beside the others: 0 never |
+| `storm` | `float` | `0.2` | 0 to 1 | How often a storm comes, beside the others: 0 never |
+| `hurricane` | `float` | `0` | 0 to 1 | How often a hurricane comes, beside the others: 0 never |
+| `snow` | `float` | `0` | 0 to 1 | How often it snows, beside the others: 0 never |
+| `blizzard` | `float` | `0` | 0 to 1 | How often a blizzard comes, beside the others: 0 never |
+| `sandstorm` | `float` | `0` | 0 to 1 | How often a sandstorm comes, beside the others: 0 never |
 
 ### AcousticsSettings
 
-How the world's colliders change sounds: a sound is muffled by what stands between it and the ear, and rings in the room that the ear is in. `#include "ecs/settings/acoustics_settings.h"`.
+How the world sounds. `#include "ecs/settings/acoustics_settings.h"`.
 
 | Field | Type | Default | Range or names | What it is for |
 |---|---|---|---|---|
 | `enabled` | `bool` | `true` |  | Sound follows the colliders: muffled behind them, ringing in rooms |
 | `reverb` | `float` | `1` | 0 to 2 | Scales the room's reverberation; 0 keeps the muffling alone |
+| `weather` | `float` | `1` | 0 to 2 | How loud the rain, the wind and the thunder are: 0 for a game that plays its own. Steps in snow then sound of the ground |
 
 ### WaveSettings
 

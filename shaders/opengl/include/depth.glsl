@@ -47,6 +47,15 @@ float viewDepthToSlice(float viewDepth, float zNear, float zFar, float numSlices
     return log(max(viewDepth, zNear) / zNear) / log(zFar / zNear) * numSlices;
 }
 
+/// The same pair for the slices of the froxel fog.
+float fogSliceToViewDepth(float slice) {
+    return sliceToViewDepth(slice, FOG_FIRST, FOG_REACH, float(FOG_SLICES));
+}
+
+float viewDepthToFogSlice(float viewDepth) {
+    return viewDepthToSlice(viewDepth, FOG_FIRST, FOG_REACH, float(FOG_SLICES));
+}
+
 /// Aerial-perspective slice coordinate (slice + 0.5 for a center) to positive linear view depth, squared over @p reach (Hillaire 2020).
 float aerialSliceToViewDepth(float slice, float numSlices, float reach) {
     float w = slice / numSlices;

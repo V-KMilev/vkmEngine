@@ -57,6 +57,9 @@ class GLDepthPrepass : public GLPass {
         /// Lay the depth of the frame's water grids (GLWater::grids).
         void drawGrids(GLFrameContext& ctx);
 
+        /// Lay the depth of the snow that lies deep, after all that reads the water's maps: its own takes their unit.
+        void drawSnow(GLFrameContext& ctx);
+
     private:
         Vkm::OpenGL::Shader m_shader;         ///< Static geometry.
         Vkm::OpenGL::Shader m_skinnedShader;  ///< Skinned, posed by the frame's palette.

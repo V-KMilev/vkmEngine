@@ -18,6 +18,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/settings/physics_settings.h"
+#include "ecs/settings/weather_course.h"
 #include "io/project/tick_rate.h"
 #include "net/latency/command_buffer.h"
 #include "net/latency/command_packet.h"
@@ -87,6 +88,9 @@ struct NetServer::Seat {
     bool toldMalformed = false;  ///< Once, as the player decides how often it sends.
 
     uint8_t worldGeneration = 0;  ///< Of the world this client last said it has loaded.
+
+    uint32_t weather   = 0;  ///< Which weather of the world its snapshots say or said (WeatherForecast::changes); 0 for none yet.
+    uint64_t weatherIn = 0;  ///< The first snapshot that said it (NetBaseline::Pending::order), or 0 once the client has confirmed one that did.
 
     double   renderTick    = 0.0;  ///< The server tick this client was drawing when it had just made the command of tick drewAtCommand.
     uint32_t drewAtCommand = 0;    ///< The client tick of the newest command in the packet that said so.
@@ -207,7 +211,8 @@ void NetServer::forgetWorld() {
     // The baselines are keyed by entity id too.
     for (auto& seat : m_seats) {
         seat->baseline.clear();
-        seat->ground = {};
+        seat->ground  = {};
+        seat->weather = 0;
     }
 }
 
@@ -231,7 +236,9 @@ void NetServer::receive(Scene& scene, ResourceManager& resources) {
 }
 
 void NetServer::readPayload(Seat& seat) {
-    for (uint16_t sequence : m_event.acknowledged) seat.baseline.confirm(sequence);
+    for (uint16_t sequence : m_event.acknowledged) {
+        if (seat.baseline.confirm(sequence) >= seat.weatherIn) seat.weatherIn = 0;
+    }
     // An empty payload is a keep-alive.
     if (m_event.bytes.empty()) return;
 
@@ -623,6 +630,11 @@ NetSnapshotStats NetServer::sendSnapshot(Scene& scene, Seat& seat, uint32_t tick
     header.confirmedTick   = seat.commands.newestRunTick();
     header.heard           = seat.commands.heardTick();
     header.lowWater        = seat.commands.settle();
+    const WeatherForecast* forecast = scene.findState<WeatherForecast>();
+    if (forecast && std::exchange(seat.weather, forecast->changes) != forecast->changes) {
+        seat.weatherIn = seat.baseline.nextOrder();
+    }
+    if (forecast && seat.weatherIn != 0) header.weather = forecast->course;
     writeKind(writer, NetMessage::Snapshot);
     header.write(writer);
 

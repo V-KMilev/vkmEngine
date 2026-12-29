@@ -62,21 +62,23 @@ struct Coefficients {
 Coefficients coefficients(const SkySettings& sky);
 
 /**
- * @brief The share of sunlight that gets through @p air, compared with a sun straight overhead.
+ * @brief The share of sunlight that gets through @p air, compared with a sun straight over the eye.
  *
  * @param air       Ozone is always added.
  * @param sunHeight The sine of the sun's elevation.
- * @return For each color channel, 1 at the zenith and 0 when the planet hides the sun.
+ * @param altitude  How high above sea level the light arrives. A higher place lies above more of the haze, and the sun sets there later.
+ * @return For each color channel, 1 at the zenith and 0 when the planet hides the sun. Over the eye's altitude, a little more than 1 at the zenith.
  */
-glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight);
+glm::vec3 sunTransmittance(const Coefficients& air, float sunHeight, float altitude = EYE_ALTITUDE);
 
 /**
- * @brief The share of sunlight that gets through the air of @p sky, compared with a sun straight overhead.
+ * @brief The share of sunlight that gets through the air of @p sky, compared with a sun straight over the eye.
  *
- * @param sky Gives the sun's elevation and the haze.
+ * @param sky      Gives the sun's elevation and the haze.
+ * @param altitude How high above sea level the light arrives.
  * @return For each color channel, 1 at the zenith.
  */
-glm::vec3 sunTransmittance(const SkySettings& sky);
+glm::vec3 sunTransmittance(const SkySettings& sky, float altitude = EYE_ALTITUDE);
 
 /**
  * @brief The sun's illuminance above the atmosphere, which lights the sky.
@@ -91,9 +93,10 @@ glm::vec3 solarIlluminance(const SkySettings& sky);
 /**
  * @brief The sun's color as it arrives in the scene.
  *
- * @param sky Gives the sun's color and elevation and the haze.
+ * @param sky      Gives the sun's color and elevation and the haze.
+ * @param altitude How high above sea level it arrives: at the scene, or up at its clouds.
  * @return `sky.lightColor` times sunTransmittance.
  */
-glm::vec3 sunlight(const SkySettings& sky);
+glm::vec3 sunlight(const SkySettings& sky, float altitude = EYE_ALTITUDE);
 
 } // namespace Vkm::Engine::Atmosphere

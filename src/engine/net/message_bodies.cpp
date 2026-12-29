@@ -1,11 +1,49 @@
 #include "net/message_bodies.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "base/container/slot_allocator.h"
+#include "base/reflect/field_count.h"
 #include "net/latency/command_packet.h"
 #include "net/latency/pacing.h"
 #include "net/wire/project_path.h"
+#include "net/wire/schema.h"
 
 namespace Vkm::Engine {
+
+namespace {
+
+static_assert(Reflect::FIELD_COUNT<WeatherGround> == 5, "a value added to WeatherGround goes in writeCourse and in readCourse");
+
+// A course names no entity.
+void writeCourse(const WeatherCourse& course, Network::BitWriter& out) {
+    auto none = [](EntityId) { return 0u; };
+    Detail::encodeComponent(course.from, out, EntityNamer(none));
+    Detail::encodeComponent(course.to, out, EntityNamer(none));
+    for (const double value : {course.start, course.travel.x, course.travel.y}) out.writeF64(value);
+    for (const float value : {course.ground.wet, course.ground.pools, course.ground.snow, course.ground.deep, course.ground.ice}) out.writeF32(value);
+}
+
+bool readCourse(WeatherCourse& course, Network::BitReader& in) {
+    auto none  = [](uint32_t) { return EntityId{}; };
+    bool sound = Detail::decodeField(course.from, in, EntityResolver(none));
+    sound = Detail::decodeField(course.to, in, EntityResolver(none)) && sound;
+    for (double* value : {&course.start, &course.travel.x, &course.travel.y}) {
+        *value = in.readF64();
+        sound = std::isfinite(*value) && sound;
+    }
+    for (float* value : {&course.ground.wet, &course.ground.pools, &course.ground.snow, &course.ground.deep, &course.ground.ice}) {
+        *value = in.readF32();
+        sound = std::isfinite(*value) && sound;
+        *value = std::clamp(*value, 0.0f, value == &course.ground.deep ? WeatherSettings::DEEPEST_SNOW : 1.0f);
+    }
+    course.from.limit();
+    course.to.limit();
+    return sound;
+}
+
+} // namespace
 
 void HelloBody::write(Network::BitWriter& out) const {
     out.writeU32(schema);
@@ -62,9 +100,11 @@ void SnapshotHeader::write(Network::BitWriter& out) const {
     out.writeU32(confirmedTick);
     out.writeU32(heard);
     out.writeBits(lowWater, NET_QUEUE_DEPTH_BITS);
+    out.writeBool(weather.has_value());
+    if (weather) writeCourse(*weather, out);
 }
 
-void SnapshotHeader::read(Network::BitReader& in) {
+bool SnapshotHeader::read(Network::BitReader& in) {
     worldGeneration = in.readU8();
     driveGeneration = in.readU8();
     slot            = in.readBits(SlotAllocator::CLAIMED_INDEX_BITS);
@@ -73,6 +113,8 @@ void SnapshotHeader::read(Network::BitReader& in) {
     confirmedTick   = in.readU32();
     heard           = in.readU32();
     lowWater        = in.readBits(NET_QUEUE_DEPTH_BITS);
+    weather.reset();
+    return !in.readBool() || readCourse(weather.emplace(), in);
 }
 
 void CommandPreamble::write(Network::BitWriter& out) const {

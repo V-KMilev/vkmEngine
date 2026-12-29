@@ -191,7 +191,8 @@
           "texture": "assets/effects/flames.png",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 0.16
         },
         "Transform": {
           "position": [
@@ -343,7 +344,8 @@
           "texture": "assets/effects/flames.png",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 0.013
         },
         "Transform": {
           "position": [
@@ -482,7 +484,7 @@
             "max": 0.0,
             "min": 0.0
           },
-          "stretch": 0.012,
+          "stretch": 0.004,
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 2.0,

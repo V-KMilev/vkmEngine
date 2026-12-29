@@ -191,6 +191,8 @@ The type's reflect block names it and lists the fields that travel. A list (a `s
 
 **An `Animation` plays on the server**, and the clients see where it moves its entity. So start and stop it where `isAuthority()` is true: at a client its `playing` and `time` stand still. Only on what [does not replicate](#what-does-not-replicate) does each end play its own.
 
+**The [weather](../weather.md) is the server's**, with no type to register. Of the other settings of a scene nothing is sent: each end has them from the scene file.
+
 **An effect that the server counts.** To play an effect at every end, let the server raise a replicated count, and play the effect when a `CountWatch` (`net/replication/count_watch.h`) sees it rise. Do not play it whenever the value changes: a client's behaviors start before its first snapshot, so they would take the count so far as news. For the same reason only the server gives the component. It does so in `onStart` and not at the first effect, which would not play then, as the first count that a `CountWatch` sees is no rise. If a main menu lies over the scene that the server plays, give it in `onUpdate` instead, which does not run while the menu pauses the game: that world starts offline, where `isAuthority()` is true, and a join keeps it and its count. The count can rise by several between two looks, when a frame is slow or packets are lost, and `rise()` says by how many. If each one needs data of its own, keep a list of the latest few beside the count.
 
 ## When it shows

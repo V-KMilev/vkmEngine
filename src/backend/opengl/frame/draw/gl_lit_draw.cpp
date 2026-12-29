@@ -14,6 +14,7 @@
 #include "convention/gl_bindings.h"
 #include "frame/draw/gl_instance_batcher.h"
 #include "frame/draw/gl_occlusion_cull.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/water/gl_water.h"
 #include "storage/gl_decal_bins.h"
 #include "storage/light/gl_irradiance_volume.h"
@@ -48,7 +49,6 @@ void setInputs(Vkm::OpenGL::Shader& program, const LitInputs& inputs) {
 
 void FogInputs::set(Vkm::OpenGL::ShaderBase& program) const {
     program.setUniform1i("u_hasFog", fog ? 1 : 0);
-    if (fog) program.setUniform1f("u_fogDepth", *fog);
     if (!program.hasUniform("u_hasAir")) return;
     program.setUniform1i("u_hasAir", air ? 1 : 0);
     if (air) program.setUniform1f("u_airDepth", *air);
@@ -123,6 +123,10 @@ void drawLit(
             use(programs.water(), mirror.getMaterial(grid.material));
             runs.water->drawGrid(grid, programs.water());
         }
+    }
+    if (runs.snow) {
+        use(programs.snow(), nullptr);
+        runs.snow->draw(programs.snow());
     }
     Vkm::OpenGL::setFaceCulling(true);
 }

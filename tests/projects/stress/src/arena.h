@@ -180,6 +180,8 @@ class StressArena : public Engine::Behavior<StressArena> {
         bool m_fogOn        = true;
         bool m_uiOn         = true;
 
+        float m_fog = 0.0f;  ///< How thick the scene's fog is while it is on.
+
         Engine::Math::Rng m_rng;  ///< Places the layout, from a fixed seed. Used only while building.
 
         Engine::Math::Rng m_churnRng;  ///< The random stream for play, drawn from on the fixed tick, so a run is the same at any frame rate.

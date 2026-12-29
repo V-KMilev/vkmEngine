@@ -25,11 +25,11 @@ RenderSystem::update(FrameContext)
         |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels
         |-- Compiling: the chrome alone, and the frame ends there
         |-- the assets' lane (FrameWork::run): the uploads ahead of need, before the draws that read them
-        |-- GLSky::follow     a bake of the sky's light begun where one is owed
+        |-- GLSky::followClouds, GLSky::follow     a new dome of clouds and a bake of the sky's light begun where one is owed, and the light shown faded to a bake that is done
         |-- GLBackend::advance   a world behind the loading screen brought on to its next stage, here and after each lane below
         |-- the frame's kind (kindOf): Hidden, World, or Blank where no camera is active
         |-- World (GLBackend::drawWorld): the objects sent up, shadow plan, opaque batch, the passes in order, the chrome last
-        |-- the backend's lane: the sky's bake, the stand-ins, then what a covered world goes up by and its warming
+        |-- the backend's lane: the clouds, the sky's bake, the stand-ins, then what a covered world goes up by and its warming
         |-- the bakes (GLBackend::runBakes): once the world is warmed or in play, what the volume, the lightmaps and the probes begin, then their lane
         |-- Hidden (behind the loading screen, under the splash until its last fade, or while the stand-ins are owed): the chrome over what the lanes drew
         |-- Blank: the game's UI over black, and the chrome over it
@@ -69,16 +69,17 @@ RenderSystem::update(FrameContext)
 | 14 | Outline | The rims an `Outline` asks for: a multi-draw a run of rims that share a program, a winding and a page |
 | 15 | ResolveColor | MSAA only: color, reflection inputs and depth |
 | 16 | Particles | Cards and strips, depth-tested, soft against the scene: all of them, or what UnderGlass left |
-| 17 | Reflections | Screen-space reflections over the probe or sky's |
-| 18 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
-| 19 | Bloom | Compute: bright-pass and mip chain |
-| 20 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
-| 21 | Upscale | A scene smaller than the window, upscaled and sharpened |
-| 22 | Grid | The editor's grid and axes |
-| 23 | DebugLines | The debug lines over the tonemapped frame |
-| 24 | UI | The screen-space UI |
-| 25 | Splash | The startup logo over black |
-| 26 | Loading | The loading screen, in the host's viewport |
+| 17 | Weather | The deep snow and its tracks for the next frame; then the drops and the flakes round the eye, and the splashes ([rain and snow](../weather/inside.md#the-rain-and-the-snow)) |
+| 18 | Reflections | Screen-space reflections over the probe or sky's |
+| 19 | Exposure | Compute, `autoExposure` only: a histogram of the lit scene |
+| 20 | Bloom | Compute: bright-pass and mip chain |
+| 21 | Composite | Bloom, exposure, tonemap, sRGB and the grade, or the host's debug view |
+| 22 | Upscale | A scene smaller than the window, upscaled and sharpened |
+| 23 | Grid | The editor's grid and axes |
+| 24 | DebugLines | The debug lines over the tonemapped frame |
+| 25 | UI | The screen-space UI |
+| 26 | Splash | The startup logo over black |
+| 27 | Loading | The loading screen, in the host's viewport |
 
 **The forward programs.** One fragment file, `shaders/opengl/scene/forward/pbr`, is built from modules by their job: `shading.glsl`, `lobes.glsl`, `direct_light.glsl`, `environment_light.glsl` and `output.glsl`. `GLForwardPrograms` builds a fixed set of variants of it. Within one variant, the material switches features at run time.
 
@@ -111,7 +112,9 @@ The cull decides what fades ([What a frame draws](visibility.md#the-cull)). Only
 
 ## Fog
 
-`GLFogPass` fills a froxel volume over the camera's frustum. It scatters every clustered light through its own shadow, and the light of the environment. A lamp's light is integrated along the part of the view ray that each froxel holds, a spot's along what its cone holds of that part, so a glow does not flash where a froxel's center meets the lamp. The sun's shadow is read at several places along that part, so a thin shaft of sunlight does not blink as the eye moves.
+`GLFogPass` fills a froxel volume over the camera's frustum with [what the weather has in the air](../weather/inside.md#the-air), out to where the thinnest fog hides nearly everything. It scatters every clustered light through its own shadow, and the light of the environment. A lamp's light is integrated along the part of the view ray that each froxel holds, a spot's along what its cone holds of that part, so a glow does not flash where a froxel's center meets the lamp. The sun's shadow is read at several places along that part, so a thin shaft of sunlight does not blink as the eye moves.
+
+**The volume holds its slices twice:** of all the air, and of the fog alone that lies under a roof too. A froxel far off is meters deep, so the one that holds a ceiling holds some of the air over the roof as well. So a surface under a cover takes all of the air only as far as the way to it lies open, and from there on what lies indoors (`coveredWay` in `shaders/opengl/include/open_sky.glsl`, `localFogUnder` in `fog.glsl`). The air from outside reaches a meter in under every cover, so a wall stands in it under its own eaves.
 
 **No pass fogs the finished frame.** Everything drawn through the medium fogs itself, at its own depth, through `shaders/opengl/include/fog.glsl`. The lit programs take the fog from the forward pass and `LitInputs`, and the other passes through `bindFog`. A pass over the frame could only fog by the opaque surface behind, so a muzzle flash in thick fog would vanish. A new program that draws into the scene must take the fog too. The outline is the one that does not, as its color is fixed ([Outlines](using.md#outlines)).
 

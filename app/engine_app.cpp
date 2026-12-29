@@ -4,6 +4,7 @@
 #include "resource/async_load_queue.h"
 #include "system/async_loader/async_loader_system.h"
 #include "system/water/water_system.h"
+#include "system/weather/weather_system.h"
 #include "system/script/behavior_system.h"
 #include "system/sky/sky_system.h"
 #include "system/animation/animation_system.h"
@@ -36,6 +37,8 @@ AppSystems setupEngineApp(Engine::Engine& engine, Shows shows) {
         engine.addSystem<Engine::LoadingSystem>(Engine::SystemStage::Simulation);
     }
     engine.addSystem<Engine::AsyncLoaderSystem>(Engine::SystemStage::Simulation);
+    // Before the behaviors, which may ask for the wind.
+    engine.addSystem<Engine::WeatherSystem>(Engine::SystemStage::Simulation);
     // Before everything that asks for the water's height: the behaviors, the bodies that float, the cull and the renderer.
     engine.addSystem<Engine::WaterSystem>(Engine::SystemStage::Simulation);
     auto& behaviorSystem = engine.addSystem<Engine::BehaviorSystem>(Engine::SystemStage::Simulation);

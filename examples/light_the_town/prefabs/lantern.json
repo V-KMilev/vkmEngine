@@ -509,7 +509,8 @@
           "texture": "",
           "trailLength": 0.0,
           "turbulence": 0.3,
-          "turbulenceScale": 4.0
+          "turbulenceScale": 4.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [
@@ -652,7 +653,8 @@
           "texture": "",
           "trailLength": 0.3,
           "turbulence": 0.0,
-          "turbulenceScale": 1.0
+          "turbulenceScale": 1.0,
+          "wind": 1.0
         },
         "Transform": {
           "position": [

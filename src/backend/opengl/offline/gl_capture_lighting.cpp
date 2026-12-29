@@ -34,7 +34,7 @@ uint64_t shadeDigest(const GLBakeFrame& frame, const Math::AABB& box) {
 
 // Counted, as a size would miss one in a padding hole.
 static_assert(
-    Reflect::FIELD_COUNT<LightData> == 15,
+    Reflect::FIELD_COUNT<LightData> == 16,
     "a field added to LightData goes in lightingDigest, or says why not"
 );
 
@@ -46,7 +46,7 @@ uint64_t lightingDigest(const std::vector<LightData>& lights, const Math::AABB& 
         const bool casts = light.shadows != LightShadows::None;
         mix(light.type);
         mix(light.color);
-        mix(light.intensity);
+        mix(light.intensity * light.captureShare);
         mix(light.sourceRadius);
         switch (light.type) {
             case LightType::Directional:

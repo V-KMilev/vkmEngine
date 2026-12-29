@@ -2,15 +2,12 @@
 
 #include "editor_settings.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <iterator>
 #include <string>
 #include <system_error>
-#include <tuple>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -91,23 +88,6 @@ bool readVersioned(const std::filesystem::path& file, const char* label, int ver
     return true;
 }
 
-// A settings file can be edited by hand. A field whose min equals its max has no bounds.
-template <typename T>
-void clampToRanges(T& value) {
-    const auto clampField = [](auto& member, float lo, float hi) {
-        using M = std::decay_t<decltype(member)>;
-        if constexpr (Reflect::IS_REFLECTED<M>) {
-            clampToRanges(member);
-        } else if constexpr (std::is_arithmetic_v<M> && !std::is_same_v<M, bool>) {
-            if (lo < hi) member = static_cast<M>(std::clamp(static_cast<float>(member), lo, hi));
-        }
-    };
-    std::apply(
-        [&](const auto&... field) { (clampField(value.*(field.ptr), field.min, field.max), ...); },
-        Reflect::Traits<T>::fields()
-    );
-}
-
 std::filesystem::path projectFile() {
     return pathFor(Roots::projectRoot());
 }
@@ -135,7 +115,7 @@ void loadUser(Person& person) {
     const std::string file = userPath().string();
     const json& prefs = objectAt(j, "preferences");
     ReflectJson::fromJson(prefs, person.prefs, file);
-    clampToRanges(person.prefs);
+    Reflect::clampToRanges(person.prefs);
     const json& binds = objectAt(prefs, "keybinds");
     for (const KeybindEntry& e : KEYBINDS) {
         if (!binds.contains(e.jsonName)) continue;
@@ -239,7 +219,7 @@ bool load(ProjectView& view) {
         if (!std::filesystem::exists(Roots::resolveProjectPath(scene), existsEc)) continue;
         EditorViewpoint read;
         ReflectJson::fromJson(seen, read, projectFile().string());
-        clampToRanges(read);
+        Reflect::clampToRanges(read);
         view.sceneViews[scene] = read;
     }
     return true;

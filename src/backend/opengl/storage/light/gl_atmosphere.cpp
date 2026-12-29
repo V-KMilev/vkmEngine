@@ -20,13 +20,10 @@ void GLAtmosphere::setAir(Vkm::OpenGL::ShaderBase& shader, const Atmosphere::Coe
     shader.setUniform3fv("u_mieScattering", air.mieScattering);
 }
 
-void GLAtmosphere::setSky(
-    Vkm::OpenGL::ShaderBase& shader,
-    const SkyParams& sky,
-    const glm::vec3& illuminance
-) {
+void GLAtmosphere::setSky(Vkm::OpenGL::ShaderBase& shader, const SkyParams& sky, float intensity) {
     setAir(shader, sky.air);
-    shader.setUniform3fv("u_sunIlluminance", illuminance);
+    shader.setUniform3fv("u_sunIlluminance", sky.sunIlluminance * intensity);
+    shader.setUniform4fv("u_closedSky", glm::vec4(glm::vec3(sky.closed) * intensity, sky.closed.w));
 }
 
 void GLAtmosphere::createAir() {

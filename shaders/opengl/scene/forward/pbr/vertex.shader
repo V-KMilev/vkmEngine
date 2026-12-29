@@ -13,6 +13,9 @@ layout(location = ATTR_LIGHTMAP_UV) in vec2 aLightmapUV;  ///< The static layout
 #ifdef BAKED
 #include "lightmap.glsl"
 #endif
+#ifdef DEEP_SNOW
+#include "snow_surface.glsl"
+#endif
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -23,6 +26,10 @@ flat out uint vViewmodel;     ///< Drawn through the viewmodel projection: its l
 flat out uint vFade;          ///< How the eye's draw fades it (fade.glsl).
 flat out uint vLandsOn;       ///< Which decals land on it (objectLandsOn).
 flat out vec3 vTint;          ///< What its albedo is multiplied by (objectColor).
+flat out uint vHoldsWater;    ///< Whether puddles stand on it (objectHoldsWater).
+#ifdef DEEP_SNOW
+out float vSnowDeep;          ///< How deep the snow is that lies here over the ground, in meters, -1 on a mesh.
+#endif
 #ifdef BAKED
 out vec2      vLightmapUV;    ///< Where in its lightmap page.
 flat out int  vLightmapPage;  ///< Which page, -1 for none.
@@ -31,7 +38,32 @@ flat out int  vLightmapPage;  ///< Which page, -1 for none.
 // Bit-exact with the depth prepass, so that the two agree under GLDepth::EYE_TEST_EQUAL.
 invariant gl_Position;
 
+#ifdef DEEP_SNOW
+void layOutSnow() {
+    const SnowPoint point = snowPlace();
+    vWorldPos   = point.place;
+    vNormal     = point.N;
+    vSnowDeep   = point.deep;
+    vUV         = vec2(0.0);
+    vTangent    = vec3(1.0, 0.0, 0.0);
+    vHandedness = 1.0;
+    vViewmodel  = 0u;
+    vFade       = snowFade();
+    vLandsOn    = 0u;
+    vTint       = vec3(1.0);
+    vHoldsWater = 0u;
+    gl_Position = clipOnLayer(false, vec4(point.place, 1.0));
+}
+#endif
+
 void main() {
+#ifdef DEEP_SNOW
+    if (onSnow()) {
+        layOutSnow();
+        return;
+    }
+    vSnowDeep = -1.0;
+#endif
     const mat4 model = instanceModel();
     vec4 worldPos = instanceWorldPosition();
 #ifdef SKINNED
@@ -63,6 +95,7 @@ void main() {
     vFade      = instanceFade();
     vLandsOn   = objectLandsOn(instanceObject());
     vTint      = objectColor(instanceObject());
+    vHoldsWater = u_weather.rain.z > 0.0 && objectHoldsWater(instanceObject()) ? 1u : 0u;
 
 #ifdef BAKED
     vLightmapUV   = vec2(0.0);

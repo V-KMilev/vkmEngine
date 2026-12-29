@@ -8,7 +8,7 @@ namespace Vkm::Engine {
 
 GLForwardPrograms::Programs::Programs()
     : pbr("scene/forward/pbr")
-    , plain("scene/forward/pbr", {"PLAIN"})
+    , plain("scene/forward/pbr", {"PLAIN", "DEEP_SNOW"})
     , skinned("scene/forward/pbr", {"SKINNED"})
     , plainSkinned("scene/forward/pbr", {"SKINNED", "PLAIN"})
     , baked("scene/forward/pbr", {"BAKED"})
@@ -54,6 +54,10 @@ Vkm::OpenGL::Shader& GLForwardPrograms::programFor(const GLMaterial* material, b
 
 Vkm::OpenGL::Shader& GLForwardPrograms::water() {
     return m_programs.water;
+}
+
+Vkm::OpenGL::Shader& GLForwardPrograms::snow() {
+    return m_programs.plain;
 }
 
 } // namespace Vkm::Engine

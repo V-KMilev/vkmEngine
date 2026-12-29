@@ -1,10 +1,12 @@
 // The sky: an image sky's light and backdrop, the procedural sky's air, and the bakes of both.
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "vkm_opengl/core/context.h"
@@ -17,10 +19,12 @@
 #include "core/clock.h"
 #include "core/frame/arrival/asset_loads.h"
 #include "core/frame/arrival/scene_change.h"
+#include "core/frame/weather/clouds.h"
 #include "ecs/settings/environment.h"
 #include "gl_screen_triangle.h"
 #include "offline/capture/gl_cube_convolver.h"
 #include "offline/gl_air_baker.h"
+#include "offline/gl_clouds.h"
 #include "offline/gl_ibl_baker.h"
 #include "offline/gl_sky.h"
 #include "resource/asset/texture_params.h"
@@ -147,6 +151,17 @@ class ConvolvedSky final : public GLCubeConvolver::Target {
         Vkm::OpenGL::Texture     m_prefilter;
         Vkm::OpenGL::FrameBuffer m_fbo{"sky_convolution"};
 };
+
+// The level @p level of the cube bound at unit 0, all its faces, which are @p edge texels wide there.
+std::vector<float> boundCube(int edge, int level = 0) {
+    GLint bound = 0;
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound);
+    std::vector<float> texels(static_cast<size_t>(6 * 4 * edge * edge));
+    Vkm::OpenGL::memoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
+    glGetTextureImage(static_cast<GLuint>(bound), level, GL_RGBA, GL_FLOAT, static_cast<GLsizei>(texels.size() * sizeof(float)), texels.data());
+    return texels;
+}
 
 } // namespace
 
@@ -313,23 +328,148 @@ TEST("a procedural sky's light is baked from its own air, though what drew since
         while (const std::optional<FrameJob::Piece> piece = sky.next()) sky.run(piece->least);
         REQUIRE(ibl.isReady());
         ibl.bindIrradiance(0);
-        GLint bound = 0;
-        glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bound);
-        std::vector<float> texels(static_cast<size_t>(6 * 4 * GLIBL::IRRADIANCE_SIZE * GLIBL::IRRADIANCE_SIZE));
-        glGetTextureImage(
-            static_cast<GLuint>(bound),
-            0,
-            GL_RGBA,
-            GL_FLOAT,
-            static_cast<GLsizei>(texels.size() * sizeof(float)),
-            texels.data()
-        );
-        return texels;
+        return boundCube(GLIBL::IRRADIANCE_SIZE);
     };
     const std::vector<float> own = lightOf(clear, clear);
     REQUIRE(lightOf(hazy, hazy) != own);
     CHECK(lightOf(clear, hazy) == own);
+}
+
+TEST("the light of the sky fades to that of changed clouds as the clouds do, also what things mirror of it, a world that arrives finds no light left between two, and no puddle shines with the glare of a low sun that the rain hides") {
+    const Probes probes;
+    const GLUnitCube cube;
+    GLCubeConvolver convolver(cube);
+    GLIBL ibl;
+    GLSpentTextures spent;
+    GLSky sky(convolver, ibl, spent);
+    Environment env;
+    Clouds clouds;
+    // A frame @p seconds after the last, with all the work it finds.
+    const auto frame = [&](float seconds) {
+        sky.followClouds(env, clouds, glm::vec3(0.0f), HEIGHT, seconds);
+        sky.follow(env, {});
+        while (const std::optional<FrameJob::Piece> piece = sky.clouds().next()) sky.clouds().run(piece->least);
+        while (const std::optional<FrameJob::Piece> piece = sky.next()) sky.run(piece->least);
+    };
+    // What the ground takes of the light, and what the roughest things mirror.
+    const auto shown = [&] {
+        constexpr int ROUGHEST = GLIBL::PREFILTER_MIPS - 1;
+        ibl.bindIrradiance(0);
+        std::vector<float> ground = boundCube(GLIBL::IRRADIANCE_SIZE);
+        ibl.bindPrefilter(0);
+        return std::array{std::move(ground), boundCube(GLIBL::PREFILTER_SIZE >> ROUGHEST, ROUGHEST)};
+    };
+
+    frame(0.0f);
+    const auto clear = shown();
+    // The clouds are drawn first, and then the light is baked with them in the sky.
+    clouds.cover = 1.0f;
+    frame(0.0f);
+    frame(0.0f);
+    CHECK(shown() == clear);
+    frame(0.5f * GLClouds::FADE_SECONDS);
+    const auto halfway = shown();
+    frame(GLClouds::FADE_SECONDS);
+    const auto closed = shown();
+    for (size_t light = 0; light < clear.size(); ++light) {
+        float way = 0.0f, off = 0.0f;
+        for (size_t i = 0; i < clear[light].size(); ++i) {
+            way += std::abs(closed[light][i] - clear[light][i]);
+            off += std::abs(halfway[light][i] - 0.5f * (clear[light][i] + closed[light][i]));
+        }
+        std::printf("  halfway it is off the middle by %.4f of the way\n", off / way);
+        CHECK(off < 0.01f * way);
+    }
+
+    clouds.cover = 0.0f;
+    frame(0.0f);
+    frame(0.5f * GLClouds::FADE_SECONDS);
+    CHECK(shown() != clear);
+    sky.arrive();
+    CHECK(shown() == clear);
+
+    // How many times as bright as all of it is on average, what a puddle mirrors is at its brightest, under clouds that hold much rain or none.
+    env.sky.sunElevation = 9.0f;
+    clouds.cover = 1.0f;
+    const auto brightest = [&](float dark) {
+        constexpr int SHARP = 1;
+        clouds.dark = dark;
+        frame(0.0f);
+        frame(0.0f);
+        frame(GLClouds::FADE_SECONDS);
+        ibl.bindPrefilter(0);
+        const std::vector<float> mirrored = boundCube(GLIBL::PREFILTER_SIZE >> SHARP, SHARP);
+        float most = 0.0f, sum = 0.0f;
+        for (size_t green = 1; green < mirrored.size(); green += 4) {
+            most = std::max(most, mirrored[green]);
+            sum += mirrored[green];
+        }
+        return most * static_cast<float>(mirrored.size() / 4) / sum;
+    };
+    const float dry   = brightest(0.0f);
+    const float rainy = brightest(0.5f);
+    std::printf("  its brightest spot is %.1f times as bright as the mean where it is dry, and %.1f times in the rain\n", dry, rainy);
+    CHECK(rainy < 4.0f);
+    CHECK(dry > 2.0f * rainy);
+}
+
+TEST("the clouds still take the light of a sun that has all but set on the ground") {
+    const Probes probes;
+    const GLUnitCube cube;
+    GLCubeConvolver convolver(cube);
+    GLIBL ibl;
+    GLSpentTextures spent;
+    GLSky sky(convolver, ibl, spent);
+    // How many times as much of it as the ground.
+    const auto more = [&](float elevation) {
+        Environment env;
+        env.sky.sunElevation = elevation;
+        return luminance(sky.procedural(env)->cloudLight) / luminance(env.sky.lightIntensity * Atmosphere::sunlight(env.sky));
+    };
+    CHECK(more(1.0f) > 5.0f);
+    CHECK(more(60.0f) < 1.2f);
+}
+
+TEST("a low sun draws a rainbow round the point opposite it, red outside, while the ground is still wet after a rain, and none on a dry day") {
+    Screen screen;
+    Scene& scene     = screen.scene();
+    Environment& env = scene.environment();
+    env.sky.sunElevation      = 15.0f;
+    env.weather.changeSeconds = 0.0f;
+
+    const glm::vec3 from(0.0f, 2.0f, 0.0f);
+    const glm::vec3 opposite = -env.sunDirection();
+    const glm::vec3 aside    = glm::normalize(glm::cross(opposite, glm::vec3(0.0f, 1.0f, 0.0f)));
+    // The direction @p away degrees from that point, @p turned round it by so many from straight up.
+    const auto along = [&](float away, float turned) {
+        return glm::angleAxis(glm::radians(turned), opposite) * glm::angleAxis(glm::radians(away), aside) * opposite;
+    };
+    const EntityId eye = addEye(scene, from, from + along(41.0f, 0.0f));
+
+    Picture dry, after;
+    screen.play(16, [&](int frame) {
+        if (frame == 1) {
+            dry              = screen.picture();
+            env.weather.rain = 1.0f;
+        }
+        if (frame == 14) env.weather.rain = 0.0f;
+        if (frame == 16) after = screen.picture();
+    }, 16);
+
+    // How much more red than blue the sky holds so far from the point, in steps of 255.
+    const auto redness = [&](const Picture& frame, float away) {
+        float sum = 0.0f;
+        for (int turned = -20; turned < 20; ++turned) {
+            const glm::uvec2 at   = pixelOf(scene, eye, from + 100.0f * along(away, static_cast<float>(turned)));
+            const glm::vec3 color = frame.at(at.x, at.y);
+            sum += (color.x - color.z) / 40.0f;
+        }
+        return sum;
+    };
+    const auto bow = [&](const Picture& frame) { return redness(frame, 42.1f) - redness(frame, 40.5f); };
+    std::printf("  its outside is redder than its inside by %.1f after the rain, and by %.1f on the dry day\n", bow(after), bow(dry));
+    CHECK(bow(after) > 8.0f);
+    CHECK(std::abs(bow(dry)) < 3.0f);
 }
 
 TEST("what reads the sky's air reads its own: the tables are drawn again for each of two airs asked for in turn, the light baked from one of them") {

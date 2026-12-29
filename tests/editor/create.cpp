@@ -180,6 +180,32 @@ TEST("a camera takes the view's pose and is the game's only when the scene has n
     CHECK(scene.get<Hierarchy>(scene.liveAt(child.slot())).parent() == second);
 }
 
+TEST("a new water lies a little over what is below it wherever the view looks, and can be stood on once it is frozen over") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const auto lies = [&] {
+        const float height = at(desk, createEntity(desk.ec, EntityKind::Water)).y;
+        undo(desk.ec);
+        return height;
+    };
+    look(desk, {0.0f, 2.0f, 8.0f}, {0.0f, 2.0f, 0.0f});
+    CHECK_NEAR(lies(), 0.05f, 1e-4f);
+    slab(desk, 1.0f);
+    CHECK_NEAR(lies(), 1.05f, 1e-4f);
+    look(desk, {0.0f, 6.0f, 8.0f}, {0.0f, 1.0f, 0.0f});
+    CHECK_NEAR(lies(), 1.05f, 1e-4f);
+
+    const EntityId water = createEntity(desk.ec, EntityKind::Water);
+    CHECK(scene.get<Rigidbody>(water).motion == Physics::Motion::Static);
+    const Collider& ice = scene.get<Collider>(water);
+    REQUIRE(ice.parts.size() == 1u);
+    CHECK(ice.parts[0].shape == ColliderShape::Mesh);
+    CHECK(ice.parts[0].mesh == scene.get<Mesh>(water).mesh);
+    CHECK(!ice.isTrigger);
+}
+
 TEST("primitives share one mesh and one material, and one given its own material leaves the rest") {
     Bench bench;
     Desk& desk = bench.desk;

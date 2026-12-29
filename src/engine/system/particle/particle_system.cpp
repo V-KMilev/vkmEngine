@@ -18,6 +18,7 @@
 
 #include "core/clock.h"
 #include "core/frame/hidden_set.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/host_chrome.h"
 #include "base/math/random.h"
 #include "base/math/rotation.h"
@@ -126,8 +127,6 @@ static_assert(
     "a particle set off a surface leaves it, anywhere a body may be"
 );
 
-constexpr float MAX_PREVIEW_STEP = 0.1f;  ///< The longest step of a preview, in seconds.
-
 float rateOf(float rate) { return std::isfinite(rate) ? std::max(rate, 0.0f) : 0.0f; }
 
 constexpr float SWIRL_REACH = 1.5f;  ///< The largest value that swirlAt() gives on any axis.
@@ -152,11 +151,6 @@ glm::vec3 swirlAt(const glm::vec3& position, const std::array<float, 6>& phase) 
         std::sin(q.z + phase[2]) + 0.5f * std::sin(2.1f * q.x + phase[3]),
         std::sin(q.x + phase[4]) + 0.5f * std::sin(1.7f * q.y + phase[5]),
     };
-}
-
-float previewSeconds(const FrameContext& ctx) {
-    if (ctx.chrome.effectPreview.paused) return 0.0f;
-    return std::min(ctx.clock.deltaTime() * ctx.clock.hostScale(), MAX_PREVIEW_STEP);
 }
 
 bool isUnder(const Scene& scene, const std::vector<EntityId>& roots, EntityId id) {
@@ -189,8 +183,21 @@ void advanceTrail(Particle& p, glm::vec3* trail, const glm::vec3& from, float ev
     p.trailCount = std::min(p.trailCount + 1, POINTS);
 }
 
-Math::AABB travelBounds(const ParticleEmitter& emitter, const LiveParticles::Pool& pool, float dt) {
-    glm::vec3  fastest(0.0f);
+// How fast the air moves round the emitter. Its particles share it, as few drift far apart.
+glm::vec3 airAt(const Scene& scene, const ParticleEmitter& emitter, const glm::vec3& here) {
+    const WeatherData* weather = scene.findState<WeatherData>();
+    if (!weather || !weather->wind.blows()) return glm::vec3(0.0f);
+    const glm::vec2 wind = emitter.wind * weather->wind.at({here.x, here.z});
+    return {wind.x, 0.0f, wind.y};
+}
+
+Math::AABB travelBounds(
+    const ParticleEmitter& emitter,
+    const glm::vec3& air,
+    const LiveParticles::Pool& pool,
+    float dt
+) {
+    glm::vec3 fastest = glm::abs(air);
     Math::AABB around{pool.particles.front().position, pool.particles.front().position};
     for (const Particle& p : pool.particles) {
         around.expand(p.position);
@@ -255,13 +262,14 @@ void ParticleSystem::update(FrameContext& ctx) {
     }
 
     const HostChrome::EffectPreview& preview = ctx.chrome.effectPreview;
-    const bool previewing = ctx.clock.simDelta() <= 0.0f && ctx.chrome.authoring && preview.playing;
+    const std::optional<float> previewed = ctx.chrome.previewSeconds(ctx.clock);
+    const bool previewing = previewed.has_value();
     if (previewing != m_previewing || (previewing && preview.restarts != m_previewRestarts)) {
         restart();
         m_previewing      = previewing;
         m_previewRestarts = preview.restarts;
     }
-    const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
+    const float dt = previewed.value_or(ctx.clock.simDelta());
     if (dt <= 0.0f) {
         for (auto& [slot, pool] : m_live.pools) {
             // A move while nothing is simulated is no travel of the emitter's.
@@ -334,7 +342,7 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
 
     carry(pool, moved * emitter.follow);
     if (m_unseen) pool.lasts -= dt;
-    else          step(ctx, id, emitter, pool, struck, dt);
+    else          step(ctx, id, emitter, airAt(ctx.scene, emitter, here), pool, struck, dt);
     pool.lastOrigin = here;
     pool.placed     = true;
     bool fits = fireBurst(run, origin);
@@ -362,6 +370,7 @@ void ParticleSystem::step(
     FrameContext& ctx,
     EntityId id,
     const ParticleEmitter& emitter,
+    const glm::vec3& air,
     LiveParticles::Pool& pool,
     QueryParts& struck,
     float dt
@@ -374,7 +383,7 @@ void ParticleSystem::step(
     if (emitter.collide && !pool.particles.empty()) {
         QueryFilter filter;
         filter.ignore = id;
-        struck.gather(ctx.scene, filter, travelBounds(emitter, pool, dt));
+        struck.gather(ctx.scene, filter, travelBounds(emitter, air, pool, dt));
     }
 
     // The emitter was just switched to trails.
@@ -393,7 +402,7 @@ void ParticleSystem::step(
         if (emitter.turbulence > 0.0f) {
             acceleration += emitter.turbulence * swirlAt(p.position / scale, swirl);
         }
-        p.velocity = (p.velocity + acceleration * dt) * damping;
+        p.velocity = air + (p.velocity + acceleration * dt - air) * damping;
 
         const glm::vec3 from = p.position;
         p.position += p.velocity * dt;

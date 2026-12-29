@@ -80,6 +80,7 @@ class ParticleSystem : public System {
          * @param ctx     Gives the scene whose bodies the particles can hit.
          * @param id      The emitter's entity, which its own particles never hit.
          * @param emitter The settings.
+         * @param air     How fast the air moves there, in m/s. The emitter's drag slows a particle toward it.
          * @param pool    The particles. One that died is removed.
          * @param struck  Scratch: the colliders that the particles can hit.
          * @param dt      Seconds to simulate.
@@ -88,6 +89,7 @@ class ParticleSystem : public System {
             FrameContext& ctx,
             EntityId id,
             const ParticleEmitter& emitter,
+            const glm::vec3& air,
             LiveParticles::Pool& pool,
             QueryParts& struck,
             float dt

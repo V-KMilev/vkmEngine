@@ -17,6 +17,7 @@
 #include "core/frame/arrival/scene_change.h"
 #include "core/frame/host_view.h"
 #include "core/frame/terrain_frame.h"
+#include "core/frame/weather/weather_data.h"
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/render/camera.h"
@@ -477,7 +478,7 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
         CHECK(o.models[i] == model);
         CHECK(o.bounds[i].min == box.min);
         CHECK(o.bounds[i].max == box.max);
-        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, false, id == fixed, scene.get<Mesh>(id).color});
+        CHECK(o.draws[i] == ObjectDraw{seen.cube, seen.stone, 0, 0, 0.0f, false, id == fixed, scene.get<Mesh>(id).color});
         CHECK(o.skinFirst[i] == 0u);
         CHECK(o.bases[i] == seen.cube);
     }
@@ -487,12 +488,12 @@ TEST("the cull writes every column of each object as it stands: a mesh, a fixed 
     CHECK(o.models[1] == chunk.model);
     CHECK(o.bounds[1].min == chunk.bounds.min);
     CHECK(o.bounds[1].max == chunk.bounds.max);
-    CHECK(o.draws[1] == ObjectDraw{chunk.levels[0], chunk.material, 0, 0, false, true});
+    CHECK(o.draws[1] == ObjectDraw{chunk.levels[0], chunk.material, 0, 0, 0.0f, false, true});
     CHECK(o.bases[1] == chunk.levels[0]);
     CHECK(o.models[0] == placed * plant.model);
     CHECK(o.bounds[0].min == glm::vec3(0.5f, -2.0f, -8.5f));
     CHECK(o.bounds[0].max == glm::vec3(1.5f, -1.0f, -7.5f));
-    CHECK(o.draws[0] == ObjectDraw{plant.mesh, plant.material, 0, 0, false, true});
+    CHECK(o.draws[0] == ObjectDraw{plant.mesh, plant.material, 0, 0, 0.0f, false, true});
     CHECK(o.bases[0] == plant.mesh);
     // The levels each picks among, as the eye does: the chunk's past its finest, the plant's past its mesh.
     std::vector<ObjectLevel> coarser;
@@ -584,6 +585,49 @@ TEST("each frame lists the objects that changed, and which of them changed in mo
     scene.get<Camera>(seen.eye).active = true;
     CHECK(seen.look().objects.allChanged);
     CHECK(!seen.look().objects.allChanged);
+}
+
+TEST("in wind the fixed casters that sway are listed apart, each with room for its lean, what may move bends beside them or alone, and neither wind nor ice changes the fixed world") {
+    Seen seen;
+    ResourceManager& resources = seen.frame.resources;
+    MaterialAsset leaves;
+    leaves.sway = 0.3f;
+    const MaterialHandle green = resources.add(std::move(leaves), "test:green");
+    const EntityId rock  = seen.mesh({-3.0f, 0.0f, -10.0f}, false);
+    const EntityId bush  = seen.mesh({0.0f, 0.0f, -10.0f}, false);
+    const EntityId drift = seen.mesh({3.0f, 0.0f, -10.0f});
+    for (const EntityId plant : {bush, drift}) seen.frame.scene.get<Mesh>(plant).material = green;
+    Water small;
+    small.waves = 0.2f;
+    seen.frame.scene.add(seen.mesh({0.0f, -3.0f, -10.0f}, false), small);
+    WeatherData& weather = seen.frame.scene.state<WeatherData>();
+
+    const Visibility& still = seen.step();
+    CHECK(still.objects.swaying.empty());
+    const uint64_t fixed    = still.objects.fixedSerial;
+    const Math::AABB plain  = still.objects.bounds[Seen::objectOf(still, rock)];
+    const Math::AABB roomy  = still.objects.bounds[Seen::objectOf(still, bush)];
+    CHECK(roomy.max.x - roomy.min.x > plain.max.x - plain.min.x);
+
+    weather.wind.velocity = {8.0f, 0.0f};
+    const Visibility& windy = seen.step();
+    CHECK(Seen::entitiesOf(windy, windy.objects.swaying) == std::vector<EntityId>{bush});
+    CHECK(windy.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(windy, bush))));
+    CHECK(!windy.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(windy, rock))));
+    CHECK(windy.objects.fixedSerial == fixed);
+
+    weather.wind.velocity = glm::vec2(0.0f);
+    CHECK(seen.step().objects.swaying.empty());
+    for (const float ice : {1.0f, 0.0f}) {
+        weather.ground.ice = ice;
+        CHECK(seen.step().objects.fixedSerial == fixed);
+    }
+
+    weather.wind.velocity = {8.0f, 0.0f};
+    seen.frame.scene.destroyEntity(bush);
+    const Visibility& loose = seen.step();
+    CHECK(loose.objects.swaying.empty());
+    CHECK(loose.objects.swaysNow(static_cast<uint32_t>(Seen::objectOf(loose, drift))));
 }
 
 TEST("a fixed mesh that draws another level of detail is listed as remade and leaves the fixed world as it was, in play and in an authoring host, and given another mesh as it does so it does not") {
@@ -725,7 +769,7 @@ TEST("a hidden terrain lists none of its plants, though a group of it is listed 
     for (const uint32_t p : {0u, 1u, 4u, 5u}) {
         CHECK(listed(shown.objects.visible, static_cast<int>(p)));
         CHECK(shown.objects.models[p] == placement.model * terrain.plants[p].model);
-        CHECK(shown.objects.draws[p] == ObjectDraw{plant.levels[0], plant.material, 0, 0, false, true});
+        CHECK(shown.objects.draws[p] == ObjectDraw{plant.levels[0], plant.material, 0, 0, 0.0f, false, true});
         CHECK(shown.objects.bases[p] == plant.mesh);
         CHECK(!shown.objects.fades[p].next);
     }

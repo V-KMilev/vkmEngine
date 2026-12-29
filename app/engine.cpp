@@ -2,6 +2,7 @@
 
 #include "engine.h"
 
+#include <algorithm>
 #include <chrono>
 
 #include "vkm_log/assert.h"
@@ -247,7 +248,9 @@ void Engine::runStages(void (System::*step)(FrameContext&)) {
         // By now the splash and the loading screen have said whether they hide the frame, and no stage has run such work yet.
         if (step == &System::update && s == static_cast<size_t>(SystemStage::Transform)) {
             const bool covered = m_frame.sceneChange.covered();
-            m_frame.work.beginFrame(m_frame.clock.frameBegan(), m_frame.refresh, covered);
+            // A game that draws more frames than the display shows would otherwise do more of such work a second, and each frame would last the longer by it.
+            const float lasts = covered ? m_frame.refresh : std::min(m_frame.refresh, m_frame.clock.deltaTime());
+            m_frame.work.beginFrame(m_frame.clock.frameBegan(), lasts, covered);
         }
 
         for (auto& system : m_systemsByStage[s]) (system.get()->*step)(m_frame);

@@ -39,6 +39,7 @@
     1.0,
     1.0
   ],
+  "sway": 0.04,
   "textures": {
     "albedo": "assets/models/fir/fir_sapling_medium_branches_diff_512.jpg",
     "aoMetallicRoughness": "assets/models/fir/fir_sapling_medium_branches_arm_512.jpg",

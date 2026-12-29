@@ -19,6 +19,7 @@
 #include "storage/light/gl_ibl.h"
 #include "frame/gl_object_buffer.h"
 #include "frame/gl_skin_palette.h"
+#include "frame/snow/gl_snow.h"
 #include "frame/water/gl_water.h"
 #include "core/render_mode.h"
 #include "system/render/render_view.h"
@@ -105,6 +106,7 @@ void GLForwardPass::drawOpaque(GLFrameContext& ctx, LitInputs lit) {
     runs.water = &ctx.water;
     runs.baked = true;
     runs.grids = true;
+    runs.snow  = ctx.snow.lies() ? &ctx.snow : nullptr;
     runs.shown = ctx.occlusion;
     drawLit(litDrawing(ctx, m_programs), ctx.opaqueBatch, lit, runs);
 }
@@ -168,6 +170,7 @@ void GLForwardPass::drawWireframe(GLFrameContext& ctx, LitInputs lit) {
     LitRuns baked = runs;
     baked.baked = true;
     baked.grids = true;
+    baked.snow  = ctx.snow.lies() ? &ctx.snow : nullptr;
     baked.shown = ctx.occlusion;
     drawLit(litDrawing(ctx, m_programs), ctx.opaqueBatch, lit, baked);
     if (!ctx.alphaMask.empty()) drawLit(litDrawing(ctx, m_programs), m_batcher, lit, runs);

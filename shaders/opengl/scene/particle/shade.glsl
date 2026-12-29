@@ -1,6 +1,6 @@
 /** What a particle fragment writes: its color emitted (additive) or lit (alpha) and fogged at its own depth, or the scene behind it bent (distortion). Every write is premultiplied and blended over what is there: a lit one covers by its opacity, the reflection inputs too, an emitting one covers nothing, and a bending one leaves the inputs be. */
 
-#include "fog.glsl"
+#include "fragment_fog.glsl"
 #include "depth.glsl"
 #include "see_through.glsl"
 
@@ -11,6 +11,8 @@ uniform int u_spriteLayer;
 
 uniform int u_blend;     ///< ParticleBlend (PARTICLE_*), how the run being drawn blends.
 uniform int u_textured;  ///< 1 while the run shows a texture, 0 for the soft shape.
+
+in float vCovered;  ///< coveredWay before it.
 
 /// How much shows at @p reach out from the middle, 1 the edge: softness 1 fades over the whole way, 0 keeps a thin anti-aliased rim.
 float edgeFalloff(float softness, float reach) {
@@ -31,11 +33,15 @@ layout(location = OUT_COLOR)          out vec4 FragColor;
 layout(location = OUT_REFLECT_WEIGHT) out vec4 ReflectWeight;
 layout(location = OUT_REFLECT_ENV)    out vec4 ReflectEnv;
 
-/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing. Nothing of it shows on the side of a see-through surface that another draw shows.
-float softFade(float size, bool viewmodel) {
+/// Whether this draw shows the fragment, by the side of the see-through surface it lies on. A fragment that another draw shows goes before it costs anything.
+bool shownHere() {
     float surface = seeThroughDepth(gl_FragCoord.xy, u_camera.viewport);
     bool  behind  = fartherDepth(gl_FragCoord.z, surface) != surface;
-    if (behind != (u_shown == PARTICLES_BEHIND)) return 0.0;
+    return behind == (u_shown == PARTICLES_BEHIND);
+}
+
+/// How much of the particle shows (Lorach 2007): it fades over @p size where the scene behind comes near, and over half a meter from the near plane. Not on the viewmodel layer, whose squashed depth would fade it to nothing.
+float softFade(float size, bool viewmodel) {
     if (viewmodel) return 1.0;
     float sceneDepth = texelFetch(u_sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     float sceneView  = linearSceneDepth(sceneDepth, u_camera.invProjection);
@@ -47,7 +53,7 @@ float softFade(float size, bool viewmodel) {
 /// Writes @p rgb at @p alpha, fogged: an emitting particle's light only fades through the fog, a lit one takes the fog's light as a surface does.
 void writeParticle(vec3 rgb, float alpha) {
     if (alpha == 0.0) discard;
-    vec4  fog    = fragmentFog();
+    vec4  fog    = fragmentFog(vCovered);
     bool  emits  = u_blend == PARTICLE_ADDITIVE;
     float covers = emits ? 0.0 : alpha;
     FragColor     = vec4((rgb * fog.a + (emits ? vec3(0.0) : fog.rgb)) * alpha, covers);

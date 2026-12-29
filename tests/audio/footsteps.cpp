@@ -1,4 +1,4 @@
-// A character's steps and landings, heard as the ground they fall on.
+// A character's steps and landings, heard as the ground they fall on, or as the snow on it.
 
 #include <cstdint>
 #include <string>
@@ -8,12 +8,14 @@
 #include <glm/glm.hpp>
 
 #include "base/event/event_bus.h"
+#include "core/frame/weather/weather_data.h"
 #include "ecs/component/audio/footsteps.h"
 #include "ecs/component/audio/ground_sound.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
+#include "ecs/settings/environment.h"
 #include "resource/asset/audio_clip_asset.h"
 #include "resource/resource_manager.h"
 #include "system/animation/animation_events.h"
@@ -21,6 +23,7 @@
 #include "system/audio/footstep_system.h"
 #include "system/physics/physics_events.h"
 
+#include "harness/bodies.h"
 #include "harness/check.h"
 #include "harness/world.h"
 
@@ -75,6 +78,18 @@ struct Walk {
     }
 
     void pass(const std::string& marker) { world.events.emit(AnimationEvent{rig, marker}); }
+
+    // What is heard as the character does a step, and as it lands.
+    AudioClipHandle stepped() {
+        heard.clear();
+        pass("footstep");
+        return heard.empty() ? AudioClipHandle{} : heard[0].clip;
+    }
+    AudioClipHandle landed() {
+        heard.clear();
+        world.events.emit(LandingEvent{character, plank, 4.0f});
+        return heard.empty() ? AudioClipHandle{} : heard[0].clip;
+    }
 };
 
 } // namespace
@@ -131,4 +146,41 @@ TEST("a character's steps and landings sound like the ground, no two steps alike
     CHECK(heardOn(silent) == 0u);
     scene.remove<Footsteps>(walk.character);
     CHECK(heardOn(walk.plank) == 0u);
+}
+
+TEST("steps and landings in snow sound of it, and of the ground where a roof keeps the snow off, where too little lies and where the weather is muted") {
+    Walk walk;
+    Scene& scene = walk.world.scene;
+    const ResourceManager& resources = walk.world.resources;
+    const auto isOfSnow = [&](AudioClipHandle clip) {
+        return clip != walk.step && clip != walk.land && resources.isAlive(clip) && resources.get(clip).frameCount() > 0;
+    };
+    float& snow = scene.state<WeatherData>().ground.snow;
+    snow = 1.0f;
+    walk.system.update(walk.world);
+    WAIT_FOR(isOfSnow(walk.stepped()));
+
+    // Its own body does not keep the snow off its feet.
+    scene.add(walk.character, Rigidbody{});
+    scene.add(walk.character, Collider{});
+    scene.get<Collider>(walk.character).parts = {box({0.3f, 0.9f, 0.3f}, {0.0f, 0.9f, 0.0f})};
+    const AudioClipHandle one   = walk.stepped();
+    const AudioClipHandle other = walk.stepped();
+    CHECK(isOfSnow(one));
+    CHECK(isOfSnow(other));
+    CHECK(one != other);
+    CHECK(isOfSnow(walk.landed()));
+
+    float& loudness = scene.environment().acoustics.weather;
+    loudness = 0.0f;
+    CHECK(walk.stepped() == walk.step);
+    CHECK(walk.landed() == walk.land);
+    loudness = 1.0f;
+    snow     = 0.2f;
+    CHECK(walk.stepped() == walk.step);
+    snow = 1.0f;
+    CHECK(isOfSnow(walk.stepped()));
+    addBody(scene, {3.0f, 4.0f, -2.0f}, box({2.0f, 0.1f, 2.0f}), Vkm::Physics::Motion::Static);
+    CHECK(walk.stepped() == walk.step);
+    CHECK(walk.landed() == walk.land);
 }

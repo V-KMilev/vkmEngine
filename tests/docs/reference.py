@@ -326,7 +326,7 @@ def systems_page(root):
     return lines
 
 
-LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((?:\{[*\w]+, &(\w+)::(\w+), &\w+::\w+\}|\w+\.(\w+)\(\)), (\d+), "([^"]+)"\)')
+LANE_ADD = re.compile(r'(\w*[Ll]ane)\.add\((?:\{[*\w.()]+, &(\w+)::(\w+), &\w+::\w+\}|\w+\.(\w+)\(\)), (\d+), "([^"]+)"\)')
 
 
 def next_piece(owner, method, lent, sources):

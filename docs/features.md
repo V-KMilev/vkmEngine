@@ -39,7 +39,6 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Light from the sky** on every surface, worked out again as the sky changes.
 - **Reflection probes** for rooms, made again when their light changes - up to 32.
 - **An irradiance volume** for light that bounces indoors - one a scene.
-- **Volumetric fog** lit by every light through its shadow, off by default.
 
 ## Particles
 
@@ -60,6 +59,25 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Waves** of an ocean, ripples, foam on crests and shores, calm water where you want it, and a surge that your code sends - water with waves lies level and casts no shadow.
 - **Flow** along a mesh, for rivers.
 - **The height of the water** for your code, the same on a server, and bodies that **float**.
+
+## Weather
+
+[Weather](weather.md)
+
+- **One weather for the scene**, which a game changes in one line, by its name or its values, which glides from one to the next or is there at once, and which the server of a network game decides for all - a scene without any pays nothing for it.
+- **A weather that changes by itself**, every few minutes, by the chance that you give each of the ready-made ones.
+- **The weather at a place** for your code: whether rain or snow falls there or a roof keeps it off, the wind with its gusts, and how wet or white the ground is.
+- **Events** for your code as the weather begins to change and as lightning strikes.
+- **Clouds** that drift, redden with the sun and lay their shadows on the ground, from a few in a blue sky to a closed gray cover - over the procedural sky, and seen from below.
+- **A rainbow** opposite a low sun, in a light shower and after a rain.
+- **Fog**, from a mist to one in which you see 15 meters, lit by the sky and by every light through its shadow, low over the ground or high, in the color you give it, and whirled up by a gale, so a sandstorm too - out of houses, unless you let it in.
+- **Rain**, from a drizzle to a hurricane's: drops that slant with the wind and glint before the lamps, splashes, spray, roofs that drip, and ground that darkens, fills with puddles and dries again - dry under a roof, but not under figures and plants.
+- **Snow**, from a few flakes to a blizzard: it whitens what faces up, in patches first, lies up to a meter deep, drifts, and melts again - nobody sinks in.
+- **Tracks** in the snow of whatever moves through it, feet and wheels alike, which new snow fills - each player sees those made near them.
+- **Ice** that closes still water, carries who walks there, and thaws again.
+- **Storms**: lightning that lights the clouds, the streets and the rain, with bolts behind the scenery and thunder that comes later - a flash casts no shadows.
+- **The sound of the weather**, duller indoors: rain from single drops to a roar, which drums on the roof over you, wind with its gusts, thunder near and far, and steps in snow - one set of recordings, or your own instead.
+- **Wind** with gusts that roll over the ground: it bends grass, shrubs and trees with their shadows, and carries smoke and sparks - baked light shows them in still air.
 
 ## Terrain
 
@@ -102,7 +120,7 @@ What the engine can do, area by area, one line for each feature. A limit follows
 - **Sounds** from wav, mp3 and flac - decoded whole, no streaming.
 - **Sources and a listener**, positioned with rolloff, or flat for music.
 - **One-shots** with no entity, at a place or flat, as a menu's click, with pitch and volume variation.
-- **Footsteps and landings** that sound like the ground they fall on, with no code.
+- **Footsteps and landings** that sound like the ground they fall on, or the snow on it, with no code.
 - **The player's volumes**: the master one, and one for each of the game's buses under it, such as the music's, set from a game's menu and kept between runs.
 - **Walls that dampen and rooms that echo**, from the world's colliders - one reverb, the listener's room.
 - **Priorities**, stops that never click, and a silent run with no device - 128 voices by default.

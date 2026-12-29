@@ -143,8 +143,8 @@ void GLProbeArray::makeIrradiance(Cubes& cubes) const {
         GLIBL::cubeSampling(1)
     );
     drawFirst(cubes.irradiance);
-    const std::vector<glm::vec2> none(layers, glm::vec2(0.0f));
-    const auto bytes = static_cast<uint32_t>(none.size() * sizeof(glm::vec2));
+    const std::vector<Sky> none(MAX_PROBES + 1, Sky(0.0f));
+    const auto bytes = static_cast<uint32_t>(none.size() * sizeof(Sky));
     cubes.sky = std::make_unique<Vkm::OpenGL::Buffer>("probe_sky", bytes, none.data());
 }
 
@@ -165,6 +165,10 @@ void GLProbeArray::drawFirst(const Vkm::OpenGL::Texture& cubes) const {
 }
 
 void GLProbeArray::bindSky() const {
+    Vkm::OpenGL::bindRange(GL_UNIFORM_BUFFER, GLBindings::UBOBindingPoints::PROBE_SKY, m_cubes.sky->span());
+}
+
+void GLProbeArray::bindSkyToMeasure() const {
     Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::PROBE_SKY, m_cubes.sky->span());
 }
 
@@ -179,8 +183,8 @@ void GLProbeArray::copyLayers(const Cubes& source, Cubes& target, uint32_t from,
     }
     // The measure wrote the sky through the storage binding; a copy reads it as a buffer.
     Vkm::OpenGL::memoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-    constexpr auto pair = static_cast<uint32_t>(sizeof(glm::vec2));
-    target.sky->copyFrom(source.sky->span(from * pair, count * pair), to * pair);
+    constexpr auto each = static_cast<uint32_t>(sizeof(Sky));
+    target.sky->copyFrom(source.sky->span(from * each, count * each), to * each);
 }
 
 } // namespace Vkm::Engine

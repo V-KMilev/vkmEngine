@@ -47,7 +47,9 @@ Added in `src/backend/opengl/gl_backend.cpp`.
 | Priority | Job | Its next piece |
 |---|---|---|
 | 0 | `Render/Columns` | One column of object copies past FILL_MARK to make room for ahead (GLObjectBuffer::grow()). |
+| 1 | `Render/Clouds` | The next piece: a slice of the noise that the clouds are made of, or a tile of the dome under way; none while the sky shows them as they are. |
 | 1 | `Render/Sky` | The next step of the sky's bake under way; none while none is. |
+| 1 | `Render/Snow` | The next piece, in tiles, of the ground under the snow (GLSnow::next()). |
 | 3 | `Render/Objects` | The next piece, in objects, of what the world's copies lack (GLObjectBuffer::written()). |
 | 3 | `Render/Places` | The next piece, in objects, of what the world's lightmaps have not placed (GLLightmaps::written()). |
 | 3 | `Render/StandIns` | The stand-ins' next slice while they are owed (GLStandIns::slice()). |

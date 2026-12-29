@@ -398,13 +398,14 @@ void NetBaseline::recordPending(Pending && pending) {
     while (m_pending.front().order + m_reach <= m_recorded) m_pending.erase(m_pending.begin());
 }
 
-void NetBaseline::confirm(uint16_t sequence) {
+uint64_t NetBaseline::confirm(uint16_t sequence) {
     const auto found = std::find_if(
         m_pending.begin(),
         m_pending.end(),
         [sequence](const Pending& p) { return p.sequence == sequence; }
     );
-    if (found == m_pending.end()) return;
+    if (found == m_pending.end()) return 0;
+    const uint64_t order = found->order;
 
     // An older snapshot can be acknowledged after a newer one.
     for (const Pending::Change& change : found->changes) {
@@ -423,6 +424,7 @@ void NetBaseline::confirm(uint16_t sequence) {
     }
 
     m_pending.erase(found);
+    return order;
 }
 
 void NetBaseline::gatherLost(const Scene& scene, uint32_t tick, size_t most, std::vector<Lost>& out) {

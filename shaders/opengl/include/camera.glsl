@@ -82,6 +82,16 @@ float viewDepthOf(vec3 worldPos) {
     return -(u_camera.view * vec4(worldPos, 1.0)).z;
 }
 
+/// How wide a pixel is at @p viewDepth, in meters.
+float pixelAt(float viewDepth) {
+    return 2.0 * (cameraIsPerspective() ? viewDepth : 1.0) / (u_camera.projection[1][1] * u_camera.viewport.y);
+}
+
+/// The unit vector from the view-space point @p at toward the viewer.
+vec3 viewToViewer(vec3 at) {
+    return cameraIsPerspective() ? normalize(-at) : vec3(0.0, 0.0, 1.0);
+}
+
 /// Where @p worldPos falls on the screen, 0..1.
 vec2 screenUvOf(vec3 worldPos) {
     const vec4 clip = u_camera.viewProjection * vec4(worldPos, 1.0);

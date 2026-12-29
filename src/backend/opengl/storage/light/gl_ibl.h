@@ -4,6 +4,7 @@
 
 #include "vkm_opengl/core/context.h"
 #include "vkm_opengl/core/gl.h"
+#include "vkm_opengl/shader/compute_shader.h"
 #include "vkm_opengl/target/frame_buffer.h"
 #include "vkm_opengl/texture/texture.h"
 
@@ -19,7 +20,7 @@ class GLSpentTextures;
  *
  * The environment cube is also an HDR sky's skybox.
  *
- * The cubes come in two sets: readers bind the front, a bake fills the back and swap() makes it the front, so a bake spread over frames never shows a half-made set. The back set is held only while a bake is under way or another follows it. isReady() is false until a bake swaps; once the scene asks for no environment it is false again and no set is held.
+ * The cubes come in two sets: readers bind the front, a bake fills the back and swap() makes it the front, so a bake spread over frames never shows a half-made set. fade() can take the front's light toward the new one's over some frames before that. The back set is held only while a bake is under way or another follows it. isReady() is false until a bake swaps; once the scene asks for no environment it is false again and no set is held.
  *
  * The BRDF table depends on no environment: it is the engine's file (EngineImages::BRDF_TABLE), bound by bindBrdf whether or not a sky was baked; an empty one stands in where the engine's folder lacks it. Construct the set where a context is current.
  */
@@ -62,6 +63,16 @@ class GLIBL {
             m_ready = true;
             ++m_version;
         }
+
+        /**
+         * @brief Takes the irradiance and the prefiltered light that readers bind toward the back set's, once that holds a whole bake.
+         *
+         * @param share How much of the way, 1 for all of it.
+         */
+        void fade(float share);
+
+        /// Runs the program of fade() once, on a texel of its own.
+        void warm();
 
         /// Hands both sets to @p spent, for a scene that asks for no environment.
         void release(GLSpentTextures& spent);
@@ -129,13 +140,17 @@ class GLIBL {
 
         void attachFace(const Vkm::OpenGL::Texture& cube, int face, int mip, int size);
 
+        /// Takes the mip @p mip of the cube @p shown toward that of @p next, as the program's share says.
+        void fadeMip(const Vkm::OpenGL::Texture& shown, const Vkm::OpenGL::Texture& next, int mip) const;
+
         /// Hands @p cubes to @p spent, which frees each once no frame in flight reads it.
         static void spend(Cubes && cubes, GLSpentTextures& spent);
 
     private:
-        Cubes                    m_cubes[2];
-        GLImage                  m_brdf;
-        Vkm::OpenGL::FrameBuffer m_captureFbo{"ibl.captureFbo"};
+        Cubes                      m_cubes[2];
+        GLImage                    m_brdf;
+        Vkm::OpenGL::FrameBuffer   m_captureFbo{"ibl.captureFbo"};
+        Vkm::OpenGL::ComputeShader m_fade{"offline/ibl/fade"};
 
         int      m_front   = 0;
         bool     m_ready   = false;

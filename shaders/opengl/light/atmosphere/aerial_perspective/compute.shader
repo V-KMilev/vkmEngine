@@ -36,5 +36,6 @@ void main() {
         u_sunDir,
         throughput
     );
-    imageStore(u_aerialPerspective, froxel, vec4(u_sunIlluminance * light, dot(throughput, vec3(1.0 / 3.0))));
+    float seen = dot(throughput, vec3(1.0 / 3.0));
+    imageStore(u_aerialPerspective, froxel, vec4(underCover(u_sunIlluminance * light, 1.0 - seen), seen));
 }

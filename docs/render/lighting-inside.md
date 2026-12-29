@@ -25,7 +25,7 @@ A frame lights at most `MAX_LIGHTS`, the size of the light buffer. Past that, th
 
 There are three stores of depth. Their counts are in `storage/light/gl_shadow_atlas.h`, and `RenderSettings::shadowResolution` is the edge of a sun layer.
 
-- **The sun's layers** hold what is fixed under the sun, one layer for each cascade. A layer lies on a grid fixed in the world, so a fixed shadow never swims. As the eye walks, only the strip it uncovers is drawn (`GLSunLayerCache`). A layer draws each fixed caster at the level of detail that its texel picks, not the eye's (`MeshAsset::distanceSpanning`, `RenderObjects::meshAt`). So the levels that the eye picks as it walks redraw nothing.
+- **The sun's layers** hold what is fixed under the sun, one layer for each cascade. A layer lies on a grid fixed in the world, so a fixed shadow never swims. As the eye walks, only the strip it uncovers is drawn (`GLSunLayerCache`). A layer draws each fixed caster at the level of detail that its texel picks, not the eye's (`MeshAsset::distanceSpanning`, `RenderObjects::meshAt`). So the levels that the eye picks as it walks redraw nothing. While the wind blows, what sways (`RenderObjects::swaying`) is left out of the layers and drawn into the atlas with what moves. The layers are drawn again where it stands as the wind rises, and once it has died.
 - **The 2D atlas** holds what moves under the sun, one tile for each cascade, and the spots' shadows. A spot's tile is sized by how much of the screen its cone covers (`GLShadowPlan::build`). A pixel takes the darker of the sun's tile and the sun's layer. While a viewmodel is in view under the sun, the atlas has a tile for it too. That tile shares one of the atlas's squares with the last spot's, so each of the two is at most half the largest.
 - **A cube-map array** holds each shadowed point light, and each spot too wide for one map (`castsThroughCube`).
 
@@ -41,9 +41,11 @@ A fixed caster that comes, goes, moves, gets other levels or is drawn from other
 
 ## The sky's light
 
-`GLSky` keeps the image-based lighting of the scene's sky, which `GLIBLBaker` makes: an environment cube, an irradiance cube, and a prefiltered cube with one roughness for each mip. The BRDF table is an engine image (`assets/lut/brdf_dfg.png`), which `GLIBL` reads once. Each change of the sky is baked into a second set, a step a piece in the backend's lane, and swapped in whole. An HDR sky is a texture of the project (`SkySettings::hdrPath`), loaded with its world. A scene with no sky bakes nothing.
+`GLSky` keeps the image-based lighting of the scene's sky, which `GLIBLBaker` makes: an environment cube, an irradiance cube, and a prefiltered cube with one roughness for each mip. The BRDF table is an engine image (`assets/lut/brdf_dfg.png`), which `GLIBL` reads once. Each change of the sky is baked into a second set, a step a piece in the backend's lane, and shown once it is whole. Where the clouds have changed, the light that is shown first fades to the new one (`GLIBL::fade`), in the same second in which the new clouds fade in. Any other change is there at once. An HDR sky is a texture of the project (`SkySettings::hdrPath`), loaded with its world. A scene with no sky bakes nothing.
 
-**The procedural sky** is Hillaire's, from four tables in `GLAtmosphere`. The transmittance and multiple-scattering tables are drawn again when the air changes. The Atmosphere pass draws the aerial-perspective volume and the sky-view table in every frame. Surfaces take the aerial perspective with the fog. The night is `shaders/opengl/include/night_sky.glsl`. Only the skybox draws the stars, as the prefiltered cubes would smear them.
+**The procedural sky** is Hillaire's, from four tables in `GLAtmosphere`. The transmittance and multiple-scattering tables are drawn again when the air changes. The Atmosphere pass draws the aerial-perspective volume and the sky-view table in every frame. Surfaces take the aerial perspective with the fog. The night is `shaders/opengl/include/night_sky.glsl`. Only the skybox draws the stars, as the prefiltered cubes would smear them. It draws the rainbow too (`rainbowAlong` in its fragment shader), by how far a ray is from the point opposite the sun. The rainbow is as bright as the sunlight that the clouds let through, and stands for as long as the ground is wet.
+
+What the weather adds to the light is in [Inside the weather](../weather/inside.md): its clouds and their shade, wet and white ground, the air, and lightning.
 
 ## What a capture is lit by
 

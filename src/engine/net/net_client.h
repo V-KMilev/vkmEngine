@@ -318,6 +318,13 @@ class NetClient {
         bool onWorld(Network::BitReader& reader);
 
         /**
+         * @brief Undo the answer that this frame has taken and whose replay has not run yet, if there is one.
+         *
+         * So the picture eases from where the player last saw it, and any answer for that tick runs the ticks since.
+         */
+        void cancelReplay(Scene& scene);
+
+        /**
          * @brief Log that a payload of the server's did not decode, the first time for each kind.
          *
          * @param kind Its kind, or NetMessage::Count for one that this build does not know.

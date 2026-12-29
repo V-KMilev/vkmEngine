@@ -97,7 +97,7 @@ class GLStandIns {
         /**
          * @brief Lay the next slice, the next @p count items or those left of their kind, and the frame that draws them (view()).
          *
-         * @param frame Read for its sizes, its clock and, as a round begins, its settings; never its world.
+         * @param frame Read for its sizes and, as a round begins, its settings; never its world.
          * @param count How many items, one at the least.
          * @return The items laid: none once every one is drawn, or when the stand-ins did not load.
          */
@@ -105,6 +105,9 @@ class GLStandIns {
 
         /// The frame that draws the last slice, under the stand-ins' own camera; valid until the next slice() or drawn().
         const RenderView& view() const { return m_view; }
+
+        /// Whether a round is begun and not laid to its last item.
+        bool underWay() const { return m_rounds > 0 && m_next < roundItems(); }
 
         /// Says the last slice was drawn and its bakes ran: the world is let go of once that slice ended its round.
         void drawn();
@@ -131,9 +134,6 @@ class GLStandIns {
          * A new setting is part of the shape until it is listed here.
          */
         static RenderSettings shapeOf(const RenderSettings& settings);
-
-        /// Whether a round is begun and not drawn to its last item.
-        bool underWay() const { return m_rounds > 0 && m_next < roundItems(); }
 
         /// How many items a round draws: all the first time, then all but the bakes'.
         size_t roundItems() const;
@@ -162,7 +162,7 @@ class GLStandIns {
         std::unique_ptr<World> m_world;  ///< While a round is drawn.
 
         RenderObjects               m_objects;
-        Environment                 m_environment;     ///< The waves, sky and fog the items are drawn under.
+        Environment                 m_environment;     ///< The waves and the sky the items are drawn under.
         WaveFrame                   m_wind;            ///< The waves at rest, for the items drawn under waves.
         std::vector<glm::mat4>      m_palette;         ///< One bone, at rest.
         std::vector<LightData>      m_lights;          ///< Lit in every slice, so each item draws its shadows.

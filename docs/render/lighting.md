@@ -32,6 +32,8 @@ One sun is enough. When a scene has more than one directional light, the one wit
 
 When the sun is below the horizon, the sky has a faint glow, a moon and stars.
 
+**Clouds** come with the [weather](../weather/using.md#the-clouds). They dim the sun and lay moving shadows on the ground.
+
 **An image can be the sky.** Turn `sky.procedural` off and name an image in `sky.hdrPath`, by its path from the project's root. It is read as an equirectangular image: the whole sky unrolled into one picture, twice as wide as high. It gives the picture behind the scene and the ambient light. The key light then stays as you set it.
 
 ## Ambient light

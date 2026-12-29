@@ -130,8 +130,8 @@ TEST("every edit is one step, which undo takes back to the scene as it was and r
     removeComponent<Rigidbody>(desk.ec, {crate}, "Rigidbody", "Remove Rigidbody");
     done();
     Environment env = scene.environment();
-    env.fog.enabled = !env.fog.enabled;
-    setSceneValue(desk.ec, env, "Edit Volumetric Fog");
+    env.weather.fog = 0.5f;
+    setSceneValue(desk.ec, env, "Edit Weather");
     done();
     PhysicsSettings physics = scene.physics();
     physics.gravity.y = -3.0f;

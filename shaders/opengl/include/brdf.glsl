@@ -59,6 +59,11 @@ vec3 fresnelSchlick(float u, vec3 f0) {
     return f0 + (vec3(1.0) - f0) * f;
 }
 
+/// The way that a rough mirror of normal @p n mostly shows, of the GGX alpha @p a: it bends from the reflected way @p r toward the normal as the roughness grows (Lagarde and de Rousiers, 4.9.3), so that a rough floor at grazing does not reflect the bright horizon.
+vec3 lobePeak(vec3 n, vec3 r, float a) {
+    return normalize(mix(n, r, (1.0 - a) * (sqrt(1.0 - a) + a)));
+}
+
 /// Specular occlusion (Lagarde): AO weighted by view angle and roughness. Takes the GGX alpha.
 float specularOcclusion(float NoV, float ao, float alpha) {
     return clamp(pow(NoV + ao, exp2(-16.0 * alpha - 1.0)) - 1.0 + ao, 0.0, 1.0);

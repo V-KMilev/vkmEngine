@@ -166,13 +166,13 @@ FrameWork::FrameWork(Now now)
     beginFrame(m_now(), 0.0f, false);
 }
 
-void FrameWork::beginFrame(TimePoint began, float refreshSeconds, bool covered) {
-    const double refresh = refreshSeconds > 0.0f ? refreshSeconds : DEFAULT_REFRESH;
+void FrameWork::beginFrame(TimePoint began, float frameSeconds, bool covered) {
+    const double lasts = frameSeconds > 0.0f ? frameSeconds : DEFAULT_REFRESH;
 
     ++m_frame;
     m_covered  = covered;
-    m_play     = PLAY_SHARE * refresh;
-    m_share    = covered ? COVER_SHARE * refresh : m_play;
+    m_play     = PLAY_SHARE * lasts;
+    m_share    = covered ? COVER_SHARE * lasts : m_play;
     m_until    = covered ? began + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(m_share)) : TimePoint::max();
     m_cpuSpent = 0.0;
     m_gpuSpent = 0.0;

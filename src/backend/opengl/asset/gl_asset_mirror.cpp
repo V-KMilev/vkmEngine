@@ -468,6 +468,7 @@ void GLAssetMirror::syncSources(const RenderView& view, const ResourceManager& r
         lists,
         settings,
         display,
+        weather,
         environment,
         skyImage,
         grading,

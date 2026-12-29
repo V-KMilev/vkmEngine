@@ -405,7 +405,7 @@ class NetSession {
          *
          * Use it for what moves by the clock and must look the same at every end, such as waves.
          *
-         * Offline and on a server it is this end's own time, which stops with the game. On a client, inside a tick it is the time at which the server runs that tick's command, so that a prediction decides as the server does.
+         * Offline and on a server it is this end's own time, which stops with the game. In a world whose server is gone it goes on from the server's, so that nothing in it jumps. On a client, inside a tick it is the time at which the server runs that tick's command, so that a prediction decides as the server does.
          *
          * @param own  What this end has simulated, in seconds (Clock::simTime).
          * @param step In seconds (Clock::fixedStep).

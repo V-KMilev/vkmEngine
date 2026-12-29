@@ -13,6 +13,7 @@
 
 #include "ecs/component/landscape/water.h"
 #include "ecs/component/physics/buoyancy.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
@@ -22,8 +23,11 @@
 #include "io/scene/scene_serializer.h"
 #include "core/frame/water/swell.h"
 #include "core/frame/water/wave_surface.h"
+#include "core/frame/weather/weather_data.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
+#include "system/physics/authoring/collider_fit.h"
+#include "system/physics/query.h"
 #include "system/water/water_system.h"
 
 #include "harness/bodies.h"
@@ -372,6 +376,99 @@ TEST("a surge raises a ridge where gameplay asks, on the water that takes waves,
     World loaded;
     REQUIRE(SceneSerializer::loadFromString(saved, loaded.scene, loaded.resources));
     CHECK(loaded.scene.environment().waves.surges[0].height == 0.0f);
+}
+
+TEST("a pond freezes over before a lake with waves does, its water stands still as it closes, and the open sea never freezes") {
+    World frame;
+    Scene& scene = frame.scene;
+    WaterSystem system;
+    Water choppy = pond(6.0f);
+    choppy.waves = 0.5f;
+    addWater(scene, frame.resources, glm::vec3(0.0f), {20.0f, 20.0f}, pond(6.0f, 2.0f));
+    addWater(scene, frame.resources, {50.0f, 0.0f, 0.0f}, {20.0f, 20.0f}, choppy);
+    addWater(scene, frame.resources, {100.0f, 0.0f, 0.0f}, {20.0f, 20.0f}, sea());
+    const auto frozenAt = [&](float ice) {
+        scene.state<WeatherData>().ground.ice = ice;
+        system.update(frame);
+        const WaterData& water = scene.state<WaterData>();
+        return glm::vec3(water.at({0.0f, -1.0f, 0.0f}).frozen, water.at({50.0f, -3.0f, 0.0f}).frozen, water.at({100.0f, -3.0f, 0.0f}).frozen);
+    };
+    const auto runs = [&] { return glm::length(scene.state<WaterData>().at({0.0f, -1.0f, 0.0f}).flow); };
+    CHECK(frozenAt(0.0f) == glm::vec3(0.0f));
+    CHECK_NEAR(runs(), 2.0f, 1e-4f);
+    CHECK_NEAR(frozenAt(0.25f), glm::vec3(0.25f, 0.0f, 0.0f), 1e-5f);
+    CHECK_NEAR(runs(), 1.0f, 1e-4f);
+    CHECK_NEAR(frozenAt(0.75f), glm::vec3(0.75f, 0.5f, 0.0f), 1e-5f);
+    CHECK(runs() == 0.0f);
+    CHECK(frozenAt(1.0f) == glm::vec3(1.0f, 1.0f, 0.0f));
+    CHECK(scene.state<WaterData>().at({50.0f, -1.0f, 0.0f}).surface == 0.0f);
+}
+
+TEST("ice on a water with a collider carries what comes onto it and bears up what floated, a light board too, but not what had sunk, and lets both down when it thaws") {
+    Game game;
+    Scene& scene = game.scene();
+    WeatherSettings& weather = scene.environment().weather;
+    weather.changeSeconds = 0.0f;
+    const EntityId lake = addWater(scene, game.resources(), glm::vec3(0.0f), {40.0f, 40.0f}, pond(6.0f));
+    Rigidbody still;
+    still.motion = Physics::Motion::Static;
+    scene.add(lake, still);
+    Collider surface;
+    surface.parts.clear();
+    REQUIRE(addMeshCollider(game.resources(), surface, scene.get<Mesh>(lake).mesh) > 0u);
+    scene.add(lake, surface);
+    addFloor(scene, -6.0f);
+    // A heavy one, whose middle floats under the surface.
+    Buoyancy low;
+    low.buoyancy = 1.3f;
+    const float afloat  = restingAt(0.0f, 0.5f, low);
+    const EntityId raft = addCrate(scene, {0.0f, afloat, 0.0f});
+    scene.add(raft, low);
+    Buoyancy light;
+    light.buoyancy = 5.0f;
+    const EntityId board = addBody(scene, {-5.0f, 0.0f, 5.0f}, box({0.5f, 0.02f, 0.5f}), Physics::Motion::Dynamic);
+    scene.add(board, light);
+    Buoyancy heavy;
+    heavy.buoyancy = 0.5f;
+    const EntityId chest = addCrate(scene, {-5.0f, -5.5f, -5.0f});
+    scene.add(chest, heavy);
+    const auto heightOf = [&](EntityId id) { return scene.get<Transform>(id).position.y; };
+    const auto hitsIce  = [&] { return raycast(scene, {10.0f, 3.0f, 10.0f}, {0.0f, -1.0f, 0.0f}, 4.0f).has_value(); };
+
+    // Frames of 8 ticks, 0.13 s each: it closes after about 85 s in the cold, bears the raft up on the way, and is open again 45 s after it is over.
+    EntityId crate;
+    float highest = 0.0f;
+    game.run(1800, [&](int frame) {
+        highest = std::max(highest, heightOf(board));
+        if (frame == 10) {
+            CHECK(!hitsIce());
+            CHECK_NEAR(heightOf(raft), afloat, 0.05f);
+            weather.ice = 1.0f;
+        } else if (frame == 900) {
+            CHECK(hitsIce());
+            CHECK_NEAR(heightOf(raft), 0.5f, 0.02f);
+            CHECK_NEAR(heightOf(board), 0.02f, 0.02f);
+            CHECK(heightOf(chest) < -5.0f);
+            crate = addCrate(scene, {5.0f, 1.0f, 5.0f});
+        } else if (frame == 930) {
+            CHECK_NEAR(heightOf(crate), 0.5f, 0.02f);
+            weather.ice = 0.0f;
+        }
+    }, 8);
+    CHECK(!hitsIce());
+    CHECK(heightOf(crate) < -3.0f);
+    CHECK_NEAR(heightOf(raft), afloat, 0.05f);
+    CHECK(highest < 0.1f);
+}
+
+TEST("a crate that carries a tank of water collides in any weather, as its collider is its own and no ice") {
+    Game game;
+    Scene& scene = game.scene();
+    addFloor(scene, 0.0f);
+    const EntityId tank = addCrate(scene, {0.0f, 1.0f, 0.0f});
+    scene.add(tank, pond(0.5f));
+    game.run(60);
+    CHECK_NEAR(scene.get<Transform>(tank).position.y, 0.5f, 0.02f);
 }
 
 TEST("a floating body that is tipped over turns back to lie flat, and soon stops rocking") {
