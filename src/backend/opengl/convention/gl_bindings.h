@@ -24,6 +24,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      CLUSTER_GRID,          1,  SSBO_CLUSTER_GRID,                   Per-cluster light lists)                                                    \
     X(SSBOBindingPoints,      PARTICLES,             2,  SSBO_PARTICLES,                      Billboard particle instances)                                               \
     X(SSBOBindingPoints,      IRRADIANCE_FILL,       3,  SSBO_IRRADIANCE_FILL,                How an irradiance bake repairs the probes it refused)                       \
+    X(SSBOBindingPoints,      IRRADIANCE_WALLS,      3,  SSBO_IRRADIANCE_WALLS,               Per cell of the irradiance volume its walls - no program reads both)        \
     X(SSBOBindingPoints,      STRIP_POINTS,          4,  SSBO_STRIP_POINTS,                   Particle strip points: trails)                                              \
     X(SSBOBindingPoints,      SKIN_PALETTE,          5,  SSBO_SKIN_PALETTE,                   Every skinned item palette end to end)                                      \
     X(SSBOBindingPoints,      INSTANCE_SKIN_BASE,    6,  SSBO_INSTANCE_SKIN_BASE,             Per object: its first bone in SKIN_PALETTE)                                 \
@@ -43,7 +44,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      CULL_LAST,             20, SSBO_CULL_LAST,                      Per object: what the last cull saw (read while this one writes))            \
     X(SSBOBindingPoints,      PROBE_SKY,             21, SSBO_PROBE_SKY,                      Per probe layer: the sky its center sees in its own capture)               \
     X(SSBOBindingPoints,      WATER_BODIES,          22, SSBO_WATER_BODIES,                   Each Water: its shares of the waves and ripples and its foam)               \
-    X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: 1 when trusted - what a bake reads back)              \
+    X(SSBOBindingPoints,      IRRADIANCE_VERDICT,    23, SSBO_IRRADIANCE_VERDICT,             Per irradiance probe: what a bake reads back of it)                         \
     X(SSBOBindingPoints,      DECALS,                24, SSBO_DECALS,                         The frame decals: their boxes and tints and materials (GLDecalBins))        \
     X(SSBOBindingPoints,      DECAL_MATERIALS,       25, SSBO_DECAL_MATERIALS,                The frame decal materials: factors and layer of the decal arrays)           \
     X(SSBOBindingPoints,      DECAL_CELLS,           26, SSBO_DECAL_CELLS,                    Per decal cell: a bit per decal that may reach it and its summary bits)     \

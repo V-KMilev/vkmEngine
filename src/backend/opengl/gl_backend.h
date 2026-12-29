@@ -118,7 +118,7 @@ class GLBackend : public RenderBackend {
          * A driver also counts the blocks that a stage never reads. The engine does not start on a GPU that allows fewer (init()), and a GPU test holds both numbers to the programs.
          */
         static constexpr uint32_t MOST_STAGE_STORAGE_BLOCKS   = 8;
-        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 12;
+        static constexpr uint32_t MOST_PROGRAM_STORAGE_BLOCKS = 13;
 
     public:
         GLBackend();

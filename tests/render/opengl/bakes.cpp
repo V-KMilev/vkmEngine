@@ -621,10 +621,10 @@ TEST("a wall holds a lamp's light back in what a probe and a volume keep: a clos
     Scene& scene = screen.scene();
     screen.drawAt(GraphicsPreset::Performance);
     scene.environment().sky.intensity = 0.0f;
-    addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f});
+    const EntityId volume = addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f}).volume;
     const EntityId lamp = addLamp(scene, {4.5f, 0.0f, 0.0f}, glm::vec3(1.0f), 0.0f, 12.0f);
     scene.get<Transform>(lamp).rotation = glm::quatLookAt(glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    addEye(scene, {2.0f, 0.3f, 2.0f}, {-0.3f, -0.5f, -0.3f});
+    const EntityId eye = addEye(scene, {2.0f, 0.3f, 2.0f}, {-0.3f, -0.5f, -0.3f});
 
     const auto shines = [&](LightType type, LightShadows shadows) {
         return [&scene, lamp, type, shadows] {
@@ -636,15 +636,174 @@ TEST("a wall holds a lamp's light back in what a probe and a volume keep: a clos
             light.shadows        = shadows;
         };
     };
+    // One volume over the room and what is around it, the walls at other places between its probes with each @p shift.
+    const auto reachesOut = [&](float shift) {
+        return [&, shift] {
+            shines(LightType::Point, LightShadows::Live)();
+            scene.get<Transform>(volume).position = glm::vec3(shift);
+            IrradianceVolume& grid = scene.get<IrradianceVolume>(volume);
+            grid.halfExtents = {7.0f, 5.0f, 7.0f};
+            grid.spacing     = 2.0f;
+        };
+    };
     const std::vector<Picture> frames = screen.shots({
         shines(LightType::Point, LightShadows::Live),
         shines(LightType::Spot, LightShadows::Live),
         shines(LightType::Point, LightShadows::None),
+        reachesOut(0.0f),
+        // Probes on the inner faces of the walls, two centimeters before them, and inside them.
+        reachesOut(0.5f),
+        reachesOut(0.48f),
+        reachesOut(0.7f),
+        // The wall before the lamp, with several samples a pixel: one at a seam is shaded at its middle, which can lie behind the wall.
+        [&] {
+            reachesOut(0.0f)();
+            scene.get<Transform>(volume).position.x = 0.6f;
+            scene.get<IrradianceVolume>(volume).halfExtents = {7.0f, 1.5f, 2.5f};
+            screen.drawAt(GraphicsPreset::Max);
+            scene.get<Transform>(eye).position = {-1.5f, -1.2f, 0.4f};
+            scene.get<Transform>(eye).rotation = glm::quatLookAt(glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        },
     });
-    REQUIRE(frames.size() == 4u);
-    checkSame(frames[1], frames[0]);
-    checkSame(frames[2], frames[0]);
+    REQUIRE(frames.size() == 9u);
+    for (const size_t dark : {1, 2, 4, 5, 6, 7}) checkSame(frames[dark], frames[0]);
     CHECK(luminance(frames[3].mean()) > luminance(frames[0].mean()) + 10.0f);
+    float brightest = 0.0f;
+    for (uint32_t y = 0; y < frames.back().height; ++y) {
+        for (uint32_t x = 0; x < frames.back().width; ++x) brightest = std::max(brightest, luminance(frames.back().at(x, y)));
+    }
+    std::printf("  the brightest pixel of the wall before the lamp: %.1f\n", brightest);
+    CHECK(brightest < 4.0f);
+}
+
+namespace {
+
+// The most that a frame's light changes from a pixel to the next, in levels, between the pixels that show @p least and @p most.
+float steepest(
+    const Picture& frame,
+    Scene& scene,
+    EntityId eye,
+    const glm::vec3& least,
+    const glm::vec3& most
+) {
+    const glm::uvec2 from(pixelOf(scene, eye, least));
+    const glm::uvec2 to(pixelOf(scene, eye, most));
+    float levels = 0.0f;
+    for (uint32_t y = from.y; y < to.y; ++y) {
+        for (uint32_t x = from.x; x < to.x; ++x) {
+            const float here = luminance(frame.at(x, y));
+            levels = std::max({levels, std::abs(luminance(frame.at(x + 1, y)) - here), std::abs(luminance(frame.at(x, y + 1)) - here)});
+        }
+    }
+    return levels;
+}
+
+} // namespace
+
+TEST("a volume's light has no edge of its own on a floor: beside the end of a wall it changes as smoothly as in the open") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    screen.drawAt(GraphicsPreset::Performance);
+    scene.environment().sky.intensity = 0.0f;
+    const Shapes shapes(r);
+    const MaterialHandle white = material(r, "test:plaster", glm::vec3(0.8f), 0.9f);
+    MaterialAsset glow;
+    glow.emission = glm::vec3(8.0f);
+    const auto fixed = [&](const MaterialHandle& look, const glm::vec3& at, const glm::vec3& scale) {
+        const EntityId id = place(scene, shapes.cube, look, at, scale);
+        scene.get<Mesh>(id).movable = false;
+    };
+    fixed(white, {0.0f, -0.2f, 0.0f}, {16.0f, 0.4f, 16.0f});
+    // The wall runs from the left to the middle of the picture, and all light comes from a panel behind it.
+    fixed(white, {-4.0f, 1.5f, 0.0f}, {8.0f, 3.0f, 0.3f});
+    fixed(r.add(std::move(glow), "test:panel"), {-4.0f, 1.5f, -6.0f}, {4.0f, 2.0f, 0.1f});
+
+    Transform middle;
+    middle.position = {0.0f, 2.0f, 0.0f};
+    const EntityId volume = scene.createEntity();
+    scene.add(volume, middle);
+    IrradianceVolume grid;
+    grid.halfExtents   = {8.0f, 2.5f, 8.0f};
+    grid.spacing       = 2.0f;
+    grid.blendDistance = 0.1f;
+    scene.add(volume, grid);
+    const EntityId eye = addEye(scene, {0.8f, 4.0f, 0.02f}, {0.8f, 0.0f, 0.0f});
+
+    // The probes at several places beside the wall's end, which lies at the origin.
+    constexpr float SHIFTS[] = {-0.6f, -0.2f, 0.2f, 0.6f};
+    std::vector<std::function<void()>> places;
+    for (const float shift : SHIFTS) places.push_back([&, shift] { scene.get<Transform>(volume).position.x = shift; });
+    const std::vector<Picture> frames = screen.shots(places);
+    REQUIRE(frames.size() == std::size(SHIFTS) + 1);
+    for (size_t i = 1; i < frames.size(); ++i) {
+        const float past   = steepest(frames[i], scene, eye, {0.1f, 0.0f, -0.8f}, {1.6f, 0.0f, 0.8f});
+        const float behind = steepest(frames[i], scene, eye, {-1.0f, 0.0f, 0.5f}, {0.1f, 0.0f, 1.4f});
+        std::printf("  the probes moved by %.1f: %.1f levels from a pixel to the next past the wall's end, %.1f behind the wall\n", SHIFTS[i - 1], past, behind);
+        // Light and dark meet at the end itself: over 25 it is a step.
+        CHECK(past < 25.0f);
+        CHECK(behind < 10.0f);
+    }
+}
+
+TEST("the daylight around a house stays off the walls beside its window and its door, and off a board that faces a wall") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    screen.drawAt(GraphicsPreset::Performance);
+    const Shapes shapes(r);
+    const MaterialHandle white = material(r, "test:plaster", glm::vec3(0.8f), 0.9f);
+    const auto fixed = [&](const glm::vec3& at, const glm::vec3& scale) {
+        const EntityId id = place(scene, shapes.cube, white, at, scale);
+        scene.get<Mesh>(id).movable = false;
+        return id;
+    };
+    fixed({0.0f, -0.1f, 0.0f}, {40.0f, 0.2f, 40.0f});
+    fixed({0.0f, 3.1f, 0.0f}, {6.4f, 0.2f, 6.4f});
+    for (const float side : {-3.1f, 3.1f}) fixed({side, 1.5f, 0.0f}, {0.2f, 3.0f, 6.4f});
+    fixed({0.0f, 1.5f, 3.1f}, {6.0f, 3.0f, 0.2f});
+    // A window of a meter in the wall before the eye, and a door once the piece under it is gone.
+    for (const float side : {-1.75f, 1.75f}) fixed({side, 1.5f, -3.1f}, {2.5f, 3.0f, 0.2f});
+    fixed({0.0f, 2.5f, -3.1f}, {1.0f, 1.0f, 0.2f});
+    const EntityId sill = fixed({0.0f, 0.5f, -3.1f}, {1.0f, 1.0f, 0.2f});
+    // A board that half faces the side wall, nearer to it than a surface reads the volume off itself.
+    const EntityId board = fixed({2.7f, 0.9f, -1.0f}, {0.5f, 1.0f, 0.1f});
+    scene.get<Transform>(board).rotation = glm::angleAxis(glm::radians(30.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    Transform middle;
+    middle.position = {0.0f, 2.0f, 0.0f};
+    const EntityId volume = scene.createEntity();
+    scene.add(volume, middle);
+    IrradianceVolume grid;
+    grid.halfExtents   = {12.0f, 2.5f, 12.0f};
+    grid.spacing       = 2.5f;
+    grid.blendDistance = 0.1f;
+    scene.add(volume, grid);
+    const EntityId eye = addEye(scene, {0.0f, 1.6f, 2.8f}, {0.0f, 1.6f, -3.0f});
+
+    const std::vector<Picture> frames = screen.shots({
+        [&] { scene.get<Transform>(volume).position = {0.5f, 2.0f, 0.6f}; },
+        [&] { scene.destroyEntity(sill); },
+    });
+    REQUIRE(frames.size() == 3u);
+    const glm::vec2 opening[] = {pixelOf(scene, eye, {-0.5f, 2.0f, -3.0f}), pixelOf(scene, eye, {0.5f, 0.0f, -3.0f})};
+    for (const Picture& frame : frames) {
+        const float sky = luminance(frame.mean(Rect::around(pixelOf(scene, eye, {0.0f, 1.8f, -3.0f}), 4)));
+        // Through the door light falls on the floor.
+        const uint32_t rows = &frame == &frames.back() ? static_cast<uint32_t>(opening[1].y) : frame.height;
+        float beside = 0.0f;
+        for (uint32_t y = 0; y < rows; ++y) {
+            for (uint32_t x = 0; x < frame.width; ++x) {
+                const bool isOpen = x + 3 > opening[0].x && x < opening[1].x + 3 && y + 3 > opening[0].y && y < opening[1].y;
+                if (!isOpen) beside = std::max(beside, luminance(frame.at(x, y)));
+            }
+        }
+        std::printf("  the sky in the opening %.1f, the brightest beside it %.1f\n", sky, beside);
+        CHECK(sky > 60.0f);
+        CHECK(beside < 0.25f * sky);
+    }
+}
+
 }
 
 TEST("a probe and a volume picture what never moves, and leave out what may") {

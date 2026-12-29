@@ -60,6 +60,8 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. A
 
 **To fill a room with a volume,** reach to the middle of its walls with the box, and make `blendDistance` shorter than half a wall's thickness. Keep `spacing` under the width of the smallest room, so that each room has probes of its own.
 
+**The light of a volume goes through no wall,** if the wall never moves. As it is baked, the volume finds where walls stand between its probes, and each side of a wall takes light from its own side alone. So a closed room beside a lit one is dark, and one volume can hold a house and its yard. What comes in at a door or a window is what the probes in the room see of it, and round the end of a wall the light of the two sides blends. Light still goes through a wall that stands at a slant to the volume's box, more the thinner the wall is. So build along the axes what has to be dark. A room that only a window lights gets about a hundredth of the light of a sunny yard, so it looks black until the picture is as bright as the room needs: with a lamp, or with [`autoExposure`](using.md#render-settings).
+
 **What glows lights a volume,** as a lamp does: a wide panel, and a thin neon tube too. That light is soft and casts no shadow. For a shadow, hang a lamp before the tube, and set the tube's `Mesh::seenBy` to `EyeOnly`, so that no capture counts its light a second time.
 
 ## Baked shadows

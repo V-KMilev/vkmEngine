@@ -31,6 +31,7 @@ namespace Vkm::Engine {
 namespace {
 
 constexpr float CAPTURE_NEAR = 0.05f;
+constexpr float SURFEL_NEAR  = 0.001f;  ///< A probe nearer to a wall than this sees through it, and is taken to be inside.
 
 } // namespace
 
@@ -153,7 +154,7 @@ glm::mat4 GLSceneCapture::surfelView(int face, const glm::vec3& position) {
 }
 
 void GLSceneCapture::captureSurfels(const glm::vec3& position, const AttachFace& attach) {
-    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, CAPTURE_NEAR, Camera::MAX_FAR);
+    const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, SURFEL_NEAR, Camera::MAX_FAR);
 
     Vkm::OpenGL::setDepthTest(true);
     Vkm::OpenGL::setDepthWrite(true);

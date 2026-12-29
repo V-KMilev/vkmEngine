@@ -87,8 +87,9 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     prefiltered = prefilteredSum + prefiltered * sky;
     coat        = coatSum + coat * sky;
 
-    // The volume read here, where it covers, rather than at a probe's center or infinity.
-    const Ambient environment = ambientAt(sh.P, Ng, bentN, probes);
+    // The volume read here, where it covers, rather than at a probe's center or infinity. It is read a pixel nearer to the eye: of a surface that goes on behind a wall, a pixel at the seam is shaded at its middle, which can lie behind the wall.
+    const vec3    nearer      = sh.V * length(fwidth(sh.P));
+    const Ambient environment = ambientFrom(probes, volumeLightAt(sh.P + nearer, Ng), bentN);
     const vec3    irradiance  = environment.irradiance;
 #ifdef BAKED
     // The baked sky a fixed surface sees occludes as GTAO does, the stronger winning, GTAO adding what moves.

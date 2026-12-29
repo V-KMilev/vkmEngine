@@ -1,4 +1,4 @@
-/** The real SH L1 basis and its cosine-lobe convolution. The irradiance volume's bake (irradiance/relight) projects by them, and sampleIrradianceVolume evaluates E = A0*Y0*sh0 + A1*Y1*(n.y*sh1 + n.z*sh2 + n.x*sh3) by them. */
+/** The real SH L1 basis and its cosine-lobe convolution. The irradiance volume's bake (irradiance/relight) projects by them, and irradianceOf evaluates E = A0*Y0*sh0 + A1*Y1*(n.y*sh1 + n.z*sh2 + n.x*sh3) by them. */
 
 #include "constants.glsl"
 

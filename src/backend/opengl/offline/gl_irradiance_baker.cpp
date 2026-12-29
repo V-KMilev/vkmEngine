@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <utility>
+
+#include <glm/glm.hpp>
 
 #include "vkm_log/logger.h"
 #include "vkm_opengl/buffer/readback_buffer.h"
@@ -27,6 +30,7 @@
 #include "ecs/settings/environment.h"
 #include "resource/asset/texture_asset.h"
 #include "system/render/probe_fill.h"
+#include "system/render/probe_walls.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -56,6 +60,12 @@ constexpr uint32_t FACE_RAYS   = GLIrradianceBaker::FACE_SIZE * GLIrradianceBake
 constexpr uint32_t SURFEL_BYTES = 4 * sizeof(uint32_t);  ///< A texel of the atlas, GL_RGBA32UI.
 constexpr uint32_t SH_BYTES     = 4 * sizeof(uint16_t);  ///< A texel of a grid's coefficient, GL_RGBA16F.
 
+// A probe's verdict, as shaders/opengl/offline/irradiance/relight writes it.
+struct Verdict {
+    uint32_t trusted;
+    uint32_t sights[3];  ///< Along X, Y and Z: where a wall stands ahead and how much it closes, then the same behind (packUnorm4x8).
+};
+
 } // namespace
 
 GLIrradianceBaker::GLIrradianceBaker(
@@ -83,7 +93,7 @@ std::optional<GLIrradianceBaker::Target> GLIrradianceBaker::unmade() const {
     for (const GLIrradianceVolume& scratch : m_scratch) {
         if (!scratch.isSized(m_baking.resolution)) return Target::Grids;
     }
-    if (!m_verdicts || m_verdicts->size() != m_cells * sizeof(uint32_t)) return Target::Verdicts;
+    if (!m_verdicts || m_verdicts->size() != m_cells * sizeof(Verdict)) return Target::Verdicts;
 
     const glm::uvec2 size = atlasSize();
     if (!m_atlas || m_atlas->width() != size.x || m_atlas->height() != size.y) return Target::Atlas;
@@ -94,7 +104,7 @@ uint64_t GLIrradianceBaker::bytesOf(Target target) const {
     uint64_t aProbe = 0;
     switch (target) {
         case Target::Grids:    aProbe = 2 * GLIrradianceVolume::SH_COEFFS * SH_BYTES; break;
-        case Target::Verdicts: aProbe = 2 * sizeof(uint32_t); break;
+        case Target::Verdicts: aProbe = 2 * sizeof(Verdict); break;
         case Target::Atlas:    aProbe = TILE_TEXELS * SURFEL_BYTES; break;
     }
     return aProbe * m_cells;
@@ -106,7 +116,7 @@ void GLIrradianceBaker::make(Target target) {
             for (GLIrradianceVolume& scratch : m_scratch) scratch.resize(m_baking.resolution);
             return;
         case Target::Verdicts: {
-            const auto bytes = static_cast<uint32_t>(m_cells * sizeof(uint32_t));
+            const auto bytes = static_cast<uint32_t>(m_cells * sizeof(Verdict));
             m_verdicts     = std::make_unique<Vkm::OpenGL::Buffer>("irradiance_verdicts", bytes);
             m_verdictsBack = std::make_unique<Vkm::OpenGL::ReadbackBuffer>("irradiance_verdicts_read", bytes);
             return;
@@ -365,7 +375,7 @@ void GLIrradianceBaker::warm(const GLBakeFrame& frame) {
 
 void GLIrradianceBaker::judge() {
     const IrradianceVolumeData& data = m_baking;
-    if (recordRepair(data) == m_cells) {
+    if (readVerdicts(data) == m_cells) {
         LOG_WARNING(
             "Irradiance volume at (%.1f, %.1f, %.1f): every one of its %u probes is inside "
             "geometry. Not baked - move or shrink the volume.",
@@ -569,20 +579,44 @@ void GLIrradianceBaker::packLights(uint32_t cells) {
     }
 }
 
-uint32_t GLIrradianceBaker::recordRepair(const IrradianceVolumeData& data) {
-    const uint32_t  cells    = cellCount(data);
-    const uint32_t* verdicts = static_cast<const uint32_t*>(m_verdictsBack->data());
+uint32_t GLIrradianceBaker::readVerdicts(const IrradianceVolumeData& data) {
+    const uint32_t cells = cellCount(data);
+    const auto* verdicts = static_cast<const Verdict*>(m_verdictsBack->data());
     std::vector<bool> trusted(cells);
+    std::vector<ProbeSight> sights(cells);
     uint32_t refused = 0;
     for (uint32_t i = 0; i < cells; ++i) {
-        trusted[i] = verdicts[i] != 0;
-        if (!trusted[i]) ++refused;
+        trusted[i] = verdicts[i].trusted != 0;
+        if (!trusted[i]) {
+            ++refused;
+            continue;
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+            const glm::vec4 sight = glm::unpackUnorm4x8(verdicts[i].sights[axis]);
+            sights[i].ahead[axis]        = sight.x;
+            sights[i].closesAhead[axis]  = sight.y;
+            sights[i].behind[axis]       = sight.z;
+            sights[i].closesBehind[axis] = sight.w;
+        }
     }
     m_refused = 0;
-    if (refused == 0 || refused == cells) return refused;
+    if (refused == cells) return refused;
 
-    // A target per refused probe, three words, then its sources, two words each (see shaders/opengl/offline/irradiance/fill).
-    const std::vector<ProbeFill> fills = probeFillWeights(trusted, data.resolution);
+    const std::vector<ProbeWalls> walls = probeWalls(sights, data.resolution);
+    const std::vector<ProbeFill>  fills = probeFillWeights(trusted, walls, data.resolution);
+    if (refused > 0) recordRepair(fills);
+    const std::vector<glm::uvec4> packed = wallsByCell(walls, fills, data.resolution);
+    const auto shared = std::make_shared<const Vkm::OpenGL::Buffer>(
+        "irradiance_walls",
+        static_cast<uint32_t>(packed.size() * sizeof(glm::uvec4)),
+        packed.data()
+    );
+    for (GLIrradianceVolume& scratch : m_scratch) scratch.setWalls(shared);
+    return refused;
+}
+
+void GLIrradianceBaker::recordRepair(const std::vector<ProbeFill>& fills) {
+    // A target per refused probe, three words, then its sources, two words each.
     std::vector<uint32_t> words(3 * fills.size());
     for (size_t t = 0; t < fills.size(); ++t) {
         words[3 * t]     = fills[t].cell;
@@ -601,7 +635,6 @@ uint32_t GLIrradianceBaker::recordRepair(const IrradianceVolumeData& data) {
         words.data()
     );
     m_refused = static_cast<uint32_t>(fills.size());
-    return refused;
 }
 
 } // namespace Vkm::Engine

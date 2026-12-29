@@ -30,13 +30,14 @@ class GLCaptureShadow;
 class GLIBL;
 class GLSceneCapture;
 struct LightData;
+struct ProbeFill;
 
 /**
  * @brief Bakes an irradiance volume, and lights it again when the lights or the sky change.
  *
  * What lights it is in docs/render/lighting-inside.md, "What a capture is lit by".
  *
- * A bake captures what each grid probe sees as surfels, not light (shaders/opengl/offline/irradiance/surfel.glsl): it draws the probe with SURFEL_RAYS rays across a surfel, and a compute pass (shaders/opengl/offline/irradiance/fold) makes them the probe's tile of an atlas on the GPU. Another (shaders/opengl/offline/irradiance/relight) lights the surfels and projects them to SH-L1, BOUNCES gathers, so a change of light never draws the scene again. The first gather judges each probe: one seeing the backs of surfaces over more than BACKFACE_LIMIT of its sphere is inside geometry, and a blend of its trusted neighbors replaces it after every gather (probeFillWeights). A volume with no trusted probe is not marked ready, and the global IBL stands in. The frame reads the last grid until a bake or a relight trades its own in whole.
+ * A bake captures what each grid probe sees as surfels, not light (shaders/opengl/offline/irradiance/surfel.glsl): it draws the probe with SURFEL_RAYS rays across a surfel, and a compute pass (shaders/opengl/offline/irradiance/fold) makes them the probe's tile of an atlas on the GPU. Another (shaders/opengl/offline/irradiance/relight) lights the surfels and projects them to SH-L1, BOUNCES gathers, so a change of light never draws the scene again. The first gather judges each probe: one seeing the backs of surfaces over more than BACKFACE_LIMIT of its sphere is inside geometry, and a blend of its trusted neighbors replaces it after every gather (probeFillWeights). It also tells how far each probe sees toward its neighbors, from which the bake finds the walls between them (probeWalls), and no look-up from then on takes light through one. A volume with no trusted probe is not marked ready, and the global IBL stands in. The frame reads the last grid until a bake or a relight trades its own in whole.
  *
  * update() decides each frame what is owed and begins it; the work is pieces of the captures' lane (next(), run()), a meter per phase. A piece binds its own camera, lights and shadow blocks, so the lane runs after the frame's draw. Owns the programs, the atlas and the scratch grids, so construct it where a GL context is current.
  */
@@ -215,7 +216,7 @@ class GLIrradianceBaker {
         /// Draw what probe @p cell sees, m_fbo bound, and make it the probe's tile of the atlas.
         void captureProbe(uint32_t cell);
 
-        /// Record the repair the first gather's verdicts call for, now they are back, repair that gather, and go on to the bake's other gathers (Bake::Lighting); with no probe trusted, leave the volume unbaked and end the bake.
+        /// Read the first gather's verdicts, now they are back, repair that gather, and go on to the bake's other gathers (Bake::Lighting); with no probe trusted, leave the volume unbaked and end the bake.
         void judge();
 
         /**
@@ -289,12 +290,15 @@ class GLIrradianceBaker {
         void packLights(uint32_t cells);
 
         /**
-         * @brief Record the repair the first gather's verdicts call for, now they are back.
+         * @brief Find what the first gather's verdicts call for, now they are back: the walls between the probes, which the bake's grids then keep, and the repair of the refused ones.
          *
          * @param data The volume's grid resolution.
-         * @return How many probes were refused.
+         * @return How many probes were refused. When all were, nothing is found.
          */
-        uint32_t recordRepair(const IrradianceVolumeData& data);
+        uint32_t readVerdicts(const IrradianceVolumeData& data);
+
+        /// Record @p fills in m_repair as shaders/opengl/offline/irradiance/fill reads them.
+        void recordRepair(const std::vector<ProbeFill>& fills);
 
     private:
         Vkm::OpenGL::ComputeShader m_fold;     ///< A probe's rays -> its surfels.
@@ -312,7 +316,7 @@ class GLIrradianceBaker {
         uint32_t             m_captured = 0;           ///< Of them, captured.
         Bake                 m_bake     = Bake::None;
 
-        std::unique_ptr<Vkm::OpenGL::Buffer>         m_verdicts;            ///< Each probe's last verdict, 1 trusted (VerdictBlock).
+        std::unique_ptr<Vkm::OpenGL::Buffer>         m_verdicts;            ///< Each probe's last verdict (VerdictBlock).
         std::unique_ptr<Vkm::OpenGL::ReadbackBuffer> m_verdictsBack;        ///< The first gather's, on their way to the CPU.
         bool                                         m_verdictsIn = false;  ///< Whether they have landed, kept as ReadbackBuffer::arrived() says so once and the repair may run frames later.
 

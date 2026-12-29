@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "vkm_log/assert.h"
+#include "vkm_opengl/buffer/buffer.h"
 #include "vkm_opengl/shader/shader_base.h"
 #include "vkm_opengl/texture/texture.h"
 
@@ -35,6 +36,7 @@ bool GLIrradianceVolume::isSized(const glm::uvec3& grid) const {
 
 void GLIrradianceVolume::release() {
     for (auto& sh : m_sh) sh.reset();
+    m_walls.reset();
     m_ready = false;
 }
 
@@ -54,6 +56,7 @@ IrradianceVolumeData GLIrradianceVolume::placed(const IrradianceVolumeData& aske
 
 void GLIrradianceVolume::swapGrid(GLIrradianceVolume& other) {
     for (int i = 0; i < SH_COEFFS; ++i) std::swap(m_sh[i], other.m_sh[i]);
+    m_walls = other.m_walls;
     ++m_lightId;
 }
 
@@ -75,6 +78,7 @@ void GLIrradianceVolume::bindForShading(
     bindSlot(1, GLBindings::IrradianceVolumeSlots::SH1);
     bindSlot(2, GLBindings::IrradianceVolumeSlots::SH2);
     bindSlot(3, GLBindings::IrradianceVolumeSlots::SH3);
+    if (m_walls) Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, GLBindings::SSBOBindingPoints::IRRADIANCE_WALLS, m_walls->span());
     shader.setUniform1i("u_hasIrradianceVolume", 1);
     shader.setUniform3fv("u_ivMin", box.center - box.halfExtents);
     shader.setUniform3fv("u_ivSize", box.halfExtents * 2.0f);

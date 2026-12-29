@@ -129,11 +129,12 @@ void main() {
     }
 
     // The environment, its sky and volume alone, scattered once: from the sphere's mean toward the lobe facing away from the eye, by the phase's first moment over the cosine lobe's (2/3).
-    vec3  up      = environmentIrradiance(NO_PROBES, worldP, vec3(0.0, 1.0, 0.0));
-    vec3  down    = environmentIrradiance(NO_PROBES, worldP, vec3(0.0, -1.0, 0.0));
+    const VolumeLight volume = volumeLightAt(worldP, vec3(0.0));
+    vec3  up      = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, 1.0, 0.0));
+    vec3  down    = environmentIrradiance(NO_PROBES, volume, worldP, vec3(0.0, -1.0, 0.0));
     vec3  around  = 0.5 * (up + down);
     float forward = clamp(1.5 * mix(u_anisotropy, BACK_G, BACK_SHARE), 0.0, 1.0);
-    inScatter += mix(around, environmentIrradiance(NO_PROBES, worldP, -V), forward);
+    inScatter += mix(around, environmentIrradiance(NO_PROBES, volume, worldP, -V), forward);
 
     // Held to a half float's range: one infinite froxel would poison the column behind it.
     vec3 scattering = min(u_albedo * density * inScatter, vec3(HALF_MAX));
