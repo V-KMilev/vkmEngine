@@ -132,40 +132,47 @@ EntityId addProbe(Scene& scene, const glm::vec3& at, float half) {
     return id;
 }
 
-// Six fixed walls round a hollow of @p size, and in it a volume, a probe and a mirror ball. Returns the ceiling.
-EntityId addClosedRoom(Scene& scene, ResourceManager& r, const glm::vec3& center, const glm::vec3& size) {
+struct ClosedRoom {
+    EntityId ceiling;
+    EntityId volume;
+};
+
+// Six fixed walls round a hollow of @p size, its floor polished, and in it a mirror ball, a volume and a probe, each to the middle of the walls.
+ClosedRoom addClosedRoom(Scene& scene, ResourceManager& r, const glm::vec3& center, const glm::vec3& size) {
     constexpr float THICK = 0.4f;
     const Shapes shapes(r);
-    const MaterialHandle white = material(r, "test:plaster", glm::vec3(0.8f), 0.9f);
-    EntityId ceiling;
+    const MaterialHandle white    = material(r, "test:plaster", glm::vec3(0.8f), 0.9f);
+    const MaterialHandle polished = material(r, "test:polished", glm::vec3(0.8f), 0.1f);
+    ClosedRoom room;
     for (int axis = 0; axis < 3; ++axis) {
         for (const float side : {-1.0f, 1.0f}) {
             glm::vec3 at    = center;
             glm::vec3 scale = size + 2.0f * THICK;
             at[axis]   += side * 0.5f * (size[axis] + THICK);
             scale[axis] = THICK;
-            const EntityId wall = place(scene, shapes.cube, white, at, scale);
+            const bool isFloor  = axis == 1 && side < 0.0f;
+            const EntityId wall = place(scene, shapes.cube, isFloor ? polished : white, at, scale);
             scene.get<Mesh>(wall).movable = false;
-            if (axis == 1 && side > 0.0f) ceiling = wall;
+            if (axis == 1 && side > 0.0f) room.ceiling = wall;
         }
     }
     place(scene, shapes.sphere, material(r, "test:mirror", glm::vec3(0.95f), 0.05f, 1.0f), center - glm::vec3(0.0f, 0.5f, 0.0f));
 
     Transform filling;
     filling.position = center;
-    const EntityId volume = scene.createEntity();
-    scene.add(volume, filling);
+    room.volume      = scene.createEntity();
+    scene.add(room.volume, filling);
     IrradianceVolume grid;
     grid.halfExtents   = 0.5f * size + 0.5f * THICK;
     grid.spacing       = 1.0f;
     grid.blendDistance = 0.25f * THICK;
-    scene.add(volume, grid);
+    scene.add(room.volume, grid);
     const EntityId probe = scene.createEntity();
     scene.add(probe, filling);
     ReflectionProbe captured;
-    captured.halfExtents = 0.5f * size;
+    captured.halfExtents = grid.halfExtents;
     scene.add(probe, captured);
-    return ceiling;
+    return room;
 }
 
 const glm::vec3 WARM(1.0f, 0.2f, 0.05f);
@@ -590,9 +597,10 @@ TEST("the sky's Intensity scales what the sky lights and nothing else: a closed 
     Screen screen;
     Scene& scene = screen.scene();
     screen.drawAt(GraphicsPreset::Performance);
-    const EntityId ceiling = addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f});
+    const EntityId ceiling = addClosedRoom(scene, screen.resources(), glm::vec3(0.0f), {5.0f, 3.0f, 5.0f}).ceiling;
     addLamp(scene, {-1.5f, 0.8f, -1.5f}, glm::vec3(1.0f), 6.0f, 6.0f);
-    addEye(scene, {2.0f, 0.3f, 2.0f}, {-0.3f, -0.5f, -0.3f});
+    // Along the floor to the foot of a wall, where a probe that faded out before it would show the sky.
+    addEye(scene, {2.2f, -1.1f, -2.0f}, {-2.5f, -1.5f, -2.0f});
 
     float& intensity = scene.environment().sky.intensity;
     const std::vector<Picture> frames = screen.shots({

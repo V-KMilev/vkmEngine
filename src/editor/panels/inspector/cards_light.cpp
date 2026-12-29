@@ -27,7 +27,7 @@ void noteMovable(const CardContext& card, const glm::vec3& halfExtents) {
     const glm::vec3 center = HierarchyOperations::computeWorldMatrix(card.scene(), card.id)[3];
     const size_t movable   = card.ec.frame.visibility->objects.leftOutIn({center - halfExtents, center + halfExtents});
     if (movable == 0) return;
-    cardNote(Note::Info, "It leaves out what may move: %zu of the meshes in its box.", movable);
+    cardNote(Note::Info, "It leaves out what may move: %zu of the meshes in its box. For a wall, a floor or furniture, turn Movable off (Mesh > More).", movable);
 }
 
 } // namespace

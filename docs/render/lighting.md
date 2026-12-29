@@ -40,7 +40,7 @@ Two components record the light around them, and the surfaces in their box take 
 
 **What a surface reflects** comes from a `ReflectionProbe` that covers the point. Where several cover it, the one with the smallest box comes first, so a room's probe wins over the yard's. Where none does, the sky is reflected.
 
-The box of a probe (`halfExtents`) is also what its picture is projected onto. So put the faces of the box on the walls of the room, and the reflections line up with them. Over `falloff`, a share of the box, the probe fades into what is around it: the larger probe whose box covers the point too, or else the sky.
+The box of a probe (`halfExtents`) is also what its picture is projected onto. At the faces of its box a probe counts nothing. So let the box reach to the middle of the walls, the floor and the ceiling, and the reflections line up with them. Over `falloff`, a share of the box, the probe fades into what is around it: the larger probe whose box covers the point too, or else the sky. A new probe has none. Keep it at 0 in a closed room, or the sky shows along the walls.
 
 **The soft light from all around** comes from the `IrradianceVolume` where it covers the point. Elsewhere it comes from what gives the reflection. A scene has one volume: the one with the lowest slot. It fades in over `blendDistance`, in meters from its faces, so you see no edge.
 
@@ -64,7 +64,7 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. S
 
 ## Baked shadows
 
-A `Baked` light has the shadows of fixed meshes baked into lightmaps, images that lie over the surfaces. So those shadows cost little in each frame, and their edges are as soft as the size of the light makes them (`sourceRadius`). The engine bakes them as the world loads, and again after a change has held still. Nothing is saved, and there is no button. What moves still casts a live shadow, so a character darkens a baked floor.
+A `Baked` light has the shadows of fixed meshes baked into lightmaps, images that lie over the surfaces. So those shadows cost little in each frame, and their edges are as soft as the size of the light makes them (`sourceRadius`). The engine bakes them as the world loads, and again after a change has held still. Nothing is saved, and there is no button. What moves still casts a live shadow, so a character darkens a baked floor. Where the baked shadow's edge is soft it does not, so a lamp behind a door that moves shines round the door's edge: leave such a lamp on `Live`.
 
 **The sky is baked too,** for everything that takes baked light, in a scene without a `Baked` light as well: how much of the sky each texel sees. That darkens the ambient light under a roof.
 
