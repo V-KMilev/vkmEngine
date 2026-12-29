@@ -7,7 +7,7 @@
 
 layout(location = OUT_COLOR) out vec4 FragColor;
 
-/// The reflection pass's inputs, products, so that the pass subtracts exactly what was added; alpha is what a transparent surface blends by.
+/// The reflection pass's inputs, products, so that the pass subtracts exactly what was added; alpha is what a transparent surface blends by. An opaque surface's color holds one more in its alpha: how much of the sky's own reflection the environment's light left it.
 layout(location = OUT_REFLECT_WEIGHT) out vec4 ReflectWeight;  ///< rgb: the split-sum weight a trace replaces (traceFade); a: the lobe's roughness, its widest axis.
 layout(location = OUT_REFLECT_ENV) out vec4 ReflectEnv;        ///< rgb: that weight times the probe or sky radiance.
 
@@ -95,6 +95,7 @@ vec3 fogged(vec3 lit, vec4 fog, float tracedAs) {
 void writeColor(vec3 color, float opacity, float coverage) {
     // Clamped to what RGBA16F holds: past it a channel becomes infinity.
     float outAlpha = (u_material.type == MAT_TRANSPARENT) ? opacity : coverage;
+    if (u_material.type == MAT_OPAQUE) outAlpha = ReflectEnv.a;
     FragColor = vec4(min(color, vec3(HALF_MAX)), outAlpha);
 
     // Blends zero at its opacity over the inputs behind, roughness masked off, dimming them as it dims everything behind.

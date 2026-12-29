@@ -14,6 +14,12 @@ float sceneDepthAt(ivec2 texel) {
     return linearSceneDepth(texelFetch(u_sceneDepth, texel, 0).r, u_camera.invProjection);
 }
 
+/// Whether the picture shows the sky at @p at, which may lie past its edges.
+bool showsSky(vec2 at) {
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(1.0)))) return false;
+    return isFarDepth(texelFetch(u_sceneDepth, ivec2(at * vec2(textureSize(u_sceneDepth, 0))), 0).r);
+}
+
 /// The view-space position at @p texel of a picture @p size texels across.
 vec3 sceneViewPosAt(ivec2 texel, vec2 size) {
     const vec2 uv = (vec2(texel) + 0.5) / size;

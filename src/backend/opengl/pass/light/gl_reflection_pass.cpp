@@ -56,18 +56,18 @@ void GLReflectionPass::execute(GLFrameContext& ctx) {
     const int step = view.settings->ssrHalfResolution ? 2 : 1;
     ensureTargets(view.sceneWidth(), view.sceneHeight(), static_cast<uint32_t>(step));
     Vkm::OpenGL::setDepthTest(false);
+    ctx.scene->bindTexture(GLTarget::Attachment::Color, Post::SCENE_COLOR);
     ctx.sceneHDR.bindTexture(GLTarget::Attachment::Depth, Post::SCENE_DEPTH);
     ctx.sceneHDR.bindTexture(GLTarget::Attachment::GBuffer, Post::SCENE_GBUFFER);
     ctx.sceneHDR.bindTexture(GLTarget::Attachment::ReflectWeight, Slots::WEIGHT);
     trace(ctx, step);
 
-    // Into a scene of its own, which the later passes take. The depth, G-buffer, weight and chain are still bound.
+    // Into a scene of its own, which the later passes take. The color, depth, G-buffer, weight and chain are still bound.
     m_resolved.resize(view.sceneWidth(), view.sceneHeight());
     m_resolved.bind();
     m_resolve.bind();
     m_resolve.setUniform1f("u_maxLod",    static_cast<float>(m_chain.levels()));
     m_resolve.setUniform1i("u_traceStep", step);
-    ctx.scene->bindTexture(GLTarget::Attachment::Color, Post::SCENE_COLOR);
     ctx.sceneHDR.bindTexture(GLTarget::Attachment::ReflectEnv, Slots::ENV);
     m_hits.bindTexture(GLTarget::Attachment::Color, Slots::TRACE);
     {

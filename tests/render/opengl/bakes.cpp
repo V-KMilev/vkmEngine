@@ -804,6 +804,41 @@ TEST("the daylight around a house stays off the walls beside its window and its 
     }
 }
 
+TEST("a polished floor in a room mirrors a doorway to the sky as that sky, where the picture shows it") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    ResourceManager& r = screen.resources();
+    const Room room = bakedRoom(scene, r);
+    const EntityId floor = place(
+        scene,
+        Shapes(r).cube,
+        material(r, "test:steel", glm::vec3(0.95f), 0.02f, 1.0f),
+        {0.0f, 0.005f, 0.0f},
+        {7.9f, 0.01f, 7.9f}
+    );
+    scene.get<Mesh>(floor).movable = false;
+    // Without a probe's picture the room dims the sky in its floor, as the volume says how dark it is.
+    scene.destroyEntity(room.probe);
+    const glm::vec3 from(0.0f, 1.7f, -3.0f);
+    Transform& eye = scene.get<Transform>(room.eye);
+    eye.position = from;
+    eye.rotation = glm::quatLookAt(glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    // A ray that leaves the eye that steeply down meets the floor before the doorway, and leaves it through that as steeply up.
+    constexpr float STEEP = 0.27f;
+    const glm::vec2 mirrored = pixelOf(scene, room.eye, {0.0f, 0.01f, from.z + (from.y - 0.01f) / STEEP});
+    const glm::vec2 seen     = pixelOf(scene, room.eye, from + 100.0f * glm::vec3(0.0f, STEEP, 1.0f));
+    const Picture frame = screen.shot();
+    const float sky     = luminance(frame.mean(Rect::around(seen, 4)));
+    const float inFloor = luminance(frame.mean(Rect::around(mirrored, 4)));
+    // The mirrored doorway and window whole, most of whose sky the wall over them hides from the eye.
+    const float inDoorway = steepest(frame, scene, room.eye, {0.45f, 0.01f, 3.6f}, {-0.15f, 0.01f, -0.5f});
+    const float inWindow  = steepest(frame, scene, room.eye, {3.7f, 0.01f, 0.4f}, {2.45f, 0.01f, -0.5f});
+    std::printf("  the sky %.1f, in the floor %.1f; from a pixel to the next at most %.1f levels in the mirrored doorway, %.1f in the window\n", sky, inFloor, inDoorway, inWindow);
+    CHECK(sky > 60.0f);
+    CHECK(std::abs(inFloor - sky) < 0.15f * sky);
+    CHECK(inDoorway < 10.0f);
+    CHECK(inWindow < 10.0f);
 }
 
 TEST("a probe and a volume picture what never moves, and leave out what may") {

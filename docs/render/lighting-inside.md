@@ -13,6 +13,7 @@ The forward fragment shader is `shaders/opengl/scene/forward/pbr/`. Its lobes ar
 - **A double-sided material** draws with culling off, and a back face is lit as a face of its own.
 - **Ambient occlusion.** The indirect light takes the strongest of three: the material's AO, GTAO, and a fixed surface's baked sky. They usually describe the same crease, so they are not multiplied. GTAO works a viewmodel out apart from the world: through its own projection, over a shorter radius, and neither occludes the other (`shaders/opengl/light/gtao/depth_chain.glsl`).
 - **Horizon occlusion** fades a normal-mapped reflection that points below the surface.
+- **The sky in a room's mirrors.** Probes, the irradiance volume and a fixed surface's baked sky dim the sky that a surface reflects, as a room sees little of it. A polished floor would so mirror an open door as dark. So a ray of the screen-space reflections that ends in the sky, where the frame shows that, gives back what was held back. The alpha of the color says how much is left (`shaders/opengl/scene/forward/environment_light.glsl`). In the open that is all of it, and a surface there keeps its own reflection of the sky, with the detail of its normal map.
 
 ## Forward+ clusters
 

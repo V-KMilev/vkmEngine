@@ -46,7 +46,7 @@ The box of a probe (`halfExtents`) is also what its picture is projected onto. A
 
 **How fine that light is** follows from the volume's `spacing`. Its probes stand at most that many meters apart, 2.5 by default, so a larger box has more of them. Closer probes show smaller changes of the light, and take longer to bake. A volume has at most 4096 probes (`IrradianceVolume::MAX_PROBES`), and 64 along an axis (`IrradianceVolume::MAX_RESOLUTION`). Where its box asks for more, they stand farther apart, and its card in the Inspector says how far.
 
-**Screen-space reflections** (`RenderSettings::ssr`) go over both on what is nearly a mirror, such as water or a polished floor. They show only what is on the screen.
+**Screen-space reflections** (`RenderSettings::ssr`) go over both on what is nearly a mirror, such as water or a polished floor. They show only what is on the screen, the sky among it.
 
 **Probes and the volume capture the scene by themselves,** so there is no button for it. They picture what never moves: the meshes with `movable` off, the terrain and its plants, and water, as it lies without waves. A new mesh has `movable` on, so turn it off on walls and furniture. What may move is left out, as its picture would stay behind when it leaves. The card of a probe or a volume says how many meshes in the box it leaves out.
 

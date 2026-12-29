@@ -91,19 +91,21 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
     const vec3    nearer      = sh.V * length(fwidth(sh.P));
     const Ambient environment = ambientFrom(probes, volumeLightAt(sh.P + nearer, Ng), bentN);
     const vec3    irradiance  = environment.irradiance;
+    float skyVisibility = 1.0;
 #ifdef BAKED
     // The baked sky a fixed surface sees occludes as GTAO does, the stronger winning, GTAO adding what moves.
     if (sh.lightmapPage >= 0) {
         const float texelSky = lightmapSky(sh.lightmapUV, sh.lightmapPage);
-        ao = min(ao, bakedSkyVisibility(texelSky, probes, environment.inVolume));
+        skyVisibility = bakedSkyVisibility(texelSky, probes, environment.inVolume);
+        ao            = min(ao, skyVisibility);
     }
 #endif
     float specOcc = specularOcclusion(sh.NdotV, ao, s.roughness * s.roughness) * horizon * horizon;
     // The coat's top is never below its own horizon, so it takes no horizon term.
     float coatOcc = specularOcclusion(coatNoV, ao, s.clearcoatRoughness * s.clearcoatRoughness);
 
-    // Reflection normalization (Lazarov): a capture lit more than this point is dimmed by the irradiance ratio, never brightened (the sun is not in it).
-    float normalization = min(luma(irradiance) / max(luma(environment.captured), 1e-4), 1.0);
+    // Reflection normalization (Lazarov): where the volume covers, a capture lit more than this point is dimmed by the irradiance ratio, never brightened (the sun is not in it).
+    float normalization = environment.inVolume > 0.0 ? min(luma(irradiance) / max(luma(environment.captured), 1e-4), 1.0) : 1.0;
     prefiltered *= normalization;
     coat        *= normalization;
 
@@ -126,7 +128,10 @@ vec3 environmentLight(Shading sh, Surface s, vec2 dfg, out vec3 specularPart, ou
         specularPart = specularPart * (1.0 - coatFresnel) + coat * (coatFresnel * coatOcc);
     }
 
-    // Zero where nothing was read, so a trace there only adds.
-    ReflectEnv = vec4(reflectWeight * specOcc * prefiltered + coat * (coatWeight * coatOcc), 1.0);
+    // Zero where nothing was read, so a trace there only adds. The alpha is how much of the sky's own reflection is left in it.
+    ReflectEnv = vec4(
+        reflectWeight * specOcc * prefiltered + coat * (coatWeight * coatOcc),
+        normalization * skyVisibility * (1.0 - probes.covered)
+    );
     return ambient;
 }

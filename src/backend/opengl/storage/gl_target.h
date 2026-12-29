@@ -36,7 +36,7 @@ class GLTarget {
          * Every layout but Depth carries a prefix of this list.
          */
         enum class Attachment {
-            Color,          ///< Color 0: the lit HDR color, or a color-only target's image.
+            Color,          ///< Color 0: the lit HDR color, or a color-only target's image. A Scene's alpha says how much of the sky's own reflection the environment's light left a surface.
             Depth,          ///< The sampleable depth.
             GBuffer,        ///< Color 1: the view normal and what decals land on the surface (shaders/opengl/include/scene_gbuffer.glsl).
             ReflectWeight,  ///< Color 2: the environment reflection's weight (rgb) and roughness (a).
