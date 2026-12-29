@@ -6,7 +6,9 @@ Keep the art under `assets/` in version control, and the small files beside it t
 
 ## Bringing a file in
 
-Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+Put the file anywhere under the project's `assets/`, or drop it on the editor's window. The editor copies a dropped file into `assets/textures/`, `assets/audio/` or `assets/fonts/`, and a model into a folder of its own under `assets/models/`, with the files that it names. It cooks them while you go on working. A model is also placed in the scene where you look, as one undo step, unless you opened another scene or pressed Play meanwhile. A toast then says so.
+
+A file that you have changed does not replace the one in the project when you drop it again. It comes in beside it under a new name, such as `crate (2)`, and a toast says so. A model that is the same but whose picture has changed keeps the project's picture, and a toast says that too. To change what the level already shows, save the file over the one under `assets/`, and a model's pictures with it.
 
 | Kind | Files |
 |---|---|
