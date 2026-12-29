@@ -99,17 +99,16 @@ class VisibilitySystem : public System {
         /**
          * @brief What every object's columns depend on beyond its own components.
          *
-         * While both epochs hold, last frame's columns compare index by index. While all of it holds, fixed meshes keep their cached columns.
+         * While the epoch holds, last frame's columns compare index by index. While all of it holds, fixed meshes keep their cached columns.
          */
         struct ObjectSources {
             uint64_t sceneEpoch   = 0;
-            uint64_t assetEpoch   = 0;      ///< ResourceManager::epoch().
             uint64_t meshAssets   = 0;      ///< ResourceManager::revisionWithoutAdds<MeshAsset>(), so a mesh asset added keeps the others' columns.
             bool     throughAnEye = false;  ///< Seen through a scene camera, whose view Mesh::seenBy names. A host's free view sees everything.
 
             bool operator==(const ObjectSources& other) const {
-                return sceneEpoch == other.sceneEpoch && assetEpoch == other.assetEpoch
-                    && meshAssets == other.meshAssets && throughAnEye == other.throughAnEye;
+                return sceneEpoch == other.sceneEpoch && meshAssets == other.meshAssets
+                    && throughAnEye == other.throughAnEye;
             }
 
         };

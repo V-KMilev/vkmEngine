@@ -201,7 +201,7 @@ class EditorRenderHooks {
         /**
          * @brief Drops every cached preview target.
          *
-         * For when the asset graph is replaced, as keys made from handles then mean other assets.
+         * For another project, whose assets may have the same paths.
          */
         virtual void releaseAllPreviews() = 0;
 

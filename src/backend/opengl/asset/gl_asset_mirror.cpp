@@ -288,24 +288,6 @@ void GLAssetMirror::releaseRemovedAssets(const ResourceManager& resources) {
     releaseRemoved<FontAsset>(resources);
 }
 
-void GLAssetMirror::invalidate() {
-    m_meshes.clear();
-    m_materials.clear();
-    m_textures.clear();
-    m_fontAtlases.clear();
-    m_owed.clear();
-    m_layered.clear();
-    // The arrays stay; each of their layers is filled again as a material of the new graph claims it.
-    m_decalLayers.clear();
-    m_decalLaid.clear();
-    m_decalLayerAt.clear();
-    m_walked = 0;
-    // Every copy is gone, and the new graph may bring none.
-    ++m_meshesRevision;
-    ++m_castersRevision;
-    ++m_looksRevision;
-}
-
 void GLAssetMirror::setTextureAnisotropy(float maxAnisotropy) {
     if (maxAnisotropy == m_pages.anisotropy()) return;
     m_pages.setAnisotropy(maxAnisotropy);

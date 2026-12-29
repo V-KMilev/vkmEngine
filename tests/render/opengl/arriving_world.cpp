@@ -165,11 +165,11 @@ TEST("the renderer's programs are made ready while the viewport has no pixels, a
     CHECK(ready > 0);
 }
 
-TEST("a world emptied and its asset graph replaced is drawn while the next is still to come, with none of the levels it named") {
+TEST("a world emptied with its assets is drawn while the next is still to come, with none of the levels it named") {
     Screen screen;
     Scene& scene = screen.scene();
     {
-        // A fixed mesh with a level of detail, its level a mesh of the graph about to go.
+        // A fixed mesh with a level of detail, its level a mesh about to go.
         const Shapes shapes(screen.resources());
         const EntityId object = place(
             scene,
@@ -183,13 +183,12 @@ TEST("a world emptied and its asset graph replaced is drawn while the next is st
         addEye(scene, {0.0f, 2.0f, 8.0f}, {0.0f, 2.0f, 0.0f});
     }
 
-    // As an editor opening another project: the world emptied and its asset graph replaced, while the new world loads off the frame.
+    // As an editor opening another project: the world emptied with its assets, while the new world loads off the frame.
     int after = 0;
     screen.play(UNDER_WAY + 3, [&](int frame) {
         if (frame == UNDER_WAY) {
             scene.clear();
-            ResourceManager replaced;
-            screen.resources().swap(replaced);
+            screen.resources().clear();
         }
         if (frame > UNDER_WAY) ++after;
     });

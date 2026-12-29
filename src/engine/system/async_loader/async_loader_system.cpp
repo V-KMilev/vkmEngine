@@ -39,7 +39,7 @@ size_t inFlight(const ResourceManager& resources) {
     return loading;
 }
 
-// Checked alive first, as rm.edit on a destroyed asset reads a freed slot. The uid names the target, not the handle: a replacement graph reuses handles (ResourceManager::epoch).
+// Checked alive first, as rm.edit on a destroyed asset reads a freed slot. The uid names the target, not the handle: an add under the same name puts another asset behind it.
 template <typename Asset>
 size_t finalize(ResourceManager& rm, std::vector<LoadCompletion<Asset>> completions) {
     size_t failed = 0;

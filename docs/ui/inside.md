@@ -60,7 +60,7 @@ A font file is an asset kind of its own. The cook bakes it once, at one height (
 
 **The atlas** has a power of two on each side, so each level of its mips keeps whole texels. It is as wide as it is tall or twice as wide, whichever is the smallest that the glyphs fit, so it wastes at most half of itself.
 
-When a host with a window opens a project, it loads the engine's font (`ENGINE_UI_FONT`) and the project's (`Project::fonts`) with `loadFonts`. `ResourceManager::swap` leaves fonts in place, so they stay when another scene loads.
+When a host with a window opens a project, it loads the engine's font (`ENGINE_UI_FONT`) and the project's (`Project::fonts`) with `loadFonts`. `ResourceManager::clear` and a scene's load leave fonts in place.
 
 ## Key files
 

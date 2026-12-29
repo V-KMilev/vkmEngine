@@ -182,7 +182,7 @@ class AssetBrowserPanel {
 
         std::vector<PrefabTile>                m_prefabs;    ///< Sorted by path.
         std::vector<size_t>                    m_shown;      ///< The indices in m_prefabs of those that match the search, in order.
-        std::optional<std::array<uint64_t, 2>> m_prefabsAt;  ///< The resources' epoch and the undo history's revision when m_prefabs was listed. Empty before the first time.
+        std::optional<std::array<uint64_t, 2>> m_prefabsAt;  ///< The scene's epoch and the undo history's revision when m_prefabs was listed. Empty before the first time.
 };
 
 } // namespace Vkm::Engine

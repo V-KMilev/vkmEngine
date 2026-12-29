@@ -19,7 +19,7 @@ RenderSystem::update(FrameContext)
   |-- DebugDraw::collect          the frame's debug lines
   |-- RenderView::build(...)      borrow the frame's products; gather lights, probes, decals, particles, waves
   |-- backend.render(view, resources)              // GLBackend
-        |-- onWorldReplaced   drop every cache of a replaced world or asset graph
+        |-- onWorldReplaced   drop every cache of a replaced world
         |-- GLAssetMirror::sync      upload what the frame draws; the rest is owed to the assets' lane
         |-- the images' lane: the pictures that the splash and the loading screen draw
         |-- the programs' lane: those built at startup checked as the driver is done with them, the one step that also runs where the view has no pixels

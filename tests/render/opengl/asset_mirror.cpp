@@ -690,14 +690,10 @@ TEST("the revisions move as a mesh goes up or away and as a material draws or cu
     r.remove(grid);
     CHECK(moved() == "1 1");
     CHECK(meshed);
-    // Every copy gone with its graph, though the next one brings nothing.
-    const uint64_t meshes  = frames.mirror->meshesRevision();
-    const uint64_t looks   = frames.mirror->looksRevision();
-    const uint64_t casters = frames.mirror->castersRevision();
-    frames.mirror->invalidate();
-    CHECK(frames.mirror->looksRevision() != looks);
-    CHECK(frames.mirror->castersRevision() != casters);
-    CHECK(frames.mirror->meshesRevision() != meshes);
+    // The graph emptied, with nothing new in it.
+    r.clear();
+    CHECK(moved() == "1 1");
+    CHECK(!frames.mirror->getMaterial(glass));
 }
 
 TEST("a mesh or a material is coming until all that it is drawn with is up, and not as it changes, nor once it is gone") {

@@ -493,10 +493,8 @@ TEST("a level change keeps what both worlds use as it is, read once, and lets go
     REQUIRE(moss);
     const uint64_t uid     = resources.get(rock).uid();
     const uint64_t version = resources.get(rock).version();
-    const uint64_t epoch   = resources.epoch();
 
     changeTo(frame, "scenes/second.json");
-    CHECK(resources.epoch() == epoch);
     REQUIRE(resources.isAlive(rock));
     CHECK(resources.get(rock).uid() == uid);
     CHECK(resources.get(rock).version() == version);

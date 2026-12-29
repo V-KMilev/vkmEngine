@@ -317,9 +317,8 @@ class GLBackend : public RenderBackend {
          * The one place that does.
          *
          * @param view Carries the world epoch and the new world's objects.
-         * @param resources Carries the asset epoch.
          */
-        void onWorldReplaced(const RenderView& view, const ResourceManager& resources);
+        void onWorldReplaced(const RenderView& view);
 
         /**
          * @brief Moves a world that comes up behind the loading screen through the stages Uploads to Captures.
@@ -631,9 +630,7 @@ class GLBackend : public RenderBackend {
         GLLoadingPass m_loadingPass{m_uiPass};
         ChromeBuilt   m_chromeBuilt;
 
-        // What the GPU caches were built against (onWorldReplaced()).
-        uint64_t m_assetEpoch = 0;
-        uint64_t m_worldEpoch = 0;
+        uint64_t m_worldEpoch = 0;  ///< Of the world that the GPU caches were built for (onWorldReplaced()).
 
         GLInstanceBatcher m_opaqueBatcher;
         GLOcclusionCull   m_occlusion;  ///< Culls m_opaqueBatcher on the GPU when the settings ask.

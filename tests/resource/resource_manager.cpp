@@ -82,7 +82,7 @@ TEST("an asset is found by its name and its handle, whatever is put in it, until
     CHECK(resources.countOfType<MeshAsset>() == 2);
 }
 
-TEST("what a cache over the assets keys on is moved by an add, a commit, a swap, a replacement, a rename, a removal and another graph, for every asset and its own kind and never another's, and without the adds by what changed an asset held alone") {
+TEST("what a cache over the assets keys on is moved by an add, a commit, a swap, a replacement, a rename, a removal and a clear, for every asset and its own kind and never another's, and without the adds by what changed an asset held alone") {
     ResourceManager resources;
     const MeshHandle mesh = resources.add(triangle(1.0f), "mesh");
     resources.add(TextureAsset{}, "texture");
@@ -134,13 +134,21 @@ TEST("what a cache over the assets keys on is moved by an add, a commit, a swap,
     });
     CHECK(!(still.all || still.meshes || still.withOthers || still.others || still.held));
 
-    // To a number that this graph never had, so a cache that compares only the number never mistakes the graphs.
-    ResourceManager next;
-    next.add(triangle(5.0f), "mesh");
-    const uint64_t last = resources.revision<MeshAsset>();
-    CHECK(every(movedBy([&] { resources.swap(next); })));
-    CHECK(resources.revision<MeshAsset>() > last);
-    CHECK(every(movedBy([&] { resources.swap(next); })));
+    CHECK(every(movedBy([&] { resources.clear(); })));
+}
+
+TEST("a clear leaves no mesh, and no handle from before names one that comes, even in the same slot under the same name") {
+    ResourceManager resources;
+    const MeshHandle mesh = resources.add(triangle(1.0f), "mesh");
+    resources.addPrivate(triangle(2.0f), "hidden");
+    resources.clear();
+    CHECK(resources.countOfType<MeshAsset>() == 0);
+    CHECK(!resources.findByName<MeshAsset>("mesh"));
+
+    const MeshHandle next = resources.add(triangle(3.0f), "mesh");
+    CHECK(next.id() == mesh.id());
+    CHECK(next != mesh);
+    CHECK(!resources.isAlive(mesh));
 }
 
 TEST("an unnamed asset is called asset, then asset (2), and a rename onto a taken name is suffixed, never replacing") {

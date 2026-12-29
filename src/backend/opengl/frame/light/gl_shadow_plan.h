@@ -105,7 +105,7 @@ class GLShadowPlan {
          */
         void build(const RenderView& view, const GLAssetMirror& mirror, uint32_t tileRes);
 
-        /// Cull every tile and draw every sun layer again in the next plan: for a new world, asset graph or program.
+        /// Cull every tile and draw every sun layer again in the next plan: for a new world or program.
         void invalidate();
 
         /**

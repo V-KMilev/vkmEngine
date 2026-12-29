@@ -620,7 +620,7 @@ TEST("a terrain gone is drawn under no other entity, whether the next takes its 
     }
 }
 
-TEST("another asset graph leaves nothing listed of the terrains of the one before it, their plants among it") {
+TEST("a clear of the assets leaves nothing listed of their terrains, the plants among it") {
     Game game;
     ResourceManager& resources = game.resources();
     addGround(game.scene(), resources.add(grassland(resources, TerrainChunks::CELLS + 1, 1.0f, 255), "test:field"));

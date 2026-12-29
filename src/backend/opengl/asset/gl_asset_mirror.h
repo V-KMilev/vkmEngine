@@ -129,11 +129,6 @@ class GLAssetMirror {
         void ensureMaterial(const MaterialHandle& handle, const ResourceManager& resources);
 
         /**
-         * @brief Drops every cached GPU object, for a replaced asset graph, which reuses handle indices, generations and versions.
-         */
-        void invalidate();
-
-        /**
          * @brief Offers the frame's anisotropy to every texture page and layered material; pages and arrays made later take it too.
          *
          * Font atlases keep the font's own.

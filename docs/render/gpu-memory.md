@@ -16,7 +16,7 @@ An asset that changes again while it waits keeps its place in the queue. One tha
 
 The loading screen waits for what had entered the queue by one moment (`GLAssetMirror::leftUpTo`), not for the queue to be empty. The walk of the graph runs again when an asset is added, committed or removed, so a terrain's chunks go up as they are made. The backend says whether a mesh or a texture is up at its version (`AssetUploads::isUploaded`). A texture's pixels are freed after that, and a terrain is shown once its own meshes and weight map are up, whatever else the world owes.
 
-A copy goes once the graph no longer holds its asset. A graph replaced whole drops every copy, as `ResourceManager::epoch()` moves.
+A copy goes once the graph no longer holds its asset.
 
 ## Meshes
 

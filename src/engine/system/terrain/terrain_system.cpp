@@ -170,13 +170,6 @@ TerrainSystem::TerrainSystem() {
 void TerrainSystem::update(FrameContext& ctx) {
     PROFILE_SCOPE("TerrainSystem");
     ResourceManager& resources = ctx.resources;
-    if (resources.epoch() != m_epoch) {
-        m_made.clear();
-        m_frame.placements.clear();
-        m_space.clear();
-        m_epoch = resources.epoch();
-    }
-
     const uint64_t meshes = resources.revision<MeshAsset>();
     if (meshes != m_meshesLeft) m_meshesMoved = meshes;
 

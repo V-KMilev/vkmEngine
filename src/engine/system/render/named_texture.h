@@ -12,7 +12,7 @@ namespace Vkm::Engine {
 /**
  * @brief The texture a setting names, such as the sky's image or the grading strip, as the frame's graph holds it.
  *
- * Looked up again when the name or the graph changes, and loaded into the graph if it holds none.
+ * Looked up again when the name changes or the graph lets go of it, and loaded into the graph if it holds none.
  */
 class NamedTexture {
     public:
@@ -25,18 +25,19 @@ class NamedTexture {
          * @return The texture; none for an empty name, or, logged once, for a name nothing serves.
          */
         TextureHandle follow(const std::string& name, const TextureUse& use, ResourceManager& resources) {
-            // A handle an edit removed is looked up again.
-            const bool held = !m_handle || resources.tryGet(m_handle) != nullptr;
-            if (name == m_name && resources.epoch() == m_epoch && held) return m_handle;
-            m_name   = name;
-            m_epoch  = resources.epoch();
-            m_handle = name.empty() ? TextureHandle{} : loadTexture(name, use, resources);
+            // One that nothing served is asked for again once any texture has changed.
+            const uint64_t textures = resources.revision<TextureAsset>();
+            const bool held = m_handle ? resources.isAlive(m_handle) : m_textures == textures;
+            if (name == m_name && held) return m_handle;
+            m_name     = name;
+            m_textures = textures;
+            m_handle   = name.empty() ? TextureHandle{} : loadTexture(name, use, resources);
             return m_handle;
         }
 
     private:
         std::string   m_name;
-        uint64_t      m_epoch = 0;
+        uint64_t      m_textures = 0;  ///< The revision of the textures at the last look.
         TextureHandle m_handle;
 };
 

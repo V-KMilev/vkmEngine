@@ -64,7 +64,7 @@ class GLSunLayerCache {
          */
         static float widening(uint32_t edge);
 
-        /// Forget what each layer shows, so each is drawn again: for a new world, asset graph, program or edge.
+        /// Forget what each layer shows, so each is drawn again: for a new world, program or edge.
         void invalidate();
 
         /// Drop the last frame's rectangles to draw, for a frame that may fit no sun.

@@ -356,8 +356,8 @@ void GLBackend::beginFrame(const RenderView& view, const ResourceManager& resour
 
     m_lightmaps.beginFrame(view.loadingCovers(), m_stream, m_spent);
 
-    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world or asset graph.
-    onWorldReplaced(view, resources);
+    // Before anything reads a cache: nothing downstream can tell a cache built from a replaced world.
+    onWorldReplaced(view);
 
     PROFILE_SCOPE("Render/SyncAssets");
     m_mirror.sync(view, resources);
@@ -813,27 +813,18 @@ CaptureAmbient GLBackend::captureAmbient(const RenderView& view, const GLIrradia
     return ambient;
 }
 
-void GLBackend::onWorldReplaced(const RenderView& view, const ResourceManager& resources) {
-    const uint64_t assetEpoch = resources.epoch();
-    const uint64_t worldEpoch = view.worldEpoch;
-    if (assetEpoch != m_assetEpoch || worldEpoch != m_worldEpoch) {
+void GLBackend::onWorldReplaced(const RenderView& view) {
+    if (view.worldEpoch != m_worldEpoch) {
         PROFILE_SCOPE("Render/WorldReplaced");
 
-        if (assetEpoch != m_assetEpoch) {
-            m_assetEpoch = assetEpoch;
-            m_mirror.invalidate();      // handles and versions restart
-            LOG_INFO("Asset graph swapped; asset mirrors dropped");
-        }
-        if (worldEpoch != m_worldEpoch) {
-            m_worldEpoch = worldEpoch;
-            // The captures wait for the new world's own sky (GLSky::awaited).
-            m_sky.arrive();
-            m_worldUnseen = true;
-            m_exposurePass.forget();        // adapted to the last world's light
-            // The captures' shadow maps show the last world's casters.
-            m_volumeShadow.forget();
-            m_probeShadow.forget();
-        }
+        m_worldEpoch = view.worldEpoch;
+        // The captures wait for the new world's own sky (GLSky::awaited).
+        m_sky.arrive();
+        m_worldUnseen = true;
+        m_exposurePass.forget();        // adapted to the last world's light
+        // The captures' shadow maps show the last world's casters.
+        m_volumeShadow.forget();
+        m_probeShadow.forget();
         m_warming.forget();
         m_kind = FrameKind::Empty;
         // Reused shadow tiles and sun layers picture the world and its meshes.

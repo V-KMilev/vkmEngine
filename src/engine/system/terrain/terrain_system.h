@@ -383,7 +383,6 @@ class TerrainSystem : public System {
 
     private:
         std::map<uint32_t, Made>  m_made;                   ///< By terrain entity slot.
-        uint64_t                  m_epoch       = 0;        ///< The asset graph m_made's handles are in.
         TerrainFrame              m_frame;
         TerrainPlantSpace         m_space{m_frame};
         uint64_t                  m_grounds     = 0;        ///< Grounds begun: the last Ground::serial given.

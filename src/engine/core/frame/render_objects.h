@@ -99,7 +99,7 @@ struct RenderObjects {
 
     std::vector<uint32_t> remade;  ///< Those of `changed` that differ in more than their place, pose and color, and every fixed one that changed.
 
-    bool allChanged = true;  ///< Every object may differ from the last frame's: the world or the asset graph was replaced, the frame before published none, or a fixed object moved. A copy is rebuilt whole.
+    bool allChanged = true;  ///< Every object may differ from the last frame's: the world was replaced, the frame before published none, or a fixed object moved. A copy is rebuilt whole.
 
     uint64_t fixedSerial = 0;  ///< Moves each frame in which a fixed object changed in more than its level of detail, or allChanged holds. `remade` names the fixed ones that drew another level or were given others (docs/render/visibility.md, What it produces).
 

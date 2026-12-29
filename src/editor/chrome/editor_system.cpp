@@ -307,7 +307,7 @@ EditorContext EditorSystem::beginFrame(FrameContext& ctx) {
     EditorContext ec = makeContext(ctx);
     serviceFrame(ec);
     m_state.shell.changes.resolve(ec, m_scriptModule);
-    m_previews.follow(ctx.resources.epoch());
+    m_previews.follow(Roots::projectRoot());
     m_previews.onFrameBegin(ctx.work, m_state.document.commands, m_play.isPlaying());
     m_play.update(ctx);
 

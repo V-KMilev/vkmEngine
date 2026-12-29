@@ -132,7 +132,7 @@ class GLShadowAtlas {
         bool faceShows(uint32_t slot, uint32_t face, uint64_t signature) const;
 
         /**
-         * @brief Forgets what every tile and face show, for a replaced world or asset graph, or a reloaded program: each can hash the same while drawing something else.
+         * @brief Forgets what every tile and face show, for a replaced world or a reloaded program: each can hash the same while drawing something else.
          */
         void invalidate();
 
