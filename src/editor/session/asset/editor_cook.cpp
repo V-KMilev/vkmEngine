@@ -22,11 +22,14 @@
 #include "core/clock.h"
 #include "core/frame_context.h"
 #include "editor_core_context.h"
+#include "editor_settings.h"
 #include "editor_state.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/list_files.h"
+#include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "mesh/lightmap_unwrap.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/audio_clip_asset.h"
@@ -110,6 +113,14 @@ void dropGone(AssetFolder& folder, const std::set<std::string>& served) {
     }
 }
 
+// Not in the cook's own folder, which AssetFolder::removeUnnamedCooked() cleans.
+void removeLeftovers() {
+    WholeFileWrite::removeLeftovers(Roots::projectRoot(), Walk::Folder);
+    for (const fs::path& folder : {Roots::assets(), Roots::scenes(), Roots::prefabs(), EditorSettings::folder()}) {
+        WholeFileWrite::removeLeftovers(folder, Walk::Tree);
+    }
+}
+
 bool isCharted(AssetFolder& folder, const std::string& mesh) {
     const std::optional<TableRow> charts = folder.find(mesh, LIGHTMAP_USE);
     return charts && folder.isCurrent(*charts);
@@ -135,6 +146,9 @@ EditorCook::~EditorCook() {
     }
     m_wake.notify_all();
     if (m_thread.joinable()) m_thread.join();
+    if (m_unwrapping.valid()) m_unwrapping.wait();
+    // For what was unwrapped since the last look, and for a save that failed.
+    AssetFolder::project().save();
 }
 
 void EditorCook::post(std::string what, Job job) {
@@ -204,6 +218,7 @@ uint32_t EditorCook::unwrapsLeft() const {
 }
 
 void EditorCook::run() {
+    removeLeftovers();
     std::unique_lock<std::mutex> lock(m_lock);
     for (;;) {
         m_wake.wait(lock, [&] { return m_ending || !m_jobs.empty(); });
@@ -242,11 +257,14 @@ EditorCook::Found EditorCook::lookAt(const std::vector<Watched>& loaded) {
     if (found.files) cookUnserved(folder, *found.files, served);
     dropGone(folder, served);
     folder.saveChanges();
+    // For what was cooked of it since the last look, as a tile asked for it.
+    AssetFolder::engine().saveChanges();
     return found;
 }
 
 void EditorCook::cookChanged(AssetFolder& folder, const std::vector<Watched>& loaded, Found& found) {
     for (const Watched& asset : loaded) {
+        if (m_ending) return;
         // A file that is gone leaves its asset loaded.
         if (isGone(folder, AssetName::fileOf(asset.name))) continue;
         std::optional<TableRow> row = servingRow(folder, asset.type, asset.name, asset.use);
@@ -269,6 +287,7 @@ void EditorCook::cookUnserved(
     const std::set<std::string>& served
 ) {
     for (const std::string& file : files) {
+        if (m_ending) return;
         if (served.count(file) == 0 && cookedUnasked(file)) Cook::cookFile(folder, file);
     }
 }

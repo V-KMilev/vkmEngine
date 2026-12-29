@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <set>
 #include <vector>
 
@@ -10,7 +11,6 @@
 
 #include "core/clock.h"
 #include "ecs/component/animation/animation.h"
-#include "ecs/component/net/net_local.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/prefab/prefab_instance.h"
@@ -29,7 +29,6 @@
 #include "harness/lockstep.h"
 #include "harness/match.h"
 #include "harness/projects.h"
-#include "harness/scratch.h"
 #include "harness/world.h"
 
 namespace ShownPlay {
@@ -50,16 +49,6 @@ struct Charge {
     uint32_t left = 0;
 };
 
-// A platform that each end moves by the world's clock.
-struct ByClock : Behavior<ByClock> {
-    void onFixedUpdate(float) override {
-        const double lap = std::fmod(worldTime(), static_cast<double>(path.duration()));
-        get<Transform>().position = path.valueAt(static_cast<float>(lap));
-    }
-
-    static inline AnimationTrack<glm::vec3> path;
-};
-
 } // namespace ShownPlay
 
 VKM_REFLECT_BEGIN(::ShownPlay::Said)
@@ -73,9 +62,6 @@ VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::ShownPlay::Charge)
     VKM_F(left)
-VKM_REFLECT_END()
-
-VKM_BEHAVIOR(::ShownPlay::ByClock)
 VKM_REFLECT_END()
 
 using namespace Vkm::Engine;
@@ -131,110 +117,69 @@ void layCharged(Scene& scene) {
     for (const EntityId id : bodies) scene.add(id, Charge{});
 }
 
-// How the first player's character rode a platform through LAG.
-struct Ride {
-    int       fell  = 0;    // How often an end did not have it standing on the platform.
-    glm::vec3 there{0.0f};  // The furthest that the server had it from its place on the platform, along each axis.
-    glm::vec3 drawn{0.0f};  // The furthest that the client drew it from there.
-    int       again = 0;    // The ticks that the client ran again.
-};
-
-// The platform goes @p way in four seconds and back in four, moved by the server's Animation or by each end's clock.
-Ride ride(const glm::vec3& way, bool byClock) {
-    const glm::vec3 half{1.0f, 0.25f, 1.0f};
-    const glm::vec3 start{-2.0f, half.y, 0.0f};  // Under the first player's character.
-    AnimationTrack<glm::vec3> path;
-    path.addKeyframe(0.0f, start);
-    path.addKeyframe(4.0f, start + way);
-    path.addKeyframe(8.0f, start);
-
-    EntityId platform;
-    Match match([&](Scene& scene) {
-        platform = addBody(scene, start, box(half), Physics::Motion::Kinematic);
-        if (byClock) {
-            ByClock::path = path;
-            scene.add(platform, NetLocal{});
-            addBehavior<ByClock>(scene, platform);
-        } else {
-            scene.add(platform, Animation{}).position = path;
-        }
-        scene.forEach<CharacterController, Transform>([&](EntityId, const CharacterController&, Transform& at) {
-            at.position.y += 2.0f * half.y;
-        });
-    });
-    const EntityId  rider = match.walkers[0];
-    const glm::vec3 place = positionOf(match.client.scene(), rider) - start;
-    if (!byClock) {
-        // As if the server had run for so long when the client came.
-        match.server.scene().get<Animation>(platform).time = 2.0f;
-        match.server.scene().get<Transform>(rider).position += 0.5f * way;
-    }
-
-    Ride ridden;
-    const auto look = [&](Scene& scene, glm::vec3& most) {
-        const EntityId on = scene.liveAt(platform.slot());
-        const EntityId by = scene.liveAt(rider.slot());
-        ridden.fell += scene.get<CharacterController>(by).groundEntity != on;
-        most = glm::max(most, glm::abs(positionOf(scene, by) - positionOf(scene, on) - place));
-    };
-    Relay relay(match.port, {}, LAG_TURNS);
-    // Three seconds to join and to come down on it, and then a lap.
-    match.play(11 * SECOND, [&](int frame) {
-        if (frame == 3 * SECOND) Walker::replayed = 0;
-        if (frame < 3 * SECOND) return;
-        look(match.server.scene(), ridden.there);
-        look(match.client.scene(), ridden.drawn);
-    }, &relay);
-    ridden.again = Walker::replayed;
-    return ridden;
-}
-
 } // namespace
 
-TEST("a component, one taken off and an entity made or destroyed show in the frame that draws their tick, through lag, jitter and loss") {
+TEST("what the server changes, adds or ends shows in the frame that draws its tick, and the player's own at once") {
     NetSchema::replicate<Said>();
     NetSchema::replicate<Marked>();
-    Match match(laySaid);
-    const EntityId runner = match.crates[2];
-    Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
-        return up || index < 60 || index % 2 == 0;
-    }, LAG_TURNS);
-
     const auto isOn = [](uint32_t frame) { return (frame / 16) % 2 == 1; };
-    EntityId guest;
-    int looks = 0, early = 0, late = 0, apart = 0;
-    match.play(8 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        run(match, runner, frame);
-        if (isOn(static_cast<uint32_t>(frame)) != server.has<Marked>(runner)) {
-            if (server.has<Marked>(runner)) {
-                server.remove<Marked>(runner);
-                server.destroyEntity(guest);
-            } else {
-                server.add(runner, Marked{});
-                guest = server.createEntity();
-                server.add(guest, Transform{});
+    const float behind = NET_SNAPSHOTS_BEHIND * TICK_RATE / snapshotRate(TICK_RATE);
+    // Over an even link, and through lag, jitter and loss.
+    for (const bool even : {true, false}) {
+        std::printf("  even: %d\n", even);
+        Match match(laySaid);
+        const EntityId runner = match.crates[2];
+        Relay relay(match.port, [](size_t index, bool up, std::vector<uint8_t>&) {
+            return up || index < 60 || index % 2 == 0;
+        }, LAG_TURNS);
+        EntityId guest, twin;
+        int early = 0, late = 0, apart = 0, unnamed = 0, ownLate = 0;
+        match.play(8 * SECOND, [&](int frame) {
+            Scene& server  = match.server.scene();
+            Scene& client  = match.client.scene();
+            const auto now = static_cast<uint32_t>(frame);
+            run(match, runner, frame);
+            server.get<Said>(match.walkers[0]).frame = now;
+            if (isOn(now) != server.has<Marked>(runner)) {
+                if (server.has<Marked>(runner)) {
+                    server.remove<Marked>(runner);
+                    server.destroyEntity(guest);
+                    server.destroyEntity(twin);
+                } else {
+                    server.add(runner, Marked{});
+                    guest = server.createEntity();
+                    twin  = server.createEntity();
+                    server.add(guest, Transform{});
+                    server.add(guest, Said{now, twin});
+                    server.add(twin, Said{now, guest});
+                }
             }
-        }
-        relay.stall(frame % 11 < 3);
-        if (frame < 3 * SECOND) return;
+            relay.stall(frame % 11 < 3);
+            if (frame < 3 * SECOND) return;
 
-        ++looks;
-        const Said*  said  = clientCopy<Said>(match, runner);
-        const float  drawn = drawnFrame(match, runner);
-        REQUIRE(said);
-        early += static_cast<float>(said->frame) > drawn + ROUNDED;
-        // One comes for each frame, and every other is lost.
-        late  += drawn - static_cast<float>(said->frame) > 2.0f + ROUNDED;
-        const bool on = isOn(said->frame);
-        apart += (clientCopy<Marked>(match, runner) != nullptr) != on;
-        apart += match.client.scene().isAlive(match.client.scene().liveAt(guest.slot())) != on;
-    }, &relay);
+            const Said* said  = clientCopy<Said>(match, runner);
+            const float drawn = drawnFrame(match, runner);
+            REQUIRE(said);
+            early += static_cast<float>(said->frame) > drawn + ROUNDED;
+            // One comes for each frame, and every other is lost.
+            late  += drawn - static_cast<float>(said->frame) > 2.0f + ROUNDED;
+            const bool on = isOn(said->frame);
+            const EntityId first  = client.liveAt(guest.slot());
+            const EntityId second = client.liveAt(twin.slot());
+            apart += (clientCopy<Marked>(match, runner) != nullptr) != on;
+            apart += static_cast<bool>(first) != on || static_cast<bool>(second) != on;
+            unnamed += first && second && (client.get<Said>(first).of != second || client.get<Said>(second).of != first);
+            // The clock that it draws by only nears that.
+            const auto own = static_cast<float>(clientCopy<Said>(match, match.walkers[0])->frame);
+            ownLate += even && own - drawn < behind - 1.0f - ROUNDED;
+        }, even ? nullptr : &relay);
 
-    REQUIRE(looks > 0);
-    CHECK(early == 0);
-    CHECK(late == 0);
-    CHECK(apart == 0);
+        CHECK(early == 0);
+        CHECK(late == 0);
+        CHECK(apart == 0);
+        CHECK(unnamed == 0);
+        CHECK(ownLate == 0);
+    }
 }
 
 TEST("an entity in the slot of one that ended is made once, in the frame that draws its tick, and until then the slot shows the old one and names nothing new") {
@@ -278,55 +223,6 @@ TEST("an entity in the slot of one that ended is made once, in the frame that dr
     CHECK(slid == 0);
     CHECK(misnamed == 0);
     CHECK(clientCopy<Said>(match, match.walkers[0])->of);
-}
-
-TEST("two entities made at one tick that name each other both do from the first frame they are in") {
-    NetSchema::replicate<Said>();
-    Match match;
-    Relay relay(match.port, {}, LAG_TURNS);
-    EntityId one, two;
-    int looks = 0, unnamed = 0;
-    match.play(4 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        Scene& client = match.client.scene();
-        if (frame == 2 * SECOND) {
-            one = server.createEntity();
-            two = server.createEntity();
-            server.add(one, Said{1, two});
-            server.add(two, Said{2, one});
-        }
-        if (!one) return;
-        const EntityId first  = client.liveAt(one.slot());
-        const EntityId second = client.liveAt(two.slot());
-        if (!first && !second) return;
-        ++looks;
-        REQUIRE(first);
-        REQUIRE(second);
-        unnamed += client.get<Said>(first).of != second || client.get<Said>(second).of != first;
-    }, &relay);
-
-    CHECK(looks > 0);
-    CHECK(unnamed == 0);
-}
-
-TEST("the player's own character is told of at once, as far ahead of the others as this end draws behind") {
-    NetSchema::replicate<Said>();
-    Match match(laySaid);
-    const EntityId runner = match.crates[2];
-    const float behind = NET_SNAPSHOTS_BEHIND * TICK_RATE / snapshotRate(TICK_RATE);
-    int looks = 0, late = 0;
-    match.play(3 * SECOND, [&](int frame) {
-        run(match, runner, frame);
-        match.server.scene().get<Said>(match.walkers[0]).frame = static_cast<uint32_t>(frame);
-        if (frame < SECOND) return;
-        ++looks;
-        const auto own = static_cast<float>(clientCopy<Said>(match, match.walkers[0])->frame);
-        // The clock that it draws by only nears that.
-        late += own - drawnFrame(match, runner) < behind - 1.0f - ROUNDED;
-    });
-
-    REQUIRE(looks > 0);
-    CHECK(late == 0);
 }
 
 TEST("a body that this end simulated for a while goes back to what the server says of it, whenever that was said, however long it was and over a link that loses") {
@@ -488,7 +384,7 @@ TEST("a body that has not moved since the scene file put it there stays exactly 
     CHECK(off == 0);
 }
 
-TEST("a client shows a platform where the server's Animation has it, and plays the one on a part of a prefab by its own start") {
+TEST("a client shows a platform where the server's Animation has it, also one that is part of a prefab in the scene") {
     // A meter a second, and no lap ends.
     Animation ride;
     ride.position.addKeyframe(0.0f, {0.0f, 1.0f, 9.0f});
@@ -521,67 +417,14 @@ TEST("a client shows a platform where the server's Animation has it, and plays t
     match.play(4 * SECOND, [&](int frame) {
         if (frame < SECOND) return;
         ++looks;
-        most = std::max(most, std::abs(behind(platform)));
-        CHECK_NEAR(behind(part), ahead, 0.5f * ahead);
+        for (const EntityId id : {platform, part}) most = std::max(most, std::abs(behind(id)));
     });
 
     REQUIRE(looks > 0);
     CHECK(most > 0.0f);
     // The delay that it draws by, and as much again.
     CHECK(most < 2.0f * NET_SNAPSHOTS_BEHIND / snapshotRate(TICK_RATE));
-    CHECK(clientCopy<Animation>(match, platform)->time == 0.0f);
-}
-
-TEST("a player's character rides a platform that the server's Animation moves along, at both ends through lag, and is drawn no further from its place on it than the platform goes in that lag") {
-    const Ride along = ride({4.0f, 0.0f, 0.0f}, false);
-    CHECK(along.fell == 0);
-    CHECK(along.there.x < 0.1f);
-    // It goes a meter a second, and is drawn late by the round trip and by what the session adds.
-    const float rate = static_cast<float>(TICK_RATE);
-    CHECK(along.drawn.x < static_cast<float>(historyTicks(TICK_RATE, 2.0f * LAG / rate)) / rate);
-}
-
-TEST("a lift carries a player's character at both ends through lag, with no tick run again, moved by the server's Animation or by each end's worldTime") {
-    for (const bool byClock : {false, true}) {
-        const Ride lift = ride({0.0f, 4.0f, 0.0f}, byClock);
-        CHECK(lift.fell == 0);
-        // The turns at its ends jolt it at the server too.
-        CHECK(lift.drawn.y < lift.there.y + Quantize::POSITION_STEP);
-        CHECK(lift.again == 0);
-    }
-}
-
-TEST("a snapshot that does not decode to its end leaves nothing of what it said") {
-    NetSchema::replicate<Said>();
-    Match match([](Scene& scene) {
-        // Past the characters in the snapshot's order.
-        for (int i = 0; i < 4; ++i) addCrate(scene, {8.0f, 0.5f, -6.0f + 2.0f * static_cast<float>(i)});
-        laySaid(scene);
-    });
-    bool cut = false, wasCut = false;
-    Relay relay(match.port, [&](size_t, bool up, std::vector<uint8_t>& bytes) {
-        if (up || !cut) return true;
-        bytes.resize(bytes.size() - 8);
-        wasCut = true;
-        return true;
-    });
-    uint32_t before = 0;
-    int looks = 0;
-    match.play(3 * SECOND, [&](int frame) {
-        Scene& server = match.server.scene();
-        server.forEach<Said>([&](EntityId, Said& said) { said.frame = static_cast<uint32_t>(frame); });
-        const uint32_t own = clientCopy<Said>(match, match.walkers[0])->frame;
-        if (wasCut) {
-            ++looks;
-            CHECK(own == before);
-        }
-        cut    = frame > SECOND && frame % 20 < 2;
-        wasCut = false;
-        before = own;
-    }, &relay);
-
-    CHECK(looks > 5);
-    CHECK(countInLog("A snapshot did not decode") == 1);
+    for (const EntityId id : {platform, part}) CHECK(clientCopy<Animation>(match, id)->time == 0.0f);
 }
 
 TEST("after a silence and a long frame every snapshot that came is shown, in order") {

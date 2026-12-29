@@ -23,6 +23,10 @@ static_assert(
     sizeof(Math::AABB) == 6 * sizeof(float),
     "shaders/opengl/include/objects.glsl reads a box as six floats"
 );
+static_assert(
+    sizeof(InstanceLook) == sizeof(uint32_t) + 3 * sizeof(float),
+    "shaders/opengl/include/objects.glsl reads a look as a uint and three floats"
+);
 
 namespace {
 
@@ -45,7 +49,7 @@ void patchColumn(
 
 constexpr std::array<uint32_t, 4> BYTES = {
     sizeof(glm::mat4),
-    sizeof(uint32_t),
+    sizeof(InstanceLook),
     sizeof(uint32_t),
     sizeof(Math::AABB)
 };  ///< Bytes an object takes in each column, in Column's order.
@@ -151,15 +155,15 @@ void GLObjectBuffer::write(
         case MODELS:
             patchColumn(copy, stream, objects.models, first, end);
             break;
-        case FLAGS: {
-            m_flagScratch.clear();
+        case LOOKS: {
+            m_lookScratch.clear();
             for (uint32_t i = first; i < end; ++i) {
                 const ObjectDraw& draw  = objects.draws[i];
                 const uint32_t    water = static_cast<uint32_t>(draw.water) << INSTANCE_WATER_SHIFT;
-                m_flagScratch.push_back((draw.viewmodel ? INSTANCE_FLAG_VIEWMODEL : 0u) | (draw.fixed ? INSTANCE_FLAG_FIXED : 0u) | water);
+                const uint32_t    flags = (draw.viewmodel ? INSTANCE_FLAG_VIEWMODEL : 0u) | (draw.fixed ? INSTANCE_FLAG_FIXED : 0u) | water;
+                m_lookScratch.push_back({flags, draw.color});
             }
-            const auto word = static_cast<uint32_t>(sizeof(uint32_t));
-            copy.patch(stream, first * word, m_flagScratch.data(), (end - first) * word);
+            copy.patch(stream, first * BYTES[LOOKS], m_lookScratch.data(), (end - first) * BYTES[LOOKS]);
             break;
         }
         case SKIN_FIRST:
@@ -178,8 +182,8 @@ bool GLObjectBuffer::outgrows(Column column) const {
 }
 
 uint32_t GLObjectBuffer::bytesOf(Column column) const {
-    // The flags are never empty, so they always exist to be bound.
-    return std::max(m_held.total(), column == FLAGS ? 1u : 0u) * BYTES[column];
+    // The looks are never empty, so they always exist to be bound.
+    return std::max(m_held.total(), column == LOOKS ? 1u : 0u) * BYTES[column];
 }
 
 void GLObjectBuffer::bind() const {
@@ -188,7 +192,7 @@ void GLObjectBuffer::bind() const {
         if (span) Vkm::OpenGL::bindRange(GL_SHADER_STORAGE_BUFFER, point, span);
     };
     bind(SSBO::INSTANCE_MODELS, m_copies[MODELS].stream.span());
-    bind(SSBO::INSTANCE_FLAGS, m_copies[FLAGS].stream.span());
+    bind(SSBO::INSTANCE_LOOKS, m_copies[LOOKS].stream.span());
     bind(SSBO::INSTANCE_SKIN_BASE, m_copies[SKIN_FIRST].stream.span());
     if (m_boxed) bind(SSBO::INSTANCE_BOXES, m_copies[BOXES].stream.span());
 }

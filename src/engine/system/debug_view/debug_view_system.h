@@ -13,7 +13,7 @@ namespace Vkm::Engine {
 /**
  * @brief Draws shapes for the scene's components with DebugDraw, for each category that is shown.
  *
- * What the host has selected (DebugDraw::setFocus) is in the highlight color.
+ * What the host has selected (DebugDraw::setFocus) is in the highlight color, and its shapes are drawn while their category is not shown too.
  */
 class DebugViewSystem : public System {
     public:

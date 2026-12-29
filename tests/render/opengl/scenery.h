@@ -42,6 +42,18 @@ struct Shapes {
     {}
 };
 
+/// A cube that is drawn as @p level from @p from meters on, on an object of scale 1.
+inline Engine::MeshHandle leveledCube(
+    Engine::ResourceManager& resources,
+    Engine::MeshHandle level,
+    float from
+) {
+    resources.edit(level).drawnFrom = from;
+    Engine::MeshAsset cube = engineShape(Engine::EngineShapes::CUBE);
+    cube.levels = {level};
+    return resources.add(std::move(cube), "test:leveled");
+}
+
 /// A plain material of one color.
 inline Engine::MaterialHandle material(
     Engine::ResourceManager& resources,

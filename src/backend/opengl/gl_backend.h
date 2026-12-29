@@ -20,7 +20,7 @@
 #include "core/frame/arrival/arrival_stages.h"
 #include "core/frame/arrival/render_readiness.h"
 #include "core/frame_work.h"
-#include "core/member_job.h"
+#include "core/frame_job.h"
 
 #include "gl_forward_programs.h"
 #include "pass/gl_frame_context.h"
@@ -171,6 +171,7 @@ class GLBackend : public RenderBackend {
          * @return The backend's.
          */
         const GLStandIns& standIns() const { return m_standIns; }
+        GLStandIns&       standIns()       { return m_standIns; }
 
         /**
          * @brief Every object's transform, as the last frame that read the world sent it.
@@ -688,28 +689,18 @@ class GLBackend : public RenderBackend {
         bool m_checksSlow    = false;  ///< A program check took longer than a frame's whole work: the driver builds programs on demand.
 
         // The jobs that work ahead of need, and their lanes. Each lane's GPU work has a GPU clock of its own.
-        FrameWork*           m_work      = nullptr;  ///< The last frame's work (RenderView::work), for a preview asked after it.
-        const RenderView*    m_lent      = nullptr;  ///< The frame's view, lent to the programs' and m_lane's jobs.
-        GLNamedImage*        m_image     = nullptr;  ///< The one imagesNext() named a piece of.
-        const GLBakeFrame*   m_bakeFrame = nullptr;  ///< The frame the bakes' jobs take their pieces in (runBakes()).
-        MemberJob<GLBackend> m_programsJob{*this, &GLBackend::programsNext, &GLBackend::programsRun};
-        MemberJob<GLBackend> m_imagesJob{*this, &GLBackend::imagesNext, &GLBackend::imagesRun};
-        MemberJob<GLBackend> m_standInsJob{*this, &GLBackend::standInsNext, &GLBackend::standInsRun};
-        MemberJob<GLBackend> m_warmingJob{*this, &GLBackend::warmingNext, &GLBackend::warmingRun};
-        MemberJob<GLBackend> m_objectsJob{*this, &GLBackend::objectsNext, &GLBackend::objectsRun};
-        MemberJob<GLBackend> m_columnsJob{*this, &GLBackend::columnsNext, &GLBackend::columnsRun};
-        MemberJob<GLBackend> m_placesJob{*this, &GLBackend::placesNext, &GLBackend::placesRun};
-        MemberJob<GLBackend> m_volumeJob{*this, &GLBackend::volumeNext, &GLBackend::volumeRun};
-        MemberJob<GLBackend> m_lightmapsJob{*this, &GLBackend::lightmapsNext, &GLBackend::lightmapsRun};
-        MemberJob<GLBackend> m_probesJob{*this, &GLBackend::probesNext, &GLBackend::probesRun};
-        FrameLane            m_programLane;               ///< Runs m_programsJob.
-        FrameLane            m_imageLane;                 ///< Runs m_imagesJob.
-        GLGpuTimer           m_assetTimer;
-        FrameLane            m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
-        GLGpuTimer           m_gpuTimer;
-        FrameLane            m_lane{&m_gpuTimer};         ///< The columns', the sky's, the stand-ins' and a covered world's.
-        GLGpuTimer           m_bakeTimer;
-        FrameLane            m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
+        FrameWork*         m_work      = nullptr;  ///< The last frame's work (RenderView::work), for a preview asked after it.
+        const RenderView*  m_lent      = nullptr;  ///< The frame's view, lent to the programs' and m_lane's jobs.
+        GLNamedImage*      m_image     = nullptr;  ///< The one imagesNext() named a piece of.
+        const GLBakeFrame* m_bakeFrame = nullptr;  ///< The frame the bakes' jobs take their pieces in (runBakes()).
+        FrameLane          m_programLane;               ///< The programs' job alone.
+        FrameLane          m_imageLane;                 ///< The images' job alone.
+        GLGpuTimer         m_assetTimer;
+        FrameLane          m_assetLane{&m_assetTimer};  ///< The mirror's jobs, Uploads and Fills, after m_spent.
+        GLGpuTimer         m_gpuTimer;
+        FrameLane          m_lane{&m_gpuTimer};         ///< The columns', the sky's, the stand-ins' and a covered world's.
+        GLGpuTimer         m_bakeTimer;
+        FrameLane          m_bakeLane{&m_bakeTimer};    ///< The captures': Volume, Lightmaps and Probes.
 
         // The world's passes, after what they borrow. m_passes holds their order (docs/render/inside.md, "The passes").
         GLDepthPrepass   m_depthPrepass;

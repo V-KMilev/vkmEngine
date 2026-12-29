@@ -53,7 +53,9 @@ nlohmann::json documentOf(const MaterialAsset& material, const ResourceManager& 
 // The numbers are tidied, so that the same values give the same text.
 nlohmann::json valuesOf(const nlohmann::json& document) {
     MaterialAsset values;
-    ReflectJson::loadFields(document, values, ReflectJson::PlainData{});
+    ReflectJson::PlainData quiet;
+    quiet.silent = true;  // materialFromJson() says what does not read.
+    ReflectJson::loadFields(document, values, quiet);
     nlohmann::json read = ReflectJson::toJson(values);
     if (const auto maps = document.find(MATERIAL_MAPS_KEY); maps != document.end() && maps->is_object()) {
         for (const auto& [slot, name] : maps->items()) {

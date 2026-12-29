@@ -22,6 +22,7 @@
 #include "vkm_physics/joint.h"
 
 #include "base/math/rotation.h"
+#include "core/frame/body_pose.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/component/scene/transform.h"
@@ -407,16 +408,11 @@ void groupLimbs(Scene& scene, EntityId rigEntity, Ragdoll& ragdoll) {
     HierarchyOperations::setParent(scene, root, rigEntity);
     ragdoll.root = root;
 
-    const glm::mat4 toParent = HierarchyOperations::spaceOf(scene, root).fromWorld;
+    const glm::mat4 parentWorld = HierarchyOperations::spaceOf(scene, root).toWorld;
     for (const RagdollBone& limb : ragdoll.bones) {
         Transform& transform = scene.get<Transform>(limb.body);
-        const glm::mat4 world =
-            glm::translate(glm::mat4(1.0f), transform.position)
-            * glm::mat4_cast(transform.rotation);
-        const glm::mat4 local = toParent * world;
-
-        transform.position = glm::vec3(local[3]);
-        transform.rotation = Math::worldRotationOf(local);
+        const Transform world = transform;
+        placeAtWorldPose(transform, parentWorld, world.position, world.rotation);
         HierarchyOperations::setParent(scene, limb.body, root);
     }
 }

@@ -20,6 +20,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
 #include "ecs/component/physics/character_controller.h"
+#include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/component/render/camera.h"
 #include "ecs/component/render/follow_camera.h"
@@ -108,17 +109,25 @@ float standOff(Scene& scene, FollowCamera& follow, const Boom& boom, const glm::
     return clear;
 }
 
-// The body that carries its target, when the camera is to look the way that was put: as it starts to follow it, and after a teleport of it. Null otherwise.
+// The body that carries its target, when the camera is to look the way that was put: as it starts to follow one, and after a teleport of it. Null otherwise.
 const Rigidbody* newlyPutCarrier(const Scene& scene, FollowCamera& follow) {
     const EntityId carrier = HierarchyOperations::findInSelfOrAncestors<Rigidbody>(scene, follow.target);
-    const Rigidbody* body = scene.tryGet<Rigidbody>(carrier);
-    const uint8_t count = body ? body->teleports : uint8_t{0};
+    const Rigidbody* body  = scene.tryGet<Rigidbody>(carrier);
+    const uint8_t count    = body ? body->teleports : uint8_t{0};
     // A count that falls is a prediction the server took back.
-    const bool rose = static_cast<int8_t>(count - follow.teleports) > 0;
-    // A body given in place of another keeps the look, as from a vehicle back to its driver, who was put somewhere long ago.
-    const bool isNew = carrier == follow.carrier ? rose : !follow.following;
-    follow.carrier   = carrier;
-    follow.teleports = count;
+    const auto putSince = [count](uint8_t then) { return static_cast<int8_t>(count - then) > 0; };
+    if (carrier == follow.carrier) {
+        const bool isNew = putSince(follow.teleports);
+        follow.teleports = count;
+        return isNew ? body : nullptr;
+    }
+
+    // A body given in place of another keeps the look, as from a vehicle back to its driver, who was put somewhere long ago. In place of one that is gone, as at a respawn, it is followed anew, unless it is that driver.
+    const bool gone  = follow.carrier && !scene.isAlive(follow.carrier);
+    const bool back  = carrier && carrier == follow.before && !putSince(follow.putBefore);
+    const bool isNew = !follow.following || (gone && !back);
+    follow.before    = std::exchange(follow.carrier, carrier);
+    follow.putBefore = std::exchange(follow.teleports, count);
     return isNew ? body : nullptr;
 }
 
@@ -146,10 +155,26 @@ float glided(const FollowCamera& follow) {
     return glm::smoothstep(0.0f, 1.0f, share);
 }
 
+// Whether something keeps @p eye nearer to the middle of the character than that is wide.
+bool isTooNear(const Scene& scene, const FollowCamera& follow, const glm::vec3& eye) {
+    const Collider* shape = scene.tryGet<Collider>(follow.carrier);
+    if (follow.pulledIn <= 0.0f || !shape || !scene.has<CharacterController>(follow.carrier)) return false;
+    const Physics::AABB box = colliderLocalBounds(scene, follow.carrier, *shape);
+    const float width       = box.max.x - box.min.x;
+    const glm::mat4 toBody  = HierarchyOperations::spaceOf(scene, follow.carrier).fromWorld;
+    glm::vec3 fromMiddle = glm::vec3(toBody * glm::vec4(eye, 1.0f)) - 0.5f * (box.min + box.max);
+    // The middle of an upright body is a line as long as it is higher than wide.
+    const float along = glm::max(0.5f * (box.max.y - box.min.y - width), 0.0f);
+    fromMiddle.y -= glm::clamp(fromMiddle.y, -along, along);
+    // It is shown again a little farther out than it was hidden, or it could flicker beside a wall.
+    return glm::length(fromMiddle) < width * (follow.tooNear ? FollowCameraSystem::SHOWN_AGAIN : 1.0f);
+}
+
 void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transform& pose) {
     Scene& scene = ctx.scene;
     if (!scene.has<Transform>(follow.target)) {
         follow.following = false;
+        follow.tooNear   = false;
         return;
     }
     const Rigidbody* put = newlyPutCarrier(scene, follow);
@@ -181,6 +206,7 @@ void place(FrameContext& ctx, FollowCamera& follow, const Camera& lens, Transfor
     // A glide that would pass into a wall cuts instead, so no frame looks through one.
     if (follow.glideLeft > 0.0f && !wayIsClear(scene, follow, boom, pose.position, gliding)) follow.glideLeft = 0.0f;
     pose.position = follow.glideLeft > 0.0f ? gliding : behind;
+    follow.tooNear = isTooNear(scene, follow, pose.position);
 }
 
 } // namespace

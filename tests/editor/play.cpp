@@ -116,7 +116,7 @@ void askEditorCursor(Desk& desk) {
 
 } // namespace
 
-TEST("Stop puts the scene, its materials and its terrains back as Play found them, with the history and selection") {
+TEST("Stop puts all that play changed back as Play found it, with the history and the selection") {
     Game game;
     EditorHost& editor = EditorHost::on(game);
     openProject();
@@ -129,11 +129,14 @@ TEST("Stop puts the scene, its materials and its terrains back as Play found the
     size_t depth = 0;
     float roughness = 0.0f;
     float fell      = 0.0f;
-    bool played = false;
+    bool played    = false;
+    bool previewed = false;
     game.run(40, [&](int frame) {
         Desk& desk = editor.desk();
         Scene& scene = desk.scene();
         ResourceManager& resources = desk.resources();
+        Graphics& graphics = desk.ec.frame.graphics;
+        PlayerStore& player = desk.ec.frame.player;
         if (frame == 1) {
             crate = createEntity(desk.ec, EntityKind::Cube);
             moveTo(desk, crate, {0.0f, 3.0f, 0.0f});
@@ -148,8 +151,14 @@ TEST("Stop puts the scene, its materials and its terrains back as Play found the
             roughness = resources.get(paint).roughness;
             depth     = desk.state.document.commands.undoDepth();
             authored  = desk.sceneText();
+            RenderSettings project;
+            project.renderScale = 0.75f;
+            graphics.setProject(project);
+            // Render Settings previews a tier, which the session starts without.
+            player.setQuality(GraphicsPreset::Low);
             desk.startPlay();
-            played = desk.play.isPlaying();
+            played    = desk.play.isPlaying();
+            previewed = player.settings().graphics.quality.has_value();
         }
         if (frame >= 1 && frame < 30) game.clock().requestStep(1);
         if (frame == 10) {
@@ -163,6 +172,13 @@ TEST("Stop puts the scene, its materials and its terrains back as Play found the
         }
         if (frame == 30) {
             fell = scene.get<Transform>(crate).position.y;
+            RenderSettings dream = graphics.settings();
+            dream.renderScale = 0.5f;
+            graphics.set(dream);
+            player.setQuality(GraphicsPreset::Low);
+            game.clock().setTimeScale(0.25f);
+            // The playbar's own speed, which stays.
+            game.clock().setHostScale(0.5f);
             desk.stop();
         }
     }, 0);
@@ -176,6 +192,12 @@ TEST("Stop puts the scene, its materials and its terrains back as Play found the
     CHECK(desk.resources().isAlive(paint));
     CHECK(desk.resources().get(paint).roughness == roughness);
     CHECK(desk.resources().get(land).heights == heights);
+    CHECK(!previewed);
+    CHECK(!desk.ec.frame.player.settings().graphics.quality);
+    CHECK(desk.ec.frame.graphics.settings().renderScale == 0.75f);
+    CHECK(game.clock().isPaused());
+    CHECK(game.clock().timeScale() == 1.0f);
+    CHECK(game.clock().hostScale() == 0.5f);
     CHECK(desk.state.document.selection.active() == crate);
     CHECK(desk.said("The edits made during play were discarded"));
 
@@ -213,7 +235,7 @@ TEST("Stop puts every entity back under the id it had at Play, the selection wit
     CHECK(createEntity(desk.ec, EntityKind::Cube) != gone);
 }
 
-TEST("in play, undo reaches only what the session did, and Save is refused") {
+TEST("in play, undo takes back only the session's own edits, and neither the scene nor a prefab can be saved") {
     Bench bench;
     Desk& desk = bench.desk;
     const std::filesystem::path root = openProject();
@@ -241,25 +263,37 @@ TEST("in play, undo reaches only what the session did, and Save is refused") {
     desk.state.project.open = true;
     CHECK(!runCommand(desk.ec, EditorCommand::Save));
     CHECK(!runCommand(desk.ec, EditorCommand::SaveAs));
+    CHECK(!canRun(desk.ec, EditorCommand::SaveAsPrefab));
     CHECK(holds(file, onDisk));
     CHECK(!desk.state.shell.requests.consume(Request::SaveSceneAs));
 
+    // The game destroys what the last step moved.
+    moveTo(desk, crate, {3.0f, 0.0f, 0.0f});
+    desk.scene().destroyEntity(crate);
+    undo(desk.ec);
+    CHECK(desk.said("'Edit Transform' skipped: its entity is gone"));
+    CHECK(countInLog("'Edit Transform' skipped: its entity is gone") == 1);
+
     desk.stop();
+    CHECK(canRun(desk.ec, EditorCommand::SaveAsPrefab));
     CHECK(desk.state.document.commands.undoDepth() == 2);
     desk.session.save(desk.ec.frame, desk.state);
     CHECK(!holds(file, onDisk));
     CHECK(!desk.state.document.commands.isDirty());
 }
 
-TEST("a game's restart puts the world back as Play found it and plays it again") {
+TEST("a game's restart plays the world again as Play found it, with what the game carries and the player chose, until Stop") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
     FrameContext& ctx = desk.ec.frame;
+    bench.behaviors->init(ctx);
     createEntity(desk.ec, EntityKind::Cube);
     const std::string authored = desk.sceneText();
     desk.play.play(ctx, desk.state);
     const EntityId made = createEntity(desk.ec, EntityKind::Sphere);
+    ctx.carried.value<int>() = 7;
+    choose(ctx.player, [](PlayerSettings& chosen) { chosen.volume = 0.5f; });
 
     ScriptModule module;
     desk.state.shell.changes.request(WorldChange::Restart);
@@ -268,22 +302,6 @@ TEST("a game's restart puts the world back as Play found it and plays it again")
     CHECK(!ctx.clock.isPaused());
     CHECK(!desk.scene().liveAt(made.slot()));
     CHECK(changes(authored, desk.sceneText()) == "");
-}
-
-TEST("a game's restart in play keeps what it carries and the player's choices, and Stop drops them") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    FrameContext& ctx = desk.ec.frame;
-    bench.behaviors->init(ctx);
-    desk.play.play(ctx, desk.state);
-    ctx.carried.value<int>() = 7;
-    choose(ctx.player, [](PlayerSettings& chosen) { chosen.volume = 0.5f; });
-
-    ScriptModule module;
-    desk.state.shell.changes.request(WorldChange::Restart);
-    desk.state.shell.changes.resolve(desk.ec, module);
-    CHECK(desk.play.isPlaying());
     REQUIRE(ctx.carried.find<int>() != nullptr);
     CHECK(*ctx.carried.find<int>() == 7);
     CHECK(ctx.player.settings().volume == 0.5f);
@@ -292,43 +310,6 @@ TEST("a game's restart in play keeps what it carries and the player's choices, a
     CHECK(ctx.carried.find<int>() == nullptr);
     CHECK(ctx.player.settings().volume == 1.0f);
     bench.behaviors->shutdown(ctx);
-}
-
-TEST("in play, an undo whose entity the game destroyed is skipped, and says so") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
-    desk.startPlay();
-    moveTo(desk, crate, {2.0f, 0.0f, 0.0f});
-    desk.scene().destroyEntity(crate);
-
-    undo(desk.ec);
-    CHECK(desk.said("'Edit Transform' skipped: its entity is gone"));
-    CHECK(countInLog("'Edit Transform' skipped: its entity is gone") == 1);
-}
-
-TEST("a session starts on the project's render settings, without the tier Render Settings previewed, and ends with them back") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Graphics&    graphics = desk.ec.frame.graphics;
-    PlayerStore& player   = desk.ec.frame.player;
-    RenderSettings project;
-    project.renderScale = 0.75f;
-    graphics.setProject(project);
-
-    player.setQuality(GraphicsPreset::Low);
-    desk.startPlay();
-    CHECK(!player.settings().graphics.quality);
-
-    RenderSettings dream = graphics.settings();
-    dream.renderScale = 0.5f;
-    graphics.set(dream);
-    player.setQuality(GraphicsPreset::Low);
-    desk.stop();
-    CHECK(!player.settings().graphics.quality);
-    CHECK(graphics.settings().renderScale == 0.75f);
 }
 
 TEST("Play and Stop write nothing to the project, so a terrain sculpted and a material tuned stay unsaved") {
@@ -388,39 +369,7 @@ TEST("a world the game reads in play leaves the authored one, its assets and its
     CHECK(scene.get<Mesh>(crate).material != paint);
 }
 
-TEST("Eject frees the cursor the game holds and Return gives it back as the game last set it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    CursorAsks& cursor = desk.ec.frame.cursor;
-    desk.play.setEjected(true);
-    CHECK(!desk.play.isEjected());
-
-    desk.play.play(desk.ec.frame, desk.state);
-    cursor.game = CursorMode::Disabled;
-    askEditorCursor(desk);
-    CHECK(cursor.shown() == CursorMode::Disabled);
-    desk.play.setEjected(true);
-    askEditorCursor(desk);
-    CHECK(desk.play.isEjected());
-    CHECK(cursor.shown() == CursorMode::Normal);
-    // The game takes the cursor again. The cursor stays free, and the mode the game asked for is kept.
-    cursor.game = CursorMode::Hidden;
-    askEditorCursor(desk);
-    CHECK(cursor.shown() == CursorMode::Normal);
-    desk.play.setEjected(false);
-    askEditorCursor(desk);
-    CHECK(cursor.shown() == CursorMode::Hidden);
-
-    desk.play.setEjected(true);
-    desk.stop();
-    askEditorCursor(desk);
-    CHECK(!desk.play.isEjected());
-    CHECK(cursor.game == CursorMode::Normal);
-    CHECK(cursor.shown() == CursorMode::Normal);
-}
-
-TEST("the editor's Pause frees the cursor the game holds, also when the game's menu had freed it, and Resume gives it back") {
+TEST("the cursor is the game's only while it plays: Pause, Eject and Stop free it, and Resume gives it back as last set") {
     Game game;
     EditorHost& editor = EditorHost::on(game);
     openProject();
@@ -431,26 +380,39 @@ TEST("the editor's Pause frees the cursor the game holds, also when the game's m
     setHidden(scene, menu, true);
 
     const std::vector<ImGuiKey> pauseResume = {ImGuiMod_Ctrl, ImGuiMod_Shift, ImGuiKey_P};
+    const std::vector<ImGuiKey> ejectReturn = {ImGuiKey_F8};
     std::vector<CursorMode> shown;
-    game.run(8, [&](int frame) {
+    game.run(12, [&](int frame) {
         Desk& desk = editor.desk();
         FrameContext& ctx = desk.ec.frame;
         askEditorCursor(desk);
         // What the window shows at the end of the frame.
         shown.push_back(ctx.cursor.shown());
         if (frame == 1) {
+            // Outside a session there is nothing to eject from.
+            pressSessionKeys(pointer, desk, ejectReturn);
             pressPlayStop(pointer, desk);
             GameInput(ctx.input, ctx.cursor).setCursorMode(CursorMode::Disabled);
         }
         if (frame == 2) setHidden(scene, menu, false);
         if (frame == 5) setHidden(scene, menu, true);
         if (frame == 3 || frame == 4 || frame == 6 || frame == 7) pressSessionKeys(pointer, desk, pauseResume);
+        if (frame == 8 || frame == 10) pressSessionKeys(pointer, desk, ejectReturn);
+        if (frame == 9) GameInput(ctx.input, ctx.cursor).setCursorMode(CursorMode::Hidden);
+        if (frame == 11) {
+            pressSessionKeys(pointer, desk, ejectReturn);
+            desk.stop();
+        }
     }, 0);
 
     const CursorMode visible = CursorMode::Normal;
     const CursorMode grabbed = CursorMode::Disabled;
+    const CursorMode hidden  = CursorMode::Hidden;
     // The game grabs it from frame 2. Its menu frees it in frames 3 and 5, and the editor's Pause in frames 4 and 7.
-    CHECK(shown == std::vector<CursorMode>({visible, grabbed, visible, visible, visible, grabbed, visible, grabbed}));
+    CHECK(std::vector<CursorMode>(shown.begin(), shown.begin() + 8) == std::vector<CursorMode>({visible, grabbed, visible, visible, visible, grabbed, visible, grabbed}));
+    // Eject frees it from frame 9, where the game asks to hide it. Return gives it back in frame 11, and Stop frees it.
+    CHECK(std::vector<CursorMode>(shown.begin() + 8, shown.end()) == std::vector<CursorMode>({visible, visible, hidden, visible}));
+    CHECK(!editor.desk().play.isEjected());
 }
 
 TEST("a cursor the game hides, or keeps in the window, stays so under the editor's panels until the game frees it") {
@@ -478,23 +440,6 @@ TEST("a cursor the game hides, or keeps in the window, stays so under the editor
     const int held   = GLFW_CURSOR_CAPTURED;
     const int normal = GLFW_CURSOR_NORMAL;
     CHECK(shown == std::vector<int>({hidden, hidden, held, held, normal, normal}));
-}
-
-TEST("Stop takes back the game's time scale and keeps the playbar's speed") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Clock& clock = desk.ec.frame.clock;
-    clock.setHostScale(0.5f);
-    desk.startPlay();
-    clock.setPaused(false);
-    clock.setTimeScale(0.25f);
-    CHECK(clock.hostScale() == 0.5f);
-
-    desk.stop();
-    CHECK(clock.isPaused());
-    CHECK(clock.timeScale() == 1.0f);
-    CHECK(clock.hostScale() == 0.5f);
 }
 
 TEST("a game in play neither joins nor hosts, as the editor's Play keeps the session offline, and is told so once") {

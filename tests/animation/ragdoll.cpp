@@ -19,7 +19,7 @@
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("an active ragdoll's bodies drive the pose the skin draws") {
+TEST("an active ragdoll's bodies drive the pose its skin draws, and no rig below it") {
     Game game;
     Scene& scene = game.scene();
     addFloor(scene);
@@ -30,6 +30,9 @@ TEST("an active ragdoll's bodies drive the pose the skin draws") {
         addTurn(game.resources(), "test:turn", 0.0f, 90.0f),
         {0.0f, 3.0f, 0.0f}
     );
+    // As a bow in its hand is.
+    const EntityId bow = addCharacter(scene, rig, addLean(game.resources(), "test:lean", 0.5f));
+    HierarchyOperations::setParent(scene, bow, walker);
     REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
     scene.get<Ragdoll>(walker).active = true;
 
@@ -44,6 +47,7 @@ TEST("an active ragdoll's bodies drive the pose the skin draws") {
         CHECK_NEAR(placeOf(drawn), placeOf(held), 1e-3f);
         CHECK(placeOf(drawn).y < 1.0f);
     }
+    CHECK_NEAR(placeOf(boneIn(seen.frame().poses, bow, UPPER)), glm::vec3(0.5f, 1.0f, 0.0f), 1e-4f);
 }
 
 TEST("a ragdoll whose character is scaled to zero or nearly so for a while keeps a pose, and is where it was once the character has its size again, switched on before or meanwhile") {
@@ -114,25 +118,6 @@ TEST("a ragdoll whose character shrinks away, by its own size or by its parent's
         CHECK(shown > 10);
         CHECK(gone > 10);
     }
-}
-
-TEST("a second rig below a character that falls, such as a bow in its hand, plays on by its own clip") {
-    Game game;
-    Scene& scene = game.scene();
-    addFloor(scene);
-    const SkeletonHandle rig = addRig(game.resources());
-    const EntityId walker = addCharacter(scene, rig, {}, {0.0f, 3.0f, 0.0f});
-    const EntityId bow    = addCharacter(scene, rig, addLean(game.resources(), "test:lean", 0.5f));
-    HierarchyOperations::setParent(scene, bow, walker);
-    REQUIRE(buildRagdoll(scene, walker, game.resources().get(rig)) == 2);
-    scene.get<Ragdoll>(walker).active = true;
-
-    Watch& seen = watch(game);
-    game.run(60);
-
-    // The character has fallen below its rig, which stays where it was.
-    CHECK(placeOf(boneIn(seen.frame().poses, walker, UPPER)).y < 0.0f);
-    CHECK_NEAR(placeOf(boneIn(seen.frame().poses, bow, UPPER)), glm::vec3(0.5f, 1.0f, 0.0f), 1e-4f);
 }
 
 TEST("a ragdoll takes a scaled character over in the pose and the size that its clip gave it") {

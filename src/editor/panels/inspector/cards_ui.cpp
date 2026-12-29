@@ -93,7 +93,8 @@ void drawCard(Rows<UIElement>& c, CardContext& card) {
     c.row<&UIElement::position>("%.1f");
     c.row<&UIElement::size>("%.1f");
     c.row<&UIElement::relativeSize>("%.3f");
-    c.slider<&UIElement::opacity>();
+    c.row<&UIElement::fit>();
+    c.row<&UIElement::opacity>();
     if (!hasCanvasAncestor(card.scene(), card.id)) {
         cardNote(Note::Danger, "No UI Canvas above it: nothing draws. Drag it onto a canvas.");
     }
@@ -131,7 +132,7 @@ void drawCard(Rows<UIText>& c, CardContext& card) {
     c.row<&UIText::wrap>();
     c.row<&UIText::capitals>();
     c.row<&UIText::color>();
-    c.row<&UIText::shadow>(nullptr, Shown::Color);
+    c.row<&UIText::shadow>();
     warnNoUIElement(card.scene(), card.id);
     if (!text.font.empty() && !isAmong(text.font, fonts)) {
         cardNote(Note::Danger, "None of the project's fonts: the game draws nothing.");

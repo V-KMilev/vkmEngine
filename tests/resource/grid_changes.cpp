@@ -29,11 +29,12 @@ GridRegion cell(int i) {
 
 } // namespace
 
-TEST("what changed of an asset's grid since a version is each region said since, those that meet as one where that reads no more, and none for the version it is at") {
+TEST("a reader learns which parts of an asset's grid changed since it last looked, or that all of it may have") {
     ResourceManager resources;
     const TextureHandle map = resources.add(TextureAsset{}, "map");
-    const auto since   = [&](uint64_t version) { return resources.get(map).changedSince(version); };
-    const uint64_t was = resources.get(map).version();
+    const auto version = [&] { return resources.get(map).version(); };
+    const auto since   = [&](uint64_t at) { return resources.get(map).changedSince(at); };
+    uint64_t was = version();
     CHECK(isEach(since(was), {}));
 
     // Two regions far apart, the first one again moved over by a cell, and a commit that changes nothing.
@@ -55,29 +56,23 @@ TEST("what changed of an asset's grid since a version is each region said since,
     resources.commit(map, GridRegion{50, 0, 59, 9});
     resources.commit(map, GridRegion{40, 0, 49, 9});
     CHECK(isEach(since(was + 5), {GridRegion{30, 0, 59, 9}}));
-    CHECK(!since(resources.get(map).version() + 1));
-}
+    CHECK(!since(version() + 1));
 
-TEST("a commit of many regions is one change, which says each, more of them than the commits kept") {
-    ResourceManager resources;
-    const TextureHandle map = resources.add(TextureAsset{}, "map");
-    const uint64_t was = resources.get(map).version();
-    std::vector<GridRegion> regions;
-    while (regions.size() <= Resource::KEPT_CHANGES) regions.push_back(cell(static_cast<int>(regions.size())));
-    resources.commit(map, regions);
-    CHECK(resources.get(map).version() == was + 1);
-    CHECK(isEach(resources.get(map).changedSince(was), regions));
-
+    // Many regions in one commit are one change, and as many commits are more than an asset keeps.
+    std::vector<GridRegion> cells;
+    while (cells.size() <= Resource::KEPT_CHANGES) cells.push_back(cell(static_cast<int>(cells.size())));
+    was = version();
+    resources.commit(map, cells);
+    CHECK(isEach(since(was), cells));
     resources.commit(map, {GridRegion{}, cell(0), GridRegion{}});
-    CHECK(isEach(resources.get(map).changedSince(was + 1), {cell(0)}));
-}
+    CHECK(isEach(since(was + 1), {cell(0)}));
 
-TEST("a change that says nothing of where leaves nothing known before it: a commit, a swap and a replacement, and a copy knows of none") {
-    ResourceManager resources;
-    const TextureHandle map = resources.add(TextureAsset{}, "map");
-    const auto version = [&] { return resources.get(map).version(); };
-    const auto since   = [&](uint64_t at) { return resources.get(map).changedSince(at); };
+    was = version();
+    for (const GridRegion& region : cells) resources.commit(map, region);
+    CHECK(!since(was));
+    CHECK(isEach(since(was + 1), {cells.begin() + 1, cells.end()}));
 
+    // Any change that does not say where it was.
     TextureAsset other;
     const auto silent = [&](const auto& act) {
         const uint64_t before = version();
@@ -93,34 +88,12 @@ TEST("a change that says nothing of where leaves nothing known before it: a comm
     CHECK(silent([&] { resources.add(TextureAsset{}, "map"); }));
     CHECK(silent([&] { resources.add(std::move(resources.edit(map)), "map"); }));
 
-    resources.commit(map, cell(2));
+    // A copy, and what a swap gives out, know of no change.
+    const TextureAsset copied = resources.get(map);
+    CHECK(isEach(copied.changedSince(copied.version()), {}));
+    CHECK(!copied.changedSince(0));
     TextureAsset out;
     resources.swapValue(map, out);
     CHECK(isEach(out.changedSince(out.version()), {}));
     CHECK(!out.changedSince(0));
-    resources.commit(map, cell(3));
-    const TextureAsset copied = resources.get(map);
-    CHECK(isEach(copied.changedSince(copied.version()), {}));
-    CHECK(!copied.changedSince(0));
-    const TextureHandle second = resources.add(TextureAsset(resources.get(map)), "second");
-    resources.commit(second, cell(4));
-    CHECK(isEach(resources.get(second).changedSince(1), {cell(4)}));
-}
-
-TEST("changes are known as far back as the longest frame's ticks and its update may each have committed one since a reader's last read, and past that anything may have changed") {
-    ResourceManager resources;
-    const TextureHandle map = resources.add(TextureAsset{}, "map");
-    const uint64_t was = resources.get(map).version();
-    std::vector<GridRegion> said;
-    for (size_t i = 0; i < Resource::KEPT_CHANGES; ++i) {
-        said.push_back(cell(static_cast<int>(i)));
-        resources.commit(map, said.back());
-    }
-    CHECK(isEach(resources.get(map).changedSince(was), said));
-
-    resources.commit(map, cell(static_cast<int>(said.size())));
-    said.push_back(cell(static_cast<int>(said.size())));
-    said.erase(said.begin());
-    CHECK(!resources.get(map).changedSince(was));
-    CHECK(isEach(resources.get(map).changedSince(was + 1), said));
 }

@@ -179,11 +179,7 @@ class GLIrradianceBaker {
         /// Whether the baker's next piece is a relight's gather, with no bake under way: one is under way or due, and the grid shown is a bake's, whose surfels the atlas still holds.
         bool relights() const { return m_volume.isReady() && (relighting() || m_relightDue); }
 
-        /**
-         * @brief Whether the volume as last seen is to be baked in play: never baked, or of something else and at rest since.
-         *
-         * False with no volume.
-         */
+        /// Whether the last frame's world has a volume that play is to bake (CaptureSettle::isDue).
         bool needsBake() const;
 
         /**

@@ -20,10 +20,10 @@ namespace Vkm::Engine {
  *
  * A texture's deletion may hold the driver for a frame.
  */
-class GLSpentTextures final : public FrameJob {
+class GLSpentTextures {
     public:
         GLSpentTextures() = default;
-        ~GLSpentTextures() override = default;
+        ~GLSpentTextures() = default;
 
         GLSpentTextures(const GLSpentTextures& other) = delete;
         GLSpentTextures& operator=(const GLSpentTextures& other) = delete;
@@ -64,10 +64,10 @@ class GLSpentTextures final : public FrameJob {
             return static_cast<uint32_t>(mark - std::min(mark, freed));
         }
 
-        /// The oldest texture that is due, in its texels; none where this frame freed one.
-        std::optional<Piece> next() override {
+        /// The oldest texture out of use that is due to be freed, in its texels; none where this frame freed one.
+        std::optional<FrameJob::Piece> next() {
             if (m_freed || !due()) return std::nullopt;
-            return Piece{0, texelsOf(m_spent.front().texture), false};
+            return FrameJob::Piece{0, texelsOf(m_spent.front().texture), false};
         }
 
         /**
@@ -75,7 +75,7 @@ class GLSpentTextures final : public FrameJob {
          *
          * @return Its texels.
          */
-        uint64_t run(uint64_t) override {
+        uint64_t run(uint64_t) {
             const uint64_t texels = texelsOf(m_spent.front().texture);
             m_spent.pop_front();
             m_freed = true;

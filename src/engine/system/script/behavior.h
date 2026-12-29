@@ -38,8 +38,7 @@ void visitField(BehaviorFieldVisitor& visitor, const FieldInfo& info, V& value);
 /// Pass one field of @p object to @p visitor.
 template<typename T, typename F>
 void visitOneField(BehaviorFieldVisitor& visitor, const F& field, T& object) {
-    // From a string literal in VKM_F, so data() ends with a zero.
-    visitField(visitor, FieldInfo{field.name.data(), field.tip, field.min, field.max}, object.*(field.ptr));
+    visitField(visitor, Reflect::infoOf(field), object.*(field.ptr));
 }
 
 /// Pass every reflected field of @p object to @p visitor, in the order of the reflect block.
@@ -96,7 +95,7 @@ void visitField(BehaviorFieldVisitor& visitor, const FieldInfo& info, V& value) 
         static_assert(
             Reflect::DEPENDENT_FALSE<V>,
             "Behavior: a reflected field must be float, int, bool, std::string, "
-            "glm::vec2, glm::vec3, glm::vec4, glm::quat, an enum registered with "
+            "glm::vec2, glm::vec3, glm::vec4, glm::quat, an EntityId, an enum registered with "
             "VKM_ENUM_NAMES, an AssetRef<Asset>, a PrefabRef, a struct with its own reflect block, "
             "or a std::vector of these. "
             "Keep anything else as runtime state: leave it out of the VKM_BEHAVIOR block."

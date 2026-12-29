@@ -40,7 +40,7 @@ const Case CASES[] = {
 
 } // namespace
 
-TEST("a walk decodes each sequence, takes a malformed byte as one replacement, and steps back the way it came") {
+TEST("text is read and written codepoint by codepoint, and what is malformed becomes a replacement") {
     for (const Case& c : CASES) {
         std::vector<char32_t>    decoded;
         std::vector<std::size_t> starts;
@@ -56,31 +56,20 @@ TEST("a walk decodes each sequence, takes a malformed byte as one replacement, a
             back.insert(back.begin(), at);
         }
         CHECK(back == starts);
-    }
-}
 
-TEST("a codepoint is written as the bytes it decodes from, and one no text may hold as the replacement") {
-    std::string text;
-    for (const char32_t codepoint : {char32_t(U'A'), char32_t(0xE9), char32_t(0x20AC), char32_t(0x1F600)}) {
-        Utf8::append(text, codepoint);
+        std::string whole;
+        for (const char32_t codepoint : c.codepoints) Utf8::append(whole, codepoint);
+        const bool malformed = std::find(c.codepoints.begin(), c.codepoints.end(), BAD) != c.codepoints.end();
+        CHECK((whole == c.bytes) == !malformed);
+        CHECK(Utf8::isValid(c.bytes) == !malformed);
+        CHECK(Utf8::isValid(whole));
+        CHECK(Utf8::mended(c.bytes) == whole);
     }
-    CHECK(text == "A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
 
     std::string unwritable;
     Utf8::append(unwritable, 0xD800);
     Utf8::append(unwritable, 0x110000);
     CHECK(unwritable == "\xEF\xBF\xBD\xEF\xBF\xBD");
-}
-
-TEST("mending text leaves a replacement where each malformed byte was, and text that is UTF-8 as it is") {
-    for (const Case& c : CASES) {
-        std::string whole;
-        for (const char32_t codepoint : c.codepoints) Utf8::append(whole, codepoint);
-        CHECK(Utf8::mended(c.bytes) == whole);
-        CHECK(Utf8::isValid(whole));
-        const bool malformed = std::find(c.codepoints.begin(), c.codepoints.end(), BAD) != c.codepoints.end();
-        CHECK(Utf8::isValid(c.bytes) == !malformed);
-    }
 }
 
 TEST("a letter's capital is Unicode's for each alphabet the fonts draw, the sharp s is SS, and the rest stay") {

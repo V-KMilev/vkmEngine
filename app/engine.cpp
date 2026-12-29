@@ -20,6 +20,7 @@
 #include "core/services.h"
 #include "debug/draw/debug_draw.h"
 #include "system/animation/animation_system.h"
+#include "system/physics/character_controller_system.h"
 #include "system/physics/drawn_ahead.h"
 #include "system/ui/ui_system.h"
 
@@ -45,14 +46,14 @@ struct Engine::Parts {
     Services               services;
     DebugDraw              debug;     ///< What FrameContext::debug points to in a host that shows frames.
     DrawnAhead             drawnAhead;
-    std::vector<DrawnPose> animated;  ///< What the Animations move, for drawnAhead.
+    std::vector<DrawnPose> animated;  ///< What the Animations and the CharacterEyes move, for drawnAhead.
 };
 
 Engine::Engine()
     : m_parts(std::make_unique<Parts>())
     , m_frame(m_parts->services)
 {
-    m_spawnLane.add(m_spawns, 0, "Net/Spawns");
+    m_spawnLane.add({*this, &Engine::nextSpawn, &Engine::buildSpawn}, 0, "Net/Spawns");
 }
 
 Engine::~Engine() {
@@ -169,7 +170,7 @@ void Engine::replayTicks() {
     m_parts->debug.setMuted(true);
     for (const InputCommand& command : m_frame.net.replayCommands()) {
         PROFILE_SCOPE("Replay");
-        m_frame.net.beginReplayTick(command);
+        m_frame.net.beginReplayTick(m_frame.scene, command);
         for (auto& stage : m_systemsByStage) {
             for (auto& system : stage) {
                 if (system->isReplayed()) system->fixedUpdate(m_frame);
@@ -199,8 +200,8 @@ void Engine::runTicks() {
         PROFILE_SCOPE("FixedUpdate");
         ticked = true;
         m_parts->debug.beginTick();
-        m_frame.input.beginTick(m_frame.clock.tick());
-        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command());
+        m_frame.input.beginTick(m_frame.clock.tick(), m_frame.cursor.menu);
+        m_frame.net.beginTick(m_frame.clock.tick(), m_frame.input.command(), m_frame.clock.ticksToFrame());
         runStages(&System::fixedUpdate);
 
         // Kept, so that it can be compared with the server's answer.
@@ -221,8 +222,8 @@ void Engine::readyTick() {
 
     // See docs/core/frame.md, "The fixed step".
     const bool awaited = ticksWait(m_frame.scene, m_frame.resources);
-    const bool unseen  = m_frame.readiness.compiling() && m_frame.net.isOffline();
-    m_frame.clock.setWorldWaiting(awaited || unseen);
+    const bool unseen  = m_frame.readiness.compiling() || m_frame.sceneChange.waitsToBeSeen();
+    m_frame.clock.setWorldWaiting(awaited || (unseen && m_frame.net.isOffline()));
 }
 
 void Engine::runFrameStages() {
@@ -231,6 +232,7 @@ void Engine::runFrameStages() {
 
     const float ahead = m_frame.window ? m_frame.clock.secondsPastTick() : 0.0f;
     AnimationSystem::gatherDrawnPoses(m_frame.scene, m_frame.net, ahead, m_parts->animated);
+    CharacterControllerSystem::gatherDrawnEyes(m_frame.scene, ahead, m_parts->animated);
     m_parts->drawnAhead.carry(m_frame.scene, m_frame.net, ahead, m_frame.clock.fixedStep(), m_parts->animated);
     runStages(&System::update);
     m_parts->drawnAhead.putBack(m_frame.scene);

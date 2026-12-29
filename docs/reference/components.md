@@ -156,6 +156,7 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `lifetime` | `FloatRange` | `{1.5, 1.5}` | 0.01 to 60 | How long each lives, picked between the two |
 | `speed` | `FloatRange` | `{2, 2}` | 0 to 200 | How fast each leaves, picked between the two |
 | `inheritVelocity` | `float` | `0` | 0 to 1 | The share of the emitter's own velocity it is born with |
+| `follow` | `float` | `0` | 0 to 1 | How much of the emitter's way the living ones go along: near 1 for the flame of a torch in a hand |
 | `acceleration` | `glm::vec3` | `{0, -2, 0}` | -100 to 100 | A world-space push on each, as gravity |
 | `drag` | `float` | `0` | 0 to 50 | It keeps exp(-drag) of its velocity a second |
 | `turbulence` | `float` | `0` | 0 to 200 | How hard the swirls push |
@@ -166,9 +167,9 @@ Gives off particles that the CPU simulates: fire, smoke, sparks, impacts, trails
 | `intensity` | `float` | `1` | 0 to 1000 | Multiplies the color; past 1, what it gives off blooms |
 | `rotation` | `FloatRange` | `{0, 0}` | -6.2832 to 6.2832 | How far each is turned at birth, about the view |
 | `spin` | `FloatRange` | `{0, 0}` | -62.832 to 62.832 | How fast each turns |
-| `softness` | `float` | `1` | 0 to 1 | The disc's edge: 1 soft, 0 hard; unread with a texture |
+| `softness` | `float` | `1` | 0 to 1 | How softly it ends at a surface, and at the disc's edge: 1 soft, 0 hard |
 | `blend` | `ParticleBlend` | `ParticleBlend::Additive` | Additive, Alpha, Distortion | Additive for fire, Alpha for lit smoke, Distortion for heat haze |
-| `emission` | `float` | `0` | 0 to 1 | The share of its color an Alpha one gives off: fire in smoke |
+| `emission` | `float` | `0` | 0 to 1 | The share of its color an Alpha one gives off, as fire does; the rest is lit |
 | `distortion` | `float` | `0.03` | 0 to 0.5 | How far a Distortion one bends the view, in view heights |
 | `lightIntensity` | `float` | `0` | 0 to 10000 | Light each live particle gives off; 0 none, no shadow |
 | `lightColor` | `glm::vec3` | `{1, 0.6, 0.3}` |  | The color of the light its particles give off |
@@ -295,6 +296,14 @@ Moves a character: it turns a wanted direction into velocity on a Rigidbody, and
 | `canSlide` | `bool` | `false` |  | Slides when asked at a crouch, so only with canCrouch on; off, asking does nothing |
 | `slideSpeed` | `float` | `7` | 0 to 100 | The speed a slide starts at, unless it moves faster already; it coasts from there |
 
+### CharacterEye
+
+The eye of a first-person character, on a child of its CharacterController: it has the same share of the capsule's height in every stance, and moves there smoothly as the stance changes. `#include "ecs/component/physics/character_eye.h"`.
+
+| Field | Type | Default | Range or names | What it is for |
+|---|---|---|---|---|
+| `easeTime` | `float` | `0.12` | 0 to 10 | Seconds until a change of stance has a tenth of its way left; 0 moves it at once |
+
 ### Collider
 
 The shape that an entity collides as, made of one part or more in the frame of its Transform. `#include "ecs/component/physics/collider.h"`.
@@ -371,7 +380,7 @@ Makes an entity a body that the physics moves: how it moves, its material and it
 | `restitution` | `float` | `0.2` | 0 to 1 | Bounciness |
 | `friction` | `float` | `0.5` | 0 to 2 | How it grips what it slides on |
 | `surfaceVelocity` | `glm::vec3` | `{0, 0, 0}` | -1000 to 1000 | How fast its surface runs along itself, in its own axes, as a belt's: it carries what lies on it |
-| `gravityScale` | `float` | `1` | 0 to 2 | Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out |
+| `gravityScale` | `float` | `1` | 0 to 3 | Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out |
 | `layer` | `int` | `1` |  | The layer it is on, one bit; None collides with nothing |
 | `collidesWith` | `int` | `~0` |  | A pair collides only if each is in the other's layers |
 | `freezeRotation` | `bool` | `false` |  | Contacts never turn it |
@@ -410,24 +419,6 @@ Makes a camera the player's view: it follows an entity from behind, moving close
 | `maxPitch` | `float` | `glm::radians(60)` | -1.5533 to 1.5533 | The highest it looks |
 | `glide` | `float` | `0` | 0 to 10 | Seconds it takes to move from where it stands to behind its target as it starts following; 0 cuts |
 
-### LOD
-
-Coarser meshes that take the place of the entity's Mesh as it gets farther away. `#include "ecs/component/render/lod.h"`.
-
-| Field | Type | Default | Range or names | What it is for |
-|---|---|---|---|---|
-| `levels` | `std::vector<LODLevel>` |  |  | Near to far; the Mesh draws before them all |
-| `bias` | `float` | `1` | 0.1 to 4 | Scales every level's range: above 1 keeps detail further out |
-
-### LODLevel
-
-A coarser mesh, drawn from a given distance on. It is a value that a component above holds. `#include "ecs/component/render/lod.h"`.
-
-| Field | Type | Default | Range or names | What it is for |
-|---|---|---|---|---|
-| `mesh` | `AssetRef<MeshAsset>` |  |  | The mesh it draws; none draws the Mesh's own |
-| `fromDistance` | `float` | `0` | 0 to 100000 | Drawn from this far out at a 60-degree field of view, until the next level's |
-
 ### Mesh
 
 Draws a mesh with a material at the entity. `#include "ecs/component/render/mesh.h"`.
@@ -436,6 +427,7 @@ Draws a mesh with a material at the entity. `#include "ecs/component/render/mesh
 |---|---|---|---|---|
 | `mesh` | `AssetRef<MeshAsset>` |  |  |  |
 | `material` | `AssetRef<MaterialAsset>` |  |  |  |
+| `color` | `glm::vec3` | `glm::vec3(1)` |  | Multiplies the material's albedo, so one material serves every color |
 | `castShadows` | `bool` | `true` |  |  |
 | `seenBy` | `SeenBy` | `SeenBy::All` | All, AllButEye, EyeOnly, Viewmodel | Who draws it through a scene camera; the editor's view draws all |
 | `movable` | `bool` | `true` |  | Off for scenery that never moves: the renderer keeps its work |
@@ -540,6 +532,7 @@ The rectangle of a part of the UI. `#include "ecs/component/ui/ui_element.h"`.
 | `position` | `glm::vec2` | `{0, 0}` |  | Offset from the anchor, in reference pixels |
 | `size` | `glm::vec2` | `{100, 100}` | -8192 to 8192 | Reference pixels, added to Relative Size's share |
 | `relativeSize` | `glm::vec2` | `{0, 0}` | 0 to 1 | Its share of the parent's size, added to Size |
+| `fit` | `Fit` | `Fit::None` | None, Width, Height, Both | Takes its size from its words or its children, and adds Size to it |
 | `opacity` | `float` | `1` | 0 to 1 | How opaque it and its subtree draw; at 0 it takes no clicks |
 | `blocksPointer` | `bool` | `true` |  | Stops a click reaching what is behind it |
 | `clipChildren` | `bool` | `false` |  | Bounds what is under it, drawn and clicked, to its rect |

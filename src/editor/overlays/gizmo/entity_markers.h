@@ -23,7 +23,7 @@ struct Transform;
 float entityMarkerHitRadius();
 
 /**
- * @brief The viewport's markers: an icon on each light, camera, probe, decal, emitter, sound and joint, of the kinds that View > Show has on.
+ * @brief The viewport's markers: an icon on each light, camera, probe, decal, emitter, sound and joint, of the kinds that View > Show has on, and on what is selected.
  */
 class EntityMarkers {
     public:
@@ -111,15 +111,16 @@ class EntityMarkers {
         /**
          * @brief Draw an entity's marker, and keep it so that a click can hit it.
          *
-         * A hidden entity gets no marker. The marker of a locked one is drawn but not kept.
+         * A hidden entity gets no marker, and one that is not selected gets none while its kind is off. The marker of a locked one is drawn but not kept.
          *
-         * @param ec     Gives what the Hierarchy hides and locks.
+         * @param ec     Gives what is selected, hidden and locked.
          * @param view   The camera and the rectangle to draw with.
          * @param marker The marker to draw.
          * @param icon   The glyph for the entity's kind.
          * @param col    The glyph's color.
+         * @return True when it is drawn.
          */
-        void markEntity(
+        bool markEntity(
             const EditorContext& ec,
             const View& view,
             const Marker& marker,
@@ -128,7 +129,8 @@ class EntityMarkers {
         );
 
     private:
-        std::vector<Marker> m_markers;  ///< Those that a click can hit.
+        std::vector<Marker> m_markers;               ///< Those that a click can hit.
+        bool                m_selectedOnly = false;  ///< Whether the kind that draw() marks now is off in View > Show.
 };
 
 } // namespace Vkm::Engine

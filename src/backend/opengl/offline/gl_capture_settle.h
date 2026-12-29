@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <optional>
 
 namespace Vkm::Engine {
 
@@ -9,7 +10,7 @@ inline constexpr float CAPTURE_REST = 1.0f;  ///< Seconds between a change and t
 /**
  * @brief What a capture would be made from, and whether it has stayed the same for CAPTURE_REST.
  *
- * A capture never made, or one a world owes behind the loading screen (ArrivalStages::Stage::Captures), does not wait for it.
+ * A capture that a world owes behind the loading screen (ArrivalStages::Stage::Captures) does not wait for it.
  *
  * @tparam Source Where and how the capture would be made, comparable for equality.
  */
@@ -43,6 +44,9 @@ class CaptureSettle {
 
         /// Whether it has stayed the same for CAPTURE_REST.
         bool settled() const { return m_still >= CAPTURE_REST; }
+
+        /// Whether play is to make the capture last made from @p made: at once where it never was, and once settled where it was made from another source.
+        bool isDue(const std::optional<Source>& made) const { return !made || (!(*made == m_last) && settled()); }
 
         /// The last source seen.
         const Source& last() const { return m_last; }

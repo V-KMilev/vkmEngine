@@ -33,16 +33,20 @@ struct Table {
 
     Table() { paint = frame.resources.add(MaterialAsset{}, "test:paint"); }
 
-    // A decal at @p at, told apart by @p red in its color.
-    EntityId decal(float red, const glm::vec3& at = glm::vec3(0.0f)) {
-        const EntityId id = frame.scene.createEntity();
+    // Lays a decal at @p at on @p id, told apart by @p red in its color.
+    void lay(Scene& scene, EntityId id, float red, const glm::vec3& at = glm::vec3(0.0f)) const {
         Transform pose;
         pose.position = at;
-        frame.scene.add(id, pose);
+        scene.add(id, pose);
         Decal made;
         made.material = paint;
         made.color    = glm::vec3(red, 0.0f, 0.0f);
-        frame.scene.add(id, made);
+        scene.add(id, made);
+    }
+
+    EntityId decal(float red, const glm::vec3& at = glm::vec3(0.0f)) {
+        const EntityId id = frame.scene.createEntity();
+        lay(frame.scene, id, red, at);
         return id;
     }
 
@@ -61,143 +65,94 @@ std::vector<float> redsOf(const DecalSet& set) {
 
 } // namespace
 
-TEST("a decal that lies still is not written again, and one changed is the one range a reader takes") {
+TEST("a decal keeps its place in the table while others come, change and go, and a reader takes only the range that changed") {
     Table t;
-    t.decal(0.1f);
-    const EntityId second = t.decal(0.2f);
-    t.decal(0.3f);
+    Scene& scene = t.frame.scene;
+    HierarchySystem hierarchy;
+    const MaterialHandle other = t.frame.resources.add(MaterialAsset{}, "test:other");
+    const MaterialHandle third = t.frame.resources.add(MaterialAsset{}, "test:third");
+    std::vector<EntityId> ids;
+    for (const float red : {0.1f, 0.2f, 0.3f, 0.4f, 0.5f}) ids.push_back(t.decal(red));
+    const EntityId parent = scene.createEntity();
+    scene.add(parent, Transform{});
+    HierarchyOperations::setParent(scene, ids[2], parent);
+    hierarchy.update(t.frame);
+
     const DecalSet first = t.update();
     REQUIRE(first.records);
     CHECK(first.version == 1u);
     CHECK(first.changedFirst == 0u);
-    CHECK(first.changedEnd == 3u);
-    CHECK(first.laying == 3u);
-
+    CHECK(first.changedEnd == 5u);
+    CHECK(first.laying == 5u);
+    const glm::vec4 was = (*first.records)[2].toBox[0];
     CHECK(t.update().version == 1u);
 
-    t.frame.scene.get<Decal>(second).strength = 0.5f;
-    const DecalSet changed = t.update();
-    CHECK(changed.version == 2u);
-    CHECK(changed.changedFirst == 1u);
-    CHECK(changed.changedEnd == 2u);
-    CHECK((*changed.records)[1].tint.w == 0.5f);
-    CHECK(changed.source == first.source);
-}
-
-TEST("a parent moved places its child's decal again") {
-    Table t;
-    HierarchySystem hierarchy;
-    const EntityId parent = t.frame.scene.createEntity();
-    t.frame.scene.add(parent, Transform{});
-    const EntityId child = t.decal(0.5f, {0.0f, 0.0f, 1.0f});
-    HierarchyOperations::setParent(t.frame.scene, child, parent);
+    scene.get<Transform>(parent).position.x = 4.0f;
     hierarchy.update(t.frame);
-    const DecalSet before = t.update();
-    const glm::vec4 was   = (*before.records)[0].toBox[0];
+    const DecalSet moved = t.update();
+    CHECK(moved.version == 2u);
+    CHECK(moved.changedFirst == 2u);
+    CHECK(moved.changedEnd == 3u);
+    CHECK((*moved.records)[2].toBox[0] != was);
+    CHECK(moved.bounds.max.x >= 4.5f);
 
-    t.frame.scene.get<Transform>(parent).position.x = 4.0f;
-    hierarchy.update(t.frame);
-    const DecalSet after = t.update();
-    CHECK(after.version == before.version + 1);
-    CHECK((*after.records)[0].toBox[0] != was);
-    CHECK(after.bounds.max.x >= 4.5f);
-}
-
-TEST("decals keep the order they were added in: one removed leaves a gap, a new one goes last, and packing keeps the order") {
-    Table t;
-    std::vector<EntityId> ids;
-    for (const float red : {0.1f, 0.2f, 0.3f, 0.4f, 0.5f}) ids.push_back(t.decal(red));
-    t.update();
-
-    t.frame.scene.destroyEntity(ids[1]);
-    const EntityId sixth  = t.decal(0.6f);
+    // One removed leaves a gap, and a new one goes last.
+    scene.destroyEntity(ids[1]);
+    const EntityId sixth = t.decal(0.6f);
+    scene.get<Decal>(sixth).material = other;
     const DecalSet gapped = t.update();
     CHECK(redsOf(gapped) == std::vector<float>{0.1f, -1.0f, 0.3f, 0.4f, 0.5f, 0.6f});
     CHECK(gapped.laying == 5u);
     CHECK(gapped.changedFirst == 1u);
     CHECK(gapped.changedEnd == 6u);
+    CHECK(gapped.materials->size() == 2u);
+    CHECK(gapped.records->back().material == 1u);
 
-    // Gaps past the entries left: packed.
-    for (const size_t i : {0u, 2u, 3u}) t.frame.scene.destroyEntity(ids[i]);
+    // Gaps past the entries left: packed, in the order they had.
+    for (const size_t i : {0u, 2u, 3u}) scene.destroyEntity(ids[i]);
     const DecalSet packed = t.update();
     CHECK(redsOf(packed) == std::vector<float>{0.5f, 0.6f});
     CHECK(packed.changedFirst == 0u);
     CHECK(packed.changedEnd == 2u);
 
-    t.frame.scene.get<Decal>(sixth).strength = 0.5f;
-    const DecalSet moved = t.update();
-    CHECK(moved.changedFirst == 1u);
-    CHECK(moved.changedEnd == 2u);
-}
+    scene.get<Decal>(sixth).strength = 0.5f;
+    const DecalSet faded = t.update();
+    CHECK(faded.version == packed.version + 1);
+    CHECK(faded.changedFirst == 1u);
+    CHECK(faded.changedEnd == 2u);
+    CHECK((*faded.records)[1].tint.w == 0.5f);
+    CHECK(faded.source == first.source);
 
-TEST("a material's place is free once no decal lays it, and the next material takes it") {
-    Table t;
-    const MaterialHandle other = t.frame.resources.add(MaterialAsset{}, "test:other");
-    const MaterialHandle third = t.frame.resources.add(MaterialAsset{}, "test:third");
-    const EntityId first  = t.decal(0.1f);
-    const EntityId second = t.decal(0.2f);
-    t.frame.scene.get<Decal>(second).material = other;
-    const DecalSet both = t.update();
-    REQUIRE(both.materials);
-    CHECK(both.materials->size() == 2u);
-    CHECK((*both.records)[1].material == 1u);
+    // An entity's slot used again is a new decal, not the old one changed.
+    scene.destroyEntity(ids[4]);
+    const EntityId reused = scene.createEntityAt(ids[4].slot());
+    REQUIRE(reused);
+    REQUIRE(reused != ids[4]);
+    t.lay(scene, reused, 0.3f);
+    CHECK(redsOf(t.update()) == std::vector<float>{-1.0f, 0.6f, 0.3f});
 
-    t.frame.scene.destroyEntity(first);
+    // A material's place is free once no decal lays it, and the next material takes it.
+    scene.destroyEntity(reused);
     const DecalSet freed = t.update();
     CHECK(!(*freed.materials)[0]);
     CHECK((*freed.materials)[1] == other);
-
-    const EntityId fresh = t.decal(0.3f);
-    t.frame.scene.get<Decal>(fresh).material = third;
+    scene.get<Decal>(t.decal(0.7f)).material = third;
     const DecalSet taken = t.update();
     CHECK(taken.materials->size() == 2u);
     CHECK((*taken.materials)[0] == third);
     CHECK(taken.records->back().material == 0u);
-}
 
-TEST("an entity's slot used again is a new decal: the old one's place is a gap, the new one goes last") {
-    Table t;
-    const EntityId old = t.decal(0.1f);
-    t.decal(0.2f);
-    t.update();
-
-    t.frame.scene.destroyEntity(old);
-    const EntityId reused = t.frame.scene.createEntityAt(old.slot());
-    REQUIRE(reused);
-    REQUIRE(reused != old);
-    Transform pose;
-    t.frame.scene.add(reused, pose);
-    Decal made;
-    made.material = t.paint;
-    made.color    = glm::vec3(0.3f, 0.0f, 0.0f);
-    t.frame.scene.add(reused, made);
-    const DecalSet set = t.update();
-    CHECK(redsOf(set) == std::vector<float>{-1.0f, 0.2f, 0.3f});
-}
-
-TEST("a new world in the scene, or another scene, starts the table empty under a new source") {
-    Table t;
-    t.decal(0.1f);
-    t.decal(0.2f);
-    const DecalSet first = t.update();
-
-    t.frame.scene.clear();
-    t.decal(0.3f);
+    // A new world in the scene, or another scene, starts the table empty.
+    scene.clear();
+    t.decal(0.8f);
     const DecalSet cleared = t.update();
     CHECK(cleared.source != first.source);
-    CHECK(redsOf(cleared) == std::vector<float>{0.3f});
-
+    CHECK(redsOf(cleared) == std::vector<float>{0.8f});
     Scene elsewhere;
-    const EntityId id = elsewhere.createEntity();
-    elsewhere.add(id, Transform{});
-    Decal made;
-    made.material = t.paint;
-    made.color    = glm::vec3(0.4f, 0.0f, 0.0f);
-    elsewhere.add(id, made);
+    t.lay(elsewhere, elsewhere.createEntity(), 0.9f);
     t.table.update(elsewhere, nullptr);
-    const DecalSet moved = t.table.set();
-    CHECK(moved.source != cleared.source);
-    CHECK(redsOf(moved) == std::vector<float>{0.4f});
+    CHECK(t.table.set().source != cleared.source);
+    CHECK(redsOf(t.table.set()) == std::vector<float>{0.9f});
 }
 
 TEST("past MAX_DECALS a reader draws the newest, and the log says once that the oldest are not") {

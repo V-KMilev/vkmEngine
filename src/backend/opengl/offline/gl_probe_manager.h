@@ -153,7 +153,6 @@ class GLProbeManager {
 
             /// The same place: within half a texel, at the box's wall, of the finest capture (RenderSettings::PROBE_RESOLUTIONS).
             bool operator==(const Placement& other) const;
-            bool operator!=(const Placement& other) const { return !(*this == other); }
 
             /// Its world box.
             Math::AABB bounds() const { return {position - box, position + box}; }
@@ -167,15 +166,13 @@ class GLProbeManager {
             bool operator==(
                 const Source& other
             ) const { return placed == other.placed && fixed == other.fixed; }
-            bool operator!=(const Source& other) const { return !(*this == other); }
         };
 
         /// Per-layer bake state, for change-detected re-baking.
         struct BakeState {
             bool                  owned      = false;  ///< A probe in the scene has this layer.
             uint32_t              owner      = 0;      ///< That probe's entity slot.
-            bool                  baked      = false;
-            Source                bakedFrom;           ///< What the layer was last baked from.
+            std::optional<Source> bakedFrom;           ///< What the layer was last baked from; none while it shows no bake.
             uint32_t              volumeBake = 0;      ///< The irradiance volume's bakeId it was lit by.
             double                captured   = 0.0;    ///< m_seconds its last capture ended at.
             FollowedLight         light;               ///< Where it was captured.
@@ -216,7 +213,7 @@ class GLProbeManager {
         /// Whether a layer's capture is of what its probe would be made from and lit by now.
         bool isCurrent(const BakeState& st) const;
 
-        /// Whether a layer is to be captured whatever lights it: never baked, lit by another bake of the volume than the last update()'s, or to be made from elsewhere or of another fixed world and settled since.
+        /// Whether a layer is to be captured whatever lights it: lit by another bake of the volume than the last update()'s, or due by where it stands and the fixed world there (CaptureSettle::isDue).
         bool outdated(const BakeState& st) const;
 
         /// Judge which layers are owed a bake (BakeState::owed): in play the outdated() ones; behind the loading screen, once the arrays arrive() asked for are made, each not isCurrent().

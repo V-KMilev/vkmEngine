@@ -4,6 +4,7 @@
 
 namespace Vkm::Engine {
 
+class Scene;
 struct FrameContext;
 struct UIPlace;
 
@@ -29,8 +30,11 @@ void click(FrameContext& ctx, EntityId field, float pointerX, float width);
 /// Type this frame's text and editing keys into the field that has the focus: Enter submits it, and Escape takes the focus away.
 void type(FrameContext& ctx);
 
+/// Show the caret of @p field, blinking, while the field has the focus, and clear it otherwise.
+void showCaret(Scene& scene, EntityId field);
+
 /**
- * @brief Where the line of @p field is drawn, and stand its caret, shown while the field has the focus and blinking, and clear otherwise.
+ * @brief Where the line of @p field is drawn, and stand its caret in it while the field has the focus.
  *
  * @param ctx   Gives the scene and the font.
  * @param field One without a UITextField changes nothing.

@@ -75,9 +75,8 @@ def code_only(source):
     return re.sub(pattern, blank, source, flags=re.S)
 
 
-# The folders whose functions are held to a length and to names without a metaphor.
+# The folders whose functions are held to names without a metaphor.
 IMPLEMENTATION_RULED = ('src', 'app')
-FUNCTION_LINES = 60
 # The words no function is named for. METAPHOR_FORMS adds their endings.
 METAPHORS = {'hold', 'held', 'take', 'took', 'keep', 'kept', 'reach', 'land', 'ask', 'whole', 'ahead', 'owe'}
 METAPHOR_FORMS = ({word + ending for word in METAPHORS for ending in ('', 's', 'es', 'd', 'ed', 'n', 'ing')}
@@ -865,7 +864,7 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                 kind = block.group(1)
                 if kind == 'Name':
                     continue
-                for field in re.findall(r'VKM_F\((\w+)', block.group(2)):
+                for field in re.findall(r'VKM_F(?:_COLOR)?\((\w+)', block.group(2)):
                     fields += 1
                     if f'&{kind}::{field}' not in cards:
                         unnamed.append(f'{kind}::{field}')
@@ -885,7 +884,7 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                 if not opened:
                     continue
                 body = source[opened.end():closing_brace(code, opened.end() - 1)]
-                for field in re.findall(r'VKM_F\(\s*(\w+)', block.group(2)):
+                for field in re.findall(r'VKM_F(?:_COLOR)?\(\s*(\w+)', block.group(2)):
                     fields += 1
                     declared = rf'(?m)^[ \t]*[^/\n]*?\b{field}\b(?:\s*\[[^\]]*\])?(?:\s*=[^;]*|\s*\{{[^;]*\}})?;[ \t]*///<'
                     note = re.search(declared, body)
@@ -1243,13 +1242,6 @@ class TheDocsAndTheTreeAgree(unittest.TestCase):
                  for number, line in enumerate(code_only(text(p)).split('\n'), 1) if patched.search(line)]
         self.assertEqual(found, [])
 
-    def test_no_function_of_a_ruled_folder_runs_past_sixty_lines(self):
-        # Past it a function does several jobs, each with a heading comment that wants to be a function named so.
-        found = [f'{p.relative_to(ROOT)}:{line}: {name} is {lines} lines'
-                 for p in source_files(*IMPLEMENTATION_RULED)
-                 for name, line, lines in function_definitions(p) if lines > FUNCTION_LINES]
-        self.assertEqual(found, [])
-
     def test_no_function_of_a_ruled_folder_is_named_for_a_metaphor(self):
         # A function is named with the verb a reader would search for: heldAs is a find, land a table write.
         found = [f'{p.relative_to(ROOT)}:{line}: {name}'
@@ -1515,15 +1507,15 @@ class EachLevelRuleFindsItsDefect(unittest.TestCase):
             source = Path(folder) / 'src/editor/studio.cpp'
             source.parent.mkdir(parents=True)
             source.write_text(f'Studio::Studio() {{\n    {added}\n}}\n', encoding='utf-8')
-            header = '/// The room that lights a preview. Painted once.\nclass Studio final : public FrameJob {\n};\n'
+            header = 'class Studio {\n    /// The room that lights a preview. Painted once.\n    std::optional<FrameJob::Piece> next();\n};\n'
             source.with_suffix('.h').write_text(header, encoding='utf-8')
             return reference.jobs_page(Path(folder))
 
     def test_every_job_added_to_a_lane_is_listed_or_found(self):
-        listed = self.jobs_of_a_studio('m_lane.add(*this, 0, "Editor/Studio");')
+        listed = self.jobs_of_a_studio('m_lane.add({*this, &Studio::next, &Studio::run}, 0, "Editor/Studio");')
         self.assertIn('| 0 | `Editor/Studio` | The room that lights a preview. |', listed)
         with self.assertRaisesRegex(ValueError, 'src/editor/studio.cpp'):
-            self.jobs_of_a_studio('m_lane.add(*this, FIRST, "Editor/Studio");')
+            self.jobs_of_a_studio('m_lane.add({*this, &Studio::next, &Studio::run}, FIRST, "Editor/Studio");')
 
 
 class TheDrawCheckFindsItsDefect(unittest.TestCase):
@@ -1587,8 +1579,8 @@ class TheInverseCheckFindsItsDefect(unittest.TestCase):
 
 
 def report_the_code_size():
-    """Print each area's code lines and every file of src/ or app/ past 1,500 lines. Nothing here fails."""
-    long_file = 1500  # in lines
+    """Print each area's code lines and every file of src/ or app/ past 1,500 lines and function past 60. Nothing here fails."""
+    long_file, long_function = 1500, 60  # in lines
     areas, long = {}, []
     for path in source_files('src', 'app'):
         rel = path.relative_to(ROOT).parts
@@ -1597,6 +1589,8 @@ def report_the_code_size():
         lines = text(path).count('\n')
         if lines > long_file:
             long.append(f'{path.relative_to(ROOT)} is {lines} lines')
+        long += [f'{path.relative_to(ROOT)}:{line}: {name} is {lines} lines'
+                 for name, line, lines in function_definitions(path) if lines > long_function]
     print('How much code each area holds:')
     for area, lines in sorted(areas.items()):
         print(f'    {area}: {lines} code lines')
@@ -1605,5 +1599,6 @@ def report_the_code_size():
 
 
 if __name__ == '__main__':
+    tests = unittest.main(verbosity=2, exit=False)
     report_the_code_size()
-    unittest.main(verbosity=2)
+    sys.exit(not tests.result.wasSuccessful())

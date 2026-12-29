@@ -72,6 +72,10 @@ std::string findMeshFault(const MeshAsset& mesh) {
     if (!std::isfinite(mesh.skinRadius) || mesh.skinRadius < 0.0f) {
         return "its skin radius " + std::to_string(mesh.skinRadius) + " is not a length";
     }
+    // Infinity is a distance here, and NaN is not.
+    if (!(mesh.drawnFrom >= 0.0f)) {
+        return "the distance it is drawn from, " + std::to_string(mesh.drawnFrom) + ", is not a length";
+    }
     return {};
 }
 

@@ -43,8 +43,8 @@ struct Gpu {
 /// Put up all of @p resources not yet up as it is now, as a frame with nothing in view does.
 inline void raise(Engine::GLAssetMirror& mirror, const Engine::ResourceManager& resources) {
     mirror.sync(Engine::RenderView{}, resources);
-    for (Engine::FrameJob* job : {&mirror.uploadsJob(), &mirror.fillsJob()}) {
-        while (job->next()) job->run(UINT64_MAX);
+    for (const Engine::FrameJob& job : {mirror.uploadsJob(), mirror.fillsJob()}) {
+        while (job.next()) job.run(UINT64_MAX);
     }
     mirror.endFrame();
 }
@@ -143,7 +143,7 @@ class ListedWorld {
             objects.levels[o].clear();
         }
 
-        /// Object @p o given coarser levels, near to far, as the cull writes an LOD's.
+        /// Object @p o given coarser levels, near to far, as the cull writes those of its mesh.
         void giveLevels(uint32_t o, std::vector<Engine::ObjectLevel> levels) { objects.levels[o] = std::move(levels); }
 
         /// Object @p o drawn at another level of detail than the mesh it was given, its box the same.

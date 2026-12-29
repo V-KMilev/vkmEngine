@@ -11,12 +11,10 @@
 
 namespace Vkm::Engine {
 
-class CostFit;
-
 /**
  * @brief Runs the work no frame waits on under one budget a frame, which every lane run that frame shares.
  *
- * In play the work takes PLAY_SHARE of the refresh of the CPU, and as much of the GPU. Under the loading cover or the splash it runs until COVER_SHARE of the refresh after the frame began. Each meter's costs are learned from what its pieces took, and each piece takes what fits the time left (docs/core/work-ahead-of-need.md, "A job's turn", has the rules where the fits cannot size a piece).
+ * In play the work takes PLAY_SHARE of the refresh of the CPU, and as much of the GPU. Under the loading cover or the splash it runs until COVER_SHARE of the refresh after the frame began. Each meter's costs are learned from what its pieces took, and each piece takes what fits the time left (docs/core/work-ahead-of-need.md, "A job's turn").
  */
 class FrameWork {
     public:
@@ -34,7 +32,7 @@ class FrameWork {
         /// What a job did in a turn: the CPU's time measured, the GPU's as charged.
         struct Spend {
             double   cpu        = 0.0;  ///< Seconds.
-            double   gpuCharged = 0.0;  ///< Seconds: an estimate, what its fits charged (CostFit::charge()).
+            double   gpuCharged = 0.0;  ///< Seconds: an estimate from what its pieces took before.
             uint64_t units      = 0;    ///< Of all its meters together.
         };
 
@@ -133,16 +131,6 @@ class FrameWork {
          * @return 0 when it may not run, else its least at the fewest.
          */
         uint64_t allowance(const FrameLane::Meter& meter, const FrameJob::Piece& piece) const;
-
-        /**
-         * @brief The units a piece may take of @p left seconds by @p fit.
-         *
-         * A piece takes the units whose cost and doubt @p left holds past its cost besides them, kept near the newest measure's size while the fit cannot tell the costs apart. One that @p must run takes units for more time: under the cover, for its cost besides its units; in play, for all of @p left where that cost passes it.
-         *
-         * @param must Whether the piece runs whatever it costs: the first piece of this budget, or its meter waited PROGRESS_FRAMES frames.
-         * @return 0 when it may not run, else @p least at the fewest.
-         */
-        uint64_t fitting(double left, const CostFit& fit, uint64_t least, bool must) const;
 
         /// @p name's report, made at its first turn.
         Report& reportOf(const char* name);

@@ -30,6 +30,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,
@@ -80,6 +81,7 @@
           ],
           "blocksPointer": false,
           "clipChildren": false,
+          "fit": "None",
           "opacity": 1.0,
           "pivot": [
             0.5,

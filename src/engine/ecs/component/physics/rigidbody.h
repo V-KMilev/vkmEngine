@@ -50,6 +50,7 @@ struct Rigidbody {
     glm::vec3 tickPosition = {0.0f, 0.0f, 0.0f};        ///< Where the last live tick left the body, in world space. A Kinematic body's velocity is measured from here. Not saved.
     glm::quat tickRotation = {1.0f, 0.0f, 0.0f, 0.0f};  ///< The rotation there.
     bool      tickPosed    = false;                     ///< Whether the two hold a pose. False before the first tick and after markTeleport().
+    glm::vec3 tickVelocity = {0.0f, 0.0f, 0.0f};        ///< Its linearVelocity as the last tick left it: what it has more as the next begins, the game gave it. Not saved.
     uint8_t   teleports    = 0;                         ///< How many times markTeleport() was called, counting round. It travels, so every end draws the jump as a cut. Not saved.
     bool      couldMove    = false;                     ///< Whether a tick has run the body while it was not Static, so it may no longer stand where its file has it. Not saved.
 
@@ -58,7 +59,7 @@ struct Rigidbody {
     EntityId  supportBody{};                       ///< In the last tick, the body whose contact normal points up the most, triggers aside. Null when nothing touched it.
     glm::vec3 supportNormal = {0.0f, 1.0f, 0.0f};  ///< The normal of that contact, pointing into this body. World up when nothing touched it.
 
-    glm::vec3 blockNormal = {0.0f, 1.0f, 0.0f};  ///< The most level normal among the contacts, which is of what blocks its way. World up when nothing touched it.
+    glm::vec3 blockNormal = {0.0f, 1.0f, 0.0f};  ///< The most level normal among the contacts, but for a loose body that lies on it: of what blocks its way. World up when nothing does.
 
     /**
      * @brief Wake a body and count its rest from zero.
@@ -127,7 +128,7 @@ VKM_REFLECT_BEGIN(::Vkm::Engine::Rigidbody)
     VKM_F(restitution, 0.0f, 1.0f, "Bounciness")
     VKM_F(friction, 0.0f, 2.0f, "How it grips what it slides on")
     VKM_F(surfaceVelocity, -Vkm::Physics::MAX_SPEED, Vkm::Physics::MAX_SPEED, "How fast its surface runs along itself, in its own axes, as a belt's: it carries what lies on it")
-    VKM_F(gravityScale, 0.0f, 2.0f, "Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out")
+    VKM_F(gravityScale, 0.0f, 3.0f, "Multiplies the world's gravity: 0 floats; a pull past vkmPhysics' MAX_ACCELERATION leaves it out")
     VKM_F(layer, "The layer it is on, one bit; None collides with nothing")
     VKM_F(collidesWith, "A pair collides only if each is in the other's layers")
     VKM_F(freezeRotation, "Contacts never turn it")

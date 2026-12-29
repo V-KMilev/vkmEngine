@@ -22,6 +22,7 @@ out float vHandedness;        ///< The fragment rebuilds B from it.
 flat out uint vViewmodel;     ///< Drawn through the viewmodel projection: its lights are found by vWorldPos.
 flat out uint vFade;          ///< How the eye's draw fades it (fade.glsl).
 flat out uint vLandsOn;       ///< Which decals land on it (objectLandsOn).
+flat out vec3 vTint;          ///< What its albedo is multiplied by (objectColor).
 #ifdef BAKED
 out vec2      vLightmapUV;    ///< Where in its lightmap page.
 flat out int  vLightmapPage;  ///< Which page, -1 for none.
@@ -61,6 +62,7 @@ void main() {
     vViewmodel = instanceIsViewmodel() ? 1u : 0u;
     vFade      = instanceFade();
     vLandsOn   = objectLandsOn(instanceObject());
+    vTint      = objectColor(instanceObject());
 
 #ifdef BAKED
     vLightmapUV   = vec2(0.0);

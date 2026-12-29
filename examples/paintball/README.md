@@ -175,15 +175,14 @@ walk->jumpRequested  = free && pressed("Jump") && !prone;
 get<Transform>().rotation = level(command().view);
 ```
 
-On the server `axis`, `held` and `pressed` read the command the player sent, so the server moves each player as they asked. `wantedStance` asks the controller for a stance, and `stance` says how it holds itself, lower while a roof leaves no room to rise; `inStance` picks the speed for it. The toggle reads `prone`, this tick's `stance`, which the prediction rolls back with the body, so a replayed tick toggles as the first did. `slideRequested` asks for a slide, which the controller starts only on the ground and crouched, at its `slideSpeed`; the ground's grip slows it, steering turns it a little, and it ends once it is no faster than the walk asked, or as Crouch is let go. `Moves`, predicted like `Ammo`, holds the next slide back a second from a slide's end, and says when the body has got down or up. Each tick the eye eases to the height of the stance, standing, crouched, in a slide or prone, and getting down or up it takes `proneTime`, as the body does. `Moves` keeps that height, so a shot leaves from it at every end, whatever its frame rate, and a frame draws the eye carried on from the last tick as the next would carry it, as the engine draws a body. Prone, only the head and shoulders are in the capsule: the legs reach back out of it, so a ball strikes the capsule, and the legs can pass into a wall behind.
+On the server `axis`, `held` and `pressed` read the command the player sent, so the server moves each player as they asked. `wantedStance` asks the controller for a stance, and `stance` says how it holds itself, lower while a roof leaves no room to rise; `inStance` picks the speed for it. The toggle reads `prone`, this tick's `stance`, which the prediction rolls back with the body, so a replayed tick toggles as the first did. `slideRequested` asks for a slide, which the controller starts only on the ground and crouched, at its `slideSpeed`; the ground's grip slows it, steering turns it a little, and it ends once it is no faster than the walk asked, or as Crouch is let go. `Moves`, predicted like `Ammo`, holds the next slide back a second from a slide's end, and says when the body has got down or up. The `CharacterEye` on the `Eye` lowers it with the stance, and every shot leaves from where it is in the tick. `Runner` adds what is this game's own: a slide lowers it by `slideDrop` more, and to prone or up from it, it takes `proneTime`, as the body does. Prone, only the head and shoulders are in the capsule: the legs reach back out of it, so a ball strikes the capsule, and the legs can pass into a wall behind.
 
-Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones and those of a player who is out, which hold the marker their own way. It fades with the clips, so the arms never snap. The last hit throws the body back once, and when the `Animator` says that this clip has `ended`, the body stands with a hand up until it is back in:
+Every end poses the body by the speed it moves at, which for the others is the server's, and by its stance, so they run, slide, crouch and crawl as they are seen to. `overlayPose` lays the hold clip's arms over every clip but the prone ones and those of a player who is out, which hold the marker their own way. It fades with the clips, so the arms never snap. The last hit throws the body back once, and as that clip runs out the body stands with a hand up until it is back in:
 
 <!-- snippet: src/runner.cpp -->
 ```cpp
 overlayPose(bare ? AnimationClipHandle{} : AnimationClipHandle{hold}, fade);
-if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
-else if (out)            playAnimation(handUp, fade);
+if (out)                 playAnimationThen(putOut, handUp, fade);
 else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
 else if (walk.airborne)  playAnimation(fall, fade);
 else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);
@@ -282,8 +281,7 @@ A press sends a ball off, and what it hits is settled as it flies: it strikes wh
 ```cpp
 // A tick that is run again takes its round again, and its ball is in the air already.
 if (isReplaying()) return;
-Runner* runner = findBehavior<Runner>(entity());
-const Shot fired{runner ? runner->eyeAtTick() : worldPosition(findPart(EYE)), aim() * speed};
+const Shot fired{worldPosition(findPart(EYE)), aim() * speed};
 fly(fired, isAuthority() ? count(fired) : 0);
 // Its player sees and hears a press at once, at their own end.
 if (!isMine()) return;
@@ -377,7 +375,7 @@ keepNewest(splatted, SPLATS);
 if (Decal* stain = tryGet<Decal>(findPartWith<Decal>(splatted))) stain->color = glm::vec3(m_paint);
 ```
 
-An end keeps `SPLATS` of them, 3,000: one more takes the oldest away (`keepNewest`). A player struck whom this end does not hold has nowhere to wear the paint, and lays none. Each player's jersey and outline are set to their paint every frame, the outline dimmed while out and pulsing white while protected.
+An end keeps `SPLATS` of them, 3,000: one more takes the oldest away (`keepNewest`). A player struck whom this end does not hold has nowhere to wear the paint, and lays none. Each player's jersey, balls and outline are set to the color of their paint every frame (`Mesh::color`, from the Marker's `palette`), so the four paints share one white material for each. The outline is dimmed while out and pulses white while protected.
 
 More in [what replicates](../../docs/net/using.md#what-replicates), [decals](../../docs/render/using.md#decals), [particles](../../docs/particle.md), [outlines](../../docs/render/using.md#outlines) and [behavior](../../docs/script/using.md#behavior).
 
@@ -454,7 +452,7 @@ setHidden(findPart("Scores"), !scores);
 setHidden(findPart("Game"), scores);
 ```
 
-The feed is worked out at each end: a `CountWatch` on each player's `outs` says when they went out, and `paintedBy` whose ball it was. Each line ends at the edge: the words before the last name are placed by how wide that name is drawn (`measureText`). Offline the score shows the targets down, and the clock the time the run has left. The best is a part of its own, which shows only then, and the hits left are hidden. The paints are linear in the world, and the UI blends in display space, so the HUD converts each one (`shownColor`). It has no panels: its words are shadowed, over a faint shade at the top and the foot, so they read over the sky.
+The feed is worked out at each end: a `CountWatch` on each player's `outs` says when they went out, and `paintedBy` whose ball it was. Each line is a row as wide as its words, held at its right end ([size from the content](../../docs/ui/using.md#layout)), so it ends at the edge whatever the names are. Offline the score shows the targets down, and the clock the time the run has left. The best is a part of its own, which shows only then, and the hits left are hidden. The paints are linear in the world, and the UI blends in display space, so the HUD converts each one (`shownColor`). It has no panels: its words are shadowed, over a faint shade at the top and the foot, so they read over the sky.
 
 More in [the component model](../../docs/ui/using.md#the-component-model) and [text](../../docs/ui/using.md#text).
 

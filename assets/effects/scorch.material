@@ -1,8 +1,8 @@
 {
   "albedo": [
-    0.8,
-    0.05,
-    0.04,
+    1.0,
+    1.0,
+    1.0,
     1.0
   ],
   "alphaCutoff": 0.5,
@@ -14,8 +14,8 @@
   ],
   "attenuationDistance": 1.0,
   "boxMapping": 0.0,
-  "clearcoat": 1.0,
-  "clearcoatRoughness": 0.04,
+  "clearcoat": 0.0,
+  "clearcoatRoughness": 0.0,
   "doubleSided": false,
   "emission": [
     0.0,
@@ -26,18 +26,18 @@
   "ior": 1.5,
   "metallic": 0.0,
   "normalScale": 1.0,
-  "roughness": 0.3,
+  "roughness": 0.95,
   "sheenColor": [
     0.0,
     0.0,
     0.0
   ],
   "sheenRoughness": 0.3,
-  "subsurface": 0.35,
+  "subsurface": 0.0,
   "subsurfaceColor": [
-    0.8,
-    0.05,
-    0.04
+    1.0,
+    1.0,
+    1.0
   ],
   "thicknessFactor": 0.0,
   "transmission": 0.0,
@@ -49,5 +49,8 @@
   "uvScale": [
     1.0,
     1.0
-  ]
+  ],
+  "textures": {
+    "albedo": "assets/effects/scorch.png"
+  }
 }

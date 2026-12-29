@@ -64,9 +64,9 @@ class EndView : public Engine::Behavior<EndView> {
 VKM_BEHAVIOR(::Town::Menus)
     VKM_F(click, "Played as any button is clicked")
     VKM_F(endAfter, 0.0f, 30.0f, "Seconds the last level shows lit before the end screen")
-    VKM_F(gold, "The color of a gold medal's word")
-    VKM_F(silver, "The color of a silver medal's word")
-    VKM_F(bronze, "The color of a bronze medal's word")
+    VKM_F_COLOR(gold, "The color of a gold medal's word")
+    VKM_F_COLOR(silver, "The color of a silver medal's word")
+    VKM_F_COLOR(bronze, "The color of a bronze medal's word")
     VKM_F(levels, "The town's levels in the order a run plays them")
 VKM_REFLECT_END()
 

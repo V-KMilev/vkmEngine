@@ -35,7 +35,7 @@ float roundingAt(const glm::vec3& point) {
 
 } // namespace
 
-TEST("ScreenView gives the ray through a window point and where a world point lands on a canvas") {
+TEST("ScreenView gives where a world point lands on a canvas and the ray back, as well far from the world's origin") {
     World frame;
     // 200 by 100, at 40 to the right and 20 down in the window.
     frame.chrome.viewport = {40, 20, 200, 100};
@@ -66,38 +66,20 @@ TEST("ScreenView gives the ray through a window point and where a world point la
     CHECK(view.toCanvas({1.0f, 0.0f, 0.0f}, canvas)->x > 51.0f);
     CHECK(!view.toCanvas({0.0f, 0.0f, 20.0f}, canvas).has_value());
 
-    // The ray through the spot where a point lands passes through the point.
-    const glm::vec3 lamp(2.0f, 1.5f, -3.0f);
-    const glm::vec2 placed = *view.toCanvas(lamp, canvas) * 2.0f + glm::vec2(40.0f, 20.0f);
-    const auto ray = view.rayThrough(placed);
-    REQUIRE(ray.has_value());
-    CHECK(missOf(*ray, lamp) <= roundingAt(lamp));
-}
-
-TEST("the ray through the spot where a point lands passes it within rounding, near the far plane and in a corner, 10 km from the world's origin as at it") {
+    const Camera lens;
+    const float up   = std::tan(lens.fovY / 2.0f);
+    const float side = 2.0f * up;
     for (const float out : {0.0f, 10000.0f}) {
-        World frame;
-        frame.chrome.viewport = {40, 20, 200, 100};
-        const EntityId eye = frame.scene.createEntity();
-        Transform pose;
-        pose.position = {out, 0.0f, 10.0f};
-        frame.scene.add(eye, pose);
-        frame.scene.add(eye, Camera{});
-        const ScreenView view = ScreenView::of(frame);
-        REQUIRE(view.valid());
-        // A canvas pixel is a screen pixel.
-        UICanvas canvas;
-        canvas.referenceHeight = 100.0f;
-
-        const Camera lens;
-        const float up   = std::tan(lens.fovY / 2.0f);
-        const float side = 2.0f * up;
+        pose.position.x = out;
+        frame.scene.get<Transform>(eye) = pose;
+        const ScreenView from = ScreenView::of(frame);
+        // In the middle and in two corners, close by and near the far plane.
         float worst = 0.0f;
         for (const float depth : {1.0f, 0.9f * lens.zFar}) {
             for (const glm::vec2 at : {glm::vec2(0.0f), glm::vec2(0.95f), glm::vec2(-0.95f, 0.95f)}) {
                 const glm::vec3 point = pose.position + glm::vec3(at.x * side, at.y * up, -1.0f) * depth;
-                const glm::vec2 spot = *view.toCanvas(point, canvas) + glm::vec2(40.0f, 20.0f);
-                const auto ray = view.rayThrough(spot);
+                const glm::vec2 spot = *from.toCanvas(point, canvas) * 2.0f + glm::vec2(40.0f, 20.0f);
+                const auto ray = from.rayThrough(spot);
                 REQUIRE(ray.has_value());
                 worst = std::max(worst, missOf(*ray, point) / roundingAt(point));
             }

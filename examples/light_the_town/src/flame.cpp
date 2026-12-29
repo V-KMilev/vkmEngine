@@ -29,7 +29,7 @@ void Flame::onStart() {
 
 void Flame::onFixedUpdate(float dt) {
     const Walker* walker = findBehavior<Walker>();
-    if (!walker || isCovered()) return;
+    if (!walker) return;
     const EntityId fire   = findPart("Fire");
     const bool     wasOut = m_left <= 0.0f;
 

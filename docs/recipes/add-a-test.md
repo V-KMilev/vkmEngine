@@ -8,8 +8,8 @@ The example is the test of the camera that follows a player: `tests/camera/follo
 
 <!-- snippet: ../../tests/camera/follow.cpp -->
 ```cpp
-TEST("a follow camera stays where it is while the world stands still, and with no target") {
-    World world;
+TEST("a follow camera stands behind its target, a wall between them pulls it in short of the wall, and once clear it eases back out") {
+    Game game;
 ```
 
 It goes to `tests/<area>/<topic>.cpp`. The area is the folder of the code that it is about, and becomes the test's label.
@@ -41,7 +41,7 @@ Test the edges too: none, one, the largest, and the value that turns the feature
 **4. Watch it fail.** Run it by name, with the change and then without it:
 
 ```bash
-./build/bin/vkm_engine_tests "camera: a follow camera stays where it is while the world stands still, and with no target"
+./build/bin/vkm_engine_tests "camera: a follow camera stands behind its target, a wall between them pulls it in short of the wall, and once clear it eases back out"
 ```
 
 A test that passes without your change tests something else. Break the code on purpose, see the test fail, and put the code back.

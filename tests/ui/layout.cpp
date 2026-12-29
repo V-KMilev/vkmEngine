@@ -1,23 +1,32 @@
 // Where each element lands, what each quad carries and the order they are drawn in.
 
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "core/cursor_asks.h"
 #include "core/frame/arrival/scene_change.h"
-#include "debug/draw/debug_draw.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/component/ui/ui_button.h"
+#include "ecs/component/ui/ui_canvas.h"
 #include "ecs/component/ui/ui_image.h"
+#include "ecs/component/ui/ui_key_binding.h"
+#include "ecs/component/ui/ui_scroll.h"
+#include "ecs/component/ui/ui_stack.h"
 #include "ecs/component/ui/ui_text.h"
 #include "resource/asset/texture_asset.h"
 #include "system/ui/text_layout.h"
 
 #include "harness/check.h"
+#include "harness/scratch.h"
 #include "harness/screen.h"
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
+using namespace Vkm::Platform;
 
 namespace {
 
@@ -147,21 +156,19 @@ TEST("an image's tint, corners, border, gradient and picture reach the draw, sca
     }
 }
 
-TEST("text lines up, wraps and kerns as measureText measures it") {
+TEST("text lines up and wraps as it measures, kerned, and in capitals with a sharp s as two letters") {
     Screen screen;
     Scene& scene = screen.scene();
     const EntityId canvas = UI::canvas(scene, "HUD");
     const FontAsset& font = screen.frame.resources.get(screen.frame.resources.findByName<FontAsset>(FONT));
-    auto label = [&](const glm::vec2& at, const glm::vec2& size, UIText text) {
-        const EntityId id = screen.box(canvas, topLeft(at, size));
-        scene.add(id, std::move(text));
-        return id;
-    };
     // Each glyph advances 20 at twice the baked size, and the pair "AV" is pulled 6 together.
     const float width = measureText(font, "AVA", 20.0f, false);
     CHECK(width == 54.0f);
+    CHECK(measureText(font, "stra\u00DFe", 20.0f, true) == measureText(font, "STRASSE", 20.0f, false));
+    CHECK(measureText(font, "stra\u00DFe", 20.0f, false) == 120.0f);
 
-    const EntityId left    = label({100.0f, 100.0f}, {200.0f, 40.0f}, words("AVA"));
+    const EntityId label = screen.box(canvas, topLeft({100.0f, 100.0f}, {200.0f, 40.0f}));
+    scene.add(label, words("AVA"));
     const UIDrawData& draw = screen.show();
     REQUIRE(draw.quads.size() == 3);
     // A glyph's ink starts 2 to the right of its pen. The baseline is 16 under the box's top, and the ink rises 16.
@@ -172,59 +179,48 @@ TEST("text lines up, wraps and kerns as measureText measures it") {
     REQUIRE(draw.commands.size() == 1);
     CHECK(draw.commands[0].font == screen.frame.resources.findByName<FontAsset>(FONT));
 
-    scene.get<UIText>(left).align = UIText::Align::Center;
+    scene.get<UIText>(label).align = UIText::Align::Center;
     screen.show();
     CHECK(draw.quads[0].rect.x == 175.0f);
-    scene.get<UIText>(left).align = UIText::Align::Right;
+    scene.get<UIText>(label).align = UIText::Align::Right;
     screen.show();
     CHECK(draw.quads[0].rect.x == 248.0f);
 
     // In a box 40 high, centered by its height from ascent to descent, which is 20.
-    scene.get<UIText>(left).valign = UIText::VAlign::Middle;
+    scene.get<UIText>(label).valign = UIText::VAlign::Middle;
     screen.show();
     CHECK(draw.quads[0].rect.y == 110.0f);
 
-    // It wraps at the last space that fits, onto a line 24 down. The space draws nothing.
-    UIText wrapped = words("AAAA AAAA");
-    scene.remove<UIText>(left);
-    wrapped.wrap = true;
-    label({100.0f, 100.0f}, {100.0f, 40.0f}, wrapped);
+    // ASS, three glyphs.
+    scene.get<UIText>(label).text     = "a\u00DF";
+    scene.get<UIText>(label).capitals = true;
     screen.show();
-    REQUIRE(draw.quads.size() == 8);
-    CHECK(draw.quads[3].rect.y == 100.0f);
-    CHECK(draw.quads[4].rect == glm::vec4(102.0f, 124.0f, 118.0f, 144.0f));
-}
-
-TEST("text in capitals draws each letter as its capital, the sharp s as two, and aligns and wraps as they measure") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const EntityId canvas = UI::canvas(scene, "HUD");
-    const FontAsset& font = screen.frame.resources.get(screen.frame.resources.findByName<FontAsset>(FONT));
-    CHECK(measureText(font, "stra\u00DFe", 20.0f, true) == measureText(font, "STRASSE", 20.0f, false));
-    CHECK(measureText(font, "stra\u00DFe", 20.0f, false) == 120.0f);
-
-    // ASS, three glyphs, at the right of the box.
-    UIText right = words("a\u00DF", UIText::Align::Right);
-    right.capitals = true;
-    const EntityId first = screen.box(canvas, topLeft({100.0f, 100.0f}, {200.0f, 40.0f}));
-    scene.add(first, right);
-    const UIDrawData& draw = screen.show();
     REQUIRE(draw.quads.size() == 3);
     CHECK(draw.quads[0].rect.x == 242.0f);
 
-    // As written it fits on one line; its capitals AA SSSS do not, and break at the space.
-    UIText wrapped = words("aa \u00DF\u00DF");
-    wrapped.wrap     = true;
-    wrapped.capitals = true;
-    scene.remove<UIText>(first);
-    scene.add(screen.box(canvas, topLeft({100.0f, 100.0f}, {120.0f, 40.0f})), wrapped);
-    screen.show();
-    REQUIRE(draw.quads.size() == 6);
-    CHECK(draw.quads[1].rect.y == 100.0f);
-    CHECK(draw.quads[2].rect == glm::vec4(102.0f, 124.0f, 118.0f, 144.0f));
+    // Each wraps at the last space that fits, onto a line 24 down, and the space draws nothing. The second would fit as it is written, but not as AA SSSS.
+    struct Wrapped {
+        const char* text;
+        bool        capitals;
+        float       width;
+        size_t      firstLine;  ///< Its glyphs on the first line.
+        size_t      glyphs;
+    };
+    for (const Wrapped& row : {Wrapped{"AAAA AAAA", false, 100.0f, 4, 8}, Wrapped{"aa \u00DF\u00DF", true, 120.0f, 2, 6}}) {
+        std::printf("  %s\n", row.text);
+        UIText wrapped = words(row.text);
+        wrapped.wrap     = true;
+        wrapped.capitals = row.capitals;
+        scene.get<UIText>(label) = wrapped;
+        scene.get<UIElement>(label).size.x = row.width;
+        screen.show();
+        REQUIRE(draw.quads.size() == row.glyphs);
+        CHECK(draw.quads[row.firstLine - 1].rect.y == 100.0f);
+        CHECK(draw.quads[row.firstLine].rect == glm::vec4(102.0f, 124.0f, 118.0f, 144.0f));
+    }
 }
 
-TEST("a stack lays its children out in a column or a row, a hidden child closing up") {
+TEST("a stack lays its children out in a column or a row, a hidden child closing up, and gives one its share once") {
     Screen screen;
     Scene& scene = screen.scene();
     const EntityId canvas = UI::canvas(scene, "HUD");
@@ -251,9 +247,77 @@ TEST("a stack lays its children out in a column or a row, a hidden child closing
     screen.show();
     CHECK(screen.rectOf(rows[2]).pos == glm::vec2(100.0f, 150.0f));
     CHECK(screen.rectOf(icons[2]).pos == glm::vec2(165.0f, 700.0f));
+
+    // Half as wide as the row, and as high.
+    UIElement& half = scene.get<UIElement>(icons[1]);
+    half.size         = {0.0f, 0.0f};
+    half.relativeSize = {0.5f, 1.0f};
+    screen.show();
+    CHECK(screen.rectOf(icons[1]).size == glm::vec2(150.0f, 50.0f));
+    CHECK(screen.rectOf(icons[2]).pos == glm::vec2(255.0f, 700.0f));
 }
 
-TEST("opacity multiplies down a subtree, and a hidden or faded-out subtree draws nothing") {
+TEST("an element that fits is as large as its words or its children, with its size around them, in the frame in which they change") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId canvas = UI::canvas(scene, "HUD");
+    using Fit = UIElement::Fit;
+    const auto part = [](Fit fit, const glm::vec2& size, const glm::vec2& share = {0.0f, 0.0f}) {
+        UIElement element = topLeft({0.0f, 0.0f}, size);
+        element.relativeSize = share;
+        element.fit          = fit;
+        return element;
+    };
+
+    // A key in its frame, what it does and a picture, in a row held at its right end. A letter is 20 wide and 20 high.
+    UIElement held = part(Fit::Width, {0.0f, 50.0f});
+    held.anchor.x = 1.0f;
+    held.pivot.x  = 1.0f;
+    const EntityId row  = UI::row(scene, canvas, held, 10.0f);
+    const EntityId key  = screen.image(row, part(Fit::Both, {24.0f, 16.0f}));
+    const EntityId says = screen.box(row, part(Fit::Width, {0.0f, 20.0f}));
+    const EntityId icon = screen.image(row, part(Fit::None, {30.0f, 30.0f}));
+    scene.add(key, UIKeyBinding{"Jump"});
+    scene.add(key, words("", UIText::Align::Center));
+    scene.add(says, words("JUMP"));
+    screen.frame.input.setActions({{"Jump", {InputBinding::key(Key::J)}}});
+    screen.show();
+    CHECK(screen.rectOf(key).size == glm::vec2(44.0f, 36.0f));
+    CHECK(screen.rectOf(says).size == glm::vec2(80.0f, 20.0f));
+    CHECK(screen.rectOf(icon).pos.x == 1890.0f);
+    CHECK(screen.rectOf(row).pos.x == 1746.0f);
+
+    screen.frame.input.setActions({{"Jump", {InputBinding::key(Key::F12)}}});
+    scene.get<UIText>(says).text.clear();
+    screen.show();
+    CHECK(screen.rectOf(key).size.x == 84.0f);
+    CHECK(screen.rectOf(says).size.x == 0.0f);
+    CHECK(screen.rectOf(row).pos.x == 1786.0f);
+
+    // A note in a list that scrolls, an eighth of the screen wide. Ten letters fit into a line of it, and the next line is 24 lower.
+    const EntityId view = screen.box(canvas, part(Fit::None, {0.0f, 50.0f}, {0.125f, 0.0f}));
+    const EntityId list = screen.image(view, part(Fit::Height, {0.0f, 20.0f}, {1.0f, 0.0f}));
+    const EntityId note = screen.image(list, part(Fit::Height, {0.0f, 16.0f}, {1.0f, 0.0f}));
+    const EntityId text = screen.box(note, part(Fit::Height, {-32.0f, 0.0f}, {1.0f, 0.0f}));
+    const EntityId bar  = screen.image(note, part(Fit::None, {4.0f, 0.0f}, {0.0f, 0.5f}));
+    UIText wrapped = words("AAAA AAAA AAAA");
+    wrapped.wrap = true;
+    scene.add(text, wrapped);
+    scene.add(view, UIScroll{});
+    scene.add(list, UIStack{});
+    screen.show();
+    CHECK(screen.rectOf(text).size == glm::vec2(208.0f, 44.0f));
+    CHECK(screen.rectOf(note).size == glm::vec2(240.0f, 60.0f));
+    CHECK(screen.rectOf(bar).size == glm::vec2(4.0f, 30.0f));
+    CHECK(scene.get<UIScroll>(view).range().y == 30.0f);
+
+    const uint64_t before = allocations();
+    screen.show();
+    CHECK(allocations() == before);
+    CHECK(screen.rectOf(note).size.y == 60.0f);
+}
+
+TEST("opacity multiplies down a subtree, and what is hidden or faded out draws nothing and takes no click") {
     Screen screen;
     Scene& scene = screen.scene();
     const EntityId canvas = UI::canvas(scene, "HUD");
@@ -284,41 +348,49 @@ TEST("opacity multiplies down a subtree, and a hidden or faded-out subtree draws
     scene.get<UIElement>(panel).opacity = 0.0f;
     screen.show();
     CHECK(draw.quads.empty());
+
+    // A pausing menu that is hidden frees no cursor either, and is back as it was once it shows.
+    scene.get<UICanvas>(canvas).pausesGame = true;
+    const EntityId button = UI::button(scene, canvas, topLeft({0.0f, 500.0f}, {200.0f, 100.0f}), "");
+    for (const bool hidden : {true, false}) {
+        std::printf("  %s\n", hidden ? "hidden" : "shown");
+        setHidden(scene, canvas, hidden);
+        // A click lands on what the last frame laid out.
+        screen.show();
+        screen.click({100.0f, 550.0f});
+        CHECK(draw.quads.empty() == hidden);
+        CHECK(screen.clicks.empty() == hidden);
+        CHECK(screen.frame.cursor.menu != hidden);
+        CHECK(screen.rectOf(button).size == (hidden ? glm::vec2(0.0f) : glm::vec2(200.0f, 100.0f)));
+    }
 }
 
-TEST("a world on its way in covers the game's screen: its canvases still draw, nothing on them is pressed, and the pointer is taken") {
+TEST("under the splash, or while a world is on its way in, the canvases still draw and nothing on them is pressed") {
     Screen screen;
     Scene& world = screen.scene();
     const glm::vec4 red(1.0f, 0.0f, 0.0f, 1.0f);
     const EntityId hud    = UI::canvas(world, "HUD");
     const EntityId button = UI::button(world, hud, topLeft({0.0f, 0.0f}, {200.0f, 100.0f}), "");
     world.get<UIButton>(button).normalColor = red;
+    const auto checkCovered = [&](const char* cover) {
+        std::printf("  %s\n", cover);
+        screen.clicks.clear();
+        screen.click({100.0f, 50.0f});
+        CHECK(holdsColor(*screen.frame.ui, red));
+        CHECK(screen.clicks.empty());
+        CHECK(screen.frame.input.pointerOverUI());
+    };
     screen.show();
+
+    screen.frame.sceneChange.setSplashCovers(true);
+    checkCovered("the splash");
+    screen.frame.sceneChange.setSplashCovers(false);
+    screen.click({100.0f, 50.0f});
+    CHECK(screen.clicks.size() == 1);
 
     screen.frame.sceneChange.coverUntilReady();
     screen.frame.sceneChange.update(screen.frame);
-    screen.click({100.0f, 50.0f});
-
-    CHECK(holdsColor(*screen.frame.ui, red));
-    CHECK(glyphsIn(*screen.frame.ui) == 0);
-    CHECK(screen.clicks.empty());
-    CHECK(screen.frame.input.pointerOverUI());
-}
-
-TEST("under the splash no canvas is hovered or pressed, though the world beneath is ready, and once it has gone they are") {
-    Screen screen;
-    Scene& world = screen.scene();
-    const EntityId hud = UI::canvas(world, "HUD");
-    UI::button(world, hud, topLeft({0.0f, 0.0f}, {200.0f, 100.0f}), "");
-
-    screen.frame.sceneChange.setSplashShows(true);
-    screen.click({100.0f, 50.0f});
-    CHECK(screen.clicks.empty());
-    CHECK(screen.frame.input.pointerOverUI());
-
-    screen.frame.sceneChange.setSplashShows(false);
-    screen.click({100.0f, 50.0f});
-    CHECK(screen.clicks.size() == 1u);
+    checkCovered("a world on its way in");
 }
 
 TEST("the game's screen is not laid out over a view the host has taken from it") {
@@ -334,4 +406,33 @@ TEST("the game's screen is not laid out over a view the host has taken from it")
     CHECK(!holdsColor(screen.show(), red));
     screen.frame.chrome.viewTaken = false;
     CHECK(holdsColor(screen.show(), red));
+}
+
+TEST("a screen that the host keeps faint draws at a quarter under the others, and stops the pointer only for the host to ask") {
+    Screen screen;
+    Scene& scene = screen.scene();
+    const EntityId hud  = UI::canvas(scene, "HUD");
+    const EntityId menu = UI::canvas(scene, "Menu", 1);
+    scene.get<UICanvas>(menu).pausesGame = true;
+    const EntityId score   = screen.image(hud, topLeft({100.0f, 100.0f}, {200.0f, 100.0f}));
+    const EntityId play    = screen.image(menu, topLeft({200.0f, 100.0f}, {200.0f, 100.0f}));
+    const UIDrawData& draw = screen.show();
+    // The menu hides the HUD that it is over.
+    CHECK(draw.quads.size() == 1);
+
+    screen.frame.chrome.faintScreens = {menu};
+    screen.show();
+    REQUIRE(draw.quads.size() == 2);
+    CHECK(draw.quads[0].top.w == 0.25f);
+    CHECK(draw.quads[1].top.w == 1.0f);
+    CHECK(screen.rectOf(play).pos == glm::vec2(200.0f, 100.0f));
+
+    screen.pointAt({350.0f, 150.0f});
+    screen.show();
+    CHECK(!draw.pointerTarget);
+    CHECK(draw.faintTarget == play);
+    // Where the two overlap.
+    screen.pointAt({250.0f, 150.0f});
+    screen.show();
+    CHECK(draw.pointerTarget == score);
 }

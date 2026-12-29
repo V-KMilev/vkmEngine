@@ -6,13 +6,13 @@
 
 #include <nlohmann/json.hpp>
 
-#include "actions/copy_parent.h"
 #include "actions/edit_actions.h"
 #include "actions/entity_copy.h"
 #include "core/frame_context.h"
 #include "ecs/component/prefab/prefab_instance.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
+#include "ecs/prefab_instances.h"
 #include "ecs/scene.h"
 #include "editor_core_context.h"
 #include "editor_state.h"
@@ -30,13 +30,17 @@ namespace Vkm::Engine::EditorActions {
 
 namespace {
 
-// The inside of a prefab instance is left out, because its file builds it again.
+// The parts of a prefab instance are left out, because its file builds them again.
 void listSubtree(const Scene& scene, EntityId root, std::vector<EntityId>& out) {
     const size_t first = out.size();
     out.push_back(root);
     for (size_t i = first; i < out.size(); ++i) {
-        if (scene.has<PrefabInstance>(out[i])) continue;
-        HierarchyOperations::forEachChild(scene, out[i], [&](EntityId child) { out.push_back(child); });
+        if (scene.has<PrefabInstance>(out[i])) {
+            const std::vector<EntityId> added = Prefab::instanceEntities(scene, out[i]).added;
+            out.insert(out.end(), added.begin(), added.end());
+        } else {
+            HierarchyOperations::forEachChild(scene, out[i], [&](EntityId child) { out.push_back(child); });
+        }
     }
 }
 
@@ -99,7 +103,7 @@ void paste(EditorCoreContext& ec) {
     std::vector<EntityId> pasted;
     for (const auto& [place, wasUnder] : clip->roots) {
         const EntityId root   = made[place];
-        const EntityId parent = sameWorld ? copyParent(scene, wasUnder) : EntityId{};
+        const EntityId parent = sameWorld && scene.isAlive(wasUnder) ? wasUnder : EntityId{};
         if (Transform* pose = scene.tryGet<Transform>(root)) {
             *pose = HierarchyOperations::localTransformUnder(scene, parent, *pose);
         }

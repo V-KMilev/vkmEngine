@@ -27,7 +27,7 @@ namespace Vkm::Engine {
     X(SSBOBindingPoints,      STRIP_POINTS,          4,  SSBO_STRIP_POINTS,                   Particle strip points: trails)                                              \
     X(SSBOBindingPoints,      SKIN_PALETTE,          5,  SSBO_SKIN_PALETTE,                   Every skinned item palette end to end)                                      \
     X(SSBOBindingPoints,      INSTANCE_SKIN_BASE,    6,  SSBO_INSTANCE_SKIN_BASE,             Per object: its first bone in SKIN_PALETTE)                                 \
-    X(SSBOBindingPoints,      INSTANCE_FLAGS,        7,  SSBO_INSTANCE_FLAGS,                 Per object: how the eye draws it (shaders/opengl/include/viewmodel.glsl))   \
+    X(SSBOBindingPoints,      INSTANCE_LOOKS,        7,  SSBO_INSTANCE_LOOKS,                 Per object: its flags and its color (shaders/opengl/include/objects.glsl))  \
     X(SSBOBindingPoints,      INSTANCE_LIGHTMAP,     8,  SSBO_INSTANCE_LIGHTMAP,              Per object: lightmap page and place (shaders/opengl/include/lightmap.glsl)) \
     X(SSBOBindingPoints,      SWELL,                 9,  SSBO_SWELL,                          The swell grids and their foam - read by the wave vertices)                 \
     X(SSBOBindingPoints,      INSTANCE_MODELS,       10, SSBO_INSTANCE_MODELS,                Per object: its model matrix)                                               \

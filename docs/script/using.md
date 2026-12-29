@@ -42,7 +42,7 @@ VKM_BEHAVIOR(::Game::Crate)
 VKM_REFLECT_END()
 ```
 
-A row takes the field alone, the field and a tip, or the field, a range and a tip. The inspector keeps the value in the range and shows the tip over the row, so the tip is the field's description and the class needs no comment for it. A field whose name ends in `color` gets a color picker: a `glm::vec3` holds light, as a lamp's color does, and a `glm::vec4` a color of the UI ([colors](../ui/using.md#the-component-model)). A field without a row is runtime state: it is not saved, shown or copied. A behavior with nothing to tune still needs the block, without rows.
+A row takes the field alone, the field and a tip, or the field, a range and a tip. The inspector keeps the value in the range and shows the tip over the row, so the tip is the field's description and the class needs no comment for it. A number with the range 0 to 1 is a slider. A field whose name ends in `color` gets a color picker: a `glm::vec3` holds light, as a lamp's color does, and a `glm::vec4` a color of the UI ([colors](../ui/using.md#the-component-model)). `VKM_F_COLOR(name, "tip")` gives one to a color of any other name, and to a list of colors. A field without a row is runtime state: it is not saved, shown or copied. A behavior with nothing to tune still needs the block, without rows.
 
 **Registering it.** The block registers the behavior, so `src/module.cpp` names none of them. A behavior whose header no `.cpp` includes is not compiled, and so not registered.
 
@@ -117,17 +117,21 @@ Before writing a second behavior, read [Time and pause](#time-and-pause).
 
 ## Fields
 
-One block serves the inspector, saving, copying and hot reload. A field may be a `float`, `int`, `bool`, `std::string`, a glm vector or quaternion, a `VKM_ENUM_NAMES` enum, an `AssetRef<Asset>`, a `PrefabRef`, a `VKM_REFLECT`-ed struct, or a `std::vector` of any of them; anything else is a compile error that says so. A list is saved as a JSON array, as a component's is; its row's range and tip apply to each element, and the inspector adds and removes elements. A field with the name of one of the behavior's calls, such as `axis` or `camera`, hides that call in your class, so give the field another name.
+One block serves the inspector, saving, copying and hot reload. A field may be a `float`, `int`, `bool`, `std::string`, a glm vector or quaternion, a `VKM_ENUM_NAMES` enum, an `EntityId`, an `AssetRef<Asset>`, a `PrefabRef`, a `VKM_REFLECT`-ed struct, or a `std::vector` of any of them; anything else is a compile error that says so. A list is saved as a JSON array, as a component's is; its row's range and tip apply to each element, and the inspector adds and removes elements. A field with the name of one of the behavior's calls, such as `axis` or `camera`, hides that call in your class, so give the field another name.
 
 **An asset is an `AssetRef<Asset>`** (`resource/asset_ref.h`), never a string. The asset loads with the scene, and the field is its handle, as in `playSound(thud)` and `resources().tryGet(thud)`. An empty one names no asset, and `tryGet` gives null for it. A name for which there is no file is kept, so a save writes it back. **A prefab is a `PrefabRef`** (`io/scene/prefab_ref.h`), its path in the project, which `instantiate` takes. An empty one makes nothing, and the log says so. What a spawn of it uses loads with the scene too, so the first spawn reads no file. A prefab that only your code names loads at its first spawn.
+
+**Another thing of the level is an `EntityId`,** such as the door that a lever opens. Pick it in the inspector, or drag its row from the Hierarchy onto the field. With none picked, and once the entity is gone, `findBehavior` and `tryGet` give null for it:
+
+```cpp
+if (Door* door = findBehavior<Door>(opens)) door->open();
+```
+
+**Each instance of a prefab can have values of its own** ([overrides](../io/using.md#per-instance-overrides)). In the prefab itself an `EntityId` names a part of the prefab, and in an instance anything in the scene. An instance that your code makes begins with the prefab's values, so your code also sets what lies outside it.
 
 ### Where your types live
 
 **In your own namespace, never in `Vkm::Engine`.** A behavior is known by its class name alone, so a module with two behaviors of one name is refused, even when their namespaces differ. **A header names the engine as `Engine::`**, through `namespace Engine = Vkm::Engine;` inside your namespace, and never says `using namespace`, which would open the engine's names in every file that includes it. **A `.cpp` says `using namespace Vkm::Engine;`** after its includes.
-
-### Authored fields inside a prefab instance
-
-Every instance of a prefab has the prefab's values in its behaviors' fields. To change one, edit the prefab.
 
 ## Time and pause
 
@@ -147,7 +151,7 @@ Three tick hooks, two timelines:
 6. **Within a frame `onUpdate` runs before `onRealtimeUpdate`**, and both see the same press: put a toggle in one of them.
 7. **In `onUpdate` a moving body, or what an `Animation` moves, stands where the frame draws it**, a little past its last tick, so a camera that follows it is smooth ([physics](../physics/inside.md#drawn-between-ticks)). Steer a body in `onFixedUpdate`.
 8. **`clock()` is the game's clock.** It has `setPaused()`, `setTimeScale()` and `requestStep()`, and `isStopped()` says whether a pause, a menu or a time scale of 0 stops the game's time. The game's pause and the editor's are two: resuming one never resumes the other.
-9. **The world already runs under the splash and the loading screen**, so it is moving when they lift. Count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now.
+9. **A world played alone begins as the player first sees it.** Its behaviors start behind the splash or the loading screen and run one frame there, as the loading waits for what they ask for. Then its time stands still until the screen begins to lift. In a network session the world is the server's and runs on behind the screen, so count a timer that the player must see by `playTime()`: the world's seconds since the player first saw it, 0 until then and before the editor's Play, and again from 0 in each new world. In a network game each player's computer counts its own, so a clock that all share goes by [`worldTime()`](../net/using.md#predicted-state). `isCovered()` says whether a screen covers the world now. `onRealtimeUpdate` runs there too, as behind a pause, so an opening that it plays asks that first.
 
 Not supported: per-entity time scales, a nested pause stack, pausing single systems, behaviors in Edit mode.
 
@@ -245,7 +249,7 @@ For a loop over many things, `Vkm::Platform::parallelFor(count, fn)` shares the 
 
 ## The gameplay module
 
-The engine holds no gameplay: **the project brings its code**, built into `game.dll` / `libgame.so` in its own `bin/` ([building](../tools/building.md#build-and-run)). The editor, the runtime and the server load it the same way. A module has up to three functions that they call (`system/script/module/module_entry.h`). `VKM_GAME_MODULE()` writes the two that are required. A networked game writes the third itself, marked `VKM_MODULE_ENTRY`:
+The engine holds no gameplay: **the project brings its code**, built into `game.dll` / `libgame.so` in its own `bin/` ([building](../tools/building.md#build-and-run)). The shared libraries of others that it uses lie beside it ([Bring a library](../recipes/bring-a-library.md)). The editor, the runtime and the server load it the same way. A module has up to three functions that they call (`system/script/module/module_entry.h`). `VKM_GAME_MODULE()` writes the two that are required. A networked game writes the third itself, marked `VKM_MODULE_ENTRY`:
 
 | Entry | Required? | Purpose |
 |-------|-----------|---------|

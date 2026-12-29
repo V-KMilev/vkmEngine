@@ -220,17 +220,6 @@ EntityId everything(Scene& scene, ResourceManager& r) {
     const EntityId lamp = addLamp(scene, {2.0f, 1.5f, 2.0f}, glm::vec3(1.0f, 0.8f, 0.6f), 10.0f, 6.0f);
     scene.get<Light>(lamp).shadows = LightShadows::Live;
 
-    const EntityId stain = scene.createEntity();
-    Transform down;
-    down.position = {1.0f, 0.0f, 2.0f};
-    down.rotation = glm::quatLookAt(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
-    down.scale    = {1.0f, 1.0f, 0.4f};
-    scene.add(stain, down);
-    Decal decal;
-    decal.material = material(r, "test:paint", {0.9f, 0.9f, 0.2f});
-    decal.landsOn  = LandsOn::All;
-    scene.add(stain, decal);
-
     const auto emit = [&](ParticleBlend blend, ParticleRender render, const glm::vec3& at) {
         const EntityId from = scene.createEntity();
         Transform pose;
@@ -267,6 +256,7 @@ EntityId everything(Scene& scene, ResourceManager& r) {
 
 TEST("every program a pass draws content with or a bake runs is drawn before a world first shows, every pass a setting turns on, fog and the procedural sky's among them though the world has no sky, but the chrome's and an editor's") {
     Screen screen;
+    screen.drawStandIns();
     screen.scene().environment().sky.procedural = false;
     REQUIRE(screen.scene().environment().sky.hdrPath.empty());
     screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
@@ -309,35 +299,60 @@ TEST("every program a pass draws content with or a bake runs is drawn before a w
     CHECK(missed.empty());
 }
 
-TEST("the frames before a world first shows are black as they draw the stand-ins") {
+TEST("frames are black until a world first shows, and never as its settings change in play") {
+    // With no camera the menu is all there is. It is over the whole frame, so a frame that lost it is dark.
     Screen screen;
-    yard(screen.scene(), screen.resources());
-    const GLStandIns& standIns = screen.gl().standIns();
-    bool  owing     = true;  // as the frame began
-    int   owed      = 0;     // frames begun owing the stand-ins
-    float brightest = 0.0f;  // the brightest of them, in levels
-    float shown     = 0.0f;  // the first frame begun owing none
-    const int ended = screen.game().runUntil(MOST, [&](int) {
-        const float seen = luminance(screen.picture().mean());
-        if (!owing) {
-            shown = seen;
-            return true;
-        }
-        ++owed;
-        brightest = std::max(brightest, seen);
-        owing     = standIns.due(screen.graphics().settings());
-        return brightest >= 1.0f;
-    }, 0);
+    screen.drawStandIns();
+    Scene& scene = screen.scene();
+    UIElement all;
+    all.anchor   = {0.0f, 0.0f};
+    all.pivot    = {0.0f, 0.0f};
+    all.position = {0.0f, 0.0f};
+    all.size     = {4000.0f, 1080.0f};
+    UI::panel(scene, UI::canvas(scene, "test:menu"), all, glm::vec4(0.8f, 0.8f, 0.8f, 1.0f));
 
-    std::printf("  %d frames owed the stand-ins, the brightest %.2f levels; the world then %.2f\n", owed, static_cast<double>(brightest), static_cast<double>(shown));
+    const GLStandIns& standIns = screen.gl().standIns();
+    bool owing = true;  // As the frame began.
+    int before = 0;  // Frames begun owing the stand-ins before the menu showed.
+    float brightest = 0.0f;  // The brightest of them, in levels.
+    int changed = 0;  // The first frame begun owing none, after which the samples change.
+    float shown = 0.0f;  // Its light.
+    int after = 0;  // Frames since that owed the stand-ins.
+    float darkest = 255.0f;  // The darkest of them.
+    const int ended = screen.game().runUntil(MOST, [&](int frame) {
+        const float seen = luminance(screen.picture().mean());
+        const bool began = std::exchange(owing, standIns.due(screen.graphics().settings()));
+        if (changed > 0) {
+            if (!owing) return true;
+            ++after;
+            darkest = std::min(darkest, seen);
+            return frame - changed == UNDER_WAY;
+        }
+        if (began) {
+            ++before;
+            brightest = std::max(brightest, seen);
+            return false;
+        }
+        changed = frame;
+        shown   = seen;
+        RenderSettings other = screen.graphics().settings();
+        other.msaaSamples = other.msaaSamples == 4u ? 2u : 4u;
+        screen.graphics().set(other);
+        return false;
+    });
+
+    std::printf("  %d frames before the menu, %d after\n", before, after);
     REQUIRE(ended > 0);
-    CHECK(brightest < 1.0f);
-    REQUIRE(owed > 1);
+    REQUIRE(before > 1);
     REQUIRE(shown > 1.0f);
+    REQUIRE(after > 0);
+    CHECK(brightest < 1.0f);
+    CHECK(darkest >= 0.5f * shown);
 }
 
 TEST("the stand-ins are owed again under settings that change how a pass's programs draw, and under no other") {
     Screen screen;
+    screen.drawStandIns();
     const GLStandIns& standIns = screen.gl().standIns();
     REQUIRE(screen.game().runUntil(MOST, [&](int) { return !standIns.due(screen.graphics().settings()); }, 0) > 0);
     const RenderSettings drawn = screen.graphics().settings();
@@ -374,56 +389,17 @@ TEST("the stand-ins are owed again under settings that change how a pass's progr
     CHECK(!owedUnder([](RenderSettings& s) { s.probeResolution = s.probeResolution == 128u ? 256u : 128u; }));
 }
 
-TEST("a menu with no camera keeps its UI in play as the samples change, which owe the stand-ins again") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    // Over the whole frame, so a frame that lost it is dark.
-    UIElement all;
-    all.anchor   = {0.0f, 0.0f};
-    all.pivot    = {0.0f, 0.0f};
-    all.position = {0.0f, 0.0f};
-    all.size     = {4000.0f, 1080.0f};
-    UI::panel(scene, UI::canvas(scene, "test:menu"), all, glm::vec4(0.8f, 0.8f, 0.8f, 1.0f));
-    const GLStandIns& standIns = screen.gl().standIns();
-    int   changed = 0;     // the frame the samples changed after
-    bool  owing   = true;  // after the frame before
-    float shown   = 0.0f;  // the menu before the change, in levels
-    int   owed    = 0;     // frames after the change that owed the stand-ins
-    int   dark    = 0;     // of them, those that lost the menu
-    screen.play(MOST, [&](int frame) {
-        const bool due   = standIns.due(screen.graphics().settings());
-        const float seen = luminance(screen.picture().mean());
-        if (changed == 0) {
-            // The frame after their last slice shows the menu.
-            const bool past = !owing && !due;
-            owing = due;
-            if (!past) return;
-            shown   = seen;
-            changed = frame;
-            RenderSettings other = screen.graphics().settings();
-            other.msaaSamples = other.msaaSamples == 4u ? 2u : 4u;
-            screen.graphics().set(other);
-            return;
-        }
-        if (due) {
-            ++owed;
-            dark += seen < 0.5f * shown ? 1 : 0;
-        }
-        if (!due || frame - changed == UNDER_WAY) screen.finish();
-    });
-
-    std::printf("  the menu %.2f levels; %d frames of play owed the stand-ins after, %d of them lost it\n", static_cast<double>(shown), owed, dark);
-    REQUIRE(shown > 1.0f);
-    REQUIRE(owed > 0);
-    CHECK(dark == 0);
-}
-
-TEST("a world of every kind of thing draws nothing in play it did not draw behind the loading screen, in the state it drew it in") {
+TEST("play draws nothing for the first time, not even a world's first decal") {
     Arriving arrival;
     Screen& screen = arrival.screen;
+    screen.drawStandIns();
     const Watch watch;
+    constexpr int THROWN  = 8;    // Frames played with the eye still, once the decal is laid.
+    constexpr int CIRCLED = 120;  // Frames played as the eye goes round.
     std::set<Drawn> behind;
     std::set<Drawn> played;
+    std::optional<Rebuilds> rebuilds;
+    std::vector<std::string> rebuilt;
     int lifted = 0;
     EntityId eye;
     arrival.play([] {}, [&] { eye = everything(screen.scene(), screen.resources()); }, [&](int after) {
@@ -434,49 +410,11 @@ TEST("a world of every kind of thing draws nothing in play it did not draw behin
             return false;
         }
         played.insert(frame.begin(), frame.end());
-        // Circles the world, so the eye sees each thing from each side.
-        Transform& pose   = screen.scene().get<Transform>(eye);
-        const float angle = 0.05f * static_cast<float>(after - lifted);
-        pose.position = {6.0f * std::sin(angle), 2.0f, 6.0f * std::cos(angle)};
-        pose.rotation = glm::quatLookAt(glm::normalize(-pose.position), glm::vec3(0.0f, 1.0f, 0.0f));
-        return after - lifted >= 120;
-    });
-    REQUIRE(lifted > 0);
-
-    std::set<Drawn> first;
-    std::set_difference(played.begin(), played.end(), behind.begin(), behind.end(), std::inserter(first, first.end()));
-    for (const Drawn& one : first) std::printf("  first drawn in play: %s, %s\n", one.program.c_str(), one.state.c_str());
-    std::printf("  %zu drawn behind the screen, %zu in play\n", behind.size(), played.size());
-    CHECK(first.empty());
-}
-
-TEST("a world's first decal, laid in play over every kind of thing, draws nothing it did not draw behind the loading screen, in the state it drew it in, and has the driver build no program again") {
-    Arriving arrival;
-    Screen& screen = arrival.screen;
-    const Watch watch;
-    std::set<Drawn> behind;
-    std::set<Drawn> played;
-    std::optional<Rebuilds> rebuilds;
-    int lifted = 0;
-    const auto withoutDecals = [&] {
-        Scene& scene = screen.scene();
-        everything(scene, screen.resources());
-        std::vector<EntityId> decals;
-        scene.forEach<Decal>([&decals](EntityId id, const Decal&) { decals.push_back(id); });
-        for (const EntityId id : decals) scene.destroyEntity(id);
-    };
-    arrival.play([] {}, withoutDecals, [&](int after) {
-        std::set<Drawn> frame = std::exchange(g_drawn, {});
-        if (lifted == 0 && !arrival.covered()) lifted = after;
-        if (lifted == 0) {
-            behind.insert(frame.begin(), frame.end());
-            return false;
-        }
-        played.insert(frame.begin(), frame.end());
-        if (after == lifted) {
+        const int since = after - lifted;
+        Scene& scene    = screen.scene();
+        if (since == 0) {
             // One box over all of it, as paint thrown over everything.
             rebuilds.emplace();
-            Scene& scene = screen.scene();
             const EntityId paint = scene.createEntity();
             Transform over;
             over.position = {0.0f, 0.5f, 0.0f};
@@ -488,20 +426,27 @@ TEST("a world's first decal, laid in play over every kind of thing, draws nothin
             decal.landsOn  = LandsOn::All;
             scene.add(paint, decal);
         }
-        return after - lifted >= 8;
+        if (since < THROWN) return false;
+        if (since == THROWN) {
+            rebuilt = rebuilds->all();
+            rebuilds.reset();
+        }
+        // Round the world, so the eye sees each thing from each side.
+        Transform& pose   = scene.get<Transform>(eye);
+        const float angle = 0.05f * static_cast<float>(since - THROWN);
+        pose.position = {6.0f * std::sin(angle), 2.0f, 6.0f * std::cos(angle)};
+        pose.rotation = glm::quatLookAt(glm::normalize(-pose.position), glm::vec3(0.0f, 1.0f, 0.0f));
+        return since >= THROWN + CIRCLED;
     });
     REQUIRE(lifted > 0);
-    REQUIRE(rebuilds.has_value());
 
-    const auto drawnWith = [&played](const char* define) {
-        return std::count_if(played.begin(), played.end(), [define](const Drawn& one) { return one.program.find(define) != std::string::npos; });
-    };
     std::set<Drawn> first;
     std::set_difference(played.begin(), played.end(), behind.begin(), behind.end(), std::inserter(first, first.end()));
     for (const Drawn& one : first) std::printf("  first drawn in play: %s, %s\n", one.program.c_str(), one.state.c_str());
-    const std::vector<std::string> rebuilt = rebuilds->all();
-    for (const std::string& label : rebuilt) std::printf("  built again: %s\n", label.c_str());
-    CHECK(drawnWith("+DECAL_CELLS") > 0);
+    for (const std::string& label : rebuilt) std::printf("  built again by the driver: %s\n", label.c_str());
+    CHECK(std::any_of(played.begin(), played.end(), [](const Drawn& one) {
+        return one.program.find("+DECAL_CELLS") != std::string::npos;
+    }));
     CHECK(first.empty());
     CHECK(rebuilt.empty());
 }
@@ -518,7 +463,7 @@ void putObject(RenderObjects& objects, uint32_t material, uint32_t mesh) {
     objects.scene.push_back(addDraw(objects, material, mesh));
 }
 
-TEST("a world's warming lists an object for each material and mesh it has, a slice draws as many of them as it is given, and what the world adds after is not owed") {
+TEST("a world's warming draws each of its materials and meshes once, and owes nothing for what comes after") {
     // Five of the seven bring a new material or mesh.
     RenderObjects objects;
     constexpr std::array<std::pair<uint32_t, uint32_t>, 7> looks = {{
@@ -535,12 +480,14 @@ TEST("a world's warming lists an object for each material and mesh it has, a sli
     CHECK(warming.slice(objects, 3).size() == 3u);
     CHECK(warming.left() == 2u);
 
-    // Another world by its serial: the last object owed comes first, the fourth is gone, and one of a new look comes.
+    // Another world by its serial: the last object owed comes first, the fourth is gone, and two of a new look come. One of these is a player's arms, which only the eye sees.
     RenderObjects moved;
     putObject(moved, 1, 3);
     putObject(moved, 9, 9);
     putObject(moved, 1, 1);
-    moved.serial = 5;
+    const uint32_t arms = addDraw(moved, 7, 7);
+    moved.visible = {0, arms};
+    moved.serial  = 5;
     warming.follow(moved);
     REQUIRE(warming.left() == 1u);
     CHECK(warming.slice(moved, 3) == std::vector<uint32_t>{0});
@@ -550,44 +497,26 @@ TEST("a world's warming lists an object for each material and mesh it has, a sli
 
     // Over the same world again, only what was not drawn is owed.
     warming.begin(moved);
-    CHECK(warming.left() == 1u);
+    CHECK(warming.left() == 2u);
     warming.forget();
     CHECK(warming.left() == 0u);
     warming.begin(moved);
+    CHECK(warming.slice(moved, 4) == std::vector<uint32_t>{0, 1, 2, arms});
+
+    // The last object goes, which no list of the frame names.
+    warming.forget();
+    warming.begin(moved);
+    REQUIRE(warming.left() == 4u);
+    moved.visible = {0};
+    moved.draws.resize(arms);
+    moved.allChanged = false;
+    moved.changed.clear();
+    moved.remade.clear();
+    moved.serial = 6;
+    REQUIRE(moved.followsOn(5));
+    warming.follow(moved);
     CHECK(warming.left() == 3u);
-}
-
-TEST("a world's warming lists what only the eye sees too, such as the arms of a first-person game, and nothing in view twice") {
-    RenderObjects objects;
-    putObject(objects, 1, 1);
-    const uint32_t arms = addDraw(objects, 2, 2);
-    objects.visible = {0, arms};
-    objects.serial  = 1;
-    GLWarming warming;
-    warming.begin(objects);
-    REQUIRE(warming.left() == 2u);
-    CHECK(warming.slice(objects, 2) == std::vector<uint32_t>{0, arms});
-}
-
-TEST("a world's warming lists again when the world loses its last object, which no list of the frame names, so no slice reads past the objects") {
-    RenderObjects objects;
-    putObject(objects, 1, 1);
-    putObject(objects, 2, 2);
-    objects.serial = 1;
-    GLWarming warming;
-    warming.begin(objects);
-    REQUIRE(warming.left() == 2u);
-
-    objects.scene.pop_back();
-    objects.draws.resize(1);
-    objects.allChanged = false;
-    objects.changed.clear();
-    objects.remade.clear();
-    objects.serial = 2;
-    REQUIRE(objects.followsOn(1));
-    warming.follow(objects);
-    CHECK(warming.left() == 1u);
-    CHECK(warming.slice(objects, 2) == std::vector<uint32_t>{0});
+    CHECK(warming.slice(moved, 4) == std::vector<uint32_t>{0, 1, 2});
 }
 
 constexpr auto CROWD = static_cast<uint32_t>(12 * PagedArray<glm::mat4>::PAGE);  ///< Twelve pages of objects, 3 MiB of matrices, so they go up over frames a piece at a time.

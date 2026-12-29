@@ -19,7 +19,7 @@ struct ComponentEdit;
 /**
  * @brief Reads and writes the overrides of a prefab instance.
  *
- * An edit that is not recorded as an override is lost when the scene is loaded again. The keys of components and fields are those of SceneSerializer, and not the Inspector's names.
+ * An edit that is not recorded as an override is lost when the scene is loaded again. The keys of components and fields are those of SceneSerializer (PrefabOverride::field), and not the Inspector's names.
  */
 namespace PrefabOverrides {
 
@@ -52,13 +52,19 @@ void revert(EditorCoreContext& ec, EntityId id, const char* component, const std
  * @param ec        As for revert().
  * @param id        The overridden entity.
  * @param component The component's key.
+ * @param prefix    Only the fields whose key begins with it, such as those of one behavior (ComponentSerializer::behaviorPrefix).
  */
-void revertComponent(EditorCoreContext& ec, EntityId id, const char* component);
+void revertComponent(
+    EditorCoreContext& ec,
+    EntityId id,
+    const char* component,
+    const std::string& prefix = {}
+);
 
 /**
  * @brief Remove every override of the instance @p root as one undo step.
  *
- * Those of a component that the prefab no longer has are kept, with a toast.
+ * Those of an entity or a component that the prefab no longer has go too.
  *
  * @param ec   As for revert().
  * @param root The root of the instance. Any other entity is ignored.
@@ -66,9 +72,9 @@ void revertComponent(EditorCoreContext& ec, EntityId id, const char* component);
 void revertAll(EditorCoreContext& ec, EntityId root);
 
 /**
- * @brief Show a toast that a component added to an instance, or removed from it, belongs to the prefab.
+ * @brief Show a toast that a component added to an instance's root or part, or removed from it, belongs to the prefab.
  *
- * Does nothing outside an instance.
+ * Does nothing for any other entity, one that was added to an instance too.
  *
  * @param state     Gets the toast.
  * @param id        The entity that changed.
@@ -86,12 +92,10 @@ void warnComponentIsPrefabs(
 /**
  * @brief Record the fields that @p edit changed as overrides of the instance.
  *
- * The caller pushes the step.
- *
- * Defined in prefab_overrides.cpp for the components of VKM_SCENE_VALUE_COMPONENTS.
+ * Defined in prefab_overrides.cpp for the components of VKM_SCENE_COMPONENTS.
  *
  * @tparam T The component. Its key is sceneKey<T>().
- * @return The undo step, or null when the edit needs an ordinary one: outside an instance, for the Transform of the instance's root, for a component that the prefab does not have, and when no field that can be an override changed.
+ * @return The undo step of the instance's overrides, to go beside the value's own (editStep). Null when nothing was recorded: for an entity that is not of a prefab, for the Transform of the instance's root, for a component or a behavior that the prefab does not have, when a behavior was added or removed, and when no field changed.
  */
 template <typename T>
 std::unique_ptr<Command> record(const ComponentEdit<T>& edit);

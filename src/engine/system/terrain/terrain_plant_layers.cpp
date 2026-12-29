@@ -1,10 +1,10 @@
 #include "system/terrain/terrain_plant_layers.h"
 
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 #include "base/fnv1a.h"
-#include "ecs/component/render/lod.h"
 #include "resource/resource_manager.h"
 
 namespace Vkm::Engine {
@@ -30,11 +30,10 @@ TerrainPlantLayers::Part partOf(
     drawn.local    = part.local;
     drawn.bounds   = mesh.bounds;
     size_t found = 0;
-    for (size_t level = 0; level < PLANT_LEVELS; ++level) {
-        const auto named = static_cast<uint32_t>(level + 1);
-        const MeshHandle handle = resources.findByName<MeshAsset>(LOD::levelName(mesh.name(), named));
-        if (!handle) continue;
-        drawn.levels[found]    = handle;
+    for (size_t level = 0; level < std::min(mesh.levels.size(), PLANT_LEVELS); ++level) {
+        const MeshAsset* coarser = resources.tryGet(mesh.levels[level]);
+        if (!coarser || !std::isfinite(coarser->drawnFrom)) continue;
+        drawn.levels[found]    = mesh.levels[level];
         drawn.diagonals[found] = PLANT_LEVEL_DIAGONALS[level];
         ++found;
     }

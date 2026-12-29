@@ -13,7 +13,6 @@
 
 #include "core/frame/terrain_frame.h"
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "ecs/entity.h"
 #include "resource/asset/material_asset.h"
@@ -400,9 +399,6 @@ class TerrainSystem : public System {
         Tasks                     m_chunkTasks;  ///< The chunks job's.
         Tasks                     m_tileTasks;   ///< The tiles job's.
 
-        MemberJob<TerrainSystem>  m_pages{*this, &TerrainSystem::nextPage, &TerrainSystem::makePage};
-        MemberJob<TerrainSystem>  m_chunks{*this, &TerrainSystem::nextChunk, &TerrainSystem::runChunk};
-        MemberJob<TerrainSystem>  m_tiles{*this, &TerrainSystem::nextTile, &TerrainSystem::runTile};
         FrameLane                 m_lane;  ///< Runs the pages, the chunks, then the tiles.
 };
 

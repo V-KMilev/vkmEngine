@@ -82,7 +82,7 @@ void openAsset(EditorContext& ec, AssetType type, StorageIndex key) {
         if (!placing && terrain.terrain == TerrainHandle{key}) placing = id;
     });
     // No entity in the scene uses this terrain, so place one.
-    if (!placing) placing = EditorActions::createFromAsset(ec, type, key, {});
+    if (!placing) placing = EditorActions::placeAsset(ec, type, key, state.shell.viewAim);
     if (!placing) return;
     state.document.selection.select(placing);
     openTerrain(state, placing);

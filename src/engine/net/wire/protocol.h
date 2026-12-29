@@ -7,7 +7,7 @@
 
 namespace Vkm::Engine {
 
-constexpr uint32_t NET_PROTOCOL = 20;  ///< The number of the protocol this build speaks. A client with another one is refused (Network::Refusal::Protocol).
+constexpr uint32_t NET_PROTOCOL = 21;  ///< The number of the protocol this build speaks. A client with another one is refused (Network::Refusal::Protocol).
 
 constexpr float NET_SNAPSHOT_RATE = 64.0f;  ///< The most snapshots a server sends to one player in a second.
 
@@ -34,6 +34,7 @@ enum class NetMessage : uint8_t {
     Snapshot = 1,  ///< Server to client: what differs in the world from what this client last confirmed.
     World    = 2,  ///< Server to client: load this scene.
     Command  = 3,  ///< Client to server: what the player did, and in which ticks.
+    Declined = 4,  ///< Server to client: the game has no place for this player in its new world. A goodbye follows, which carries no reason.
     Count
 };
 

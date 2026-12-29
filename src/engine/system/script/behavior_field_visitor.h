@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "base/container/storage_index.h"
+#include "ecs/entity.h"
 #include "resource/asset_ref.h"
 #include "base/reflect/field_info.h"
 #include "resource/asset_type.h"
@@ -76,6 +77,7 @@ class BehaviorFieldVisitor {
         virtual void field(const FieldInfo& info, glm::vec4& value)   = 0;
         virtual void field(const FieldInfo& info, glm::quat& value)   = 0;
         virtual void field(const FieldInfo& info, std::string& value) = 0;
+        virtual void field(const FieldInfo& info, EntityId& value)    = 0;
 
         /**
          * @brief Visit an enum field, as an index into the table of its names.

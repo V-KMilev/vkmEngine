@@ -8,6 +8,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "core/clock.h"
+#include "core/frame/body_pose.h"
 #include "base/math/rotation.h"
 #include "debug/error/engine_error_log.h"
 #include "base/profiler.h"
@@ -108,8 +109,8 @@ void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll
     const glm::mat4 rigWorld = HierarchyOperations::bodySpaceOf(scene, rigNode).toWorld;
 
     // The bones are children of the group entity.
-    const EntityId under     = ragdoll.root ? ragdoll.root : self;
-    const glm::mat4 toParent = HierarchyOperations::bodySpaceOf(scene, under).fromWorld;
+    const EntityId under        = ragdoll.root ? ragdoll.root : self;
+    const glm::mat4 parentWorld = HierarchyOperations::bodySpaceOf(scene, under).toWorld;
     warnIfRescaled(scene, self, ragdoll, rigWorld);
 
     ragdoll.held = true;
@@ -129,10 +130,7 @@ void RagdollSystem::poseBones(FrameContext& ctx, EntityId self, Ragdoll& ragdoll
         const glm::mat4 boneWorld = rigWorld * ctx.poses->global()[slice->first + index];
         const glm::mat4 bodyWorld = boneWorld * glm::inverse(bone.bodyFromBone);
 
-        const glm::mat4 bodyLocal = toParent * bodyWorld;
-
-        transform->position = glm::vec3(bodyLocal[3]);
-        transform->rotation = Math::worldRotationOf(bodyLocal);
+        placeAtWorldPose(*transform, parentWorld, glm::vec3(bodyWorld[3]), Math::worldRotationOf(bodyWorld));
         // The physics left the body somewhere else, and the jump must not count as a speed.
         if (!wasPosed) Rigidbody::markTeleport(*body);
         bone.posed = true;

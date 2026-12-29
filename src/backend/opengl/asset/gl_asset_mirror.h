@@ -11,7 +11,6 @@
 #include "vkm_opengl/buffer/stream_ring.h"
 
 #include "core/frame_job.h"
-#include "core/member_job.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -81,8 +80,8 @@ class GLAssetMirror {
          *
          * They run between sync() and endFrame(), outside every pass.
          */
-        FrameJob& uploadsJob() { return m_uploads; }
-        FrameJob& fillsJob()   { return m_fills; }
+        FrameJob uploadsJob() { return {*this, &GLAssetMirror::uploadsNext, &GLAssetMirror::uploadsRun}; }
+        FrameJob fillsJob()   { return {*this, &GLAssetMirror::fillsNext, &GLAssetMirror::fillsRun}; }
 
         /// Where its textures' pixels are, for a picture that is no asset of the graph.
         GLTexturePages&       texturePages()       { return m_pages; }
@@ -569,9 +568,7 @@ class GLAssetMirror {
         mutable GLLayerMaps::Layers m_layerScratch;         ///< What layersOf() answers, kept so that a frame's looks allocate nothing.
         bool                        m_saidDecalLayers = false;  ///< Whether the frame past MOST_LAYERS decal materials was logged.
 
-        const ResourceManager*      m_resources = nullptr;  ///< The graph from a sync() to its endFrame(): the jobs answer none without it.
-        MemberJob<GLAssetMirror>    m_uploads{*this, &GLAssetMirror::uploadsNext, &GLAssetMirror::uploadsRun};
-        MemberJob<GLAssetMirror>    m_fills{*this, &GLAssetMirror::fillsNext, &GLAssetMirror::fillsRun};
+        const ResourceManager* m_resources = nullptr;  ///< The graph from a sync() to its endFrame(): the jobs answer none without it.
 };
 
 } // namespace Vkm::Engine

@@ -35,8 +35,8 @@ void giveUp(const std::string& why) {
 Seat::Seat(const Project& project) : m_game(project.tickRate) {
     Engine::Engine& engine = m_game.engine();
     engine.open(project);
-    engine.player().persistIn(Roots::playerFile(project.name, "settings.json"));
-    engine.input().persistBindingsIn(Roots::playerFile(project.name, "controls.json"));
+    engine.player().persistIn(Roots::playerFile(project.playerFolderOrName(), "settings.json"));
+    engine.input().persistBindingsIn(Roots::playerFile(project.playerFolderOrName(), "controls.json"));
     giveScreen(m_game, project);
     REQUIRE(App::bootPlayedWorld(engine));
     REQUIRE(awaitAsyncLoads(m_game.resources()));

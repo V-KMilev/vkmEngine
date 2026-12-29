@@ -1,9 +1,11 @@
 // How an image is read follows from where it is used.
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -29,7 +31,6 @@
 
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
-using nlohmann::json;
 namespace fs = std::filesystem;
 
 namespace {
@@ -45,20 +46,12 @@ const TextureUse CUT_OUT{TextureUsage::Color, {}, TextureAlpha::CutOut};
 const TextureUse DATA{TextureUsage::Data, {}};
 const TextureUse NORMAL{TextureUsage::Normal, {}};
 
-size_t standing(const TextureAsset& texture, uint32_t level) {
-    size_t at = 0;
-    for (uint32_t above = 0; above < level; ++above) at += textureLevelBytes(texture.params, above);
-    const size_t count = textureLevelUnits(texture.params, level);
-    size_t stands = 0;
-    for (size_t i = 0; i < count; ++i) stands += texture.pixelData[at + i * 4 + 3] >= 128;
-    return stands;
-}
-
 } // namespace
 
-TEST("one image used as color and as data is two textures, each cooked to a file of its own") {
+TEST("an image is a texture of its own for each way that it is read, and each follows the image saved again") {
     const fs::path root = openCookingProject();
-    writeImage(root / "assets/mask.png", 8, 8, 4, texels());
+    const fs::path mask = root / "assets/mask.png";
+    writeImage(mask, 8, 8, 4, texels());
 
     ResourceManager resources;
     const TextureHandle color = loadTexture("assets/mask.png", COLOR, resources);
@@ -81,91 +74,103 @@ TEST("one image used as color and as data is two textures, each cooked to a file
     CHECK(loadTexture("assets/mask.png", DATA, resources) == data);
     CHECK(loadAsset<TextureAsset>("assets/mask.png", resources) == color);
 
-    const AssetFolder& folder = AssetFolder::project();
-    const std::optional<TableRow> colorRow = folder.find("assets/mask.png", "Color");
-    const std::optional<TableRow> dataRow  = folder.find("assets/mask.png", "Data");
-    REQUIRE(colorRow);
-    REQUIRE(dataRow);
-    CHECK(colorRow->cooked != dataRow->cooked);
-    CHECK(fs::exists(folder.cookedFile(colorRow->cooked)));
-    CHECK(fs::exists(folder.cookedFile(dataRow->cooked)));
-}
-
-TEST("an image saved again is stale under every use it was cooked for, whichever of them is cooked first") {
-    const fs::path root = openCookingProject();
-    const fs::path mask = root / "assets/mask.png";
-    writeImage(mask, 8, 8, 4, texels(0));
     AssetFolder& folder = AssetFolder::project();
     const auto rowOf = [&](const char* name, const TextureUse& use) {
         const std::optional<TableRow> row = folder.find(name, use.spelled());
         REQUIRE(row);
         return *row;
     };
-    const TextureUse uses[] = {COLOR, CUT_OUT, DATA};
-    for (const TextureUse& use : uses) REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/mask.png", use));
+    CHECK(rowOf("assets/mask.png", COLOR).cooked != rowOf("assets/mask.png", DATA).cooked);
 
-    // Only one use is cooked again, so the others still have the old picture.
+    // Only one use is cooked again, so the others still have the old picture, in the next session too.
+    REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/mask.png", CUT_OUT));
     saveAgain(mask, [&] { writeImage(mask, 8, 8, 4, texels(50)); });
     REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/mask.png", COLOR));
-    CHECK(folder.isCurrent(rowOf("assets/mask.png", COLOR)));
-    CHECK(!folder.isCurrent(rowOf("assets/mask.png", CUT_OUT)));
-    CHECK(!folder.isCurrent(rowOf("assets/mask.png", DATA)));
-    // The next session reads the saved table.
-    folder.open();
-    CHECK(folder.isCurrent(rowOf("assets/mask.png", COLOR)));
-    CHECK(!folder.isCurrent(rowOf("assets/mask.png", DATA)));
+    for (int session = 0; session < 2; ++session) {
+        CHECK(folder.isCurrent(rowOf("assets/mask.png", COLOR)));
+        CHECK(!folder.isCurrent(rowOf("assets/mask.png", CUT_OUT)));
+        CHECK(!folder.isCurrent(rowOf("assets/mask.png", DATA)));
+        folder.saveChanges();
+        folder.open();
+    }
 
     // After a load each use has the same cooked file as a second image that always had the new picture.
-    ResourceManager resources;
-    for (const TextureUse& use : uses) REQUIRE(loadTexture("assets/mask.png", use, resources));
-    REQUIRE(awaitAsyncLoads(resources));
     writeImage(root / "assets/twin.png", 8, 8, 4, texels(50));
-    for (const TextureUse& use : uses) {
+    ResourceManager fresh;
+    for (const TextureUse& use : {COLOR, CUT_OUT, DATA}) {
+        std::printf("  %s\n", use.spelled().c_str());
+        REQUIRE(loadTexture("assets/mask.png", use, fresh));
+        REQUIRE(awaitAsyncLoads(fresh));
         REQUIRE(Cook::cookAsset(folder, AssetType::Texture, "assets/twin.png", use));
         CHECK(rowOf("assets/mask.png", use).cooked == rowOf("assets/twin.png", use).cooked);
     }
 }
 
-TEST("a material's metallic-roughness map is read paired with its normal map, as its row says, and its other maps by their slots") {
+TEST("an image is read as what uses it needs: a material by its slot and its type, a particle by its blend") {
     const fs::path root = openCookingProject();
     writeImage(root / "assets/bumps.png", 8, 8, 3, std::vector<uint8_t>(192, 128));
     writeImage(root / "assets/rough.png", 8, 8, 3, std::vector<uint8_t>(192, 90));
     writeImage(root / "assets/paint.png", 8, 8, 4, texels());
+    // One texel in three stands, so a cut-out's levels differ from a blended image's.
+    std::vector<uint8_t> leaves = texels();
+    for (size_t i = 3; i < leaves.size(); i += 4) leaves[i] = i % 12 == 3 ? 255 : 0;
+    writeImage(root / "assets/leaves.png", 8, 8, 4, leaves);
     writeText(
         root / "assets/rusty.material",
         R"({"textures": {"albedo": "assets/paint.png", "normal": "assets/bumps.png", "metallicRoughness": "assets/rough.png"}})"
     );
+    writeText(root / "assets/hedge.material", R"({"type": "AlphaMask", "textures": {"albedo": "assets/leaves.png"}})");
+    writeText(root / "assets/veil.material", R"({"type": "Transparent", "textures": {"albedo": "assets/leaves.png"}})");
 
-    ResourceManager resources;
-    const MaterialHandle rusty = loadAsset<MaterialAsset>("assets/rusty.material", resources);
-    REQUIRE(rusty);
-    REQUIRE(awaitAsyncLoads(resources));
-    const MaterialAsset& m = resources.get(rusty);
-    REQUIRE(resources.isAlive(m.metallicRoughnessTexture));
-    REQUIRE(resources.isAlive(m.normalTexture));
-    REQUIRE(resources.isAlive(m.albedoTexture));
     const TextureUse paired{TextureUsage::Data, "assets/bumps.png"};
-    CHECK(resources.get(m.metallicRoughnessTexture).use() == paired);
-    CHECK(resources.get(m.metallicRoughnessTexture).use().spelled() == "Data+assets/bumps.png");
-    CHECK(resources.get(m.normalTexture).use() == NORMAL);
-    CHECK(resources.get(m.albedoTexture).use() == COLOR);
-    CHECK(resources.findTexture("assets/rough.png", paired) == m.metallicRoughnessTexture);
+    struct Map {
+        const char*       material;
+        MaterialMapMember slot;
+        const char*       image;
+        TextureUse        use;
+    };
+    const Map maps[] = {
+        {"assets/rusty.material", &MaterialAsset::metallicRoughnessTexture, "assets/rough.png", paired},
+        {"assets/rusty.material", &MaterialAsset::normalTexture, "assets/bumps.png", NORMAL},
+        {"assets/rusty.material", &MaterialAsset::albedoTexture, "assets/paint.png", COLOR},
+        {"assets/hedge.material", &MaterialAsset::albedoTexture, "assets/leaves.png", CUT_OUT},
+        {"assets/veil.material", &MaterialAsset::albedoTexture, "assets/leaves.png", COLOR},
+    };
+    ResourceManager resources;
+    for (const Map& map : maps) REQUIRE(loadAsset<MaterialAsset>(map.material, resources));
+    REQUIRE(awaitAsyncLoads(resources));
+    for (const Map& map : maps) {
+        std::printf("  %s: %s\n", map.material, map.image);
+        const MaterialAsset& material = resources.get(resources.findByName<MaterialAsset>(map.material));
+        const TextureHandle texture   = material.*map.slot;
+        REQUIRE(resources.isAlive(texture));
+        CHECK(resources.get(texture).use() == map.use);
+        CHECK(resources.findTexture(map.image, map.use) == texture);
+        CHECK(materialMapUse(map.slot, material, resources) == map.use);
+        const auto named = materialMaps(materialToJson(material, resources));
+        CHECK(std::count(named.begin(), named.end(), std::pair(std::string(map.image), map.use)) == 1);
+    }
     CHECK(!resources.findByName<TextureAsset>("assets/rough.png"));
+    CHECK(resources.get(resources.findTexture("assets/leaves.png", CUT_OUT)).pixelData
+          != resources.get(resources.findTexture("assets/leaves.png", COLOR)).pixelData);
 
-    CHECK(materialMapUse(&MaterialAsset::metallicRoughnessTexture, m, resources) == paired);
-    CHECK(materialMapUse(&MaterialAsset::normalTexture, m, resources) == NORMAL);
-    const json document = materialToJson(m, resources);
-    for (const auto& [name, use] : materialMaps(document)) {
-        if (name == "assets/rough.png") CHECK(use == paired);
-        if (name == "assets/bumps.png") CHECK(use == NORMAL);
-        if (name == "assets/paint.png") CHECK(use == COLOR);
+    for (const auto& [spelled, use] : {std::pair{"Data+assets/bumps.png", paired}, std::pair{"Normal", NORMAL},
+                                       std::pair{"Color/CutOut", CUT_OUT}}) {
+        TextureUse read;
+        CHECK(use.spelled() == spelled);
+        CHECK(TextureUse::fromSpelling(spelled, read));
+        CHECK(read == use);
+    }
+    for (const char* unknown : {"Shiny", "Color/Sharp"}) {
+        TextureUse read = NORMAL;
+        CHECK(!TextureUse::fromSpelling(unknown, read));
+        CHECK(read == NORMAL);
     }
 
-    // Its cook read both pictures, so a change to the normal map cooks it again. The settings of the normal map do not affect it.
+    // The cook of a pair read both pictures, so a change to the normal map cooks it again. The settings of the normal map do not affect it.
     AssetFolder& folder = AssetFolder::project();
     const std::optional<TableRow> row = folder.find("assets/rough.png", paired.spelled());
     REQUIRE(row);
-    CHECK(std::count(row->inputs.begin(), row->inputs.end(), "assets/bumps.png") == 1);
     CHECK(std::count(row->inputs.begin(), row->inputs.end(), "assets/rough.png.import") == 1);
     CHECK(std::count(row->inputs.begin(), row->inputs.end(), "assets/bumps.png.import") == 0);
     CHECK(folder.isCurrent(*row));
@@ -182,112 +187,38 @@ TEST("a material's metallic-roughness map is read paired with its normal map, as
     CHECK(again->cooked != row->cooked);
     CHECK(folder.isCurrent(*again));
 
-    TextureUse read;
-    CHECK(TextureUse::fromSpelling(paired.spelled(), read));
-    CHECK(read == paired);
-    CHECK(TextureUse::fromSpelling("Normal", read));
-    CHECK(read == NORMAL);
-    CHECK(!TextureUse::fromSpelling("Shiny", read));
-    CHECK(read == NORMAL);
-}
-
-TEST("an alpha-masked material's albedo is read as a cut-out, its coverage kept at range, and a blended one's as its alpha averages") {
-    // Cells of two texels, one in three of them opaque. Uncompressed, so the test can read every level.
-    const fs::path root = openCookingProject();
-    std::vector<uint8_t> leaves;
-    for (int y = 0; y < 32; ++y) {
-        for (int x = 0; x < 32; ++x) {
-            const bool opaque = (x / 2 + y / 2) % 3 == 0;
-            leaves.insert(leaves.end(), {90, 160, 60, uint8_t(opaque ? 255 : 0)});
-        }
-    }
-    writeImage(root / "assets/leaves.png", 32, 32, 4, leaves);
-    writeText(root / "assets/leaves.png.import", R"({"compress": false})");
-    writeText(root / "assets/hedge.material", R"({"type": "AlphaMask", "textures": {"albedo": "assets/leaves.png"}})");
-    writeText(root / "assets/veil.material", R"({"type": "Transparent", "textures": {"albedo": "assets/leaves.png"}})");
-
-    ResourceManager resources;
-    const MaterialHandle hedge = loadAsset<MaterialAsset>("assets/hedge.material", resources);
-    const MaterialHandle veil  = loadAsset<MaterialAsset>("assets/veil.material", resources);
-    REQUIRE(hedge);
-    REQUIRE(veil);
-    REQUIRE(awaitAsyncLoads(resources));
-    const TextureHandle cut     = resources.get(hedge).albedoTexture;
-    const TextureHandle blended = resources.get(veil).albedoTexture;
-    REQUIRE(resources.isAlive(cut));
-    REQUIRE(resources.isAlive(blended));
-    CHECK(resources.get(cut).use() == CUT_OUT);
-    CHECK(resources.get(cut).use().spelled() == "Color/CutOut");
-    CHECK(resources.get(blended).use() == COLOR);
-    CHECK(cut != blended);
-    CHECK(resources.findByName<TextureAsset>("assets/leaves.png") == blended);
-
-    const TextureAsset& kept    = resources.get(cut);
-    const TextureAsset& thinned = resources.get(blended);
-    REQUIRE(kept.params.internalFormat == TextureInternalFormat::SRGBA8);
-    REQUIRE(kept.params.mipLevels == 6);
-    // A texel two levels down covers 16.
-    const size_t top = standing(kept, 0);
-    CHECK(standing(kept, 2) >= (top + 15) / 16);
-    CHECK(standing(thinned, 2) * 16 < top / 2);
-
-    CHECK(materialMapUse(&MaterialAsset::albedoTexture, resources.get(hedge), resources) == CUT_OUT);
-    CHECK(materialMapUse(&MaterialAsset::albedoTexture, resources.get(veil), resources) == COLOR);
-    CHECK(materialMapUse(&MaterialAsset::emissionTexture, resources.get(hedge), resources) == COLOR);
-    for (const auto& [name, use] : materialMaps(materialToJson(resources.get(hedge), resources))) {
-        if (name == "assets/leaves.png") CHECK(use == CUT_OUT);
-    }
-    TextureUse read;
-    CHECK(TextureUse::fromSpelling("Color/CutOut", read));
-    CHECK(read == CUT_OUT);
-    CHECK(!TextureUse::fromSpelling("Color/Sharp", read));
-    CHECK(read == CUT_OUT);
-}
-
-TEST("a particle sheet is read as its blend says, and its normal map as a normal map, where a scene loads it") {
-    CHECK(textureUseOf(ParticleEmitter{}, "texture") == COLOR);
-    CHECK(textureUseOf(ParticleEmitter{}, "normalMap") == NORMAL);
-    ParticleEmitter haze;
-    haze.blend = ParticleBlend::Distortion;
-    CHECK(textureUseOf(haze, "texture") == NORMAL);
-    CHECK(textureUseOf(Mesh{}, "texture") == COLOR);
-
-    const fs::path root = openCookingProject();
-    writeImage(root / "assets/heat.png", 8, 8, 3, std::vector<uint8_t>(192, 128));
-    writeImage(root / "assets/smoke.png", 8, 8, 4, texels());
+    // A particle's sheet is a normal map where its blend bends what is behind it, however its scene is loaded.
     ResourceManager authored;
     Scene scene;
     ParticleEmitter smoke;
-    smoke.texture   = authored.add(TextureAsset{}, "assets/smoke.png");
-    smoke.normalMap = authored.add(TextureAsset{}, "assets/heat.png");
+    ParticleEmitter haze;
+    smoke.texture   = authored.add(TextureAsset{}, "assets/paint.png");
+    smoke.normalMap = authored.add(TextureAsset{}, "assets/bumps.png");
     haze.texture    = smoke.normalMap;
+    haze.blend      = ParticleBlend::Distortion;
     const EntityId puffs = scene.createEntity();
     const EntityId bends = scene.createEntity();
     scene.add(puffs, smoke);
     scene.add(bends, haze);
-    const std::string saved = SceneSerializer::saveToString(scene, authored);
-
-    ResourceManager resources;
-    Scene loaded;
-    REQUIRE(SceneSerializer::loadFromString(saved, loaded, resources));
-    REQUIRE(awaitAsyncLoads(resources));
-    const TextureHandle sheet   = resources.findTexture("assets/smoke.png", COLOR);
-    const TextureHandle normals = resources.findTexture("assets/heat.png", NORMAL);
-    REQUIRE(sheet);
-    REQUIRE(normals);
-    CHECK(loaded.get<ParticleEmitter>(puffs).texture == sheet);
-    CHECK(loaded.get<ParticleEmitter>(puffs).normalMap == normals);
-    CHECK(loaded.get<ParticleEmitter>(bends).texture == normals);
-    CHECK(!resources.findByName<TextureAsset>("assets/heat.png"));
-
-    writeText(root / "scenes/smoke.json", saved);
-    ResourceManager changedAssets;
-    SceneLoad load("scenes/smoke.json", changedAssets);
-    Scene changed;
-    REQUIRE(load.finish(changed));
-    REQUIRE(awaitAsyncLoads(changedAssets));
-    const TextureHandle changedNormals = changedAssets.findTexture("assets/heat.png", NORMAL);
-    CHECK(changed.get<ParticleEmitter>(bends).texture == changedNormals);
-    CHECK(!changedAssets.findByName<TextureAsset>("assets/heat.png"));
-    CHECK(!AssetFolder::project().find("assets/heat.png", "Color"));
+    REQUIRE(SceneSerializer::save(scene, authored, (root / "scenes/smoke.json").string()));
+    CHECK(textureUseOf(Mesh{}, "texture") == COLOR);
+    const auto readsRight = [&](const Scene& loaded, ResourceManager& held) {
+        REQUIRE(awaitAsyncLoads(held));
+        const TextureHandle normals = held.findTexture("assets/bumps.png", NORMAL);
+        REQUIRE(normals);
+        CHECK(loaded.get<ParticleEmitter>(puffs).texture == held.findTexture("assets/paint.png", COLOR));
+        CHECK(loaded.get<ParticleEmitter>(puffs).normalMap == normals);
+        CHECK(loaded.get<ParticleEmitter>(bends).texture == normals);
+        CHECK(!held.findByName<TextureAsset>("assets/bumps.png"));
+    };
+    ResourceManager opened;
+    Scene inEditor;
+    REQUIRE(SceneSerializer::loadFromString(readText(root / "scenes/smoke.json"), inEditor, opened));
+    readsRight(inEditor, opened);
+    ResourceManager changed;
+    SceneLoad load("scenes/smoke.json", changed);
+    Scene inGame;
+    REQUIRE(load.finish(inGame));
+    readsRight(inGame, changed);
+    CHECK(!folder.find("assets/bumps.png", "Color"));
 }

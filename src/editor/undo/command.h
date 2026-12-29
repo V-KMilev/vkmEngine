@@ -97,14 +97,6 @@ class Command {
         virtual bool tryMerge(Command& incoming) { return false; }
 
         /**
-         * @brief Whether undoing or redoing this step would act on @p entity.
-         *
-         * @param entity The entity.
-         * @return True when it would.
-         */
-        virtual bool addresses(EntityId entity) const { return false; }
-
-        /**
          * @brief Whether the step puts a part of a prefab instance, or a component of it, back whole, as it was when the step was made.
          *
          * In an instance that was built again since, that is the old build.

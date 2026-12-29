@@ -47,11 +47,12 @@ VKM_REFLECT_END()
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("a behavior keeps its player's progress in a reflected struct with readOwnFile and writeOwnFile, from behavior_api.h alone, and a field gone wrong reads as its default") {
+TEST("a behavior keeps its player's progress in a reflected struct with readOwnFile and writeOwnFile, from behavior_api.h alone, in the folder that the project names, and a field gone wrong reads as its default") {
     const std::filesystem::path root = openProject();
-    writeText(root / "project.json", R"({"name": "Tower Climb"})");
+    writeText(root / "project.json", R"({"name": "Tower Run", "playerFolder": "Tower Climb"})");
     Project tower;
-    tower.name = "Tower Climb";
+    tower.name         = "Tower Run";
+    tower.playerFolder = "Tower Climb";
     const std::filesystem::path file = Roots::playerFile("Tower Climb", "progress.json");
     // The errors that the run's behaviors reported.
     const auto runOnce = [&] {

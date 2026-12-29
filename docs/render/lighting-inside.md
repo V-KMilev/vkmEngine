@@ -24,7 +24,7 @@ A frame lights at most `MAX_LIGHTS`, the size of the light buffer. Past that, th
 
 There are three stores of depth. Their counts are in `storage/light/gl_shadow_atlas.h`, and `RenderSettings::shadowResolution` is the edge of a sun layer.
 
-- **The sun's layers** hold what is fixed under the sun, one layer for each cascade. A layer lies on a grid fixed in the world, so a fixed shadow never swims. As the eye walks, only the strip it uncovers is drawn (`GLSunLayerCache`). A layer draws each fixed caster at the level of detail that its texel picks, not the eye's (`LOD::distanceSpanning`, `RenderObjects::meshAt`). So the levels that the eye picks as it walks redraw nothing.
+- **The sun's layers** hold what is fixed under the sun, one layer for each cascade. A layer lies on a grid fixed in the world, so a fixed shadow never swims. As the eye walks, only the strip it uncovers is drawn (`GLSunLayerCache`). A layer draws each fixed caster at the level of detail that its texel picks, not the eye's (`MeshAsset::distanceSpanning`, `RenderObjects::meshAt`). So the levels that the eye picks as it walks redraw nothing.
 - **The 2D atlas** holds what moves under the sun, one tile for each cascade, and the spots' shadows. A spot's tile is sized by how much of the screen its cone covers (`GLShadowPlan::build`). A pixel takes the darker of the sun's tile and the sun's layer. While a viewmodel is in view under the sun, the atlas has a tile for it too. That tile shares one of the atlas's squares with the last spot's, so each of the two is at most half the largest.
 - **A cube-map array** holds each shadowed point light, and each spot too wide for one map (`castsThroughCube`).
 

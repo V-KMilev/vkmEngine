@@ -20,7 +20,6 @@
 #include "ecs/component/effect/decal.h"
 #include "ecs/component/light/irradiance_volume.h"
 #include "ecs/component/light/light.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/effect/particle_emitter.h"
 #include "ecs/component/light/reflection_probe.h"
@@ -73,7 +72,6 @@ EntityLabel entityLabelOf(const Scene& scene, EntityId id) {
     if (scene.has<Terrain>(id)) return {"Terrain", EditorIcon::Terrain};
     if (scene.has<Mesh>(id)) {
         if (scene.has<Animation>(id)) return {"Animated Mesh", EditorIcon::Mesh};
-        if (scene.has<LOD>(id))       return {"LOD Mesh",      EditorIcon::Mesh};
         return {"Mesh", EditorIcon::Mesh};
     }
     if (scene.has<Animation>(id))        return {"Animation", EditorIcon::Anim};

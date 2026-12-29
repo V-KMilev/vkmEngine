@@ -127,15 +127,22 @@ void TextFields::type(FrameContext& ctx) {
     if (input.typed(Key::Escape)) focusField(ctx.scene, {});
 }
 
+void TextFields::showCaret(Scene& scene, EntityId entity) {
+    const UITextField* field = scene.tryGet<UITextField>(entity);
+    UIElement* caret = field ? scene.tryGet<UIElement>(field->caret) : nullptr;
+    if (!caret) return;
+    const TextFocus& focus = scene.state<TextFocus>();
+    const bool lit = std::fmod(focus.caretTime, 2.0f * CARET_BLINK) < CARET_BLINK;
+    caret->opacity = focus.field == entity && lit ? 1.0f : 0.0f;
+}
+
 UIPlace TextFields::placeLine(FrameContext& ctx, EntityId entity, const UIPlace& place) {
     Scene& scene = ctx.scene;
     const UITextField* field = scene.tryGet<UITextField>(entity);
     if (!field) return place;
     TextFocus& focus   = scene.state<TextFocus>();
     const bool focused = focus.field == entity;
-    const bool lit     = focused && std::fmod(focus.caretTime, 2.0f * CARET_BLINK) < CARET_BLINK;
     UIElement* caret   = scene.tryGet<UIElement>(field->caret);
-    if (caret) caret->opacity = lit ? 1.0f : 0.0f;
 
     const UIText* text    = scene.tryGet<UIText>(entity);
     const FontAsset* font = text ? fontOf(ctx.resources, *text) : nullptr;
@@ -152,7 +159,7 @@ UIPlace TextFields::placeLine(FrameContext& ctx, EntityId entity, const UIPlace&
         focus.lineStart = 0.0f;
     }
     const float start = lineStart(*font, *text, width, focused ? focus.lineStart : 0.0f);
-    if (caret && lit) {
+    if (caret && focused) {
         caret->anchor.x   = 0.0f;
         caret->position.x = start + typed;
     }

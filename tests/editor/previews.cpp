@@ -1,17 +1,21 @@
 // The asset previews without a GPU: when a picture is drawn again, what it is made of, and the ones kept on disk.
 
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include "actions/create_entity.h"
 #include "actions/prefab_actions.h"
@@ -19,6 +23,7 @@
 #include "core/frame/pose_buffer.h"
 #include "core/frame_work.h"
 #include "core/frame/terrain_frame.h"
+#include "ecs/component/animation/animator.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/hierarchy_operations.h"
@@ -27,7 +32,9 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
+#include "io/asset/asset_names.h"
 #include "io/asset/material_file.h"
+#include "io/json/json_file.h"
 #include "io/project/roots.h"
 #include "io/scene/prefab.h"
 #include "io/scene/scene_file.h"
@@ -39,16 +46,19 @@
 #include "preview/preview_framing.h"
 #include "resource/asset/animation_clip_asset.h"
 #include "resource/asset/mesh_asset.h"
+#include "resource/asset/skeleton_asset.h"
 #include "resource/asset/terrain_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
 #include "session/asset/asset_writes.h"
+#include "session/asset/editor_cook.h"
 #include "system/async_loader/async_loader_system.h"
 #include "undo/command_stack.h"
 
 #include "cook/cook.h"
 
 #include "editor/desk.h"
+#include "harness/art.h"
 #include "harness/check.h"
 #include "harness/cooking.h"
 #include "harness/gltf.h"
@@ -133,7 +143,9 @@ class FigurePictures : public NoPreviews {
     public:
         GpuTextureId renderPreview(const PreviewRequest& request, const ResourceManager& resources) override {
             ++m_drawn;
-            if (!figureStands(resources, PrefabFigure{request.draws})) ++m_dead;
+            for (const PreviewDraw& draw : request.draws) {
+                if (!resources.isAlive(draw.mesh) || !resources.isAlive(draw.material)) ++m_dead;
+            }
             m_kept.insert(request.key);
             return PICTURE;
         }
@@ -164,10 +176,14 @@ class KeepingPreviews : public NoPreviews {
         KeepingPreviews& operator=(KeepingPreviews && other) = delete;
 
     public:
-        GpuTextureId renderPreview(const PreviewRequest& request, const ResourceManager&) override {
+        GpuTextureId renderPreview(const PreviewRequest& request, const ResourceManager& resources) override {
             ++m_drawn;
-            const size_t bytes = static_cast<size_t>(request.width) * request.height * 4;
-            m_pictures[request.key].assign(bytes, static_cast<uint8_t>(m_drawn));
+            for (const PreviewDraw& draw : request.draws) m_worn.insert(resources.get(draw.material).name());
+            // No two rows next to each other are alike, so a picture that is upside down shows.
+            const size_t row = static_cast<size_t>(request.width) * 4;
+            std::vector<uint8_t>& pixels = m_pictures[request.key];
+            pixels.resize(row * request.height);
+            for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<uint8_t>(i % row + 7 * (i / row));
             return textureOf(request.key);
         }
 
@@ -204,6 +220,7 @@ class KeepingPreviews : public NoPreviews {
         int drawn() const { return m_drawn; }
         int laid() const { return m_laid; }
         int reads() const { return m_reads; }
+        const std::set<std::string>& worn() const { return m_worn; }  ///< The materials of all that was drawn.
 
     private:
         static GpuTextureId textureOf(uint64_t key) { return key + 1; }
@@ -212,6 +229,7 @@ class KeepingPreviews : public NoPreviews {
         int                                      m_drawn = 0;
         int                                      m_laid  = 0;
         int                                      m_reads = 0;
+        std::set<std::string>                    m_worn;
         std::map<uint64_t, std::vector<uint8_t>> m_pictures;
         std::deque<PictureRead>                  m_reading;
 };
@@ -226,30 +244,25 @@ PreviewRequest drawing(uint64_t key, MeshHandle mesh, MaterialHandle material) {
 // A worker is held only once its earlier work has ended.
 void diskDone() { HeldWorkers{}; }
 
-} // namespace
+constexpr const char* BOT = "assets/bot.gltf";
 
-TEST("a preview draws again only when what it shows changes, and its texture comes back whole") {
-    ResourceManager resources;
-    const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "mesh:cube");
-    const MaterialHandle plain = resources.add(MaterialAsset{}, "plain");
-    CountingPreviews hooks;
-    PreviewCache     cache(hooks);
-    const uint64_t key = PreviewCache::viewportKey(AssetType::Mesh, cube.key);
-
-    const GpuTextureId first = cache.viewport(resources, drawing(key, cube, plain), 1);
-    CHECK(first == CountingPreviews::FIRST_TEXTURE);
-    CHECK(cache.viewport(resources, drawing(key, cube, plain), 1) == first);
-    CHECK(hooks.drawn() == 1);
-    cache.viewport(resources, drawing(key, cube, plain), 2);
-    CHECK(hooks.drawn() == 2);
+// The rig of riggedGltf in a material of its own.
+std::string dressedBot() {
+    nlohmann::json bot = parseJson(riggedGltf());
+    bot["materials"][0]["name"] = "suit";
+    bot["meshes"][0]["primitives"][0]["material"] = 0;
+    return bot.dump();
 }
 
-TEST("a thumbnail is drawn only when it is out of date: as many a frame as its share holds, one that is dearer alone, and again when what it is made of moves") {
+} // namespace
+
+TEST("a preview is drawn once what it shows is there and again only when that changes, a few in each frame") {
     ResourceManager resources;
     const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "mesh:cube");
     const MaterialHandle plain = resources.add(MaterialAsset{}, "plain");
+    const uint64_t viewport  = PreviewCache::viewportKey(AssetType::Mesh, cube.key);
     const uint64_t thumbnail = PreviewCache::thumbnailKey(AssetType::Mesh, cube.key.index);
-    CHECK(thumbnail != PreviewCache::viewportKey(AssetType::Mesh, cube.key));
+    CHECK(thumbnail != viewport);
     CHECK(thumbnail != PreviewCache::thumbnailKey(AssetType::Material, cube.key.index));
     const auto key = [](uint32_t id) { return PreviewCache::thumbnailKey(AssetType::Mesh, id); };
 
@@ -282,25 +295,29 @@ TEST("a thumbnail is drawn only when it is out of date: as many a frame as its s
     };
     CHECK(drawnBy(SHARE / 16.0) == std::vector<int>({8, 8, 8, 8}));
     CHECK(drawnBy(4.0 * SHARE) == std::vector<int>({1, 2, 3, 4}));
-}
 
-TEST("a tile with nothing to draw yet, its mesh or its texture still decoding, is not drawn and leaves the frame's picture to the next, and has its own once it lands") {
-    ResourceManager resources;
-    const MeshHandle cube = resources.add(engineShape(EngineShapes::CUBE), "mesh:cube");
-    const MaterialHandle plain = resources.add(MaterialAsset{}, "plain");
+    {
+        CountingPreviews hooks;
+        PreviewCache     cache(hooks);
+        CHECK(cache.viewport(resources, drawing(viewport, cube, plain), 1) == CountingPreviews::FIRST_TEXTURE);
+        CHECK(cache.viewport(resources, drawing(viewport, cube, plain), 1) == CountingPreviews::FIRST_TEXTURE);
+        CHECK(hooks.drawn() == 1);
+        cache.viewport(resources, drawing(viewport, cube, plain), 2);
+        CHECK(hooks.drawn() == 2);
+    }
+
+    // A tile whose mesh or texture still decodes leaves the frame's one picture to the next tile.
     MeshAsset stub;
     stub.loading = true;
     const MeshHandle mesh = resources.add(std::move(stub), "mesh:decoding");
     TextureAsset undecoded;
     undecoded.loading = true;
     const TextureHandle image = resources.add(std::move(undecoded), "texture:decoding");
-
+    const uint64_t texture    = PreviewCache::thumbnailKey(AssetType::Texture, image.id());
     FrameWork        work(&now);
     CountingPreviews hooks;
     PreviewCache     cache(hooks);
     hooks.cost(SHARE);
-    const auto key = [](uint32_t id) { return PreviewCache::thumbnailKey(AssetType::Mesh, id); };
-    const uint64_t texture = PreviewCache::thumbnailKey(AssetType::Texture, image.id());
     const auto tile = [&](uint32_t id, const std::vector<PreviewDraw>& draws) {
         return cache.thumbnail(resources, key(id), 1, [&] { return draws; }, {}) != 0;
     };
@@ -353,161 +370,149 @@ TEST("a prefab's picture draws its meshes where it stands them, and a file that 
     CHECK(prefabFigure(resources, "prefabs/none.json").draws.empty());
 }
 
-TEST("a prefab's tile whose figure lost an asset is pictured once its figure is built again, never of the asset let go") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    FigurePictures hooks;
-    PreviewCache previews(hooks);
-    FrameWork work([] { return FrameWork::TimePoint(); });
-    EditorContext ec{
-        {
-            desk.ec.frame,
-            desk.state,
-            desk.ec.cameraController,
-            hooks,
-            desk.ec.audioSystem,
-            desk.session,
-            desk.play
-        },
-        desk.ec.renderSystem,
-        previews,
-        desk.assetUsers
-    };
-    Pointer pointer;
-    AssetBrowserPanel panel;
-    // As EditorSystem does: first begin the frame of the pictures, then draw the panel.
-    const auto frame = [&] {
-        beginFrame(work, previews, desk.state.document.commands, true);
-        pointer.frame([&] { panel.draw(ec); });
-    };
+TEST("a prefab whose figure lost an asset is pictured once it is built again, wherever its tile shows") {
+    // The pictures drawn once the asset is let go, those drawn once it is read again, and those of an asset let go.
+    const auto drawnIn = [](bool browser) -> std::vector<int> {
+        openProject(browser ? "browser" : "picker");
+        Bench bench;
+        Desk& desk = bench.desk;
+        FigurePictures hooks;
+        PreviewCache previews(hooks);
+        FrameWork work([] { return FrameWork::TimePoint(); });
+        EditorContext ec{
+            {
+                desk.ec.frame,
+                desk.state,
+                desk.ec.cameraController,
+                hooks,
+                desk.ec.audioSystem,
+                desk.session,
+                desk.play
+            },
+            desk.ec.renderSystem,
+            previews,
+            desk.assetUsers
+        };
+        Pointer pointer;
+        AssetBrowserPanel panel;
+        PlacePrefabDialog dialog;
+        // As EditorSystem does: first begin the frame of the pictures, then draw the panel or the dialog.
+        const auto frame = [&] {
+            beginFrame(work, previews, desk.state.document.commands, true);
+            pointer.frame([&] { browser ? panel.draw(ec) : dialog.draw(ec); });
+        };
 
-    ImGuiID prefabs = 0;
-    pointer.frame([&] {
-        panel.draw(ec);
-        ImGui::BeginChild("##abRail");
-        ImGui::PushID("Prefabs");
-        prefabs = ImGui::GetID("##row");
-        ImGui::PopID();
-        ImGui::EndChild();
+        if (browser) {
+            ImGuiID prefabs = 0;
+            pointer.frame([&] {
+                panel.draw(ec);
+                ImGui::BeginChild("##abRail");
+                ImGui::PushID("Prefabs");
+                prefabs = ImGui::GetID("##row");
+                ImGui::PopID();
+                ImGui::EndChild();
+            });
+            ImGui::ActivateItemByID(prefabs);
+            frame();
+        }
+        const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
+        desk.state.document.commands.endGesture();
+        REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
+        desk.state.document.commands.endGesture();
+        if (!browser) desk.state.shell.requests.post(Request::PlacePrefab);
+        frame();
+        REQUIRE(hooks.drawn() == 1);
+
+        // Not a prefab, and listed first. Its tile uses up the one figure that a frame may build. Changing the document makes the panel list the files again.
+        writeText(Roots::prefabs() / (std::string("0") + SCENE_EXTENSION), "not a prefab");
+        EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
+        desk.state.document.commands.endGesture();
+        // As when loading a world drops what that world does not use.
+        desk.resources().remove(desk.scene().get<Mesh>(crate).mesh);
+        frame();
+        const int without = hooks.drawn();
+        // The next frame builds the prefab's figure with the mesh read anew, and draws its picture once the mesh has landed.
+        frame();
+        REQUIRE(awaitAsyncLoads(desk.resources()));
+        frame();
+        return {without, hooks.drawn(), hooks.dead()};
+    };
+    CHECK(drawnIn(true) == std::vector<int>({1, 2, 0}));
+    CHECK(drawnIn(false) == std::vector<int>({1, 2, 0}));
+}
+
+TEST("a prefab whose files have changed gets its figure once the cook has read them, and a character is seen from the front") {
+    const std::filesystem::path root = openProject();
+    Bench bench;
+    EditorCook& cook = *bench.desk.state.project.cook;
+    const std::string path = "prefabs/bot.json";
+    writeText(root / BOT, dressedBot());
+    {
+        ResourceManager resources;
+        Scene authoring;
+        const EntityId player = authoring.createEntity();
+        authoring.add(player, Transform{});
+        // The model faces +Z, and a character in a scene -Z.
+        const EntityId body = authoring.createEntity();
+        Transform turned;
+        turned.rotation = glm::angleAxis(glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+        authoring.add(body, turned);
+        const MeshHandle skin = loadAsset<MeshAsset>(AssetName::mesh(BOT, 0), resources);
+        const MaterialHandle suit = loadAsset<MaterialAsset>(AssetName::material(BOT, 0), resources);
+        authoring.add(body, Mesh{skin, suit});
+        Animator animator;
+        animator.skeleton = loadAsset<SkeletonAsset>(AssetName::skeleton(BOT), resources);
+        REQUIRE(animator.skeleton);
+        authoring.add(body, animator);
+        HierarchyOperations::setParent(authoring, body, player);
+        REQUIRE(Prefab::save(authoring, player, path, resources));
+        REQUIRE(awaitAsyncLoads(resources));
+    }
+    saveAgain(root / BOT, [&] { writeText(root / BOT, dressedBot() + "\n"); });
+
+    std::atomic<bool> released{false};
+    cook.post("a test's hold", [&released]() -> EditorCook::Completion {
+        while (!released) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return {};
     });
-    ImGui::ActivateItemByID(prefabs);
-    frame();
-
-    const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
-    frame();
-    REQUIRE(hooks.drawn() == 1);
-
-    // Not a prefab, and listed first. Its tile uses up the one figure that a frame may build. Changing the document makes the panel list the files again.
-    writeText(Roots::prefabs() / (std::string("0") + SCENE_EXTENSION), "not a prefab");
-    EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Empty);
-    desk.state.document.commands.endGesture();
-    // As when loading a world drops what that world does not use.
-    desk.resources().remove(desk.scene().get<Mesh>(crate).mesh);
-    frame();
-    CHECK(hooks.dead() == 0);
-    CHECK(hooks.drawn() == 1);
-
-    // The next frame builds the prefab's figure with the mesh read anew, and draws its picture once the mesh has landed.
-    frame();
-    CHECK(hooks.dead() == 0);
-    REQUIRE(awaitAsyncLoads(desk.resources()));
-    frame();
-    CHECK(hooks.dead() == 0);
-    CHECK(hooks.drawn() == 2);
+    ResourceManager resources;
+    PrefabFigure figure;
+    CHECK(refreshFigure(figure, cook, resources, path));
+    CHECK(!refreshFigure(figure, cook, resources, path));
+    CHECK(!figure.built);
+    released = true;
+    bench.desk.runCook();
+    CHECK(refreshFigure(figure, cook, resources, path));
+    REQUIRE(figure.draws.size() == 1u);
+    CHECK_NEAR((figure.draws.front().model * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)).z, 1.0f, 1e-5f);
+    CHECK(!refreshFigure(figure, cook, resources, path));
+    REQUIRE(awaitAsyncLoads(resources));
 }
 
-TEST("Create > Prefab's picker pictures a prefab whose figure lost an asset of its figure built again, never of the asset let go") {
-    openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    FigurePictures hooks;
-    PreviewCache previews(hooks);
-    FrameWork work([] { return FrameWork::TimePoint(); });
-    EditorContext ec{
-        {
-            desk.ec.frame,
-            desk.state,
-            desk.ec.cameraController,
-            hooks,
-            desk.ec.audioSystem,
-            desk.session,
-            desk.play
-        },
-        desk.ec.renderSystem,
-        previews,
-        desk.assetUsers
-    };
-    Pointer pointer;
-    PlacePrefabDialog dialog;
-    // As EditorSystem does: first begin the frame of the pictures, then draw the dialog.
-    const auto frame = [&] {
-        beginFrame(work, previews, desk.state.document.commands, true);
-        pointer.frame([&] { dialog.draw(ec); });
-    };
+TEST("a clip's picture shows the character in its own material, which is loaded for it, and never in clay") {
+    const std::filesystem::path root = openProject();
+    setCooker(&Cook::cookAsset);
+    writeText(root / BOT, dressedBot());
+    ResourceManager resources;
+    const AnimationClipHandle clip = loadAsset<AnimationClipAsset>(AssetName::clip(BOT, 0), resources);
+    REQUIRE(clip);
+    REQUIRE(loadAsset<SkeletonAsset>(AssetName::skeleton(BOT), resources));
+    REQUIRE(loadAsset<MeshAsset>(AssetName::mesh(BOT, 0), resources));
+    REQUIRE(awaitAsyncLoads(resources));
+    REQUIRE(resources.countOfType<MaterialAsset>() == 0u);
 
-    const EntityId crate = EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
-    desk.state.document.commands.endGesture();
-    REQUIRE(EditorActions::saveAsPrefab(desk.ec, crate));
-    desk.state.shell.requests.post(Request::PlacePrefab);
-    frame();
-    REQUIRE(hooks.drawn() == 1);
-
-    // As when loading a world drops what that world does not use. The next frame builds the prefab's figure with the mesh read anew.
-    desk.resources().remove(desk.scene().get<Mesh>(crate).mesh);
-    frame();
-    CHECK(hooks.dead() == 0);
-    REQUIRE(awaitAsyncLoads(desk.resources()));
-    frame();
-    CHECK(hooks.dead() == 0);
-    CHECK(hooks.drawn() == 2);
+    FrameWork work(&now);
+    KeepingPreviews hooks;
+    PreviewCache    cache(hooks);
+    for (int i = 0; i < 6; ++i) {
+        beginFrame(work, cache);
+        assetPicture(cache, resources, AssetType::AnimationClip, clip.key, resources.get(clip).version());
+        diskDone();
+    }
+    CHECK(hooks.worn() == std::set<std::string>({AssetName::material(BOT, 0)}));
 }
 
-TEST("a kept picture is a PNG any reader opens and a JSON file of what it was drawn from, and a PNG rewritten or cut short is none") {
-    openProject();
-    PictureMaking making;
-    making.look    = 7;
-    making.sources = {
-        {AssetType::Mesh, "assets/crate.gltf:mesh0", 11},
-        {AssetType::Material, "assets/crate.gltf:mat0", 12}
-    };
-    const uint32_t side = 4;
-    std::vector<uint8_t> pixels(static_cast<size_t>(side) * side * 4);
-    for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<uint8_t>(i * 7);
-
-    const KeptFiles files = KeptPictures::encode(making, side, pixels);
-    REQUIRE(!files.png.empty());
-    const std::optional<KeptPicture> read = KeptPictures::decode(files);
-    REQUIRE(read.has_value());
-    CHECK(read->side == side);
-    CHECK(read->pixels == pixels);
-    CHECK(read->making.look == making.look);
-    CHECK(read->making.sources == making.sources);
-
-    // An ordinary image reader reads the rows the right way up.
-    const std::filesystem::path written = scratch() / "kept.png";
-    std::ofstream(written, std::ios::binary).write(
-        reinterpret_cast<const char*>(files.png.data()),
-        static_cast<std::streamsize>(files.png.size())
-    );
-    const DecodedImage plain = decodeImageRGBA(written.string());
-    REQUIRE(plain.isValid());
-    CHECK(plain.pixels == pixels);
-
-    // The JSON describes only the PNG it was written with.
-    KeptFiles cut = files;
-    cut.png.resize(files.png.size() / 2);
-    CHECK(!KeptPictures::decode(cut).has_value());
-    std::vector<uint8_t> other = pixels;
-    other.front() ^= 0xff;
-    KeptFiles rewritten = files;
-    rewritten.png = KeptPictures::encode(making, side, other).png;
-    CHECK(!KeptPictures::decode(rewritten).has_value());
-}
-
-TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn, shown for an asset not in memory, and an edit not saved is drawn and not kept") {
+TEST("a thumbnail is kept as a PNG of its own, and laid from it with nothing drawn until what it shows changes") {
     const std::filesystem::path root = openProject();
     AssetFolder& table = AssetFolder::project();
     table.open();
@@ -534,24 +539,34 @@ TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn
         diskDone();
     };
 
-    {
+    // Draws and keeps the picture where the disk has none that is whole.
+    const auto drawnAndKept = [&]() -> std::vector<int> {
         KeepingPreviews hooks;
         PreviewCache    cache(hooks);
         for (int i = 0; i < 4; ++i) frame(cache, 1);
-        CHECK(hooks.drawn() == 1);
-        CHECK(hooks.reads() == 1);
-        const std::filesystem::path kept = KeptPictures::pathOf(AssetType::Mesh, crateName);
-        CHECK(std::filesystem::exists(kept));
-        CHECK(std::filesystem::exists(KeptPictures::makingPathOf(kept)));
-    }
+        return {hooks.drawn(), hooks.reads()};
+    };
+    CHECK(drawnAndKept() == std::vector<int>({1, 1}));
+    const std::filesystem::path kept = KeptPictures::pathOf(AssetType::Mesh, crateName);
+    const DecodedImage picture = decodeImageRGBA(kept.string());
+    REQUIRE(picture.isValid());
+    const std::string whole = readText(kept);
+    writeText(kept, whole.substr(0, whole.size() / 2));
+    CHECK(drawnAndKept() == std::vector<int>({1, 1}));
+    // A whole PNG, but not the one that the JSON file beside it describes.
+    std::vector<uint8_t> other = picture.pixels;
+    other.front() ^= 0xff;
+    const PictureMaking making{7, {{AssetType::Mesh, crateName, 11}}};
+    const std::vector<uint8_t> rewritten = KeptPictures::encode(making, PreviewCache::THUMB_SIZE, other).png;
+    writeText(kept, std::string(rewritten.begin(), rewritten.end()));
+    CHECK(drawnAndKept() == std::vector<int>({1, 1}));
 
     KeepingPreviews hooks;
     PreviewCache    cache(hooks);
     for (int i = 0; i < 3; ++i) frame(cache, 1);
     CHECK(hooks.drawn() == 0);
     CHECK(hooks.laid() == 1);
-    const size_t texels = static_cast<size_t>(PreviewCache::THUMB_SIZE) * PreviewCache::THUMB_SIZE;
-    CHECK(hooks.pictureOf(key) == std::vector<uint8_t>(texels * 4, 1));
+    CHECK(hooks.pictureOf(key) == picture.pixels);
 
     // The stamp changes but nothing the picture shows does, as when a map finishes loading.
     frame(cache, 2);
@@ -591,6 +606,42 @@ TEST("a thumbnail drawn once is kept, then laid from the disk with nothing drawn
     beginFrame(work, unloaded);
     CHECK(unloaded.libraryPicture(away, AssetType::Mesh, crateName) == 0);
     CHECK(shelf.laid() == 0);
+}
+
+TEST("a scene that opens deletes the kept pictures of assets that are gone, and no other file") {
+    const std::filesystem::path root = openProject();
+    const std::string woodName = "assets/materials/wood.material";
+    const std::filesystem::path wood = KeptPictures::pathOf(AssetType::Material, woodName);
+    const std::filesystem::path gone = KeptPictures::pathOf(AssetType::Material, "assets/materials/gone.material");
+    const std::vector<std::filesystem::path> unread = {gone, KeptPictures::makingPathOf(gone)};
+    const std::vector<std::filesystem::path> others = {
+        wood,
+        KeptPictures::makingPathOf(wood),
+        KeptPictures::folder() / "notes.png",
+        KeptPictures::folder() / "below" / gone.filename(),
+        root / "assets" / gone.filename(),
+    };
+    for (const std::filesystem::path& file : unread) writeText(file, "a file");
+    for (const std::filesystem::path& file : others) writeText(file, "a file");
+    const auto left = [](const std::vector<std::filesystem::path>& files) {
+        size_t count = 0;
+        for (const std::filesystem::path& file : files) count += std::filesystem::exists(file);
+        return count;
+    };
+
+    NoPreviews   hooks;
+    PreviewCache cache(hooks);
+    // The first cook has not filled the library yet.
+    cache.follow(1);
+    diskDone();
+    CHECK(left(unread) == unread.size());
+
+    writeText(root / woodName, "{}");
+    REQUIRE(Cook::cookFile(AssetFolder::project(), woodName));
+    cache.follow(2);
+    diskDone();
+    CHECK(left(unread) == 0u);
+    CHECK(left(others) == others.size());
 }
 
 TEST("a preview's shapes, its clay and its bone are the engine's files, whole at once and hidden, read again by a graph swapped in, and the project is given none") {

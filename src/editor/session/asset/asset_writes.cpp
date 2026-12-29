@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "vkm_log/logger.h"
+#include "vkm_platform/process/file_remove.h"
 
 #include "cook/cook.h"
 #include "editor_state.h"
@@ -15,6 +16,7 @@
 #include "io/asset/asset_names.h"
 #include "io/list_files.h"
 #include "io/project/roots.h"
+#include "io/whole_file_write.h"
 #include "resource/resource.h"
 #include "session/asset/material_files.h"
 #include "session/asset/terrain_files.h"
@@ -100,7 +102,7 @@ AssetWrites writeAssetCopies(
     writes.materials = writeMaterialCopies(resources, dir, unsaved);
     for (const std::string& name : copiesUnder(dir)) {
         std::error_code ec;
-        if (unsaved.count(name) == 0) std::filesystem::remove(dir / name, ec);
+        if (unsaved.count(name) == 0) Platform::removeFile(dir / name, ec);
     }
     return writes;
 }
@@ -110,9 +112,8 @@ void placeNewAssets(const std::filesystem::path& dir) {
         const std::filesystem::path file = Roots::resolveProjectPath(name);
         std::error_code ec;
         if (std::filesystem::exists(file, ec) || ec) continue;
-        std::filesystem::create_directories(file.parent_path(), ec);
-        if (std::filesystem::copy_file(dir / name, file, ec)) continue;
-        LOG_ERROR("Could not bring back '%s' as a file: %s", name.c_str(), ec.message().c_str());
+        const std::error_code refused = WholeFileWrite::copy(dir / name, file);
+        if (refused) LOG_ERROR("Could not bring back '%s' as a file: %s", name.c_str(), refused.message().c_str());
     }
 }
 

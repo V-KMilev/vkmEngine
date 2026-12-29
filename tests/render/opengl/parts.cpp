@@ -70,7 +70,7 @@ class TextureNames {
 constexpr int MOST = 3000;  ///< The most frames a world is given to bake what a test changes, or to rest; a test ends once it has.
 
 // What each of 30 frames that @p screen draws allocates, once it has drawn @p settled and rests. Until then it frees textures, and a software driver compiles anew, in this process, a program that sampled one.
-std::vector<uint64_t> allocationsAtRest(Screen& screen, int settled = 0) {
+std::vector<uint64_t> allocationsAtRest(Screen& screen, int settled) {
     constexpr size_t WATCHED = 30;
     std::vector<uint64_t> frames;
     frames.reserve(WATCHED);  // Ahead, or its own growth would count.
@@ -236,10 +236,32 @@ TEST("the shadow atlas lays out tiles of every size inside it and apart, refuses
     CHECK(!atlas.tileShows(last, PICTURE));
 }
 
-TEST("a frame of particles of every blend, trails among them, allocates nothing once their counts hold") {
+TEST("a frame that draws the same things as the last allocates nothing") {
     Screen screen;
     Scene& scene = screen.scene();
-    yard(scene, screen.resources());
+    ResourceManager& r = screen.resources();
+    const Yard seen = yard(scene, r);
+    for (const EntityId box : {seen.red, seen.blue}) scene.add(box, Outline{});
+
+    // A slab of a layered material on the floor, with a decal on it.
+    MaterialAsset mapped;
+    mapped.albedoTexture = texture(r, "test:checks", 8, TextureUsage::Color, [](uint32_t x, uint32_t y) {
+        return glm::vec4(glm::vec3((x + y) % 2 == 0 ? 0.8f : 0.4f), 1.0f);
+    });
+    const MaterialHandle checks = r.add(std::move(mapped), "test:checked");
+    MaterialAsset blended;
+    blended.layers[0] = checks;
+    blended.layerWeights = texture(r, "test:weights", 4, TextureUsage::Data, [](uint32_t, uint32_t) { return glm::vec4(1.0f, 0.0f, 0.0f, 0.0f); });
+    place(scene, Shapes(r).cube, r.add(std::move(blended), "test:blended"), {0.0f, 0.05f, 1.5f}, {4.0f, 0.1f, 2.0f});
+    const EntityId mark = scene.createEntity();
+    Transform down;
+    down.position = {0.0f, 0.1f, 1.5f};
+    down.rotation = glm::quatLookAt(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
+    scene.add(mark, down);
+    Decal decal;
+    decal.material = checks;
+    decal.landsOn  = LandsOn::All;
+    scene.add(mark, decal);
 
     // Each sort the pass makes: added cards and trails by texture, smoke, haze and alpha trails by depth.
     const auto emit = [&](const glm::vec3& at, ParticleBlend blend, ParticleRender render) {
@@ -262,33 +284,4 @@ TEST("a frame of particles of every blend, trails among them, allocates nothing 
 
     // After a lifetime every emitter holds as many as it lets die.
     for (const uint64_t made : allocationsAtRest(screen, 60)) CHECK(made == 0u);
-}
-
-TEST("a frame of outlined boxes and a decal on a layered floor allocates nothing once their maps are in") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    ResourceManager& r = screen.resources();
-    const Shapes shapes(r);
-    MaterialAsset mapped;
-    mapped.albedoTexture = texture(r, "test:checks", 8, TextureUsage::Color, [](uint32_t x, uint32_t y) {
-        return glm::vec4(glm::vec3((x + y) % 2 == 0 ? 0.8f : 0.4f), 1.0f);
-    });
-    const MaterialHandle checks = r.add(std::move(mapped), "test:checked");
-    MaterialAsset blended;
-    blended.layers[0] = checks;
-    blended.layerWeights = texture(r, "test:weights", 4, TextureUsage::Data, [](uint32_t, uint32_t) { return glm::vec4(1.0f, 0.0f, 0.0f, 0.0f); });
-    addFloor(scene, shapes, r.add(std::move(blended), "test:blended"));
-    for (const float x : {-1.5f, 1.5f}) scene.add(place(scene, shapes.cube, checks, {x, 0.5f, 0.0f}), Outline{});
-    const EntityId mark = scene.createEntity();
-    Transform down;
-    down.rotation = glm::quatLookAt(glm::vec3(0.0f, -1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
-    scene.add(mark, down);
-    Decal decal;
-    decal.material = checks;
-    decal.landsOn  = LandsOn::All;
-    scene.add(mark, decal);
-    addSun(scene);
-    addEye(scene, {0.0f, 2.0f, 5.0f}, glm::vec3(0.0f));
-
-    for (const uint64_t made : allocationsAtRest(screen)) CHECK(made == 0u);
 }

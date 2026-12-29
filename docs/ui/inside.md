@@ -7,7 +7,11 @@ This page is for anyone who changes how the engine draws a game's UI. It covers 
 1. **A menu holds the world.** Before the clock begins the frame, the Engine asks whether a menu shows (`pauseForMenus`, `topMenu`). So a world opened behind a main menu runs no tick, and a menu opened in the last frame holds this one.
 2. **A menu opens or closes.** `CanvasToggleSystem` runs in the Input stage. While a menu shows, it asks only the menu on top (`topMenu`): its `toggleAction` or `backAction` closes it, and `closeMenu` shows again the menu that `openMenu` hid for it (`UICanvas::openedOver`). While none shows, a canvas's `toggleAction` adds or removes its own `Hidden`, and every canvas forgets what it was opened over. This happens before the frame gathers what is hidden (`HiddenSet`), so a menu opens in the frame of the press.
 3. **The pointer is settled.** `UISystem` runs in the Transform stage, after the gameplay. It first judges the pointer against what the *last* frame laid out, because that is what the player saw when they pointed. The lines of the hints then show the words of the element under the pointer (`showHints`). Then the text field with the focus takes the frame's typing (`TextFields`), so keys typed in the frame of the click that gave the focus go into the field.
-4. **The canvases are laid out.** The system goes through the visible canvases once, each parent before its children, and passes the clip and the opacity down. It walks a canvas with a stack of the elements still open, not by recursion, so a UI may be nested to any depth; an element is closed, and a scroll view measures what its children drew, once its last child is laid out. Each element first shows the player's choice that its `UISetting` or `UIKeyBinding` names, and the reads of its `UIStats` as the last whole second closed them, written into its own text, which allocates nothing once it is long enough (`showSettings`, `StatsWindow`), so its parts are placed by this frame's value. One with a `UIStats` is left out, with all below it, while the player hides stats. Below the topmost canvas that pauses the game, it lays out only those that pause too ([menus](using.md#menus-that-pause-the-game)).
+4. **The canvases are laid out,** one after another. Below the topmost canvas that pauses the game, only those that pause too are ([menus](using.md#menus-that-pause-the-game)). Of each canvas the system lists the elements that show, each parent before its children. It goes through that list and never by recursion, so a UI may be nested to any depth (`UISystem::layOutCanvas`):
+   - **It is listed.** Each element first shows the player's choice that its `UISetting` or `UIKeyBinding` names, and the reads of its `UIStats` as the last whole second closed them, written into its own text, which allocates nothing once it is long enough (`showSettings`, `StatsWindow`). So its size and its parts follow this frame's value. One with a `UIStats` is left out, with all below it, while the player hides stats.
+   - **It gets its size,** each parent before its children: first every width, and then every height, as a wrapped text is as high as its width makes it. Where an element [fits its content](using.md#layout), the list is first gone through from its end, so each element is measured once, after all that is in it, however deep it lies. A canvas on which nothing fits skips that.
+   - **It is placed and drawn,** with the clip and the opacity of its parent.
+   - **It is closed,** from the end of the list again: a scroll view measures what its children drew.
 
 Input is read at the start of a frame, before the UI is laid out. So the panels that block the pointer are those of the last layout (`InputMap::setPointerBlockers`).
 
@@ -15,7 +19,11 @@ Input is read at the start of a frame, before the UI is laid out. So the panels 
 
 **A text field holds the keyboard** through the input (`InputMap::setTextFocused`): while a field has the focus, a key belongs to the UI, as a click on a panel does, so no action reads it. The input learns it at the end of the UI's frame: the keys held down then are let go, and the repeats of the last one type nothing. The focus is held once, in the scene (`TextFocus`), so two fields never have it.
 
-**In the editor**, two facts of `HostChrome` count. While the editor holds the pointer (`HostChrome::capturePointer`), nothing is hovered, pressed or scrolled. The UI still finds what is under the pointer (`UIDrawData::pointerTarget`), so that the editor can pick it. While the editor shows another view in place of the running game's (`HostChrome::viewTaken`), no canvas is laid out.
+**In the editor**, three facts of `HostChrome` count:
+
+- While the editor holds the pointer (`HostChrome::capturePointer`), nothing is hovered, pressed or scrolled. The UI still finds what is under the pointer (`UIDrawData::pointerTarget`), so that the editor can pick it.
+- The canvases that nobody works on (`HostChrome::faintScreens`) are laid out first, so under the others, and drawn faint. `pointerTarget` leaves them out, so a click goes through them to the scene. What is under the pointer on one of them is `UIDrawData::faintTarget`, for the editor's double click.
+- While the editor shows another view in place of the running game's (`HostChrome::viewTaken`), no canvas is laid out.
 
 ## The loading screen
 
@@ -27,7 +35,8 @@ The loading screen is there so that a player can tell a game that loads from one
 - In a host that draws no loading screen, the world counts as covered from the moment it is asked for.
 - The input, `isCovered()`, the bench and the editor all ask `SceneChange`.
 - A world built in code is covered like one that was loaded (`SceneChange::coverUntilReady`).
-- The splash at the start (`SplashSystem`) covers the world too. It is a system and not a scene, so it goes on while the world is replaced or paused. A world that is ready under it is drawn from its last entry's fade out on (`SplashFrame::ending`), and no sooner, so what the world's first frames make does not show.
+- The splash at the start (`SplashSystem`) covers the world too, until its last entry begins to fade out (`SplashFrame::ending`). It is a system and not a scene, so it goes on while the world is replaced or paused. A world that is ready under it is drawn from that fade on, and no sooner, so what the world's first frames make does not show.
+- A world played alone stands still while it is covered for the first time ([The fixed step](../core/frame.md#the-fixed-step)).
 
 **What it waits for.** A load replaces the world only after the screen has covered a few frames (`SceneChange::COVERED_FRAMES`). The player therefore sees the screen before a long frame.
 

@@ -25,7 +25,7 @@ int frameTicks(Clock& clock) {
 
 } // namespace
 
-TEST("a paused world runs no tick, a stepped one runs exactly its steps, and a held one waits") {
+TEST("a paused world runs no tick, a stepped one runs exactly its steps in a frame as long as they are, and a held one waits") {
     Clock clock;
     clock.setTickRate(60);
     frameTicks(clock);
@@ -33,20 +33,26 @@ TEST("a paused world runs no tick, a stepped one runs exactly its steps, and a h
 
     sleepMs(50);
     CHECK(frameTicks(clock) == 0);
-    CHECK(clock.simDelta() == 0.0f);
+    CHECK(clock.isSimulationStill());
+    CHECK(clock.deltaTime() > 0.0f);
 
     clock.requestStep(3);
     sleepMs(50);
     CHECK(frameTicks(clock) == 3);
     CHECK(clock.tick() == 3u);
+    CHECK(clock.deltaTime() == 3.0f * clock.fixedStep());
+    CHECK(clock.simDelta() == 3.0f * clock.fixedStep());
 
-    // A waiting world takes no step, a queued one included, until its wait ends.
+    // A waiting world takes no step, a queued one included, until its wait ends. Each frame lasts its own steps all the same.
     clock.setWorldWaiting(true);
-    clock.requestStep(2);
-    CHECK(frameTicks(clock) == 0);
+    for (int frame = 0; frame < 2; ++frame) {
+        clock.requestStep(2);
+        CHECK(frameTicks(clock) == 0);
+        CHECK(clock.deltaTime() == 2.0f * clock.fixedStep());
+    }
     clock.setWorldWaiting(false);
-    CHECK(frameTicks(clock) == 2);
-    CHECK(clock.tick() == 5u);
+    CHECK(frameTicks(clock) == 4);
+    CHECK(clock.tick() == 7u);
 }
 
 TEST("a frame the world waits in after a tick lasts the tick it ran, and the frame that ends the wait the step left") {
@@ -71,62 +77,30 @@ TEST("a frame the world waits in after a tick lasts the tick it ran, and the fra
     CHECK_NEAR(clock.simDelta(), clock.fixedStep(), 1e-6f);
 }
 
-TEST("a frame stepped while paused lasts its steps, however long it took") {
-    Clock clock;
-    clock.setTickRate(50);
-    clock.setPaused(true);
-    frameTicks(clock);
-
-    clock.requestStep(2);
-    sleepMs(30);
-    CHECK(frameTicks(clock) == 2);
-    CHECK(clock.deltaTime() == 2.0f * clock.fixedStep());
-    CHECK(clock.simDelta() == 2.0f * clock.fixedStep());
-
-    // Not stepped, it is a frame of wall time in which the world stands still.
-    sleepMs(5);
-    CHECK(frameTicks(clock) == 0);
-    CHECK(clock.deltaTime() > 0.0f);
-    CHECK(clock.isSimulationStill());
-}
-
-TEST("the fixed step is the tick rate's, and the ticks keep pace with time whatever the frame rate") {
+TEST("the ticks and the time simulated keep pace with time at the tick rate, whatever the frame rate") {
     Clock clock;
     clock.setTickRate(30);
     CHECK(clock.fixedStep() == 1.0f / 30.0f);
 
     // Frames of uneven length: the ticks taken and the fraction left add up to the time that passed.
+    const double step = clock.fixedStep();
     frameTicks(clock);
     const int lengths[] = {3, 41, 7, 23, 2, 60, 11, 17, 5, 33};
-    int ticks = 0;
     double passed = 0.0;
     for (const int ms : lengths) {
         sleepMs(ms);
-        ticks  += frameTicks(clock);
+        clock.beginFrame();
+        while (clock.consumeFixedStep()) CHECK(clock.simTime() == clock.tick() * step);
         passed += clock.simDelta();
+        CHECK_NEAR(clock.simTime(), passed, 1e-4f);
     }
-    const double kept = (ticks + clock.fixedAlpha()) * clock.fixedStep();
-    CHECK_NEAR(kept, passed, 1e-4f);
-    CHECK(ticks > 0);
+    CHECK(clock.tick() > 0u);
 
     // A rate past either end is held to the range the clock honors.
     clock.setTickRate(0);
     CHECK(clock.fixedStep() == 1.0f / static_cast<float>(Config::MIN_TICK_RATE));
     clock.setTickRate(100000);
     CHECK(clock.fixedStep() == 1.0f / static_cast<float>(Config::MAX_TICK_RATE));
-}
-
-TEST("the time simulated is a tick's own while the tick runs, and between ticks the moment that the frame falls at") {
-    Clock clock;
-    clock.setTickRate(60);
-    frameTicks(clock);
-
-    const double step = clock.fixedStep();
-    sleepMs(40);
-    clock.beginFrame();
-    while (clock.consumeFixedStep()) CHECK(clock.simTime() == clock.tick() * step);
-    CHECK(clock.tick() > 0u);
-    CHECK(clock.simTime() == (clock.tick() + static_cast<double>(clock.fixedAlpha())) * step);
 }
 
 TEST("a long hitch runs the capped ticks, not a spiral") {

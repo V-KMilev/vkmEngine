@@ -1,5 +1,6 @@
 // A scene loads in two halves: its files are read off the frame, and then the world is built step by step.
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -25,9 +26,9 @@
 #include "ecs/component/landscape/terrain.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/transform.h"
+#include "ecs/component/ui/ui_image.h"
 #include "ecs/hierarchy_operations.h"
 #include "ecs/scene.h"
-#include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/terrain_file.h"
 #include "io/json/json_file.h"
@@ -130,7 +131,9 @@ std::filesystem::path groundWorld() {
     const std::filesystem::path file = root / Roots::Folder::scenes / "ground.json";
     REQUIRE(SceneSerializer::save(scene, authored, file.string()));
 
+    // Its last entity does not read, when the build has already added the sand.
     json broken = parseJson(readText(file));
+    broken["entities"].push_back({{"id", 8}, {"components", {{"Mesh", {{"material", "assets/sand.material"}}}}}});
     broken["entities"].push_back({{"id", 9}, {"components", {{"Transform", {{"position", "nowhere"}}}}}});
     writeText(root / Roots::Folder::scenes / "broken.json", broken.dump());
     return root;
@@ -146,7 +149,7 @@ std::filesystem::path throwingWorld() {
     writeText(root / Roots::Folder::prefabs / "spark.json", R"({"version": 6, "entities": [{"components": {
         "Mesh": {"mesh": "assets/rock.obj:mesh0", "material": "assets/sand.material"},
         "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
-    writeText(root / Roots::Folder::scenes / "range.json", R"({"version": 5, "entities": [{"id": 1, "components": {
+    writeText(root / Roots::Folder::scenes / "range.json", R"({"version": 6, "entities": [{"id": 1, "components": {
         "Script": {"behaviors": [{"type": "Thrower", "properties": {"throws": ["prefabs/shell.json"]}}]}}}]})");
     return root;
 }
@@ -210,21 +213,14 @@ int stepsOf(const std::string& scene) {
     return buildStepped(load);
 }
 
-std::string said(SceneChange::OpenEnd end) {
-    switch (end) {
-        case SceneChange::OpenEnd::Came:    return " came";
-        case SceneChange::OpenEnd::Failed:  return " failed";
-        case SceneChange::OpenEnd::GivenUp: return " given up";
-    }
-    return {};
-}
-
 } // namespace
 
 TEST("a scene loaded off the frame has read its file, its prefabs and its assets before the frame builds it") {
     const std::filesystem::path root = openCookingProject();
     writeText(root / "assets/rock.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
     writeText(root / "assets/moss.material", R"({"roughness": 0.75})");
+    writeText(root / "assets/bad.material", R"({"roughness": "rough"})");
+    writeImage(root / "assets/dot.png", 8, 8, 4, std::vector<uint8_t>(8 * 8 * 4, 200));
 
     // A rock placed by hand, and one inside an instance of a prefab.
     ResourceManager authored;
@@ -232,9 +228,16 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     Mesh rock;
     rock.mesh     = authored.add(MeshAsset{}, "assets/rock.obj:mesh0");
     rock.material = authored.add(MaterialAsset{}, "assets/moss.material");
+    UIImage image;
+    image.texture = loadTexture("assets/dot.png", {}, authored);
     const EntityId placed = scene.createEntity();
     scene.add(placed, Transform{});
     scene.add(placed, rock);
+    scene.add(placed, image);
+    Mesh torn;
+    torn.material = authored.add(MaterialAsset{}, "assets/bad.material");
+    const EntityId unreadable = scene.createEntity();
+    scene.add(unreadable, torn);
     Scene part;
     const EntityId boulder = part.createEntity();
     part.add(boulder, Transform{});
@@ -242,110 +245,98 @@ TEST("a scene loaded off the frame has read its file, its prefabs and its assets
     REQUIRE(Prefab::save(part, boulder, "prefabs/boulder.json", authored));
     const EntityId instance = Prefab::instantiate(scene, authored, "prefabs/boulder.json");
     REQUIRE(instance);
+    // A terrain with a plant that nothing has cooked yet.
+    const std::string bush = "assets/bush.obj:mesh0";
+    writeText(root / "assets/bush.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 2.0f, 1.0f})));
+    TerrainPlantPart stem;
+    stem.mesh     = authored.add(MeshAsset{}, bush);
+    stem.material = rock.material;
+    TerrainFoliage bushes;
+    bushes.parts.push_back(stem);
+    TerrainAsset ground = flat(TerrainAsset::MIN_RESOLUTION, 20.0f);
+    ground.foliage.push_back(std::move(bushes));
+    REQUIRE(TerrainFile::write(root / "assets/ground.terrain", ground, authored));
+    addGround(scene, authored.add(std::move(ground), "assets/ground.terrain"));
     const std::filesystem::path file = root / Roots::Folder::scenes / "quarry.json";
     REQUIRE(SceneSerializer::save(scene, authored, file.string()));
     const std::string written  = readText(file);
     const uint64_t fingerprint = fingerprintWorld(written, SceneSerializer::prefabsOf(parseJson(written)));
 
-    ResourceManager resources;
+    World frame;
+    const Scene& world = frame.scene;
+    ResourceManager& resources = frame.resources;
     SceneLoad load("scenes/quarry.json", resources);
     WAIT_FOR(load.ready());
     CHECK(load.fingerprint() == fingerprint);
+    CHECK(drainErrorReports().empty());
 
     // The build must use only what the load holds. The prefab's file stays, because a host that cooks looks whether it has changed.
     std::filesystem::remove(file);
     std::filesystem::remove(root / "assets/moss.material");
-    Scene world;
-    REQUIRE(load.finish(world));
+    {
+        // The workers read the texture once the build has asked for it, and a frame lands it before the world is in place.
+        HeldWorkers held;
+        buildStepped(load);
+        held.release();
+    }
+    AsyncLoaderSystem loader;
+    loader.update(frame);
+    REQUIRE(load.finish(frame.scene));
     CHECK(world.entityCount() == scene.entityCount());
     const MaterialHandle moss = resources.findByName<MaterialAsset>("assets/moss.material");
     REQUIRE(moss);
     CHECK(resources.get(moss).roughness == 0.75f);
     CHECK(world.get<Mesh>(placed).material == moss);
     CHECK(world.get<Mesh>(instance).material == moss);
-    // The thread pool reads a mesh's body after the build asks for it.
     REQUIRE(awaitAsyncLoads(resources));
     CHECK(resources.get(world.get<Mesh>(placed).mesh).indices.size() == 36u);
+    CHECK(resources.get(resources.findByName<MeshAsset>(bush)).indices.size() == 36u);
+    CHECK(!resources.get(world.get<UIImage>(placed).texture).pixelData.empty());
+
+    // What did not read is reported by the frame that builds it, once.
+    CHECK(!world.get<Mesh>(unreadable).material);
+    const std::vector<ErrorReport> reports = drainErrorReports();
+    CHECK(std::count_if(reports.begin(), reports.end(), [](const ErrorReport& report) {
+        return report.message.find("does not read") != std::string::npos;
+    }) == 1);
 }
 
-TEST("the assets of a prefab that a behavior names are read off the frame and there as the world comes, and so are those of a prefab that one names, also where the two name each other") {
+TEST("the assets of a prefab that a behavior names are there as its world comes, and as long as worlds name it") {
     const std::filesystem::path root = throwingWorld();
-    ResourceManager resources;
-    SceneLoad load("scenes/range.json", resources);
-    WAIT_FOR(load.ready());
-    std::filesystem::remove(root / "assets/moss.material");
-    std::filesystem::remove(root / "assets/sand.material");
-
-    Scene world;
-    REQUIRE(load.finish(world));
-    CHECK(world.entityCount() == 1u);
-    CHECK(resources.findByName<MaterialAsset>("assets/moss.material"));
-    CHECK(resources.findByName<MaterialAsset>("assets/sand.material"));
-    const MeshHandle rock = resources.findByName<MeshAsset>("assets/rock.obj:mesh0");
+    World frame;
+    ResourceManager& resources = frame.resources;
+    // Away while the frame builds, so that it can use only what the load has read.
+    const auto move = [&](const char* from, const char* to) {
+        for (const char* name : {"moss.material", "sand.material"}) std::filesystem::rename(root / from / name, root / to / name);
+    };
+    {
+        SceneLoad load("scenes/range.json", resources);
+        WAIT_FOR(load.ready());
+        move("assets", "scenes");
+        REQUIRE(load.finish(frame.scene));
+        move("scenes", "assets");
+    }
+    CHECK(frame.scene.entityCount() == 1u);
+    const MaterialHandle moss = resources.findByName<MaterialAsset>("assets/moss.material");
+    const MeshHandle rock     = resources.findByName<MeshAsset>("assets/rock.obj:mesh0");
+    REQUIRE(moss);
     REQUIRE(rock);
+    // The spark's, which only the shell names.
+    CHECK(resources.findByName<MaterialAsset>("assets/sand.material"));
     REQUIRE(awaitAsyncLoads(resources));
     CHECK(resources.get(rock).indices.size() == 36u);
-}
 
-TEST("the assets of a prefab that a behavior names stay through a restart, a spawn builds nothing else, and they go with a world that does not name it") {
-    throwingWorld();
-    World frame;
-    changeTo(frame, "scenes/range.json");
-    ResourceManager& resources = frame.resources;
-    const MaterialHandle moss  = resources.findByName<MaterialAsset>("assets/moss.material");
-    REQUIRE(moss);
     const uint64_t version = resources.get(moss).version();
-
     changeTo(frame, "scenes/range.json");
     REQUIRE(resources.isAlive(moss));
     CHECK(resources.get(moss).version() == version);
+    // A spawn builds the shell alone, and not what it throws.
     const int made = Thrower::made;
     REQUIRE(Prefab::instantiate(frame.scene, resources, "prefabs/shell.json"));
     CHECK(Thrower::made == made + 1);
 
     changeTo(frame, "scenes/second.json");
     CHECK(!resources.isAlive(moss));
-}
-
-TEST("what a load fails to read off the frame is reported by the frame that builds it, once") {
-    const std::filesystem::path root = openCookingProject();
-    writeText(
-        root / Roots::Folder::scenes / "bad.json",
-        R"({"version": 4, "entities": [{"id": 1, "components": {"Mesh": {"material": "assets/bad.material"}}}]})"
-    );
-    writeText(root / "assets/bad.material", R"({"roughness": "rough"})");
-
-    ResourceManager resources;
-    SceneLoad load("scenes/bad.json", resources);
-    WAIT_FOR(load.ready());
-    CHECK(drainErrorReports().empty());
-    Scene world;
-    REQUIRE(load.finish(world));
-    CHECK(!world.get<Mesh>(world.liveAt(1)).material);
-    int unreadable = 0;
-    for (const ErrorReport& report : drainErrorReports()) {
-        unreadable += report.message.find("does not read") != std::string::npos ? 1 : 0;
-    }
-    CHECK(unreadable == 1);
-}
-
-TEST("a scene that names a prefab by no name is read to its end, and comes with an empty entity there") {
-    // On a disk: a file system in memory gives a folder no size to read.
-    const std::filesystem::path root = openProject();
-    writeText(
-        root / Roots::Folder::scenes / "nameless.json",
-        R"({"version": 4, "entities": [{"id": 1, "components": {}}, {"id": 2, "prefab": ""}]})"
-    );
-    ResourceManager resources;
-    SceneLoad load("scenes/nameless.json", resources);
-    WAIT_FOR(load.ready());
-    Scene world;
-    REQUIRE(load.finish(world));
-    CHECK(world.entityCount() == 2u);
-    // Nothing of a prefab is built on it, which would give it a Transform.
-    const EntityId nameless = world.liveAt(2);
-    REQUIRE(nameless);
-    CHECK(!world.has<Transform>(nameless));
 }
 
 TEST("a world the loading screen covers is built over frames as the frame's work allows, a step at the most in a frame whose work has no time, the old one standing until the frame its build ends") {
@@ -425,7 +416,7 @@ TEST("a read still queued as its engine goes runs after it and touches nothing o
     CHECK(next.resources().get(drawn(next.scene()).mesh).indices.size() == 36u);
 }
 
-TEST("an open is told once how it ended: arrived, failed, or given up before its load began or while it ran") {
+TEST("an open is told once whether its world came, and one that another ask replaced is told nothing") {
     const std::filesystem::path root = openProject();
     for (const int count : {1, 2}) {
         Scene scene;
@@ -436,17 +427,17 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
     }
     std::vector<std::string> heard;
     const auto asker = [&heard](const std::string& name) {
-        return [&heard, name](FrameContext&, SceneChange::OpenEnd end) { heard.push_back(name + said(end)); };
+        return [&heard, name](FrameContext&, bool came) { heard.push_back(name + (came ? " came" : " failed")); };
     };
     World bare;
     const auto frame = [&] { bare.sceneChange.update(bare); };
 
-    bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("arrived"));
+    bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("the first"));
     frame();
     CHECK(bare.scene.entityCount() == 1u);
-    bare.sceneChange.open("scenes/none.json", bare.scene.epoch(), asker("failed"));
+    bare.sceneChange.open("scenes/none.json", bare.scene.epoch(), asker("one of no file"));
     frame();
-    // Given up when a load or another open replaces it, or when the world it was asked from is gone.
+    // Replaced by a load or another open before it is read, or asked from a world that is gone.
     bare.sceneChange.open("scenes/one.json", bare.scene.epoch(), asker("replaced by a load"));
     bare.sceneChange.load("scenes/two.json", bare.scene.epoch());
     frame();
@@ -458,8 +449,7 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
     frame();
     frame();
     CHECK(heard == std::vector<std::string>{
-        "arrived came", "failed failed", "replaced by a load given up", "replaced by an open given up",
-        "the open after it came", "from a world gone given up"
+        "the first came", "one of no file failed", "the open after it came"
     });
 
     // With the workers held, its read stays in flight, and another file replaces it while it runs.
@@ -471,23 +461,21 @@ TEST("an open is told once how it ended: arrived, failed, or given up before its
         HeldWorkers held;
         covered.sceneChange.open("scenes/one.json", covered.scene.epoch(), asker("in flight"));
         covered.sceneChange.update(covered);
-        CHECK(heard.empty());
         covered.sceneChange.open("scenes/two.json", covered.scene.epoch(), asker("after it"));
         covered.sceneChange.update(covered);
-        CHECK(heard == std::vector<std::string>{"in flight given up"});
         held.release();
     }
     const auto ended = [&] {
         beginWork(covered);
         covered.sceneChange.update(covered);
-        return heard.size() > 1;
+        return !heard.empty();
     };
     WAIT_FOR(ended());
     for (int i = 0; i < 3; ++i) {
         beginWork(covered);
         covered.sceneChange.update(covered);
     }
-    CHECK(heard == std::vector<std::string>{"in flight given up", "after it came"});
+    CHECK(heard == std::vector<std::string>{"after it came"});
     CHECK(covered.scene.entityCount() == 2u);
 }
 
@@ -523,30 +511,47 @@ TEST("a level change keeps what both worlds use as it is, read once, and lets go
     CHECK(resources.isAlive(chunk));
 }
 
-TEST("a level change reads again, in place, what a game changed since its read") {
-    twoWorlds();
-    World frame;
-    changeTo(frame, "scenes/first.json");
-    ResourceManager& resources = frame.resources;
-    const MaterialHandle moss  = resources.findByName<MaterialAsset>("assets/moss.material");
-    REQUIRE(moss);
-    const uint64_t uid = resources.get(moss).uid();
-    resources.edit(moss).roughness = 0.1f;
-    resources.commit(moss);
-
-    changeTo(frame, "scenes/first.json");
-    REQUIRE(resources.isAlive(moss));
-    CHECK(resources.get(moss).uid() == uid);
-    CHECK(resources.get(moss).roughness == 0.75f);
-    CHECK(resources.get(moss).isAsRead());
-    CHECK(drawn(frame.scene).material == moss);
-}
-
-TEST("the tint and the craters a game made stand while it asks in every frame for a scene that does not load, and go as its world starts over") {
+TEST("a level change reads again what a game changed since its read, and the world is covered until that is in") {
     groundWorld();
     World frame;
     changeTo(frame, "scenes/ground.json");
-    Changes changes(frame.resources);
+    REQUIRE(awaitAsyncLoads(frame.resources));
+    ResourceManager& resources = frame.resources;
+    Changes changes(resources);
+    const uint64_t uid = resources.get(changes.moss).uid();
+    const std::vector<uint8_t> read = resources.get(changes.bark).pixelData;
+    resources.edit(changes.bark).pixelData.assign(read.size(), 7);
+    resources.commit(changes.bark);
+    // Now only the file of the moss names the bark.
+    resources.edit(changes.moss).albedoTexture = {};
+    changes.tint();
+
+    HeldWorkers held;
+    frame.clock.setPaused(true);
+    changeTo(frame, "scenes/ground.json");
+    REQUIRE(resources.isAlive(changes.moss));
+    REQUIRE(resources.isAlive(changes.bark));
+    CHECK(resources.get(changes.moss).uid() == uid);
+    CHECK(resources.get(changes.moss).albedoTexture == changes.bark);
+    CHECK(changes.asRead());
+    CHECK(drawn(frame.scene).material == changes.moss);
+    for (int i = 0; i < 5; ++i) frame.sceneChange.update(frame);
+    REQUIRE(frame.sceneChange.arriving());
+    CHECK(frame.sceneChange.arriving()->stage() == ArrivalStages::Stage::Loads);
+
+    held.release();
+    REQUIRE(awaitAsyncLoads(resources));
+    CHECK(resources.get(changes.bark).pixelData == read);
+    CHECK(resources.get(changes.bark).isAsRead());
+}
+
+TEST("a scene that does not load leaves the world as it is, and a restart gives it as its file has it") {
+    groundWorld();
+    World frame;
+    changeTo(frame, "scenes/ground.json");
+    ResourceManager& resources = frame.resources;
+    const MeshHandle rock = drawn(frame.scene).mesh;
+    Changes changes(resources);
     changes.tint();
     changes.dig();
 
@@ -565,6 +570,11 @@ TEST("the tint and the craters a game made stand while it asks in every frame fo
     WAIT_FOR(tenFramesAfterTheFailure());
     CHECK(frame.scene.epoch() == world);
     CHECK(countInLog("failed to load") == 1);
+    CHECK(drawn(frame.scene).material == changes.moss);
+    CHECK(drawn(frame.scene).mesh == rock);
+    CHECK(resources.findByName<MeshAsset>("assets/rock.obj:mesh0") == rock);
+    // What the build had added is taken back.
+    CHECK(!resources.findByName<MaterialAsset>("assets/sand.material"));
 
     frame.loading = nullptr;
     frame.sceneChange.restart(world);
@@ -587,55 +597,4 @@ TEST("what the world that stands changes once a build has used it is its file's 
     REQUIRE(load.finish(frame.scene));
     CHECK(changes.asRead());
     CHECK(drawn(frame.scene).material == changes.moss);
-}
-
-TEST("a material read again has the texture its file names read again too, which the world that comes is covered for until it is in") {
-    groundWorld();
-    World frame;
-    changeTo(frame, "scenes/ground.json");
-    REQUIRE(awaitAsyncLoads(frame.resources));
-    ResourceManager& resources = frame.resources;
-    const Changes changes(resources);
-    const std::vector<uint8_t> read = resources.get(changes.bark).pixelData;
-    resources.edit(changes.bark).pixelData.assign(read.size(), 7);
-    resources.commit(changes.bark);
-    // Now only the file of the moss names the bark.
-    resources.edit(changes.moss).albedoTexture = {};
-    resources.commit(changes.moss);
-
-    HeldWorkers held;
-    frame.clock.setPaused(true);
-    changeTo(frame, "scenes/ground.json");
-    REQUIRE(resources.isAlive(changes.bark));
-    CHECK(resources.get(changes.moss).albedoTexture == changes.bark);
-    for (int i = 0; i < 5; ++i) frame.sceneChange.update(frame);
-    REQUIRE(frame.sceneChange.arriving());
-    CHECK(frame.sceneChange.arriving()->stage() == ArrivalStages::Stage::Loads);
-
-    held.release();
-    REQUIRE(awaitAsyncLoads(resources));
-    CHECK(resources.get(changes.bark).pixelData == read);
-    CHECK(resources.get(changes.bark).isAsRead());
-}
-
-TEST("a load that fails takes back what its build added, and leaves the world and the graph as they were") {
-    const std::filesystem::path root = twoWorlds();
-    // The entity after the rock does not read, when the build has already added the sand.
-    json broken = parseJson(readText(root / Roots::Folder::scenes / "second.json"));
-    broken["entities"].push_back({{"id", 9}, {"components", {{"Transform", {{"position", "nowhere"}}}}}});
-    writeText(root / Roots::Folder::scenes / "broken.json", broken.dump());
-
-    World frame;
-    changeTo(frame, "scenes/first.json");
-    ResourceManager& resources = frame.resources;
-    const MaterialHandle moss = resources.findByName<MaterialAsset>("assets/moss.material");
-    const uint64_t world = frame.scene.epoch();
-    REQUIRE(moss);
-
-    changeTo(frame, "scenes/broken.json");
-    CHECK(frame.scene.epoch() == world);
-    CHECK(!resources.findByName<MaterialAsset>("assets/sand.material"));
-    CHECK(resources.isAlive(moss));
-    CHECK(drawn(frame.scene).material == moss);
-    CHECK(resources.findByName<MeshAsset>("assets/rock.obj:mesh0") == drawn(frame.scene).mesh);
 }

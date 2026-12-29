@@ -150,96 +150,58 @@ class ConvolvedSky final : public GLCubeConvolver::Target {
 
 } // namespace
 
-TEST("a sky image newly named is read off the frame: the sky keeps its light until the image lands and is baked, then takes it") {
+TEST("a sky image lights a world once it is read: the old sky stays until then, and a world that arrives stays covered") {
     const std::filesystem::path root = openCookingProject();
     writeSky(root / "warm.hdr", {0.5f, 0.2f, 0.05f});
     writeSky(root / "cool.hdr", {0.05f, 0.2f, 0.5f});
-
-    Screen screen;
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    scene.environment().sky.procedural = false;
-    scene.environment().sky.hdrPath    = "warm.hdr";
-    place(
-        scene,
-        shapes.sphere,
-        material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f),
-        glm::vec3(0.0f),
-        glm::vec3(2.0f)
-    );
-    const EntityId eye = addEye(scene, {0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f});
-
-    // The cool image is named with every worker held, so its frame draws the warm light; once they are let go, the world waits for the image and its bake, and the next frame draws the cool.
-    std::optional<HeldWorkers> held;
-    Picture named, landed;
-    bool pending = false;
-    screen.play(UNDER_WAY + 2, [&](int frame) {
-        const int after = frame - UNDER_WAY;
-        if (after == 0) {
-            held.emplace();
-            scene.environment().sky.hdrPath = "cool.hdr";
-        }
-        if (after == 1) {
-            named   = screen.picture();
-            pending = assetsLoading(screen.resources()) > 0;
-            held->release();
-            screen.freezeUntilReady();
-        }
-        if (after == 2) landed = screen.picture();
-    }, 16);
-
-    const Rect ball = Rect::around(pixelOf(scene, eye, glm::vec3(0.0f)), 10);
-    const Rect sky{0, 0, 40, 40};
-    CHECK(pending);
-    for (const Rect& where : {ball, sky}) {
-        CHECK(named.mean(where).x > 1.5f * named.mean(where).z + 10.0f);
-        CHECK(landed.mean(where).z > 1.5f * landed.mean(where).x + 10.0f);
-    }
-}
-
-TEST("a world that arrives naming a sky image is covered until its image is in, and shows under that sky") {
-    const std::filesystem::path root = openCookingProject();
-    writeSky(root / "warm.hdr", {0.5f, 0.2f, 0.05f});
-    writeSky(root / "cool.hdr", {0.05f, 0.2f, 0.5f});
+    writeSky(root / "dusk.hdr", {0.5f, 0.2f, 0.05f});
 
     Screen screen;
     Scene& scene = screen.scene();
     screen.game().engine().addSystem<LoadingSystem>(SystemStage::Simulation);
     const Shapes shapes(screen.resources());
+    const MaterialHandle white = material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f);
     EntityId eye;
     const auto build = [&](const char* sky) {
         scene.environment().sky.procedural = false;
         scene.environment().sky.hdrPath    = sky;
-        place(
-            scene,
-            shapes.sphere,
-            material(screen.resources(), "test:white", glm::vec3(0.9f), 0.5f),
-            glm::vec3(0.0f),
-            glm::vec3(2.0f)
-        );
+        place(scene, shapes.sphere, white, glm::vec3(0.0f), glm::vec3(2.0f));
         eye = addEye(scene, {0.0f, 0.0f, 4.0f}, {0.0f, 0.0f, 0.0f});
     };
     build("warm.hdr");
 
-    // Another world arrives under the cool sky with the workers held for HELD frames: it stays covered while its sky's image cannot be read, then shows lit by it.
-    constexpr int HELD = 32;
-    constexpr int MOST = 3000;  // The most frames it is given to show once its image can be read; it only stops a hang.
+    // Each image is named with every worker held, so none is read before they are let go: the cool one in play, then the dusk one by a world that arrives.
+    constexpr int ARRIVES = UNDER_WAY + 2;
+    constexpr int HELD    = 32;
+    constexpr int MOST    = 3000;  // The most frames the world is given to show once its image can be read; it only stops a hang.
     std::optional<HeldWorkers> held;
+    Picture named, landed, shown;
+    bool pending = false;
     int coveredHeld = 0;
     int shownAt     = 0;
-    double faded    = 0.0;  // Seconds played since it showed.
-    Picture shown;
+    double faded = 0.0;  // Seconds played since it showed.
     SceneChange& change = screen.game().engine().sceneChange();
-    screen.play(UNDER_WAY + HELD + MOST, [&](int frame) {
-        const int after = frame - UNDER_WAY;
+    screen.play(ARRIVES + HELD + MOST, [&](int frame) {
+        if (frame == UNDER_WAY) {
+            held.emplace();
+            scene.environment().sky.hdrPath = "cool.hdr";
+        }
+        if (frame == UNDER_WAY + 1) {
+            named   = screen.picture();
+            pending = assetsLoading(screen.resources()) > 0;
+            held.reset();
+            screen.freezeUntilReady();
+        }
+        const int after = frame - ARRIVES;
         if (after == 0) {
+            landed = screen.picture();
             held.emplace();
             scene.clear();
             change.coverUntilReady();
-            build("cool.hdr");
+            build("dusk.hdr");
         }
         if (after >= 1 && after <= HELD) coveredHeld += change.arrival().waiting() ? 1 : 0;
-        if (after == HELD) held->release();
+        if (after == HELD) held.reset();
         if (after > HELD && shownAt == 0 && !change.arrival().waiting()) shownAt = after;
         // Taken once the screen has faded from it.
         if (shownAt == 0 || after == shownAt) return;
@@ -248,14 +210,16 @@ TEST("a world that arrives naming a sky image is covered until its image is in, 
         shown = screen.picture();
         screen.finish();
     }, 16);
-    std::printf("  shown %d frames on\n", shownAt);
 
     const Rect ball = Rect::around(pixelOf(scene, eye, glm::vec3(0.0f)), 10);
     const Rect sky{0, 0, 40, 40};
+    CHECK(pending);
     CHECK(coveredHeld == HELD);
-    CHECK(shownAt > 0);
+    REQUIRE(shownAt > 0);
     for (const Rect& where : {ball, sky}) {
-        CHECK(shown.mean(where).z > 1.5f * shown.mean(where).x + 10.0f);
+        CHECK(named.mean(where).x > 1.5f * named.mean(where).z + 10.0f);
+        CHECK(landed.mean(where).z > 1.5f * landed.mean(where).x + 10.0f);
+        CHECK(shown.mean(where).x > 1.5f * shown.mean(where).z + 10.0f);
     }
 }
 

@@ -156,7 +156,9 @@ void tidyNumbers(nlohmann::json& doc, const char* what) {
 
 bool writeJsonFile(const std::filesystem::path& path, nlohmann::json& doc, const char* what) {
     const std::optional<std::string> text = fileText(doc, path, what);
-    return text && writeText(path, *text, what);
+    if (!text || !writeText(path, *text, what)) return false;
+    WholeFileWrite::flushBehind(path);
+    return true;
 }
 
 bool writeJsonFileIfChanged(const std::filesystem::path& path, nlohmann::json& doc, const char* what) {

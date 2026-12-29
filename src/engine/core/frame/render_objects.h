@@ -14,7 +14,7 @@
 namespace Vkm::Engine {
 
 /**
- * @brief What one object is drawn with: its geometry, its material and its pose, as handles the backend resolves.
+ * @brief What one object is drawn with: its geometry, its material and color, and its pose, as handles the backend resolves.
  */
 struct ObjectDraw {
     static constexpr uint32_t MAX_WATERS = 0xFFFFu;  ///< The most Waters drawn as water, as ObjectDraw::water has 16 bits.
@@ -30,9 +30,11 @@ struct ObjectDraw {
 
     bool fixed = false;  ///< A mesh the cull can keep: not movable (Mesh::movable), not skinned, not moved by waves and not a viewmodel. While RenderObjects::fixedSerial holds, only its level of detail changes.
 
+    glm::vec3 color{1.0f};  ///< Its Mesh::color, white for whatever has no Mesh.
+
     bool operator==(const ObjectDraw& other) const {
         return mesh == other.mesh && material == other.material && skinCount == other.skinCount
-            && water == other.water && viewmodel == other.viewmodel && fixed == other.fixed;
+            && water == other.water && viewmodel == other.viewmodel && fixed == other.fixed && color == other.color;
     }
 
     bool operator!=(const ObjectDraw& other) const { return !(*this == other); }
@@ -41,7 +43,7 @@ struct ObjectDraw {
 /// A coarser mesh of an object (RenderObjects::levels).
 struct ObjectLevel {
     MeshHandle mesh;
-    float      from = 0.0f;  ///< Meters from the eye past which it is drawn, at LOD::REFERENCE_P11.
+    float      from = 0.0f;  ///< Meters from the eye past which it is drawn, at MeshAsset::REFERENCE_P11.
 
     bool operator==(const ObjectLevel& other) const { return mesh == other.mesh && from == other.from; }
 };
@@ -92,7 +94,7 @@ struct RenderObjects {
 
     std::vector<uint32_t> changed;  ///< The objects whose columns differ from the last frame's, or that are gone or cast otherwise, in object order; empty while allChanged (docs/render/visibility.md, "What it produces").
 
-    std::vector<uint32_t> remade;  ///< Those of `changed` that differ in more than their place and pose, and every fixed one that changed.
+    std::vector<uint32_t> remade;  ///< Those of `changed` that differ in more than their place, pose and color, and every fixed one that changed.
 
     bool allChanged = true;  ///< Every object may differ from the last frame's: the world or the asset graph was replaced, the frame before published none, or a fixed object moved. A copy is rebuilt whole.
 
@@ -103,7 +105,7 @@ struct RenderObjects {
     /// Whether `changed` says all that differs from frame @p seen, so a copy kept as of that frame takes the changed objects alone.
     bool followsOn(uint64_t seen) const { return !allChanged && serial == seen + 1; }
 
-    /// The mesh fixed object @p object draws @p distance meters from the eye at LOD::REFERENCE_P11, as the eye picks it.
+    /// The mesh fixed object @p object draws @p distance meters from the eye at MeshAsset::REFERENCE_P11, as the eye picks it.
     const MeshHandle& meshAt(uint32_t object, float distance) const {
         const MeshHandle* mesh = &bases[object];
         for (const ObjectLevel& level : levels[object]) {

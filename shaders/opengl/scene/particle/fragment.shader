@@ -1,4 +1,4 @@
-/** A billboard particle: a soft round sprite or a frame of the emitter's texture, tinted by its color. An additive one gives off its color, an alpha one is lit as a ball with its emission's share given off, and a distortion one bends the scene behind it. */
+/** A billboard particle: a soft round sprite or a frame of the emitter's texture, tinted by its color. An additive one gives off its color, an alpha one gives off its emission's share of its color and is lit as a ball for the rest, and a distortion one bends the scene behind it. */
 
 #include "camera.glsl"
 #include "shade.glsl"
@@ -48,7 +48,7 @@ void main() {
         if (r > 1.0) discard;
         falloff = edgeFalloff(vSoftness, r);
     }
-    falloff *= softFade(vSize, vViewmodel == 1);
+    falloff *= softFade(vSize * vSoftness, vViewmodel == 1);
 
     // Where on the card this is, and the card's axes, in the view's right and up.
     mat2 card   = mat2(vAxisX, vAxisY);
@@ -80,7 +80,7 @@ void main() {
         }
         vec3  n        = normalize(camRight * c.x + camUp * c.y + camBack * toEye);
         float wrap     = 0.5 + 0.5 * dot(n, vLightDir);
-        rgb = color.rgb * (vAmbient + vLightColor * wrap) + color.rgb * vExtra;
+        rgb = color.rgb * mix(vAmbient + vLightColor * wrap, vec3(1.0), vExtra);
     }
     writeParticle(rgb, color.a * falloff);
 }

@@ -1,7 +1,7 @@
 // The largest that each part of a packet can be must fit where it goes.
 
-#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,6 +13,7 @@
 
 #include "base/container/slot_allocator.h"
 #include "base/fnv1a.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/net/net_spawn.h"
 #include "ecs/component/physics/character_controller.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -85,56 +86,72 @@ using namespace Vkm::Engine;
 using namespace Vkm::Network;
 using Vkm::Test::countInLog;
 
-TEST("a replicated coordinate travels anywhere a body may be, one past the world as its edge, one no number as zero, each said once") {
-    // A coordinate beyond the world arrives as the edge of the wire's range.
-    const float world   = Vkm::Physics::MAX_EXTENT;
-    const float tests[] = {NAN, 0.0f, 1.2345f, -511.999f, 600.0f, -999.5f, world, 1500.0f, -2.0e6f, INFINITY};
-    for (const float value : tests) {
-        std::vector<uint8_t> bytes;
-        BitWriter out(bytes, sizeof(float));
-        Quantize::writePosition(out, value);
-        BitReader in(bytes.data(), bytes.size());
-        const float expected = std::isfinite(value) ? std::min(std::max(value, -world), world) : 0.0f;
-        CHECK(std::abs(Quantize::readPosition(in) - expected) <= Quantize::POSITION_STEP);
-    }
-    CHECK(countInLog("A replicated coordinate in meters, 1500, is outside the") == 1);
-    CHECK(countInLog("outside the") == 1);
-    CHECK(countInLog("travels as zero") == 1);
+namespace {
+
+float carriedPosition(float value) {
+    std::vector<uint8_t> bytes;
+    BitWriter out(bytes, sizeof(float));
+    Quantize::writePosition(out, value);
+    BitReader in(bytes.data(), bytes.size());
+    return Quantize::readPosition(in);
 }
 
-TEST("a replicated speed or spin travels up to the physics' fastest, one past it as the fastest, and none as exactly none") {
-    const auto carried = [](const glm::vec3& value, size_t* bits = nullptr) {
-        std::vector<uint8_t> bytes;
-        BitWriter out(bytes, sizeof(value));
-        Quantize::writeVelocity(out, value);
-        if (bits) *bits = out.bitCount();
-        BitReader in(bytes.data(), bytes.size());
-        return Quantize::readVelocity(in);
-    };
-    const float fastest = Vkm::Physics::MAX_SPEED;
-    const float step    = Quantize::VELOCITY_STEP;
-    // Over the longest tick, what the rounding loses moves a body by less than a step of its position.
-    CHECK(step / static_cast<float>(Config::MIN_TICK_RATE) <= Quantize::POSITION_STEP);
+glm::vec3 carriedVelocity(const glm::vec3& value, size_t* bits = nullptr) {
+    std::vector<uint8_t> bytes;
+    BitWriter out(bytes, sizeof(value));
+    Quantize::writeVelocity(out, value);
+    if (bits) *bits = out.bitCount();
+    BitReader in(bytes.data(), bytes.size());
+    return Quantize::readVelocity(in);
+}
 
-    for (const float value : {fastest, -fastest, 250.0f, -200.5f, step, -0.5f * step, 0.01f}) {
-        const glm::vec3 read = carried({0.0f, value, 0.0f});
-        CHECK_NEAR(read.y, value, 0.5f * step);
-        CHECK(read.x == 0.0f);
-        CHECK(read.z == 0.0f);
+float carriedSpeed(float value) {
+    const glm::vec3 read = carriedVelocity({0.0f, value, 0.0f});
+    CHECK(read.x == 0.0f);
+    CHECK(read.z == 0.0f);
+    return read.y;
+}
+
+struct Quantity {
+    const char* name;  ///< As the log calls it.
+    float       most;
+    float       off;   ///< The furthest that it may arrive from what was sent.
+    float       (*carried)(float value);
+};
+
+constexpr float SPEED_STEP = Quantize::VELOCITY_STEP;
+
+constexpr Quantity QUANTITIES[] = {
+    {"coordinate in meters",               Vkm::Physics::MAX_EXTENT, Quantize::POSITION_STEP, carriedPosition},
+    {"speed in meters or radians a second", Vkm::Physics::MAX_SPEED, 0.5f * SPEED_STEP,       carriedSpeed},
+};
+
+} // namespace
+
+TEST("a position or a speed past the most that the physics has travels as that, and no number as zero") {
+    for (const Quantity& each : QUANTITIES) {
+        const std::string said = std::string("A replicated ") + each.name;
+        for (const float value : {0.0f, 0.01f, SPEED_STEP, -0.5f * SPEED_STEP, 1.2345f, -200.5f, 250.0f, -511.999f, 600.0f, -999.5f, each.most, -each.most}) {
+            CHECK_NEAR(each.carried(value), value, each.off);
+        }
+        CHECK(countInLog(said) == 0);
+
+        CHECK(each.carried(1500.0f) == each.carried(each.most));
+        CHECK(each.carried(-2.0e6f) == each.carried(-each.most));
+        for (const float value : {INFINITY, -INFINITY, NAN}) CHECK(each.carried(value) == each.carried(0.0f));
+        CHECK(countInLog(said + ", 1500, is outside the") == 1);
+        CHECK(countInLog(said) == 2);
     }
-    CHECK(carried(glm::vec3(fastest)) == glm::vec3(fastest));
-    CHECK(carried(glm::vec3(-fastest)) == glm::vec3(-fastest));
 
+    const float fastest = Vkm::Physics::MAX_SPEED;
+    CHECK(carriedVelocity(glm::vec3(fastest)) == glm::vec3(fastest));
+    CHECK(carriedVelocity(glm::vec3(-fastest)) == glm::vec3(-fastest));
+    // What stands still stays exactly still, and costs next to nothing.
     size_t none = 0;
-    CHECK(carried(glm::vec3(0.0f, 0.1f * step, -0.1f * step), &none) == glm::vec3(0.0f));
+    CHECK(carriedVelocity({0.0f, 0.1f * SPEED_STEP, -0.1f * SPEED_STEP}, &none) == glm::vec3(0.0f));
     CHECK(none == 1);
-
-    CHECK(countInLog("the wire carries") == 0);
-    CHECK(carried({2.0f * fastest, -INFINITY, NAN}) == glm::vec3(fastest, 0.0f, 0.0f));
-    CHECK(carried({0.0f, -3.0f * fastest, 0.0f}) == glm::vec3(0.0f, -fastest, 0.0f));
-    CHECK(countInLog("A replicated speed in meters or radians a second, 2000, is outside") == 1);
-    CHECK(countInLog("the wire carries") == 1);
-    CHECK(countInLog("travels as zero") == 1);
+    // Over the longest tick, what the rounding loses moves a body by less than a step of its position.
+    CHECK(SPEED_STEP / static_cast<float>(Config::MIN_TICK_RATE) <= Quantize::POSITION_STEP);
 }
 
 namespace {
@@ -261,7 +278,7 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([](BitWriter& out) { RefuseBody{NetRefusal::Declined}.write(out); });
     record([](BitWriter& out) { WelcomeBody{1, 2, true}.write(out); });
     record([](BitWriter& out) { WorldBody{1, 2, "scenes/yard.json"}.write(out); });
-    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 1}.write(out); });
+    record([](BitWriter& out) { SnapshotHeader{1, 2, 3, 4, 5, 6, 7, 1}.write(out); });
     record([](BitWriter& out) { CommandPreamble{1, 2, 3.5}.write(out); });
 
     InputCommand command;
@@ -279,7 +296,8 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     Scene scene;
     const EntityId first = scene.createEntity(), second = scene.createEntity();
     scene.add(first, Transform{glm::vec3(1.0f, -2.0f, 0.5f), glm::quat(0.0f, 0.0f, 1.0f, 0.0f), glm::vec3(2.0f)});
-    scene.add(first, NetSpawn{"prefabs/crate.json", Transform{}, {{4, 9}}});
+    scene.add(first, NetSpawn{"prefabs/crate.json", Transform{}, {{4, 9}}, 8});
+    scene.add(first, NetJumps{3});
     scene.add(first, WireRecord::EveryField{}).owner = second;
     Rigidbody body;
     body.linearVelocity  = glm::vec3(1.0f, 0.0f, -2.0f);
@@ -302,6 +320,6 @@ TEST("the bytes of each packet are those recorded with the protocol's number, so
     record([&](BitWriter& out) { writeSnapshot(scene, silence, 2, 2, {}, told, out); });
 
     // When the bytes change, raise NET_PROTOCOL and record both.
-    CHECK(NET_PROTOCOL == 20);
-    CHECK(bytes == 0xc843790e9c09212cull);
+    CHECK(NET_PROTOCOL == 21);
+    CHECK(bytes == 0x7fa9ceba8167f37eull);
 }

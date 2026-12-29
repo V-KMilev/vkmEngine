@@ -159,11 +159,10 @@ float previewSeconds(const FrameContext& ctx) {
     return std::min(ctx.clock.deltaTime() * ctx.clock.hostScale(), MAX_PREVIEW_STEP);
 }
 
-bool isPreviewed(const Scene& scene, const HostChrome::EffectPreview& preview, EntityId id) {
-    if (preview.all) return true;
+bool isUnder(const Scene& scene, const std::vector<EntityId>& roots, EntityId id) {
     bool under = false;
     HierarchyOperations::forSelfAndAncestors(scene, id, [&](EntityId at) {
-        under = std::find(preview.roots.begin(), preview.roots.end(), at) != preview.roots.end();
+        under = std::find(roots.begin(), roots.end(), at) != roots.end();
         return !under;
     });
     return under;
@@ -229,6 +228,12 @@ void bounce(
     if (counts) p.age += std::max(emitter.lifeLostOnHit, 0.0f) * p.lifetime;
 }
 
+void carry(LiveParticles::Pool& pool, const glm::vec3& way) {
+    if (way == glm::vec3(0.0f)) return;
+    for (Particle& particle : pool.particles) particle.position += way;
+    for (glm::vec3& point : pool.trails)      point += way;
+}
+
 void dropParticles(LiveParticles::Pool& pool) {
     pool.particles.clear();
     pool.trails.clear();
@@ -259,7 +264,7 @@ void ParticleSystem::update(FrameContext& ctx) {
     const float dt = previewing ? previewSeconds(ctx) : ctx.clock.simDelta();
     if (dt <= 0.0f) {
         for (auto& [slot, pool] : m_live.pools) {
-            // A move while nothing is simulated counts neither for ratePerMeter nor for inheritVelocity.
+            // A move while nothing is simulated is no travel of the emitter's.
             pool.placed = false;
             if (isHidden(ctx.hidden, pool.emitter)) dropParticles(pool);
         }
@@ -272,7 +277,8 @@ void ParticleSystem::update(FrameContext& ctx) {
     m_running.clear();
     scene.forEach<ParticleEmitter, Transform>(
         [&](EntityId id, ParticleEmitter& emitter, const Transform& transform) {
-            if (previewing && !isPreviewed(scene, preview, id)) return;
+            const bool chosen = previewing && isUnder(scene, preview.roots, id);
+            if (previewing && !preview.all && !chosen) return;
             LiveParticles::Pool& pool = m_live.pools[id.slot()];
             if (pool.emitter != id) {
                 pool         = LiveParticles::Pool{};
@@ -280,7 +286,7 @@ void ParticleSystem::update(FrameContext& ctx) {
                 pool.rng.seed(SEED, (static_cast<uint64_t>(id.generation()) << 32) | id.slot());
             }
             pool.seen = m_step;
-            m_running.push_back({id, &emitter, &transform, &pool, false});
+            m_running.push_back({id, &emitter, &transform, &pool, chosen, false});
         }
     );
     if (m_struck.size() < m_running.size()) m_struck.resize(m_running.size());
@@ -326,18 +332,19 @@ void ParticleSystem::runEmitter(FrameContext& ctx, Running& run, QueryParts& str
     const glm::vec3 from  = pool.placed ? pool.lastOrigin : here;
     const Origin    origin{here, rotationOf(model), moved / dt * emitter.inheritVelocity};
 
+    carry(pool, moved * emitter.follow);
     if (m_unseen) pool.lasts -= dt;
     else          step(ctx, id, emitter, pool, struck, dt);
     pool.lastOrigin = here;
     pool.placed     = true;
-    bool fits = fireBurst(pool, emitter, origin);
+    bool fits = fireBurst(run, origin);
 
     // Each starts where the emitter was when the particle was due, with the age it has by now. What does not fit is dropped.
     const uint32_t due = emitter.emitting ? dueSpawns(pool, emitter, glm::length(moved), dt) : 0u;
     for (uint32_t i = 0; fits && i < due; ++i) {
         const float share = (static_cast<float>(i) + 1.0f) / static_cast<float>(due);
         Origin along = origin;
-        along.position = glm::mix(from, here, share);
+        along.position = glm::mix(from, here, share + (1.0f - share) * emitter.follow);
         fits           = spawn(pool, emitter, along, (1.0f - share) * dt);
     }
     if (!fits && !std::exchange(pool.toldFull, true)) {
@@ -408,14 +415,12 @@ void ParticleSystem::step(
     pool.trails.resize(trails ? alive * POINTS : 0);
 }
 
-bool ParticleSystem::fireBurst(
-    LiveParticles::Pool& pool,
-    ParticleEmitter& emitter,
-    const Origin& origin
-) const {
+bool ParticleSystem::fireBurst(const Running& run, const Origin& origin) const {
+    ParticleEmitter& emitter  = *run.emitter;
+    LiveParticles::Pool& pool = *run.pool;
     if (m_previewing) {
         // Noted in the pool, because a preview changes nothing in the scene.
-        if (std::exchange(pool.previewFired, true)) return true;
+        if (!run.chosen || std::exchange(pool.previewFired, true)) return true;
     } else {
         if (emitter.burstOnStart && !emitter.started) {
             emitter.started  = true;

@@ -48,4 +48,4 @@ This works because the same tick from the same world always gives the same resul
 - `src/engine/net/wire/` says what travels and how small it is made. `schema.h` has `NetSchema`, where a component is made to replicate.
 - `src/engine/net/replication/` writes and reads snapshots.
 - `src/engine/net/latency/` hides the delay: commands, pacing, drawing others late, and judging a shot at the moment it was aimed.
-- `src/engine/ecs/component/net/` has the two components: `NetLocal`, which keeps an entity off the wire, and `NetSpawn`, which the engine puts on what the server spawned.
+- `src/engine/ecs/component/net/` has the components: `NetLocal`, which keeps an entity off the wire, and two that the engine adds, `NetSpawn` on what the server spawned and `NetJumps` on what was put elsewhere at once.

@@ -118,12 +118,6 @@ const json& objectAt(const json& j, const char* key) {
     return found != j.end() && found->is_object() ? *found : s_none;
 }
 
-template <typename E>
-void readEnum(const json& j, const char* key, E& value) {
-    const auto found = j.find(key);
-    if (found != j.end() && found->is_string()) ReflectJson::leafFromJson(*found, value);
-}
-
 void readNames(const json& j, const char* key, std::vector<std::string>& names, size_t keep) {
     const auto found = j.find(key);
     if (found == j.end() || !found->is_array()) return;
@@ -138,8 +132,9 @@ void loadUser(Person& person) {
     json j;
     if (!readVersioned(userPath(), "Per-user editor settings", USER_FILE_VERSION, j)) return;
 
+    const std::string file = userPath().string();
     const json& prefs = objectAt(j, "preferences");
-    ReflectJson::fromJson(prefs, person.prefs, userPath().string());
+    ReflectJson::fromJson(prefs, person.prefs, file);
     clampToRanges(person.prefs);
     const json& binds = objectAt(prefs, "keybinds");
     for (const KeybindEntry& e : KEYBINDS) {
@@ -151,9 +146,11 @@ void loadUser(Person& person) {
         }
     }
 
-    ReflectJson::fromJson(objectAt(j, "panels"), person.panels, userPath().string());
-    readEnum(j, "tool", person.tool);
-    readEnum(j, "gizmoMode", person.gizmoMode);
+    ReflectJson::fromJson(objectAt(j, "panels"), person.panels, file);
+    ReflectJson::OwnFile own;
+    own.source = file.c_str();
+    ReflectJson::loadField(j, "tool", person.tool, own, nullptr);
+    ReflectJson::loadField(j, "gizmoMode", person.gizmoMode, own, nullptr);
     readNames(j, "recentProjects", person.recentProjects, MAX_RECENT_ENTRIES);
     readNames(j, "recentCreated", person.recentCreated, RECENT_CREATED);
 }

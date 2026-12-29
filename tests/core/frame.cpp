@@ -8,6 +8,7 @@
 #include "base/event/event_bus.h"
 #include "core/clock.h"
 #include "core/frame/arrival/render_readiness.h"
+#include "core/frame/arrival/scene_change.h"
 #include "core/frame/tick_hold.h"
 #include "core/host_chrome.h"
 #include "ecs/component/landscape/water.h"
@@ -227,6 +228,29 @@ TEST("no tick runs while the frame's programs are still being built, and the wor
 
     // Frame 1 ran before anything said it was compiling; frames 2 to 4 read "compiling" and run none; frame 5 reads "built" and takes the steps asked meanwhile, which waited.
     CHECK(ticks == std::vector<uint32_t>{2, 2, 2, 2, 10, 12, 14});
+}
+
+TEST("a world played alone starts behind the splash or the loading screen, and stands still there until it is first seen") {
+    const auto play = [](void (SceneChange::*setCovers)(bool), bool served) {
+        Game game;
+        if (served) REQUIRE(game.serve(0, 4, 60));
+        SceneChange& sceneChange = game.engine().sceneChange();
+        sceneChange.coverUntilReady();
+        (sceneChange.*setCovers)(true);
+
+        std::vector<uint32_t> ticks;
+        game.run(8, [&](int frame) {
+            ticks.push_back(game.clock().tick());
+            // It lifts after frame 5, and covers the world again after frame 7.
+            if (frame == 5 || frame == 7) (sceneChange.*setCovers)(frame == 7);
+        }, 2);
+        return ticks;
+    };
+    // Its arrival waits for a frame of its own after the one it came in. Frames 2 and 6 take the steps asked before them too, which waited.
+    const std::vector<uint32_t> alone{0, 4, 4, 4, 4, 12, 14, 16};
+    CHECK(play(&SceneChange::setSplashCovers, false) == alone);
+    CHECK(play(&SceneChange::setScreenCovers, false) == alone);
+    CHECK(play(&SceneChange::setScreenCovers, true) == std::vector<uint32_t>{2, 4, 6, 8, 10, 12, 14, 16});
 }
 
 TEST("a mesh collider made in play stops a crate the tick after, its triangles built off the frame, and one whose mesh decodes however long the decode takes") {

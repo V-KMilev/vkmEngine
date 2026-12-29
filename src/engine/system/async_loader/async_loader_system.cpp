@@ -4,7 +4,9 @@
 
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "base/profiler.h"
 #include "ecs/scene.h"
 #include "io/asset/asset_folder.h"
+#include "io/asset/asset_loader.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "resource/asset/texture_asset.h"
@@ -75,9 +78,15 @@ size_t finalize(ResourceManager& rm, std::vector<LoadCompletion<Asset>> completi
             continue;
         }
         c.decoded.loading = false;
+        if constexpr (std::is_same_v<Asset, MeshAsset>) {
+            // Copied, because the assets that this adds can move `live`.
+            const std::string name = live.name();
+            c.decoded.levels = loadLevels(name, rm);
+        }
         if (rm.swapValue(c.handle, c.decoded)) {
             rm.markRead(c.handle);
-            rm.noteLoaded(ASSET_TYPE<Asset>, live.name(), useOf(live));
+            const Asset& landed = rm.get(c.handle);
+            rm.noteLoaded(ASSET_TYPE<Asset>, landed.name(), useOf(landed));
         }
     }
     return failed;

@@ -105,6 +105,11 @@ class Engine:
         return self.value("module")
 
     @property
+    def module_stamp(self) -> str:
+        """The file name of what a module's build writes beside it last: the names of the game's own shared libraries, one a line."""
+        return self.value("moduleStamp")
+
+    @property
     def build_type(self) -> str:
         """The configuration the engine was built in. Empty for a multi-config generator."""
         return self.value("buildType")

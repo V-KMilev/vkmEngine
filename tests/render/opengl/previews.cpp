@@ -190,138 +190,81 @@ TEST("the previews' stage draws as it did") {
     matchesReference(seen, "stage", screen.device());
 }
 
-TEST("a texture's picture shows its colors as they read on screen, over a checker where it is clear") {
+TEST("a texture's picture shows its colors as they read on screen, or the part and the channels asked for, and is kept as shown") {
     Screen screen;
     ResourceManager& r = screen.resources();
     yard(screen.scene(), r);
-    // Two texels: a mid ember, opaque, and the same color clear.
-    TextureAsset image;
-    image.params.width          = 2;
-    image.params.height         = 1;
-    image.params.internalFormat = TextureInternalFormat::SRGBA8;
-    image.params.wrapS          = TextureWrapMode::ClampToEdge;
-    image.params.wrapT          = TextureWrapMode::ClampToEdge;
-    image.params.filterOverride = TextureFilterOverride::Nearest;
-    image.pixelData             = {200, 120, 60, 255, 200, 120, 60, 0};
-    const TextureHandle texture = r.add(std::move(image), "test:two texels");
+    const auto twoTexels = [&](const char* name, TextureInternalFormat format, std::vector<uint8_t> texels) {
+        TextureAsset image;
+        image.params.width          = 2;
+        image.params.height         = 1;
+        image.params.internalFormat = format;
+        image.params.wrapS          = TextureWrapMode::ClampToEdge;
+        image.params.wrapT          = TextureWrapMode::ClampToEdge;
+        image.params.filterOverride = TextureFilterOverride::Nearest;
+        image.pixelData             = std::move(texels);
+        return r.add(std::move(image), name);
+    };
+    // A mid ember, opaque, and the same color clear.
+    const glm::vec3 EMBER(200.0f, 120.0f, 60.0f);
+    const TextureHandle ember = twoTexels("test:two embers", TextureInternalFormat::SRGBA8, {200, 120, 60, 255, 200, 120, 60, 0});
+    // A normal map holds red and green alone: straight up, then bent halfway to the right.
+    const TextureHandle bumps = twoTexels("test:two normals", TextureInternalFormat::RG8, {128, 128, 218, 128});
 
-    Picture seen;
-    screen.shots({[&] {
-        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
-        seen = readBack(screen.backend().editorHooks()->renderTexturePicture(tile, r), SIDE, SIDE);
-    }});
-    REQUIRE(seen.width == SIDE);
-
-    // The left half shows the ember as stored and the right half the checker; above and below the image, half as tall as wide, is the dark.
-    CHECK(glm::length(patch(seen, SIDE / 8, SIDE / 2 - 4) - glm::vec3(200.0f, 120.0f, 60.0f)) < 3.0f);
-    const glm::vec3 clear = patch(seen, SIDE * 5 / 8, SIDE / 2 - 4, 4);
-    CHECK(std::abs(clear.x - clear.z) < 8.0f);
-    CHECK(clear.x > 60.0f);
-    CHECK(glm::length(patch(seen, SIDE / 2 - 4, 4) - DARK) < 3.0f);
-}
-
-TEST("a normal map's picture is the blue a person knows it by, though its file holds red and green alone") {
-    Screen screen;
-    ResourceManager& r = screen.resources();
-    yard(screen.scene(), r);
-    // Straight up, then bent halfway to the right.
-    TextureAsset image;
-    image.params.width          = 2;
-    image.params.height         = 1;
-    image.params.internalFormat = TextureInternalFormat::RG8;
-    image.params.wrapS          = TextureWrapMode::ClampToEdge;
-    image.params.wrapT          = TextureWrapMode::ClampToEdge;
-    image.params.filterOverride = TextureFilterOverride::Nearest;
-    image.pixelData             = {128, 128, 218, 128};
-    const TextureHandle texture = r.add(std::move(image), "test:two normals");
-
-    Picture seen;
-    screen.shots({[&] {
-        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
-        seen = readBack(screen.backend().editorHooks()->renderTexturePicture(tile, r), SIDE, SIDE);
-    }});
-    REQUIRE(seen.width == SIDE);
-    CHECK(glm::length(patch(seen, SIDE / 8, SIDE / 2 - 4) - glm::vec3(128.0f, 128.0f, 255.0f)) < 3.0f);
-    CHECK(glm::length(patch(seen, SIDE * 5 / 8, SIDE / 2 - 4) - glm::vec3(218.0f, 128.0f, 217.0f)) < 3.0f);
-}
-
-TEST("a texture's window shows the part of its image and the channels it asks for, colors as they read on screen") {
-    Screen screen;
-    ResourceManager& r = screen.resources();
-    yard(screen.scene(), r);
-    // The two texels of the tile's test.
-    TextureAsset image;
-    image.params.width          = 2;
-    image.params.height         = 1;
-    image.params.internalFormat = TextureInternalFormat::SRGBA8;
-    image.params.wrapS          = TextureWrapMode::ClampToEdge;
-    image.params.wrapT          = TextureWrapMode::ClampToEdge;
-    image.params.filterOverride = TextureFilterOverride::Nearest;
-    image.pixelData             = {200, 120, 60, 255, 200, 120, 60, 0};
-    const TextureHandle texture = r.add(std::move(image), "test:two texels");
-
-    // The left texel alone, its red alone; then the right one with its alpha hidden, which shows it opaque.
+    // As a texture's window asks: the left ember alone, its red alone; then the right one with its alpha hidden, which shows it opaque.
     TexturePictureRequest red;
-    red.key      = 1;
+    red.key      = 3;
     red.width    = SIDE;
     red.height   = SIDE;
-    red.texture  = texture;
+    red.texture  = ember;
     red.rect     = glm::vec4(0.0f, 0.0f, 0.5f, 1.0f);
     red.channels = glm::bvec4(true, false, false, true);
     TexturePictureRequest opaque = red;
-    opaque.key      = 2;
+    opaque.key      = 4;
     opaque.rect     = glm::vec4(0.5f, 0.0f, 1.0f, 1.0f);
     opaque.channels = glm::bvec4(true, true, true, false);
-    Picture seenRed;
-    Picture seenOpaque;
-    screen.shots({[&] {
-        EditorRenderHooks* hooks = screen.backend().editorHooks();
-        seenRed    = readBack(hooks->renderTexturePicture(red, r), SIDE, SIDE);
-        seenOpaque = readBack(hooks->renderTexturePicture(opaque, r), SIDE, SIDE);
-    }});
-    REQUIRE(seenRed.width == SIDE);
-    REQUIRE(seenOpaque.width == SIDE);
-    const uint32_t middle = SIDE / 2 - 4;
-    CHECK(glm::length(patch(seenRed, middle, middle) - glm::vec3(200.0f, 0.0f, 0.0f)) < 3.0f);
-    CHECK(glm::length(patch(seenOpaque, middle, middle) - glm::vec3(200.0f, 120.0f, 60.0f)) < 3.0f);
-}
-
-TEST("a picture read back to be kept holds every byte its texture holds") {
-    Screen screen;
-    ResourceManager& r = screen.resources();
-    yard(screen.scene(), r);
-    TextureAsset image;
-    image.params.width          = 2;
-    image.params.height         = 1;
-    image.params.internalFormat = TextureInternalFormat::SRGBA8;
-    image.pixelData             = {200, 120, 60, 255, 30, 90, 210, 128};
-    const TextureHandle texture = r.add(std::move(image), "test:two texels");
-
-    Picture    seen;
+    std::vector<Picture> seen;
     PictureRead read;
     bool refused = false;
     screen.shots({[&] {
         EditorRenderHooks* hooks = screen.backend().editorHooks();
-        const TexturePictureRequest tile = textureTile(1, SIDE, texture, r.get(texture));
-        const GpuTextureId drawn = hooks->renderTexturePicture(tile, r);
-        seen    = readBack(drawn, SIDE, SIDE);
-        refused = !hooks->readPicture(2);
+        for (const TexturePictureRequest& asked : {textureTile(1, SIDE, ember, r.get(ember)), textureTile(2, SIDE, bumps, r.get(bumps)), red, opaque}) {
+            seen.push_back(readBack(hooks->renderTexturePicture(asked, r), SIDE, SIDE));
+        }
+        refused = !hooks->readPicture(5);
         if (!hooks->readPicture(1)) return;
         // It lands later, unwaited; the test waits for it.
         for (int frame = 0; frame < 100 && !hooks->collectPicture(read); ++frame) glFinish();
     }});
+    REQUIRE(seen.size() == 4u);
+    for (const Picture& picture : seen) REQUIRE(picture.width == SIDE);
+
+    // The left half shows the ember as stored and the right half the checker; above and below the image, half as tall as wide, is the dark.
+    constexpr uint32_t MIDDLE = SIDE / 2 - 4;
+    const auto shows = [](const Picture& picture, uint32_t x, uint32_t y, const glm::vec3& color) {
+        return glm::length(patch(picture, x, y) - color) < 3.0f;
+    };
+    CHECK(shows(seen[0], SIDE / 8, MIDDLE, EMBER));
+    const glm::vec3 clear = patch(seen[0], SIDE * 5 / 8, MIDDLE, 4);
+    CHECK(std::abs(clear.x - clear.z) < 8.0f);
+    CHECK(clear.x > 60.0f);
+    CHECK(shows(seen[0], MIDDLE, 4, DARK));
+    // The blue a person knows a normal map by.
+    CHECK(shows(seen[1], SIDE / 8, MIDDLE, {128.0f, 128.0f, 255.0f}));
+    CHECK(shows(seen[1], SIDE * 5 / 8, MIDDLE, {218.0f, 128.0f, 217.0f}));
+    CHECK(shows(seen[2], MIDDLE, MIDDLE, {EMBER.x, 0.0f, 0.0f}));
+    CHECK(shows(seen[3], MIDDLE, MIDDLE, EMBER));
+
     CHECK(refused);
-    REQUIRE(seen.width == SIDE);
     REQUIRE(read.key == 1u);
     REQUIRE(read.side == SIDE);
     REQUIRE(read.pixels.size() == static_cast<size_t>(SIDE) * SIDE * 4);
-
     // The kept rows run bottom-up, as a texture's; the picture read back runs top row first.
     size_t differing = 0;
     for (uint32_t y = 0; y < SIDE; ++y) {
         for (uint32_t x = 0; x < SIDE; ++x) {
             const uint8_t* kept  = &read.pixels[(static_cast<size_t>(SIDE - 1 - y) * SIDE + x) * 4];
-            const uint8_t* shown = &seen.rgb[(static_cast<size_t>(y) * SIDE + x) * 3];
+            const uint8_t* shown = &seen[0].rgb[(static_cast<size_t>(y) * SIDE + x) * 3];
             if (kept[0] != shown[0] || kept[1] != shown[1] || kept[2] != shown[2]) ++differing;
         }
     }

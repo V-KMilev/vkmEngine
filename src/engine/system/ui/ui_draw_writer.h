@@ -84,6 +84,24 @@ class UIDrawWriter {
             const ResourceManager& resources
         );
 
+        /**
+         * @brief How much room @p text takes along one axis, as addText() lays it out.
+         *
+         * @param text      The text, with its font and size.
+         * @param axis      0 for its longest line, 1 for the height of all its lines.
+         * @param scale     How many screen pixels one reference pixel is.
+         * @param width     Where a wrapped line breaks, in screen pixels.
+         * @param resources Holds the loaded fonts.
+         * @return In screen pixels, 0 for a text that draws nothing.
+         */
+        float measure(
+            const UIText& text,
+            int axis,
+            float scale,
+            float width,
+            const ResourceManager& resources
+        );
+
     private:
         struct PlacedGlyph {
             const FontGlyph* glyph = nullptr;
@@ -91,6 +109,13 @@ class UIDrawWriter {
         };
 
     private:
+        /**
+         * @brief The font that @p text is drawn in.
+         *
+         * @return Null when nothing is drawn: there are no words, or the font is not loaded, which the log says once.
+         */
+        FontHandle fontOf(const UIText& text, const ResourceManager& resources);
+
         /**
          * @brief Split @p text into the lines that are drawn, in m_lines.
          *
@@ -102,6 +127,9 @@ class UIDrawWriter {
          * @param maxWidth The width of a line, in screen pixels.
          */
         void breakLines(const UIText& text, const FontAsset& font, float scale, float maxWidth);
+
+        /// The height of the lines in m_lines, from the ascent of the first to the descent of the last, in screen pixels.
+        float linesHeight(const FontAsset& font, float scale) const;
 
         /**
          * @brief Split one line at @p maxWidth, and add the parts to m_lines.

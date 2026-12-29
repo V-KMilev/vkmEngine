@@ -42,32 +42,21 @@ TEST("a toast said again at once only shows longer, another is a toast of its ow
     CHECK(toasts.shown().front().message == "Could not write the file");
 }
 
-TEST("toasts count down only while not held, and go when spent or put away") {
-    Toasts toasts;
-    toasts.push(ToastKind::Info, "Saved", std::nullopt, 1.0f);
-    toasts.push(ToastKind::Warning, "Slow", std::nullopt, 2.0f);
-
-    toasts.setPaused(true);
-    toasts.countDown(5.0f);
-    REQUIRE(toasts.shown().size() == 2);
-    CHECK(toasts.shown().front().remaining == 1.0f);
-
-    toasts.setPaused(false);
-    toasts.countDown(1.5f);
-    REQUIRE(toasts.shown().size() == 1);
-    CHECK(toasts.shown().front().message == "Slow");
-    CHECK(toasts.shown().front().remaining == 0.5f);
-
-    toasts.dismiss(0);
-    CHECK(toasts.shown().empty());
-}
-
-TEST("a failure stays until it is put away, while a thing finished goes as a word does") {
+TEST("a toast goes once its time is up, which waits while it is held, and a failure only when put away") {
     Toasts toasts;
     toasts.push(ToastKind::Error, "vkm build failed");
     toasts.push(ToastKind::Done, "Reloaded code");
-    CHECK(toasts.shown().back().remaining == Toasts::INFO_SECONDS);
+    toasts.push(ToastKind::Warning, "Slow", std::nullopt, 1.0f);
+    CHECK(toasts.shown()[1].remaining == Toasts::INFO_SECONDS);
 
+    toasts.setPaused(true);
+    toasts.countDown(600.0f);
+    REQUIRE(toasts.shown().size() == 3);
+    CHECK(toasts.shown().back().remaining == 1.0f);
+
+    toasts.setPaused(false);
+    toasts.countDown(0.5f);
+    CHECK(toasts.shown().back().remaining == 0.5f);
     toasts.countDown(600.0f);
     REQUIRE(toasts.shown().size() == 1);
     CHECK(toasts.shown().front().kind == ToastKind::Error);

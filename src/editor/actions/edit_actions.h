@@ -61,7 +61,7 @@ std::vector<EntityId> selectedRoots(const Scene& scene, const EditorState& state
 /**
  * @brief Put the roots of the selection under a new "Group" as one undo step, and select it.
  *
- * Refused with a toast inside a prefab instance.
+ * Refused with a toast when one of them is a part of a prefab instance.
  *
  * @param state Holds the selection, and takes the undo step.
  */
@@ -77,7 +77,7 @@ void deleteSelection(Scene& scene, EditorState& state);
 /**
  * @brief Duplicate the selected subtrees as one undo step, and select the copies.
  *
- * The copies' cameras are inactive, their animations paused and their ragdolls at rest.
+ * A reference from one of them to another names the copy. The copies' cameras are inactive, their animations paused and their ragdolls at rest.
  *
  * @param ec      The frame.
  * @param inPlace Whether each copy stands where its source does. Otherwise it is moved along X.
@@ -113,7 +113,7 @@ void redo(EditorCoreContext& ec);
  *
  * Each keeps its world pose, and they stand in the order given.
  *
- * None is moved, and a toast says why, when one of them would go into or out of a prefab instance, or under itself or its own descendant.
+ * None is moved, and a toast says why, when one of them is a part of a prefab instance, or would go under itself or its own descendant. In an instance they stand after its parts.
  *
  * @param ec       The frame.
  * @param children The entities to move. None may be an ancestor of another.

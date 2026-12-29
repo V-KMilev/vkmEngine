@@ -43,13 +43,14 @@ TEST("a UI element created with no canvas picked goes on the scene's own that sh
     createEntity(desk.ec, EntityKind::Cube);
     CHECK(above(createEntity(desk.ec, EntityKind::UIText)) == canvas);
 
-    // A canvas that a prefab builds takes no element, so one of the scene's own is made.
+    // A canvas in a prefab's instance takes an element only while it is picked. Else one of the scene's own is made.
     REQUIRE(saveAsPrefab(desk.ec, canvas));
     desk.state.document.selection.select(canvas);
+    CHECK(above(createEntity(desk.ec, EntityKind::UIText)) == canvas);
+    createEntity(desk.ec, EntityKind::Cube);
     const EntityId own = above(createEntity(desk.ec, EntityKind::UIText));
     CHECK(own != canvas);
     CHECK(scene.has<UICanvas>(own));
-    CHECK(desk.said("left outside it"));
 
     // On a hidden one, such as a closed menu, the element would not show.
     setHidden(scene, own, true);

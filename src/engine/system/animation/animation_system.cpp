@@ -11,6 +11,7 @@
 #include "base/profiler.h"
 #include "ecs/scene.h"
 #include "ecs/component/animation/animation.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/hierarchy_operations.h"
@@ -41,6 +42,7 @@ void markJump(Scene& scene, EntityId id) {
     for (const EntityId part : HierarchyOperations::collectSubtree(scene, id)) {
         if (Rigidbody* body = scene.tryGet<Rigidbody>(part)) Rigidbody::markTeleport(*body);
     }
+    if (!scene.has<Rigidbody>(id)) ++scene.getOrAdd<NetJumps>(id).count;
 }
 
 } // namespace

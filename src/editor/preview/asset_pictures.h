@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +19,7 @@
 namespace Vkm::Engine {
 
 struct AudioClipAsset;
+class EditorCook;
 class PoseBuffer;
 struct PoseSample;
 class PreviewCache;
@@ -82,19 +85,17 @@ MaterialHandle ownMaterial(ResourceManager& resources, const std::string& name);
 /**
  * @brief The meshes rigged to @p rig, posed by @p sample.
  *
- * @param resources Holds the meshes and their materials.
+ * @param resources Holds the meshes.
  * @param rig       It must pass findSkeletonFault.
  * @param sample    A clip that fits @p rig, and the time in it. Null gives the bind pose.
  * @param pose      A buffer for the pose.
- * @param clay      For a mesh whose own material is not loaded.
- * @return A draw for each mesh. Empty when no mesh is rigged to @p rig.
+ * @return A draw for each mesh, without a material. Empty when no mesh is rigged to @p rig.
  */
 std::vector<PreviewDraw> posedFigure(
     const ResourceManager& resources,
     const SkeletonAsset& rig,
     const PoseSample& sample,
-    PoseBuffer& pose,
-    MaterialHandle clay
+    PoseBuffer& pose
 );
 
 /**
@@ -135,23 +136,38 @@ struct PrefabFigure {
 
     std::vector<std::pair<SkeletonHandle, uint64_t>>      skeletons = {};
     std::vector<std::pair<AnimationClipHandle, uint64_t>> clips     = {};
+
+    bool built = false;  ///< False until refreshFigure() has built it.
+
+    std::optional<std::weak_ptr<void>> cook = {};  ///< The job that cooks what the prefab names, alive until it has ended. None when the cook was not asked.
 };
 
 /**
- * @brief The meshes of the prefab at @p path as it stands in a scene before Play (poseAtRest).
+ * @brief The meshes of the prefab at @p path as it stands in a scene before Play (poseAtRest), one with a rig turned to show its front.
  *
- * @param resources Where the prefab's assets are loaded.
+ * @param resources Where the prefab's assets are loaded. One that is not cooked is cooked in this call.
  * @param path      The prefab file, relative to the project's root.
  * @return The figure. Empty when the prefab cannot be read.
  */
 PrefabFigure prefabFigure(ResourceManager& resources, const std::string& path);
 
 /**
- * @brief Whether @p resources still has all that @p figure draws, and the skeletons and clips that it was posed from as they were.
+ * @brief Build @p figure unless it stands: all that it draws is loaded, and the skeletons and clips that it was posed from are as they were.
  *
- * If not, build it again (prefabFigure).
+ * What the prefab names and is not cooked goes to the cook first, so that no frame waits for it. A later call then builds the figure.
+ *
+ * @param figure    The caller keeps it from one call to the next. A new one for a prefab whose file has changed.
+ * @param cook      The project's cook.
+ * @param resources Where the prefab's assets are loaded.
+ * @param path      The prefab file, relative to the project's root.
+ * @return Whether this call built it or asked the cook.
  */
-bool figureStands(const ResourceManager& resources, const PrefabFigure& figure);
+bool refreshFigure(
+    PrefabFigure& figure,
+    EditorCook& cook,
+    ResourceManager& resources,
+    const std::string& path
+);
 
 /**
  * @brief The picture of the prefab at @p path.
@@ -159,7 +175,7 @@ bool figureStands(const ResourceManager& resources, const PrefabFigure& figure);
  * @param previews  Holds the picture, under PreviewCache::prefabKey.
  * @param resources Holds what the figure draws.
  * @param path      The prefab file, relative to the project's root.
- * @param figure    What prefabFigure() returned.
+ * @param figure    From refreshFigure(). While it does not stand, the picture stays as it is.
  * @return The picture, or 0 while there is none yet.
  */
 GpuTextureId prefabPicture(

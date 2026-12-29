@@ -18,6 +18,7 @@
 #include "ecs/hierarchy_operations.h"
 #include "io/scene/entity_mapping.h"
 #include "net/net_events.h"
+#include "net/replication/silence.h"
 #include "system/script/behavior.h"
 #include "system/script/behaviors.h"
 #include "system/script/game_handles.h"
@@ -152,14 +153,20 @@ EntityId standingAt(Scene& scene, const glm::vec3& place) {
 
 } // namespace
 
-TEST("what a player sends reaches the server as the struct it was and as no other, and names the server's own entities") {
+TEST("what a player sends reaches the server as it was, with who sent it and the server's own entities") {
     Match match;
     std::vector<PlayCard> heard;
+    std::vector<size_t> chatted;
     bool mistaken = false;
     match.server.events().subscribe<PlayerMessageEvent>([&](const PlayerMessageEvent& said) {
+        CHECK(said.player == 1);
+        CHECK(said.entity == match.walkers[0]);
         if (const auto card = said.as<PlayCard>()) heard.push_back(*card);
+        if (const auto chat = said.as<Chat>()) chatted.push_back(chat->words.size());
         mistaken = mistaken || said.as<DrawCard>();
     });
+    // Four bytes say a message's type, and one how long the words are.
+    const size_t room = Vkm::Network::MAX_MESSAGE_BYTES - 5;
     const glm::vec3 place(5.0f, 0.5f, 5.0f);
     EntityId crate, own;
     match.play(120, [&](int frame) {
@@ -175,15 +182,26 @@ TEST("what a player sends reaches the server as the struct it was and as no othe
         const EntityId gone   = client.liveAt(match.crates[2].slot());
         REQUIRE((theirs && gone && own));
         REQUIRE(theirs.slot() != crate.slot());
+        GameNet net(match.clientNet(), client);
         PlayCard card{-7, Suit::Moon, {1.0f, 2.0f, 3.0f}, "mine", {{0.5, Suit::Moon}}, {}};
         for (const EntityId on : {theirs, own, gone}) {
             card.on = on;
-            CHECK(GameNet(match.clientNet(), client).send(card));
+            CHECK(net.send(card));
         }
         server.destroyEntity(match.crates[2]);
+
+        CHECK(net.send(Chat{std::string(room, 'a')}));
+        CHECK(!net.send(Chat{std::string(room + 1, 'a')}));
+        const std::vector<uint8_t> big(Vkm::Network::MAX_MESSAGE_BYTES + 1, 1);
+        CHECK(!match.clientNet().sendMessage(big.data(), big.size()));
+        CHECK(!match.clientNet().sendMessage(big.data(), 0));
+        // Only a player says something.
+        CHECK(!match.serverNet().sendMessage(big.data(), 1));
     });
 
     CHECK(!mistaken);
+    CHECK(chatted == std::vector<size_t>{room});
+    CHECK(countInLog("Cannot send a Chat") == 1);
     REQUIRE(heard.size() == 3u);
     CHECK(heard[0].card == -7);
     CHECK(heard[0].suit == Suit::Moon);
@@ -215,6 +233,7 @@ TEST("offline a message names what a client could name to a server: the world's 
         const EntityId part  = scene.createEntity();
         const EntityId local = scene.createEntity();
         HierarchyOperations::setParent(scene, part, made);
+        runPartsAtEachEnd(scene, made);
         scene.add(local, NetLocal{});
         for (const EntityId on : {loaded, made, part, local}) {
             PlayCard card;
@@ -266,20 +285,4 @@ TEST("bytes that are not a whole message of the type, or that hold what no game 
     hostile[3].turns[0].seconds = std::numeric_limits<double>::quiet_NaN();
     hostile[4].words            = "\xFF";
     for (const PlayCard& each : hostile) CHECK(!reads<PlayCard>(bytesOf(each)));
-}
-
-TEST("a message past the most bytes that one takes is not sent, and the log names its type") {
-    Game game;
-    bool longest = false, tooLong = true;
-    game.run(1, [&](int) {
-        GameNet net(game.engine().net(), game.scene());
-        // Four bytes say its type, and one how long the words are.
-        const size_t room = Vkm::Network::MAX_MESSAGE_BYTES - 5;
-        longest = net.send(Chat{std::string(room, 'a')});
-        tooLong = net.send(Chat{std::string(room + 1, 'a')});
-    });
-
-    CHECK(longest);
-    CHECK(!tooLong);
-    CHECK(countInLog("Cannot send a Chat") == 1);
 }

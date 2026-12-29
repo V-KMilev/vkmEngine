@@ -69,6 +69,32 @@ def set_stop_event(pid: int) -> bool:
     return bool(asked)
 
 
+def listen_for_stop():
+    """Take a stop from the editor for a Ctrl+C from here on. Windows has no SIGTERM, and the editor ends a program there at once unless it listens for its event."""
+    if os.name != "nt":
+        return
+    import _thread
+    import ctypes
+    import threading
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateEventW.restype = wintypes.HANDLE
+    kernel.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+
+    INFINITE, WAIT_OBJECT_0 = 0xFFFFFFFF, 0
+    event = kernel.CreateEventW(None, True, False, f"{STOP_EVENT}{os.getpid()}")
+    if not event:
+        return note("vkm: Windows gave no event to listen for a stop with, so Stop in the editor ends this at once and nothing is cleaned up")
+
+    def hear():
+        if kernel.WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0:
+            _thread.interrupt_main()
+
+    threading.Thread(target=hear, daemon=True).start()
+
+
 # How long, in seconds, a program that was asked to stop may take before it is ended.
 STOP_TIMEOUT = 5
 

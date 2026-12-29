@@ -28,17 +28,46 @@ MeshAsset triangle(float x) {
 
 } // namespace
 
-TEST("an asset is found by name and by handle, and a removed one's handle goes stale") {
+TEST("an asset is found by its name and its handle, whatever is put in it, until it is removed") {
     ResourceManager resources;
     const MeshHandle wall = resources.add(triangle(1.0f), "wall");
     REQUIRE(wall);
     CHECK(resources.findByName<MeshAsset>("wall") == wall);
     CHECK(resources.nameOf(AssetType::Mesh, wall.key) == "wall");
     CHECK(resources.get(wall).name() == "wall");
-    CHECK(resources.get(wall).vertices[0].position.x == 1.0f);
     CHECK(!resources.findByName<MeshAsset>("floor"));
     CHECK(resources.nameOf(AssetType::Mesh, StorageIndex{}).empty());
     CHECK(!resources.findByName<TextureAsset>("wall"));
+
+    // findOrAdd makes only what is not there.
+    CHECK(resources.findOrAdd<MeshAsset>("wall", [] { return triangle(2.0f); }) == wall);
+    CHECK(resources.get(wall).vertices[0].position.x == 1.0f);
+    const MeshHandle made = resources.findOrAdd<MeshAsset>("game:red", [] { return triangle(3.0f); });
+    CHECK(resources.findByName<MeshAsset>("game:red") == made);
+    CHECK(resources.get(made).vertices[0].position.x == 3.0f);
+
+    // A commit and a swap change the asset that is there.
+    const uint64_t uid     = resources.get(wall).uid();
+    const uint64_t version = resources.get(wall).version();
+    resources.edit(wall).vertices[0].position.x = 5.0f;
+    CHECK(resources.get(wall).version() == version);
+    resources.commit(wall);
+    CHECK(resources.get(wall).version() == version + 1);
+    MeshAsset rebuilt = triangle(9.0f);
+    resources.swapValue(wall, rebuilt);
+    CHECK(resources.get(wall).vertices[0].position.x == 9.0f);
+    CHECK(rebuilt.vertices[0].position.x == 5.0f);
+    CHECK(resources.get(wall).version() == version + 2);
+    CHECK(resources.get(wall).uid() == uid);
+    CHECK(resources.get(wall).name() == "wall");
+
+    // Adding under its name puts another in its place, as a behavior's onStart does after a script reload. The new uid outdates a decode of the old asset.
+    CHECK(resources.add(triangle(4.0f), "wall") == wall);
+    CHECK(resources.get(wall).vertices[0].position.x == 4.0f);
+    CHECK(resources.get(wall).version() > version + 2);
+    CHECK(resources.get(wall).uid() != uid);
+    CHECK(resources.findByName<MeshAsset>("wall") == wall);
+    CHECK(resources.countOfType<MeshAsset>() == 2);
 
     resources.remove(wall);
     CHECK(!resources.isAlive(wall));
@@ -50,45 +79,7 @@ TEST("an asset is found by name and by handle, and a removed one's handle goes s
     CHECK(resources.isAlive(next));
     CHECK(!resources.isAlive(wall));
     CHECK(resources.tryEdit(wall) == nullptr);
-    CHECK(resources.countOfType<MeshAsset>() == 1);
-}
-
-TEST("adding under a taken name replaces the asset in place, its handle kept and its version moved on") {
-    ResourceManager resources;
-    const MeshHandle first = resources.add(triangle(1.0f), "crate");
-    const uint64_t   uid   = resources.get(first).uid();
-    const uint64_t   seen  = resources.get(first).version();
-
-    // As a behavior's onStart does after a script reload.
-    const MeshHandle again = resources.add(triangle(2.0f), "crate");
-    CHECK(again == first);
-    CHECK(resources.countOfType<MeshAsset>() == 1);
-    CHECK(resources.get(first).vertices[0].position.x == 2.0f);
-    CHECK(resources.get(first).name() == "crate");
-    // Past every version that the backend has seen. The new uid outdates a decode of the old asset.
-    CHECK(resources.get(first).version() > seen);
-    CHECK(resources.get(first).uid() != uid);
-}
-
-TEST("a committed or swapped asset moves its version, under the same name, handle and uid") {
-    ResourceManager resources;
-    const MeshHandle mesh    = resources.add(triangle(1.0f), "mesh");
-    const uint64_t   version = resources.get(mesh).version();
-
-    resources.edit(mesh).vertices[0].position.x = 5.0f;
-    CHECK(resources.get(mesh).version() == version);
-    resources.commit(mesh);
-    CHECK(resources.get(mesh).version() == version + 1);
-
-    const uint64_t uid = resources.get(mesh).uid();
-    MeshAsset rebuilt  = triangle(9.0f);
-    resources.swapValue(mesh, rebuilt);
-    CHECK(resources.get(mesh).vertices[0].position.x == 9.0f);
-    CHECK(resources.get(mesh).name() == "mesh");
-    CHECK(resources.get(mesh).uid() == uid);
-    CHECK(resources.get(mesh).version() == version + 2);
-    CHECK(rebuilt.vertices[0].position.x == 5.0f);
-    CHECK(resources.findByName<MeshAsset>("mesh") == mesh);
+    CHECK(resources.countOfType<MeshAsset>() == 2);
 }
 
 TEST("what a cache over the assets keys on is moved by an add, a commit, a swap, a replacement, a rename, a removal and another graph, for every asset and its own kind and never another's, and without the adds by what changed an asset held alone") {
@@ -172,21 +163,6 @@ TEST("an unnamed asset is called asset, then asset (2), and a rename onto a take
     resources.rename(a, "");
     CHECK(resources.get(a).name() == "asset");
     CHECK(resources.countOfType<MeshAsset>() == 3);
-}
-
-TEST("findOrAdd makes an asset once and keeps what stands under its name") {
-    ResourceManager resources;
-    int made = 0;
-    const auto make = [&] {
-        ++made;
-        return triangle(static_cast<float>(made));
-    };
-    const MeshHandle first  = resources.findOrAdd<MeshAsset>("game:red", make);
-    const MeshHandle second = resources.findOrAdd<MeshAsset>("game:red", make);
-    CHECK(first == second);
-    CHECK(made == 1);
-    CHECK(resources.get(first).vertices[0].position.x == 1.0f);
-    CHECK(resources.get(first).name() == "game:red");
 }
 
 TEST("a skeleton or a clip posing would read past its arrays is refused as it enters, said why, the graph left as it was") {

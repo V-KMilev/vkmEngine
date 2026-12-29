@@ -142,17 +142,31 @@ std::vector<std::string> unusableControlParts(const Scene& scene) {
 
 } // namespace
 
-TEST("every scene and prefab of the engine's projects, loaded and saved again, says what its file says, and its UI controls name parts that they can use") {
-    int scenes = 0, prefabs = 0;
+TEST("every project, scene and prefab of the engine's projects says the same once loaded and saved again") {
+    int projects = 0, scenes = 0, prefabs = 0;
     std::vector<std::string> differing;
     std::vector<std::string> unusable;
+    const auto named = [](const fs::path& file) { return file.lexically_relative(engineDir()).generic_string(); };
     const auto lookAtControls = [&](const Scene& scene, const fs::path& file) {
-        for (const std::string& part : unusableControlParts(scene)) {
-            unusable.push_back(file.lexically_relative(engineDir()).generic_string() + ": " + part);
-        }
+        for (const std::string& part : unusableControlParts(scene)) unusable.push_back(named(file) + ": " + part);
     };
     for (const fs::path& root : projectRoots()) {
         openTreeProject(root);
+        if (const fs::path file = root / Project::FILE; fs::exists(file)) {
+            ++projects;
+            const std::optional<Project> project = loadProject(root);
+            REQUIRE(project);
+            const fs::path copy = scratch() / root.filename();
+            fs::create_directories(copy);
+            fs::copy_file(file, copy / Project::FILE, fs::copy_options::overwrite_existing);
+            REQUIRE(saveProject(copy, *project));
+            const json said    = parseJson(readText(file));
+            const json written = parseJson(readText(copy / Project::FILE));
+            for (const char* list : {"fonts", "splash", "loading", "actions", "choices"}) {
+                if (written.value(list, json()) != said.value(list, json())) differing.push_back(named(file) + ": " + list);
+            }
+            if (loadProject(copy) != project) differing.push_back(named(file));
+        }
         for (const fs::path& file : jsonUnder(root / Roots::Folder::scenes)) {
             ++scenes;
             Scene scene;
@@ -160,9 +174,7 @@ TEST("every scene and prefab of the engine's projects, loaded and saved again, s
             const fs::path echoed = scratch() / "echo.json";
             const bool echoes     = SceneSerializer::load(scene, resources, file.string())
                 && SceneSerializer::save(scene, resources, echoed.string());
-            if (!echoes || parseJson(readText(echoed)) != parseJson(readText(file))) {
-                differing.push_back(file.lexically_relative(engineDir()).generic_string());
-            }
+            if (!echoes || parseJson(readText(echoed)) != parseJson(readText(file))) differing.push_back(named(file));
             lookAtControls(scene, file);
         }
         for (const fs::path& file : jsonUnder(root / Roots::Folder::prefabs)) {
@@ -178,19 +190,18 @@ TEST("every scene and prefab of the engine's projects, loaded and saved again, s
             // The next uid comes from the file that is written over, and this one is new.
             said.erase("nextUid");
             written.erase("nextUid");
-            if (!echoes || written != said) differing.push_back(
-                file.lexically_relative(engineDir()).generic_string()
-            );
+            if (!echoes || written != said) differing.push_back(named(file));
             lookAtControls(scene, file);
         }
     }
-    std::printf("%d scenes, %d prefabs\n", scenes, prefabs);
+    std::printf("%d projects, %d scenes, %d prefabs\n", projects, scenes, prefabs);
     for (const std::string& one : differing) std::printf("  differs: %s\n", one.c_str());
     for (const std::string& one : unusable) std::printf("  cannot be used: %s\n", one.c_str());
+    CHECK(projects > 0);
     CHECK(scenes > 0);
     CHECK(differing.empty());
     CHECK(unusable.empty());
-    CHECK(countInLog("schema drift") == 0);
+    for (const char* fault : {"schema drift", "skipped", "wrong type", "is no key that this engine reads"}) CHECK(countInLog(fault) == 0);
 }
 
 TEST("every material and settings file of the engine's projects reads with no key this build drops, and names files the project has") {
@@ -243,35 +254,4 @@ TEST("every material and settings file of the engine's projects reads with no ke
     CHECK(faults.empty());
     CHECK(countInLog("schema drift") == 0);
     CHECK(refusedSettings == 0u);
-}
-
-TEST("every project.json of the engine's projects reads, and saves back with its lists as written") {
-    int projects = 0;
-    for (const fs::path& root : projectRoots()) {
-        if (!fs::exists(root / Project::FILE)) continue;
-        ++projects;
-        const json original = parseJson(readText(root / Project::FILE));
-        const std::optional<Project> projectRead = loadProject(root);
-        REQUIRE(projectRead);
-        Project project = *projectRead;
-
-        // The lists and the loading screen must stay as written.
-        const fs::path copy = scratch() / root.filename();
-        fs::create_directories(copy);
-        fs::copy_file(root / Project::FILE, copy / Project::FILE, fs::copy_options::overwrite_existing);
-        REQUIRE(saveProject(copy, project));
-        const json saved = parseJson(readText(copy / Project::FILE));
-        for (const char* list : {"fonts", "splash", "loading", "actions", "choices"}) {
-            CHECK(saved.contains(list) == original.contains(list));
-            if (original.contains(list)) CHECK(saved[list] == original[list]);
-        }
-
-        const std::optional<Project> againRead = loadProject(copy);
-        REQUIRE(againRead);
-        CHECK(*againRead == project);
-    }
-    CHECK(projects > 0);
-    CHECK(countInLog("skipped") == 0);
-    CHECK(countInLog("wrong type") == 0);
-    CHECK(countInLog("is no key that this engine reads") == 0);
 }

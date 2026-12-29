@@ -33,8 +33,7 @@ In the `Animator`'s **Speed Clips**, give each clip the speed it starts from, a 
 
 <!-- snippet: ../../examples/paintball/src/runner.cpp -->
 ```cpp
-    if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
-    else if (out)            playAnimation(handUp, fade);
+    if (out)                 playAnimationThen(putOut, handUp, fade);
     else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
     else if (walk.airborne)  playAnimation(fall, fade);
     else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);

@@ -8,6 +8,7 @@
 
 #include "base/container/slot_allocator.h"
 #include "base/profiler.h"
+#include "ecs/component/net/net_jumps.h"
 #include "ecs/component/net/net_spawn.h"
 #include "ecs/component/physics/rigidbody.h"
 #include "ecs/hierarchy_operations.h"
@@ -72,14 +73,15 @@ struct Candidate {
         uint32_t             type = 0;
     };
 
-    EntityId             entity;           ///< The entity itself, as its slot can be used again.
+    EntityId             entity;               ///< The entity itself, as its slot can be used again.
     uint32_t             slot        = 0;
     uint32_t             mask        = 0;
-    uint32_t             removed     = 0;  ///< One bit for each type that the client may have and the entity does not.
+    uint32_t             removed     = 0;      ///< One bit for each type that the client may have and the entity does not.
     std::vector<Encoded> components;
-    uint32_t             bits        = 0;  ///< Of its entry, without the bit that says one follows and the gap to its slot.
-    uint32_t             spawnBits   = 0;  ///< The part of bits that is its NetSpawn, which goes only until it is confirmed.
-    uint64_t             describedIn = 0;  ///< The newest snapshot that described it, or 0 (NetBaseline::describedIn).
+    uint32_t             bits        = 0;      ///< Of its entry, without the bit that says one follows and the gap to its slot.
+    uint32_t             spawnBits   = 0;      ///< The part of bits that is its NetSpawn, which goes only until it is confirmed.
+    uint64_t             describedIn = 0;      ///< The newest snapshot that described it, or 0 (NetBaseline::describedIn).
+    bool                 loaded      = false;  ///< The client has it from the world it loaded.
     bool                 owner       = false;
 };
 
@@ -193,13 +195,14 @@ void SnapshotWriter::gatherCandidates() {
         }
     });
 
-    // The client's own entity, then what was sent longest ago. By what was confirmed longest ago, the same ones would go for a whole round trip while the others wait.
+    // The client's own entity, then what was sent longest ago. By what was confirmed longest ago, the same ones would go for a whole round trip while the others wait. Who joins sees at first what no file gives, such as the other players.
     std::stable_sort(
         candidates.begin(),
         candidates.end(),
         [](const Candidate& a, const Candidate& b) {
             if (a.owner != b.owner)             return a.owner;
             if (a.describedIn != b.describedIn) return a.describedIn < b.describedIn;
+            if (a.loaded != b.loaded)           return b.loaded;
             return a.slot < b.slot;
         }
     );
@@ -261,6 +264,7 @@ std::optional<Candidate> SnapshotWriter::candidateOf(EntityId entity, bool silen
     // The mask, the bit that says whether removals follow, and their mask.
     out.bits += typeCount + 1 + (out.removed != 0 ? typeCount : 0);
     out.describedIn = m_baseline.describedIn(entity);
+    out.loaded      = m_baseline.isLoaded(entity);
     return out;
 }
 
@@ -354,7 +358,10 @@ const NetBaseline::Told* NetBaseline::find(EntityId entity, uint32_t type) const
 
 bool NetBaseline::mayHave(EntityId entity, uint32_t type, bool spawned) const {
     if (const Told* told = find(entity, type)) return told->as == Told::As::There || !told->settled();
-    if (spawned) return true;
+    return spawned || isLoaded(entity);
+}
+
+bool NetBaseline::isLoaded(EntityId entity) const {
     const auto found = m_entities.find(entity.slot());
     return found != m_entities.end() && found->second.entity == entity && found->second.loaded;
 }
@@ -489,6 +496,7 @@ bool outlineSnapshot(Network::BitReader& in, uint32_t heard, NetSnapshotOutline&
     const int transform = NetSchema::indexOf(Reflect::Traits<Transform>::NAME);
     const int body      = NetSchema::indexOf(Reflect::Traits<Rigidbody>::NAME);
     const int spawn     = NetSchema::indexOf(Reflect::Traits<NetSpawn>::NAME);
+    const int jumps     = NetSchema::indexOf(Reflect::Traits<NetJumps>::NAME);
 
     uint32_t slot = 0;
     while (in.readBool()) {
@@ -506,7 +514,11 @@ bool outlineSnapshot(Network::BitReader& in, uint32_t heard, NetSnapshotOutline&
             } else if (type == body) {
                 Rigidbody said;
                 netDecode(said, in);
-                entity.teleports = said.teleports;
+                entity.jumps = said.teleports;
+            } else if (type == jumps) {
+                NetJumps said;
+                netDecode(said, in);
+                entity.jumps = said.count;
             } else if (type == spawn) {
                 NetSpawn said;
                 netDecode(said, in);

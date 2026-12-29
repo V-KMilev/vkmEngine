@@ -31,7 +31,7 @@ struct RagdollBone {
  *
  * While `active` is false the bodies are kinematic and follow the animation.
  *
- * It does not touch the entity's own body and controller. docs/physics/using.md, "Ragdolls", says how to let a character fall.
+ * While it is true they stand for the character, and the entity's own body takes part in nothing (hasFallen).
  */
 struct Ragdoll {
     static constexpr int BONE_LAYER = 1 << 1;  ///< A collision layer bit. Neither the owner's collider nor other bones collide with it.
@@ -82,12 +82,27 @@ EntityId ragdollRig(const Scene& scene, EntityId owner);
 bool isPosedByAnimation(const Scene& scene, EntityId entity);
 
 /**
+ * @brief Whether the bones of an entity's own ragdoll fall in its place.
+ *
+ * Its own body then stays where it is and touches nothing, no query finds it, and its controller stops.
+ */
+bool hasFallen(const Scene& scene, EntityId entity);
+
+/**
  * @brief Find every entity for which isPosedByAnimation() is true.
  *
  * @param scene  The scene that holds the ragdolls.
  * @param bySlot Receives true at the slot of each. A slot past its end is not one.
  */
 void markPosedByAnimation(const Scene& scene, std::vector<bool>& bySlot);
+
+/**
+ * @brief Find every entity whose body the physics neither moves nor lets touch anything, for which isPosedByAnimation() or hasFallen() is true.
+ *
+ * @param scene  The scene that holds the ragdolls.
+ * @param bySlot As above.
+ */
+void markInactive(const Scene& scene, std::vector<bool>& bySlot);
 
 } // namespace Vkm::Engine
 

@@ -1,5 +1,6 @@
 // Colliders made of triangles, and how a collider's parts follow a new scale.
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -114,39 +115,31 @@ TEST("a mesh changed in place is met as it stood until its triangles are built a
     CHECK(meshOf()->serial() != serial);
 }
 
-TEST("a body lands on a terrain as drawn, and follows it down after an edit") {
+TEST("a body lands on a terrain as drawn from the first tick, and follows it down after an edit") {
     Game game;
     Scene& scene = game.scene();
-    const TerrainHandle ground = terrainOf(scene, addTerrain(scene, game.resources(), 2.0f));
+    const EntityId terrain = addTerrain(scene, game.resources(), 2.0f);
+    const TerrainHandle ground = terrainOf(scene, terrain);
     const EntityId crate = addCrate(scene, {3.0f, 2.52f, 3.0f});
+    // At two meters a tick, it would pass through a ground that is not there yet. A bounce would throw it back up.
+    const EntityId thrown = addCrate(scene, {-10.0f, 2.52f, -10.0f});
+    bodyOf(scene, terrain).restitution   = 0.0f;
+    bodyOf(scene, thrown).restitution    = 0.0f;
+    bodyOf(scene, thrown).linearVelocity = {0.0f, -120.0f, 0.0f};
 
     glm::vec3 restedFirst(0.0f);
     game.run(240, [&](int frame) {
+        if (frame == 60) CHECK_NEAR(positionOf(scene, thrown).y, 2.5f, 0.01f);
         if (frame == 120) {
             restedFirst = positionOf(scene, crate);
-            TerrainAsset& terrain = game.resources().edit(ground);
-            TerrainBrush::raise(terrain, dabAt({3.0f, 3.0f}, 6.0f), -1.0f);
+            TerrainAsset& edited = game.resources().edit(ground);
+            TerrainBrush::raise(edited, dabAt({3.0f, 3.0f}, 6.0f), -1.0f);
             game.resources().commit(ground);
         }
     });
 
     CHECK_NEAR(restedFirst, glm::vec3(3.0f, 2.5f, 3.0f), 0.01f);
     CHECK_NEAR(positionOf(scene, crate).y, 1.5f, 0.02f);
-}
-
-TEST("a terrain is collided from the first tick: a crate thrown at it then stops on it") {
-    Game game;
-    Scene& scene = game.scene();
-    const EntityId terrain = addTerrain(scene, game.resources(), 2.0f);
-    const EntityId crate   = addCrate(scene, {3.0f, 2.52f, 3.0f});
-
-    // At two meters a tick, the crate would pass through a ground that is not there yet. A bounce would throw it back up.
-    bodyOf(scene, terrain).restitution  = 0.0f;
-    bodyOf(scene, crate).restitution    = 0.0f;
-    bodyOf(scene, crate).linearVelocity = {0.0f, -120.0f, 0.0f};
-
-    game.run(60);
-    CHECK_NEAR(positionOf(scene, crate).y, 2.5f, 0.01f);
 }
 
 TEST("a terrain dug in every tick holds none back: the world keeps the clock's time, and each tick meets the ground the one before it left") {
@@ -260,7 +253,7 @@ TEST("a body asleep on a mesh collider raised under it, its triangles built agai
     CHECK_NEAR(positionOf(scene, crate).y, 1.3f, 0.02f);
 }
 
-TEST("Fit to Mesh covers a mesh's solid with boxes inside its bounds") {
+TEST("Fit to Mesh covers a mesh's solid with few boxes inside its bounds, and a flat mesh behind its faces") {
     // Its base is 2 m wide at y = 0, and its apex is 2 m up.
     MeshAsset pyramid = engineShape(EngineShapes::PYRAMID);
     for (Vertex& v : pyramid.vertices) v.position *= 2.0f;
@@ -279,38 +272,24 @@ TEST("Fit to Mesh covers a mesh's solid with boxes inside its bounds") {
     // The pyramid's volume is 8/3 m^3, and eight cells a side come within a tenth of it.
     CHECK_NEAR(volume, 8.0f / 3.0f, 0.27f);
 
-    // With one cell, the box is the bounds in the Transform's scale.
-    const std::vector<ColliderPart> one = fitBoxesToMesh(pyramid, 1, glm::vec3(2.0f));
-    REQUIRE(one.size() == 1);
-    CHECK_NEAR(one[0].halfExtents, glm::vec3(2.0f, 2.0f, 2.0f), 1e-4f);
-
-    MeshAsset empty;
-    CHECK(fitBoxesToMesh(empty, 8, glm::vec3(1.0f)).size() == 1);
-
-    // A detail past either end gives what the end gives.
-    const auto boxes = [&](int detail) {
-        std::vector<glm::vec3> corners;
-        for (const ColliderPart& part : fitBoxesToMesh(pyramid, detail, glm::vec3(1.0f))) {
-            corners.push_back(part.center - part.halfExtents);
-            corners.push_back(part.center + part.halfExtents);
+    // How far the boxes are from the expected ones, each a center and a half size.
+    const auto apart = [](const MeshAsset& mesh, int detail, const glm::vec3& scale, const std::vector<glm::vec3>& expected) {
+        const std::vector<ColliderPart> boxes = fitBoxesToMesh(mesh, detail, scale);
+        if (2 * boxes.size() != expected.size()) return INFINITY;
+        float most = 0.0f;
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            most = std::max(most, glm::distance(boxes[i].center, expected[2 * i]));
+            most = std::max(most, glm::distance(boxes[i].halfExtents, expected[2 * i + 1]));
         }
-        return corners;
+        return most;
     };
-    for (const int under : {0, -3}) CHECK(boxes(under) == boxes(1));
-    const std::vector<glm::vec3> finest = boxes(COLLIDER_FIT_MAX_DETAIL);
-    for (const int over : {COLLIDER_FIT_MAX_DETAIL + 1, 1000}) CHECK(boxes(over) == finest);
-}
+    const glm::vec3 none(0.0f), full(1.0f);
+    // With one cell, the box is the bounds in the Transform's scale.
+    CHECK(apart(pyramid, 1, glm::vec3(2.0f), {{0.0f, 2.0f, 0.0f}, glm::vec3(2.0f)}) < 1e-4f);
 
-TEST("Fit to Mesh makes one box of a mesh that is a box, and one more for each step in its outline") {
+    // A box is one at any detail, and one that stands on another twice as wide makes two.
     const MeshAsset cube = engineShape(EngineShapes::CUBE);
-    for (const int detail : {2, 4, 7, COLLIDER_FIT_MAX_DETAIL}) {
-        const std::vector<ColliderPart> parts = fitBoxesToMesh(cube, detail, glm::vec3(2.0f, 1.0f, 1.0f));
-        REQUIRE(parts.size() == 1);
-        CHECK_NEAR(parts[0].center, glm::vec3(0.0f), 1e-4f);
-        CHECK_NEAR(parts[0].halfExtents, glm::vec3(1.0f, 0.5f, 0.5f), 1e-4f);
-    }
-
-    // The cube stands on another one that is twice as wide.
+    for (const int detail : {2, 4, 7, COLLIDER_FIT_MAX_DETAIL}) CHECK(apart(cube, detail, {2.0f, 1.0f, 1.0f}, {none, {1.0f, 0.5f, 0.5f}}) < 1e-4f);
     MeshAsset stair = cube;
     for (Vertex& v : stair.vertices) v.position.x *= 2.0f;
     const auto first = static_cast<uint32_t>(stair.vertices.size());
@@ -320,17 +299,9 @@ TEST("Fit to Mesh makes one box of a mesh that is a box, and one more for each s
     }
     for (const uint32_t index : cube.indices) stair.indices.push_back(first + index);
     stair.computeAndSetBounds();
+    CHECK(apart(stair, 4, full, {none, {1.0f, 0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}, glm::vec3(0.5f)}) < 1e-4f);
 
-    const std::vector<ColliderPart> steps = fitBoxesToMesh(stair, 4, glm::vec3(1.0f));
-    REQUIRE(steps.size() == 2);
-    CHECK_NEAR(steps[0].center, glm::vec3(0.0f), 1e-4f);
-    CHECK_NEAR(steps[0].halfExtents, glm::vec3(1.0f, 0.5f, 0.5f), 1e-4f);
-    CHECK_NEAR(steps[1].center, glm::vec3(0.0f, 1.0f, 0.0f), 1e-4f);
-    CHECK_NEAR(steps[1].halfExtents, glm::vec3(0.5f), 1e-4f);
-}
-
-TEST("Fit to Mesh on flat geometry grows the box behind its faces, so what stands on a floor stands where it is drawn") {
-    // A floor 4 m wide at y = 0, facing up, down, and both ways.
+    // A floor 4 m wide at y = 0, facing up, down, and both ways: what stands on it stands where it is drawn.
     const auto quad = [](bool up, bool down) {
         MeshAsset floor;
         const glm::vec2 corners[] = {{-2.0f, -2.0f}, {2.0f, -2.0f}, {2.0f, 2.0f}, {-2.0f, 2.0f}};
@@ -343,18 +314,27 @@ TEST("Fit to Mesh on flat geometry grows the box behind its faces, so what stand
         floor.computeAndSetBounds();
         return floor;
     };
-    for (const int detail : {1, 8}) {
-        const std::vector<ColliderPart> floor = fitBoxesToMesh(quad(true, false), detail, glm::vec3(1.0f));
-        REQUIRE(floor.size() == 1);
-        CHECK_NEAR(floor[0].center.y + floor[0].halfExtents.y, 0.0f, 1e-6f);
-        CHECK_NEAR(floor[0].halfExtents.y, Physics::MIN_SIZE, 1e-6f);
-    }
-    const ColliderPart ceiling = fitBoxesToMesh(quad(false, true), 8, glm::vec3(1.0f))[0];
-    CHECK_NEAR(ceiling.center.y - ceiling.halfExtents.y, 0.0f, 1e-6f);
-    const ColliderPart both = fitBoxesToMesh(quad(true, true), 8, glm::vec3(1.0f))[0];
-    CHECK_NEAR(both.center.y, 0.0f, 1e-6f);
-    const ColliderPart mirrored = fitBoxesToMesh(quad(true, false), 8, glm::vec3(1.0f, -1.0f, 1.0f))[0];
-    CHECK_NEAR(mirrored.center.y - mirrored.halfExtents.y, 0.0f, 1e-6f);
+    const glm::vec3 thin(2.0f, Physics::MIN_SIZE, 2.0f), lifted(0.0f, Physics::MIN_SIZE, 0.0f);
+    for (const int detail : {1, 8}) CHECK(apart(quad(true, false), detail, full, {-lifted, thin}) < 1e-6f);
+    CHECK(apart(quad(false, true), 8, full, {lifted, thin}) < 1e-6f);
+    CHECK(apart(quad(true, true), 8, full, {none, thin}) < 1e-6f);
+    CHECK(apart(quad(true, false), 8, {1.0f, -1.0f, 1.0f}, {lifted, thin}) < 1e-6f);
+
+    MeshAsset empty;
+    CHECK(fitBoxesToMesh(empty, 8, full).size() == 1);
+
+    // A detail past either end gives what the end gives.
+    const auto boxes = [&](int detail) {
+        std::vector<glm::vec3> corners;
+        for (const ColliderPart& part : fitBoxesToMesh(pyramid, detail, full)) {
+            corners.push_back(part.center - part.halfExtents);
+            corners.push_back(part.center + part.halfExtents);
+        }
+        return corners;
+    };
+    for (const int under : {0, -3}) CHECK(boxes(under) == boxes(1));
+    const std::vector<glm::vec3> finest = boxes(COLLIDER_FIT_MAX_DETAIL);
+    for (const int over : {COLLIDER_FIT_MAX_DETAIL + 1, 1000}) CHECK(boxes(over) == finest);
 }
 
 TEST("a collider carried to a new scale grows as its entity does, a mirrored mesh staying mirrored, and back is the collider it was") {

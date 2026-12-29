@@ -32,7 +32,7 @@ fs::path normalDirectory(const fs::path& dir) {
 // A mistyped key leaves its setting at the default, which nothing else would tell.
 void warnUnread(const nlohmann::json& doc, const std::string& file) {
     std::set<std::string> unread;
-    ReflectJson::unreadKeys(doc, ReflectJson::shapeOf<Project>(), "", unread);
+    ReflectJson::unreadKeys(doc, ReflectJson::shapeOf<Project>(ReflectJson::PlainData{}), "", unread);
     unread.erase("actions");  // Read by actionsFromJson.
     for (const std::string& key : unread) {
         LOG_WARNING("%s: '%s' is no key that this engine reads", file.c_str(), key.c_str());
@@ -158,7 +158,10 @@ bool updateProject(const fs::path& projectRoot, const std::string& name) {
     if (!readForWrite(file, doc, "project")) return false;
 
     doc["engineVersion"] = VKM_ENGINE_VERSION;
-    if (!name.empty()) doc["name"] = name;
+    if (!name.empty()) {
+        doc["name"] = name;
+        doc.erase("playerFolder");
+    }
     return writeJsonFile(file, doc, "project");
 }
 

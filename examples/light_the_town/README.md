@@ -218,7 +218,7 @@ if (Light* light = tryGet<Light>(fire)) {
 }
 ```
 
-As it goes out it stops emitting, fires a burst of its `Smoke` part and plays `fizzle`; lit again, it plays `catches`. It burns only while the player sees the world: under a loading screen `isCovered()` is true, and it waits.
+As it goes out it stops emitting, fires a burst of its `Smoke` part and plays `fizzle`; lit again, it plays `catches`. It burns only while the player sees the world, as a level played alone stands still behind the loading screen.
 
 More in [particles](../../docs/particle.md#making-an-effect) and [a sound with no entity](../../docs/audio/using.md#a-sound-with-no-entity).
 
@@ -286,7 +286,7 @@ forEachPartWith<AudioSource>([](EntityId, AudioSource& hinge) { hinge.playing = 
 events().emit(LevelLit{time, medal});
 ```
 
-`LevelLit` tells the HUD, the menus and the ghost that the level is lit. The clock is the time carried from the levels before and `playTime()`, the world's seconds since the player first saw it. The world runs under the loading screen, and `playTime()` counts none of that; it stands while the game is paused, so a menu stops it:
+`LevelLit` tells the HUD, the menus and the ghost that the level is lit. The clock is the time carried from the levels before and `playTime()`, the world's seconds since the player first saw it. It stands while the game is paused, so a menu stops it:
 
 <!-- snippet: src/round.cpp -->
 ```cpp
@@ -357,7 +357,7 @@ More in [a game's own files](../../docs/io/using.md#a-games-own-files).
 
 ## The ghost
 
-`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a `Pose` `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit sooner than its best, it writes the run in `ghost.json`, another file of the player's; its time is the progress file's. The run keeps its own rate beside its poses, so a ghost keeps its pace when `rate` is tuned. Then it runs the best back, pose by pose:
+`Ghost` (`src/ghost.h`) rides the root of `prefabs/ghost.json`: the lamplighter's body and `Animator`, with `assets/materials/ghost.material` on it, transparent and lit by itself, so it shows at night. As the player runs, the ghost keeps a `Pose` `rate` times a second: where they stand, which way they face and how fast they go. When the level is lit in less time than the ghost took, or for the first time, it writes the run in a file of the player's for that level alone, such as `ghosts/THE SQUARE.json`. The run keeps its own rate beside its poses, so a ghost keeps its pace when `rate` is tuned. Then it runs the best back, pose by pose:
 
 <!-- snippet: src/ghost.cpp -->
 ```cpp

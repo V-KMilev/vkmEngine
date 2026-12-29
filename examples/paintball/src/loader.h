@@ -9,8 +9,6 @@
 #include "base/math/random.h"
 #include "system/script/behavior_api.h"
 
-#include "paint.h"
-
 namespace Paintball {
 
 namespace Engine = Vkm::Engine;
@@ -87,7 +85,6 @@ class Loader : public Engine::Behavior<Loader> {
         void separate();
 
         void openLid(bool open, float dt);
-        void paintAll(const PaintMaterials& each, PaintColor paint);
 
     private:
         Engine::EntityId                       m_arms;
@@ -103,7 +100,6 @@ class Loader : public Engine::Behavior<Loader> {
         float                                  m_frame   = 0.0f;                ///< Seconds the frame of that update lasts.
         glm::vec3                              m_carried = {0.0f, 0.0f, 0.0f};  ///< The loader's velocity as the balls have felt it, m/s in the world.
         int                                    m_pouring = 0;                   ///< The reload's balls, from its pour marker until it ends.
-        std::optional<PaintColor>              m_paint;                         ///< The paint the balls have.
         Engine::Math::Rng                      m_draw;
 };
 

@@ -31,14 +31,11 @@ uint64_t VisibilitySystem::makeColumnPages(uint64_t most) {
 }
 ```
 
-**3. Put it in a lane.** A lane is a list of jobs that one place in the frame runs (`src/engine/core/frame_job.h`). A `MemberJob` (`src/engine/core/member_job.h`) makes a job of the two methods. The owner has both as members, here a `MemberJob<VisibilitySystem>` and a `FrameLane`, and joins them when it is made:
+**3. Put it in a lane.** A lane is a list of jobs that one place in the frame runs (`src/engine/core/frame_job.h`). The owner has the lane as a member, a `FrameLane`, and adds the two methods when it is made:
 
 <!-- snippet: ../../src/engine/system/visibility/visibility_system.cpp -->
 ```cpp
-    : m_columns(*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages)
-{
-    m_lane.add(m_columns, 0, "VisibilitySystem/Columns");
-}
+    m_lane.add({*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages}, 0, "VisibilitySystem/Columns");
 ```
 
 The number is the priority, and the lowest runs first. Then run the lane once in each frame, with `ctx.work.run(m_lane)`. When the owner has a lane already, add the job to it. A piece that cannot be split, or that the graphics card works on, says so in its `Piece`.

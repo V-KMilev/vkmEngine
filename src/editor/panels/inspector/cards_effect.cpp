@@ -50,7 +50,7 @@ void drawEffectPreviewControls(HostChrome::EffectPreview& effects) {
     ImGui::SameLine(0, gap);
     ImGui::AlignTextToFramePadding();
     checkbox("All", &effects.all);
-    ImGui::SetItemTooltip("Every emitter in the scene, not only the selection and what is under it");
+    ImGui::SetItemTooltip("Every emitter in the scene, not only the selection and what is under it. A burst fires for the selection alone");
 }
 
 void drawEmission(Rows<ParticleEmitter>& c) {
@@ -80,7 +80,8 @@ void drawMotion(Rows<ParticleEmitter>& c) {
     c.section("Motion", false, [&] {
         c.row<&ParticleEmitter::lifetime>("%.2f s");
         c.row<&ParticleEmitter::speed>("%.2f m/s");
-        c.slider<&ParticleEmitter::inheritVelocity>();
+        c.row<&ParticleEmitter::inheritVelocity>();
+        c.row<&ParticleEmitter::follow>();
         c.row<&ParticleEmitter::acceleration>();
         c.row<&ParticleEmitter::drag>("%.2f /s");
         c.row<&ParticleEmitter::turbulence>();
@@ -104,14 +105,14 @@ void drawLook(Rows<ParticleEmitter>& c) {
         } else {
             c.row<&ParticleEmitter::intensity>();
         }
-        if (e.blend == ParticleBlend::Alpha) c.slider<&ParticleEmitter::emission>();
+        if (e.blend == ParticleBlend::Alpha) c.row<&ParticleEmitter::emission>();
         if (turns) {
             c.angle<&ParticleEmitter::rotation>("%.0f deg");
             c.angle<&ParticleEmitter::spin>("%.0f deg/s");
         }
         c.row<&ParticleEmitter::texture>();
         if (!e.texture) {
-            c.slider<&ParticleEmitter::softness>();
+            c.row<&ParticleEmitter::softness>();
         } else if (!strip) {
             c.row<&ParticleEmitter::sheetColumns>();
             c.row<&ParticleEmitter::sheetRows>();
@@ -141,8 +142,8 @@ void drawCollision(Rows<ParticleEmitter>& c) {
     c.section("Collision", false, [&] {
         c.row<&ParticleEmitter::collide>();
         if (e.collide) {
-            c.slider<&ParticleEmitter::bounce>();
-            c.slider<&ParticleEmitter::lifeLostOnHit>();
+            c.row<&ParticleEmitter::bounce>();
+            c.row<&ParticleEmitter::lifeLostOnHit>();
         }
     });
 }
@@ -168,8 +169,8 @@ void drawCard(Rows<Decal>& c, CardContext&) {
     c.row<&Decal::material>();
     if (!c.value().material) cardNote(Note::Danger, "No material: this projects nothing.");
     c.row<&Decal::color>();
-    c.slider<&Decal::angleFade>();
-    c.slider<&Decal::strength>();
+    c.row<&Decal::angleFade>();
+    c.row<&Decal::strength>();
     c.row<&Decal::landsOn>();
 }
 

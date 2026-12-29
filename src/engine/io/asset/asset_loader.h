@@ -19,6 +19,7 @@ class AssetSet;
 class ResourceManager;
 class WorldAssets;
 
+struct MeshAsset;
 struct TableRow;
 struct WorldReads;  ///< What the load of one world has prefetched, and which assets its build has used (WorldAssets).
 
@@ -29,9 +30,9 @@ using DeferredReads = std::vector<std::function<void()>>;  ///< Reads of cooked 
 using LoadFailures = std::vector<ErrorReport>;  ///< What a load could not bring in (Loader::reportFailure).
 
 /**
- * @brief A function that cooks an asset whose row is missing or out of date.
+ * @brief A function that brings the row of an asset up to date, by cooking what has changed.
  *
- * It must be safe on every thread.
+ * It must be safe on every thread. A load calls it for an asset whose row is missing or out of date, and for every mesh, because the row of a mesh does not show whether its levels of detail are up to date.
  *
  * @param folder The folder that has the files.
  * @param type   The kind that the load asked for.
@@ -42,7 +43,7 @@ using LoadFailures = std::vector<ErrorReport>;  ///< What a load could not bring
 using Cooker = bool (*)(AssetFolder& folder, AssetType type, const std::string& name, const TextureUse& use);
 
 /**
- * @brief Install the function that a load calls for an asset whose row is missing or out of date.
+ * @brief Install the function that cooks what a load asks for.
  *
  * Call it before any asset loads.
  *
@@ -187,7 +188,7 @@ class Loader {
 /**
  * @brief Load the asset called @p name with everything that it names, unless the graph holds it already.
  *
- * A mesh or a texture is a stub until its file is read. A reference inside the asset that loads nothing is left empty, and a texture is read as color (loadTexture() takes another use).
+ * A mesh or a texture is a stub until its file is read. A mesh loads its levels of detail with it (loadLevels()). A reference inside the asset that loads nothing is left empty, and a texture is read as color (loadTexture() takes another use).
  *
  * @tparam Asset One of the kinds in VKM_ASSET_KINDS.
  * @param name   An empty name loads nothing.
@@ -208,6 +209,17 @@ Handle<Asset> loadAsset(const std::string& name, const Loader& loader);
  * @return The texture, or an invalid handle with the failure reported.
  */
 TextureHandle loadTexture(const std::string& name, const TextureUse& use, const Loader& loader);
+
+/**
+ * @brief Load the levels of detail of a mesh, as many as the cook has made from it.
+ *
+ * The load of the mesh calls it, and whoever puts a read mesh into the graph calls it again, because the read can have cooked them.
+ *
+ * @param mesh   The name of the full mesh.
+ * @param loader How to load them.
+ * @return What MeshAsset::levels takes.
+ */
+std::vector<Handle<MeshAsset>> loadLevels(const std::string& mesh, const Loader& loader);
 
 /**
  * @brief Load an asset of a kind that is only known at run time.

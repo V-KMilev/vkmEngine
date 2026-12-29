@@ -44,6 +44,7 @@
           "drag": 0.0,
           "emission": 0.3,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,

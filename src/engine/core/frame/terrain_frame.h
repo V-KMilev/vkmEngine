@@ -68,7 +68,7 @@ struct TerrainPlantDraw {
     float          maxDistance = 0.0f;   ///< Meters from the eye past which it is not drawn.
     bool           castShadows = false;  ///< Its layer's; it casts only where its terrain does too.
 
-    std::array<MeshHandle, PLANT_LEVELS> levels{};     ///< Its mesh's coarser levels (LOD::levelName), those it has first.
+    std::array<MeshHandle, PLANT_LEVELS> levels{};     ///< Its mesh's coarser levels that are drawn, near to far.
     std::array<float, PLANT_LEVELS>      levelFrom{};  ///< Meters from the eye past which each is drawn.
 
     /**

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "net/net_session.h"
 #include "resource/resource.h"
@@ -15,11 +16,12 @@ static_assert(
 
 void Clock::beginFrame() {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    const bool stepped = m_started && (m_paused || m_gamePaused) && m_pendingSteps > 0;
     const float wall = m_started ? std::chrono::duration<float>(now - m_last).count() : 0.0f;
+    const bool byHand = m_started && (m_paused || m_gamePaused);
+    const int asked = std::exchange(m_askedSteps, 0);
 
-    m_deltaTime       = stepped ? static_cast<float>(m_pendingSteps) * m_fixedStep : wall;
-    m_stepped         = stepped;
+    m_deltaTime       = byHand && asked > 0 ? static_cast<float>(asked) * m_fixedStep : wall;
+    m_stepped         = byHand && m_pendingSteps > 0;
     m_started         = true;
     m_last            = now;
     m_stepsRun        = 0;

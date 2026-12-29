@@ -15,7 +15,6 @@
 #include "core/frame_job.h"
 #include "core/graphics.h"
 #include "core/host_chrome.h"
-#include "core/member_job.h"
 #include "core/system.h"
 #include "ecs/scene.h"
 #include "resource/resource_manager.h"
@@ -171,7 +170,7 @@ class OffscreenBackend;  ///< The editor's backend, drawing into the off-screen 
 /**
  * @brief A headless game drawn on the GPU through the editor's backend, at the off-screen surface's size.
  *
- * It has no splash unless a test adds SplashSystem.
+ * It has no splash unless a test adds SplashSystem, and draws no stand-ins with VKM_NO_STAND_INS=1. A test in which the driver logged an error fails as it ends.
  */
 class Screen {
     public:
@@ -245,6 +244,9 @@ class Screen {
          */
         Picture picture() const;
 
+        /// Has the stand-ins drawn where VKM_NO_STAND_INS=1 leaves them out: for a test about them, before its world runs.
+        void drawStandIns();
+
         /// The renderer's readiness, as its last frame left it.
         Engine::RenderReadiness readiness() const;
 
@@ -277,7 +279,7 @@ inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays befo
  */
 class SlowWork : public Engine::System {
     public:
-        SlowWork() { m_lane.add(m_job, 0, "Test/SlowWork"); }
+        SlowWork() { m_lane.add({*this, &SlowWork::next, &SlowWork::rest}, 0, "Test/SlowWork"); }
         ~SlowWork() override = default;
 
         SlowWork(const SlowWork& other) = delete;
@@ -297,10 +299,9 @@ class SlowWork : public Engine::System {
         uint64_t rest(uint64_t most);
 
     private:
-        bool                        m_slow  = true;
-        Engine::FrameContext*       m_frame = nullptr;  ///< The frame still to rest in, or null.
-        Engine::MemberJob<SlowWork> m_job{*this, &SlowWork::next, &SlowWork::rest};
-        Engine::FrameLane           m_lane;
+        bool                  m_slow  = true;
+        Engine::FrameContext* m_frame = nullptr;  ///< The frame still to rest in, or null.
+        Engine::FrameLane     m_lane;
 };
 
 /// Whether this process is a fresh start that freshStart() launched; it then keeps its frame with keepFreshStart.

@@ -15,14 +15,14 @@ class NetSession;
 class Scene;
 struct Rigidbody;
 
-/// An entity that an Animation moves, and the pose that it has at the moment of the frame.
+/// An entity that an Animation or a CharacterEye moves, and the pose that it has at the moment of the frame.
 struct DrawnPose {
     EntityId  entity;
     Transform local;
 };
 
 /**
- * @brief Draws moving bodies, and what an Animation moves, where they are at the moment of the frame, instead of where the last tick left them (docs/physics/inside.md, "Drawn between ticks").
+ * @brief Draws moving bodies, and what an Animation or a CharacterEye moves, where they are at the moment of the frame, instead of where the last tick left them (docs/physics/inside.md, "Drawn between ticks").
  */
 class DrawnAhead {
     public:
@@ -39,13 +39,13 @@ class DrawnAhead {
         /**
          * @brief Move each body that this end simulates to where it is @p ahead seconds after its last tick, and each entity of @p animated into its pose.
          *
-         * A body below one of @p animated is drawn under it there. A kinematic body or a posed bone below what the server moves (NetSession::isInterpolated) stays under it as its tick left it. Where the tick placed each bone socket is remembered for putBack().
+         * A body below one of @p animated is drawn under it there. A kinematic body, or one that a ragdoll takes out of the physics, below what the server moves (NetSession::isInterpolated) stays under it as its tick left it. Where the tick placed each bone socket is remembered for putBack().
          *
          * @param scene    The scene that is about to be drawn.
          * @param net      Says which bodies this end simulates.
          * @param ahead    Seconds since the last tick, at most @p tick. With 0 nothing moves.
          * @param tick     The tick's length in seconds.
-         * @param animated Each has a Transform, and comes once (AnimationSystem::gatherDrawnPoses).
+         * @param animated Each has a Transform. Of an entity that comes twice, the last pose is drawn (AnimationSystem::gatherDrawnPoses, CharacterControllerSystem::gatherDrawnEyes).
          */
         void carry(
             Scene& scene,
@@ -65,7 +65,7 @@ class DrawnAhead {
         void putBack(Scene& scene);
 
     private:
-        /// An entity that an Animation moves.
+        /// An entity that an Animation or a CharacterEye moves.
         struct Animated {
             EntityId  entity;
             Transform tick;   ///< Where its last tick put it.
@@ -85,7 +85,7 @@ class DrawnAhead {
             uint32_t         depth       = 0;      ///< How many entities are above it.
             const Rigidbody* rb          = nullptr;
             BodyPose         pose;                 ///< In the world, as its tick left it.
-            bool             callerMoves = false;  ///< Whether its own velocity carries it: a kinematic body, or a bone that an inactive ragdoll poses.
+            bool             callerMoves = false;  ///< Whether its own velocity carries it: a kinematic body, or one that a ragdoll takes out of the physics.
             bool             moved       = false;  ///< Whether carry() moved it from `tick` to `drawn`.
             Transform        tick;
             Transform        drawn;
@@ -116,7 +116,7 @@ class DrawnAhead {
         std::vector<Animated> m_animated;
         std::vector<Placed>   m_sockets;
         uint64_t              m_epoch = 0;  ///< The Scene::epoch() when carry() ran.
-        std::vector<bool>     m_posed;      ///< By entity slot, whether the animation poses the body.
+        std::vector<bool>     m_inactive;   ///< By entity slot (markInactive).
 };
 
 } // namespace Vkm::Engine

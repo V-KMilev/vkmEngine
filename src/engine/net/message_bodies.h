@@ -83,6 +83,7 @@ struct SnapshotHeader {
     uint8_t  worldGeneration = 0;  ///< The number of the world it describes.
     uint8_t  driveGeneration = 0;  ///< Counts the entities that the client was given to drive, also where it is given the same one again.
     uint32_t slot            = 0;  ///< Of the entity the client drives, up to SlotAllocator::MAX_CLAIMED_INDEX; zero for none.
+    uint32_t ground          = 0;  ///< Of what moves and carries that entity (NetServer::Seat::ground), as high at the most; zero for none.
     uint32_t serverTick      = 0;  ///< The server tick it describes.
     uint32_t confirmedTick   = 0;  ///< The newest client tick the server has run.
     uint32_t heard           = 0;  ///< The newest client tick whose command has arrived, run or not.

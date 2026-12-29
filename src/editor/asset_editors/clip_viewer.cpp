@@ -72,7 +72,11 @@ void ClipViewer::draw(EditorContext& ec) {
         std::vector<PreviewDraw> draws;
         if (!nothing) {
             const PoseSample head{&clip, m_head.time};
-            draws = posedFigure(resources, *skeleton, head, m_pose, neutralPreviewMaterial(resources));
+            draws = posedFigure(resources, *skeleton, head, m_pose);
+            for (PreviewDraw& draw : draws) {
+                const MaterialHandle own = ownMaterial(resources, resources.get(draw.mesh).material);
+                draw.material = own ? own : neutralPreviewMaterial(resources);
+            }
             if (draws.empty()) nothing = "No mesh is rigged to its skeleton";
         }
         m_meshes = draws.size();

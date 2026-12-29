@@ -105,12 +105,12 @@ std::optional<Engine::Project> bootHost(int argc, char** argv, const std::filesy
     if (named) root = Engine::findProjectRoot(std::filesystem::absolute(argv[1], ec));
     Roots::setProjectRoot(root);
 
-    // Before the log opens, because a packaged game's log folder has the game's name. The errors of this read are only on the console.
+    // Before the log opens, because the project names the folder of a packaged game's logs. The errors of this read are only on the console.
     const std::optional<Engine::Project> game = root.empty() ? std::nullopt : Engine::loadProject(root);
 
     // A packaged game writes nothing into its own folder.
     std::filesystem::path logs = ownLogs;
-    if (game) logs = Roots::isPackagedGame() ? Roots::playerLogs(game->name) : Roots::logs();
+    if (game) logs = Roots::isPackagedGame() ? Roots::playerLogs(game->playerFolderOrName()) : Roots::logs();
     openLog(logs, program);
 
     // So the log that a player sends says what ran, and the report of a crash does too.

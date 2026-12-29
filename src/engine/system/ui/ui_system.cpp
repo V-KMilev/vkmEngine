@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <optional>
 
 #include <glm/gtc/constants.hpp>
@@ -43,6 +45,8 @@ namespace Vkm::Engine {
 
 namespace {
 
+constexpr float FAINT = 0.25f;  ///< How opaque a canvas of HostChrome::faintScreens is.
+
 // A toggle that is on, or a tab whose page shows, rests in its own color.
 const glm::vec4& tintOf(const Scene& scene, EntityId entity, const UIButton& button) {
     const bool resting     = button.state == UIButton::State::Normal;
@@ -75,11 +79,13 @@ UIElement* shownElement(const FrameContext& ctx, EntityId entity) {
     return element->opacity > glm::epsilon<float>() ? element : nullptr;
 }
 
-UIRect placedIn(const UIElement& element, const UIRect& parent, float scale) {
-    const glm::vec2 asked  = element.size * scale + element.relativeSize * parent.size;
-    const glm::vec2 size   = glm::max(asked, glm::vec2(0.0f));
-    const glm::vec2 anchor = parent.pos + element.anchor * parent.size;
-    return UIRect{anchor + element.position * scale - element.pivot * size, size};
+EntityId nextSiblingOf(const Scene& scene, EntityId entity) {
+    return scene.get<Hierarchy>(entity).nextSibling();
+}
+
+// Axis 0 is the width, and 1 the height.
+bool runsAlong(const UIStack* stack, int axis) {
+    return stack && stack->axis == (axis == 0 ? UIStack::Axis::Horizontal : UIStack::Axis::Vertical);
 }
 
 void placeParts(Scene& scene, EntityId entity) {
@@ -187,7 +193,7 @@ void UISystem::update(FrameContext& ctx) {
     TextFields::settle(ctx);
     publishBlockers(ctx, shown && covered ? viewport : UIRect{});
     // A slider sets its choice in every frame of a drag, and its file is written once.
-    if (!ctx.input.held(InputActions::UI_CLICK)) ctx.player.save();
+    if (!ctx.input.held(InputActions::UI_CLICK)) ctx.player.saveChanges();
 }
 
 void UISystem::freeCursorForMenus(FrameContext& ctx) {
@@ -217,9 +223,11 @@ void UISystem::readPointer(FrameContext& ctx, const HostChrome::ViewportRect& vp
 
 void UISystem::resolveInteraction(FrameContext& ctx, bool covered) {
     Scene& scene = ctx.scene;
-    const size_t topmostIndex = topmostBlocker();
+    const size_t topmostIndex = topmostBlocker(m_faintBlockers, m_blockers.size());
     const EntityId topmost = topmostIndex < m_blockers.size() ? m_blockers[topmostIndex].entity : EntityId{};
     m_drawData.pointerTarget = topmost;
+    const size_t faintIndex = topmostBlocker(0, m_faintBlockers);
+    if (faintIndex < m_faintBlockers) m_drawData.faintTarget = m_blockers[faintIndex].entity;
 
     const bool down     = ctx.input.held(InputActions::UI_CLICK);
     const bool pressed  = !covered && ctx.input.pressed(InputActions::UI_CLICK);
@@ -261,13 +269,13 @@ void UISystem::resolveInteraction(FrameContext& ctx, bool covered) {
     if (wheel != 0.0f) scrollUnderPointer(scene, topmostIndex, wheel);
 }
 
-size_t UISystem::topmostBlocker() const {
-    if (!m_cursorFree) return m_blockers.size();
-    for (size_t index = m_blockers.size(); index-- > 0;) {
+size_t UISystem::topmostBlocker(size_t from, size_t to) const {
+    if (!m_cursorFree) return to;
+    for (size_t index = to; index-- > from;) {
         // A row that is scrolled out of sight cannot be clicked.
         if (m_blockers[index].seen.contains(m_pointer)) return index;
     }
-    return m_blockers.size();
+    return to;
 }
 
 void UISystem::scrollUnderPointer(Scene& scene, size_t topmost, float wheel) const {
@@ -295,15 +303,17 @@ void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
 
     // The storage has no fixed order, so canvases with the same sortOrder are sorted by entity slot.
     m_canvases.clear();
+    const std::vector<EntityId>& faint = ctx.chrome.faintScreens;
     ctx.scene.forEach<UICanvas>([&](EntityId entity, const UICanvas& canvas) {
-        if (!isHidden(ctx.hidden, entity)) {
-            m_canvases.push_back(CanvasRef{canvas.sortOrder, entity, canvas.pausesGame});
-        }
+        if (isHidden(ctx.hidden, entity)) return;
+        const bool isFaint = std::find(faint.begin(), faint.end(), entity) != faint.end();
+        m_canvases.push_back(CanvasRef{canvas.sortOrder, entity, canvas.pausesGame, isFaint});
     });
     std::sort(
         m_canvases.begin(),
         m_canvases.end(),
         [](const CanvasRef& a, const CanvasRef& b) {
+            if (a.faint != b.faint) return a.faint;
             if (a.sortOrder != b.sortOrder) return a.sortOrder < b.sortOrder;
             return a.entity.slot() < b.entity.slot();
         }
@@ -316,55 +326,115 @@ void UISystem::layOutCanvases(FrameContext& ctx, const UIRect& viewport) {
 
     for (const CanvasRef& ref : m_canvases) {
         const UICanvas& canvas = ctx.scene.get<UICanvas>(ref.entity);
-        const UIPlace screen{viewport, viewport, UICanvas::scaleIn(canvas, viewport.size), 1.0f};
-        layOutCanvas(ctx, ref.entity, screen);
+        const float scale = UICanvas::scaleIn(canvas, viewport.size);
+        layOutCanvas(ctx, ref.entity, UIPlace{viewport, viewport, scale, ref.faint ? FAINT : 1.0f});
+        if (ref.faint) m_faintBlockers = m_blockers.size();
     }
 }
 
 void UISystem::layOutCanvas(FrameContext& ctx, EntityId canvas, const UIPlace& screen) {
-    Scene& scene = ctx.scene;
-    m_open.assign(1, OpenElement{firstChildOf(scene, canvas), screen});
-    while (!m_open.empty()) {
-        OpenElement& parent = m_open.back();
-        if (!parent.next) {
-            const glm::vec2 drawn = closeElement(parent);
-            m_open.pop_back();
-            if (!m_open.empty()) m_open.back().contentMax = glm::max(m_open.back().contentMax, drawn);
-            continue;
-        }
-        const EntityId child = parent.next;
-        parent.next = scene.get<Hierarchy>(child).nextSibling();
+    listElements(ctx, canvas, screen);
+    sizeElements(ctx);
+    for (size_t at = 1; at < m_laid.size(); ++at) openElement(ctx, m_laid[at]);
+    // From the last to the first, so that what is in an element is closed before it.
+    for (size_t at = m_laid.size() - 1; at > 0; --at) closeElement(m_laid[at]);
+}
 
-        UIPlace slot = parent.content;
-        if (parent.stack) {
-            const UIElement* placed = shownElement(ctx, child);
-            if (!placed) continue;
-            const int along    = parent.stack->axis == UIStack::Axis::Horizontal ? 0 : 1;
-            const float extent = std::max(
-                placed->size[along] * slot.scale + placed->relativeSize[along] * slot.rect.size[along],
-                0.0f
-            );
-            slot.rect.pos[along] += parent.taken;
-            slot.rect.size[along] = extent;
-            parent.taken += extent + parent.stack->spacing * slot.scale;
+void UISystem::listElements(FrameContext& ctx, EntityId canvas, const UIPlace& screen) {
+    const Scene& scene = ctx.scene;
+    m_laid.assign(1, LaidElement{canvas, 0, nullptr, nullptr, nullptr, screen});
+    size_t   parent = 0;
+    EntityId entity = firstChildOf(scene, canvas);
+    while (entity) {
+        const bool listed = listElement(ctx, entity, parent);
+        if (listed) parent = m_laid.size() - 1;
+        entity = listed ? firstChildOf(scene, entity) : nextSiblingOf(scene, entity);
+        // After the last child of a parent comes what is beside the parent.
+        while (!entity && parent > 0) {
+            entity = nextSiblingOf(scene, m_laid[parent].entity);
+            parent = m_laid[parent].parent;
         }
-        openElement(ctx, child, slot);
     }
 }
 
-void UISystem::openElement(FrameContext& ctx, EntityId entity, const UIPlace& parent) {
+bool UISystem::listElement(FrameContext& ctx, EntityId entity, size_t parent) {
     Scene& scene = ctx.scene;
     UIElement* element = shownElement(ctx, entity);
-    if (!element) return;
-    const float opacity = parent.opacity * glm::min(element->opacity, 1.0f);
-    if (opacity <= glm::epsilon<float>()) return;
+    if (!element) return false;
+    UIPlace content = m_laid[parent].content;
+    content.opacity *= glm::min(element->opacity, 1.0f);
+    if (content.opacity <= glm::epsilon<float>()) return false;
 
-    element->screenRect = placedIn(*element, parent.rect, parent.scale);
-    const UIPlace place{element->screenRect, parent.clip, parent.scale, opacity};
-
-    // Before anything is drawn, so that a UIChoice whose text is on the same entity already shows its current option.
+    // Before anything is measured or drawn, so that every text has this frame's words.
     showSettings(ctx, entity, m_stats);
     placeParts(scene, entity);
+    TextFields::showCaret(scene, entity);
+    const UIStack* stack = scene.tryGet<UIStack>(entity);
+    m_laid.push_back(LaidElement{entity, parent, element, stack, scene.tryGet<UIScroll>(entity), content});
+    return true;
+}
+
+void UISystem::sizeElements(const FrameContext& ctx) {
+    const auto fits = [](const LaidElement& laid) { return laid.element->fit != UIElement::Fit::None; };
+    const bool anyFits = std::any_of(std::next(m_laid.begin()), m_laid.end(), fits);
+    // The width first, because a wrapped text is as high as the lines that its width makes.
+    for (int axis = 0; axis < 2; ++axis) {
+        if (anyFits) measureInner(ctx, axis);
+        for (size_t at = 1; at < m_laid.size(); ++at) {
+            LaidElement& laid = m_laid[at];
+            const UIElement& element = *laid.element;
+            const LaidElement& parent = m_laid[laid.parent];
+            const float room = parent.content.rect.size[axis];
+            const float own  = element.size[axis] * laid.content.scale + laid.inner[axis];
+            laid.content.rect.size[axis] = std::max(own + element.relativeSize[axis] * room, 0.0f);
+            laid.slot[axis]              = runsAlong(parent.stack, axis) ? laid.content.rect.size[axis] : room;
+        }
+    }
+}
+
+void UISystem::measureInner(const FrameContext& ctx, int axis) {
+    // From the last to the first, so that what is in an element is measured before it.
+    for (size_t at = m_laid.size() - 1; at > 0; --at) {
+        LaidElement& laid = m_laid[at];
+        const float scale = laid.content.scale;
+        float& inner = laid.inner[axis];
+        if (laid.element->fits(axis)) {
+            // No space follows the last child.
+            if (runsAlong(laid.stack, axis)) inner = std::max(inner - laid.stack->spacing * scale, 0.0f);
+            const UIText* text = ctx.scene.tryGet<UIText>(laid.entity);
+            // A width that is still to be found breaks no line.
+            const float width = axis == 0 ? std::numeric_limits<float>::max() : laid.content.rect.size.x;
+            if (text) inner = std::max(inner, m_writer.measure(*text, axis, scale, width, ctx.resources));
+        }
+
+        LaidElement& parent = m_laid[laid.parent];
+        if (!parent.element || !parent.element->fits(axis)) continue;
+        // Its share of the parent is left out, because that is a share of what is measured here.
+        const float size = std::max(laid.element->size[axis] * scale + inner, 0.0f);
+        if (runsAlong(parent.stack, axis)) parent.inner[axis] += size + parent.stack->spacing * scale;
+        else                               parent.inner[axis] = std::max(parent.inner[axis], size);
+    }
+}
+
+void UISystem::openElement(FrameContext& ctx, LaidElement& laid) {
+    const Scene& scene    = ctx.scene;
+    const EntityId entity = laid.entity;
+    const float scale     = laid.content.scale;
+    UIElement& element    = *laid.element;
+    LaidElement& parent   = m_laid[laid.parent];
+
+    glm::vec2 corner = parent.content.rect.pos;
+    if (parent.stack) {
+        const int along = runsAlong(parent.stack, 0) ? 0 : 1;
+        corner[along] += parent.taken;
+        parent.taken  += laid.slot[along] + parent.stack->spacing * scale;
+    }
+    const glm::vec2 anchor = corner + element.anchor * laid.slot;
+    laid.content.rect.pos = anchor + element.position * scale - element.pivot * laid.content.rect.size;
+    laid.content.clip     = parent.content.clip;
+    element.screenRect    = laid.content.rect;
+
+    const UIPlace place   = laid.content;
     const UIPlace line    = TextFields::placeLine(ctx, entity, place);
     const bool drewImage  = drawImage(scene, entity, place);
     const bool drewButton = drawButton(scene, entity, place);
@@ -376,35 +446,33 @@ void UISystem::openElement(FrameContext& ctx, EntityId entity, const UIPlace& pa
 
     // Text on a button is its caption.
     const bool draws  = drewImage || drewButton;
-    const UIRect seen = parent.clip.intersected(element->screenRect);
-    if (draws && element->blocksPointer && seen.size.x > 0.0f && seen.size.y > 0.0f) {
+    const UIRect seen = place.clip.intersected(place.rect);
+    if (draws && element.blocksPointer && seen.size.x > 0.0f && seen.size.y > 0.0f) {
         m_blockers.push_back(Blocker{entity, seen});
     }
 
-    UIScroll* scroll = scene.tryGet<UIScroll>(entity);
-    const bool clips = scroll != nullptr || element->clipChildren;
-    UIPlace content{element->screenRect, clips ? seen : parent.clip, parent.scale, opacity};
+    UIScroll* scroll = laid.scroll;
+    laid.clips = scroll || element.clipChildren;
+    if (laid.clips) laid.content.clip = seen;
     if (scroll) {
         // The stored offset is clamped only afterwards, with the new content, so that one set in the frame in which a row was added reaches that row.
-        scroll->viewSize = element->screenRect.size / parent.scale;
-        content.rect.pos -= glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range()) * parent.scale;
+        scroll->viewSize = place.rect.size / scale;
+        laid.content.rect.pos -= glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range()) * scale;
         m_scrollViews.push_back(ScrollView{entity, seen, m_blockers.size()});
     }
 
-    const glm::vec2 drawn = draws ? element->screenRect.max() : nothingDrawn();
-    OpenElement open{firstChildOf(scene, entity), content, scene.tryGet<UIStack>(entity), scroll};
-    open.clips = clips;
-    open.own   = clips ? element->screenRect.max() : glm::max(drawn, textMax);
-    m_open.push_back(open);
+    const glm::vec2 drawn = draws ? place.rect.max() : nothingDrawn();
+    laid.own = laid.clips ? place.rect.max() : glm::max(drawn, textMax);
 }
 
-glm::vec2 UISystem::closeElement(const OpenElement& open) {
-    if (UIScroll* scroll = open.scroll) {
-        const glm::vec2 spread = glm::max(open.contentMax - open.content.rect.pos, glm::vec2(0.0f));
-        scroll->contentSize = spread / open.content.scale;
+void UISystem::closeElement(const LaidElement& laid) {
+    if (UIScroll* scroll = laid.scroll) {
+        const glm::vec2 spread = glm::max(laid.contentMax - laid.content.rect.pos, glm::vec2(0.0f));
+        scroll->contentSize = spread / laid.content.scale;
         scroll->offset      = glm::clamp(scroll->offset, glm::vec2(0.0f), scroll->range());
     }
-    return open.clips ? open.own : glm::max(open.own, open.contentMax);
+    glm::vec2& drawn = m_laid[laid.parent].contentMax;
+    drawn = glm::max(drawn, laid.clips ? laid.own : glm::max(laid.own, laid.contentMax));
 }
 
 bool UISystem::drawImage(const Scene& scene, EntityId entity, const UIPlace& place) {
@@ -423,6 +491,7 @@ bool UISystem::drawButton(const Scene& scene, EntityId entity, const UIPlace& pl
 }
 
 void UISystem::clearHits() {
+    m_faintBlockers = 0;
     m_blockers.clear();
     m_buttons.clear();
     m_scrollViews.clear();

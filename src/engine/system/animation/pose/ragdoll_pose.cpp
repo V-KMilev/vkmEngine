@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "base/math/rotation.h"
+#include "core/frame/body_pose.h"
 #include "ecs/scene.h"
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/physics/ragdoll.h"
@@ -31,7 +32,8 @@ void gatherRagdollBodies(const Scene& scene, const Ragdoll& ragdoll, std::vector
         RagdollBodyPose& pose = out.emplace_back();
         if (!scene.has<Transform>(bone.body)) continue;
 
-        const glm::mat4 world = unmoved * HierarchyOperations::computeWorldMatrix(scene, bone.body);
+        const BodyPose  at    = worldPoseOf(scene, bone.body, scene.get<Transform>(bone.body));
+        const glm::mat4 world = unmoved * glm::translate(glm::mat4(1.0f), at.position) * glm::mat4_cast(at.rotation);
         const glm::mat4 turn  = glm::mat4_cast(Math::worldRotationOf(world));
 
         // The scale is left out, because bodyFromBone already has it.

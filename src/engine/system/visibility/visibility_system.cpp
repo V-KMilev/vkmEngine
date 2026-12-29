@@ -3,6 +3,7 @@
 #include "system/visibility/visibility_system.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 #include <string>
@@ -25,8 +26,9 @@
 #include "ecs/component/scene/transform.h"
 #include "ecs/component/scene/world_transform.h"
 #include "ecs/component/render/camera.h"
-#include "ecs/component/render/lod.h"
+#include "ecs/component/render/follow_camera.h"
 #include "ecs/component/render/mesh.h"
+#include "ecs/hierarchy_operations.h"
 #include "ecs/component/landscape/water.h"
 
 #include "core/frame_work.h"
@@ -80,13 +82,27 @@ VisibilityContext cullContext(const CameraData& eye, float viewportHeight) {
     context.cameraPosition        = eye.position;
     context.view                  = eye.view;
     context.screenSizeThresholdSq = denom > 0.0f ? minPixelsSq / (denom * denom) : 0.0f;
-    context.lodDistanceScale      = magnifies ? LOD::REFERENCE_P11 / projScaleY : 1.0f;
+    context.lodDistanceScale      = magnifies ? MeshAsset::REFERENCE_P11 / projScaleY : 1.0f;
     context.perspective           = perspective;
     return context;
 }
 
-float biasOf(const LOD& lod) {
-    return glm::max(lod.bias, glm::epsilon<float>());
+thread_local std::vector<ObjectLevel> t_levels;  ///< One object's.
+
+// Without those that are still read, and those that are never drawn.
+const std::vector<ObjectLevel>& levelsOf(
+    const MeshAsset& mesh,
+    const glm::mat4& model,
+    const ResourceManager& resources
+) {
+    t_levels.clear();
+    if (mesh.levels.empty()) return t_levels;
+    const float scale = Culling::largestScale(model);
+    for (const MeshHandle& handle : mesh.levels) {
+        const MeshAsset* level = resources.tryGet(handle);
+        if (level && std::isfinite(level->drawnFrom)) t_levels.push_back({handle, level->drawnFrom * scale});
+    }
+    return t_levels;
 }
 
 struct LevelPick {
@@ -95,38 +111,27 @@ struct LevelPick {
 };
 
 // Distance is to the bounds center, not the origin, so an object whose pivot sits far from its body does not pop.
-LevelPick selectLOD(
-    const Mesh& mesh,
-    const LOD* lod,
+LevelPick pickLevel(
+    const MeshHandle& full,
+    const std::vector<ObjectLevel>& levels,
     const Math::AABB& world,
     const VisibilityContext& context
 ) {
-    if (!lod) return {mesh.mesh, {}};
+    if (levels.empty()) return {full, {}};
 
-    const glm::vec3 center = (world.min + world.max) * 0.5f;
-    const glm::vec3 delta  = center - context.cameraPosition;
-    const float distance   = glm::length(delta);
-    const float scaled     = distance * context.lodDistanceScale / biasOf(*lod);
-
-    // Level 0 is the Mesh, level i the LOD's i-th.
-    const auto meshOf = [&](size_t level) {
-        const MeshHandle own = level > 0 ? MeshHandle(lod->levels[level - 1].mesh) : MeshHandle{};
-        return own ? own : MeshHandle(mesh.mesh);
-    };
-    for (size_t level = 1; level <= lod->levels.size(); ++level) {
-        const float from = lod->levels[level - 1].fromDistance;
-        if (scaled <= from) return {meshOf(level - 1), {}};
-        const float band = from * Culling::FADE_BAND;
-        if (scaled < from + band) {
-            const MeshHandle next = meshOf(level);
-            if (next == meshOf(level - 1)) return {next, {}};
-            const float share = (scaled - from) / band;
-            return {meshOf(level - 1), {next, share, share}};
+    const float distance = glm::distance(world.center(), context.cameraPosition) * context.lodDistanceScale;
+    MeshHandle  drawn    = full;
+    for (const ObjectLevel& level : levels) {
+        if (distance <= level.from) break;
+        const float band = level.from * Culling::FADE_BAND;
+        if (distance < level.from + band) {
+            const float share = (distance - level.from) / band;
+            return {drawn, {level.mesh, share, share}};
         }
+        drawn = level.mesh;
     }
-
     // Past the last level's start it keeps drawing, to the camera's far plane.
-    return {meshOf(lod->levels.size()), {}};
+    return {drawn, {}};
 }
 
 template <typename At>
@@ -137,14 +142,6 @@ bool setLevels(std::vector<ObjectLevel>& levels, size_t count, const At& at) {
     levels.resize(count);
     for (size_t l = 0; l < count; ++l) levels[l] = at(l);
     return true;
-}
-
-// In selectLOD's order; none without @p lod.
-bool setLevels(std::vector<ObjectLevel>& levels, const Mesh& mesh, const LOD* lod) {
-    return setLevels(levels, lod ? lod->levels.size() : 0, [&](size_t l) {
-        const MeshHandle own(lod->levels[l].mesh);
-        return ObjectLevel{own ? own : MeshHandle(mesh.mesh), lod->levels[l].fromDistance * biasOf(*lod)};
-    });
 }
 
 // Past its finest, as TerrainChunks::levelAt picks them.
@@ -202,12 +199,12 @@ struct VisibilitySystem::Cull {
     const SparseSet<Mesh>&           meshes;
     const SparseSet<Transform>&      transforms;
     const SparseSet<WorldTransform>* worldTransforms = nullptr;  ///< Null when no entity ever had one.
-    const SparseSet<LOD>*            lods            = nullptr;  ///< Null when no entity ever had one.
     const SparseSet<Water>*          waters          = nullptr;  ///< Null when no entity ever had one.
 
     VisibilityContext context{};
     Math::Frustum     viewmodelFrustum{};  ///< The viewmodel's own projection, as a held weapon sits nearer than the world's near plane.
     glm::vec2         swell{0.0f};         ///< How far waves move water, across and up. A water surface's box grows by its share of it.
+    EntityId          figure{};            ///< The character that the eye is too near to (FollowCamera::tooNear), whose meshes it does not see; none otherwise.
 
     ObjectSources     sources{};
     ObjectMemberships memberships{};
@@ -236,18 +233,12 @@ struct VisibilitySystem::Cull {
     bool hides(uint32_t slot) const {
         return frame.hidden && !frame.hidden->empty() && frame.hidden->contains(frame.scene.liveAt(slot));
     }
-
-    const LOD* pickingLOD(uint32_t slot) const {
-        const LOD* lod = lods && lods->contains(slot) ? &lods->get(slot) : nullptr;
-        return lod && !lod->levels.empty() ? lod : nullptr;
-    }
 };
 
 struct VisibilitySystem::ObjectColumns {
     glm::mat4  model{1.0f};
     Math::AABB bounds;
     ObjectDraw draw;
-    ObjectFade fade;                        ///< Across a hand-over, how the eye draws it.
     uint32_t   skinFirst  = 0;
     EntityId   entity{};
     MeshHandle base;                        ///< The mesh it was given, whatever level it draws (RenderObjects::bases).
@@ -257,10 +248,8 @@ struct VisibilitySystem::ObjectColumns {
     bool       posedWater = false;          ///< Water drawn as its material (Warning::WaterAsMaterial).
 };
 
-VisibilitySystem::VisibilitySystem()
-    : m_columns(*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages)
-{
-    m_lane.add(m_columns, 0, "VisibilitySystem/Columns");
+VisibilitySystem::VisibilitySystem() {
+    m_lane.add({*this, &VisibilitySystem::nextColumnPage, &VisibilitySystem::makeColumnPages}, 0, "VisibilitySystem/Columns");
 }
 
 void VisibilitySystem::update(FrameContext& ctx) {
@@ -371,13 +360,14 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     Scene& scene = ctx.scene;
     Cull cull{ctx, meshesOf(scene), *scene.storage<Transform>()};
     cull.worldTransforms = scene.storage<WorldTransform>();
-    cull.lods            = scene.storage<LOD>();
     cull.waters          = scene.storage<Water>();
 
     const CameraData& eye = m_result.camera;
     cull.context          = cullContext(eye, viewportHeight);
     cull.viewmodelFrustum = Math::extractFrustum(eye.viewmodelViewProjection);
     cull.swell            = scene.state<WaterData>().waves().surface.maxDisplacement();
+    const FollowCamera* follow = scene.tryGet<FollowCamera>(m_result.cameraEntity);
+    if (follow && follow->tooNear) cull.figure = follow->carrier;
 
     // No material is read: a material edited changes nothing here.
     const ResourceManager& resources = ctx.resources;
@@ -390,7 +380,6 @@ VisibilitySystem::Cull VisibilitySystem::readFrame(FrameContext& ctx, float view
     cull.memberships = {
         cull.transforms.structure(),
         cull.worldTransforms ? cull.worldTransforms->structure() : 0,
-        cull.lods ? cull.lods->structure() : 0,
         cull.waters ? cull.waters->structure() : 0
     };
 
@@ -491,21 +480,16 @@ void VisibilitySystem::cullMesh(const Cull& cull, uint32_t i) {
     RenderObjects&   objects = m_result.objects;
     const MeshFacts& facts   = *m_cached[i];
     ObjectState      state{m_objects[o].listing};
-    const bool checked = i % FIXED_CHECK_STRIDE == cull.checkPhase;
-    if (checked && !cacheIsCurrent(cull, i)) {
+    if (i % FIXED_CHECK_STRIDE == cull.checkPhase && !cacheIsCurrent(cull, i)) {
         state.warning = Warning::MovedFixed;
     }
 
     const Math::AABB& world = objects.bounds[o];
     ObjectFade fade;
-    if (facts.picksLevel) {
-        const Mesh& mesh = cull.meshes.dataAt(i);
-        const LOD* lod = cull.pickingLOD(cull.meshes.keyAt(i));
-        const LevelPick level = selectLOD(mesh, lod, world, cull.context);
+    if (!objects.levels[o].empty()) {
+        const LevelPick level = pickLevel(objects.bases[o], objects.levels[o], world, cull.context);
         fade = level.fade;
-        // Its levels change only as its LOD is edited, so they are looked at with the rest of what is cached.
-        const bool otherLevels = checked && setLevels(objects.levels[o], mesh, lod);
-        if (level.mesh != objects.draws[o].mesh || otherLevels) {
+        if (level.mesh != objects.draws[o].mesh) {
             objects.draws[o].mesh = level.mesh;
             state.change          = Change::Remade;
         }
@@ -522,24 +506,29 @@ bool VisibilitySystem::cacheIsCurrent(const Cull& cull, uint32_t i) const {
     const MeshFacts& facts = *m_cached[i];
     if (!now || !now->draw.fixed || now->listing != m_objects[o].listing || !(now->facts == facts)) return false;
     // The level drawn is picked anew each frame.
-    if (facts.picksLevel) now->draw.mesh = m_result.objects.draws[o].mesh;
+    now->draw.mesh = m_result.objects.draws[o].mesh;
     return changeOf(cull, *now, o, false) == Change::None;
 }
 
 void VisibilitySystem::cullWorkedOut(const Cull& cull, uint32_t i) {
     RenderObjects& objects = m_result.objects;
     const uint32_t o = cull.meshFirst + i;
-    const std::optional<ObjectColumns> now = workOut(cull, i);
+    std::optional<ObjectColumns> now = workOut(cull, i);
     if (!now) {
         clearObject(cull, o);
         m_cached[i].reset();
         return;
     }
 
-    // Only a fixed object has levels: a mover passes them by, and one that was fixed gives its up.
-    const LOD* lod = now->facts.picksLevel ? cull.pickingLOD(cull.meshes.keyAt(i)) : nullptr;
-    const bool fixedHere   = now->draw.fixed || objects.draws[o].fixed;
-    const bool otherLevels = fixedHere && setLevels(objects.levels[o], cull.meshes.dataAt(i), lod);
+    const ResourceManager& resources = cull.frame.resources;
+    const MeshAsset& asset = resources.get(now->base);
+    const std::vector<ObjectLevel>& levels = levelsOf(asset, now->model, resources);
+    const LevelPick level = pickLevel(now->base, levels, now->bounds, cull.context);
+    now->draw.mesh = level.mesh;
+    // Only a fixed object keeps its levels: a mover passes them by, and one that was fixed gives its up.
+    const bool fixedHere = now->draw.fixed || objects.draws[o].fixed;
+    const size_t kept    = now->draw.fixed ? levels.size() : 0;
+    const bool   otherLevels = fixedHere && setLevels(objects.levels[o], kept, [&](size_t l) { return levels[l]; });
     const Change change = changeOf(cull, *now, o, otherLevels);
     writeColumns(o, *now);
     m_cached[i] = now->draw.fixed && !cull.frame.chrome.authoring ? std::optional(now->facts) : std::nullopt;
@@ -549,13 +538,12 @@ void VisibilitySystem::cullWorkedOut(const Cull& cull, uint32_t i) {
     ObjectState state{now->listing, change};
     if (now->posedWater) state.warning = Warning::WaterAsMaterial;
     // A cook charts what a scene or prefab holds fixed; a mesh made fixed by code has none in a game.
-    const ResourceManager& resources = cull.frame.resources;
-    if (now->draw.fixed && !now->facts.water && !cooks() && resources.get(now->base).lightmapUVs.empty()
+    if (now->draw.fixed && !now->facts.water && !cooks() && asset.lightmapUVs.empty()
         && resources.get(now->draw.material).type == MaterialType::Opaque) {
         state.warning = Warning::Uncharted;
     }
     state.visible    = seen >= 1.0f;
-    objects.fades[o] = eyeFade(now->fade, seen);
+    objects.fades[o] = eyeFade(level.fade, seen);
     m_objects[o]     = state;
 }
 
@@ -597,18 +585,17 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
     const bool viewmodel    = throughAnEye && mesh.seenBy == SeenBy::Viewmodel;
     // A fixed object is cached between frames. Water with waves is not fixed, as a picture held of it would freeze them.
     const bool fixed = !mesh.movable && !skinned && !waves && !viewmodel;
-    const LOD* lod = cull.pickingLOD(slot);
-    const LevelPick level = selectLOD(mesh, lod, out.bounds, cull.context);
     const auto named = water ? static_cast<uint16_t>(cull.waters->indexOf(slot) + 1u) : uint16_t{0};
-    out.fade      = level.fade;
-    out.draw      = ObjectDraw{level.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed};
+    out.draw      = ObjectDraw{mesh.mesh, mesh.material, slice ? slice->count : 0u, named, viewmodel, fixed, mesh.color};
     out.skinFirst = slice ? slice->first : 0u;
     out.entity    = entity;
     out.base      = mesh.mesh;
     out.key       = objectKey(entity, out.base);
 
-    out.facts.notTheEye  = throughAnEye && mesh.seenBy == SeenBy::AllButEye;
-    out.facts.picksLevel = fixed && lod;
+    // A fixed mesh keeps its columns, and none is part of a character.
+    const bool ofFigure = cull.figure && !fixed && mesh.seenBy == SeenBy::All
+        && (entity == cull.figure || HierarchyOperations::isAncestorOf(cull.frame.scene, cull.figure, entity));
+    out.facts.notTheEye = ofFigure || (throughAnEye && mesh.seenBy == SeenBy::AllButEye);
 
     const bool eyeOnly  = throughAnEye && mesh.seenBy == SeenBy::EyeOnly;
     const bool casts    = mesh.castShadows && !waves;
@@ -622,10 +609,9 @@ std::optional<VisibilitySystem::ObjectColumns> VisibilitySystem::workOut(const C
 bool VisibilitySystem::stillHasComponents(const Cull& cull, uint32_t i, const MeshFacts& cached) {
     const uint32_t slot  = cull.meshes.keyAt(i);
     const bool     world = cull.worldTransforms && cull.worldTransforms->contains(slot);
-    const bool     picks = cull.pickingLOD(slot) != nullptr;
     // Water's place in its storage may have moved with another's.
     const bool water = (cull.waters && cull.waters->contains(slot)) || cached.water;
-    return cull.transforms.contains(slot) && world == cached.hasWorld && picks == cached.picksLevel && !water;
+    return cull.transforms.contains(slot) && world == cached.hasWorld && !water;
 }
 
 VisibilitySystem::Change VisibilitySystem::changeOf(
@@ -641,10 +627,12 @@ VisibilitySystem::Change VisibilitySystem::changeOf(
 
     ObjectDraw drawn = objects.draws[i];
     const bool otherLevel = drawn.mesh != now.draw.mesh;
-    drawn.mesh = now.draw.mesh;
+    const bool otherColor = drawn.color != now.draw.color;
+    drawn.mesh  = now.draw.mesh;
+    drawn.color = now.draw.color;
     const bool remade = now.listing != listed || now.draw != drawn || now.key != objects.keys[i]
         || now.base != objects.bases[i];
-    const bool moved = now.model != objects.models[i] || now.skinFirst != objects.skinFirst[i]
+    const bool moved = otherColor || now.model != objects.models[i] || now.skinFirst != objects.skinFirst[i]
         || now.bounds.min != objects.bounds[i].min || now.bounds.max != objects.bounds[i].max;
 
     // An index that listed nothing holds the columns of an object gone before, whose fixed flag no longer counts.
@@ -875,7 +863,7 @@ void VisibilitySystem::writeTerrainObject(
     ObjectState state{now.listing, changeOf(cull, now, i, otherLevels)};
     state.visible = seen >= 1.0f;
     writeColumns(i, now);
-    m_result.objects.fades[i] = eyeFade(now.fade, seen);
+    m_result.objects.fades[i] = eyeFade({}, seen);
     m_objects[i]              = state;
 }
 

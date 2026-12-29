@@ -46,6 +46,7 @@ int cookEngine() {
     Vkm::Platform::parallelFor(shapes.size(), 1, [&](size_t i) {
         Cook::cookUnwrapped(engine, shapes[i], [] { return !Vkm::Platform::stopRequested(); });
     });
+    engine.saveChanges();
     if (!cooked || Vkm::Platform::stopRequested() || !Cook::writeEngineList(engine)) {
         LOG_ERROR("The cook of the engine's folder did not complete: %s", whyIncomplete());
         return EXIT_FAILURE;

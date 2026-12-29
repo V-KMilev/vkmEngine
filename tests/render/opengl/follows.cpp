@@ -1,14 +1,16 @@
-// Bakes follow what they are made from: a fixed mesh built or removed in play, or a probe added after the lightmaps baked, draws as a fresh start of that world does, with no Rebake asked. Drawn at the lowest quality, where no screen-space reflection hides a stale probe.
+// Bakes follow what they are made from: a world changed in play draws as one that was so from its start, with no Rebake asked. Drawn at the lowest quality, where no screen-space reflection hides a stale probe.
 
+#include <cstddef>
 #include <cstdio>
+#include <functional>
 #include <utility>
 #include <vector>
 
 #include "vkm_opengl/core/gl.h"
 
 #include "convention/gl_depth.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/settings/environment.h"
+#include "gl_backend.h"
 #include "io/asset/engine_assets.h"
 
 #include "harness/check.h"
@@ -20,14 +22,6 @@ using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
 namespace {
-
-constexpr const char* BUILT_AROUND =
-    "a fixed wall built in a baked room in play: once the volume, the probe and the lightmaps have followed it, the frame is the one a fresh start draws";
-
-constexpr const char* GONE = "a volume baked again once a fixed block in it is gone is lit as one baked without it";
-
-constexpr const char* PROBE_ADDED =
-    "a probe added after the lightmaps baked takes the sky its own center sees: under an overhang in its box the frame is the one a fresh start draws";
 
 void buildWall(Scene& scene, ResourceManager& r) {
     const MeshHandle block = r.add(engineShape(EngineShapes::CUBE), "test:built");
@@ -83,78 +77,133 @@ class FarDepths {
         inline static PFNGLTEXTURESTORAGE2DPROC s_storage = nullptr;
 };
 
-} // namespace
-
-TEST(BUILT_AROUND) {
-    Screen screen;
+// Raises a fixed block between the sun and the room's window, outside all that the room's captures read.
+EntityId raiseTower(Screen& screen) {
     Scene& scene = screen.scene();
-    plainRoom(screen);
-    if (isFreshStart()) {
-        buildWall(scene, screen.resources());
-        keepFreshStart(screen.shot());
-        return;
-    }
-
-    // Until each bake has settled on the new world and traded its product in, the frames show the room as baked before.
-    const std::vector<Picture> frames = screen.shots({[&] { buildWall(scene, screen.resources()); }}, UNDER_WAY);
-    REQUIRE(frames.size() == 2u);
-
-    const Picture fresh = freshStart(BUILT_AROUND);
-    REQUIRE(fresh.width == WIDTH);
-    const float apart = differing(frames[1], fresh);
-    const float mean  = meanApart(frames[1], fresh);
-    std::printf("  %.4f of the frame apart from a fresh start's, %.3f levels on average\n", apart, mean);
-    CHECK(apart < 0.002f);
-    CHECK(mean < 0.2f);
+    const glm::vec3 window(4.2f, 1.4f, 0.25f);
+    const glm::vec3 at = window + 60.0f * scene.environment().sunDirection();
+    const MaterialHandle look = material(screen.resources(), "test:tower", glm::vec3(0.5f));
+    const EntityId tower = place(scene, Shapes(screen.resources()).cube, look, at, glm::vec3(6.0f));
+    scene.get<Mesh>(tower).movable = false;
+    return tower;
 }
 
-TEST(GONE) {
+// A fixed block close to the lamp and large in the probes' view, so that its color is in every wall beside it.
+EntityId addBlock(Screen& screen, const glm::vec3& albedo) {
+    const MaterialHandle look = material(screen.resources(), "test:block_look", albedo);
+    const EntityId block = place(screen.scene(), Shapes(screen.resources()).cube, look, {-1.8f, 1.5f, -1.8f}, glm::vec3(1.6f));
+    screen.scene().get<Mesh>(block).movable = false;
+    return block;
+}
+
+struct Step {
+    const char*                  what;
+    std::function<void(Screen&)> make;
+};
+
+// Makes the first @p atStart of @p steps before a frame runs, and the rest in play, each once the bakes rest. Returns a frame of the world with its bakes at rest, then one after each step made in play.
+std::vector<Picture> played(const std::vector<Step>& steps, size_t atStart) {
+    constexpr int RESTING = 3000;  // The most frames that the bakes are given to rest; it only stops a hang.
     Screen screen;
     const FarDepths depths;
-    plainRoom(screen);
-    if (isFreshStart()) {
-        keepFreshStart(screen.shot());
-        return;
-    }
-    // Close to the lamp and large in the probes' view, so its red is in every wall beside it.
-    Scene& scene = screen.scene();
-    const Shapes shapes(screen.resources());
-    const MaterialHandle red = material(screen.resources(), "test:red", {0.9f, 0.03f, 0.03f});
-    const EntityId block     = place(scene, shapes.cube, red, {-1.8f, 1.5f, -1.8f}, glm::vec3(1.6f));
-    scene.get<Mesh>(block).movable = false;
-    const std::vector<Picture> shown = screen.shots({[&] { scene.destroyEntity(block); }});
-    REQUIRE(shown.size() == 2u);
-    const Picture fresh = freshStart(GONE);
-    REQUIRE(fresh.width == shown[1].width);
-    const float apart = differing(shown[1], fresh);
-    const float mean  = meanApart(shown[1], fresh);
-    std::printf("  %.4f of the frame apart from a fresh start's, %.3f levels on average\n", apart, mean);
-    CHECK(apart < 0.002f);
+    size_t made = 0;
+    while (made < atStart) steps[made++].make(screen);
+    std::vector<Picture> shown;
+    int changed = 0;      // The frame that the last step was made after.
+    bool rested = false;  // Whether the bakes rested in the last frame, so this one draws what they made.
+    screen.play(static_cast<int>(steps.size() + 1) * RESTING, [&](int frame) {
+        if (!rested) {
+            rested = frame > changed && frame >= UNDER_WAY && screen.gl().bakesRest();
+            return;
+        }
+        shown.push_back(screen.picture());
+        if (made == steps.size()) return screen.finish();
+        steps[made++].make(screen);
+        changed = frame;
+        rested  = false;
+    }, 16);
+    return shown;
+}
+
+// Checks that @p shown, the frame after @p step, is @p fresh. Stale indirect light moves every pixel by a level or less, so the mean is held too.
+void drawsAs(const Step& step, const Picture& shown, const Picture& fresh) {
+    const float apart = differing(shown, fresh);
+    const float mean  = meanApart(shown, fresh);
+    std::printf("  %s: %.4f of the frame apart, %.3f levels on average\n", step.what, apart, mean);
+    CHECK(apart <= SAME_SHARE);
     CHECK(mean < 0.2f);
 }
 
-TEST(PROBE_ADDED) {
-    Screen screen;
-    screen.drawAt(GraphicsPreset::Performance);
-    Scene& scene = screen.scene();
-    shed(scene, screen.resources());
-    if (isFreshStart()) {
-        addOpenProbe(scene);
-        keepFreshStart(screen.shot());
-        return;
+// Checks that the first of @p steps, changed in play by each of the others in turn, draws after each as a world that was so from its start.
+void drawsAsMadeSo(const std::vector<Step>& steps) {
+    const std::vector<Picture> shown = played(steps, 1);
+    REQUIRE(shown.size() == steps.size());
+    for (size_t made = 1; made < steps.size(); ++made) {
+        const std::vector<Step> sofar(steps.begin(), steps.begin() + static_cast<std::ptrdiff_t>(made) + 1);
+        const std::vector<Picture> fresh = played(sofar, sofar.size());
+        REQUIRE(fresh.size() == 1u);
+        drawsAs(steps[made], shown[made], fresh[0]);
     }
+}
 
-    // Added once the lightmaps are baked: its capture, and the sky its center sees, come after them.
-    const std::vector<Picture> frames = screen.shots({[&] { addOpenProbe(scene); }}, UNDER_WAY);
-    REQUIRE(frames.size() == 2u);
+} // namespace
 
-    const Picture fresh = freshStart(PROBE_ADDED);
-    REQUIRE(fresh.width == WIDTH);
-    const float apart = differing(frames[1], fresh);
-    const float mean  = meanApart(frames[1], fresh);
-    std::printf("  %.4f of the frame apart from a fresh start's, %.3f levels on average\n", apart, mean);
-    CHECK(apart < 0.002f);
-    CHECK(mean < 0.2f);
+TEST("a baked room changed in play draws as one that was so from the start") {
+    EntityId block;
+    EntityId tower;
+    drawsAsMadeSo({
+        {"the room", [&](Screen& screen) {
+            plainRoom(screen);
+            block = addBlock(screen, {0.9f, 0.03f, 0.03f});
+            tower = raiseTower(screen);
+        }},
+        {"a fixed block goes", [&](Screen& screen) { screen.scene().destroyEntity(block); }},
+        {"a tower far outside the room, between its window and the sun, goes", [&](Screen& screen) { screen.scene().destroyEntity(tower); }},
+        {"a fixed wall is built", [](Screen& screen) { buildWall(screen.scene(), screen.resources()); }},
+        {"the sun moves", [](Screen& screen) { screen.scene().environment().sky.sunElevation = 20.0f; }},
+    });
+}
+
+TEST("a fixed block given a color in an editor lights its room as one whose material has that color") {
+    const glm::vec3 pale(0.9f);
+    const glm::vec3 red(1.0f, 0.03f, 0.03f);
+    EntityId block;
+    const auto roomWith = [&](const glm::vec3& albedo) {
+        return Step{"the room", [&block, albedo](Screen& screen) {
+            plainRoom(screen);
+            block = addBlock(screen, albedo);
+            // An editor's cull looks at each fixed mesh in every frame, a game's at one in many.
+            screen.chrome().authoring = true;
+        }};
+    };
+    const Step paint{"the block is painted", [&](Screen& screen) { screen.scene().get<Mesh>(block).color = red; }};
+    const std::vector<Picture> shown = played({roomWith(pale), paint}, 1);
+    const std::vector<Picture> made  = played({roomWith(pale * red)}, 1);
+    REQUIRE(shown.size() == 2u);
+    REQUIRE(made.size() == 1u);
+    CHECK(meanApart(shown[0], made[0]) > 0.2f);
+    drawsAs(paint, shown[1], made[0]);
+}
+
+TEST("a tower far outside a room's region, between its window and the sun, goes in play: once the room's probe, in no volume, has followed, the frame is the one a fresh start without it draws") {
+    EntityId tower;
+    drawsAsMadeSo({
+        {"the room", [&](Screen& screen) {
+            screen.scene().destroyEntity(plainRoom(screen).volume);
+            tower = raiseTower(screen);
+        }},
+        {"the tower goes", [&](Screen& screen) { screen.scene().destroyEntity(tower); }},
+    });
+}
+
+TEST("a probe added after the lightmaps baked takes the sky its own center sees: under an overhang in its box the frame is the one a fresh start draws") {
+    drawsAsMadeSo({
+        {"the shed", [](Screen& screen) {
+            screen.drawAt(GraphicsPreset::Performance);
+            shed(screen.scene(), screen.resources());
+        }},
+        {"a probe is added", [](Screen& screen) { addOpenProbe(screen.scene()); }},
+    });
 }
 
 TEST("a fixed wall built in a probe's region, with no volume to light it anew, is in what the probe shows, as it was given and not at the level the eye draws it at") {
@@ -179,16 +228,13 @@ TEST("a fixed wall built in a probe's region, with no volume to light it anew, i
         for (auto& vertex : small.vertices) vertex.position *= 0.001f;
         small.computeAndSetBounds();
         const MeshHandle speck = r.add(std::move(small), "test:speck");
+        const MeshHandle slab  = levels ? leveledCube(r, speck, 0.0f) : shapes.cube;
 
         // Behind the eye: the ball shows it only as the probe captured it.
         const std::vector<Picture> frames = screen.shots({[&] {
             const MaterialHandle red = material(r, "test:built", {0.9f, 0.05f, 0.05f}, 0.8f);
-            const EntityId wall = place(scene, shapes.cube, red, {0.0f, 2.0f, 9.0f}, {12.0f, 4.0f, 0.4f});
+            const EntityId wall = place(scene, slab, red, {0.0f, 2.0f, 9.0f}, {12.0f, 4.0f, 0.4f});
             scene.get<Mesh>(wall).movable = false;
-            if (!levels) return;
-            LOD lod;
-            lod.levels.push_back({AssetRef<MeshAsset>(speck), 0.5f});
-            scene.add(wall, lod);
         }}, UNDER_WAY);
         REQUIRE(frames.size() == 2u);
 

@@ -6,6 +6,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,7 @@ class Scene;
 class ResourceManager;
 struct NetGame;
 struct NetSpawn;
+struct SnapshotHeader;
 
 /**
  * @brief The client's half of a NetSession, for one session.
@@ -123,13 +125,19 @@ class NetClient {
          */
         void ageLeases();
 
-        /// Keep @p command until the server says it ran it.
-        void beginTick(const InputCommand& command);
+        /**
+         * @brief Keep @p command until the server says it ran it.
+         *
+         * @param command What the player did in the tick.
+         * @param before  How many ticks it falls before the frame.
+         */
+        void beginTick(const InputCommand& command, float before);
 
         /// Record where this end's own entity is at the end of @p tick.
         void endTick(const Scene& scene, uint32_t tick);
 
-        void beginReplayTick() { m_prediction.replaying = true; }
+        /// Begin to run @p tick again, with what carries this end's character where it was drawn in that tick.
+        void beginReplayTick(Scene& scene, uint32_t tick);
 
         /**
          * @brief Finish the replay, and set how far each predicted body is drawn from where the replay put it.
@@ -239,6 +247,7 @@ class NetClient {
 
         /// Where the tick of one command left this end's own entity.
         struct Outcome {
+            double                             drawn = 0.0;     ///< The server's tick that the rest of the world was drawn at in this one.
             glm::vec3                          position{0.0f};
             uint64_t                           state = 0;       ///< What else it predicts of the entity (predictedState). Zero where the tick did not run on it or its answer was taken back, so that any answer runs the ticks since.
             std::optional<CharacterController> controller;      ///< As this end had it after the tick, for a replay to start from what the wire leaves out.
@@ -254,6 +263,10 @@ class NetClient {
             std::vector<InputCommand>   replay;             ///< The commands a replay is running again.
             bool                        replaying = false;
             bool                        corrected = false;  ///< That the server's answer was taken over a prediction, until endReplay() or a newer snapshot of the same frame, which takes it back.
+
+            EntityId                    ground;             ///< What carries this end's character, as the server says (NetServer::Seat::ground). Null for what this end predicts too.
+            glm::vec3                   carried{0.0f};      ///< How far that carries the character from where the server has it until it is drawn here.
+            float                       carriedOn = 0.0f;   ///< By how much the last answer changed that, in meters.
 
             uint32_t                    heard = 0;  ///< The newest command tick the server says has arrived.
 
@@ -364,6 +377,20 @@ class NetClient {
          */
         bool readPredicted(Scene& scene, bool switched);
 
+        /**
+         * @brief Move what the server said of this end's character, and of the bodies it leases, along with the ground that carries the character, to where that was drawn in the answered tick.
+         *
+         * @param scene  The world with the server's answer read into it.
+         * @param header Of the snapshot that has the answer.
+         */
+        void readFromGround(Scene& scene, const SnapshotHeader& header);
+
+        /// Where what carries this end's character is at @p tick, in the server's ticks, drawn or still to be drawn (groundPose).
+        glm::mat4 groundAt(const Scene& scene, double tick) const;
+
+        /// Put what carries this end's character, and who else stands on that, where they are drawn at @p tick, moving as it does from the tick before.
+        void placeGround(Scene& scene, double tick);
+
         /// Put every body whose lease ran out back to what the server says of it at the tick drawn.
         void giveBack(Scene& scene);
 
@@ -395,6 +422,9 @@ class NetClient {
          * @param spawn     The prefab path and pose the server sent. The pose counts only when the root has no Transform.
          */
         void buildInto(Scene& scene, ResourceManager& resources, EntityId root, const NetSpawn& spawn);
+
+        /// Log, once for each file, that this end's copy of a spawned prefab is not the server's.
+        void compareFile(const NetSpawn& spawn);
 
         /**
          * @brief Compare this end's prediction with the server's answer for the same tick.
@@ -439,6 +469,9 @@ class NetClient {
          */
         float groundTravel(const Scene& scene, const Outcome& answered) const;
 
+        /// What this end keeps of one of its ticks, or null when that is too long ago or still to come.
+        Outcome* outcomeOf(uint32_t tick);
+
         /// The furthest a right prediction can be from the server's answer, in meters, as the wire rounds both the answer and what a replay started from.
         float rounding() const;
 
@@ -468,7 +501,7 @@ class NetClient {
          */
         bool adoptServerTick(uint32_t serverTick);
 
-        /// Ease each newly leased body from where it was drawn to where the server put it.
+        /// Ease each newly leased body from where it was drawn to where the server put it, and set it aside for endReplay() to ease it on from there.
         void easeLeased(const Scene& scene, const std::vector<DrawnFrom>& takenFrom);
 
     private:
@@ -494,8 +527,9 @@ class NetClient {
 
         WorldToLoad m_world;
 
-        bool     m_warnedTickJump = false;  ///< Cleared by the next good tick.
-        uint32_t m_toldMalformed  = 0;      ///< One bit for each NetMessage that tellMalformed() has logged, as the server decides how often they come.
+        bool                  m_warnedTickJump = false;  ///< Cleared by the next good tick.
+        std::set<std::string> m_toldFiles;               ///< The prefabs that compareFile() has logged.
+        uint32_t              m_toldMalformed  = 0;      ///< One bit for each NetMessage that tellMalformed() has logged, as the server decides how often they come.
 
         Prediction m_prediction;
 

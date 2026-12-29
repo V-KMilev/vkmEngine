@@ -17,7 +17,6 @@
 #include "ecs/component/light/reflection_probe.h"
 #include "ecs/component/physics/collider.h"
 #include "ecs/component/physics/rigidbody.h"
-#include "ecs/component/render/lod.h"
 #include "ecs/component/render/mesh.h"
 #include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/transform.h"
@@ -260,13 +259,9 @@ MaterialHandle StressArena::makeMaterial(const MaterialAsset& source, const char
 }
 
 void StressArena::buildMaterials() {
-    m_cube      = cube;
-    m_sphere    = sphere;
-    m_cylinder  = cylinder;
-    m_sphereMid = sphereMid;
-    m_sphereLow = sphereLow;
-    m_cylMid    = cylinderMid;
-    m_cylLow    = cylinderLow;
+    m_cube     = cube;
+    m_sphere   = sphere;
+    m_cylinder = cylinder;
 
     // Mid-gray, because darker surfaces would hide the shadows and the GI.
     MaterialAsset base;
@@ -498,14 +493,6 @@ void StressArena::buildProps() {
         );
 
         m_props.push_back(prop);
-
-        // Short distances, so the camera crosses them on its loop.
-        if (lodEnabled && shape != 0) {
-            LOD lod;
-            if (shape == 1) lod.levels = { {m_sphere,   35.0f}, {m_sphereMid, 70.0f}, {m_sphereLow, 0.0f} };
-            else            lod.levels = { {m_cylinder, 35.0f}, {m_cylMid,    70.0f}, {m_cylLow,    0.0f} };
-            scene().add(prop, std::move(lod));
-        }
 
         if (static_cast<int>(m_spinners.size()) < animatedCount) {
             switch (i % 4) {

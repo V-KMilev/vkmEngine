@@ -109,8 +109,15 @@ class KeptPictures {
          */
         void forget();
 
+        /**
+         * @brief Delete the pictures of the assets that the library does not have any more, on a worker thread.
+         *
+         * Nothing is deleted while the library is empty, because a cook may be about to fill it. In folder() itself, and in no folder below it, only a file with a name as pathOf() and makingPathOf() give it is deleted, and what a killed program left half written (WholeFileWrite::removeLeftovers).
+         */
+        static void removeUnread();
+
     public:
-        static constexpr uint32_t FORMAT = 5;  ///< Raise it when a picture is drawn differently from the same assets.
+        static constexpr uint32_t FORMAT = 7;  ///< Raise it when a picture is drawn differently from the same assets.
 
         /// The pictures' folder, inside the project's folder of cooked files.
         static std::filesystem::path folder();

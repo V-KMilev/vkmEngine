@@ -119,11 +119,11 @@ void renameInOpen(Scene& scene, EditorState& state, const std::string& from, con
     scene.forEach<UIText>([&](EntityId, UIText& text) { follow(text.font); });
     scene.forEach<PrefabInstance>([&](EntityId, PrefabInstance& instance) {
         follow(instance.source);
-        for (PrefabOverride& entry : instance.overrides) AssetFiles::renameIn(entry.value, from, to);
+        for (PrefabOverride& entry : instance.overrides) AssetFiles::renameIn(entry.value.text, from, to);
     });
     scene.forEach<ScriptComponent>([&](EntityId, ScriptComponent& script) {
         SceneAssets::forEachPrefabRef(script, follow);
-        for (UnknownBehavior& held : script.unknown) AssetFiles::renameIn(held.properties, from, to);
+        for (UnknownBehavior& held : script.unknown) AssetFiles::renameIn(held.properties.text, from, to);
     });
     // Only the card that a component was copied from can read it.
     state.document.componentClipboard.reset();

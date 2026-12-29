@@ -87,9 +87,9 @@ void Marker::onUpdate(float) {
     m_taken = player->taken;
 
     // The jersey, the balls and the outline in the player's paint: the outline dim while out, pulsing white while protected.
-    if (Mesh* jersey = tryGet<Mesh>(m_jersey)) jersey->material = palette.jerseys.of(player->paint);
-    if (Mesh* balls = tryGet<Mesh>(m_balls)) balls->material = palette.balls.of(player->paint);
-    const glm::vec3 paint(palette.of(player->paint));
+    const glm::vec3 paint = palette.of(player->paint);
+    if (Mesh* jersey = tryGet<Mesh>(m_jersey)) jersey->color = paint;
+    if (Mesh* balls = tryGet<Mesh>(m_balls)) balls->color = paint;
     const float pulse   = 0.5f + 0.5f * static_cast<float>(std::sin(worldTime() * PULSE_SPEED));
     const glm::vec3 rim = player->state == PlayerState::Out ? paint * OUT_DIM
         : player->state == PlayerState::Protected ? glm::mix(paint, glm::vec3(1.0f), pulse) : paint;
@@ -123,8 +123,7 @@ void Marker::startReload(Ammo& ammo, double now) {
 void Marker::fire() {
     // A tick that is run again takes its round again, and its ball is in the air already.
     if (isReplaying()) return;
-    Runner* runner = findBehavior<Runner>(entity());
-    const Shot fired{runner ? runner->eyeAtTick() : worldPosition(findPart(EYE)), aim() * speed};
+    const Shot fired{worldPosition(findPart(EYE)), aim() * speed};
     fly(fired, isAuthority() ? count(fired) : 0);
     // Its player sees and hears a press at once, at their own end.
     if (!isMine()) return;
@@ -163,7 +162,7 @@ void Marker::fly(const Shot& fired, uint32_t number) {
 
     const Transform at{view ? view->muzzle() : inHand ? worldPosition(inHand) : fired.from};
     Ball* flown = findBehavior<Ball>(instantiate(ball, at));
-    if (flown) flown->fly(entity(), fired, number, palette.of(get<Player>().paint));
+    if (flown) flown->fly(entity(), fired, number, glm::vec4(palette.of(get<Player>().paint), 1.0f));
 }
 
 } // namespace Paintball

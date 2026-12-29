@@ -304,9 +304,9 @@ class AssetFolder {
         void moveFile(const std::string& from, const std::string& to);
 
         /**
-         * @brief Copy a file to the same path in this folder, with its settings, its rows and their cooked files, and save the table.
+         * @brief Copy a file to the same path in this folder, with its settings, its rows and their cooked files.
          *
-         * A file that is already there is left alone, unless it is the start of the one in @p from and no more, as a copy that was stopped leaves it. That one is copied again.
+         * A file that is already there is left alone, unless it is the start of the one in @p from and then nothing but zeros, as a copy that was stopped or a power cut leaves it. That one is copied again.
          *
          * @param from The folder to copy from.
          * @param file The path from both roots.
@@ -315,7 +315,7 @@ class AssetFolder {
         bool copyFileFrom(AssetFolder& from, const std::string& file);
 
         /**
-         * @brief Write the table, if it changed, as a whole or not at all.
+         * @brief Write the table, if it lacks a change, as a whole or not at all.
          *
          * What another process saved since this folder last read or wrote the table is taken first, except where this folder changed the same row since. No other process that saves reads or writes the table meanwhile.
          *
@@ -324,7 +324,11 @@ class AssetFolder {
         bool save();
 
         /**
-         * @brief save(), unless no row and no stamp changed since the table was last read or written.
+         * @brief save(), unless no row, no failure and no stamp changed since the last save, also one that failed.
+         *
+         * So a table that cannot be written is tried, and logged, once for each change and not at every look. Whoever closes the folder calls save(), which tries it once more.
+         *
+         * No change of the rows saves them, because the table is written as a whole. Whoever makes the changes calls this after the last.
          */
         void saveChanges();
 
@@ -350,6 +354,13 @@ class AssetFolder {
 
     private:
         using RowKey = std::pair<std::string, std::string>;  ///< The name and the use.
+
+        /// How the table on disk stands against this folder.
+        enum class Table : uint8_t {
+            Saved,    ///< It has every change.
+            Changed,  ///< It lacks one that no save has tried to write.
+            Refused   ///< It lacks one, and the last save failed.
+        };
 
     private:
         /// contains() for a caller that holds m_lock.
@@ -401,7 +412,7 @@ class AssetFolder {
         std::unordered_map<std::string, FileStamp> m_stamps;                 ///< The last stamp taken of each file, by its path from the root. It can be newer than the cook of a row.
         uint64_t                                   m_revision      = 0;
         uint64_t                                   m_namesRevision = 0;
-        bool                                       m_unsaved       = false;  ///< Whether saveChanges() has something to write.
+        Table                                      m_table         = Table::Saved;
         mutable std::shared_mutex                  m_lock;
         std::mutex                                 m_saving;                 ///< Held during a save, so that two saves write in the order in which they read the rows. Held while a cooked file is put in place too, so that one thread at a time waits for the claim.
         std::map<RowKey, TableRow>                 m_savedRows;              ///< m_rows as the table on disk held them when this folder last read or wrote it.

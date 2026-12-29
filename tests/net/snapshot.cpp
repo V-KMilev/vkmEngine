@@ -39,11 +39,13 @@ namespace SnapshotLoad {
 struct Cargo {
     std::string label;
     std::string list;
+    std::string note;
 };
 
 struct Freight {
     std::string label;
     std::string list;
+    std::string note;
 };
 
 struct Aim {
@@ -55,11 +57,13 @@ struct Aim {
 VKM_REFLECT_BEGIN(::SnapshotLoad::Cargo)
     VKM_F(label)
     VKM_F(list)
+    VKM_F(note)
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::SnapshotLoad::Freight)
     VKM_F(label)
     VKM_F(list)
+    VKM_F(note)
 VKM_REFLECT_END()
 
 VKM_REFLECT_BEGIN(::SnapshotLoad::Aim)
@@ -192,49 +196,6 @@ TEST("an inactive ragdoll's bones stay off the wire, and an active one's go on i
     }
 }
 
-TEST("the highest slot an end makes reaches the other alone, across the widest gap a snapshot writes, and leaves it when destroyed") {
-    registerEngineNetTypes();
-    Game server;
-    Game client;
-    Scene& world = server.scene();
-    const EntityId highest = world.createEntityAt(SlotAllocator::MAX_CLAIMED_INDEX);
-    REQUIRE(highest);
-    Transform at;
-    at.position = {1.0f, 2.0f, 3.0f};
-    world.add(highest, at);
-
-    // Send a snapshot to the client and confirm it, as an acknowledgement would.
-    NetBaseline told(1);
-    NetSnapshotOutline said;
-    EntityId made;
-    const auto send = [&](uint16_t sequence) {
-        NetSilenceMap silence;
-        silence.build(world);
-        std::vector<uint8_t> bytes;
-        const NetBudget budget;
-        Vkm::Network::BitWriter out(bytes, budget.bytes);
-        writeSnapshot(world, silence, sequence, sequence, budget, told, out);
-        told.confirm(sequence);
-        Vkm::Network::BitReader whole(bytes.data(), bytes.size());
-        REQUIRE(outlineSnapshot(whole, 0, said));
-        if (!made) made = client.scene().createEntityAt(SlotAllocator::MAX_CLAIMED_INDEX);
-        auto bySlot = [&](uint32_t slot) { return client.scene().liveAt(slot); };
-        for (const NetSnapshotOutline::Described& entity : said.described) {
-            readDescribed(client.scene(), bySlot(entity.slot), UINT32_MAX, bytes, entity, bySlot);
-        }
-    };
-
-    send(1);
-    REQUIRE(said.described.size() == 1);
-    CHECK(said.described.front().slot == SlotAllocator::MAX_CLAIMED_INDEX);
-    CHECK_NEAR(client.scene().get<Transform>(made).position, at.position, Quantize::POSITION_STEP);
-
-    world.destroyEntity(highest);
-    send(2);
-    CHECK(said.lost == std::vector<uint32_t>{SlotAllocator::MAX_CLAIMED_INDEX});
-    CHECK(said.described.empty());
-}
-
 TEST("a snapshot with any one bit wrong names no slot that an entity cannot have") {
     registerEngineNetTypes();
     Telling telling;
@@ -257,7 +218,7 @@ TEST("a snapshot with any one bit wrong names no slot that an entity cannot have
     CHECK(read > 0);
 }
 
-TEST("each snapshot that a client takes leaves it with the server's world of that tick, through short lives, lost packets and late or lost acknowledgements") {
+TEST("each snapshot that a client takes leaves it with the server's world of that tick") {
     registerEngineNetTypes();
     Telling telling;
     Listener client;
@@ -324,6 +285,18 @@ TEST("each snapshot that a client takes leaves it with the server's world of tha
     }
     CHECK(client.apart(world) == 0);
     CHECK(telling.say().size() <= 2);
+
+    // The highest slot comes and goes across the widest gap that a snapshot writes.
+    const EntityId highest = world.createEntityAt(SlotAllocator::MAX_CLAIMED_INDEX);
+    REQUIRE(highest);
+    world.add(highest, Transform{glm::vec3(1.0f, 2.0f, 3.0f)});
+    for (const bool ends : {false, true}) {
+        if (ends) world.destroyEntity(highest);
+        const std::vector<uint8_t> bytes = telling.tell();
+        client.take(bytes, telling.tick);
+        CHECK(client.apart(world) == 0);
+    }
+    CHECK(telling.say().size() <= 2);
 }
 
 TEST("with more moving than a snapshot holds, none waits longer than all of them take, however late the client answers and however far apart their slots are") {
@@ -358,6 +331,17 @@ TEST("with more moving than a snapshot holds, none waits longer than all of them
         REQUIRE(fewest < MOVERS);
         CHECK(longest <= (MOVERS + fewest - 1) / fewest);
     }
+}
+
+TEST("who joins a world larger than a snapshot hears first of what its own file does not have, such as the other players") {
+    registerEngineNetTypes();
+    Telling telling;
+    telling.budget.bytes = 256;
+    for (int i = 0; i < 100; ++i) telling.told.seed(addAt(telling.world, 1.0f));
+    const EntityId made = addAt(telling.world, 2.0f);
+    telling.tell();
+    REQUIRE(telling.last.entitiesDeferred > 0);
+    CHECK(telling.told.describedIn(made) == 1);
 }
 
 TEST("a client has the server's world in the end, and what its components name, though far more changes than a snapshot holds, the time stands now and then, packets are lost and answers come late") {
@@ -417,22 +401,29 @@ TEST("a client has the server's world in the end, and what its components name, 
     }
 }
 
-TEST("the server names an entity too large to send beside a player's own once, that player's end never has it, and one whose own is smaller does") {
+TEST("a component or an entity that is too large for its room on the wire is not sent, and the log says so once") {
     NetSchema::replicate<Cargo>();
     NetSchema::replicate<Freight>();
     Match match;
     Scene& server = match.server.scene();
     const std::string text(MAX_LIST_ELEMENTS, 'x');
-    // Both of its components are as large as one may be.
-    const std::string rest(MAX_COMPONENT_BYTES - 2 - text.size(), 'x');
-    server.add(match.crates[0], Cargo{text, rest});
-    server.add(match.crates[0], Freight{text, rest});
-    server.add(match.walkers[0], Cargo{text, {}});
+    // Each of the three texts has a byte of length before it, so two of them fill the room of a component.
+    const std::string rest(MAX_COMPONENT_BYTES - 3 - text.size(), 'x');
+    server.add(match.crates[0], Cargo{text, rest, ""});
+    server.add(match.crates[0], Freight{text, rest, ""});
+    for (int i = 1; i < 3; ++i) server.add(match.crates[i], Cargo{text, rest, "x"});
+    // The first player's own leaves too little of a snapshot for both components of that crate.
+    server.add(match.walkers[0], Cargo{text, "", ""});
     match.playTwo(60, [&](int frame) {
         if (frame < 60) return;
-        const auto has = [&](Game& end) { return end.scene().has<Freight>(end.scene().liveAt(match.crates[0].slot())); };
-        CHECK(!has(match.client));
-        CHECK(has(match.second));
+        const auto freightOf = [&](Game& end) { return end.scene().tryGet<Freight>(end.scene().liveAt(match.crates[0].slot())); };
+        CHECK(!freightOf(match.client));
+        REQUIRE(freightOf(match.second));
+        CHECK(freightOf(match.second)->list == rest);
+        for (Game* end : {&match.client, &match.second}) {
+            for (int i = 1; i < 3; ++i) CHECK(!end->scene().has<Cargo>(end->scene().liveAt(match.crates[i].slot())));
+        }
     }, 1);
     CHECK(countInLog("is too large for a snapshot") == 1);
+    CHECK(countInLog("'Cargo'") == 1);
 }

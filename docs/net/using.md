@@ -4,7 +4,7 @@ This page has the rules for a game that several people play together. It says ho
 
 The same programs run a game alone or together, and offline a behavior works as it does on the server. How the session works inside is [Inside networking](inside.md). Paintball is a whole game written this way (`examples/paintball/README.md`).
 
-> The one idea: **one question decides who moves what.** `isSimulated()` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for all that the server [never tells of](#what-does-not-replicate), such as a part of a prefab or anything at or below a `NetLocal`. The engine asks it too, before it moves a body or plays an `Animation`.
+> The one idea: **one question decides who moves what.** `isSimulated()` is true for everything on a server and offline. On a client it is true for the character it plays, for what that character is pushing, and for all that the server [never tells of](#what-does-not-replicate), such as anything at or below a `NetLocal`. The engine asks it too, before it moves a body or plays an `Animation`.
 
 ## Running one
 
@@ -38,7 +38,7 @@ A menu hosts with `net().host()`. It starts the game's own server beside the gam
 - **Only a game that is played starts one.** A server refuses and goes on serving, and the editor never hosts.
 - **Host and join from any scene.** A player who stands in another one than the server is told to load the server's. One who stands in the same one keeps it as it is, as the two ends compare the scene's file and not what became of it. So what this computer changed in it before, by playing it offline, stays changed here alone, but for the components that [replicate](#what-replicates): load the scene again first.
 - **A join never waits for the address.** It is found on a thread of its own, a host name by the system's lookup, which can take seconds, and numbers by reading them, while the session is already a `Client` that joins and `describe()` says "looking up". A name that no lookup finds ends the session as `NetEnd::NoAddress`, `Disconnected`, as a server's refusal does. The system says how long a lookup may take. `close()` drops one, and the game can quit in the middle of one.
-- **A join that no server answers ends by itself** after `Network::TIMEOUT_SECONDS`, as `NetEnd::NoAnswer`. A server that falls silent once it let this computer in ends the session as `NetEnd::ServerSilent`.
+- **A join that no server answers ends by itself** after `Network::TIMEOUT_SECONDS`, as `NetEnd::NoAnswer`. A server that falls silent once it let this computer in ends the session as `NetEnd::ServerSilent`. When the game here is the one that stood still for so long, as on a computer that slept, the server lets it go, and the session ends as `NetEnd::GivenUp` once it runs again.
 - **The menu asks how the join went.** `net().isPlaying()` is true from when the server lets this computer in, and `net().isDisconnected()` once the join has failed or the session is lost. `net().ending()` says why, also after a `host` or a `connect` that answered false, and `toString` puts it in words. Ask in `onRealtimeUpdate`, because `onUpdate` does not run while a menu pauses the game.
 
 **A game whose first scene is a menu sends its server on.** The server starts in the project's first scene, as the game does. A menu has no character to give, so every join would be declined there (`NetEnd::Declined`). A behavior of the menu sends the server on to the level, and whoever joins is told to load that:
@@ -100,7 +100,7 @@ void onFixedUpdate(float) override {
 }
 ```
 
-The player's camera goes over to the next one and keeps its look. For it to look the way the next one was put, turn it as you point it there: `get<Transform>(camera()).rotation = *get<Rigidbody>().teleportFacing;`.
+The player's camera goes over to the next one and looks the way `startPlace` puts it, as the old one is destroyed. When the old one stays, as a body that lies there, the camera keeps its look, so turn it as you point it there: `get<Transform>(camera()).rotation = *get<Rigidbody>().teleportFacing;`.
 
 **A kart that is entered and left.** `Kart` is a component of the game's own that holds the `driver`, the character that got in. It need not replicate. In a behavior of the kart, which adds it in `onStart`:
 
@@ -124,7 +124,7 @@ void onFixedUpdate(float) override {
 - **A player whose entity is destroyed drives nothing** until the game gives it another, at once or three seconds later. On that computer `localEntity()` is null and `isMine()` false everywhere in the meantime. The log says so once for each player, at Info, as a game may have forgotten to.
 - **`isMine()` changes during play.** A behavior that points the camera at its entity does it in `onUpdate`, whenever `isMine()` turns true, not once at its start. Nothing is repeated there, while what a repeated tick creates, such as a weapon in view, is destroyed at the end of that tick.
 - **An entity has one driver.** A player who drove it until then drives nothing. `letDrive(player, {})` lets a player drive nothing. A player for whom the spawn callback returns what another drives gets no seat, and an error says so.
-- **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab instance or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
+- **Let a player drive only what replicates.** An entity that [does not](#what-does-not-replicate), such as a part of a prefab that was made in play or a character with a `Camera` on it, is never corrected for the player who drives it, and no one else sees it move. So a character's camera is an entity of its own. The server's log warns of such a drive once for each player. For a spectator who drives a camera it is as it should be.
 - **When a player leaves, what the player drives by then is destroyed**, here the kart. So a game with karts gives `onSpawn` its second function. It is given what the player drives and decides instead: where that is a kart, it destroys the `driver`, and the kart stays.
 
 ## The five questions
@@ -139,7 +139,9 @@ A behavior asks them by a plain call, so a behavior for many players reads like 
 | `isReplaying()` | before something of your own that should happen once, such as counting a shot or sending an event, as a corrected client runs a tick again; the calls that play, wait or make something ask for you, and so does `net().send` | always false |
 | `isAuthority()` | before deciding what is shared - a score, a door - or `instantiateShared` | always true |
 
-The first three take another entity too. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`, and `input().pressed(command(player), "Fire")`. Its shot is judged for the player too: `net().rewind(player)`. A tick that is run again leaves the parts out, so let the player's own behavior change what is [predicted](#predicted-state).
+The first three take another entity too, as in `input().pressed(command(player), "Fire")`.
+
+**A part of what a player drives is the player's.** A gun in its hands gets the player's keys, `isMine()` is true for it on that player's computer, and `net().rewind(entity())` judges its shot for the player. That holds for each part that every end has for itself: all below the root of what [`instantiateShared`](#spawning) makes, and what is at or below a `NetLocal`. In a character that stands in the scene the server tells of the parts, so give the gun there a `NetLocal`. What the server tells of is a thing of its own: a character that sits in a kart does not get the kart's keys. A tick that is run again leaves the parts out, so let the player's own behavior change what is [predicted](#predicted-state).
 
 **The behavior of a HUD, a menu or a save sits on an entity that no player drives**, so `isMine()` is false for it as soon as a player is seated. It goes by `net().localEntity()`, the entity that the player at this computer drives. That is null on a server, and while the player drives nothing. A server runs such a behavior too, so one that writes the player's file first asks `net().role() != NetRole::Server`. How many play (`net().playerCount()`) only the server knows, so a HUD that shows it reads a component that the server fills and [replicates](#what-replicates).
 
@@ -179,7 +181,7 @@ On the server each message arrives once, in the order its player sent it, as a `
 
 ## What replicates
 
-The engine sends `Transform`, `Rigidbody`, `CharacterController` (`grounded`, `jumping`, `airborne`, `stance` and `coastVelocity` only), `Ragdoll` (`active` only) and `NetSpawn` (`registerEngineNetTypes`). A project adds its own types in `vkmSetupNetwork`, and only there:
+The engine sends `Transform`, `Rigidbody`, `CharacterController` (`grounded`, `jumping`, `airborne`, `stance` and `coastVelocity` only), `Ragdoll` (`active` only), `NetSpawn` and `NetJumps` (`registerEngineNetTypes`). A project adds its own types in `vkmSetupNetwork`, and only there:
 
 ```cpp
 NetSchema::replicate<Health>();
@@ -215,7 +217,7 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **To act by the clock, read `worldTime()`.** In a predicted tick it is the time at which the server runs that tick's command, so a round's edge falls on the same tick at both ends. Keep such a time in a `double`: once the server has run for days, a `float` no longer tells one tick from the next.
 - **To draw at random, as a shot's spread, seed a `Math::Rng` by `worldTick()`**, which in a fixed tick is the same number at both ends. `command().tick` is not: each end counts its own. Give the `Rng` the player's number as its stream (`net().playerOf(entity())`), or two who fire in one tick draw alike.
 
-**A jump is a cut.** To put a body elsewhere, as at a respawn, call `teleport` where `isAuthority()` is true. Every end then draws it there at once, the player who drives it too, and that player's look turns the way the body was put to face. A `Transform` written without it slides across, as a correction does.
+**A jump is a cut.** To put an entity elsewhere, as at a respawn, call `teleport` where `isAuthority()` is true. Every end then draws it there at once, the player who drives it too, and that player's look turns the way the body was put to face. An `Animation` that starts, or whose loop jumps back, is drawn so too. A `Transform` written without it slides across, as a correction does.
 
 ## What does not replicate
 
@@ -225,9 +227,10 @@ The player's computer then keeps its own value on what it simulates, takes the s
 - **A static body**, and **a fixed mesh without a body**. Both ends read them from the same scene file. A body that your code makes `Static` during play is still sent, so every end has it where the server stopped it.
 - **Anything at or below a `NetLocal`**: what every end works out for itself, such as scenery that moves by the clock. Move it by a behavior's `worldTime()` and every end moves it alike.
 - **What a behavior makes with `spawn`, `instantiate` or `instantiateOn`**, such as a spark or a mark, as they put a `NetLocal` on it. What every player should see is made by [`instantiateShared`](#spawning).
-- **A camera, and anything below it.** Each end turns its own for its own player, as a `FollowCamera` does, so a scene's camera needs no `NetLocal`.
+- **A camera or a `UICanvas`, and anything below it.** Each end has its own view and its own screens for its own player, so neither needs a `NetLocal`.
+- **A `CharacterEye`, and anything below it.** Each end moves it with the character's stance, which is sent.
 - **Who is whose parent.** A `Transform` is sent as it counts from the parent, so every end must give the entity the same parent. Replicate a component of your own that names the parent, and let a behavior call `setParent` at every end when that changes ([hierarchy](../ecs/hierarchy.md#changing-it)).
-- **An entity inside a prefab instance**, so anything below its root. Both ends build it from the same file, and then each moves it for itself: a body in it falls and swings there, and its `Animation` plays from that end's own start. So players can see it differently. What all must see alike stands in the scene itself, such as a platform that they ride or a character with a ragdoll.
+- **What `instantiateShared` makes below the root**, as it puts a `NetLocal` on each part there. Every end builds the parts from the same file, and then moves them for itself: a body among them falls and swings there, and its `Animation` plays from that end's own start. So players can see them differently. What all must see alike stands in the scene, where the parts of a prefab are told of as everything else is, or is the root of a prefab of its own.
 
 If you put one of the game's replicated components on such an entity, an error says so once, on every end and in the editor. The server would change the component, and no client would ever hear of it.
 
@@ -237,7 +240,7 @@ A behavior's `instantiateShared(prefab, at)` builds a prefab on the server and o
 
 ## Changing scene
 
-A server that loads another scene (`BehaviorBase::loadScene`) takes its players along. It calls the spawn callback again for every seated player, in the order they joined. Each keeps the same number, and each client loads the scene it is told. The path must name a JSON file inside the project. A player whom the callback gives nothing in the new world is let go, and that player's session ends as `NetEnd::ServerClosed`. Whoever joins from another scene is told which one to load.
+A server that loads another scene (`BehaviorBase::loadScene`) takes its players along. It calls the spawn callback again for every seated player, in the order they joined. Each keeps the same number, and each client loads the scene it is told. The path must name a JSON file inside the project; for a world without one the server lets every player go (`NetEnd::ServerClosed`). A player whom the callback gives nothing in the new world is let go, and that player's session ends as `NetEnd::Declined`, as a join that is refused does. Whoever joins from another scene is told which one to load.
 
 A client that cannot load the scene loses the session, as after a lost connection ([limits](#limits)). A client that loads a world of its own, as a menu's Quit does, leaves the session and plays offline.
 
@@ -252,7 +255,7 @@ A player aims at what the screen shows, which is a moment already past. On the s
 }
 ```
 
-Ask inside the braces and act outside them: at the closing brace everyone is put back. Offline and on a client it does nothing. Only the players' own entities are moved, not their bones or anything else.
+Ask inside the braces and act outside them: at the closing brace everyone is put back. Offline and on a client it does nothing. Only the players' own entities are moved, not their bones or anything else, but for one case. **A shooter who rides moving ground is put back with it**, as their screen shows both where they were then. This holds for who stands on the ground: a shooter who is a child of what moves, as in a seat, is not put back with it. So work out inside the braces where the shot starts, or it starts beside the shooter by as far as the ground has gone since.
 
 **A shot that takes time to get there is asked for in every tick it flies**, a stretch of its way at a time, each under a rewind of its own. A rewind goes by the command that its tick runs, so the others stand where the shooter sees them by then: who leads a runner on their screen hits them, and who is behind cover by then is not hit. The same flight at the shooter's own end finds the same strike, so it shows at once. Paintball's `Ball` flies so (`examples/paintball/src/ball.cpp`).
 
@@ -262,7 +265,7 @@ Ask inside the braces and act outside them: at the closing brace everyone is put
 
 A client can join only a server that runs the same game: the same `version` and `tickRate` in `project.json`, the same actions there (in any order), the same replicated components, and the same file of the scene that the server is in, with the prefabs placed there. Whoever stands in another scene is told to load the server's, and is compared then. Any difference ends the join as `NetEnd::OtherBuild`, and so does a server of another engine. Each end logs what it has, the server for the first such join alone. Packets are neither encrypted nor signed.
 
-**Raise `version` with every build that you give to players.** A client moves its own character ahead of the server, with the numbers and the code of its own copy. If those differ from the server's, that player is pulled back at every step. The session does not compare them: neither the code, nor a prefab that is spawned during play, such as the player's own. It compares the version, and two copies with different ones never play together.
+**Raise `version` with every build that you give to players.** A client moves its own character ahead of the server, with the numbers and the code of its own copy. If those differ from the server's, that player is pulled back at every step. The session does not compare the code. It compares the version, and two copies with different ones never play together. A prefab that is spawned during play, such as the player's own, is compared as a client builds it: where the file is another one than the server's, that player plays on, and an error in their log names it once.
 
 ## Limits
 

@@ -12,7 +12,6 @@
 #include <vector>
 
 #include <imgui.h>
-#include <glm/glm.hpp>
 
 #include "panels/asset_browser/asset_kinds.h"
 #include "system/render/editor_render_hooks.h"
@@ -42,7 +41,6 @@
 #include "io/project/roots.h"
 #include "ui/editor_dialogs.h"
 #include "asset_labels.h"
-#include "view/view_placement.h"
 
 namespace Vkm::Engine {
 
@@ -191,7 +189,7 @@ void AssetBrowserPanel::drawToolbar(EditorContext& ec) {
             constexpr const char* FROM_FOLDER = "From Folder...";
             flowTo(pillSize(FROM_FOLDER).x);
             if (ImGui::Button(FROM_FOLDER)) openMaterialFolder();
-            ImGui::SetItemTooltip("Build a material from a folder of maps named the usual way, and open it");
+            ImGui::SetItemTooltip("Build a material from each set of maps in a folder, named the usual way, and open the first");
         }
         constexpr const char* UNUSED = "Unused";
         flowTo(pillSize(UNUSED).x);
@@ -277,8 +275,7 @@ void AssetBrowserPanel::listPrefabs(EditorContext& ec) {
             return old.path == path;
         });
         if (sameGraph && was != m_prefabs.end() && was->written == prefab.written) {
-            prefab.figure  = std::move(was->figure);
-            prefab.figured = was->figured;
+            prefab.figure = std::move(was->figure);
         }
         listed.push_back(std::move(prefab));
     }
@@ -308,22 +305,13 @@ void AssetBrowserPanel::drawPrefabs(EditorContext& ec) {
 }
 
 bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, float face, bool mayBuild) {
-    // The figure is made by building the prefab in a scene of its own, at most one in a frame.
     ResourceManager& resources = ec.frame.resources;
-    const bool stands = figureStands(resources, prefab.figure);
-    const bool builds = mayBuild && !(prefab.figured && stands);
-    if (builds) {
-        prefab.figure  = prefabFigure(resources, prefab.path);
-        prefab.figured = true;
-    }
+    const bool built = mayBuild && refreshFigure(prefab.figure, *ec.state.project.cook, resources, prefab.path);
     TileFace look;
-    look.glyph = EditorIcon::Prefab;
-    // A figure that waits to be built again may refer to an asset that is gone, so its picture stays as it is.
-    look.picture = prefab.figured && (builds || stands)
-        ? prefabPicture(ec.previews, resources, prefab.path, prefab.figure)
-        : ec.previews.latest(PreviewCache::prefabKey(prefab.path));
+    look.glyph   = EditorIcon::Prefab;
+    look.picture = prefabPicture(ec.previews, resources, prefab.path, prefab.figure);
     // Faint while the picture is still to come. A prefab without meshes never gets one.
-    const bool none = prefab.figured && prefab.figure.draws.empty();
+    const bool none = prefab.figure.built && prefab.figure.draws.empty();
     if (!look.picture && !none) look.tint.w = FAINT_GLYPH;
 
     ImGui::PushID(prefab.path.c_str());
@@ -342,15 +330,13 @@ bool AssetBrowserPanel::drawPrefabTile(EditorContext& ec, PrefabTile& prefab, fl
         ImGui::EndPopup();
     }
     if (faceHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        const ViewAim&  aim = ec.state.shell.viewAim;
-        const glm::vec3 at  = ViewPlacement::placeInView(ec.world(), ec.frame.resources, aim, 0.0f);
-        EditorActions::placePrefab(ec, prefab.path, at);
+        EditorActions::placePrefab(ec, prefab.path, ec.state.shell.viewAim);
     }
     clippedLine(prefab.caption.c_str(), face, false);
     ImGui::SetItemTooltip("%s", prefab.path.c_str());
     ImGui::EndGroup();
     ImGui::PopID();
-    return builds;
+    return built;
 }
 
 void AssetBrowserPanel::drawPrefabMenu(EditorContext& ec, const std::string& path) {
@@ -393,12 +379,15 @@ void AssetBrowserPanel::serviceMaterialFolder(EditorContext& ec) {
     std::string folder;
     if (!m_folderPicker.draw(folder)) return;
 
-    const MaterialHandle built = loadMaterialFromFolder(folder, ec.frame.resources);
-    if (!built) {
+    const std::vector<MaterialHandle> built = loadMaterialsFromFolder(folder, ec.frame.resources);
+    if (built.empty()) {
         ec.state.shell.toasts.push(ToastKind::Error, "Could not build a material from " + folder + ": the Console says why");
         return;
     }
-    ec.state.shell.openAssetEditor(AssetType::Material, built.key);
+    if (built.size() > 1) {
+        ec.state.shell.toasts.push(ToastKind::Done, "Built " + std::to_string(built.size()) + " materials, one from each set of maps in " + folder);
+    }
+    ec.state.shell.openAssetEditor(AssetType::Material, built.front().key);
 }
 
 void AssetBrowserPanel::drawRenameModal(EditorContext& ec) {

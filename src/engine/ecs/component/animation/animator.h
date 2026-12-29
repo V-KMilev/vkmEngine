@@ -83,6 +83,10 @@ struct Animator {
 
     AnimationClipHandle ended;  ///< The clip that has run out and stands at its last pose, as the last tick left it. Empty while one plays. Not saved.
 
+    AnimationClipHandle next;             ///< The clip that crossFadeThen() goes on to as `clip` runs out. Empty without one. Not saved.
+    float               nextFade = 0.0f;  ///< How long the fade into it takes, in seconds of simulation time.
+    AnimationClipHandle ledFrom;          ///< The clip that ran out into the one playing. Empty once another was asked for. Not saved.
+
     bool started = false;  ///< Whether playOnStart has started it. Not saved.
 
     AnimationClipHandle fadeFrom;              ///< The clip fading out. Empty without a fade, and while fadePose fades out.
@@ -111,6 +115,18 @@ struct Animator {
      * @param end      What @p clip does at its end.
      */
     static void crossFadeTo(Animator& animator, AnimationClipHandle clip, float seconds, AnimationEnd end);
+
+    /**
+     * @brief Play a clip once, and as it runs out fade into another, which repeats.
+     *
+     * Asked for again it goes on, also with @p next, until crossFadeTo() has asked for a clip in between. To play it again for each press of a key, ask for @p next by crossFadeTo() first.
+     *
+     * @param animator The Animator to change.
+     * @param clip     Faded to as by crossFadeTo().
+     * @param next     Plays at a pace of 1.
+     * @param seconds  How long each of the two fades takes, of simulation time. Zero or less is a cut.
+     */
+    static void crossFadeThen(Animator& animator, AnimationClipHandle clip, AnimationClipHandle next, float seconds);
 
     /// End the fade that @p animator is in, if any, so that `clip` shows alone.
     static void endFade(Animator& animator);

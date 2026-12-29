@@ -16,7 +16,7 @@ The engine makes no shapes in code: those of a game are files of its project. A 
 
 ## The cook
 
-The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art. It is given a name, its kind and its use, and it writes cooked files and rows of the table. `cookAsset` is what a load calls for a missing or stale row, where a host installed it (`setCooker`).
+The cook (`Cook`, `pipeline/cook/cook.h`) is the only code that reads source art. It is given a name, its kind and its use, and it writes cooked files and rows of the table. `cookAsset` is what a load calls for a missing or stale row, and for every mesh ([its levels](#the-levels-of-detail)), where a host installed it (`setCooker`).
 
 - **A model file is cooked whole, in one parse:** every part but its images, and each level that its `.import` asks for.
 - **An image is cooked once for each use** that it is asked under. A mesh has one use beside the plain one, for [baked light](#the-unwrap).
@@ -51,6 +51,16 @@ The layouts of the cooked files (`.vkmc`) are in `asset_cook.cpp`. The writer an
 - **Half floats** are averaged, because a sharper filter makes negative values around bright light.
 
 R8 is stored as BC4, RG8 as BC5, and the 8-bit colors as BC7.
+
+## The levels of detail
+
+`makeLevels` (`src/pipeline/mesh/lod_generator.h`) makes every level of a mesh from the full one, with the shares that the model's `.import` lists. The simplifier says how far a level lies from the full mesh, in meters. The cook writes into the level from which distance that is one pixel (`MeshAsset::drawnFrom`).
+
+**A loaded mesh knows its levels** (`MeshAsset::levels`), and no file says which they are. The loader finds them by name when the mesh is asked for, and again when it has been read, because that read may have cooked them (`loadLevels`).
+
+**The row of a full mesh does not say which levels are listed,** because the `.import` is no input of it. A new number of levels must not unwrap the mesh again. So where a cook is installed, each load of a mesh asks it, and it compares the list with the rows of the levels.
+
+**The editor makes no level itself.** The Mesh card writes the `.import` and loads the levels by name (`setLevelCount`), so a worker makes them and no frame waits.
 
 ## The unwrap
 

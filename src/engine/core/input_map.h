@@ -168,9 +168,10 @@ class InputMap {
          *
          * It clears the latch, so a keypress reads as pressed on one tick only.
          *
-         * @param tick The tick the command drives.
+         * @param tick      The tick the command drives.
+         * @param menuShown Whether a pausing menu shows (CursorAsks::menu). The command then has every action up, as the world of a network game goes on behind it.
          */
-        void beginTick(uint32_t tick);
+        void beginTick(uint32_t tick, bool menuShown);
 
         /**
          * @brief Set where the player looks, for the commands that follow (InputCommand::view).

@@ -53,12 +53,6 @@ class CompositeCommand : public Command {
             return false;
         }
         bool tryMerge(Command& incoming) override;
-        bool addresses(EntityId entity) const override {
-            for (const auto& c : m_commands) {
-                if (c->addresses(entity)) return true;
-            }
-            return false;
-        }
         bool restoresBuild(EntityId entity) const override {
             for (const auto& c : m_commands) {
                 if (c->restoresBuild(entity)) return true;

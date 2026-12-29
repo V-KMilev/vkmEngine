@@ -13,11 +13,9 @@
 #include "debug/error/engine_error_log.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
-#include "io/asset/engine_assets.h"
 #include "io/json/json_file.h"
 #include "io/project/roots.h"
 #include "resource/asset/animation_clip_asset.h"
-#include "resource/asset/mesh_asset.h"
 #include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
 #include "system/async_loader/async_loader_system.h"
@@ -42,14 +40,6 @@ TextureAsset loadedTexture(const std::string& name) {
     REQUIRE(texture);
     REQUIRE(awaitAsyncLoads(resources));
     return resources.get(texture);
-}
-
-size_t trianglesOf(const std::string& name) {
-    ResourceManager resources;
-    const MeshHandle mesh = loadAsset<MeshAsset>(name, resources);
-    REQUIRE(mesh);
-    REQUIRE(awaitAsyncLoads(resources));
-    return resources.get(mesh).indices.size() / 3;
 }
 
 std::string swayGltf() {
@@ -182,28 +172,6 @@ TEST("a setting this build does not read, or a value of the wrong shape, is said
     CHECK(countInLog("'tiling' is no setting") == 1);
     CHECK(countInLog("'marker' of clip2 is no setting") == 1);
     CHECK(countInLog("the markers of clip3 are") == 1);
-}
-
-TEST("a model's settings make levels of its meshes, and of a level, as parts named after what they are made from") {
-    const fs::path root = openCookingProject();
-    fs::create_directories(root / Roots::Folder::assets);
-    fs::copy_file(Roots::engineRoot() / EngineShapes::SPHERE, root / "assets/rock.glb");
-    writeText(root / "assets/rock.glb.import", R"({"lods": {"mesh0": [0.5, 0.125], "mesh0:lod1": [0.5], "mesh5": [0.5]}})");
-
-    const size_t base   = trianglesOf("assets/rock.glb:mesh0");
-    const size_t first  = trianglesOf("assets/rock.glb:mesh0:lod1");
-    const size_t second = trianglesOf("assets/rock.glb:mesh0:lod2");
-    const size_t ofHalf = trianglesOf("assets/rock.glb:mesh0:lod1:lod1");
-    CHECK(first < base);
-    CHECK(second < first);
-    CHECK(ofHalf < first);
-    CHECK(AssetFolder::project().namesOf(AssetType::Mesh) == std::vector<std::string>{
-        "assets/rock.glb:mesh0",
-        "assets/rock.glb:mesh0:lod1",
-        "assets/rock.glb:mesh0:lod1:lod1",
-        "assets/rock.glb:mesh0:lod2",
-    });
-    CHECK(countInLog("its levels of 'mesh5' name no mesh of the file") == 1);
 }
 
 TEST("a clip's settings bind it to a rig in another file and carry its markers, and a change to that rig cooks it again") {

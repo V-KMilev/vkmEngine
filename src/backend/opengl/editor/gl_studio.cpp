@@ -78,7 +78,7 @@ GLStudio::GLStudio()
     // As many levels as the sky's chain: the forward programs pick a level by roughness over that count (MAX_REFLECTION_LOD).
     : m_steps(GLCubeConvolver::slices(ENV_SIZE, GLIBL::PREFILTER_MIPS))
 {
-    m_lane.add(*this, 0, "Editor/Studio");
+    m_lane.add({*this, &GLStudio::next, &GLStudio::run}, 0, "Editor/Studio");
 }
 
 GLStudio::~GLStudio() = default;
@@ -135,7 +135,7 @@ std::optional<FrameJob::Piece> GLStudio::next() {
         Platform::addTask(std::move(reading));
     }
     if (m_reading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return std::nullopt;
-    return Piece{PAINT_METER, 1, true};
+    return FrameJob::Piece{PAINT_METER, 1, true};
 }
 
 uint64_t GLStudio::run(uint64_t) {

@@ -89,7 +89,7 @@ struct Shape {
     double   gpuPiece = 0.0;
 };
 
-class Work final : public FrameJob {
+class Work {
     public:
         Work(const char* name, const Shape& shape, Timer* timer = nullptr)
             : m_name(name)
@@ -97,7 +97,7 @@ class Work final : public FrameJob {
             , m_timer(timer)
         {}
 
-        ~Work() override = default;
+        ~Work() = default;
 
         Work(const Work& other) = delete;
         Work& operator=(const Work& other) = delete;
@@ -105,12 +105,12 @@ class Work final : public FrameJob {
         Work(Work && other) = delete;
         Work& operator=(Work && other) = delete;
 
-        std::optional<Piece> next() override {
+        std::optional<FrameJob::Piece> next() {
             if (m_shape.left == 0) return std::nullopt;
-            return Piece{0, m_shape.least, m_timer != nullptr};
+            return FrameJob::Piece{0, m_shape.least, m_timer != nullptr};
         }
 
-        uint64_t run(uint64_t most) override {
+        uint64_t run(uint64_t most) {
             const uint64_t units = std::min({most, m_shape.piece, m_shape.left});
             for (const uint64_t at : m_stalls) {
                 if (m_timer && at >= m_done && at < m_done + units) m_timer->spend(m_stall);
@@ -130,8 +130,6 @@ class Work final : public FrameJob {
         void costGpu(double seconds) { m_shape.gpu = seconds; }
 
         void costCpu(double seconds) { m_shape.cpu = seconds; }
-
-        void costPiece(double seconds) { m_shape.cpuPiece = seconds; }
 
         void stallAt(std::vector<uint64_t> at, double seconds) {
             m_stalls = std::move(at);
@@ -158,6 +156,11 @@ class Work final : public FrameJob {
         uint64_t                  m_pieces = 0;
 };
 
+template <typename Job>
+void add(FrameLane& lane, Job& job, uint8_t priority, const char* name) {
+    lane.add({job, &Job::next, &Job::run}, priority, name);
+}
+
 uint64_t frame(FrameWork& work, FrameLane& lane, Work& job, bool covered = false) {
     const uint64_t before = job.done();
     work.beginFrame(g_now, REFRESH, covered);
@@ -173,8 +176,8 @@ TEST("in play the work takes a sixteenth of the refresh of the CPU, every lane o
     FrameLane second;
     Work some("some", {100e-6, 0.0, 6});
     Work rest("rest", {100e-6});
-    first.add(some, 0, "some");
-    second.add(rest, 0, "rest");
+    add(first, some, 0, "some");
+    add(second, rest, 0, "rest");
 
     const FrameWork::TimePoint began = g_now;
     work.beginFrame(began, REFRESH, false);
@@ -198,11 +201,11 @@ TEST("in play the work takes a sixteenth of the refresh of the CPU, every lane o
     CHECK(rest.done() - faster == 5u);
 }
 
-TEST("under the cover the work runs until three quarters of the refresh after the frame began, whatever the frame did before, and a frame that leaves less than one in play gives gets as much as that") {
+TEST("under the cover the work takes three quarters of the refresh, on the CPU and the GPU, and never less than in play") {
     FrameWork work(&now);
     FrameLane lane;
     Work job("job", {100e-6});
-    lane.add(job, 0, "job");
+    add(lane, job, 0, "job");
 
     // The frame did some of its own before its work began, and more before its lane runs.
     const FrameWork::TimePoint began = g_now;
@@ -214,7 +217,7 @@ TEST("under the cover the work runs until three quarters of the refresh after th
     const double until = std::chrono::duration<double>(work.until() - began).count();
     CHECK_NEAR(until, double(FrameWork::COVER_SHARE) * double(REFRESH), 1e-6);
     CHECK(since(began) <= until + 1e-9);
-    CHECK(since(began) > until - 100e-6);
+    CHECK(since(began) >= until - 100e-6 - 1e-9);
 
     // A frame whose own work ends near the end, or past it.
     for (const double own : {COVER - 0.5 * SHARE, 1.1 * COVER}) {
@@ -229,6 +232,19 @@ TEST("under the cover the work runs until three quarters of the refresh after th
     const FrameWork::TimePoint faster = g_now;
     work.beginFrame(faster, REFRESH / 2.0f, true);
     CHECK_NEAR(std::chrono::duration<double>(work.until() - faster).count(), until / 2.0, 1e-6);
+
+    Timer timer;
+    FrameLane drawn(&timer);
+    Work draws("draws", {1e-9, 100e-6, UINT64_MAX, UINT64_MAX}, &timer);
+    add(drawn, draws, 0, "draws");
+    uint64_t done = 0;
+    for (int f = 0; f < 60; ++f) {
+        done = frame(work, drawn, draws, true);
+        timer.land();
+    }
+    // A share that holds a whole number of units loses the last to rounding at the most.
+    CHECK(done <= static_cast<uint64_t>(COVER / 100e-6));
+    CHECK(done + 1 >= static_cast<uint64_t>(COVER / 100e-6));
 }
 
 TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's first GPU work, then as many as its measured cost fits") {
@@ -236,7 +252,7 @@ TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's
     Timer timer;
     FrameLane lane(&timer);
     Work job("job", {1e-6, 10e-6, UINT64_MAX, 1000, 2}, &timer);
-    lane.add(job, 0, "job");
+    add(lane, job, 0, "job");
 
     CHECK(frame(work, lane, job) == 2u);
     // Its first span is not back yet: still one smallest piece.
@@ -250,7 +266,7 @@ TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's
     Timer other;
     Work fresh("fresh", {1e-6, 10e-6}, &other);
     FrameLane after(&other);
-    after.add(fresh, 0, "fresh");
+    add(after, fresh, 0, "fresh");
     work.beginFrame(g_now, REFRESH, false);
     work.run(lane);
     work.run(after);
@@ -260,108 +276,71 @@ TEST("a GPU job with no measure takes one smallest piece a frame, as the frame's
     CHECK(fresh.done() == 1u);
 }
 
-TEST("a GPU span whose time is no number of seconds teaches its meter nothing") {
+TEST("a GPU time that is zero or no number opens no budget, and without one the CPU's clock alone bounds the work") {
+    const uint64_t fit = static_cast<uint64_t>(SHARE / 10e-6);
     FrameWork work(&now);
     Timer timer;
     FrameLane lane(&timer);
     Work job("job", {1e-6, 10e-6, UINT64_MAX, 1000}, &timer);
-    lane.add(job, 0, "job");
-
-    // Three measures tell a fit how far they fall from it.
-    for (int f = 0; f < 3; ++f) {
-        frame(work, lane, job);
+    add(lane, job, 0, "job");
+    frame(work, lane, job);
+    // The first piece sizes the next one alone, so the job's cost is known two sizes later.
+    for (int size = 0; size < 3; ++size) {
         timer.land();
+        frame(work, lane, job);
     }
-    const uint64_t fit = static_cast<uint64_t>(SHARE / 10e-6);
+    timer.land();
     REQUIRE(frame(work, lane, job) == fit);
-    for (const double nonsense : {std::nan(""), std::numeric_limits<double>::infinity(), -1.0}) {
-        job.costGpu(nonsense);
+    const auto afterReading = [&](uint64_t units, double seconds) {
+        job.give(units);
+        job.costGpu(seconds);
         timer.land();
         frame(work, lane, job);
+        job.give(UINT64_MAX);
         job.costGpu(10e-6);
         timer.land();
-        CHECK(frame(work, lane, job) == fit);
-    }
-}
-
-TEST("a GPU span that reads no time after others that read some does not open the GPU's budget, as a clock reads none for a time under its step") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    constexpr double UNIT = 10e-6;
-    Work job("job", {1e-9, UNIT, UINT64_MAX, UINT64_MAX}, &timer);
-    lane.add(job, 0, "job");
-    const auto turn = [&] {
-        const uint64_t units = frame(work, lane, job);
-        timer.land();
-        return units;
+        return frame(work, lane, job);
     };
-    for (int f = 0; f < 20; ++f) turn();
-    const uint64_t fit = static_cast<uint64_t>(SHARE / UNIT);
-    REQUIRE(turn() == fit);
+    for (const double nonsense : {std::nan(""), std::numeric_limits<double>::infinity(), -1.0}) {
+        CHECK(afterReading(UINT64_MAX, nonsense) == fit);
+    }
+    // A clock reads none for a time under its step, as one unit's.
+    CHECK(afterReading(1, 0.0) <= fit);
 
-    // A frame of one unit, read as none.
-    job.give(1);
-    job.costGpu(0.0);
-    turn();
-    job.give(UINT64_MAX);
-    job.costGpu(UNIT);
-    CHECK(turn() <= fit);
-}
+    // Where that is all that is known, a piece takes twice the units at the most, and the CPU's time bounds how many pieces there are.
+    Timer coarse;
+    FrameLane barelyTimed(&coarse);
+    Work brief("brief", {0.0, 0.0, UINT64_MAX, UINT64_MAX, 1, 10e-6}, &coarse);
+    add(barelyTimed, brief, 0, "brief");
+    REQUIRE(frame(work, barelyTimed, brief) == 1u);
+    coarse.land();
+    CHECK(frame(work, barelyTimed, brief) <= 2 * fit);
 
-TEST("a GPU span that reads no time, or a lane with no timer or one that times nothing, leaves the CPU's clock alone to bound the work") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    Work copies("copies", {10e-6, 0.0, UINT64_MAX, 1000}, &timer);
-    lane.add(copies, 0, "copies");
-
-    frame(work, lane, copies);
-    timer.land();
-    const uint64_t fit = static_cast<uint64_t>(SHARE / 10e-6);
-    const auto bounded = [](uint64_t units) { return units >= fit - 1 && units <= fit; };
-    CHECK(bounded(frame(work, lane, copies)));
+    const auto bounded = [&](uint64_t units) { return units >= fit - 1 && units <= fit; };
+    Timer silent;
+    FrameLane costsNothing(&silent);
+    Work copies("copies", {10e-6, 0.0, UINT64_MAX, 1000}, &silent);
+    add(costsNothing, copies, 0, "copies");
+    frame(work, costsNothing, copies);
+    silent.land();
+    CHECK(bounded(frame(work, costsNothing, copies)));
 
     Timer unread;
     FrameLane untimed;
     Work blind("blind", {10e-6, 1.0, UINT64_MAX, 1000}, &unread);
-    untimed.add(blind, 0, "blind");
+    add(untimed, blind, 0, "blind");
     CHECK(bounded(frame(work, untimed, blind)));
     CHECK(unread.started() == 0u);
 
     Timer none(0);
     FrameLane timesNothing(&none);
     Work unseen("unseen", {10e-6, 1.0, UINT64_MAX, 1000}, &none);
-    timesNothing.add(unseen, 0, "unseen");
+    add(timesNothing, unseen, 0, "unseen");
     CHECK(bounded(frame(work, timesNothing, unseen)));
     CHECK(none.started() == 0u);
 }
 
-TEST("under the cover a piece takes units for as much as it costs besides, however near the budget that cost is or far past it: a frame lasts twice it at the most, and the work twice what its units cost") {
-    constexpr double UNIT = 10e-6;
-    const double units    = 50.0 * COVER / UNIT;
-    for (const double share : {0.1, 0.6, 0.9, 0.99, 1.2, 6.0}) {
-        const double piece = share * COVER;
-        FrameWork work(&now);
-        FrameLane lane;
-        Work job("job", {UNIT, 0.0, static_cast<uint64_t>(units), UINT64_MAX, 1, piece});
-        lane.add(job, 0, "job");
-
-        const FrameWork::TimePoint began = g_now;
-        double longest = 0.0;
-        while (job.done() < static_cast<uint64_t>(units)) {
-            const FrameWork::TimePoint from = g_now;
-            REQUIRE(frame(work, lane, job, true) > 0u);
-            longest = std::max(longest, since(from));
-        }
-        // A frame may end past the budget by a piece begun inside it.
-        CHECK(longest <= std::max(COVER + piece, 2.0 * piece));
-        // Its first pieces, which double while nothing tells its two costs apart, come on top.
-        CHECK(since(began) <= 2.0 * units * UNIT + 16.0 * piece);
-    }
-}
-
-TEST("in play a piece that costs most of the budget besides its units takes the units the rest holds, though its first measure cannot tell the two costs apart") {
+TEST("in play a piece that costs most of the budget besides its units takes the units the rest holds, and does so after a stall in its first piece or a later one, and after an item's small last piece") {
     constexpr double UNIT = 1e-6;
     for (const double share : {0.45, 0.6, 0.9}) {
         const double   piece = share * SHARE;
@@ -369,51 +348,85 @@ TEST("in play a piece that costs most of the budget besides its units takes the 
         FrameWork work(&now);
         FrameLane lane;
         Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece});
-        lane.add(job, 0, "job");
+        add(lane, job, 0, "job");
 
-        for (int f = 0; f < 10; ++f) frame(work, lane, job);
-        // Then frames of as many, and a few that cut a piece in two, which tells its costs apart again.
-        uint64_t done = 0;
-        for (int f = 0; f < 100; ++f) {
-            const FrameWork::TimePoint from = g_now;
-            done += frame(work, lane, job);
-            CHECK(since(from) <= 2.0 * SHARE);
+        for (const bool stalls : {true, false, true}) {
+            if (stalls) {
+                job.costCpu(2.0 / double(holds));
+                frame(work, lane, job);
+                job.costCpu(UNIT);
+            }
+            // After a stall it begins again at one unit, and a piece takes twice the last one's units at the most: the rest holds under 2^10.
+            for (int f = 0; f < 12; ++f) frame(work, lane, job);
+            for (int f = 0; f < 20; ++f) {
+                const FrameWork::TimePoint from = g_now;
+                // Rounding loses the last unit at the most.
+                CHECK(frame(work, lane, job) + 1 >= holds);
+                CHECK(since(from) <= SHARE + 1e-9);
+            }
         }
-        CHECK(done >= 80 * holds);
+
+        job.give(1);
+        frame(work, lane, job);
+        job.give(UINT64_MAX);
+        CHECK(frame(work, lane, job) + 1 >= holds);
     }
 }
 
-TEST("work whose pieces cost far past the covered frame's budget ends in few frames, whether that cost is even or varies from piece to piece, though first uses stall a driver") {
-    // 70 ms a piece, times `factors`, and 0.24 ms a unit, as a driver without a GPU draws a world; the CPU's time a piece is past the budget too, so a frame runs one.
-    const auto framesOf = [](const std::vector<uint64_t>& stalls, const std::vector<double>& factors) {
+TEST("loading ends in few frames, none much longer than the budget, however dear a piece is") {
+    struct Loading {
+        uint32_t frames  = 0;
+        double   longest = 0.0;
+        double   lasted  = 0.0;
+    };
+    const auto load = [](const Shape& shape, const std::vector<uint64_t>& stalls, const std::vector<double>& factors) {
         FrameWork work(&now);
-        Timer timer;
+        Timer timer(shape.gpuPiece > 0.0 ? 1024 : 0);
         FrameLane lane(&timer);
-        Work job("job", {1e-9, 240e-6, 2400, UINT64_MAX, 1, 2.0 * COVER, 70e-3}, &timer);
+        Work job("job", shape, &timer);
         job.stallAt(stalls, 2.0);
         job.vary(factors);
-        lane.add(job, 0, "job");
-        uint32_t frames = 0;
-        for (; job.done() < 2400 && frames < 1000; ++frames) {
-            frame(work, lane, job, true);
+        add(lane, job, 0, "job");
+
+        Loading loading;
+        const FrameWork::TimePoint began = g_now;
+        for (; job.done() < shape.left; ++loading.frames) {
+            const FrameWork::TimePoint from = g_now;
+            REQUIRE(frame(work, lane, job, true) > 0u);
             timer.land();
+            loading.longest = std::max(loading.longest, since(from));
         }
-        return frames;
+        loading.lasted = since(began);
+        return loading;
     };
+
+    constexpr double UNIT = 10e-6;
+    const double units    = 50.0 * COVER / UNIT;
+    for (const double share : {0.1, 0.6, 0.9, 0.99, 1.2, 6.0}) {
+        const double piece   = share * COVER;
+        const Loading loaded = load({UNIT, 0.0, static_cast<uint64_t>(units), UINT64_MAX, 1, piece}, {}, {});
+        // A frame may end past the budget by a piece begun inside it.
+        CHECK(loaded.longest <= std::max(COVER + piece, 2.0 * piece));
+        // Its first pieces, which tell its two costs apart, come on top.
+        CHECK(loaded.lasted <= 2.0 * units * UNIT + 16.0 * piece);
+    }
+
+    // 70 ms a piece, even or varied, and 0.24 ms a unit, as a driver without a GPU draws a world; the CPU's time a piece is past the budget too, so a frame runs one.
+    const Shape drawn{1e-9, 240e-6, 2400, UINT64_MAX, 1, 2.0 * COVER, 70e-3};
     // The 2400 units in pieces of twice 70 ms are nine, and the first pieces come on top.
     for (const std::vector<uint64_t>& stalls : {std::vector<uint64_t>{}, {0}, {0, 5}, {0, 5, 8}, {0, 1, 3, 7}, {0, 2, 5, 11, 40}}) {
-        CHECK(framesOf(stalls, {1.0}) <= 30u);
-        CHECK(framesOf(stalls, {1.0, 1.1, 0.95, 1.3, 0.9, 1.05, 0.98}) <= 30u);
+        CHECK(load(drawn, stalls, {}).frames <= 30u);
+        CHECK(load(drawn, stalls, {1.0, 1.1, 0.95, 1.3, 0.9, 1.05, 0.98}).frames <= 30u);
     }
 }
 
-TEST("a piece dearer than the whole budget still runs, one a frame, as the frame's first of the CPU's work, and nothing after it") {
+TEST("a piece dearer than the whole budget still runs, one a frame with nothing after it") {
     FrameWork work(&now);
     FrameLane lane;
     Work dear("dear", {3e-3});
     Work cheap("cheap", {10e-6});
-    lane.add(dear, 0, "dear");
-    lane.add(cheap, 1, "cheap");
+    add(lane, dear, 0, "dear");
+    add(lane, cheap, 1, "cheap");
 
     for (int f = 0; f < 3; ++f) {
         work.beginFrame(g_now, REFRESH, false);
@@ -426,8 +439,8 @@ TEST("a piece dearer than the whole budget still runs, one a frame, as the frame
     FrameLane later;
     Work small("small", {10e-6, 0.0, 0});
     Work dearer("dearer", {3e-3, 0.0, 1});
-    later.add(small, 0, "small");
-    later.add(dearer, 1, "dearer");
+    add(later, small, 0, "small");
+    add(later, dearer, 1, "dearer");
     work.beginFrame(g_now, REFRESH, false);
     work.run(later);
     REQUIRE(dearer.done() == 1u);
@@ -439,6 +452,16 @@ TEST("a piece dearer than the whole budget still runs, one a frame, as the frame
     }
     CHECK(small.done() == 5u * (FrameWork::PROGRESS_FRAMES - 1));
     CHECK(dearer.done() == 1u);
+
+    // Its smallest may grow past what the budget holds and past the units measured.
+    FrameLane last;
+    Work growing("growing", {0.02 * SHARE, 0.0, UINT64_MAX, UINT64_MAX, 1, 2.0 * SHARE});
+    add(last, growing, 0, "growing");
+    frame(work, last, growing);
+    for (const uint64_t least : {uint64_t(10), uint64_t(1000)}) {
+        growing.setLeast(least);
+        for (int f = 0; f < 20; ++f) CHECK(frame(work, last, growing) >= least);
+    }
 }
 
 TEST("jobs run by priority, and those of one priority take turns at going first") {
@@ -448,9 +471,9 @@ TEST("jobs run by priority, and those of one priority take turns at going first"
     Work a("a", {1e-6});
     Work b("b", {1e-6});
     Work c("c", {1e-6});
-    lane.add(b, 1, "b");
-    lane.add(a, 0, "a");
-    lane.add(c, 1, "c");
+    add(lane, b, 1, "b");
+    add(lane, a, 0, "a");
+    add(lane, c, 1, "c");
     for (Work* job : {&a, &b, &c}) job->logTo(log);
 
     std::vector<std::string> orders;
@@ -473,8 +496,8 @@ TEST("a job that waits runs a smallest piece every few frames, however full the 
     FrameLane lane;
     Work greedy("greedy", {3e-3});
     Work starved("starved", {100e-6, 0.0, UINT64_MAX, 50, 3});
-    lane.add(greedy, 0, "greedy");
-    lane.add(starved, 1, "starved");
+    add(lane, greedy, 0, "greedy");
+    add(lane, starved, 1, "starved");
 
     std::vector<int> ranIn;
     for (int f = 1; f <= 10; ++f) {
@@ -496,10 +519,10 @@ TEST("a meter refused every frame runs a smallest piece every few frames, though
     FrameLane lane(&timer);
 
     // A piece of the CPU's each frame, then one the GPU has not measured.
-    class TwoKinds final : public FrameJob {
+    class TwoKinds {
         public:
             TwoKinds() = default;
-            ~TwoKinds() override = default;
+            ~TwoKinds() = default;
 
             TwoKinds(const TwoKinds& other) = delete;
             TwoKinds& operator=(const TwoKinds& other) = delete;
@@ -507,9 +530,9 @@ TEST("a meter refused every frame runs a smallest piece every few frames, though
             TwoKinds(TwoKinds && other) = delete;
             TwoKinds& operator=(TwoKinds && other) = delete;
 
-            std::optional<Piece> next() override { return copied ? Piece{1, 1, true} : Piece{0, 1, false}; }
+            std::optional<FrameJob::Piece> next() { return copied ? FrameJob::Piece{1, 1, true} : FrameJob::Piece{0, 1, false}; }
 
-            uint64_t run(uint64_t) override {
+            uint64_t run(uint64_t) {
                 pass(1e-6);
                 sent  += copied ? 1 : 0;
                 copied = true;
@@ -521,14 +544,14 @@ TEST("a meter refused every frame runs a smallest piece every few frames, though
     };
     Work known("known", {1e-6, 10e-6, UINT64_MAX, 10}, &timer);
     TwoKinds both;
-    lane.add(known, 0, "known");
+    add(lane, known, 0, "known");
     frame(work, lane, known);
     timer.land();
     frame(work, lane, known);
     timer.land();
 
     FrameLane after(&timer);
-    after.add(both, 0, "both");
+    add(after, both, 0, "both");
     for (uint32_t f = 0; f <= FrameWork::PROGRESS_FRAMES; ++f) {
         CHECK(both.sent == 0);
         both.copied = false;
@@ -546,11 +569,11 @@ TEST("a job's pieces of each meter are timed apart, one span a meter a turn, and
     FrameLane lane(&timer);
 
     // Pieces of two meters in turn, the second dearer on the GPU.
-    class Phases final : public FrameJob {
+    class Phases {
         public:
             explicit Phases(Timer& timer) : m_timer(timer) {}
 
-            ~Phases() override = default;
+            ~Phases() = default;
 
             Phases(const Phases& other) = delete;
             Phases& operator=(const Phases& other) = delete;
@@ -558,9 +581,9 @@ TEST("a job's pieces of each meter are timed apart, one span a meter a turn, and
             Phases(Phases && other) = delete;
             Phases& operator=(Phases && other) = delete;
 
-            std::optional<Piece> next() override { return Piece{static_cast<uint8_t>(m_pieces % 2), 1, true}; }
+            std::optional<FrameJob::Piece> next() { return FrameJob::Piece{static_cast<uint8_t>(m_pieces % 2), 1, true}; }
 
-            uint64_t run(uint64_t most) override {
+            uint64_t run(uint64_t most) {
                 const uint64_t units = std::min<uint64_t>(most, 10);
                 m_timer.spend((m_pieces % 2 == 0 ? 1e-6 : 50e-6) * double(units));
                 pass(1e-6);
@@ -573,7 +596,7 @@ TEST("a job's pieces of each meter are timed apart, one span a meter a turn, and
             uint64_t m_pieces = 0;
     };
     Phases job(timer);
-    lane.add(job, 0, "phases");
+    add(lane, job, 0, "phases");
 
     // Each meter unknown: one smallest piece, then the GPU takes nothing more.
     work.beginFrame(g_now, REFRESH, false);
@@ -601,10 +624,10 @@ TEST("a job that cannot go on ends its turn and counts as waiting") {
     FrameLane lane;
 
     // Has work it cannot do yet.
-    class Blocked final : public FrameJob {
+    class Blocked {
         public:
             Blocked() = default;
-            ~Blocked() override = default;
+            ~Blocked() = default;
 
             Blocked(const Blocked& other) = delete;
             Blocked& operator=(const Blocked& other) = delete;
@@ -612,9 +635,9 @@ TEST("a job that cannot go on ends its turn and counts as waiting") {
             Blocked(Blocked && other) = delete;
             Blocked& operator=(Blocked && other) = delete;
 
-            std::optional<Piece> next() override { return Piece{}; }
+            std::optional<FrameJob::Piece> next() { return FrameJob::Piece{}; }
 
-            uint64_t run(uint64_t) override {
+            uint64_t run(uint64_t) {
                 ++m_asked;
                 return 0;
             }
@@ -626,8 +649,8 @@ TEST("a job that cannot go on ends its turn and counts as waiting") {
     };
     Blocked blocked;
     Work after("after", {10e-6, 0.0, 5});
-    lane.add(blocked, 0, "blocked");
-    lane.add(after, 1, "after");
+    add(lane, blocked, 0, "blocked");
+    add(lane, after, 1, "after");
 
     work.beginFrame(g_now, REFRESH, false);
     work.run(lane);
@@ -642,71 +665,37 @@ TEST("a job that cannot go on ends its turn and counts as waiting") {
     const int asked = blocked.asked();
     Work greedy("greedy", {3e-3});
     FrameLane before;
-    before.add(greedy, 0, "greedy");
+    add(before, greedy, 0, "greedy");
     work.beginFrame(g_now, REFRESH, false);
     work.run(before);
     work.run(lane);
     CHECK(blocked.asked() == asked + 1);
 }
 
-TEST("a piece is never given fewer units than its smallest, whatever its fit says, and one that cannot be halved is doubled") {
-    FrameWork work(&now);
-    FrameLane lane;
-    Work job("job", {0.02 * SHARE, 0.0, UINT64_MAX, UINT64_MAX, 5, 0.5 * SHARE});
-    lane.add(job, 0, "job");
-
-    // Its one measure cannot tell its two costs apart, and half of it is no piece.
-    CHECK(frame(work, lane, job) == 5u);
-    CHECK(frame(work, lane, job) == 10u);
-
-    // Dearer than the budget, its least past the units the budget holds.
-    job.costPiece(2.0 * SHARE);
-    for (int f = 0; f < 20; ++f) CHECK(frame(work, lane, job) >= 5u);
-    job.setLeast(1000);
-    for (int f = 0; f < 20; ++f) CHECK(frame(work, lane, job) >= 1000u);
-
-    // Of one measure, its least then past twice it.
-    FrameLane other;
-    Work dear("dear", {2.0 * SHARE, 0.0, UINT64_MAX, UINT64_MAX});
-    other.add(dear, 0, "dear");
-    frame(work, other, dear);
-    dear.setLeast(10);
-    CHECK(frame(work, other, dear) == 10u);
-}
-
-TEST("a job whose units come to cost many times as much makes one frame late where its pieces cost only their units, and at most the three measures a fit needs to tell its two costs apart where they cost a piece too: no frame after it lasts more than twice the budget, nor in play a refresh") {
+TEST("a job whose units come to cost many times as much makes one frame late, and a second by less than its pieces cost besides their units") {
     constexpr double UNIT = 2e-6;
     for (const bool covered : {false, true}) {
         const double budget = covered ? COVER : SHARE;
-        for (const double dearer : {2.0, 3.0, 5.3, 8.0}) {
-            double longest = 0.0;  // Of the frames after the first late one.
-            for (const double piece : {0.0, 0.1, 0.5}) {
-                // A fit's measures differ from frame to frame, so the jump comes at each of thirty.
-                for (int at = 100; at < 130; ++at) {
-                    FrameWork work(&now);
-                    FrameLane lane;
-                    Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece * budget});
-                    lane.add(job, 0, "job");
-                    for (int f = 0; f < at; ++f) frame(work, lane, job, covered);
-                    job.costCpu(dearer * UNIT);
-                    FrameWork::TimePoint from = g_now;
+        for (const double piece : {0.0, 0.1, 0.5}) {
+            for (const double dearer : {2.0, 3.0, 5.3, 8.0}) {
+                FrameWork work(&now);
+                FrameLane lane;
+                Work job("job", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece * budget});
+                add(lane, job, 0, "job");
+                for (int f = 0; f < 100; ++f) frame(work, lane, job, covered);
+
+                job.costCpu(dearer * UNIT);
+                frame(work, lane, job, covered);
+                uint32_t late = 0;
+                for (int f = 0; f < 20; ++f) {
+                    const FrameWork::TimePoint from = g_now;
                     frame(work, lane, job, covered);
-                    uint32_t late = since(from) > budget ? 1u : 0u;
-                    for (int f = 0; f < 20; ++f) {
-                        from = g_now;
-                        frame(work, lane, job, covered);
-                        late   += since(from) > budget ? 1u : 0u;
-                        longest = std::max(longest, since(from));
-                    }
-                    // Under the cover a piece may last twice what its measures say fits.
-                    if (covered) continue;
-                    CHECK(late >= 1u);
-                    CHECK(late <= (piece > 0.0 ? 3u : 1u));
+                    const double past = since(from) - budget;
+                    CHECK(past <= piece * budget + 1e-9);
+                    late += past > 1e-9 ? 1u : 0u;
                 }
+                CHECK(late <= (piece > 0.0 ? 1u : 0u));
             }
-            // Twice what its measures say fits, at the most.
-            CHECK(longest <= 2.0 * budget);
-            if (!covered) CHECK(longest < double(REFRESH));
         }
     }
 }
@@ -718,8 +707,8 @@ TEST("in play a job behind one that works every frame learns what a piece of it 
         FrameLane lane;
         Work little("little", {0.05 * SHARE, 0.0, 0});
         Work behind("behind", {UNIT, 0.0, UINT64_MAX, UINT64_MAX, 1, piece * SHARE});
-        lane.add(little, 0, "little");
-        lane.add(behind, 1, "behind");
+        add(lane, little, 0, "little");
+        add(lane, behind, 1, "behind");
         const auto turn = [&] {
             little.give(1);
             return frame(work, lane, behind);
@@ -734,22 +723,4 @@ TEST("in play a job behind one that works every frame learns what a piece of it 
         CHECK(double(done) > 0.5 * holds);
         CHECK(little.done() == uint64_t(100 + FRAMES));
     }
-}
-
-TEST("under the cover the work takes three quarters of the refresh of the GPU") {
-    FrameWork work(&now);
-    Timer timer;
-    FrameLane lane(&timer);
-    constexpr double UNIT = 100e-6;
-    Work job("job", {1e-9, UNIT, UINT64_MAX, UINT64_MAX}, &timer);
-    lane.add(job, 0, "job");
-
-    uint64_t done = 0;
-    for (int f = 0; f < 60; ++f) {
-        done = frame(work, lane, job, true);
-        timer.land();
-    }
-    // A share that holds a whole number of units loses the last to a clock step's doubt at the most.
-    CHECK(done <= static_cast<uint64_t>(COVER / UNIT));
-    CHECK(done + 1 >= static_cast<uint64_t>(COVER / UNIT));
 }

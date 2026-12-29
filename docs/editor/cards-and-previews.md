@@ -14,7 +14,7 @@ CardInfo cardInfo(Tag<ReflectionProbe>) {
 
 void drawCard(Rows<ReflectionProbe>& c, CardContext&) {
     c.row<&ReflectionProbe::halfExtents>("%.1f m");
-    c.slider<&ReflectionProbe::falloff>();
+    c.row<&ReflectionProbe::falloff>();
 }
 ```
 
@@ -36,9 +36,11 @@ A mesh, a material or a clip turns in a `PreviewViewport`, in the studio of the 
 
 ## Previews
 
-One function makes the picture of every tile (`assetPicture`, `preview/asset_pictures.h`). A material, a mesh, a clip, a skeleton or a terrain stands on a stage (`EditorRenderHooks::renderPreview`). The stage is a studio of the editor's own (`assets/editor/studio.hdr`) and not the scene's light. Through glass you see that studio, and the parts of the model behind the glass. All pictures are framed alike (`PreviewFraming`), and only the tonemap is the scene's. A mesh shows in its model's own material, or in the engine's clay (`assets/editor/clay.material`) where it has none that loads. A prefab stands as it does in a scene before Play, a rig in the first pose of its clip (`poseAtRest`, [Inside animation](../animation/inside.md#key-files)). It is posed again when that clip or its skeleton is imported again.
+One function makes the picture of every tile (`assetPicture`, `preview/asset_pictures.h`). A material, a mesh, a clip, a skeleton or a terrain stands on a stage (`EditorRenderHooks::renderPreview`). The stage is a studio of the editor's own (`assets/editor/studio.hdr`) and not the scene's light. Through glass you see that studio, and the parts of the model behind the glass. All pictures are framed alike (`PreviewFraming`), and only the tonemap is the scene's. A mesh, and the character that a clip moves, shows in its model's own material, or in the engine's clay (`assets/editor/clay.material`) where it has none that loads.
 
-A picture is made once, when its tile first shows. It stays on the GPU under a stamp of what it was made from (`PreviewCache`). Making one is [work ahead of need](../core/work-ahead-of-need.md): a frame makes as many as its share holds, and a tile that has to wait shows its icon. It is also kept on disk in the project's cooked folder (`cooked/pictures/`, `preview/kept_pictures.h`), with a list of the keys of the cooked files it was drawn from (`Resource::cooked`). A tile asks the disk first and is drawn only when no picture there fits. So the next session shows it at once, and an asset that changed is drawn again. A mesh that is not loaded still shows the picture kept of it. A picture that cannot be written is an error in the log, and is drawn again in the next session. The picture of a terrain is never kept on disk, and neither is anything made during play or while a gesture is open. A terrain's is made from its whole ground, so its tile stays as it was while a brush stroke is held.
+A prefab stands as it does in a scene before Play, a rig in the first pose of its clip (`poseAtRest`, [Inside animation](../animation/inside.md#key-files)). It is posed again when that clip or its skeleton is imported again. A prefab with a rig is turned around, because a character faces -Z in a scene and the stage is seen from +Z. The prefab is built for its picture in a scene of its own (`refreshFigure`). What it names and is not cooked goes to the editor's cook first, so its tile waits for that and no frame does.
+
+A picture is made once, when its tile first shows. It stays on the GPU under a stamp of what it was made from (`PreviewCache`). Making one is [work ahead of need](../core/work-ahead-of-need.md): a frame makes as many as its share holds, and a tile that has to wait shows its icon. It is also kept on disk in the project's cooked folder (`cooked/pictures/`, `preview/kept_pictures.h`), with a list of the keys of the cooked files it was drawn from (`Resource::cooked`). A tile asks the disk first and is drawn only when no picture there fits. So the next session shows it at once, and an asset that changed is drawn again. A mesh that is not loaded still shows the picture kept of it. A picture that cannot be written is an error in the log, and is drawn again in the next session. The pictures of assets that are gone are deleted when a scene is opened (`KeptPictures::removeUnread`). The picture of a terrain is never kept on disk, and neither is anything made during play or while a gesture is open. A terrain's is made from its whole ground, so its tile stays as it was while a brush stroke is held.
 
 A picture can need an asset that the scene does not use, such as a mesh's own material. That material is loaded only once the disk has no picture that fits, and the tile is drawn when its maps are read. So only the session that draws a picture pays for it in memory, and only for the tiles that come into view. What was loaded for a picture stays until another scene opens, or until Stop if it was loaded during play.
 
@@ -48,7 +50,7 @@ A marker is what a click picks where there is no mesh. A light, a camera, a prob
 
 The shapes in the world, such as colliders, the boxes of decals, camera cones, bones and the boxes of the selection, belong to `DebugDraw` ([Debug drawing](../render/using.md#debug-drawing)), and `DebugViewSystem` draws them from the scene. A collider made of a mesh is drawn by the edges where its surface ends or turns sharply (`MeshEdges`), because all its triangles would be too many to read. A line that the editor gives `DebugDraw` shows one frame late.
 
-Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). The project's file for this person lists the kinds that are off in the editor's view, and the kinds that are on while the game has the view (`GizmoVisibility`). So a new kind shows from the start, and never over the game.
+Each kind of **View > Show** is a category of `DebugDraw` (`SHOWN_KINDS`, `overlays/gizmo/shown_kinds.h`). The project's file for this person lists the kinds that are off in the editor's view, and the kinds that are on while the game has the view (`GizmoVisibility`). So a new kind shows from the start, and never over the game. In the editor's view, what is selected shows its marker and its shapes though their kind is off: the shapes are then lines of the category `Selection`.
 
 ## Shader hot reload
 

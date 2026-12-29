@@ -82,29 +82,15 @@ glm::vec2 UIDrawWriter::addText(
     const UIText& text,
     const ResourceManager& resources
 ) {
-    if (text.text.empty()) return nothingDrawn();
-
-    const FontHandle fontHandle = uiFont(resources, text.font);
-    if (!fontHandle) {
-        // An empty name is the engine's font, which loadFonts reports.
-        if (!text.font.empty() && m_missingFonts.insert(text.font).second) {
-            LOG_WARNING(
-                "The font '%s' is not loaded, so its text draws nothing; project.json's fonts list the game's",
-                text.font.c_str()
-            );
-        }
-        return nothingDrawn();
-    }
+    const FontHandle fontHandle = fontOf(text, resources);
+    if (!fontHandle) return nothingDrawn();
     const FontAsset& font = resources.get(fontHandle);
-    if (font.pixelHeight <= 0.0f) return nothingDrawn();
 
     const float scale = text.pixelSize * place.scale / font.pixelHeight;
     breakLines(text, font, scale, place.rect.size.x);
 
-    // From the ascent above the first baseline to the descent (a negative number) below the last one.
     const float lineStep    = font.lineHeight * scale;
-    const float fontHeight  = (font.ascent - font.descent) * scale;
-    const float blockHeight = fontHeight + static_cast<float>(m_lines.size() - 1) * lineStep;
+    const float blockHeight = linesHeight(font, scale);
 
     float firstBaseline = place.rect.pos.y + font.ascent * scale;
     if (text.valign == UIText::VAlign::Middle) {
@@ -137,6 +123,46 @@ glm::vec2 UIDrawWriter::addText(
     // The text ends at the descent of the last line and not at the lowest pixel drawn.
     drawnTo.y = glm::max(drawnTo.y, baseline - font.descent * scale);
     return drawnTo;
+}
+
+float UIDrawWriter::measure(
+    const UIText& text,
+    int axis,
+    float scale,
+    float width,
+    const ResourceManager& resources
+) {
+    const FontHandle fontHandle = fontOf(text, resources);
+    if (!fontHandle) return 0.0f;
+    const FontAsset& font = resources.get(fontHandle);
+
+    const float pixelSize = text.pixelSize * scale;
+    breakLines(text, font, pixelSize / font.pixelHeight, width);
+    if (axis == 1) return linesHeight(font, pixelSize / font.pixelHeight);
+    float longest = 0.0f;
+    for (const std::string_view line : m_lines) {
+        longest = glm::max(longest, measureText(font, line, pixelSize, text.capitals));
+    }
+    return longest;
+}
+
+FontHandle UIDrawWriter::fontOf(const UIText& text, const ResourceManager& resources) {
+    if (text.text.empty()) return {};
+    const FontHandle font = uiFont(resources, text.font);
+    // An empty name is the engine's font, which loadFonts reports.
+    if (!font && !text.font.empty() && m_missingFonts.insert(text.font).second) {
+        LOG_WARNING(
+            "The font '%s' is not loaded, so its text draws nothing; project.json's fonts list the game's",
+            text.font.c_str()
+        );
+    }
+    return font && resources.get(font).pixelHeight > 0.0f ? font : FontHandle{};
+}
+
+float UIDrawWriter::linesHeight(const FontAsset& font, float scale) const {
+    // The descent is a negative number.
+    const float fontHeight = (font.ascent - font.descent) * scale;
+    return fontHeight + static_cast<float>(m_lines.size() - 1) * (font.lineHeight * scale);
 }
 
 void UIDrawWriter::breakLines(const UIText& text, const FontAsset& font, float scale, float maxWidth) {

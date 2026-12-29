@@ -62,6 +62,7 @@ void PlayerStore::set(PlayerSettings chosen) {
     if (Reflect::same(chosen, m_settings)) return;
     const WindowChoices before = m_settings.window;
     m_settings = std::move(chosen);
+    m_changed  = true;
     m_unsaved  = true;
 
     const WindowChoices shown = window();
@@ -119,14 +120,19 @@ void PlayerStore::persistIn(std::filesystem::path file) {
     clampToRange(m_settings, "'" + m_file.string() + "'");
 }
 
+void PlayerStore::saveChanges() {
+    if (std::exchange(m_changed, false)) save();
+}
+
 void PlayerStore::save() {
-    if (!std::exchange(m_unsaved, false) || m_file.empty()) return;
-    writeOwnFile(m_file, m_settings);
+    if (!m_unsaved || m_file.empty()) return;
+    m_unsaved = !writeOwnFile(m_file, m_settings);
 }
 
 void PlayerStore::reset() {
     m_settings      = {};
     m_windowRequest = {};
+    m_changed       = false;
     m_unsaved       = false;
 }
 

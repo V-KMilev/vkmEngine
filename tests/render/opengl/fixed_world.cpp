@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <string>
 #include <utility>
 
 #include <glm/glm.hpp>
@@ -92,7 +94,7 @@ TextureHandle white(ResourceManager& resources, const std::string& name) {
 
 } // namespace
 
-TEST("an edit of what a fixed mesh is drawn with moves the digest of each bake that shows it, and no other: a texture's and a layer's too, and only what cuts a shadow moves the bakes of shadows") {
+TEST("a bake is due again when a fixed thing that it shows changes, and for nothing else") {
     Digested d;
     ResourceManager& r = d.resources;
     const TextureHandle albedo  = white(r, "test:albedo");
@@ -110,15 +112,66 @@ TEST("an edit of what a fixed mesh is drawn with moves the digest of each bake t
     blend.layerWeights = weights;
     const MaterialHandle layered = r.add(std::move(blend), "test:layered");
     const MeshHandle level = r.add(engineShape(EngineShapes::SPHERE), "test:level");
-    d.world.add({d.shapes.cube, wall, true});
+    const Listed crate{d.shapes.cube, wall, true};
+    d.world.add(crate);
     d.world.add({d.shapes.cube, leaves, true});
     d.world.add({d.shapes.cube, layered, true});
-    // A mover with its own mesh and material, and a level of detail the eye picked for a fixed one.
-    d.world.add({d.shapes.sphere, d.solid});
-    d.world.drawLevel(0, level);
+    const uint32_t mover = d.world.add({d.shapes.sphere, d.leaf});
+    // The world before this one, whose cull counted its changes from the same start.
+    const ListedWorld before(2, {d.shapes.sphere, d.solid, true});
+    REQUIRE(before.objects.fixedSerial == d.world.objects.fixedSerial);
+    d.fixed.follow(before.objects, d.mirror);
     d.follow();
+    CHECK(d.right);
 
+    // The first object changed and put back, which brings the old digests back.
+    RenderObjects& objects = d.world.objects;
+    const glm::vec3 home(objects.models[0][3]);
+    const uint64_t key   = objects.keys[0];
+    const uint64_t looks = d.looks;
+    const uint64_t cuts  = d.cuts;
+    const auto asItWas = [&] {
+        d.world.set(0, crate);
+        d.world.move(0, home);
+        objects.draws[0].water = 0;
+        objects.draws[0].color = glm::vec3(1.0f);
+        objects.keys[0]        = key;
+    };
+    struct Change {
+        const char*           what;
+        std::function<void()> make;
+    };
+    const Change changes[] = {
+        {"another mesh", [&] { d.world.set(0, {d.shapes.sphere, wall, true}); }},
+        {"another material", [&] { d.world.set(0, {d.shapes.cube, d.leaf, true}); }},
+        {"casting no more", [&] { d.world.set(0, {d.shapes.cube, wall, true, false}); }},
+        {"made movable", [&] { d.world.set(0, {d.shapes.cube, wall}); }},
+        {"moved", [&] { d.world.move(0, home + glm::vec3(0.0f, 1.0f, 0.0f)); }},
+        {"made water", [&] { d.world.set(0, crate); objects.draws[0].water = 1; }},
+        {"another object in its place", [&] { d.world.set(0, crate); objects.keys[0] = key + 100; }},
+    };
+    for (const auto& [what, make] : changes) {
+        std::printf("  %s\n", what);
+        CHECK(d.afterObject(0, make) == BOTH);
+        CHECK(d.afterObject(0, asItWas) == BOTH);
+        CHECK(d.looks == looks);
+        CHECK(d.cuts == cuts);
+    }
+    CHECK(d.afterObject(0, [&] { d.world.set(0, crate); objects.draws[0].color = {1.0f, 0.1f, 0.1f}; }) == LOOKS);
+    CHECK(d.afterObject(0, asItWas) == LOOKS);
+    CHECK(d.looks == looks);
+
+    // What only moves, and the level of detail that the eye picks, are in no bake.
+    CHECK(d.afterObject(mover, [&] { d.world.set(mover, {d.shapes.sphere, d.solid}); }) == NOTHING);
+    d.world.move(mover, {0.0f, 3.0f, 0.0f});
+    d.world.next({}, {mover});
+    CHECK(d.follow() == NOTHING);
+    CHECK(d.afterObject(0, [&] { d.world.drawLevel(0, level); }) == NOTHING);
+    CHECK(d.after(d.solid, [](MaterialAsset& look) { look.albedo.x = 0.9f; }) == NOTHING);
+    CHECK(d.after(d.shapes.sphere, [](MeshAsset&) {}) == NOTHING);
+    CHECK(d.after(level, [](MeshAsset&) {}) == NOTHING);
     CHECK(d.after(d.frond, [](MaterialAsset&) {}) == NOTHING);
+
     CHECK(d.after(wall, [](MaterialAsset& look) { look.roughness = 0.1f; }) == LOOKS);
     CHECK(d.after(wall, [](MaterialAsset& look) { look.albedo.x = 0.1f; }) == LOOKS);
     CHECK(d.after(albedo, paint) == LOOKS);
@@ -129,96 +182,86 @@ TEST("an edit of what a fixed mesh is drawn with moves the digest of each bake t
     CHECK(d.after(moss, paint) == LOOKS);
     CHECK(d.after(weights, paint) == LOOKS);
     CHECK(d.after(d.shapes.cube, [](MeshAsset&) {}) == BOTH);
-    // What only moves, and a level the eye picked, are in no bake.
-    CHECK(d.after(d.solid, [](MaterialAsset& look) { look.albedo.x = 0.9f; }) == NOTHING);
-    CHECK(d.after(d.shapes.sphere, [](MeshAsset&) {}) == NOTHING);
-    CHECK(d.after(level, [](MeshAsset&) {}) == NOTHING);
     // Transparent: it cuts no shadow, and a bake lets light through.
     CHECK(d.after(wall, [](MaterialAsset& look) { look.type = MaterialType::Transparent; look.albedoTexture = {}; }) == BOTH);
     CHECK(d.right);
 }
 
-TEST("a change of a fixed object moves every bake's digest and its undoing brings the old one back, and a level of detail or an object that may move leaves them") {
+TEST("a bake is due again for a change in its region or between that and the sun, and for none elsewhere") {
     Digested d;
-    const Listed crate{d.shapes.cube, d.solid, true};
-    for (int o = 0; o < 3; ++o) d.world.add(crate);
-    const uint32_t mover = d.world.add({d.shapes.sphere, d.leaf});
-    d.follow();
-    const uint64_t looks = d.looks;
-    const uint64_t cuts  = d.cuts;
-
-    RenderObjects& objects = d.world.objects;
-    const glm::vec3 home(objects.models[1][3]);
-    const uint64_t key = objects.keys[1];
-    const auto bothWays = [&](const char* what, const auto& change, const auto& undo) {
-        const bool moved = d.afterObject(1, change) == BOTH;
-        const bool back  = d.afterObject(1, undo) == BOTH && d.looks == looks && d.cuts == cuts;
-        if (!moved || !back) std::printf("  %s: %s\n", what, moved ? "its undoing is seen otherwise" : "not seen");
-        return moved && back;
-    };
-    const auto asItWas = [&] { d.world.set(1, crate); };
-    CHECK(bothWays("another mesh", [&] { d.world.set(1, {d.shapes.sphere, d.solid, true}); }, asItWas));
-    CHECK(bothWays("another material", [&] { d.world.set(1, {d.shapes.cube, d.leaf, true}); }, asItWas));
-    CHECK(bothWays("casting no more", [&] { d.world.set(1, {d.shapes.cube, d.solid, true, false}); }, asItWas));
-    CHECK(bothWays("made movable", [&] { d.world.set(1, {d.shapes.cube, d.solid}); }, asItWas));
-    CHECK(bothWays("moved", [&] { d.world.move(1, home + glm::vec3(0.0f, 1.0f, 0.0f)); }, [&] { d.world.move(1, home); }));
-    CHECK(bothWays(
-        "made water",
-        [&] { d.world.set(1, crate); objects.draws[1].water = 1; },
-        [&] { d.world.set(1, crate); objects.draws[1].water = 0; }
-    ));
-    CHECK(bothWays(
-        "another object in its place",
-        [&] { d.world.set(1, crate); objects.keys[1] = key + 100; },
-        [&] { d.world.set(1, crate); objects.keys[1] = key; }
-    ));
-
-    CHECK(d.afterObject(1, [&] { d.world.drawLevel(1, d.shapes.sphere); }) == NOTHING);
-    CHECK(d.afterObject(mover, [&] { d.world.set(mover, {d.shapes.cube, d.solid}); }) == NOTHING);
-    d.world.move(mover, {0.0f, 3.0f, 0.0f});
-    d.world.next({}, {mover});
-    CHECK(d.follow() == NOTHING);
-    CHECK(d.right);
-}
-
-TEST("a region's digest is of the fixed meshes whose boxes meet it: one changed past it, or a material worn only there, moves the whole's alone") {
-    Digested d;
-    const uint32_t inside = d.world.add({d.shapes.cube, d.solid, true});
-    const uint32_t beyond = d.world.add({d.shapes.cube, d.leaf, true});
+    // Those in and past the region cast nothing, so the tower alone shades it.
+    const uint32_t inside  = d.world.add({d.shapes.cube, d.solid, true, false});
+    const uint32_t beyond  = d.world.add({d.shapes.cube, d.frond, true, false});
+    const uint32_t tower   = d.world.add({d.shapes.cube, d.leaf, true});
+    const uint32_t beside  = d.world.add({d.shapes.cube, d.frond, true});
+    const uint32_t beneath = d.world.add({d.shapes.cube, d.frond, true});
+    const uint32_t mover   = d.world.add({d.shapes.cube, d.frond});
+    // The tower and the one beneath stand up and down the sun's ray through the region's middle.
+    const glm::vec3 sun(0.3f, -1.0f, 0.2f);
     d.world.move(inside, glm::vec3(0.0f));
     d.world.move(beyond, {40.0f, 0.0f, 0.0f});
-    d.world.next({inside, beyond});
+    d.world.move(tower, {-12.0f, 40.0f, -8.0f});
+    d.world.move(beside, {40.0f, 40.0f, 0.0f});
+    d.world.move(beneath, {12.0f, -40.0f, 8.0f});
+    d.world.move(mover, {-9.0f, 30.0f, -6.0f});
     d.fixed.follow(d.world.objects, d.mirror);
+
     const Math::AABB room{glm::vec3(-5.0f), glm::vec3(5.0f)};
     uint64_t part  = d.fixed.digest(room, Reads::Looks);
-    uint64_t whole = d.fixed.digest(Reads::Looks);
-    const auto moved = [&] {
+    uint64_t shade = d.fixed.shadeDigest(room, sun);
+    REQUIRE(shade != 0u);
+    CHECK(d.fixed.shadeDigest(room, {-1.0f, -1.0f, 0.0f}) != 0u);
+    CHECK(d.fixed.shadeDigest(room, {-1.0f, -1.0f, 0.0f}) != shade);
+    CHECK(d.fixed.shadeDigest(room, {0.0f, -1.0f, 0.0f}) == 0u);
+    CHECK(d.fixed.shadeDigest(room, glm::vec3(0.0f)) == 0u);
+
+    enum class Due { None, Region, Shade, Both };
+    const auto due = [&] {
         d.fixed.follow(d.world.objects, d.mirror);
-        const bool partMoved  = d.fixed.digest(room, Reads::Looks) != part;
-        const bool wholeMoved = d.fixed.digest(Reads::Looks) != whole;
-        part  = d.fixed.digest(room, Reads::Looks);
-        whole = d.fixed.digest(Reads::Looks);
-        CHECK(wholeMoved);
-        return partMoved;
+        GLFixedWorld fresh;
+        fresh.follow(d.world.objects, d.mirror);
+        CHECK(d.fixed.digest(room, Reads::Looks) == fresh.digest(room, Reads::Looks));
+        CHECK(d.fixed.shadeDigest(room, sun) == fresh.shadeDigest(room, sun));
+        const bool region = std::exchange(part, d.fixed.digest(room, Reads::Looks)) != part;
+        const bool shaded = std::exchange(shade, d.fixed.shadeDigest(room, sun)) != shade;
+        if (region) return shaded ? Due::Both : Due::Region;
+        return shaded ? Due::Shade : Due::None;
     };
+    const auto afterEdit = [&](const MaterialHandle& look, const auto& change) {
+        d.edit(look, change);
+        d.world.next();
+        return due();
+    };
+    const auto afterMove = [&](uint32_t o, const glm::vec3& to) {
+        d.world.move(o, to);
+        d.world.next({o});
+        return due();
+    };
+    const auto redden = [](MaterialAsset& look) { look.albedo.x = 0.1f; };
 
-    d.edit(d.leaf, [](MaterialAsset& look) { look.albedo.x = 0.1f; });
-    d.world.next();
-    CHECK(!moved());
-    d.edit(d.solid, [](MaterialAsset& look) { look.albedo.x = 0.1f; });
-    d.world.next();
-    CHECK(moved());
+    CHECK(afterEdit(d.solid, redden) == Due::Region);
+    CHECK(afterEdit(d.frond, redden) == Due::None);
+    CHECK(afterEdit(d.leaf, redden) == Due::None);
+    CHECK(afterEdit(d.leaf, [](MaterialAsset& look) { look.alphaCutoff = 0.25f; }) == Due::Shade);
 
-    d.world.move(beyond, {50.0f, 0.0f, 0.0f});
-    d.world.next({beyond});
-    CHECK(!moved());
+    CHECK(afterMove(beyond, {50.0f, 0.0f, 0.0f}) == Due::None);
     // Its box just meets the region's side, then no more.
-    d.world.move(beyond, {7.0f, 0.0f, 0.0f});
-    d.world.next({beyond});
-    CHECK(moved());
-    d.world.move(beyond, {7.1f, 0.0f, 0.0f});
-    d.world.next({beyond});
-    CHECK(moved());
+    CHECK(afterMove(beyond, {7.0f, 0.0f, 0.0f}) == Due::Region);
+    CHECK(afterMove(beyond, {7.1f, 0.0f, 0.0f}) == Due::Region);
+
+    CHECK(afterMove(beside, {41.0f, 40.0f, 0.0f}) == Due::None);
+    CHECK(afterMove(beneath, {13.0f, -40.0f, 8.0f}) == Due::None);
+    d.world.move(mover, {-9.0f, 31.0f, -6.0f});
+    d.world.next({}, {mover});
+    CHECK(due() == Due::None);
+    CHECK(afterMove(tower, {-13.0f, 40.0f, -8.0f}) == Due::Shade);
+    CHECK(afterMove(tower, {-40.0f, 40.0f, -8.0f}) == Due::Shade);
+    CHECK(shade == 0u);
+    CHECK(afterMove(tower, {-12.0f, 40.0f, -8.0f}) == Due::Shade);
+    d.world.set(tower, {d.shapes.cube, d.leaf, true, false});
+    d.world.next({tower});
+    CHECK(due() == Due::Shade);
+    CHECK(shade == 0u);
 }
 
 TEST("a region that the old copy of a replaced mesh reaches holds it until the new one is up, and is another from then on, so that what was made from the region is made again") {
@@ -261,14 +304,18 @@ TEST("a region that the old copy of a replaced mesh reaches holds it until the n
     CHECK(d.fixed.digest(beside, Reads::Cuts) != 0u);
 }
 
-TEST("a region is up once nothing its fixed meshes are drawn with is still coming, whatever comes elsewhere") {
+TEST("a bake waits for what is still coming in its region and between that and the sun, and for nothing elsewhere") {
     Digested d;
     const MeshHandle late = d.resources.add(engineShape(EngineShapes::CUBE), "test:late");
     const uint32_t here   = d.world.add({d.shapes.cube, d.solid, true});
-    const uint32_t there  = d.world.add({late, d.solid, true});
+    const uint32_t there  = d.world.add({late, d.solid, true, false});
+    const uint32_t tower  = d.world.add({late, d.solid, true});
+    // Up the sun's ray through the first region's middle.
+    const glm::vec3 sun(0.3f, -1.0f, 0.2f);
     d.world.move(here, glm::vec3(0.0f));
     d.world.move(there, {40.0f, 0.0f, 0.0f});
-    d.world.next({here, there});
+    d.world.move(tower, {-12.0f, 40.0f, -8.0f});
+    d.world.next({here, there, tower});
     const Math::AABB byHere{glm::vec3(-5.0f), glm::vec3(5.0f)};
     const Math::AABB byThere{{35.0f, -5.0f, -5.0f}, {45.0f, 5.0f, 5.0f}};
 
@@ -280,12 +327,16 @@ TEST("a region is up once nothing its fixed meshes are drawn with is still comin
     CHECK(d.fixed.isUp(byHere));
     CHECK(!d.fixed.isUp(byThere));
     CHECK(!d.fixed.isUp());
+    CHECK(!d.fixed.isShadeUp(byHere, sun));
+    CHECK(d.fixed.isShadeUp(byThere, sun));
+    CHECK(d.fixed.isShadeUp(byHere, glm::vec3(0.0f)));
 
     raise(d.mirror, d.resources);
     d.world.next();
     d.fixed.follow(d.world.objects, d.mirror);
     CHECK(d.fixed.isUp(byThere));
     CHECK(d.fixed.isUp());
+    CHECK(d.fixed.isShadeUp(byHere, sun));
 
     // A queued mesh enters the followed world and is removed before it is up.
     const MeshHandle lost = d.resources.add(engineShape(EngineShapes::SPHERE), "test:lost");
@@ -302,106 +353,4 @@ TEST("a region is up once nothing its fixed meshes are drawn with is still comin
     d.world.next();
     d.fixed.follow(d.world.objects, d.mirror);
     CHECK(d.fixed.isUp());
-}
-
-TEST("what shades a region is the fixed casters between it and the sun, however far: its digest moves as one moves, is cut otherwise or goes, and not for a color, for one beside or beneath the region, for one that may move or under no sun") {
-    Digested d;
-    const uint32_t tower   = d.world.add({d.shapes.cube, d.leaf, true});
-    const uint32_t beside  = d.world.add({d.shapes.cube, d.solid, true});
-    const uint32_t beneath = d.world.add({d.shapes.cube, d.solid, true});
-    const uint32_t mover   = d.world.add({d.shapes.cube, d.solid});
-    // Up and down the sun's ray through the region's middle.
-    const glm::vec3 sun(0.3f, -1.0f, 0.2f);
-    d.world.move(tower, {-12.0f, 40.0f, -8.0f});
-    d.world.move(beneath, {12.0f, -40.0f, 8.0f});
-    d.world.move(beside, {40.0f, 40.0f, 0.0f});
-    d.world.move(mover, {-9.0f, 30.0f, -6.0f});
-    d.fixed.follow(d.world.objects, d.mirror);
-
-    const Math::AABB room{glm::vec3(-5.0f), glm::vec3(5.0f)};
-    uint64_t shade = d.fixed.shadeDigest(room, sun);
-    const auto moved = [&] {
-        d.fixed.follow(d.world.objects, d.mirror);
-        GLFixedWorld fresh;
-        fresh.follow(d.world.objects, d.mirror);
-        CHECK(d.fixed.shadeDigest(room, sun) == fresh.shadeDigest(room, sun));
-        const uint64_t was = std::exchange(shade, d.fixed.shadeDigest(room, sun));
-        return shade != was;
-    };
-    REQUIRE(shade != 0u);
-    CHECK(d.fixed.digest(room, Reads::Cuts) == 0u);
-    const uint64_t others = d.fixed.shadeDigest(room, {-1.0f, -1.0f, 0.0f});
-    CHECK(others != 0u);
-    CHECK(others != shade);
-    CHECK(d.fixed.shadeDigest(room, {0.0f, -1.0f, 0.0f}) == 0u);
-    CHECK(d.fixed.shadeDigest(room, glm::vec3(0.0f)) == 0u);
-
-    d.edit(d.leaf, [](MaterialAsset& look) { look.albedo.x = 0.1f; });
-    d.world.next();
-    CHECK(!moved());
-    d.world.move(beneath, {13.0f, -40.0f, 8.0f});
-    d.world.move(beside, {41.0f, 40.0f, 0.0f});
-    d.world.move(mover, {-9.0f, 31.0f, -6.0f});
-    d.world.next({beside, beneath}, {mover});
-    CHECK(!moved());
-
-    d.world.move(tower, {-13.0f, 40.0f, -8.0f});
-    d.world.next({tower});
-    CHECK(moved());
-    d.edit(d.leaf, [](MaterialAsset& look) { look.alphaCutoff = 0.25f; });
-    d.world.next();
-    CHECK(moved());
-    d.world.move(tower, {-40.0f, 40.0f, -8.0f});
-    d.world.next({tower});
-    CHECK(moved());
-    CHECK(shade == 0u);
-    d.world.move(tower, {-12.0f, 40.0f, -8.0f});
-    d.world.next({tower});
-    CHECK(moved());
-    d.world.set(tower, {d.shapes.cube, d.leaf, true, false});
-    d.world.next({tower});
-    CHECK(moved());
-    CHECK(shade == 0u);
-}
-
-TEST("what shades a region is up once nothing it is drawn with is still coming, whatever comes in the region or beside it") {
-    Digested d;
-    const MeshHandle late   = d.resources.add(engineShape(EngineShapes::CUBE), "test:late");
-    const uint32_t tower    = d.world.add({late, d.solid, true});
-    const uint32_t standing = d.world.add({d.shapes.cube, d.solid, true});
-    const glm::vec3 sun(0.3f, -1.0f, 0.2f);
-    d.world.move(tower, {-12.0f, 40.0f, -8.0f});
-    d.world.move(standing, glm::vec3(0.0f));
-    const Math::AABB room{glm::vec3(-5.0f), glm::vec3(5.0f)};
-    const Math::AABB apart{{35.0f, -5.0f, -5.0f}, {45.0f, 5.0f, 5.0f}};
-
-    // Queued, and nothing of it up.
-    d.mirror.sync(RenderView{}, d.resources);
-    d.mirror.endFrame();
-    REQUIRE(d.mirror.isComing(late));
-    d.fixed.follow(d.world.objects, d.mirror);
-    CHECK(d.fixed.isUp(room));
-    CHECK(!d.fixed.isShadeUp(room, sun));
-    CHECK(d.fixed.isShadeUp(apart, sun));
-    CHECK(d.fixed.isShadeUp(room, glm::vec3(0.0f)));
-
-    raise(d.mirror, d.resources);
-    d.world.next();
-    d.fixed.follow(d.world.objects, d.mirror);
-    CHECK(d.fixed.isShadeUp(room, sun));
-}
-
-TEST("a world that replaces another is digested as its own, though its cull counts its changes from the same start") {
-    Digested d;
-    d.world.add({d.shapes.cube, d.solid, true});
-    d.fixed.follow(d.world.objects, d.mirror);
-    const uint64_t before = d.fixed.digest(Reads::Looks);
-
-    const ListedWorld other(2, {d.shapes.sphere, d.solid, true});
-    REQUIRE(other.objects.fixedSerial == d.world.objects.fixedSerial);
-    GLFixedWorld fresh;
-    fresh.follow(other.objects, d.mirror);
-    d.fixed.follow(other.objects, d.mirror);
-    CHECK(d.fixed.digest(Reads::Looks) == fresh.digest(Reads::Looks));
-    CHECK(d.fixed.digest(Reads::Looks) != before);
 }

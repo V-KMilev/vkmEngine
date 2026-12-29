@@ -1,7 +1,6 @@
 // The editor's menus and keys as a person uses them, through ImGui without a window.
 
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -15,7 +14,6 @@
 #include "core/host_chrome.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/hierarchy_operations.h"
-#include "io/project/roots.h"
 #include "overlays/viewport_toolbar.h"
 #include "panels/hierarchy_panel.h"
 #include "panels/preferences_panel.h"
@@ -126,46 +124,7 @@ TEST("a selected row dragged in the Hierarchy takes the whole selection in the t
     CHECK(desk.said("under itself"));
 }
 
-TEST("F2 renames the Hierarchy's active row, one that an arrow key stepped to, and not the row under the pointer") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    openProject();
-    Scene& scene = desk.scene();
-    const EntityId first  = scene.createEntity();
-    const EntityId second = scene.createEntity();
-    scene.add(first, makeName("First"));
-    scene.add(second, makeName("Second"));
-    Pointer pointer;
-    HierarchyPanel panel;
-    const auto draw = [&] { panel.draw(desk.ec); };
-    const auto press = [&](ImGuiKey key) {
-        pointer.key(key, true);
-        pointer.frame(draw);
-        pointer.key(key, false);
-        pointer.frame(draw);
-    };
-    pointer.frame(draw);
-
-    // The click gives the tree the keyboard, and the pointer stays on the first row.
-    pointer.moveTo(hierarchyRow(0));
-    pointer.frame(draw);
-    pointer.button(true);
-    pointer.frame(draw);
-    pointer.button(false);
-    pointer.frame(draw);
-    press(ImGuiKey_DownArrow);
-    REQUIRE(desk.state.document.selection.active() == second);
-
-    press(RENAME_KEY);
-    pointer.frame(draw);
-    ImGui::GetIO().AddInputCharactersUTF8("Lamp");
-    pointer.frame(draw);
-    press(ImGuiKey_Enter);
-    CHECK(std::string(scene.get<Name>(second).value) == "Lamp");
-    CHECK(std::string(scene.get<Name>(first).value) == "First");
-}
-
-TEST("a name typed in the Hierarchy stays when another row is clicked, as one step, one left untouched makes none, and Escape gives it up") {
+TEST("F2 renames the active row of the Hierarchy: a click elsewhere keeps what is typed, and Escape gives it up") {
     Bench bench;
     Desk& desk = bench.desk;
     openProject();
@@ -215,9 +174,18 @@ TEST("a name typed in the Hierarchy stays when another row is clicked, as one st
     press(ImGuiKey_Escape);
     CHECK(std::string(scene.get<Name>(named).value) == "Lamp");
     CHECK(history.undoDepth() == 1u);
+
+    // The pointer stays on the first row.
+    press(ImGuiKey_DownArrow);
+    REQUIRE(desk.state.document.selection.active() == unnamed);
+    type("Shelf");
+    press(ImGuiKey_Enter);
+    CHECK(std::string(scene.get<Name>(named).value) == "Lamp");
+    REQUIRE(scene.has<Name>(unnamed));
+    CHECK(std::string(scene.get<Name>(unnamed).value) == "Shelf");
 }
 
-TEST("a panel behind another one comes forward from the Window menu, and only one in front is hidden") {
+TEST("the Window menu brings a panel behind another forward and hides one in front, but never hides Preferences") {
     struct Item {
         EditorCommand  command;
         EditorWindow   window;
@@ -247,32 +215,9 @@ TEST("a panel behind another one comes forward from the Window menu, and only on
         CHECK(!shown);
         CHECK(!shell.requests.consume<EditorWindow>().has_value());
     }
-}
 
-TEST("a key keeps its menu item's rule: Build needs a project, and Preferences' key brings it forward, never closes it") {
-    Bench bench;
-    Desk& desk = bench.desk;
-    REQUIRE(!Roots::vkmTool().empty());
-    Pointer pointer;
-    const auto strike = [&](ImGuiKey key) {
-        pointer.key(ImGuiMod_Ctrl, true);
-        pointer.key(key, true);
-        pointer.frame([&] { runEditorKeys(desk.ec, isPressed); });
-        pointer.key(key, false);
-        pointer.key(ImGuiMod_Ctrl, false);
-        pointer.frame([&] { runEditorKeys(desk.ec, isPressed); });
-    };
-
-    // The start screen has no project to build.
-    strike(ImGuiKey_B);
-    CHECK(!desk.state.shell.requests.consume<VkmRun>());
-    desk.state.project.open = true;
-    strike(ImGuiKey_B);
-    CHECK(desk.state.shell.requests.consume<VkmRun>());
-
-    // Preferences is open behind another window, so the key brings it forward instead of closing it.
     desk.state.person.panels.showPreferences = true;
-    strike(ImGuiKey_Comma);
+    REQUIRE(runCommand(desk.ec, EditorCommand::OpenPreferences));
     CHECK(desk.state.person.panels.showPreferences);
-    CHECK(desk.state.shell.requests.consume<EditorWindow>() == EditorWindow::Preferences);
+    CHECK(shell.requests.consume<EditorWindow>() == EditorWindow::Preferences);
 }

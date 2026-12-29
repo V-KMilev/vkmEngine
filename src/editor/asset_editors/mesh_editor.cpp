@@ -10,7 +10,6 @@
 #include "core/frame_context.h"
 #include "ui/editor_context.h"
 #include "editor_state.h"
-#include "view/view_placement.h"
 #include "preview/asset_pictures.h"
 #include "preview/preview_assets.h"
 #include "resource/asset/mesh_asset.h"
@@ -77,10 +76,7 @@ void MeshEditor::drawDetails(EditorContext& ec) {
     ImGui::Spacing();
     sectionLabel("Scene");
     if (ImGui::Button("Place in Scene", ImVec2(-1.0f, 0.0f))) {
-        const Scene& scene = ec.world();
-        const float base   = ViewPlacement::meshBase(resources, MeshHandle{key()});
-        const glm::vec3 at = ViewPlacement::placeInView(scene, resources, ec.state.shell.viewAim, base);
-        EditorActions::createFromAsset(ec, AssetType::Mesh, key(), at);
+        EditorActions::placeAsset(ec, AssetType::Mesh, key(), ec.state.shell.viewAim);
     }
     ImGui::SetItemTooltip("Add an entity drawing it where the viewport looks, and select it");
 }

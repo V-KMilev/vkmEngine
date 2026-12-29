@@ -36,8 +36,8 @@ def configured(root) -> str:
 
 @unittest.skipUnless(shutil.which("cmake"), "no cmake on PATH")
 class Configure(unittest.TestCase):
-    def test_a_clone_without_all_of_its_libraries_is_told_how_to_get_them(self):
-        root = clone("configure_no_libraries")
+    def test_a_clone_without_all_of_its_libraries_and_its_art_is_told_how_to_get_them(self):
+        root = clone("configure_incomplete")
         self.assertIn("git submodule update --init --recursive", configured(root))
 
         # An update that was not recursive leaves out only the libraries of a library.
@@ -47,12 +47,11 @@ class Configure(unittest.TestCase):
                 (root / "modules" / library.name / "CMakeLists.txt").touch()
         self.assertIn("git submodule update --init --recursive", configured(root))
 
-    def test_a_clone_without_git_lfs_is_told_how_to_get_the_art(self):
-        root = clone("configure_no_art")
-        library = root / "modules" / "vkmPlatform" / "modules" / "glfw"
-        library.mkdir(parents=True)
-        (library / "CMakeLists.txt").touch()
+        glfw = root / "modules" / "vkmPlatform" / "modules" / "glfw"
+        glfw.mkdir(parents=True)
+        (glfw / "CMakeLists.txt").touch()
         said = configured(root)
+        self.assertNotIn("git submodule", said)
         self.assertNotIn("git lfs", said)
 
         art = root / "assets" / "meshes" / "cube.glb"
@@ -61,7 +60,6 @@ class Configure(unittest.TestCase):
         said = configured(root)
         self.assertIn(art.name, said)
         self.assertIn("git lfs install git lfs pull", said)
-
 
 if __name__ == "__main__":
     _vkm.main()

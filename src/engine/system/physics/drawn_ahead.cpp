@@ -69,7 +69,7 @@ void DrawnAhead::carry(
     const Physics::StepParams params = stepParamsOf(scene.physics(), tick);
     // Counted in steps, so a frame at the moment of a tick draws what the tick will give.
     const float stepsAhead = ahead / tick * static_cast<float>(stepsIn(tick));
-    markPosedByAnimation(scene, m_posed);
+    markInactive(scene, m_inactive);
     listDue(scene, net);
 
     // After every body's pose is read and before the first is moved, so that a body below one of these moves once.
@@ -100,11 +100,11 @@ void DrawnAhead::listDue(Scene& scene, const NetSession& net) {
         if (rb.motion == Physics::Motion::Static || rb.sleeping) return;
         if (rb.linearVelocity == still && rb.angularVelocity == still) return;
         if (!net.simulates(scene, id)) return;
-        const bool posed = id.slot() < m_posed.size() && m_posed[id.slot()];
+        const bool inactive   = id.slot() < m_inactive.size() && m_inactive[id.slot()];
         const EntityId parent = HierarchyOperations::parentOf(scene, id);
         // No pose can be put back under a parent scaled to nearly nothing, so the body is drawn where its tick left it.
         if (HierarchyOperations::isFlattened(scene, parent)) return;
-        const bool callerMoves = posed || rb.motion == Physics::Motion::Kinematic;
+        const bool callerMoves = inactive || rb.motion == Physics::Motion::Kinematic;
         // Its velocity includes the parent's move, and an interpolated parent stands where this frame falls already.
         if (callerMoves && isUnderInterpolated(scene, net, parent)) return;
         const uint32_t depth = parent ? depthOf(scene, id) : 0u;
@@ -177,8 +177,8 @@ void DrawnAhead::putBack(Scene& scene) {
             Transform* at = due.moved ? scene.tryGet<Transform>(due.entity) : nullptr;
             if (at) restore(*at, due.drawn, due.tick);
         }
-        for (const Animated& one : m_animated) {
-            if (Transform* at = scene.tryGet<Transform>(one.entity)) restore(*at, one.drawn, one.tick);
+        for (auto one = m_animated.rbegin(); one != m_animated.rend(); ++one) {
+            if (Transform* at = scene.tryGet<Transform>(one->entity)) restore(*at, one->drawn, one->tick);
         }
     }
     m_due.clear();

@@ -223,10 +223,12 @@ class GameNet {
          *
          * Offline and on a client it does nothing.
          *
-         * @param shooter Its player does not move.
+         * @param shooter What a player drives, or a part of it, such as a gun. That player moves only along with moving ground that carries it.
          * @return Keeps the players back as long as it exists.
          */
-        NetSession::Rewind rewind(EntityId shooter) { return NetSession::Rewind(m_net, m_scene, shooter); }
+        NetSession::Rewind rewind(EntityId shooter) {
+            return NetSession::Rewind(m_net, m_scene, m_net.ownerOf(m_scene, shooter));
+        }
 
         NetRole role() const { return m_net.role(); }
 
@@ -257,8 +259,13 @@ class GameNet {
         /// @copydoc NetSession::playerCount
         size_t playerCount() const { return m_net.playerCount(); }
 
-        /// @copydoc NetSession::playerOf
-        PlayerId playerOf(EntityId entity) const { return m_net.playerOf(entity); }
+        /**
+         * @brief The number of the player who drives an entity, or what it is a part of.
+         *
+         * @param entity The entity asked about.
+         * @return NO_PLAYER when nobody does, and on a client for all but what is its own player's.
+         */
+        PlayerId playerOf(EntityId entity) const { return m_net.playerOf(m_net.ownerOf(m_scene, entity)); }
 
         /// @copydoc NetSession::letDrive
         bool letDrive(PlayerId player, EntityId entity) { return m_net.letDrive(player, entity); }

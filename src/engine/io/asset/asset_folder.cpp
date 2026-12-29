@@ -138,35 +138,14 @@ std::optional<uint64_t> hashOf(const std::filesystem::path& path) {
     return hash;
 }
 
-// Whether a file holds the start of another and no more, as a copy that was stopped leaves it.
-bool isCutShort(const std::filesystem::path& file, const std::filesystem::path& whole) {
-    const std::optional<FileStamp> has   = sizeAndTime(file);
-    const std::optional<FileStamp> needs = sizeAndTime(whole);
-    if (!has || !needs || has->size >= needs->size) return false;
+// Whether a file holds the start of another and then nothing but zeros, as a copy that was stopped or a power cut leaves it.
+bool isBrokenCopy(const std::filesystem::path& file, const std::filesystem::path& whole) {
     std::ifstream held(file, std::ios::binary);
-    std::ifstream start(whole, std::ios::binary);
+    std::ifstream needed(whole, std::ios::binary);
+    if (!held || !needed) return false;
     using Bytes = std::istreambuf_iterator<char>;
-    return held && start && std::equal(Bytes(held), Bytes(), Bytes(start));
-}
-
-// Leaves nothing behind when it fails.
-std::error_code copyBeside(const std::filesystem::path& source, const std::filesystem::path& made) {
-    std::error_code refused;
-    std::filesystem::copy_file(source, made, refused);
-    std::error_code ec;
-    if (refused) std::filesystem::remove(made, ec);
-    return refused;
-}
-
-// Through a temporary file, because a copy may be stopped at any byte.
-bool copyFile(const std::filesystem::path& source, const std::filesystem::path& target) {
-    std::error_code ec;
-    std::filesystem::create_directories(target.parent_path(), ec);
-    const std::filesystem::path made = WholeFileWrite::temporaryFor(target);
-    std::error_code refused = copyBeside(source, made);
-    if (!refused) refused = WholeFileWrite::putInPlace(made, target);
-    if (refused) LOG_ERROR("Could not copy %s to %s: %s", source.string().c_str(), target.string().c_str(), refused.message().c_str());
-    return !refused;
+    const auto [rest, missing] = std::mismatch(Bytes(held), Bytes(), Bytes(needed), Bytes());
+    return missing != Bytes() && std::all_of(rest, Bytes(), [](char byte) { return byte == 0; });
 }
 
 nlohmann::json tableJson(
@@ -277,7 +256,7 @@ void AssetFolder::open() {
     m_savedRows   = m_rows;
     m_savedFailed = m_failed;
     m_savedTable  = table;
-    m_unsaved     = false;
+    m_table       = Table::Saved;
     ++m_revision;
     ++m_namesRevision;
 }
@@ -462,7 +441,7 @@ uint64_t AssetFolder::namesRevision() const {
 
 void AssetFolder::rowsChanged() {
     ++m_revision;
-    m_unsaved = true;
+    m_table = Table::Changed;
 }
 
 void AssetFolder::namesChanged() {
@@ -482,7 +461,7 @@ std::optional<FileStamp> AssetFolder::stampNow(const std::string& input) {
     if (!now) return std::nullopt;
     const std::unique_lock<std::shared_mutex> lock(m_lock);
     m_stamps[input] = *now;
-    m_unsaved       = true;
+    m_table         = Table::Changed;
     return now;
 }
 
@@ -559,6 +538,7 @@ void AssetFolder::fail(TableRow row) {
     RowKey key{row.name, row.use};
     if (m_rows.erase(key) > 0) namesChanged();
     m_failed[std::move(key)] = std::move(row);
+    m_table = Table::Changed;
 }
 
 bool AssetFolder::failsStill(const std::string& name, const std::string& use) {
@@ -631,7 +611,7 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
     }
     std::error_code ec;
     const auto isThere = [&](const std::string& input) {
-        return std::filesystem::exists(resolve(input), ec) && !isCutShort(resolve(input), from.resolve(input));
+        return std::filesystem::exists(resolve(input), ec) && !isBrokenCopy(resolve(input), from.resolve(input));
     };
     if (isThere(file)) return true;
 
@@ -649,9 +629,15 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
     // An input that does not exist gets no stamp.
     std::unordered_map<std::string, FileStamp> stamps;
     for (const std::string& input : files) {
-        if (!std::filesystem::exists(from.resolve(input), ec)) continue;
-        if (!isThere(input) && !copyFile(from.resolve(input), resolve(input))) return false;
-        if (const std::optional<FileStamp> stamp = FileStamp::of(resolve(input))) stamps[input] = *stamp;
+        const std::filesystem::path source = from.resolve(input);
+        const std::filesystem::path target = resolve(input);
+        if (!std::filesystem::exists(source, ec)) continue;
+        const std::error_code refused = isThere(input) ? std::error_code() : WholeFileWrite::copy(source, target);
+        if (refused) {
+            LOG_ERROR("Could not copy %s to %s: %s", source.string().c_str(), target.string().c_str(), refused.message().c_str());
+            return false;
+        }
+        if (const std::optional<FileStamp> stamp = FileStamp::of(target)) stamps[input] = *stamp;
     }
     if (stamps.count(file) == 0) {
         LOG_ERROR("%s holds no file %s to copy", from.root().string().c_str(), file.c_str());
@@ -664,23 +650,23 @@ bool AssetFolder::copyFileFrom(AssetFolder& from, const std::string& file) {
         const std::filesystem::path target = cookedFile(row.cooked);
         if (AssetCook::isCookedCurrent(row.kind, target)) return false;
         const std::filesystem::path made = WholeFileWrite::temporaryFor(target);
-        std::error_code refused = copyBeside(from.cookedFile(row.cooked), made);
+        std::error_code refused;
+        std::filesystem::copy_file(from.cookedFile(row.cooked), made, refused);
         if (!refused) refused = putCooked(made, target, row.kind);
-        if (refused) LOG_WARNING("%s: its cooked file could not be copied (%s), so it has to be cooked again", row.name.c_str(), refused.message().c_str());
-        return bool(refused);
+        if (!refused) return false;
+        LOG_WARNING("%s: its cooked file could not be copied (%s), so it has to be cooked again", row.name.c_str(), refused.message().c_str());
+        std::filesystem::remove(made, ec);
+        return true;
     };
     rows.erase(std::remove_if(rows.begin(), rows.end(), uncopied), rows.end());
-    if (rows.empty()) return true;
-    addRows(std::move(rows), stamps);
-    // When the save fails, the rows still serve this session.
-    save();
+    if (!rows.empty()) addRows(std::move(rows), stamps);
     return true;
 }
 
 void AssetFolder::saveChanges() {
     {
         const std::shared_lock<std::shared_mutex> lock(m_lock);
-        if (!m_unsaved) return;
+        if (m_table != Table::Changed) return;
     }
     save();
 }
@@ -692,6 +678,10 @@ bool AssetFolder::save() {
         return false;
     }
     const std::lock_guard<std::mutex> saving(m_saving);
+    {
+        const std::shared_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) return true;
+    }
     const std::optional<Platform::FileLock> claim = claimTable(claimFile());
     mergeSaved();
     std::map<RowKey, TableRow>                 rows;
@@ -699,7 +689,7 @@ bool AssetFolder::save() {
     std::unordered_map<std::string, FileStamp> taken;
     {
         const std::unique_lock<std::shared_mutex> lock(m_lock);
-        m_unsaved = false;
+        m_table = Table::Saved;
     }
     {
         // Copied under a shared lock and written out after it, because a frame reads this folder and may not wait for a large table.
@@ -709,7 +699,11 @@ bool AssetFolder::save() {
         taken  = m_stamps;
     }
     nlohmann::json doc = tableJson(rows, failed, taken);
-    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) return false;
+    if (!writeJsonFileIfChanged(tableFile(), doc, "Asset table")) {
+        const std::unique_lock<std::shared_mutex> lock(m_lock);
+        if (m_table == Table::Saved) m_table = Table::Refused;
+        return false;
+    }
     const std::optional<uint64_t> table = hashOf(tableFile());
 
     // Swapped, so that the old rows are freed after the lock.
@@ -747,7 +741,7 @@ size_t AssetFolder::removeUnnamedCooked() const {
     size_t removed = 0;
     for (const std::filesystem::path& file : *files) {
         const bool cooked = file.extension() == COOKED_EXTENSION;
-        const bool left   = WholeFileWrite::isLeftover(file, COOKED_EXTENSION);
+        const bool left   = WholeFileWrite::isLeftover(file);
         if (!(cooked || left) || named.count(file) > 0) continue;
         const auto written = std::filesystem::last_write_time(file, ec);
         if (!ec && written < lastSave && std::filesystem::remove(file, ec)) ++removed;

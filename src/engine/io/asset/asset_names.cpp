@@ -50,6 +50,12 @@ std::string lowercaseExtension(const std::filesystem::path& path) {
 
 namespace AssetName {
 
+namespace {
+
+constexpr std::string_view LEVEL_MARK = ":lod";
+
+} // namespace
+
 std::string fileOf(const std::string& name) {
     return name.substr(0, name.find(':'));
 }
@@ -79,6 +85,15 @@ bool isModel(const std::string& file) {
 
 std::string mesh(const std::string& file, int index) {
     return file + ":mesh" + std::to_string(index);
+}
+
+std::string level(const std::string& full, uint32_t number) {
+    return full + std::string(LEVEL_MARK) + std::to_string(number);
+}
+
+std::string_view levelSource(std::string_view name) {
+    const size_t mark = name.find(LEVEL_MARK);
+    return mark == std::string_view::npos ? std::string_view() : name.substr(0, mark);
 }
 
 std::string material(const std::string& file, int index) {

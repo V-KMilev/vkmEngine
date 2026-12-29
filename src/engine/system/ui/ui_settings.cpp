@@ -47,6 +47,13 @@ constexpr const char* TIMES = "\xC3\x97";
 
 constexpr size_t TIERS = static_cast<size_t>(GraphicsPreset::Count);
 
+constexpr Platform::WindowMode WINDOW_MODES[] = {
+    Platform::WindowMode::Windowed,
+    Platform::WindowMode::Fullscreen,
+    Platform::WindowMode::Borderless,
+};  ///< By the value of Choice::Fullscreen.
+static_assert(std::size(WINDOW_MODES) == static_cast<size_t>(Platform::WindowMode::Count));
+
 // The place among @p count steps that a control's @p value stands for; none out of range.
 std::optional<size_t> placeOf(float value, size_t count) {
     const long place = std::lround(value);
@@ -125,11 +132,12 @@ void chooseRenderScale(PlayerSettings& chosen, const std::string&, float value) 
 // Shown from the player's choice once made, else from the window as it is; so is vsync.
 float fullscreenShown(FrameContext& ctx, const std::string&) {
     const Platform::WindowMode open = ctx.window ? ctx.window->mode() : Platform::WindowMode::Windowed;
-    return ctx.player.settings().window.mode.value_or(open) == Platform::WindowMode::Fullscreen ? 1.0f : 0.0f;
+    const Platform::WindowMode mode = ctx.player.settings().window.mode.value_or(open);
+    return static_cast<float>(std::find(std::begin(WINDOW_MODES), std::end(WINDOW_MODES), mode) - std::begin(WINDOW_MODES));
 }
 
 void chooseFullscreen(PlayerSettings& chosen, const std::string&, float value) {
-    chosen.window.mode = value >= YES_FROM ? Platform::WindowMode::Fullscreen : Platform::WindowMode::Windowed;
+    if (const std::optional<size_t> place = placeOf(value, std::size(WINDOW_MODES))) chosen.window.mode = WINDOW_MODES[*place];
 }
 
 float vsyncShown(FrameContext& ctx, const std::string&) {

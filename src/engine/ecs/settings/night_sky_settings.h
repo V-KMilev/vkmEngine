@@ -30,7 +30,7 @@ struct NightSkySettings {
 } // namespace Vkm::Engine
 
 VKM_REFLECT_BEGIN(::Vkm::Engine::NightSkySettings)
-    VKM_F(radiance, "Lights the scene after dark, so night is dark, not black")
+    VKM_F_COLOR(radiance, "Lights the scene after dark, so night is dark, not black")
     VKM_F(moonIntensity, 0.0f, 10.0f, "How bright the moon looks; its halo follows")
     VKM_F(moonlightColor, "The key light's color after dark")
     VKM_F(moonlightIntensity, 0.0f, 2.0f, "How much the moon lights the world")

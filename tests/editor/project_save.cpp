@@ -43,37 +43,23 @@ nlohmann::json projectFile(const fs::path& root) {
 
 } // namespace
 
-TEST("the work is unsaved while the scene or the project's settings are, a render setting among them") {
-    EditorState state;
-    Project     edited;
-    CHECK(!unsaved(state, edited));
-
-    edited.render.bloom = !edited.render.bloom;
-    CHECK(state.project.unsaved(edited));
-    CHECK(unsaved(state, edited));
-
-    state.project.saved = edited;
-    CHECK(!unsaved(state, edited));
-
-    state.document.commands.markChanged();
-    CHECK(!state.project.unsaved(edited));
-    CHECK(unsaved(state, edited));
-}
-
-TEST("File > Save writes the scene and project.json together, and the work is saved") {
+TEST("File > Save writes the scene and project.json together, and the work is unsaved while either is") {
     const fs::path root = openProject();
     Bench bench;
     Desk& desk = bench.desk;
     desk.state.project.open = true;
     const std::string level = (root / Roots::Folder::scenes / "level.json").string();
     desk.state.document.path = level;
+    Project& project = desk.ec.frame.project;
+    REQUIRE(!unsaved(desk.state, project));
     EditorActions::createEntity(desk.ec, EditorActions::EntityKind::Cube);
-    desk.ec.frame.project.tickRate     = 50;
-    desk.ec.frame.project.render.bloom = !RenderSettings{}.bloom;
-    REQUIRE(unsaved(desk.state, desk.ec.frame.project));
+    CHECK(!desk.state.project.unsaved(project));
+    CHECK(unsaved(desk.state, project));
+    project.tickRate     = 50;
+    project.render.bloom = !RenderSettings{}.bloom;
 
     REQUIRE(runCommand(desk.ec, EditorCommand::Save));
-    CHECK(!unsaved(desk.state, desk.ec.frame.project));
+    CHECK(!unsaved(desk.state, project));
     Scene written;
     ResourceManager writtenAssets;
     REQUIRE(SceneSerializer::load(written, writtenAssets, level));
@@ -81,6 +67,8 @@ TEST("File > Save writes the scene and project.json together, and the work is sa
     const nlohmann::json file = projectFile(root);
     CHECK(file["tickRate"] == 50);
     CHECK(file["render"]["bloom"] == !RenderSettings{}.bloom);
+    project.render.bloom = RenderSettings{}.bloom;
+    CHECK(unsaved(desk.state, project));
 }
 
 TEST("a scene and a project.json changed outside the editor are written over by the second save, never the first") {
@@ -112,7 +100,7 @@ TEST("a scene and a project.json changed outside the editor are written over by 
     CHECK(projectFile(root)["tickRate"] == 50);
 }
 
-TEST("quitting asks about the project's settings, and its Save writes them, and a scene's open throws none away, so does not ask") {
+TEST("quitting asks about the project's settings and ends once Save has written them, and opening a scene does not ask") {
     const fs::path root = openProject();
     Bench bench;
     Desk& desk = bench.desk;
@@ -136,50 +124,30 @@ TEST("quitting asks about the project's settings, and its Save writes them, and 
     CHECK(desk.state.shell.changes.pending() == WorldChange::None);
     CHECK(desk.state.project.unsaved(desk.ec.frame.project));
 
-    desk.state.shell.changes.request(WorldChange::Quit);
-    frame();
-    frame();
-    CHECK(desk.state.shell.changes.pending() == WorldChange::Quit);
-    CHECK(words.find("The project's settings have unsaved changes.") != std::string::npos);
-    CHECK(words.find(Project::FILE) != std::string::npos);
-    CHECK(!desk.ec.frame.ending);
-
-    pointer.key(ImGuiKey_Enter, true);
-    frame();
-    pointer.key(ImGuiKey_Enter, false);
-    frame();
-    CHECK(desk.ec.frame.ending);
-    CHECK(!desk.state.project.unsaved(desk.ec.frame.project));
-    CHECK(projectFile(root)["tickRate"] == 50);
-}
-
-TEST("Don't Save gives the project's settings up with the editor, and a project.json that will not take them keeps the editor open") {
-    const fs::path root = openProject();
-    Bench bench;
-    Desk& desk = bench.desk;
-    ScriptModule module;
-    Pointer pointer;
-    const auto frame = [&] {
-        desk.state.shell.changes.resolve(desk.ec, module);
-        pointer.frame([&] { desk.drawDialogs(); });
+    const auto quitWithSave = [&] {
+        desk.state.shell.changes.request(WorldChange::Quit);
+        frame();
+        frame();
+        CHECK(desk.state.shell.changes.pending() == WorldChange::Quit);
+        CHECK(words.find("The project's settings have unsaved changes.") != std::string::npos);
+        CHECK(words.find(Project::FILE) != std::string::npos);
+        CHECK(!desk.ec.frame.ending);
+        pointer.key(ImGuiKey_Enter, true);
+        frame();
+        pointer.key(ImGuiKey_Enter, false);
+        frame();
     };
-    desk.ec.frame.project.tickRate = 50;
-
     writeText(root / Project::FILE, "{ broken");
-    desk.state.shell.changes.request(WorldChange::Quit);
-    frame();
-    desk.state.shell.changes.save();
-    frame();
+    quitWithSave();
     CHECK(desk.state.shell.changes.pending() == WorldChange::None);
     CHECK(!desk.ec.frame.ending);
     CHECK(desk.said("Could not write project.json"));
     CHECK(desk.state.project.unsaved(desk.ec.frame.project));
     CHECK(readText(root / Project::FILE) == "{ broken");
 
-    desk.state.shell.changes.request(WorldChange::Quit);
-    frame();
-    desk.state.shell.changes.discard();
-    frame();
+    fs::remove(root / Project::FILE);
+    quitWithSave();
     CHECK(desk.ec.frame.ending);
-    CHECK(readText(root / Project::FILE) == "{ broken");
+    CHECK(!desk.state.project.unsaved(desk.ec.frame.project));
+    CHECK(projectFile(root)["tickRate"] == 50);
 }

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "ecs/held_json.h"
+
 namespace Vkm::Engine {
 
 class BehaviorBase;
@@ -16,7 +18,7 @@ class BehaviorBase;
  */
 struct UnknownBehavior {
     std::string type;
-    std::string properties;  ///< As JSON text.
+    HeldJson    properties;
 
     size_t constructedBefore = 0;  ///< How many of the entity's real behaviors come before it in the list, so that a save keeps its place.
 };

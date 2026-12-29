@@ -86,7 +86,7 @@ TEST("the level direction of a vector does not depend on its length, and one str
     CHECK(Math::leveled(glm::vec3(3e-23f, 0.0f, 0.0f)) == none);
 }
 
-TEST("a seeded Rng repeats its stream, two seeds differ, and a draw stays in its range") {
+TEST("a seeded Rng repeats its stream, two seeds differ, and a draw comes from all of its range and no more, however wide") {
     // The output of PCG32 for seed 42 and stream 54, from O'Neill's pcg32-demo.
     Math::Rng reference(42u, 54u);
     const uint32_t expected[] = {0xa15c02b7u, 0x7b47f409u, 0xba1d3330u, 0x83d2f293u, 0xbfa4784bu, 0xcbed606eu};
@@ -107,38 +107,30 @@ TEST("a seeded Rng repeats its stream, two seeds differ, and a draw stays in its
     const uint32_t again = a.nextU32();
     CHECK(again == fresh.nextU32());
 
-    Math::Rng draws(7u);
-    int outside  = 0;
-    bool lowSeen = false, highSeen = false;
-    for (int i = 0; i < 10000; ++i) {
-        const float f = draws.nextFloat();
-        const float g = draws.nextFloat(-2.0f, 3.0f);
-        const int   n = draws.nextInt(-3, 4);
-        outside  += f < 0.0f || f >= 1.0f || g < -2.0f || g >= 3.0f || n < -3 || n > 4;
-        lowSeen  |= n == -3;
-        highSeen |= n == 4;
-    }
-    CHECK(outside == 0);
-    CHECK(lowSeen);
-    CHECK(highSeen);
-}
-
-TEST("a whole number drawn over all of int, or a range wider than half of it, comes from all of that range") {
     const int least = std::numeric_limits<int>::min();
     const int most  = std::numeric_limits<int>::max();
     const int wide  = 2000000000;
     Math::Rng draws(7u);
-    int below = 0, above = 0, outside = 0;
-    for (int i = 0; i < 64; ++i) {
-        const int all = draws.nextInt(least, most);
-        below += all < 0;
-        above += all > 0;
-        const int span = draws.nextInt(-wide, wide);
-        outside += span < -wide || span > wide;
+    int outside   = 0;
+    bool lowSeen  = false, highSeen = false;
+    bool negative = false, positive = false;
+    for (int i = 0; i < 10000; ++i) {
+        const float f = draws.nextFloat();
+        const float g = draws.nextFloat(-2.0f, 3.0f);
+        const int   n = draws.nextInt(-3, 4);
+        const int   w = draws.nextInt(-wide, wide);
+        const int   u = draws.nextInt(least, most);
+        outside  += f < 0.0f || f >= 1.0f || g < -2.0f || g >= 3.0f || n < -3 || n > 4 || w < -wide || w > wide;
+        lowSeen  |= n == -3;
+        highSeen |= n == 4;
+        negative |= u < 0;
+        positive |= u > 0;
     }
-    CHECK(below > 0);
-    CHECK(above > 0);
     CHECK(outside == 0);
+    CHECK(lowSeen);
+    CHECK(highSeen);
+    CHECK(negative);
+    CHECK(positive);
     CHECK(draws.nextInt(most, most) == most);
     CHECK(draws.nextInt(least, least) == least);
 }
@@ -200,7 +192,7 @@ TEST("a ray meets a level plane ahead of it, and not one behind it or that it ru
     CHECK(!Math::rayHitsLevel(Math::Ray{{0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f}}, 0.0f));
 }
 
-TEST("a box holds something whatever its size, and an empty or broken one holds nothing") {
+TEST("a box says whether it holds anything, and how far a point is from what it holds") {
     using Math::AABB;
     // A 50 micrometer mesh, a 10 km one, a flat floor and a line.
     CHECK(AABB{glm::vec3(0.0f), glm::vec3(5e-5f)}.valid());
@@ -213,10 +205,8 @@ TEST("a box holds something whatever its size, and an empty or broken one holds 
     CHECK(!AABB{{0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 1.0f}}.valid());
     CHECK(!AABB{glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::quiet_NaN())}.valid());
     CHECK(!AABB{glm::vec3(0.0f), glm::vec3(std::numeric_limits<float>::infinity())}.valid());
-}
 
-TEST("a point's distance to a box is 0 inside it, and to its nearest face, edge or corner outside") {
-    const Math::AABB box{{-1.0f, 0.0f, -2.0f}, {3.0f, 4.0f, 2.0f}};
+    const AABB box{{-1.0f, 0.0f, -2.0f}, {3.0f, 4.0f, 2.0f}};
     CHECK(box.distanceTo({1.0f, 1.0f, 0.0f}) == 0.0f);
     CHECK(box.distanceTo(box.max) == 0.0f);
     CHECK(box.distanceTo({1.0f, 9.0f, 0.0f}) == 5.0f);

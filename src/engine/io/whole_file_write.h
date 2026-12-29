@@ -2,17 +2,18 @@
 
 #include <chrono>
 #include <filesystem>
-#include <string_view>
 #include <fstream>
 #include <ios>
 #include <system_error>
+
+#include "io/list_files.h"
 
 namespace Vkm::Engine {
 
 /**
  * @brief Writes a file so that it is replaced as a whole or not at all.
  *
- * The data goes to a temporary file beside the target, which commit() renames. Without a commit the target stays as it was. Nothing is flushed to the disk, so a power cut can lose the new data (Platform::flushToDisk). Of two writers of one file, the last to commit wins.
+ * The data goes to a temporary file beside the target, which commit() renames. Without a commit the target stays as it was. The system may keep the new data in memory for a while, and a power cut then takes it (flushBehind). Of two writers of one file, the last to commit wins.
  */
 class WholeFileWrite {
     public:
@@ -73,13 +74,40 @@ class WholeFileWrite {
         static std::error_code putInPlace(const std::filesystem::path& made, const std::filesystem::path& path);
 
         /**
-         * @brief Whether a crashed write left @p file behind.
+         * @brief Copy a file so that the copy is there as a whole or not at all.
          *
-         * @param file      Any path.
-         * @param extension The targets' extension, e.g. ".vkmc".
-         * @return True when it is the temporary file of such a target.
+         * Missing folders are created. The copy is then on its way to the disk (flushBehind).
+         *
+         * @param source The file to copy.
+         * @param path   The copy. A file of this name is replaced.
+         * @return No error when the copy is in place, and else why it is not. Nothing is left of it then.
          */
-        static bool isLeftover(const std::filesystem::path& file, std::string_view extension);
+        static std::error_code copy(const std::filesystem::path& source, const std::filesystem::path& path);
+
+        /**
+         * @brief Have a worker wait until the disk holds a file that was just put in place, so that a power cut a moment later leaves it whole (Platform::flushToDisk).
+         *
+         * For what a person made. It is not worth the wait for what can be made again, such as a cooked file.
+         *
+         * @param path The file.
+         */
+        static void flushBehind(const std::filesystem::path& path);
+
+        /**
+         * @brief Whether a killed write or copy left @p file behind.
+         *
+         * @param file Any path.
+         * @return True for a name as temporaryFor() makes it, unless this process made it or it was written since this process began. Another process may still be at work on such a file.
+         */
+        static bool isLeftover(const std::filesystem::path& file);
+
+        /**
+         * @brief Delete what killed writes and copies left in a folder (isLeftover).
+         *
+         * @param dir  One that does not exist holds none.
+         * @param walk How deep to look.
+         */
+        static void removeLeftovers(const std::filesystem::path& dir, Walk walk);
 
     private:
         std::filesystem::path m_path;

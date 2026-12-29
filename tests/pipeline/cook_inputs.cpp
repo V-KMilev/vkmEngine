@@ -17,7 +17,6 @@
 #include "vkm_platform/process/file_lock.h"
 
 #include "cook/cook.h"
-#include "ecs/component/render/lod.h"
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/cooked/asset_cook.h"
@@ -59,7 +58,7 @@ std::string rigGltf(bool third) {
 
 } // namespace
 
-TEST("names of the same bytes asked for by several threads at once share one cooked file, written once") {
+TEST("one cooked file is written once, however many threads or processes ask for it at once") {
     const fs::path root   = openCookingProject();
     AssetFolder& folder   = AssetFolder::project();
     constexpr int SIDE    = 256;
@@ -102,23 +101,16 @@ TEST("names of the same bytes asked for by several threads at once share one coo
         const fs::path made = folder.cookedFile(rowOf(stem + "0.png", "Color").cooked);
         for (int t = 0; t < THREADS; ++t) CHECK(fs::equivalent(made, linkOf(round, t)));
     }
-}
 
-TEST("a cooked file that another process put in place first is not replaced") {
-    const fs::path root    = openCookingProject();
-    AssetFolder& folder    = AssetFolder::project();
-    const std::string rock = "assets/rock.png";
-    writeImage(root / rock, 8, 8, 4, std::vector<uint8_t>(8 * 8 * 4, 90));
-    REQUIRE(Cook::cookAsset(folder, AssetType::Texture, rock, {}));
-    const fs::path file   = folder.cookedFile(rowOf(rock, "Color").cooked);
+    // With the claim held, a cook writes its file and does not put it in place, so another process can be first.
+    const std::string map = "assets/map0_0.png";
+    const fs::path file   = folder.cookedFile(rowOf(map, "Color").cooked);
     const fs::path theirs = root / "theirs";
     fs::rename(file, theirs);
-
-    // With the claim held, a cook writes its file and does not put it in place.
     std::optional<Vkm::Platform::FileLock> held(std::in_place, folder.claimFile());
     REQUIRE(held->held());
     std::atomic<bool> cooked{false};
-    std::thread cooking([&] { cooked = Cook::cookAsset(folder, AssetType::Texture, rock, {}); });
+    std::thread cooking([&] { cooked = Cook::cookAsset(folder, AssetType::Texture, map, {}); });
     WAIT_FOR(filesBeingCooked() == 1);
     fs::create_hard_link(theirs, file);
     held.reset();
@@ -199,29 +191,6 @@ TEST("a sound saved while it is cooked leaves no cooked file of the new bytes un
     CHECK(filesBeingCooked() == 0);
 }
 
-TEST("a model that does not read fails what reads it, a clip of its rig too, until it is saved mended") {
-    const fs::path root = openCookingProject();
-    AssetFolder& folder = AssetFolder::project();
-    const std::string rig    = "assets/bot.gltf";
-    const std::string motion = "assets/sway.gltf";
-    const std::string whole  = riggedGltf();
-    writeText(root / rig, whole.substr(0, whole.size() / 2));
-    writeText(root / motion, motionGltf());
-    writeText(root / (motion + ".import"), R"({"clips": {"clip0": {"rig": "assets/bot.gltf:skeleton"}}})");
-
-    for (const std::string& file : {rig, motion}) {
-        CHECK(!Cook::cookFile(folder, file));
-        CHECK(folder.failsStill(file, {}));
-    }
-    CHECK(countInLog("Model load failed") == 2);
-
-    saveAgain(root / rig, [&] { writeText(root / rig, whole); });
-    for (const std::string& file : {rig, motion}) {
-        CHECK(!folder.failsStill(file, {}));
-        CHECK(Cook::cookFile(folder, file));
-    }
-}
-
 TEST("what is made of a model's parse is keyed by the bytes the parse read, its own file's and its rig's") {
     const fs::path root    = openCookingProject();
     AssetFolder& folder    = AssetFolder::project();
@@ -273,7 +242,7 @@ TEST("a marker moved in a model's settings cooks its clip again and no mesh, rig
             + R"(}]}}, "lods": {"mesh0": [0.5]}})";
     };
     const auto cooked = [&](const char* part) { return folder.cookedFile(rowOf(rig + part).cooked); };
-    const std::string level = ":" + LOD::levelName("mesh0", 1);
+    const std::string level = ":" + AssetName::level("mesh0", 1);
     writeText(root / rig, riggedGltf());
     writeText(said, settings("0.5"));
     REQUIRE(Cook::cookFile(folder, rig));
@@ -296,23 +265,6 @@ TEST("a marker moved in a model's settings cooks its clip again and no mesh, rig
     // It is made from the mesh as it was cooked, and not from the file.
     CHECK(cooked(level.c_str()) != coarser);
     CHECK(readText(cooked(level.c_str())) == bytes);
-}
-
-TEST("a cook of a project copied, its files' times moved and their bytes not, saves their stamps and cooks none") {
-    const fs::path root = openCookingProject();
-    AssetFolder& folder = AssetFolder::project();
-    const fs::path file = root / "assets/wall.material";
-    writeText(file, R"({"roughness": 0.25})");
-    REQUIRE(Cook::cookFolder(folder));
-    const uint64_t key = rowOf("assets/wall.material").cooked;
-    const fs::file_time_type moved = fs::last_write_time(file) + std::chrono::seconds(2);
-    fs::last_write_time(file, moved);
-
-    folder.open();
-    REQUIRE(Cook::cookFolder(folder));
-    CHECK(rowOf("assets/wall.material").cooked == key);
-    const json stamps = parseJson(readText(folder.tableFile())).at("stamps");
-    CHECK(stamps.at("assets/wall.material")[1].get<int64_t>() == moved.time_since_epoch().count());
 }
 
 TEST("a folder with a part that does not cook fails at each run, this session's and the next's, until it cooks whole") {

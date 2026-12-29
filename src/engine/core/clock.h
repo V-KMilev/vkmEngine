@@ -14,7 +14,7 @@ class NetSession;
 /**
  * @brief The frame clock: real time, simulation time and the fixed-step accumulator.
  *
- * Four writers stop time, each on its own, so one letting go never lets go of another: the host (setPaused), the game (setGamePaused), a pausing menu (setMenuShown) and the engine while the world waits for its assets (setWorldWaiting).
+ * Four writers stop time, each on its own, so one letting go never lets go of another: the host (setPaused), the game (setGamePaused), a pausing menu (setMenuShown) and the engine while the world waits for its assets or to be seen (setWorldWaiting).
  */
 class Clock {
     public:
@@ -31,7 +31,7 @@ class Clock {
         /**
          * @brief Open a frame: measure the real delta, derive the sim delta, fill the accumulator.
          *
-         * The first call reports zero. A frame adds at most Config::MAX_FRAME_ACCUMULATOR of sim time, while deltaTime reports the whole frame. A frame stepped while paused lasts the steps it runs, not the wall time.
+         * The first call reports zero. A frame adds at most Config::MAX_FRAME_ACCUMULATOR of sim time, while deltaTime reports the whole frame. A frame stepped while paused lasts the steps asked for it, not the wall time.
          */
         void beginFrame();
 
@@ -81,7 +81,7 @@ class Clock {
         void setMenuShown(bool shown) { m_menuShown = shown; }
 
         /**
-         * @brief Stop simulation time while the world waits for its assets.
+         * @brief Stop simulation time while the world waits for its assets or to be seen (docs/core/frame.md, "The fixed step").
          *
          * No step runs, a queued one included, until the wait ends.
          *
@@ -119,14 +119,18 @@ class Clock {
          *
          * @param steps A count of steps, not seconds; non-positive is ignored.
          */
-        void requestStep(int steps = 1) { if (steps > 0) m_pendingSteps += steps; }
+        void requestStep(int steps = 1) {
+            if (steps <= 0) return;
+            m_pendingSteps += steps;
+            m_askedSteps   += steps;
+        }
 
         /**
          * @brief The real seconds this frame.
          *
-         * A frame stepped while paused lasts the steps it ran (simDelta), read after the frame's ticks.
+         * A frame stepped while paused lasts the steps asked for it, also where the world waits and runs them later.
          */
-        float deltaTime() const { return m_stepped ? simDelta() : m_deltaTime; }
+        float deltaTime() const { return m_deltaTime; }
 
         /// When beginFrame opened this frame.
         std::chrono::steady_clock::time_point frameBegan() const { return m_last; }
@@ -157,9 +161,10 @@ class Clock {
         /**
          * @brief How far past the last tick this frame falls, 0..1 of a step.
          */
-        float fixedAlpha() const {
-            return m_fixedStep > 0.0f ? glm::clamp(m_accumulator / m_fixedStep, 0.0f, 1.0f) : 0.0f;
-        }
+        float fixedAlpha() const { return glm::clamp(ticksToFrame(), 0.0f, 1.0f); }
+
+        /// How many ticks this frame falls past the running one, or past the last between ticks: more than one while others of the frame are still to run.
+        float ticksToFrame() const { return m_fixedStep > 0.0f ? m_accumulator / m_fixedStep : 0.0f; }
 
         /**
          * @brief How far past the last tick this frame draws the world, in seconds.
@@ -182,7 +187,7 @@ class Clock {
         bool isGamePaused() const { return m_gamePaused; }
 
         /**
-         * @brief Whether the world waits for its assets.
+         * @brief Whether the world waits for its assets or to be seen.
          *
          * A world the host does not play (isPlayed) never waits.
          */
@@ -193,7 +198,7 @@ class Clock {
          *
          * A step asked still runs.
          *
-         * The world's wait for its assets does not count; isSimulationStill says what a frame ran.
+         * The world's wait (setWorldWaiting) does not count; isSimulationStill says what a frame ran.
          */
         bool isStopped() const { return m_paused || m_gamePaused || m_menuShown || totalScale() <= 0.0f; }
 
@@ -203,7 +208,7 @@ class Clock {
         bool isPlayed() const { return !m_paused || m_pendingSteps > 0; }
 
         /**
-         * @brief Whether the world plays this frame: the host plays it or a step of it ran, and it does not wait for its assets.
+         * @brief Whether the world plays this frame: the host plays it or a step of it ran, and it does not wait (setWorldWaiting).
          *
          * The game's own pause, a pausing menu and a time scale of 0 do not count. New behaviors start then, and a sound with playOnStart.
          */
@@ -241,12 +246,13 @@ class Clock {
 
         bool  m_paused          = false;
         bool  m_gamePaused      = false;
-        bool  m_stepped         = false;  ///< Stepped while paused, so the frame lasts its steps.
+        bool  m_stepped         = false;  ///< Paused, with steps to run in this frame.
         bool  m_worldWaiting    = false;
         bool  m_waitedThisFrame = false;  ///< The world waited for some part of this frame.
         bool  m_menuShown       = false;
         bool  m_ticking         = false;  ///< A step runs: from the consumeFixedStep() that gave it to the next call.
         int   m_pendingSteps    = 0;
+        int   m_askedSteps      = 0;      ///< Those of them asked since the last beginFrame.
         int   m_stepsRun        = 0;      ///< Steps handed out this frame.
         float m_timeScale       = 1.0f;
         float m_pacing          = 1.0f;

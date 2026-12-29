@@ -4,7 +4,6 @@
 
 #include "vkm_opengl/core/gl.h"
 
-#include "ecs/component/render/lod.h"
 #include "ecs/component/scene/hidden.h"
 #include "ecs/settings/environment.h"
 #include "system/visibility/culling.h"
@@ -53,17 +52,14 @@ TEST("a level of detail draws its near mesh near and its far mesh far") {
     Screen screen;
     Scene& scene = screen.scene();
     const Shapes shapes(screen.resources());
-    // A red cube near, a red sphere past 15 m. Square-on, a cube fills its box and a sphere pi/4 of it.
-    const EntityId object = place(
+    // A red cube near, a red sphere past 16 m, 4 m times its size. Square-on, a cube fills its box and a sphere pi/4 of it.
+    place(
         scene,
-        shapes.cube,
+        leveledCube(screen.resources(), shapes.sphere, 4.0f),
         material(screen.resources(), "test:red", {0.9f, 0.05f, 0.05f}),
         {0.0f, 2.0f, 0.0f},
         glm::vec3(4.0f)
     );
-    LOD lod;
-    lod.levels = {{shapes.sphere, 15.0f}};
-    scene.add(object, lod);
     addSun(scene);
     const EntityId eye = addEye(scene, {0.0f, 2.0f, 8.0f}, {0.0f, 2.0f, 0.0f});
 

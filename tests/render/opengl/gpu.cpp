@@ -16,6 +16,7 @@
 #include "vkm_opengl/buffer/buffer.h"
 #include "vkm_opengl/buffer/readback_buffer.h"
 #include "vkm_opengl/core/context.h"
+#include "vkm_opengl/core/debug.h"
 #include "vkm_opengl/core/gl.h"
 #include "vkm_opengl/shader/compute_shader.h"
 #include "vkm_opengl/shader/shader_sources.h"
@@ -98,6 +99,7 @@ class OffscreenBackend : public RenderBackend {
         void presented(std::chrono::steady_clock::time_point began, bool vsync, double refresh) override { m_gl.presented(began, vsync, refresh); }
 
         const GLBackend& gl() const { return m_gl; }
+        GLBackend&       gl()       { return m_gl; }
 
         // A reader of its own, so a screenshot's read in flight stays the screenshot's.
         Picture last() {
@@ -230,7 +232,10 @@ std::vector<float> readTexels(
 
 Device::Device() {
     const bool surface = m_context.available() && m_context.attachSurface(WIDTH, HEIGHT);
-    if (surface) return;
+    if (surface) {
+        Vkm::OpenGL::enableGLDebugLogging();
+        return;
+    }
     const std::string why = m_context.available()
         ? "the GPU offers no off-screen surface"
         : m_context.reason();
@@ -271,6 +276,7 @@ Screen::Screen(uint32_t tickRate)
 {
     auto backend = std::make_unique<OffscreenBackend>();
     m_backend = backend.get();
+    m_backend->gl().standIns().setDrawn(!asked("VKM_NO_STAND_INS"));
     m_game.systems().render.setBackend(std::move(backend), m_game.engine().window());
     // The window has no size, so the scene's rect is set as a host's chrome sets it.
     chrome().viewport = {0, 0, WIDTH, HEIGHT};
@@ -280,7 +286,10 @@ Screen::Screen(uint32_t tickRate)
     graphics().setProject(look);
 }
 
-Screen::~Screen() = default;
+Screen::~Screen() {
+    // Each driver finds other faults in a shader, and says them nowhere else.
+    CHECK(countInLog("[DRIVER] [ERROR]") == 0);
+}
 
 RenderBackend& Screen::backend() { return *m_backend; }
 
@@ -291,6 +300,8 @@ void Screen::drawAt(GraphicsPreset tier) {
     chosen.setQuality(tier);
     graphics().set(chosen.over(graphics().settings()));
 }
+
+void Screen::drawStandIns() { m_backend->gl().standIns().setDrawn(true); }
 
 RenderReadiness Screen::readiness() const { return m_backend->readiness(); }
 

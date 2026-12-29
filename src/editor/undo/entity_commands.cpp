@@ -12,7 +12,6 @@
 #include "ecs/hierarchy_operations.h"
 #include "ecs/prefab_instances.h"
 #include "editor_state.h"
-#include "entity_labels.h"
 #include "io/scene/prefab.h"
 
 namespace Vkm::Engine {
@@ -41,32 +40,16 @@ bool isRebuilt(const Scene& scene, const SubtreeSnapshot& snap) {
     // The part that it stood under can be gone with the last build, and another in its place.
     if (!scene.isAlive(snap.rootParent)) return part->uid != PrefabEntity::ROOT;
     const EntityId instance = Prefab::instanceRootOf(scene, snap.rootParent);
-    // Saved as another prefab since, it can have given the uid to another part.
-    if (!instance || scene.get<PrefabInstance>(instance).source != snap.prefab) return false;
-    return Prefab::builtSlotsOf(scene, instance).count(part->uid) > 0;
+    return instance && Prefab::builtSlotsOf(scene, instance).count(part->uid) > 0;
 }
 
-// The scene stores nothing that stands inside an instance, so what came back there and is not in the prefab is in no file.
-void markNotInPrefab(Scene& scene, EditorState& state, const SubtreeSnapshot& back) {
-    const EntityId root  = back.root();
-    const EntityId owner = Prefab::instanceRootOf(scene, HierarchyOperations::parentOf(scene, root));
-    if (!owner) return;
-    const std::string& prefab = scene.get<PrefabInstance>(owner).source;
-    const PrefabEntity* part  = scene.tryGet<PrefabEntity>(root);
-    // An instance is a part of no other, and its root has a uid that every prefab has.
-    const bool nested = scene.has<PrefabInstance>(root);
-    const bool ofIt   = part && !nested && back.prefab == prefab;
+// The scene stores no part of an instance, so one that its prefab has lost since comes back as an addition.
+void unmarkLostPart(Scene& scene, EntityId top) {
+    if (!Prefab::isPrefabPart(scene, top)) return;
+    const std::string& prefab = scene.get<PrefabInstance>(Prefab::instanceRootOf(scene, top)).source;
     // While the file cannot be read, nothing tells what it has.
-    if (ofIt && (!Prefab::document(prefab) || Prefab::definesEntity(prefab, part->uid))) return;
-
-    // Without a uid its card says that it was added, and an edit of it makes no override.
-    for (const EntityId id : back.entities) {
-        if (Prefab::instanceRootOf(scene, id) == owner) scene.remove<PrefabEntity>(id);
-    }
-    const std::string message = std::string("'") + entityName(scene, root).buf
-        + "' is not in the prefab, so the scene does not store it - "
-        + (nested ? "move it out of the instance" : "use Apply to Prefab") + " to keep it";
-    state.shell.toasts.push(ToastKind::Warning, message);
+    if (!Prefab::document(prefab) || Prefab::definesEntity(prefab, scene.get<PrefabEntity>(top).uid)) return;
+    for (const auto& [uid, part] : Prefab::instanceEntities(scene, top).parts) scene.remove<PrefabEntity>(part);
 }
 
 bool bringBack(Scene& scene, EditorState& state, const SubtreeSnapshot& snap, const char* label) {
@@ -75,7 +58,7 @@ bool bringBack(Scene& scene, EditorState& state, const SubtreeSnapshot& snap, co
         skipStep(state, label, rebuilt ? REBUILT : TAKEN);
         return false;
     }
-    markNotInPrefab(scene, state, snap);
+    unmarkLostPart(scene, snap.root());
     return true;
 }
 
@@ -92,7 +75,8 @@ void SubtreeReplaceCommand::swap(
 }
 
 bool SubtreeReplaceCommand::restoresBuild(EntityId entity) const {
-    return m_before.root() == entity && !m_before.values.tryGet<PrefabInstance>(0);
+    const auto isInstance = [](const SubtreeSnapshot& version) { return version.values.tryGet<PrefabInstance>(0) != nullptr; };
+    return m_before.root() == entity && !isInstance(m_before) && !isInstance(m_after);
 }
 
 void DestroySubtreeCommand::redo(Scene& scene, EditorState& state) {

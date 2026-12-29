@@ -205,6 +205,7 @@ bool writeMesh(const std::filesystem::path& path, const MeshAsset& mesh) {
     w.raw(static_cast<uint64_t>(mesh.skin.size()));
     w.raw(static_cast<uint64_t>(mesh.lightmapUVs.size()));
     w.raw(mesh.skinRadius);
+    w.raw(mesh.drawnFrom);
     w.raw(static_cast<uint32_t>(mesh.skeleton.size()));
     w.raw(static_cast<uint32_t>(mesh.material.size()));
     w.raw(static_cast<uint32_t>(mesh.chartsOf.size()));
@@ -250,7 +251,8 @@ bool readMesh(const std::filesystem::path& path, MeshAsset& out) {
     uint32_t materialNameLen = 0;
     uint32_t chartsNameLen   = 0;
     if (!r.raw(vertexCount) || !r.raw(indexCount) || !r.raw(skinCount) || !r.raw(uvCount)
-        || !r.raw(mesh.skinRadius) || !r.raw(skeletonNameLen) || !r.raw(materialNameLen)
+        || !r.raw(mesh.skinRadius) || !r.raw(mesh.drawnFrom)
+        || !r.raw(skeletonNameLen) || !r.raw(materialNameLen)
         || !r.raw(chartsNameLen) || !r.raw(mesh.lightmapSide)
         || !r.bulk(mesh.vertices, vertexCount) || !r.bulk(mesh.indices, indexCount)
         || !r.bulk(mesh.skin, skinCount) || !r.bulk(mesh.lightmapUVs, uvCount)
@@ -262,6 +264,7 @@ bool readMesh(const std::filesystem::path& path, MeshAsset& out) {
     if (!isSound(findMeshFault(mesh), "mesh", path)) return false;
 
     out.skinRadius   = mesh.skinRadius;
+    out.drawnFrom    = mesh.drawnFrom;
     out.lightmapSide = mesh.lightmapSide;
     out.vertices     = std::move(mesh.vertices);
     out.indices      = std::move(mesh.indices);

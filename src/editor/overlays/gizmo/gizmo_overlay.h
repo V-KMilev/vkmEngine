@@ -45,7 +45,7 @@ class GizmoOverlay {
         /**
          * @brief Select what a left click in the viewport hits.
          *
-         * An element of the game's UI that blocks clicks comes first, then the nearest visible mesh or marker. A click on empty space clears the selection. Call it after drawTransformGizmo() and drawUIRectTool(), because a press that one of them took selects nothing here.
+         * An element of the game's UI that blocks clicks comes first, then the nearest visible mesh or marker. On a faint screen (HostChrome::faintScreens) an element takes only a double click, also over a handle. A click on empty space clears the selection. Call it after drawTransformGizmo() and drawUIRectTool(), because any other press that one of them took selects nothing here.
          *
          * @param ec Gives what the frame sees, and the selection to change.
          */

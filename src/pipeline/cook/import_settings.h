@@ -31,7 +31,7 @@ struct ImportSettings {
     bool                  mips     = true;                         ///< Whether an image has mip levels.
     bool                  compress = true;                         ///< Whether an 8-bit image is stored block-compressed.
 
-    std::map<std::string, std::vector<float>> lods;   ///< The levels of detail by the part that they are made from, such as `mesh0` or `mesh0:lod1`. Each number is the share of that part's triangles to keep, and number n, counted from 1, makes `<part>:lod<n>`.
+    std::map<std::string, std::vector<float>> lods;   ///< The levels of detail by the mesh that they are made from, such as `mesh0`. Each number is the share of its triangles to keep, and number n, counted from 1, makes `<part>:lod<n>`.
     std::map<std::string, Clip>               clips;  ///< By part, such as `clip0`.
 
     /**

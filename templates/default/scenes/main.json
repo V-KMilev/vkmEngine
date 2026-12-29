@@ -112,6 +112,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/Floor.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": true,
@@ -200,6 +205,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/Cube.material",
           "mesh": "assets/meshes/cube.glb:mesh0",
           "movable": true,
@@ -303,6 +313,11 @@
         },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/default.material",
           "mesh": "assets/meshes/sphere.glb:mesh0",
           "movable": true,
@@ -441,5 +456,5 @@
     ],
     "subSteps": 4
   },
-  "version": 5
+  "version": 6
 }

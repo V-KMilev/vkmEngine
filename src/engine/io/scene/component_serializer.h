@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <set>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@ namespace ComponentSerializer {
     struct Namer {
         const ResourceManager& assets;
         const EntityNamer&     entities;
+        bool                   overrides = false;  ///< Writes an entity as an override has it (entityToJson), and not as the plain number of a component's own record.
     };
 
     /// What load() needs to read references.
@@ -106,7 +108,7 @@ namespace ComponentSerializer {
         const Resolver& resolver
     );
 
-    /// Every key that save() can write for a @p T (ReflectJson::shapeOf).
+    /// Every key that save() can write for a @p T (ReflectJson::shapeOf), with an entity as an override has it (entityToJson).
     template <typename T>
     nlohmann::json shape();
 
@@ -126,32 +128,81 @@ namespace ComponentSerializer {
      */
     uint32_t loadParentIndex(const nlohmann::json& json);
 
+    // The rest is defined by the script system (system/script/scene_script.cpp).
+
     /**
      * @brief Write a ScriptComponent: each behavior's registered name, and its fields as `properties`.
      *
-     * Defined by the script system (system/script/scene_script.cpp).
-     *
-     * @param script    The component to write.
-     * @param resources The graph that holds the assets in the behaviors' fields.
+     * @param script The component to write.
+     * @param namer  Gives the names of the references in the behaviors' fields.
      * @return The JSON of the component.
      */
-    nlohmann::json save(const ScriptComponent& script, const ResourceManager& resources);
+    nlohmann::json save(const ScriptComponent& script, const Namer& namer);
 
     /**
-     * @brief Read what save(const ScriptComponent&, const ResourceManager&) wrote.
+     * @brief Read what save(const ScriptComponent&, const Namer&) wrote.
      *
      * A behavior of a type that is not registered is kept as an UnknownBehavior.
      *
-     * @param json   As save() returned it.
-     * @param script Receives the behaviors, in place of all that it held.
-     * @param loader Turns names into assets. A name that nothing serves is kept on its reference.
+     * @param json     As save() returned it.
+     * @param script   Receives the behaviors, in place of all that it held.
+     * @param resolver Turns names back into references. The name of an asset that nothing serves is kept on its reference.
      */
-    void load(const nlohmann::json& json, ScriptComponent& script, const Loader& loader);
+    void load(const nlohmann::json& json, ScriptComponent& script, const Resolver& resolver);
+
+    /**
+     * @brief What the names of a behavior's fields begin with in an override (PrefabOverride::field).
+     *
+     * @param type   The behavior's registered name.
+     * @param before How many of the same type come before it on its entity.
+     * @return "Lever." for the first Lever, "Lever#2." for the second.
+     */
+    std::string behaviorPrefix(const std::string& type, size_t before);
+
+    /**
+     * @brief The fields of a saved component, each under its name in an override.
+     *
+     * @param component The component's key.
+     * @param saved     As save() returned it.
+     * @return Of a ScriptComponent the fields of all its behaviors in one object, and of any other component @p saved.
+     */
+    nlohmann::json overrideFields(const std::string& component, const nlohmann::json& saved);
+
+    /// Where a saved ScriptComponent has the field that an override names.
+    struct BehaviorField {
+        nlohmann::json* properties = nullptr;  ///< Of the behavior. Null when the entity has none of that name.
+        std::string     type;                  ///< The behavior's.
+        std::string     name;                  ///< The field's own, without the behavior's prefix.
+    };
+
+    /**
+     * @brief Find the behavior that an override's field belongs to.
+     *
+     * @param script As save(const ScriptComponent&, const Namer&) returned it.
+     * @param field  The field's name in the override.
+     */
+    BehaviorField findBehaviorField(nlohmann::json& script, const std::string& field);
+
+    /**
+     * @brief Give each behavior the properties that the same one has elsewhere.
+     *
+     * @param from A saved ScriptComponent.
+     * @param to   Another one. A behavior that @p from does not have keeps its properties.
+     */
+    void copyProperties(const nlohmann::json& from, nlohmann::json& to);
+
+    /**
+     * @brief Every key that a save of a behavior can write (ReflectJson::shapeOf).
+     *
+     * @param type The behavior's registered name.
+     * @return The shape, or null when the type is not registered.
+     */
+    nlohmann::json behaviorShape(const std::string& type);
 
     /**
      * @brief Add each behavior whose type is not registered, and of the others each key in `properties` that no field reads and each name that an enum does not have.
      *
-     * @param script  As save(const ScriptComponent&, const ResourceManager&) returned it.
+     * @param script  As save(const ScriptComponent&, const Namer&) returned it.
      * @param missing Receives the types that are not registered. It receives none while no module is loaded, because the host has reported that.
      * @param fields  Receives the keys, as "Script.<type>.<key>".
      * @param names   Receives the names, each after its key.

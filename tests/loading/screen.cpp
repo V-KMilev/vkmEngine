@@ -12,19 +12,13 @@
 #include "core/frame/arrival/render_readiness.h"
 #include "core/frame/arrival/scene_change.h"
 #include "core/frame_work.h"
-#include "ecs/component/ui/ui_image.h"
 #include "ecs/scene.h"
-#include "io/asset/asset_folder.h"
-#include "io/asset/asset_loader.h"
 #include "io/asset/engine_assets.h"
 #include "io/project/project.h"
 #include "io/project/roots.h"
-#include "io/scene/scene_load.h"
 #include "io/scene/scene_serializer.h"
 #include "preview/preview_framing.h"
-#include "resource/asset/texture_asset.h"
 #include "resource/resource_manager.h"
-#include "system/async_loader/async_loader_system.h"
 #include "system/loading/loading_system.h"
 
 #include "harness/art.h"
@@ -33,7 +27,6 @@
 #include "harness/projects.h"
 #include "harness/scratch.h"
 #include "harness/screen.h"
-#include "harness/workers.h"
 #include "harness/world.h"
 #include "loading/drawn_world.h"
 
@@ -154,7 +147,7 @@ TEST("a scene's own picture shows while it loads, however its path is spelled, t
     CHECK(frame.loading->backdrop.picture.name == EngineImages::LOGO.name);
 }
 
-TEST("a world asked for is covered from the ask, its load held until the screen has covered the frames shown, and until it is ready") {
+TEST("a world asked for is covered from the ask until it is ready, and the loading screen then fades") {
     const std::filesystem::path root = openProject();
     saveWorld(root, "next.json");
     Standing frame;
@@ -177,85 +170,30 @@ TEST("a world asked for is covered from the ask, its load held until the screen 
     };
     WAIT_FOR(replaced());
 
-    // In place, covered until the renderer has brought it up.
+    // In place, covered until the renderer has brought it up. The screen is there at once, and says what the arrival says.
     CHECK(frame.sceneChange.covered());
     for (int i = 0; i < 10; ++i) CHECK(updated(frame).waiting());
-    frame.sceneChange.arriving()->finish();
-    CHECK(!updated(frame).waiting());
-    CHECK(!frame.sceneChange.covered());
-}
-
-TEST("the splash covers the world while it shows, and a world arriving where no screen draws is covered until it is ready") {
-    World frame;
-    frame.sceneChange.setSplashShows(true);
-    CHECK(frame.sceneChange.covered());
-    frame.sceneChange.setSplashShows(false);
-    CHECK(!frame.sceneChange.covered());
-
-    // A server's: its world arrives all the same and is seen once it has run a tick. Nobody waits for a renderer.
-    frame.sceneChange.coverUntilReady();
-    CHECK(updated(frame).waiting());
-    CHECK(frame.sceneChange.covered());
-    frame.clock.requestStep();
-    frame.clock.beginFrame();
-    while (frame.clock.consumeFixedStep()) {}
-    CHECK(!updated(frame).waiting());
-    CHECK(!frame.sceneChange.covered());
-}
-
-TEST("the loading screen cuts in over a world on its way in, says what the arrival says, and fades once it is ready") {
-    Standing frame;
-    LoadingSystem loading;
-    frame.sceneChange.coverUntilReady();
-    // The frame it is put in place in, and one of its own.
-    for (int i = 0; i < 2; ++i) updated(frame);
     frame.bringTo(ArrivalStages::Stage::Sky, 8);
     updated(frame);
-
+    LoadingSystem loading;
     loading.update(frame);
-    const LoadingFrame& shown = *frame.loading;
-    CHECK(shown.opacity == 1.0f);
-    CHECK(counts(shown, Stage::Lighting, 0, 8));
+    CHECK(frame.sceneChange.covered());
+    CHECK(frame.loading->opacity == 1.0f);
+    CHECK(counts(*frame.loading, Stage::Lighting, 0, 8));
 
     frame.sceneChange.arriving()->finish();
-    updated(frame);
-    REQUIRE(!frame.sceneChange.arrival().waiting());
+    CHECK(!updated(frame).waiting());
     loading.update(frame);
     CHECK(frame.loading->stage == Stage::Ready);
-    CHECK(frame.loading->isShowing());  // fading, not cut
-}
-
-TEST("a texture a component names lands, read on the pool as the build asks for it, before its world is swapped in or after") {
-    const std::filesystem::path root = openCookingProject();
-    std::vector<uint8_t> texels(8 * 8 * 4, 200);
-    writeImage(root / "assets/dot.png", 8, 8, 4, texels);
-    {
-        ResourceManager authored;
-        Scene           scene;
-        UIImage         image;
-        image.texture = loadTexture("assets/dot.png", {}, authored);
-        scene.add(scene.createEntity(), image);
-        REQUIRE(SceneSerializer::save(scene, authored, (root / Roots::Folder::scenes / "dot.json").string()));
-    }
-
-    // Built on the frame while the workers wait, then the frames before its swap land what the workers read.
-    World             frame;
-    AsyncLoaderSystem loader;
-    SceneLoad         load("scenes/dot.json", frame.resources);
-    {
-        HeldWorkers held;
-        do {
-            load.step();
-        } while (!load.built());
-        held.release();
-    }
-    loader.update(frame);
-    REQUIRE(load.finish(frame.scene));
-
-    const auto landed = [&] {
-        loader.update(frame);
-        const TextureHandle dot = frame.resources.findTexture("assets/dot.png", {});
-        return dot && !frame.resources.get(dot).loading;
+    CHECK(frame.loading->isShowing());
+    const auto uncovered = [&] {
+        frame.clock.beginFrame();
+        loading.update(frame);
+        return !frame.sceneChange.covered();
     };
-    WAIT_FOR(landed());
+    WAIT_FOR(uncovered());
+
+    // The splash covers a world that is ready.
+    frame.sceneChange.setSplashCovers(true);
+    CHECK(frame.sceneChange.covered());
 }

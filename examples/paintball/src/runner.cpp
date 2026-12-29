@@ -2,9 +2,9 @@
 
 #include <string>
 
-#include "base/math/damp.h"
 #include "base/math/rotation.h"
 #include "ecs/component/animation/animation_end.h"
+#include "ecs/component/physics/character_eye.h"
 #include "ecs/component/physics/stance.h"
 #include "ecs/component/render/follow_camera.h"
 #include "ecs/component/render/mesh.h"
@@ -19,8 +19,6 @@ using namespace Vkm::Engine;
 namespace Paintball {
 
 namespace {
-
-constexpr float EYE_TIME = 0.12f;  ///< Seconds after which the eye has a tenth of the way to a new height left.
 
 // The one of the three that @p stance takes.
 float inStance(Stance stance, float standing, float crouched, float prone) {
@@ -39,9 +37,9 @@ glm::quat level(const glm::quat& view) {
 
 void Runner::onStart() {
     m_eye = findPart(EYE);
-    if (const Transform* eye = tryGet<Transform>(m_eye)) m_standingEye = eye->position.y;
+    if (const CharacterEye* eye = tryGet<CharacterEye>(m_eye)) m_crouchTime = eye->easeTime;
     // Every end gives it, so the first snapshot finds it here.
-    getOrAdd<Moves>().eye = m_standingEye;
+    getOrAdd<Moves>();
     // With no fade, so that the first picture has it.
     overlayPose(hold, 0.0f);
 
@@ -58,8 +56,7 @@ void Runner::onUpdate(float) {
     // Not in a tick: one that runs again takes back the marker that it puts in view.
     if (isMine() && !m_viewTaken) takeView();
     const CharacterController* walk = tryGet<CharacterController>();
-    Transform* eye = tryGet<Transform>(m_eye);
-    if (!walk || !eye) return;
+    if (!walk) return;
     // At every end, as the stance and the coast travel.
     if (walk->sliding() && !m_sliding) playSound(skid);
     m_sliding = walk->sliding();
@@ -67,8 +64,6 @@ void Runner::onUpdate(float) {
     const Moves* moves  = tryGet<Moves>();
     const bool settling = moves && worldTime() < moves->steadyAt;
     pose(*walk, settling ? proneTime : DEFAULT_FADE);
-    // As the engine draws a body, from its last tick on as the next would carry it.
-    if (moves) eye->position.y = eyeHeight(*walk) + eyeAfter(*walk, *moves, clock().secondsPastTick()).gap;
     // A choice is said once, as a message. The server answers in the replicated Player.
     for (const PaintColor paint : PAINTS) {
         if (!isMine() || !pressed(std::string("Paint/") + Reflect::enumName(paint))) continue;
@@ -77,7 +72,7 @@ void Runner::onUpdate(float) {
     }
 }
 
-void Runner::onFixedUpdate(float dt) {
+void Runner::onFixedUpdate(float) {
     CharacterController* walk = tryGet<CharacterController>();
     const Rigidbody* body = tryGet<Rigidbody>();
     Moves* moves = tryGet<Moves>();
@@ -88,9 +83,6 @@ void Runner::onFixedUpdate(float dt) {
     moves->prone = prone;
     // The rest runs from a slide's end.
     if (walk->sliding()) moves->slideReady = now + slideRest;
-    const Math::Settling<float> eye = eyeAfter(*walk, *moves, dt);
-    moves->eye      = eyeHeight(*walk) + eye.gap;
-    moves->eyeSpeed = eye.speed;
 
     // Out, or outside play, it stands where it is.
     const Player* player = tryGet<Player>();
@@ -110,36 +102,22 @@ void Runner::onFixedUpdate(float dt) {
     walk->moveInput      = way * (free ? speed : 0.0f);
     walk->jumpRequested  = free && pressed("Jump") && !prone;
     get<Transform>().rotation = level(command().view);
-}
 
-glm::vec3 Runner::eyeAtTick() {
-    const Transform* part = tryGet<Transform>(m_eye);
-    const Moves* moves = tryGet<Moves>();
-    glm::vec3 at = worldPosition(m_eye);
-    if (part && moves) at.y += moves->eye - part->position.y;
-    return at;
-}
-
-float Runner::eyeHeight(const CharacterController& walk) const {
-    return walk.sliding() ? slideEye : inStance(walk.stance, m_standingEye, crouchedEye, proneEye);
-}
-
-Math::Settling<float> Runner::eyeAfter(const CharacterController& walk, const Moves& moves, float seconds) const {
     // Getting down or up, the eye takes as long as the body.
-    const float easing = worldTime() < moves.steadyAt ? proneTime : EYE_TIME;
-    return Math::settled(Math::Settling<float>{moves.eye - eyeHeight(walk), moves.eyeSpeed}, Math::TENTH_LEFT / easing, seconds);
+    if (CharacterEye* eye = tryGet<CharacterEye>(m_eye)) {
+        const bool slow = prone || lying || now < moves->steadyAt;
+        eye->easeTime = slow ? proneTime : m_crouchTime;
+        eye->drop     = walk->sliding() ? slideDrop : 0.0f;
+    }
 }
 
 // Every end poses the body by its speed and stance, with the marker in its arms. One that is out takes the hit, then stands with a hand up.
 void Runner::pose(const CharacterController& walk, float fade) {
     const Player* player = tryGet<Player>();
-    const Animator* animator = tryGet<Animator>(findPartWith<Animator>());
-    const bool out    = player && player->state == PlayerState::Out;
-    const bool bare   = out || walk.stance == Stance::Prone;
-    const bool struck = out && animator && animator->clip != handUp && animator->ended != putOut;
+    const bool out  = player && player->state == PlayerState::Out;
+    const bool bare = out || walk.stance == Stance::Prone;
     overlayPose(bare ? AnimationClipHandle{} : AnimationClipHandle{hold}, fade);
-    if (struck)              playAnimation(putOut, fade, AnimationEnd::Hold);
-    else if (out)            playAnimation(handUp, fade);
+    if (out)                 playAnimationThen(putOut, handUp, fade);
     else if (walk.sliding()) playAnimation(slide, fade, AnimationEnd::Hold);
     else if (walk.airborne)  playAnimation(fall, fade);
     else                     playBySpeed(walk.measuredSpeed, walk.stance, fade);

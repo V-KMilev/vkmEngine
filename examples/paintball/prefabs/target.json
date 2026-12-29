@@ -84,6 +84,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/planks.material",
           "mesh": "assets/models/target/target.gltf:mesh3",
           "movable": false,
@@ -276,6 +281,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/target_hinge.material",
           "mesh": "assets/models/target/target.gltf:mesh4",
           "movable": false,
@@ -310,6 +320,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/target_face.material",
           "mesh": "assets/models/target/target.gltf:mesh0",
           "movable": true,
@@ -344,6 +359,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/plywood.material",
           "mesh": "assets/models/target/target.gltf:mesh1",
           "movable": true,
@@ -378,6 +398,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/target_hinge.material",
           "mesh": "assets/models/target/target.gltf:mesh2",
           "movable": true,

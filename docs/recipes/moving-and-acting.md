@@ -31,10 +31,10 @@ if (auto ray = pointerRay())
 
 ## Shoot, or see whether something is in the way
 
-`cast` finds the first thing that a line meets. It passes over the entity that asks, or over the one that its `QueryFilter` says to `ignore`, such as the player who holds the gun ([Queries](../physics/using.md#queries)):
+`cast` finds the first thing that a line meets, past the entity that asks, or the one that its `QueryFilter` says to `ignore`, such as who holds the gun ([Queries](../physics/using.md#queries)). [`push`](../physics/using.md#pushing) moves it as the shot would:
 
 ```cpp
-if (auto hit = cast(eye, forward, range)) damage(hit->entity);
+if (auto hit = cast(eye, forward, range)) push(hit->entity, forward * power, hit->point);
 ```
 
 ## Make a prefab appear

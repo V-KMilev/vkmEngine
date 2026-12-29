@@ -45,7 +45,7 @@ struct Toast {
  */
 class Toasts {
     public:
-        static constexpr size_t MAX_SHOWN       = 3;  ///< A newer one takes the place of the oldest that is no error, or of the oldest.
+        static constexpr size_t MAX_SHOWN       = 3;  ///< Past it the oldest that is no error goes, and the oldest error only for a newer error.
         static constexpr float  ERROR_SECONDS   = std::numeric_limits<float>::infinity();
         static constexpr float  WARNING_SECONDS = 4.0f;
         static constexpr float  INFO_SECONDS    = 2.5f;

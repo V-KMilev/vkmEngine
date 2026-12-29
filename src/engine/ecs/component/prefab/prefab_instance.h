@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "ecs/held_json.h"
+
 namespace Vkm::Engine {
 
 /**
@@ -12,8 +14,8 @@ namespace Vkm::Engine {
 struct PrefabOverride {
     uint32_t    uid = 0;    ///< PrefabEntity::uid of the entity.
     std::string component;  ///< Its name in the file, e.g. "Light".
-    std::string field;      ///< Its name in that component, e.g. "intensity".
-    std::string value;      ///< As JSON text.
+    std::string field;      ///< Its name in that component, e.g. "intensity". A behavior's has the type before it, e.g. "Lever.door", or "Lever#2.door" on the entity's second Lever.
+    HeldJson    value;
 };
 
 /**

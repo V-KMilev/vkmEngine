@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -17,6 +19,7 @@
 
 #include "vkm_log/logger.h"
 
+#include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/asset_names.h"
 #include "io/asset/material_file.h"
@@ -50,9 +53,11 @@ constexpr const char* NO_SLOT = "a material has no such map";
 constexpr const char* FOR_DX  = "a normal map for DirectX, whose green points the other way";
 constexpr const char* RMA     = "packed as RMA; repack it as ORM, or split its channels";
 
-// Of two images for one map, the one with the earlier word is taken.
+// Of two images of a set for one map, the one with the earlier word is taken.
 constexpr MapWord MAP_WORDS[] = {
     {"color",                        &FolderMaps::albedo},
+    {"basecolor",                    &FolderMaps::albedo},
+    {"base_color",                   &FolderMaps::albedo},
     {"albedo",                       &FolderMaps::albedo},
     {"diffuse",                      &FolderMaps::albedo},
     {"diff",                         &FolderMaps::albedo},
@@ -72,6 +77,8 @@ constexpr MapWord MAP_WORDS[] = {
     {"metallic_roughness",           &FolderMaps::metallicRoughness},
     {"ao",                           &FolderMaps::ao},
     {"occlusion",                    &FolderMaps::ao},
+    {"ambientocclusion",             &FolderMaps::ao},
+    {"ambient_occlusion",            &FolderMaps::ao},
     {"emission",                     &FolderMaps::emission},
     {"emissive",                     &FolderMaps::emission},
     {"emit",                         &FolderMaps::emission},
@@ -90,10 +97,13 @@ constexpr MapWord MAP_WORDS[] = {
 };
 
 struct FolderImage {
-    std::string    file;                 ///< Relative to the project.
-    const MapWord* says      = nullptr;  ///< Null when its name has none of the words.
-    size_t         setLength = 0;        ///< Of what stands before that word: the name of its set.
+    std::string    file;            ///< Relative to the project.
+    std::string    stem;            ///< Of the file's name, in lower case.
+    const MapWord* says = nullptr;  ///< Null when its name has none of the words.
+    std::string    set;             ///< What stands before that word, such as "lamp_glass".
 };
+
+using ImageSets = std::map<std::string, std::vector<FolderImage>>;
 
 // Where the word ends the last time that a name has it, or 0. A word of up to three letters must stand alone, because "orm" and "rma" are also inside "normal".
 size_t endOf(std::string_view word, std::string_view name) {
@@ -124,28 +134,59 @@ const MapWord* wordIn(const std::string& name) {
     return last;
 }
 
+std::string setIn(const std::string& name, const MapWord& says) {
+    const std::string before = name.substr(0, endOf(says.word, name) - says.word.size());
+    return before.substr(0, before.find_last_not_of(" _-.") + 1);
+}
+
+bool areForOneMap(const FolderImage& a, const FolderImage& b) {
+    return a.says && b.says && a.says->map && a.says->map == b.says->map;
+}
+
+// A picture of the whole material is called as its set is, and that name can hold a word too: "metal01" beside "metal01_metalness".
+void forgetPicturesOfSets(std::vector<FolderImage>& images) {
+    for (FolderImage& image : images) {
+        const bool isOfSet = std::any_of(images.begin(), images.end(), [&](const FolderImage& other) {
+            return areForOneMap(image, other) && other.set.rfind(image.stem, 0) == 0;
+        });
+        if (isOfSet) image.says = nullptr;
+    }
+}
+
 // Sorted, so that the result does not depend on the order in which the folder returns its files.
 std::vector<FolderImage> imagesIn(const std::string& folderRef) {
     const std::filesystem::path folder = Roots::resolveProjectPath(folderRef);
     std::vector<FolderImage> images;
-    std::error_code ec;
-    if (!std::filesystem::is_directory(folder, ec)) return images;
     const std::optional<std::vector<std::filesystem::path>> files = listFiles(folder, Walk::Folder);
     if (!files) return images;
     for (const std::filesystem::path& file : *files) {
         const std::string extension = lowercaseExtension(file);
         const auto image = std::find(IMAGE_EXTENSIONS.begin(), IMAGE_EXTENSIONS.end(), extension);
         if (image == IMAGE_EXTENSIONS.end()) continue;
-        const std::string name = lowercase(file.stem().string());
-        const MapWord*    says = wordIn(name);
-        const size_t setLength = says ? endOf(says->word, name) - says->word.size() : 0;
-        images.push_back({Roots::toProjectRelative(file.string()), says, setLength});
+        const std::string stem = lowercase(file.stem().string());
+        const MapWord*    says = wordIn(stem);
+        images.push_back({Roots::toProjectRelative(file.string()), stem, says, says ? setIn(stem, *says) : ""});
     }
-    // A folder can hold two sets, such as "lamp" and "lamp_glass". The one with the shorter name goes first, so that each map that both have comes from it.
-    std::stable_sort(images.begin(), images.end(), [](const FolderImage& a, const FolderImage& b) {
-        return a.setLength < b.setLength;
-    });
+    forgetPicturesOfSets(images);
     return images;
+}
+
+bool hasSeveralSets(const std::vector<FolderImage>& images) {
+    return std::any_of(images.begin(), images.end(), [&](const FolderImage& image) {
+        return std::any_of(images.begin(), images.end(), [&](const FolderImage& other) {
+            return areForOneMap(image, other) && image.set != other.set;
+        });
+    });
+}
+
+// Each image that is for a map, under the name of its set. A folder of one set has it under no name, because what stands before the words can vary within a set.
+ImageSets setsOf(const std::vector<FolderImage>& images) {
+    const bool several = hasSeveralSets(images);
+    ImageSets sets;
+    for (const FolderImage& image : images) {
+        if (image.says && image.says->map) sets[several ? image.set : ""].push_back(image);
+    }
+    return sets;
 }
 
 FolderMaps findMaps(const std::vector<FolderImage>& images) {
@@ -189,17 +230,20 @@ nlohmann::json documentOf(const FolderMaps& maps) {
     return document;
 }
 
-std::string materialFileOf(const std::string& folderRef) {
-    return folderRef + std::string(MATERIAL_EXTENSION);
+// Beside the folder for the set without a name, and in it for the others.
+std::string materialFileOf(const std::string& folderRef, const std::string& set) {
+    return folderRef + (set.empty() ? "" : "/" + set) + std::string(MATERIAL_EXTENSION);
 }
 
-// Each image that no map of the material names, with the reason.
-std::string leftOutOf(const nlohmann::json& document, const std::vector<FolderImage>& images) {
-    const auto named = materialMaps(document);
+// Each image that none of the materials has as a map, with the reason.
+std::string leftOutOf(const std::vector<nlohmann::json>& documents, const std::vector<FolderImage>& images) {
+    std::set<std::string> taken;
+    for (const nlohmann::json& document : documents) {
+        for (const auto& map : materialMaps(document)) taken.insert(map.first);
+    }
     std::string leftOut;
     for (const FolderImage& image : images) {
-        const auto isIts = [&](const auto& map) { return map.first == image.file; };
-        if (std::any_of(named.begin(), named.end(), isIts)) continue;
+        if (taken.count(image.file) > 0) continue;
         const char* why = !image.says ? "its name says no map"
             : !image.says->map ? image.says->why
             : "another image has its map";
@@ -209,43 +253,50 @@ std::string leftOutOf(const nlohmann::json& document, const std::vector<FolderIm
     return leftOut;
 }
 
-MaterialHandle buildFolderMaterial(const std::string& folderRef, ResourceManager& resourceManager) {
-    const std::string name = materialFileOf(folderRef);
-    const std::vector<FolderImage> images = imagesIn(folderRef);
-    const nlohmann::json document = documentOf(findMaps(images));
-
-    const std::string leftOut = leftOutOf(document, images);
-    if (!leftOut.empty()) LOG_WARNING("Left out of material '%s': %s", name.c_str(), leftOut.c_str());
-    if (!document.contains(MATERIAL_MAPS_KEY)) {
-        LOG_ERROR("No image in '%s' is named for a map, such as color, normal or roughness", folderRef.c_str());
-        return MaterialHandle{};
-    }
-
-    std::array<TextureHandle, MATERIAL_MAP_COUNT> loaded{};
+MaterialHandle addMaterial(
+    const nlohmann::json& document,
+    const std::string& name,
+    ResourceManager& resourceManager
+) {
+    if (const MaterialHandle loaded = resourceManager.findByName<MaterialAsset>(name)) return loaded;
+    // A second version beside the file would only be refused by Save.
+    if (canRead(AssetFolder::project(), name)) return loadAsset<MaterialAsset>(name, resourceManager);
+    std::array<TextureHandle, MATERIAL_MAP_COUNT> maps{};
     const auto named = materialMaps(document);
-    for (size_t i = 0; i < loaded.size(); ++i) {
+    for (size_t i = 0; i < maps.size(); ++i) {
         if (named[i].first.empty()) continue;
-        loaded[i] = loadTexture(named[i].first, named[i].second, resourceManager);
+        maps[i] = loadTexture(named[i].first, named[i].second, resourceManager);
     }
-    return resourceManager.add(materialFromJson(document, name, loaded, resourceManager), name);
+    return resourceManager.add(materialFromJson(document, name, maps, resourceManager), name);
 }
 
 } // namespace
 
-MaterialHandle loadMaterialFromFolder(const std::string& folderPath, ResourceManager& resourceManager) {
+std::vector<MaterialHandle> loadMaterialsFromFolder(const std::string& folderPath, ResourceManager& resourceManager) {
     // Relative to the project first, so that one folder never becomes two materials.
     const std::string ref = Roots::toProjectRelative(folderPath);
-    if (MaterialHandle loaded = resourceManager.findByName<MaterialAsset>(materialFileOf(ref))) return loaded;
-
     std::error_code ec;
-    if (!std::filesystem::exists(Roots::resolveProjectPath(ref), ec)) {
+    if (!std::filesystem::is_directory(Roots::resolveProjectPath(ref), ec)) {
         LOG_ERROR("Material folder not found: '%s'", ref.c_str());
-        return MaterialHandle{};
+        return {};
     }
 
-    LOG_INFO("Loading material from folder: '%s'", ref.c_str());
+    const std::vector<FolderImage> images = imagesIn(ref);
+    std::vector<nlohmann::json> documents;
+    std::vector<MaterialHandle> materials;
+    for (const auto& [set, setImages] : setsOf(images)) {
+        const std::string name = materialFileOf(ref, set);
+        LOG_INFO("Loading material '%s' from the images in '%s'", name.c_str(), ref.c_str());
+        documents.push_back(documentOf(findMaps(setImages)));
+        if (const MaterialHandle material = addMaterial(documents.back(), name, resourceManager)) materials.push_back(material);
+    }
 
-    return buildFolderMaterial(ref, resourceManager);
+    const std::string leftOut = leftOutOf(documents, images);
+    if (!leftOut.empty()) LOG_WARNING("Images of '%s' that no material has: %s", ref.c_str(), leftOut.c_str());
+    if (documents.empty()) {
+        LOG_ERROR("No image in '%s' is named for a map, such as color, normal or roughness", ref.c_str());
+    }
+    return materials;
 }
 
 } // namespace Vkm::Engine

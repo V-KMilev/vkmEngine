@@ -79,9 +79,11 @@ struct Walk {
 
 } // namespace
 
-TEST("a character's step plays the sound of what it stands on, or of what that hangs from, at its place, no two alike, and softer crouched") {
+TEST("a character's steps and landings sound like the ground, no two steps alike, and a step is softer crouched") {
     Walk walk;
-    Footsteps& steps = walk.world.scene.get<Footsteps>(walk.character);
+    Scene& scene = walk.world.scene;
+    Footsteps& steps = scene.get<Footsteps>(walk.character);
+    CharacterController& controller = scene.get<CharacterController>(walk.character);
     walk.pass("footstep");
     walk.pass("footstep");
     walk.pass("swing");
@@ -97,45 +99,36 @@ TEST("a character's step plays the sound of what it stands on, or of what that h
     CHECK(walk.heard[0].params.pitch != walk.heard[1].params.pitch);
 
     walk.heard.clear();
-    steps.spread = 0.0f;
-    walk.world.scene.get<CharacterController>(walk.character).stance = Stance::Crouched;
+    const EntityId stone = walk.add();
+    scene.add(stone, GroundSound{walk.land, walk.step});
+    walk.world.events.emit(LandingEvent{walk.character, stone, 4.0f});
+    REQUIRE(walk.heard.size() == 1);
+    CHECK(walk.heard[0].clip == walk.step);
+    CHECK(walk.heard[0].params.volume == steps.volume);
+    CHECK(walk.heard[0].params.pitch == 1.0f);
+
+    walk.heard.clear();
+    steps.spread      = 0.0f;
+    controller.stance = Stance::Crouched;
     walk.pass("footstep");
     REQUIRE(walk.heard.size() == 1);
     CHECK(walk.heard[0].params.volume == steps.crouchedVolume);
     CHECK(walk.heard[0].params.pitch == 1.0f);
-}
 
-TEST("a landing plays the landing of the ground it says, at the character's own loudness") {
-    Walk walk;
-    const EntityId stone = walk.add();
-    walk.world.scene.add(stone, GroundSound{walk.land, walk.step});
-
-    walk.world.events.emit(LandingEvent{walk.character, stone, 4.0f});
-
-    REQUIRE(walk.heard.size() == 1);
-    CHECK(walk.heard[0].clip == walk.step);
-    CHECK(walk.heard[0].params.volume == walk.world.scene.get<Footsteps>(walk.character).volume);
-    CHECK(walk.heard[0].params.pitch == 1.0f);
-}
-
-TEST("a step is silent in the air, on a ground without a sound or a clip, and for a character without Footsteps") {
-    Walk walk;
-    Scene& scene = walk.world.scene;
-    CharacterController& controller = scene.get<CharacterController>(walk.character);
-
-    controller.groundEntity = {};
-    walk.pass("footstep");
-    const EntityId bare = walk.add();
-    controller.groundEntity = bare;
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, bare, 4.0f});
-    scene.add(bare, GroundSound{});
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, bare, 4.0f});
-    controller.groundEntity = walk.plank;
+    // Silent in the air, on a ground without a sound or without a clip, and without Footsteps.
+    walk.heard.clear();
+    const auto heardOn = [&](EntityId ground) {
+        controller.groundEntity = ground;
+        walk.pass("footstep");
+        walk.world.events.emit(LandingEvent{walk.character, ground, 4.0f});
+        return walk.heard.size();
+    };
+    const EntityId bare   = walk.add();
+    const EntityId silent = walk.add();
+    scene.add(silent, GroundSound{});
+    CHECK(heardOn({}) == 0u);
+    CHECK(heardOn(bare) == 0u);
+    CHECK(heardOn(silent) == 0u);
     scene.remove<Footsteps>(walk.character);
-    walk.pass("footstep");
-    walk.world.events.emit(LandingEvent{walk.character, walk.plank, 4.0f});
-
-    CHECK(walk.heard.empty());
+    CHECK(heardOn(walk.plank) == 0u);
 }

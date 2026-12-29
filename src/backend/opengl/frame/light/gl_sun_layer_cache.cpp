@@ -12,7 +12,7 @@
 #include "base/math/axes.h"
 #include "frame/light/gl_caster_look.h"
 #include "frame/light/gl_shadow_shape.h"
-#include "ecs/component/render/lod.h"
+#include "resource/asset/mesh_asset.h"
 #include "system/render/render_view.h"
 
 namespace Vkm::Engine {
@@ -286,7 +286,7 @@ void GLSunLayerCache::addRect(
                 static_cast<uint32_t>(xEnd - x),
                 static_cast<uint32_t>(yEnd - y)
             };
-            SunLayerJob job{glm::mat4(over * grid), place, cascade, LOD::distanceSpanning(layer.texel), {}};
+            SunLayerJob job{glm::mat4(over * grid), place, cascade, MeshAsset::distanceSpanning(layer.texel), {}};
             for (const GridRect& run : stale) {
                 const glm::ivec2 from = glm::max(run.from, glm::ivec2(x, y));
                 const glm::ivec2 to   = glm::min(run.to, glm::ivec2(xEnd, yEnd));

@@ -3,8 +3,6 @@
 #include <array>
 #include <cstddef>
 
-#include <glm/glm.hpp>
-
 #include "base/container/storage_index.h"
 #include "ecs/entity.h"
 #include "editor_icon.h"
@@ -13,6 +11,7 @@
 namespace Vkm::Engine {
 
 struct EditorCoreContext;
+struct ViewAim;
 
 namespace EditorActions {
 
@@ -22,7 +21,7 @@ enum class EntityKind {
     DirectionalLight, PointLight, SpotLight, ReflectionProbe, IrradianceVolume,
     Cube, Sphere, Plane, Cone, Pyramid, Triangle,
     Character, StaticBody, Trigger,
-    ParticleEmitter, Decal,
+    ParticleEmitter, Decal, Campfire, Torch, Smoke, Explosion,
     AudioSource, AudioListener,
     UICanvas, UIPanel, UIScrollView, UIText, UIButton, UISlider, UIToggle, UIChoice, UITextField,
     Terrain, Water, Sea,
@@ -43,7 +42,7 @@ struct EntityKindRow {
     EditorIcon  icon;
     CreateGroup group;
     const char* tip;    ///< The tooltip of the item, or null.
-    MakeEntity  build;  ///< Makes the entity with its components and children.
+    MakeEntity  build;  ///< Makes the entity with its components and children. Null, with a toast, when it could not.
 };
 
 /// The rows of all kinds, indexed by EntityKind.
@@ -56,13 +55,13 @@ const std::array<EntityKindRow, static_cast<size_t>(EntityKind::Count)>& entityK
  *
  * @param ec     The frame.
  * @param kind   The kind to make.
- * @param parent The parent. With none, a UI element goes under the selected canvas or element, or else under the scene's first canvas that shows, which is made when there is none. The rest goes to the top of the scene.
- * @return The new entity, or null with a toast when @p parent is in a prefab instance.
+ * @param parent The parent. With none, a UI element goes under the selected canvas or element, or else under the first canvas that shows and is in no prefab instance, which is made when there is none. The rest goes to the top of the scene.
+ * @return The new entity, or null with a toast when an effect's prefab could not be built.
  */
 EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = {});
 
 /**
- * @brief Whether createFromAsset() makes an entity from an asset of @p type.
+ * @brief Whether placeAsset() makes an entity from an asset of @p type.
  *
  * @param type The asset's kind.
  * @return True for a mesh, a sound and a terrain.
@@ -70,15 +69,15 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent = 
 bool makesEntity(AssetType type);
 
 /**
- * @brief Make an entity from an asset and select it, as one undo step.
+ * @brief Make an entity from an asset where @p aim looks and select it, as one undo step.
  *
  * @param ec   The frame.
  * @param type The asset's kind.
  * @param key  The asset handle's key.
- * @param at   The entity's position in the world. A terrain stays at the origin.
+ * @param aim  Where it goes (ViewPlacement::place). A terrain stays at the origin.
  * @return The new entity, or null when makesEntity() refuses the kind or the asset is not loaded.
  */
-EntityId createFromAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const glm::vec3& at);
+EntityId placeAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, const ViewAim& aim);
 
 } // namespace EditorActions
 

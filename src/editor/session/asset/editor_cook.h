@@ -55,7 +55,7 @@ class EditorCook {
         EditorCook() = default;
 
         /**
-         * @brief Waits for the job that is running, and ends an unwrap.
+         * @brief Waits for the job that is running, ends a look and an unwrap early, and saves the table of the assets.
          *
          * The jobs behind it are given up, and the log names them.
          */
@@ -123,7 +123,11 @@ class EditorCook {
         };
 
     private:
-        /// The loop of the thread.
+        /**
+         * @brief The loop of the thread.
+         *
+         * First it deletes what a killed program left half written among the project's files and the editor's own (WholeFileWrite::removeLeftovers).
+         */
         void run();
 
         /// Run what the finished jobs left for the main thread, in order.
@@ -173,10 +177,10 @@ class EditorCook {
 
     private:
         std::mutex              m_lock;
-        std::condition_variable m_wake;         ///< A job was added, or the object is being destroyed.
-        std::deque<Queued>      m_jobs;         ///< Oldest first.
-        std::vector<Completion> m_completions;  ///< Oldest first.
-        bool                    m_ending = false;
+        std::condition_variable m_wake;           ///< A job was added, or the object is being destroyed.
+        std::deque<Queued>      m_jobs;           ///< Oldest first.
+        std::vector<Completion> m_completions;    ///< Oldest first.
+        std::atomic<bool>       m_ending{false};  ///< Written under m_lock. A look that is running stops at its next file.
         std::thread             m_thread;
 
         // Only for the main thread.

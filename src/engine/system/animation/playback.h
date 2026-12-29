@@ -97,6 +97,15 @@ PlaybackStep advanceHeads(
 PlaybackStep advancePlayback(Animator& animator, float duration, float fromDuration, float simDelta);
 
 /**
+ * @brief Go on to the clip of Animator::crossFadeThen, once the one before it has run out.
+ *
+ * Call it before a tick looks up the clips, as it changes which one plays.
+ *
+ * @param animator Without a next clip, or before its clip has run out, nothing changes.
+ */
+void startNextClip(Animator& animator);
+
+/**
  * @brief How much of its clip's pose an overlay gives the bones @p seconds after the last tick (PoseOverlay::rate).
  *
  * @param overlay As the last tick left it.

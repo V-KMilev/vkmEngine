@@ -233,9 +233,19 @@ RectHandle edgeAt(const PanelRect& rect, ImVec2 p) {
     return RectHandle::None;
 }
 
+bool coversView(const EditorContext& ec, EntityId id) {
+    const UIElement* element = ec.world().tryGet<UIElement>(id);
+    const HostChrome::ViewportRect vp = ec.frame.chrome.viewportIn(ec.frame.window.get());
+    return element && element->screenRect.size.x >= vp.width && element->screenRect.size.y >= vp.height;
+}
+
 // The element of the game's UI that a click selects, or null. A locked one lets the click through.
 EntityId pointedElement(const EditorContext& ec) {
-    const EntityId element = ec.frame.ui ? ec.frame.ui->pointerTarget : EntityId{};
+    if (!ec.frame.ui) return {};
+    EntityId element = ec.frame.ui->pointerTarget;
+    // Not a shade over the whole view, or no double click would reach the scene behind it.
+    const EntityId faint = ec.frame.ui->faintTarget;
+    if (!element && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !coversView(ec, faint)) element = faint;
     return pickable(ec.world(), element, ec.state.document.lockedInView) ? element : EntityId{};
 }
 
@@ -299,15 +309,15 @@ EntityId nearestDrawn(
     EntityId hit{};
     const Visibility& visibility = *ec.frame.visibility;
     for (const uint32_t object : visibility.objects.visible) {
-        float t;
-        if (!Math::rayIntersectsAABB(ray.origin, invDir, visibility.objects.bounds[object], t)) continue;
+        MeshHit at;
+        if (!Math::rayIntersectsAABB(ray.origin, invDir, visibility.objects.bounds[object], at.t)) continue;
 
         const EntityId owner = visibility.entities[object];
         if (!pickable(ec.world(), owner, ec.state.document.lockedInView)) continue;
         const MeshAsset* mesh = ec.frame.resources.tryGet(visibility.objects.draws[object].mesh);
-        if (mesh && !rayHitsDrawnMesh(ray, visibility.objects.models[object], *mesh, t)) continue;
-        if (t < nearest) {
-            nearest = t;
+        if (mesh && !rayHitsDrawnMesh(ray, visibility.objects.models[object], *mesh, at)) continue;
+        if (at.t < nearest) {
+            nearest = at.t;
             hit     = owner;
         }
     }
@@ -369,11 +379,13 @@ void GizmoOverlay::handleViewportPick(EditorContext& ec) {
     if (!ctx.visibility || !ctx.visibility->hasCamera) return;
 
     if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return;
-    if (!ec.input.clickPicks()) return;
-    // This frame's, because the ownership was decided from the last one.
-    if (isGizmoOver() || isGizmoUsing()) return;
+    const EntityId element = pointedElement(ec);
+    // The first click of a double click may have selected a thing whose handle now lies under the pointer.
+    const bool onFaint = element && element == ctx.ui->faintTarget && ec.input.gizmoMayHover();
+    // The gizmo's are this frame's, because the ownership was decided from the last one.
+    if (!onFaint && (!ec.input.clickPicks() || isGizmoOver() || isGizmoUsing())) return;
 
-    if (const EntityId element = pointedElement(ec)) {
+    if (element) {
         clickOn(ec, element);
         return;
     }

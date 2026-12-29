@@ -26,19 +26,19 @@ class Facts(unittest.TestCase):
                 self.assertEqual(re.findall(r"""(?<!\[)["'](?:%s)["']""" % "|".join(PROJECT_FOLDERS), text), [])
                 self.assertEqual([name for name in NAMED_NOWHERE if name in text], [])
 
-    def test_vkm_reads_the_cooks_lines_as_vkmlog_spells_its_levels_and_the_cook_its_category(self):
-        logger = (_vkm.ENGINE / "modules" / "vkmLog" / "vkm_log" / "logger.h").read_text(encoding="utf-8")
-        names = re.search(r"LEVEL_NAMES\[\]\s*=\s*\{([^}]*)\}", logger)
-        self.assertIsNotNone(names, "vkmLog's LEVEL_NAMES")
-        self.assertEqual(project.LEVELS, tuple(re.findall(r'"(\w+)"', names.group(1))))
-        cook = (_vkm.ENGINE / "app" / "cook" / "main.cpp").read_text(encoding="utf-8")
-        category = re.search(r'#define VKM_LOG_CATEGORY "(\w+)"', cook)
-        self.assertIsNotNone(category, "the cook's VKM_LOG_CATEGORY")
-        self.assertEqual(project.COOK_CATEGORY, category.group(1))
-
-    def test_vkm_waits_for_the_line_that_the_server_says_once_it_serves(self):
-        server = (_vkm.ENGINE / "app" / "server" / "main.cpp").read_text(encoding="utf-8")
-        self.assertIn(f'LOG_INFO(\n        "{play.SERVING}', server)
+    def test_what_vkm_states_of_the_engine_is_what_the_engine_states(self):
+        levels = ", ".join(f'"{level}"' for level in project.LEVELS)
+        stop_event = shell.STOP_EVENT.replace("\\", "\\\\")
+        for file, states in (
+            ("app/server/main.cpp", f'LOG_INFO( "{play.SERVING}'),
+            ("app/cook/main.cpp", f'#define VKM_LOG_CATEGORY "{project.COOK_CATEGORY}"'),
+            ("modules/vkmLog/vkm_log/logger.h", f"LEVEL_NAMES[] = {{ {levels} }};"),
+            ("modules/vkmPlatform/vkm_platform/detail/stop_event.h", f'return L"{stop_event}" + std::to_wstring(pid);'),
+            ("src/engine/system/script/module/script_module.cpp", f'symbol("{package.NETWORK_ENTRY}")'),
+            ("src/engine/io/project/project.h", f"MAX_ICON_SIDE = {package.MAX_ICON_SIDE};"),
+        ):
+            with self.subTest(file):
+                self.assertIn(states, " ".join((_vkm.ENGINE / file).read_text(encoding="utf-8").split()))
 
     def test_the_first_pages_name_the_linux_that_a_release_is_built_on(self):
         workflow = (_vkm.ENGINE / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
@@ -46,14 +46,6 @@ class Facts(unittest.TestCase):
         self.assertIsNotNone(built_on, "the runner that builds for Linux")
         for page in ("README.md", "docs/getting-started.md"):
             self.assertIn(f"no older than Ubuntu {built_on.group(1)},", (_vkm.ENGINE / page).read_text(encoding="utf-8"), page)
-
-    def test_vkm_asks_by_the_event_that_a_program_of_the_engines_listens_for_on_windows(self):
-        listens = (_vkm.ENGINE / "modules" / "vkmPlatform" / "vkm_platform" / "detail" / "stop_event.h").read_text(encoding="utf-8")
-        self.assertIn('return L"{}" + std::to_wstring(pid);'.format(shell.STOP_EVENT.replace("\\", "\\\\")), listens)
-
-    def test_the_entry_that_says_a_game_takes_players_is_the_one_the_engine_looks_up(self):
-        loader = (_vkm.ENGINE / "src" / "engine" / "system" / "script" / "module" / "script_module.cpp").read_text(encoding="utf-8")
-        self.assertIn(f'symbol("{package.NETWORK_ENTRY}")', loader)
 
     def test_the_changes_that_gccs_license_names_are_those_of_the_builder_of_the_pinned_gcc_for_windows(self):
         runtime = (_vkm.ENGINE / "cmake" / "compiler_runtime.cmake").read_text(encoding="utf-8")
@@ -89,13 +81,6 @@ class Facts(unittest.TestCase):
         self.assertEqual(len(lists), 6, "the engine's lists of art")
         kept = (_vkm.ENGINE / "templates" / "default" / ".gitattributes").read_text(encoding="utf-8")
         self.assertEqual([kind for kind in re.findall(r'"(\.\w+)"', "".join(lists)) if f"*{kind} filter=lfs" not in kept], [])
-
-    def test_the_largest_side_a_packages_icon_may_have_is_the_engines(self):
-        header = (_vkm.ENGINE / "src" / "engine" / "io" / "project" / "project.h").read_text(encoding="utf-8")
-        side = re.search(r"MAX_ICON_SIDE\s*=\s*(\d+)", header)
-        self.assertIsNotNone(side)
-        self.assertEqual(int(side.group(1)), package.MAX_ICON_SIDE)
-
 
 if __name__ == "__main__":
     _vkm.main()

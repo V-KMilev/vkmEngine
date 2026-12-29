@@ -27,41 +27,7 @@
 using namespace Vkm::Engine;
 using namespace Vkm::Test;
 
-TEST("a pond moved by the waves is drawn whole: no pixel of it lost between its depth and its color") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    MaterialAsset optics;
-    optics.albedo          = {0.1f, 0.3f, 0.35f, 1.0f};
-    optics.roughness       = 0.05f;
-    optics.ior             = 1.33f;
-    const EntityId pond = place(
-        scene,
-        screen.resources().add(engineShape(EngineShapes::PLANE), "test:pond"),
-        screen.resources().add(std::move(optics), "test:water"),
-        glm::vec3(0.0f),
-        glm::vec3(30.0f, 1.0f, 30.0f)
-    );
-    Water water;
-    water.waves   = 1.0f;
-    water.ripples = 1.0f;
-    water.depth   = 0.0f;
-    scene.add(pond, water);
-    scene.environment().waves.shape.windSpeed = 12.0f;
-    addSun(scene);
-    addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
-
-    const Picture frame = screen.shot();
-
-    // The pond fills the frame's lower half; a pixel its color pass dropped stays black.
-    int lost = 0;
-    for (uint32_t y = HEIGHT / 2 + 20; y < HEIGHT; ++y) {
-        for (uint32_t x = 0; x < WIDTH; ++x) lost += luminance(frame.at(x, y)) < 6.0f;
-    }
-    CHECK(lit(frame) > 0.95f);
-    CHECK(lost == 0);
-}
-
-TEST("a sea on a plane of two triangles is drawn with its waves: water taking them lays its own grid, as fine as they ask") {
+TEST("water that takes the waves is drawn whole and with them, however coarse its mesh") {
     // The engine's plane, a meter across, stretched 30: its four corners alone would draw a flat sheet.
     Screen screen;
     Scene& scene = screen.scene();
@@ -76,25 +42,37 @@ TEST("a sea on a plane of two triangles is drawn with its waves: water taking th
         glm::vec3(0.0f),
         glm::vec3(30.0f, 1.0f, 30.0f)
     );
-    // The waves alone: no ripples, so what shows is the surface the vertices make.
     Water water;
     water.waves   = 1.0f;
-    water.ripples = 0.0f;
+    water.ripples = 1.0f;
     water.depth   = 0.0f;
     scene.add(sea, water);
     scene.environment().waves.shape.windSpeed = 12.0f;
     addSun(scene);
     addEye(scene, {0.0f, 2.5f, 12.0f}, {0.0f, 0.0f, 0.0f});
 
-    // The same sheet taking no waves, which draws its two triangles flat.
-    const std::vector<Picture> frames = screen.shots({[&] { scene.get<Water>(sea).waves = 0.0f; }});
-    REQUIRE(frames.size() == 2);
+    const std::vector<Picture> frames = screen.shots({
+        // The waves alone: no ripples, so what shows is the surface the vertices make.
+        [&] { scene.get<Water>(sea).ripples = 0.0f; },
+        // The same sheet taking no waves, which draws its two triangles flat.
+        [&] { scene.get<Water>(sea).waves = 0.0f; },
+    });
+    REQUIRE(frames.size() == 3u);
+
+    // The water fills the frame's lower half; a pixel its color pass dropped stays black.
+    constexpr uint32_t TOP = HEIGHT / 2 + 20;
+    int lost = 0;
+    for (uint32_t y = TOP; y < HEIGHT; ++y) {
+        for (uint32_t x = 0; x < WIDTH; ++x) lost += luminance(frames[0].at(x, y)) < 6.0f;
+    }
+    CHECK(lost == 0);
+    for (size_t i = 0; i < 2; ++i) CHECK(lit(frames[i]) > 0.95f);
 
     // The brightness spread along the rows of the frame's lower half. A flat sheet changes only down the frame, so waves show as spread along a row.
     const auto spread = [](const Picture& frame) {
         double squares = 0.0;
         int count = 0;
-        for (uint32_t y = HEIGHT / 2 + 20; y < HEIGHT; ++y) {
+        for (uint32_t y = TOP; y < HEIGHT; ++y) {
             double sum = 0.0;
             for (uint32_t x = 0; x < WIDTH; ++x) sum += luminance(frame.at(x, y));
             const double mean = sum / WIDTH;
@@ -106,10 +84,9 @@ TEST("a sea on a plane of two triangles is drawn with its waves: water taking th
         }
         return static_cast<float>(std::sqrt(squares / count));
     };
-    const float waved = spread(frames[0]);
-    const float flat  = spread(frames[1]);
+    const float waved = spread(frames[1]);
+    const float flat  = spread(frames[2]);
     std::printf("  the sea's brightness spread along its rows, waved %.2f levels, flat %.2f\n", waved, flat);
-    CHECK(lit(frames[0]) > 0.95f);
     CHECK(waved > 1.6f * flat);
     CHECK(waved > 1.5f);
 }

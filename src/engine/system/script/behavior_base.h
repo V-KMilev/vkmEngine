@@ -174,7 +174,7 @@ class BehaviorBase {
         /**
          * @brief Called when this entity starts to touch another one, and neither is a trigger.
          *
-         * It runs at the start of the next tick, when this entity's velocity has already changed.
+         * It runs at the start of the next tick, when this entity's velocity has already changed. One that is so fast that it went through a loose body within the tick has kept its velocity.
          *
          * @param hit The contact. Its normal points from the other entity to this one.
          */
@@ -587,7 +587,7 @@ class BehaviorBase {
          * @return The absolute path. The folder is made when the file is first written (writeOwnFile).
          */
         std::filesystem::path playerFile(std::string_view name) const {
-            return Roots::playerFile(project().name, name);
+            return Roots::playerFile(project().playerFolderOrName(), name);
         }
 
         /**
@@ -772,7 +772,7 @@ class BehaviorBase {
         /**
          * @brief Whether this entity belongs to the player at this machine.
          *
-         * Check it before you use the camera or the cursor for this entity. A player drives one entity and none of its parts, so a gun in its hands asks for the player: `isMine(player)`. No player drives the entity of a HUD or a menu, so its behavior asks GameNet::localEntity().
+         * Check it before you use the camera or the cursor for this entity. A part of what the player drives, such as a gun, is theirs too (NetSession::ownerOf). No player drives the entity of a HUD or a menu, so its behavior asks GameNet::localEntity().
          *
          * @return Never true on a server. Offline, true for every entity unless the game's spawn code gave the player one (NetSession::isMine).
          */
@@ -784,7 +784,7 @@ class BehaviorBase {
          * @param other The entity.
          * @return As for isMine().
          */
-        bool isMine(EntityId other) const { return frame().net.isMine(other); }
+        bool isMine(EntityId other) const { return frame().net.isMine(frame().net.ownerOf(frame().scene, other)); }
 
         /**
          * @brief Whether the current tick is repeated, after a wrong prediction.
@@ -821,14 +821,14 @@ class BehaviorBase {
         /**
          * @brief Whether a splash or a loading screen covers the world (SceneChange::covered).
          *
-         * The new world already runs while it is covered.
+         * A world played alone starts behind it, and then stands still until the screen begins to lift. A server's runs on.
          *
          * @return True while the world is covered.
          */
         bool isCovered() const;
 
         /**
-         * @brief How long the player has seen this world: its simulation seconds since the splash or the loading screen last lifted off it (SceneChange::playTime).
+         * @brief How long the player has seen this world: its simulation seconds since the splash or the loading screen lifted off it (SceneChange::playTime).
          *
          * A timer the player must see counts by it. In a network game each end counts its own, and worldTime() is the time that all share.
          *
@@ -839,7 +839,7 @@ class BehaviorBase {
         /**
          * @brief The input that drives this entity in the current tick.
          *
-         * A gun in a player's hands is not what the player drives, so it asks for the player: `command(player)`.
+         * A part of what a player drives, such as a gun, gets the player's (NetSession::ownerOf).
          *
          * @return The command. Nothing is pressed for an entity that this end has no player for.
          */
@@ -853,7 +853,9 @@ class BehaviorBase {
          * @param other The entity.
          * @return As for command().
          */
-        const InputCommand& command(EntityId other) const { return frame().net.commandFor(other); }
+        const InputCommand& command(EntityId other) const {
+            return frame().net.commandFor(frame().net.ownerOf(frame().scene, other));
+        }
 
         /**
          * @brief Create an entity called @p name, only on this machine: a server tells no client of it (NetLocal).
@@ -1009,6 +1011,17 @@ class BehaviorBase {
         void teleport(const Transform& to) { teleport(m_entity, to); }
 
         /**
+         * @brief Push @p target at a point of the world, as a shot, a kick or a blast does.
+         *
+         * See push() in system/physics/push.h.
+         *
+         * @param target  The entity to push. With no Dynamic body, nothing happens.
+         * @param impulse The push, a force times the time it acts, kg m/s.
+         * @param at      Where it pushes, in world space.
+         */
+        void push(EntityId target, const glm::vec3& impulse, const glm::vec3& at);
+
+        /**
          * @brief Call @p fn once after @p seconds, unless this behavior is destroyed first.
          *
          * A repeated tick does nothing.
@@ -1041,6 +1054,20 @@ class BehaviorBase {
             AnimationEnd end = AnimationEnd::Loop,
             float lasting = 0.0f
         );
+
+        /**
+         * @brief Play @p clip once on the nearest Animator on this entity or below it, and as it runs out fade into @p next, which repeats: a hit, then standing up.
+         *
+         * A behavior can ask in every tick: it goes on, also with @p next, until another clip was asked for in between (Animator::crossFadeThen). To play it again for each press of a key, call `playAnimation(next)` first.
+         *
+         * A repeated tick does nothing.
+         *
+         * @param clip        With none, or one that is no longer loaded, nothing changes.
+         * @param next        The same.
+         * @param fadeSeconds How long each of the two fades takes.
+         * @return Whether an Animator took the clips.
+         */
+        bool playAnimationThen(AnimationClipHandle clip, AnimationClipHandle next, float fadeSeconds = DEFAULT_FADE);
 
         /**
          * @brief Fade the nearest Animator on this entity or below it to its clip for @p speed in @p stance (Animator::speedClipFor), and repeat that clip at the pace its feet keep up at (Animator::paceFor).

@@ -8,6 +8,7 @@
 #include "vkm_log/assert.h"
 
 #include "ecs/scene.h"
+#include "ecs/component/scene/hierarchy.h"
 #include "ecs/component/scene/name.h"
 #include "ecs/hierarchy_operations.h"
 
@@ -78,7 +79,7 @@ TEST("any plain struct is a component, added, found and removed with no registra
     CHECK(scene.get<Health>(hero).hp == 5);
 }
 
-TEST("a destroyed entity's handle goes stale, and the next entity in its slot is not it") {
+TEST("a destroyed entity's handle and its free slot name nothing, and the next entity in the slot is not it") {
     Scene scene;
     const EntityId first = scene.createEntity();
     scene.add(first, Health{1});
@@ -89,10 +90,14 @@ TEST("a destroyed entity's handle goes stale, and the next entity in its slot is
     CHECK(scene.tryGet<Health>(first) == nullptr);
     CHECK(!scene.has<Shield>(first));
     CHECK(scene.entityCount() == 0u);
+    CHECK(!scene.liveAt(first.slot()));
+    CHECK(!scene.liveAt(0));
+    CHECK(!scene.liveAt(1000));
 
     const EntityId next = scene.createEntity();
     CHECK(next.slot() == first.slot());
     CHECK(next != first);
+    CHECK(scene.liveAt(first.slot()) == next);
     CHECK(scene.isAlive(next));
     CHECK(!scene.isAlive(first));
     CHECK(!scene.has<Health>(next));
@@ -103,45 +108,30 @@ TEST("a destroyed entity's handle goes stale, and the next entity in its slot is
     CHECK(!scene.isAlive(EntityId{}));
 }
 
-TEST("a component added to a dead entity goes to no other: it stops at an assert, or is refused where asserts are out") {
-    const auto addTo = [](bool destroyed) {
-        Scene scene;
-        const EntityId gone = scene.createEntity();
-        scene.destroyEntity(gone);
-        const EntityId next = scene.createEntity();
-        CHECK(next.slot() == gone.slot());
-        CHECK(scene.add(destroyed ? gone : EntityId{}, Health{80}).hp == 80);
-        CHECK(!scene.has<Health>(next));
-        CHECK(scene.count<Health>() == 0u);
+TEST("a change asked of a dead entity touches no other: it stops at an assert, or is refused where asserts are out") {
+    // Whether the program stopped, or the entity now in the dead one's slot is as it was.
+    const auto harmless = [](auto change) {
+        const auto changed = [&] {
+            Scene scene;
+            const EntityId gone = scene.createEntity();
+            scene.destroyEntity(gone);
+            const EntityId next = scene.createEntity();
+            scene.add(next, Health{20});
+            change(scene, gone, next);
+            const Health* health = scene.tryGet<Health>(next);
+            return next.slot() == gone.slot() && health && health->hp == 20 && scene.count<Health>() == 1u && !scene.has<Hierarchy>(next);
+        };
+        return Vkm::Log::ASSERTS ? inChild([&] { changed(); }) == Ended::Stopped : changed();
     };
+    CHECK(harmless([](Scene& scene, EntityId gone, EntityId) { scene.add(gone, Health{80}).hp = 5; }));
+    CHECK(harmless([](Scene& scene, EntityId, EntityId) { scene.add(EntityId{}, Health{80}).hp = 5; }));
+    CHECK(harmless([](Scene& scene, EntityId gone, EntityId) { scene.remove<Health>(gone); }));
+    CHECK(harmless([](Scene& scene, EntityId gone, EntityId) { scene.destroyEntity(gone); }));
+    CHECK(harmless([](Scene& scene, EntityId gone, EntityId next) { HierarchyOperations::setParent(scene, gone, next); }));
+    CHECK(harmless([](Scene& scene, EntityId gone, EntityId next) { HierarchyOperations::setParent(scene, next, gone); }));
     if (!Vkm::Log::ASSERTS) {
-        addTo(true);
-        addTo(false);
         CHECK(countInLog("gets no component") == 2);
-    } else {
-        CHECK(inChild([&] { addTo(true); }) == Ended::Stopped);
-        CHECK(inChild([&] { addTo(false); }) == Ended::Stopped);
-    }
-}
-
-TEST("a second destroy of an entity, or a remove from a dead one, takes nothing from another: it stops at an assert, or is refused where asserts are out") {
-    const auto takeFrom = [](bool whole) {
-        Scene scene;
-        const EntityId gone = scene.createEntity();
-        scene.destroyEntity(gone);
-        const EntityId next = scene.createEntity();
-        scene.add(next, Health{80});
-        if (whole) scene.destroyEntity(gone);
-        else       scene.remove<Health>(gone);
-        CHECK(scene.has<Health>(next));
-    };
-    if (!Vkm::Log::ASSERTS) {
-        takeFrom(true);
-        takeFrom(false);
-        CHECK(countInLog("is dead") == 2);
-    } else {
-        CHECK(inChild([&] { takeFrom(true); }) == Ended::Stopped);
-        CHECK(inChild([&] { takeFrom(false); }) == Ended::Stopped);
+        CHECK(countInLog("is dead") == 6);
     }
 }
 
@@ -219,49 +209,31 @@ TEST("a tie is broken by the lowest slot, however the entities were made and rem
     CHECK(lowestHealthy(0) == made[0]);
 }
 
-TEST("a free slot names no entity, so a held slot never answers for the next one there") {
-    Scene scene;
-    const EntityId gone = scene.createEntity();
-    scene.destroyEntity(gone);
-    CHECK(!scene.liveAt(gone.slot()));
-    CHECK(!scene.liveAt(0));
-    CHECK(!scene.liveAt(1000));
-    const EntityId next = scene.createEntity();
-    CHECK(scene.liveAt(gone.slot()) == next);
-}
-
-TEST("a cleared or swapped scene keeps its observers, and a cleared one its slot floor") {
+TEST("a cleared or swapped scene keeps its observers, and its state goes with the clear or the swap") {
     Watcher watcher;
     Scene scene;
     scene.addObserver(&watcher);
     scene.reserveSlotsBelow(10);
     scene.createEntity();
-    scene.clear();
-    CHECK(scene.slotFloor() == 10u);
-    CHECK(scene.createEntity().slot() >= 10u);
-
-    Scene other;
-    scene.swap(other);
-    scene.destroyEntity(scene.createEntity());
-    other.destroyEntity(other.createEntity());
-    CHECK(watcher.heard() == 1);
-    scene.removeObserver(&watcher);
-}
-
-TEST("a scene's state of a type is made on first ask, goes with a swap and is dropped by clear") {
-    Scene scene;
     CHECK(!scene.findState<Health>());
     scene.state<Health>().hp = 7;
     REQUIRE(scene.findState<Health>());
     CHECK(scene.findState<Health>()->hp == 7);
     CHECK(!scene.findState<Shield>());
+    scene.clear();
+    CHECK(!scene.findState<Health>());
+    CHECK(scene.slotFloor() == 10u);
+    CHECK(scene.createEntity().slot() >= 10u);
 
+    scene.state<Health>().hp = 7;
     Scene other;
     scene.swap(other);
     CHECK(!scene.findState<Health>());
     CHECK(other.state<Health>().hp == 7);
-    other.clear();
-    CHECK(!other.findState<Health>());
+    scene.destroyEntity(scene.createEntity());
+    other.destroyEntity(other.createEntity());
+    CHECK(watcher.heard() == 1);
+    scene.removeObserver(&watcher);
 }
 
 TEST("a destroyed entity revived comes back under its own id, and no other entity is ever given that id") {

@@ -2,13 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
 #include "vkm_log/assert.h"
 
 #include "base/profiler.h"
-#include "core/cost_fit.h"
 
 namespace Vkm::Engine {
 
@@ -24,18 +24,102 @@ void add(FrameWork::Spend& to, double cpu, double gpu, uint64_t units) {
     to.units      += units;
 }
 
+// What a meter's pieces cost: a part whatever they hold, and a part for each unit (docs/core/work-ahead-of-need.md, "What a piece costs is learned").
+class PieceCost {
+    public:
+        PieceCost() = default;
+        ~PieceCost() = default;
+
+        PieceCost(const PieceCost& other) = default;
+        PieceCost& operator=(const PieceCost& other) = default;
+
+        PieceCost(PieceCost && other) = default;
+        PieceCost& operator=(PieceCost && other) = default;
+
+        bool known() const { return m_newest.units > 0.0; }
+
+        void learn(double seconds, uint64_t pieces, uint64_t units) {
+            if (pieces == 0 || !std::isfinite(seconds) || seconds < 0.0) return;
+            // A piece too short for its clock tells nothing beside one that was timed.
+            if (seconds == 0.0 && m_newest.seconds > 0.0) return;
+
+            const Measure piece = {static_cast<double>(units) / static_cast<double>(pieces), seconds / static_cast<double>(pieces)};
+            // Over twice what was expected is a stall or a change, so what was learned before it goes. As it may be a stall, and so may the first, it sizes the next piece alone and is no part of a pair.
+            if (!known() || piece.seconds > 2.0 * charge(piece.units)) {
+                m_newest = piece;
+                m_other  = Measure{};
+                m_besides.reset();
+                return;
+            }
+
+            if (m_other.units == 0.0) m_other = piece;
+            else if (ratio(piece.units, m_newest.units) >= ratio(piece.units, m_other.units)) m_other = m_newest;
+            if (ratio(piece.units, m_other.units) >= 2.0) {
+                const double besides = (piece.seconds * m_other.units - m_other.seconds * piece.units) / (m_other.units - piece.units);
+                m_besides = std::clamp(besides, 0.0, std::min(piece.seconds, m_other.seconds));
+            }
+            m_newest = piece;
+        }
+
+        double charge(double units) const {
+            // A larger piece than the newest is charged as if all its cost were its units'.
+            if (units > m_newest.units) return m_newest.seconds * units / m_newest.units;
+            return besides() + perUnit() * units;
+        }
+
+        uint64_t fitting(double left, uint64_t least, bool must, bool covered) const {
+            const bool twiceFits = m_newest.fitting(left) >= 2.0 * m_newest.units;
+
+            double fits = 0.0;
+            if (!m_besides && !twiceFits && m_newest.units >= 2.0 * static_cast<double>(least)) {
+                // Another size tells the two parts apart, and half costs less than twice.
+                fits = std::min(m_newest.units / 2.0, m_newest.fitting(left));
+            } else {
+                double room = left - besides();
+                // A piece that runs whatever it costs takes enough units to be worth its cost besides them.
+                if (must && covered)          room = std::max(room, besides());
+                else if (must && room <= 0.0) room = left;
+                const Measure& larger = m_other.units > m_newest.units ? m_other : m_newest;
+                if (room > 0.0) fits = std::min(room / perUnit(), std::max(2.0 * larger.units, larger.fitting(left)));
+            }
+            if (fits < static_cast<double>(least)) return must ? least : 0;
+            return fits < static_cast<double>(UINT64_MAX) ? static_cast<uint64_t>(fits) : UINT64_MAX;
+        }
+
+    private:
+        struct Measure {
+            double units   = 0.0;
+            double seconds = 0.0;
+
+            // The units that fit if all the cost is theirs, or twice as many where the piece was too short for its clock.
+            double fitting(double left) const { return seconds > 0.0 ? units * left / seconds : 2.0 * units; }
+        };
+
+        static double ratio(double a, double b) { return std::max(a, b) / std::min(a, b); }
+
+        // All of the newest piece's cost until two sizes are measured.
+        double besides() const { return std::min(m_besides.value_or(m_newest.seconds), m_newest.seconds); }
+
+        double perUnit() const { return (m_newest.seconds - besides()) / m_newest.units; }
+
+    private:
+        Measure               m_newest;   ///< No units before the first.
+        Measure               m_other;    ///< An earlier piece, kept for its other size; no units after the first or a surprise.
+        std::optional<double> m_besides;  ///< Seconds of a piece besides its units, from the two measures; none until one is at least twice the other.
+};
+
 } // namespace
 
 struct FrameLane::Meter {
-    CostFit  cpu;
-    CostFit  gpu;
-    uint32_t waited  = 0;  ///< Frames with a piece of it refused since it last ran one.
-    uint64_t refused = 0;  ///< The last of them (FrameWork::m_frame).
-    uint64_t ran     = 0;  ///< The last frame it ran a piece in.
+    PieceCost cpu;
+    PieceCost gpu;
+    uint32_t  waited  = 0;  ///< Frames with a piece of it refused since it last ran one.
+    uint64_t  refused = 0;  ///< The last of them (FrameWork::m_frame).
+    uint64_t  ran     = 0;  ///< The last frame it ran a piece in.
 };
 
 struct FrameLane::Slot {
-    FrameJob*                            job      = nullptr;
+    FrameJob                             job;
     uint8_t                              priority = 0;
     const char*                          name     = "";
     std::array<Meter, FrameWork::METERS> meters   = {};
@@ -56,16 +140,12 @@ FrameLane::FrameLane(GpuTimer* timer)
 
 FrameLane::~FrameLane() = default;
 
-void FrameLane::add(FrameJob& job, uint8_t priority, const char* name) {
+void FrameLane::add(FrameJob job, uint8_t priority, const char* name) {
     VKM_ASSERT(m_held == 0, "a job added to a lane while a span it timed awaits its time");
     VKM_ASSERT(m_slots.size() < FrameWork::JOBS, "a lane holds %zu jobs at the most", FrameWork::JOBS);
-    Slot slot;
-    slot.job      = &job;
-    slot.priority = priority;
-    slot.name     = name;
     // Behind its priority's jobs, so they keep the order added.
     const auto at = std::upper_bound(m_slots.begin(), m_slots.end(), priority, [](uint8_t p, const Slot& s) { return p < s.priority; });
-    m_slots.insert(at, slot);
+    m_slots.insert(at, {std::move(job), priority, name, {}});
     // The turns index m_slots, which the insert moved.
     m_turns.assign(m_slots.size(), 0);
 }
@@ -159,7 +239,7 @@ void FrameWork::turn(FrameLane& lane, uint32_t index) {
     std::bitset<METERS> timed;
     bool wanted = false;
 
-    while (std::optional<FrameJob::Piece> piece = slot.job->next()) {
+    while (std::optional<FrameJob::Piece> piece = slot.job.next()) {
         wanted = true;
         VKM_ASSERT(piece->meter < METERS && piece->least > 0, "a piece of a meter the job has, of a unit at least");
         piece->gpu = piece->gpu && lane.m_timer;
@@ -192,7 +272,7 @@ void FrameWork::turn(FrameLane& lane, uint32_t index) {
 FrameWork::Span FrameWork::open(FrameLane& lane, uint32_t slot, const FrameJob::Piece& piece, std::bitset<METERS>& timed) {
     Span span;
     span.meter = piece.meter;
-    // One span a meter a turn; a later run of the meter is charged by its fit alone.
+    // One span a meter a turn; a later run of the meter is charged by what was learned alone.
     if (piece.gpu && !timed[piece.meter]) {
         timed.set(piece.meter);
         lane.push({lane.m_timer->start(), slot, piece.meter, 0, 0});
@@ -205,7 +285,7 @@ uint64_t FrameWork::step(FrameLane& lane, FrameLane::Slot& slot, const FrameJob:
     FrameLane::Meter& meter = slot.meters[piece.meter];
 
     const TimePoint before = m_now();
-    const uint64_t done = slot.job->run(most);
+    const uint64_t done = slot.job.run(most);
     const double cpu = secondsBetween(before, m_now());
     VKM_ASSERT(done <= most, "a job does no more than it was given");
 
@@ -222,7 +302,7 @@ uint64_t FrameWork::step(FrameLane& lane, FrameLane::Slot& slot, const FrameJob:
         else if (!m_covered) gpu = gpuLeft();
     }
 
-    // A meter's first piece of each frame is a measure of its own, so its fit sizes the rest of the turn. Those after it are sized by what it took, so they would come oftener where it was cheap.
+    // Only a meter's first piece of each frame is learned: those after it are sized by what it took, so they would come oftener where it was cheap.
     if (meter.ran != m_frame) meter.cpu.learn(cpu, 1, done);
     m_gpuSpent += gpu;
     if (span.gpu) {
@@ -247,45 +327,13 @@ uint64_t FrameWork::allowance(const FrameLane::Meter& meter, const FrameJob::Pie
     const double cpuLeft = this->cpuLeft();
     const bool cpuMust = due || m_cpuSpent == 0.0;
     uint64_t most = cpuMust || cpuLeft > 0.0 ? piece.least : 0;
-    if (meter.cpu.known()) most = fitting(cpuLeft, meter.cpu, piece.least, cpuMust);
+    if (meter.cpu.known()) most = meter.cpu.fitting(cpuLeft, piece.least, cpuMust, m_covered);
     if (!piece.gpu || most == 0) return most;
 
     const bool gpuMust = due || m_gpuSpent == 0.0;
     // Until its GPU time is read, one smallest piece a frame: the cover is watched too, so a frame takes no more than one for each new meter.
     if (!meter.gpu.known()) return gpuMust && meter.ran != m_frame ? piece.least : 0;
-    return std::min(most, fitting(gpuLeft(), meter.gpu, piece.least, gpuMust));
-}
-
-uint64_t FrameWork::fitting(double left, const CostFit& fit, uint64_t least, bool must) const {
-    if (left <= 0.0) return must ? least : 0;
-
-    double forUnits = left - fit.fixed();
-    if (must && m_covered)            forUnits = std::max(forUnits, fit.fixed());
-    else if (must && forUnits <= 0.0) forUnits = left;
-    uint64_t units = fit.unitsFor(forUnits);
-    // One that runs whatever it costs, its doubt past the time, takes what its cost alone allows: the doubt would only cut what it does for that cost.
-    if (must && units < least) units = fit.unitsAtCost(forUnits);
-
-    const auto     newest = static_cast<uint64_t>(fit.newest() + 0.5);
-    const uint64_t half   = (newest + 1) / 2;
-    const uint64_t size   = std::max(units, least);
-    if (!fit.tellsCostsApart() && units < 2 * newest && (must || units >= least)) {
-        // With a spread to bound it, twice the newest where its units' cost fits what is left past the piece's other cost; as the must rule above, all of left in play where that cost passes it, and as much as it under the cover.
-        bool twice = false;
-        if (!fit.young()) {
-            const CostFit::Bounds bounds = fit.bounds();
-            double room = left - bounds.besidesMost;
-            if (must && m_covered)                       room = std::max(room, bounds.besidesLeast);
-            else if (must && bounds.besidesLeast > left) room = left;
-            twice = 2.0 * static_cast<double>(newest) * bounds.unitMost <= room;
-        }
-        // Else, what fits being more than half the newest, another size tells the costs apart: half in play, which saves the frame time, or twice what fits, which a covered frame may pass by.
-        const bool halve = !m_covered && half < newest && half >= least;
-        if (twice) units = 2 * newest;
-        else if (2 * size > newest) units = halve ? half : 2 * std::min(newest, size);
-    }
-    if (units >= least) return units;
-    return must ? least : 0;
+    return std::min(most, meter.gpu.fitting(gpuLeft(), piece.least, gpuMust, m_covered));
 }
 
 } // namespace Vkm::Engine

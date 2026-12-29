@@ -122,63 +122,47 @@ EntityId pausingMenu(Scene& scene, const char* name, int sortOrder) {
 
 } // namespace
 
-TEST("a menu's toggle opens nothing over another menu, and closes none under the menu on top") {
+TEST("the menu action closes the menu on top, back to the menu that it was opened over, and opens none over another") {
     Game game;
     game.engine().input().setActions({{"Menu", {InputBinding::key(Key::Escape)}}});
     Scene& scene = game.scene();
     const EntityId main     = pausingMenu(scene, "Main Menu", 10);
     const EntityId pause    = pausingMenu(scene, "Pause", 10);
-    const EntityId settings = pausingMenu(scene, "Settings", 20);
-    scene.get<UICanvas>(pause).toggleAction = "Menu";
-    setHidden(scene, main, false);
-    InputState& keys = game.engine().device();
-
-    // Escape is pressed over the main menu, in the game, and with the settings shown over the pause.
-    std::vector<bool> paused, set;
-    game.run(8, [&](int frame) {
-        paused.push_back(!scene.has<Hidden>(pause));
-        set.push_back(!scene.has<Hidden>(settings));
-        if (frame == 1) game.clock().setPaused(false);
-        if (frame == 3) setHidden(scene, main, true);
-        if (frame == 5) setHidden(scene, settings, false);
-        keys.setKey(Key::Escape, frame == 2 || frame == 4 || frame == 6);
-    }, 0);
-
-    CHECK(paused == std::vector<bool>({false, false, false, false, true, true, true, true}));
-    CHECK(set == std::vector<bool>({false, false, false, false, false, true, true, true}));
-}
-
-TEST("the menu action closes the menu on top, back to the menu it was opened over, and the last one back to the game") {
-    Game game;
-    game.engine().input().setActions({{"Menu", {InputBinding::key(Key::Escape)}}});
-    Scene& scene = game.scene();
-    const EntityId pause    = pausingMenu(scene, "Pause", 10);
     const EntityId settings = pausingMenu(scene, "Settings", 10);
     const EntityId controls = pausingMenu(scene, "Controls", 10);
+    const EntityId notice   = pausingMenu(scene, "Notice", 20);
     scene.get<UICanvas>(pause).toggleAction  = "Menu";
     scene.get<UICanvas>(settings).backAction = "Menu";
     scene.get<UICanvas>(controls).backAction = "Menu";
+    setHidden(scene, main, false);
     InputState& keys = game.engine().device();
     const std::pair<EntityId, std::string> menus[] = {
+        {main, "main"},
         {pause, "pause"},
         {settings, "settings"},
-        {controls, "controls"}
+        {controls, "controls"},
+        {notice, "+notice"}
     };
 
-    // The pause opens by its action, the settings over it and the controls over them, and Escape steps back thrice.
+    // The main menu and the notice answer no action, so Escape changes nothing while one of them is on top.
     std::vector<std::string> shown;
-    game.run(10, [&](int frame) {
+    game.run(14, [&](int frame) {
         std::string names;
         for (const auto& [menu, name] : menus) names += scene.has<Hidden>(menu) ? "" : name;
         shown.push_back(names);
         if (frame == 1) game.clock().setPaused(false);
-        if (frame == 3) openMenu(scene, settings);
-        if (frame == 4) openMenu(scene, controls);
-        keys.setKey(Key::Escape, frame == 2 || frame == 5 || frame == 7 || frame == 9);
+        if (frame == 3) setHidden(scene, main, true);
+        if (frame == 5) openMenu(scene, settings);
+        if (frame == 6) openMenu(scene, controls);
+        if (frame == 10) setHidden(scene, notice, false);
+        if (frame == 12) setHidden(scene, notice, true);
+        const bool escapes = frame == 2 || frame == 4 || frame == 7 || frame == 9 || frame == 11 || frame == 13;
+        keys.setKey(Key::Escape, escapes);
     }, 0);
 
     const std::vector<std::string> steps = {
-        "", "", "pause", "settings", "controls", "settings", "settings", "pause", "pause", ""
+        "main", "main", "main", "", "pause", "settings", "controls", "settings", "settings", "pause",
+        "pause+notice", "pause+notice", "pause", ""
     };
     CHECK(shown == steps);
     CHECK(!scene.get<UICanvas>(settings).openedOver);
@@ -282,33 +266,6 @@ TEST("a pausing menu that shows hides the canvases under it but another that pau
     screen.click({100.0f, 250.0f});
     CHECK(holdsColor(*screen.frame.ui, hudColor));
     CHECK(screen.clicks.size() == 1);
-}
-
-TEST("a hidden canvas draws nothing, takes no click and pauses nothing, and is back as it was once shown") {
-    Screen screen;
-    Scene& scene = screen.scene();
-    const glm::vec4 color(0.0f, 0.0f, 1.0f, 1.0f);
-    const EntityId menu = UI::canvas(scene, "Pause");
-    scene.get<UICanvas>(menu).pausesGame = true;
-    const EntityId panel = screen.image(menu, topLeft({0.0f, 0.0f}, {100.0f, 100.0f}), color);
-    UI::button(scene, menu, topLeft({0.0f, 200.0f}, {200.0f, 100.0f}), "");
-    scene.add(menu, Hidden{});
-
-    // A click lands on what the last frame laid out.
-    screen.show();
-    screen.click({100.0f, 250.0f});
-    CHECK(!holdsColor(*screen.frame.ui, color));
-    CHECK(screen.clicks.empty());
-    CHECK(!screen.frame.cursor.menu);
-    CHECK(screen.rectOf(panel).size == glm::vec2(0.0f));
-
-    scene.remove<Hidden>(menu);
-    screen.show();
-    screen.click({100.0f, 250.0f});
-    CHECK(holdsColor(*screen.frame.ui, color));
-    CHECK(screen.clicks.size() == 1);
-    CHECK(screen.frame.cursor.menu);
-    CHECK(screen.rectOf(panel).size == glm::vec2(100.0f));
 }
 
 TEST("a pausing menu shown from the first frame holds the world, and the behavior answering it starts under it and lets the world go") {

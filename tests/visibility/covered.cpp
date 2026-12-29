@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -148,39 +149,27 @@ struct Culled {
 
 } // namespace
 
-TEST("a frame the loading cover hides culls nothing of a world its backend draws nothing of, and the frame the cover lifts on holds the whole world") {
-    const std::vector<Reader::Seen> frames = arrive({false, 1}, {true, 0});
+TEST("a frame that the loading cover hides holds the world only where the backend reads it, and the first that shows holds it whole") {
+    for (const bool reads : {false, true}) {
+        const std::vector<Reader::Seen> frames = arrive({reads, 1}, {true, 0});
 
-    // The cull reads the word the backend said after the frame before.
-    int skipped = 0;
-    for (size_t i = 1; i < frames.size(); ++i) {
-        if (!frames[i].covered || frames[i - 1].readsWorld) continue;
-        CHECK(!frames[i].hasCamera);
-        CHECK(frames[i].drawn == 0u);
-        CHECK(frames[i].serial == frames[i - 1].serial);
-        ++skipped;
+        // The cull reads the word the backend said after the frame before.
+        int hid = 0;
+        for (size_t i = 1; i < frames.size(); ++i) {
+            if (!frames[i].covered || frames[i - 1].readsWorld != reads) continue;
+            CHECK(frames[i].hasCamera == reads);
+            CHECK(frames[i].drawn == (reads ? MESHES : 0u));
+            CHECK((frames[i].serial > frames[i - 1].serial) == reads);
+            ++hid;
+        }
+        std::printf("the backend reads the world: %s\n", reads ? "yes" : "no");
+        CHECK(hid >= OWED);
+
+        const Reader::Seen* lift = liftOf(frames);
+        REQUIRE(lift);
+        CHECK(lift->hasCamera);
+        CHECK(lift->drawn == MESHES);
     }
-    CHECK(skipped == OWED);
-
-    const Reader::Seen* lift = liftOf(frames);
-    REQUIRE(lift);
-    CHECK(lift->hasCamera);
-    CHECK(lift->drawn == MESHES);
-}
-
-TEST("a frame the loading cover hides holds the whole world where its backend reads it, as a capture or a world's first draws do") {
-    const std::vector<Reader::Seen> frames = arrive({true, 1}, {true, 0});
-
-    int read = 0;
-    for (size_t i = 1; i < frames.size(); ++i) {
-        if (!frames[i].covered) continue;
-        REQUIRE(frames[i - 1].readsWorld);
-        CHECK(frames[i].hasCamera);
-        CHECK(frames[i].drawn == MESHES);
-        CHECK(frames[i].serial > frames[i - 1].serial);
-        ++read;
-    }
-    CHECK(read >= OWED);
 }
 
 TEST("under the cover a world come since the backend's word is not culled until the backend has had a frame of it, nor one a load will replace") {

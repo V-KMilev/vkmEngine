@@ -86,7 +86,7 @@ struct Walk {
 
 } // namespace
 
-TEST("as the eye walks among fixed casters, along each side of the sun's layers, back and aslant, every layer shows what it would drawn whole, and no step draws half of one") {
+TEST("the sun's layers show each fixed caster as the eye walks among them, a small part drawn a step, and as one rises out of their depth") {
     const Stage stage;
     ListedWorld world = field(stage);
     Walk walk(stage, world);
@@ -120,13 +120,9 @@ TEST("as the eye walks among fixed casters, along each side of the sun's layers,
     CHECK(right);
     CHECK(all > 0u);
     CHECK(most < LAYER_TEXELS / 2);
-}
 
-TEST("a fixed caster that stands out of the depth the sun's layers span has every layer drawn whole, deep enough for it") {
-    const Stage stage;
-    ListedWorld world = field(stage);
-    Walk walk(stage, world);
     walk.lit.standAt({0.0f, 1.0f, 2.0f});
+    world.next();
     REQUIRE(walk.draw());
     world.move(MIDDLE, {0.0f, 30.0f, 0.0f}, 0.4f);
     world.next({MIDDLE});

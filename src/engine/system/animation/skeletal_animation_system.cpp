@@ -178,6 +178,7 @@ void SkeletalAnimationSystem::gatherRigs(FrameContext& ctx, float step) {
 
         const SkeletonAsset& skeleton = resources.get(animator.skeleton);
         if (skeleton.bones.empty()) continue;
+        if (step > 0.0f) startNextClip(animator);
 
         RigWork work;
         work.animatorIndex = i;

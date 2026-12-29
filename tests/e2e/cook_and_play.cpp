@@ -26,6 +26,7 @@
 #include "io/project/project.h"
 #include "io/project/roots.h"
 #include "io/scene/component_serializer.h"
+#include "io/scene/entity_places.h"
 #include "io/scene/scene_serializer.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
@@ -107,7 +108,8 @@ TEST("a project cooked by vkm_cook plays from its table alone as its behaviors s
     for (uint32_t tick = 0; tick < ticks; ++tick) x += 2.0f * game.clock().fixedStep();
     CHECK(game.scene().get<Transform>(crate).position.x == x);
     const ScriptComponent& script = game.scene().get<ScriptComponent>(crate);
-    nlohmann::json written = ComponentSerializer::save(script, game.resources());
+    EntityPlaces noEntities;
+    nlohmann::json written = ComponentSerializer::save(script, {game.resources(), noEntities});
     const nlohmann::json& counter = written["behaviors"][0]["properties"];
     CHECK(counter["starts"] == 1);
     CHECK(counter["label"] == "Crate");

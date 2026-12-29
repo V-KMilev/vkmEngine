@@ -34,10 +34,10 @@ struct HostChrome {
      * @brief What of the world's effects an authoring host plays while the world stands still.
      */
     struct EffectPreview {
-        bool                  playing  = false;
+        bool                  playing  = true;
         bool                  paused   = false;  ///< Held where they are, still drawn.
-        bool                  all      = false;  ///< Every emitter, not only those under `roots`.
-        std::vector<EntityId> roots;             ///< Whose subtrees play.
+        bool                  all      = true;   ///< Every emitter, not only those under `roots`.
+        std::vector<EntityId> roots;             ///< Whose subtrees play, and the only ones whose bursts fire, over and over.
         uint64_t              restarts = 0;      ///< A change starts them over.
     };
 
@@ -67,6 +67,7 @@ struct HostChrome {
     bool                  viewTaken       = false;  ///< The host has taken the view from a running game, so the game's canvases are not laid out over it.
     EffectPreview         effectPreview;            ///< What plays while authoring with the world still; it changes nothing of the scene.
     std::vector<EntityId> hiddenInView;             ///< Roots whose subtrees are hidden whole while `authoring`, as a Hidden one is (HiddenSet). A game hides with setHidden.
+    std::vector<EntityId> faintScreens;             ///< Canvases that are drawn faint and under the others, and that a click goes through (UIDrawData::faintTarget): the screens that nobody works on.
     bool                  answersClose    = false;  ///< The host answers the window's close button itself; otherwise the button ends the session.
     Display               display;
 

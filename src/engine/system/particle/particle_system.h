@@ -17,7 +17,7 @@ struct Transform;
 /**
  * @brief Simulates the particles of every ParticleEmitter, on the CPU and in world space.
  *
- * While the world stands still, a host can ask for a preview (HostChrome::effectPreview). It runs on the frame's time and changes nothing in the scene.
+ * While the world stands still, an authoring host has a preview (HostChrome::effectPreview). It runs on the frame's time and changes nothing in the scene.
  */
 class ParticleSystem : public System {
     public:
@@ -57,6 +57,7 @@ class ParticleSystem : public System {
             ParticleEmitter*     emitter   = nullptr;
             const Transform*     transform = nullptr;
             LiveParticles::Pool* pool      = nullptr;
+            bool                 chosen    = false;  ///< Whether a preview plays it as one of its roots (HostChrome::EffectPreview).
             bool                 spent     = false;  ///< Whether it is finished and to be destroyed.
         };
 
@@ -93,13 +94,13 @@ class ParticleSystem : public System {
         ) const;
 
         /**
-         * @brief Fire the burst of @p emitter at @p origin if it is due, as burstOnStart and `bursting` say.
+         * @brief Fire the burst of @p run at @p origin if it is due, as burstOnStart and `bursting` say.
          *
-         * In a preview it is due each time the effect starts over, whatever they say.
+         * In a preview it is due each time a chosen effect starts over, whatever they say.
          *
          * @return False when the emitter was full before the burst was whole. The rest of it is dropped.
          */
-        bool fireBurst(LiveParticles::Pool& pool, ParticleEmitter& emitter, const Origin& origin) const;
+        bool fireBurst(const Running& run, const Origin& origin) const;
 
         /**
          * @brief Make one particle of @p emitter in @p pool.

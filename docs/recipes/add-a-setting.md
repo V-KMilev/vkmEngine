@@ -26,7 +26,7 @@ Now `project.json` saves it, under the field's name. That name is part of the fo
 
 <!-- snippet: ../../src/editor/panels/render_settings_panel.cpp -->
 ```cpp
-    rows.slider<&RenderSettings::gradingStrength>("%.2f");
+    rows.row<&RenderSettings::gradingStrength>("%.2f");
 ```
 
 **4. Use it.** A pass reads it from the view, `view.settings`, and hands it to the shader:

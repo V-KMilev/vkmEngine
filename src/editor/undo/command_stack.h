@@ -126,17 +126,13 @@ class CommandStack {
         void unpark();
 
         /**
-         * @brief Drop the steps that act on any of @p entities (Command::addresses).
+         * @brief Drop the steps that would put the last build of any of @p rebuilt back (Command::restoresBuild).
          *
          * What they did stands. A scene with unsaved changes still counts as unsaved, and a saved one as saved.
          *
-         * @param entities The entities.
-         * @param asked    What a step is asked of each. It is dropped when it says yes.
+         * @param rebuilt Parts of prefab instances that were built again.
          */
-        void forget(
-            const std::vector<EntityId>& entities,
-            bool (Command::*asked)(EntityId) const = &Command::addresses
-        );
+        void forget(const std::vector<EntityId>& rebuilt);
 
         /**
          * @brief Whether an undo or a redo would change what an asset holds (Command::changesAsset).

@@ -124,7 +124,7 @@ int GLProbeManager::bind(const RenderView& view) {
     m_active.clear();
     for (size_t i = 0; i < view.lists.probes.size(); ++i) {
         const int layer = m_layerOf[i];
-        if (layer < 0 || !m_state[static_cast<size_t>(layer)].baked) continue;
+        if (layer < 0 || !m_state[static_cast<size_t>(layer)].bakedFrom) continue;
         m_active.push_back(static_cast<uint32_t>(i));
     }
     const auto volume = [&](uint32_t i) {
@@ -232,7 +232,7 @@ void GLProbeManager::request(const GLProbeArray::Shape& shape) {
     if (shape == asked) return;
     m_array.request(shape);
     if (shape.resolution == asked.resolution) return;
-    for (BakeState& st : m_state) st.baked = false;
+    for (BakeState& st : m_state) st.bakedFrom.reset();
     m_baker.end();
 }
 
@@ -248,7 +248,7 @@ void GLProbeManager::seeSources(const GLBakeFrame& frame, size_t n, const Captur
         const uint64_t fixed = frame.fixed.digest(captureRegion(placed.bounds()), GLFixedWorld::Reads::Looks);
         st.seen.see({placed, fixed}, frame.view.frameSeconds);
         // Where it was captured, so one that is carried is not refreshed for what it passes.
-        st.light.follow(frame, ambient, (st.baked ? st.bakedFrom.placed : placed).bounds());
+        st.light.follow(frame, ambient, (st.bakedFrom ? st.bakedFrom->placed : placed).bounds());
     }
 }
 
@@ -279,7 +279,6 @@ void GLProbeManager::endStaleBake(const GLBakeFrame& frame, size_t n) {
 
 void GLProbeManager::recordBake() {
     BakeState& baked = m_state[static_cast<size_t>(m_baker.layer())];
-    baked.baked      = true;
     baked.bakedFrom  = m_job.from;
     baked.volumeBake = m_job.volumeBake;
     baked.light.setLitBy(m_job.lighting);
@@ -311,8 +310,8 @@ size_t GLProbeManager::firstStale(const RenderView& view, size_t n) const {
         if (layer < 0) continue;
         const ProbeData& pd = view.lists.probes[i];
         const BakeState& st = m_state[static_cast<size_t>(layer)];
-        const bool inPlace  = st.bakedFrom.placed == Placement{pd.position, pd.halfExtents};
-        if (!st.baked || st.light.isCurrent() || !inPlace) continue;
+        const bool inPlace  = st.bakedFrom && st.bakedFrom->placed == Placement{pd.position, pd.halfExtents};
+        if (!inPlace || st.light.isCurrent()) continue;
         const double waited = m_seconds - st.captured;
         if (waited < CAPTURE_REST) continue;
         const double score = waited / (1.0 + apartFrom(view.camera.position, pd));
@@ -344,7 +343,10 @@ bool GLProbeManager::beginNext(const GLBakeFrame& frame, size_t n) {
 }
 
 void GLProbeManager::invalidate() {
-    for (BakeState& st : m_state) st.baked = st.owed = false;
+    for (BakeState& st : m_state) {
+        st.bakedFrom.reset();
+        st.owed = false;
+    }
     m_baker.end();
     m_due = ArrivalDue::None;
 }
@@ -382,13 +384,11 @@ bool GLProbeManager::resting() const {
 }
 
 bool GLProbeManager::isCurrent(const BakeState& st) const {
-    return st.baked && st.volumeBake == m_volumeBake
-        && st.seen.last() == st.bakedFrom && st.light.isCurrent();
+    return st.bakedFrom == st.seen.last() && st.volumeBake == m_volumeBake && st.light.isCurrent();
 }
 
 bool GLProbeManager::outdated(const BakeState& st) const {
-    const bool changed = st.seen.last() != st.bakedFrom;
-    return !st.baked || st.volumeBake != m_volumeBake || (changed && st.seen.settled());
+    return st.volumeBake != m_volumeBake || st.seen.isDue(st.bakedFrom);
 }
 
 } // namespace Vkm::Engine

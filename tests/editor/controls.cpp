@@ -45,9 +45,10 @@ void click(Pointer& pointer, const ImVec2& at, Draw&& draw) {
     pointer.frame(draw);
 }
 
-// A sectioned picker in an open popup, with the keyboard navigation on, as in the editor.
+// A sectioned picker in an open popup under its button, with the keyboard navigation on, as in the editor.
 struct OpenPicker {
     Pointer         pointer;
+    Seen            button;
     SectionedPicker offer;
     SectionedPicker picker;
     std::string     chosen;
@@ -56,12 +57,14 @@ struct OpenPicker {
     explicit OpenPicker(SectionedPicker offered) : offer(std::move(offered)) {
         applyEditorTheme(1.0f);
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        pointer.frame([] { ImGui::OpenPopup("##picker"); });
         frame();
+        click(pointer, button.center(), [&] { draw(); });
         frame();
     }
 
     void draw() {
+        if (ImGui::Button("+")) ImGui::OpenPopup("##picker");
+        button.look();
         if (ImGui::BeginPopup("##picker")) {
             const auto gather = [&](SectionedPicker& emptied) { emptied = offer; };
             const PickerItem* picked = sectionedPicker(picker, "Search", "makes it", gather);
@@ -124,31 +127,7 @@ TEST("closed cards stand 40 pixels apart, and a card's header stays where it is 
     CHECK(heads[2].min.y - heads[1].min.y > 56.0f);
 }
 
-TEST("a color shows the hex that the screen has for it beside its swatch while it is inside 0 to 1, and none past 1") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    float lamp[3] = {1.0f, 0.8f, 0.56f};
-    float glow[3] = {4.0f, 1.0f, 0.5f};
-    std::string shown;
-    pointer.frame([&] {
-        ImGui::LogToBuffer();
-        ImGui::SetNextItemWidth(240.0f);
-        colorField("##lamp", lamp, 3, ColorOf::Light);
-        ImGui::SetNextItemWidth(240.0f);
-        colorField("##panel", lamp, 3, ColorOf::Screen);
-        ImGui::SetNextItemWidth(240.0f);
-        colorField("##glow", glow, 3, ColorOf::Light);
-        shown = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-    });
-    CHECK(shown.find("#FFE7C5") != std::string::npos);
-    CHECK(shown.find("#FFCC8F") != std::string::npos);
-    // The glow has none, though its red of 4 could be clipped to 1.
-    CHECK(std::count(shown.begin(), shown.end(), '#') == 2);
-}
-
-TEST("a hex code typed for a light is stored as the light that shows it and one for the UI as it is, and a color that is only shown keeps its numbers") {
+TEST("a color's hex code is the color on the screen, for a light and for the UI, shown and typed") {
     const auto typed = [](std::vector<float> color, ColorOf of) {
         Pointer pointer;
         applyEditorTheme(1.0f);
@@ -174,16 +153,33 @@ TEST("a hex code typed for a light is stored as the light that shows it and one 
         pointer.frame(draw);
         return color;
     };
+    const auto shown = [](std::vector<float> color, ColorOf of) {
+        Pointer pointer;
+        applyEditorTheme(1.0f);
+        std::string text;
+        pointer.frame([&] {
+            ImGui::LogToBuffer();
+            ImGui::SetNextItemWidth(240.0f);
+            colorField("##color", color.data(), static_cast<int>(color.size()), of);
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+        });
+        return text;
+    };
     const std::vector<float> lamp = typed({0.9f, 0.7f, 0.3f}, ColorOf::Light);
     CHECK_NEAR(lamp[0], 0.21586f, 1e-5f);
     CHECK_NEAR(lamp[1], 0.21586f, 1e-5f);
     CHECK(lamp[2] == 0.0f);
+    CHECK(countIn(shown(lamp, ColorOf::Light), "#808000") == 1);
+    // Past 1 there is no hex code, though a red of 4 could be clipped.
+    CHECK(countIn(shown({4.0f, 1.0f, 0.5f}, ColorOf::Light), "#") == 0);
 
     const std::vector<float> panel = typed({0.18f, 0.2f, 0.26f, 0.95f}, ColorOf::Screen);
     CHECK_NEAR(panel[0], 0.50196f, 1e-5f);
     CHECK_NEAR(panel[1], 0.50196f, 1e-5f);
     CHECK(panel[2] == 0.0f);
     CHECK(panel[3] == 0.95f);
+    CHECK(countIn(shown(panel, ColorOf::Screen), "#808000") == 1);
 }
 
 TEST("a color dragged from a light's swatch to one of the UI's looks the same there, and to another light's it is the same") {
@@ -228,38 +224,52 @@ TEST("a color dragged from a light's swatch to one of the UI's looks the same th
     CHECK(panel[3] == 0.5f);
 }
 
-TEST("a sectioned picker lists its sections' items in their order, a search finds them in any, and Down then Enter picks the next found") {
+TEST("a sectioned picker lists its items by section or by a search in all, and the arrows and Enter pick one") {
     OpenPicker shapes(lightsAndShapes());
     // The first one listed is the hot one.
     CHECK(shapes.picker.shown == std::vector<int>{1, 0, 2});
     CHECK(shapes.picker.hot == 1);
 
-    // The search has the keyboard as the picker opens.
-    ImGui::GetIO().AddInputCharactersUTF8("c");
+    // The search has the keyboard as the picker opens, and looks in every section.
+    ImGui::GetIO().AddInputCharactersUTF8("n");
     shapes.frame();
-    CHECK(shapes.picker.shown == std::vector<int>{0, 2});
-    CHECK(shapes.picker.hot == 0);
+    CHECK(shapes.picker.shown == std::vector<int>{1, 2});
+    CHECK(shapes.picker.hot == 1);
     shapes.press(ImGuiKey_DownArrow);
     CHECK(shapes.picker.hot == 2);
-    shapes.press(ImGuiKey_Enter);
-    CHECK(shapes.chosen == "Cone");
-    CHECK(!shapes.open);
-}
 
-TEST("a click on a sectioned picker's section lists its items alone, where Down then Enter picks the next one") {
-    OpenPicker shapes(lightsAndShapes());
     const ImGuiWindow* rail = childWindow("##sections");
     REQUIRE(rail != nullptr);
     // The third row, after All and Lights.
     const float third = rail->Pos.y + EditorStyle::px(EditorStyle::LIST_ROW) * 2.5f;
     click(shapes.pointer, ImVec2(rail->Rect().GetCenter().x, third), [&] { shapes.draw(); });
-    CHECK(shapes.picker.section == 1);
     CHECK(shapes.picker.shown == std::vector<int>{0, 2});
+    CHECK(shapes.picker.hot == 0);
     CHECK(shapes.open);
 
     shapes.press(ImGuiKey_DownArrow);
     shapes.press(ImGuiKey_Enter);
     CHECK(shapes.chosen == "Cone");
+    CHECK(!shapes.open);
+}
+
+TEST("the Enter that opens a sectioned picker from its button picks nothing in it, however long it is held") {
+    OpenPicker shapes(lightsAndShapes());
+    // The button has the keyboard again once the picker closes.
+    shapes.press(ImGuiKey_Enter);
+    REQUIRE(!shapes.open);
+    shapes.chosen.clear();
+
+    shapes.pointer.key(ImGuiKey_Enter, true);
+    for (int frame = 0; frame < 60; ++frame) shapes.frame();
+    shapes.pointer.key(ImGuiKey_Enter, false);
+    shapes.frame();
+    CHECK(shapes.open);
+    CHECK(shapes.chosen.empty());
+
+    shapes.press(ImGuiKey_Enter);
+    CHECK(shapes.chosen == "Sun");
+    CHECK(!shapes.open);
 }
 
 TEST("a number field and a slider keep their number when \"nan\" or \"inf\" is typed") {
@@ -306,73 +316,31 @@ TEST("a number field and a slider keep their number when \"nan\" or \"inf\" is t
     CHECK(edits == 2);
 }
 
-TEST("a list standing for values that differ carries a pick of the one it holds, and a box turns on at a click") {
+TEST("a number from 0 to 1 is set by a click along its bar, and one of any other range is not") {
     Pointer pointer;
     applyEditorTheme(1.0f);
 
-    const char* const kinds[] = {"Directional", "Point", "Spot"};
-    int kind  = 1;
-    int picks = 0;
-    bool on = true;
-    int flips = 0;
-    Seen combo;
-    Seen box;
+    float share = 0.5f;
+    float count = 5.0f;
+    Seen  bar;
+    Seen  field;
     const auto draw = [&] {
         ImGui::SetNextItemWidth(200.0f);
-        if (comboList("##kind", &kind, kinds, 3, 1u)) ++picks;
-        combo.look();
-        if (checkbox("##box", &on, 1u)) ++flips;
-        box.look();
-    };
-    pointer.frame(draw);
-    click(pointer, combo.center(), draw);
-    ImGuiWindow* list = ImGui::FindWindowByName("##Combo_00");
-    REQUIRE(list != nullptr);
-    // The value it already holds.
-    ImGui::ActivateItemByID(list->GetID("Point"));
-    pointer.frame(draw);
-    CHECK(picks == 1);
-    CHECK(kind == 1);
-
-    // The flag stays on and reports the click, so the other entities get it too.
-    click(pointer, box.center(), draw);
-    CHECK(on);
-    CHECK(flips == 1);
-}
-
-TEST("a text standing for texts that differ is empty until typed into, and gives each what is typed at Enter alone") {
-    Pointer pointer;
-    applyEditorTheme(1.0f);
-
-    std::string text = "Play";
-    int enters = 0;
-    Seen field;
-    const auto draw = [&] {
-        if (editText(text, 1u)) ++enters;
+        ImGui::PushID("share");
+        editWidget(FieldInfo{"share", nullptr, 0.0f, 1.0f}, share, RowLook{}, nullptr);
+        ImGui::PopID();
+        bar.look();
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::PushID("count");
+        editWidget(FieldInfo{"count", nullptr, 0.0f, 10.0f}, count, RowLook{}, nullptr);
+        ImGui::PopID();
         field.look();
     };
     pointer.frame(draw);
-    click(pointer, field.center(), draw);
-    ImGui::GetIO().AddInputCharactersUTF8("Go");
-    pointer.frame(draw);
-    CHECK(text == "Play");
-
-    pointer.key(ImGuiKey_Enter, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Enter, false);
-    pointer.frame(draw);
-    CHECK(text == "Go");
-    CHECK(enters == 1);
-
-    click(pointer, field.center(), draw);
-    ImGui::GetIO().AddInputCharactersUTF8("Stop");
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Escape, true);
-    pointer.frame(draw);
-    pointer.key(ImGuiKey_Escape, false);
-    pointer.frame(draw);
-    CHECK(text == "Go");
-    CHECK(enters == 1);
+    click(pointer, {ImLerp(bar.min.x, bar.max.x, 0.25f), bar.center().y}, draw);
+    click(pointer, {ImLerp(field.min.x, field.max.x, 0.25f), field.center().y}, draw);
+    CHECK_NEAR(share, 0.25f, 0.05f);
+    CHECK(count == 5.0f);
 }
 
 TEST("a range's low end pulled past its high one stops at it, and does not move when the high one is the least") {

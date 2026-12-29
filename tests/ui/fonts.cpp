@@ -1,5 +1,6 @@
 // The UI's fonts, as the hosts load them, and the one a text draws in.
 
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -46,31 +47,30 @@ TEST("a host loads the engine's font and the project's, which a clear keeps, and
     CHECK(resources.countOfType<FontAsset>() == 1);
 }
 
-TEST("a project font that does not load is reported, and its text draws nothing") {
+TEST("a font that does not load, or that the project does not list, is named once in the log and its text draws nothing") {
     const fs::path root = openCookingProject();
     writeText(root / "assets/fonts/broken.ttf", "not a font at all");
 
-    ResourceManager resources;
+    Screen screen;
+    ResourceManager& resources = screen.frame.resources;
     loadFonts(resources, {"assets/fonts/broken.ttf", "assets/fonts/missing.ttf"});
     CHECK(uiFont(resources, ""));
-    CHECK(!uiFont(resources, "assets/fonts/broken.ttf"));
-    CHECK(!uiFont(resources, "assets/fonts/missing.ttf"));
     CHECK(countInLog("[Project] assets/fonts/broken.ttf: the font did not load") == 1);
     CHECK(countInLog("[Project] assets/fonts/missing.ttf: the font did not load") == 1);
     CHECK(countInLog("is not a font file") == 1);
     CHECK(countInLog("[Engine]") == 0);
-}
 
-TEST("a text whose font is not loaded draws nothing, and the log names the font once") {
-    Screen screen;
-    const EntityId canvas = UI::canvas(screen.scene(), "HUD");
-    for (int line = 0; line < 2; ++line) {
-        const EntityId label = screen.box(canvas, topLeft({0.0f, 0.0f}, {400.0f, 100.0f}));
+    const EntityId canvas     = UI::canvas(screen.scene(), "HUD");
+    const std::string fonts[] = {"assets/fonts/broken.ttf", "assets/fonts/missing.ttf", "assets/fonts/unlisted.ttf"};
+    for (const std::string& font : fonts) {
         UIText text;
         text.text = "AV";
-        text.font = "assets/fonts/unlisted.ttf";
-        screen.scene().add(label, text);
+        text.font = font;
+        screen.scene().add(screen.box(canvas, topLeft({0.0f, 0.0f}, {400.0f, 100.0f})), text);
     }
     for (int frame = 0; frame < 2; ++frame) CHECK(glyphsIn(screen.show()) == 0);
-    CHECK(countInLog("The font 'assets/fonts/unlisted.ttf' is not loaded") == 1);
+    for (const std::string& font : fonts) {
+        std::printf("  %s\n", font.c_str());
+        CHECK(countInLog("The font '" + font + "' is not loaded") == 1);
+    }
 }

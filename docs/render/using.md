@@ -1,6 +1,6 @@
 # Rendering in a game
 
-How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, outlines, decals, fog, a first-person weapon and debug drawing. Read the section you need.
+How to set the way a game looks and what its picture costs: the settings and the player's choices, color grading, cameras, meshes and their colors, outlines, decals, fog, a first-person weapon and debug drawing. Read the section you need.
 
 Four things decide how a game looks, and each has its place:
 
@@ -31,11 +31,11 @@ Four effects are the project's to allow: ambient occlusion, reflections, bloom a
 | A player's choice, from their file or a game | The game's value | A warning in the log |
 | The game's code | What it was before | An assert, and a warning |
 
-**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. Until its player chooses otherwise, a packaged game opens fullscreen and one you are making opens in a window, both with vsync. The players of `vkm run --players` always get a window each (`vkm_runtime --windowed`).
+**The window is the player's too** (`WindowChoices`): its mode, vsync and a frame cap. Until its player chooses otherwise, a packaged game opens fullscreen and one you are making opens in a window, both with vsync. Fullscreen and borderless both fill the monitor. A fullscreen game is minimized when the player goes to another window, and rests then, at one frame for each refresh of the display. A borderless one stays on its monitor and draws on, as a game in a window does, and the other window can lie over it. The players of `vkm run --players` always get a window each (`vkm_runtime --windowed`).
 
 **Debug views** (`RenderMode`) show one part of the picture, such as the lighting alone or the normals. The editor has them in its view, and a run shows one with `vkm_runtime --view "Lighting Only"`, by the name that the editor lists.
 
-**A screenshot.** `graphics().saveScreenshot("shot.png")` writes the next frame that the game draws, its UI too, into a folder that exists, and the game does not wait for the file. With a name in `.rgb` it writes the bare rows of pixels, for a film that another program reads from a pipe. A film that asks for frames faster than they are written slows the game to that pace, and loses none.
+**A screenshot.** `graphics().saveScreenshot("shot.png")` writes the next frame that the game draws, its UI too, and the game does not wait for the file. With a name in `.rgb` it writes the bare rows of pixels into a folder that exists, for a film that another program reads from a pipe. A film that asks for frames faster than they are written slows the game to that pace, and loses none. For a game that is played alone, `onRealtimeUpdate` can make each picture one tick after the last, however long it takes: once `isCovered()` is false, pause with `clock().setPaused(true)`, and ask for one `clock().requestStep()` and one picture in every frame.
 
 **Exposure** is in stops: one more stop doubles the light. The frame is multiplied by 2^`exposure` before the tonemap, so 0 shows it as it is lit. The default is 1, which suits the daylight of the procedural sky.
 
@@ -76,11 +76,12 @@ A behavior's `camera()` and `screen()` use the same camera, and so does the ear 
 
 **A camera that follows a character** needs no code. Give it a `FollowCamera` (`src/engine/ecs/component/render/follow_camera.h`) and set its `target`. The camera must not have a parent, because `FollowCameraSystem` writes its `Transform` as a place in the world, in every frame in which the world moves:
 
-- **It stands** `distance` behind a point that is `height` above the target. With both at 0 and the character's eyes as the target, it is a first-person view.
+- **It stands** `distance` behind a point that is `height` above the target. With both at 0 and the character's eyes as the target, it is a first-person view. A `CharacterEye` on the eyes lowers it smoothly as the character crouches ([the character controller](../physics/using.md#the-character-controller)).
 - **It turns** with the pointer, while the action named by `lookAction` is held, or while the cursor is disabled. `minPitch` and `maxPitch` limit how far up and down it looks.
 - **Its rotation is the direction of view.** A game turns it by writing the rotation.
-- **It starts out looking the way the body was put.** When `teleport` or [`instantiateShared`](../net/using.md#spawning) put the body that carries the target, the camera turns to face as the body did then. So a new player looks the way their start faces. Any other camera starts as you placed it. One that you give another body while it follows one, as on the way into a vehicle, keeps its look.
+- **It starts out looking the way the body was put.** When `teleport` or [`instantiateShared`](../net/using.md#spawning) put the body that carries the target, the camera turns to face as the body did then. So a new player looks the way their start faces. Any other camera starts as you placed it. One that you give another body while it follows one, as on the way into a vehicle, keeps its look, unless the one it followed was destroyed, as when a player comes back as a new character. The driver of a vehicle that was destroyed keeps the look too, unless your code put that driver somewhere since.
 - **A wall pulls it in.** When the camera's own way meets something static or kinematic, the camera moves in front of it at once, so no frame looks through a wall. Something that only stands between the point and the camera, such as a lamp post going by, pulls it in only after `FollowCameraSystem::HOLD_TIME`, so a passing post does not yank the view. It moves back out from rest and settles without a jolt. A dynamic body, such as a crate or a player, never pulls it in.
+- **Pushed onto the character, it does not show it.** With a wall close behind the player, the camera ends up nearer to the character than that is wide, and would see its inside. The character's meshes that are seen by `All` are then left out of the picture, and their shadows stay.
 - **A teleport cuts it.** When the body that carries the target is put somewhere else by `teleport`, the camera is behind it in that frame and looks the way the body was put to face ([Teleporting](../physics/using.md#teleporting)).
 - **It can glide in.** With `glide` above zero, a camera that starts following, at Play or when it gets a target, moves from where it stands to its place over that many seconds, so a game can blend from a menu's view. Meanwhile it looks the way its rotation says. A glide whose next step would pass into something static or kinematic cuts to its place instead, as does one that starts inside something, so no frame looks through a wall. At 0 it cuts.
 - **It does not lag.** It reads the target where this frame draws it, and the pointer as it moved in this frame.
@@ -89,9 +90,22 @@ A behavior's `camera()` and `screen()` use the same camera, and so does the ear 
 
 In a network game, each player's computer points the camera at its own character, in `onUpdate` once `isMine()` is true: `get<FollowCamera>(camera()).target = entity();`.
 
+## One material, many colors
+
+`Mesh::color` multiplies the color of the material, so one gray car material gives a red car and a blue one. It is white until you set it, with **Color** on the Mesh card or from code:
+
+```cpp
+// Red when it is hit: m_hurt goes from 1 back to 0.
+get<Mesh>().color = glm::mix(glm::vec3(1.0f), glm::vec3(1.0f, 0.1f, 0.1f), m_hurt);
+```
+
+- **It may change in every frame.** Things of one mesh and one material are drawn together, whatever their colors, and no shadow and no baked light is made again.
+- **Above 1 it brightens,** as for a white flash. Nothing glows from it: emission, sheen and the clear coat keep the material's own colors. Paint that a [decal](#decals) lays on it keeps its color too.
+- **A mesh with `movable` off keeps its color** while the world runs, as the light that it throws on what is near is baked.
+
 ## What a mesh promises
 
-`Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh and the material. It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
+`Mesh` (`src/engine/ecs/component/render/mesh.h`) names the mesh, the material and its [color](#one-material-many-colors). It also says whether the mesh casts shadows (`castShadows`), who sees it (`seenBy`) and whether it may move (`movable`). To hide one, use [`Hidden`](../ecs/hierarchy.md#hiding).
 
 **Fixed meshes.** Turn `movable` off for scenery. It promises that the mesh never moves, changes or hides while the world runs. The engine then works it out once and keeps the result, and [baked light](lighting.md#baked-shadows) can fall on it.
 
@@ -99,7 +113,7 @@ In a network game, each player's computer points the camera at its own character
 - A skinned mesh, water with waves and a viewmodel are never kept, whatever they promise.
 - While you edit in the editor, nothing is kept, so you can move a fixed mesh there.
 
-**Level of detail.** An `LOD` component (`src/engine/ecs/component/render/lod.h`) draws coarser meshes farther away. [Importing](../pipeline/importing.md#levels-of-detail) says how to make them. A level's `fromDistance` is meant for a vertical field of view of 60 degrees, and is scaled for any other. One level fades into the next, and a mesh that is too small to see fades out, so nothing pops.
+**Level of detail.** A mesh that has [coarser levels](../pipeline/importing.md#levels-of-detail) is drawn with them farther away, wherever it is used. A narrow field of view and a larger scale keep its detail farther. One level fades into the next, and a mesh that is too small to see fades out, so nothing pops. A mesh that your code makes gets its levels from the code: put them into its `levels`, near to far, and give each a `drawnFrom` (`src/engine/resource/asset/mesh_asset.h`).
 
 **Occlusion culling** (`RenderSettings::occlusionCulling`, off by default) skips what is hidden behind other things. Hidden pixels are never shaded anyway, so it saves the work on vertices alone, and helps only where the graphics card limits the frame and much is hidden. The picture is the same either way, but where two surfaces lie at the same depth, the other one may show.
 
@@ -173,6 +187,6 @@ A `ParticleEmitter` with `seenBy` set to `Viewmodel` is drawn the same way, so a
 - `src/engine/core/graphics.h` - `Graphics`, `GraphicsPreset`
 - `src/engine/core/render_mode.h` - `RenderMode`
 - `src/engine/ecs/settings/environment.h` - `Environment`
-- `src/engine/ecs/component/render/` - `Mesh`, `LOD`, `Outline`, `Camera`, `FollowCamera`
+- `src/engine/ecs/component/render/` - `Mesh`, `Outline`, `Camera`, `FollowCamera`
 - `src/engine/ecs/component/effect/decal.h` - `Decal`
 - `src/engine/debug/draw/debug_draw.h` - `DebugDraw`; `debug_category.h` has its categories

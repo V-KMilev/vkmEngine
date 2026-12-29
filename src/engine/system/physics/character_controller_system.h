@@ -9,11 +9,13 @@
 
 namespace Vkm::Engine {
 
+class Scene;
 struct CharacterController;
+struct DrawnPose;
 struct Rigidbody;
 
 /**
- * @brief Steers every CharacterController's body as its moveInput asks, works out what the character stands on, and says when one lands (LandingEvent).
+ * @brief Steers every CharacterController's body as its moveInput asks, works out what the character stands on, moves its CharacterEye with its stance, and says when one lands (LandingEvent).
  *
  * It sets the body's velocity and never its position (docs/physics/using.md, "The character controller"). It comes after PhysicsSystem, whose contacts of this tick it reads.
  */
@@ -37,6 +39,15 @@ class CharacterControllerSystem : public System {
          * @return Always true.
          */
         bool isReplayed() const override { return true; }
+
+        /**
+         * @brief Add where each CharacterEye that moves has its entity in a frame that falls between two ticks.
+         *
+         * @param scene The scene, as the last tick left it.
+         * @param ahead Seconds since that tick, at most one tick. With 0 there are none.
+         * @param poses Receives them, after what it holds.
+         */
+        static void gatherDrawnEyes(const Scene& scene, float ahead, std::vector<DrawnPose>& poses);
 
     private:
         /**

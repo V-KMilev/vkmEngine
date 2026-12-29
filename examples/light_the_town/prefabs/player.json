@@ -214,6 +214,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_coat.material",
           "mesh": "assets/character/mannequin.glb:mesh2",
           "movable": true,
@@ -248,6 +253,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_trousers.material",
           "mesh": "assets/character/mannequin.glb:mesh3",
           "movable": true,
@@ -282,6 +292,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_leather.material",
           "mesh": "assets/character/mannequin.glb:mesh4",
           "movable": true,
@@ -316,6 +331,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_scarf.material",
           "mesh": "assets/character/mannequin.glb:mesh5",
           "movable": true,
@@ -350,6 +370,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_skin.material",
           "mesh": "assets/character/mannequin.glb:mesh6",
           "movable": true,
@@ -384,6 +409,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_hair.material",
           "mesh": "assets/character/mannequin.glb:mesh7",
           "movable": true,
@@ -418,6 +448,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/lamplighter_cap.material",
           "mesh": "assets/character/mannequin.glb:mesh8",
           "movable": true,
@@ -500,6 +535,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/pole_wood.material",
           "mesh": "assets/meshes/pole.glb:mesh0",
           "movable": true,
@@ -534,6 +574,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/brass.material",
           "mesh": "assets/meshes/pole.glb:mesh1",
           "movable": true,
@@ -635,6 +680,7 @@
           "drag": 0.6,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.012,
@@ -781,6 +827,7 @@
           "drag": 0.3,
           "emission": 0.0,
           "emitting": false,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.02,

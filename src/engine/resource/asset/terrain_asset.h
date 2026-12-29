@@ -20,7 +20,7 @@
 
 namespace Vkm::Engine {
 
-inline constexpr size_t PLANT_LEVELS = 2;  ///< The most coarser levels that a plant's mesh may have: `LOD::levelName(mesh, 1)` up to this one, where they exist.
+inline constexpr size_t PLANT_LEVELS = 2;  ///< The most coarser levels that a plant draws: the first of its mesh's (MeshAsset::levels).
 
 /**
  * @brief One part of a plant that a terrain grows: a mesh, its material and its place in the plant.

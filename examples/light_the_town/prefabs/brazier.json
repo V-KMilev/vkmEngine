@@ -122,6 +122,11 @@
       "components": {
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/charred_wood.material",
           "mesh": "assets/meshes/logs.glb:mesh0",
           "movable": false,
@@ -181,21 +186,13 @@
     },
     {
       "components": {
-        "LOD": {
-          "bias": 1.0,
-          "levels": [
-            {
-              "fromDistance": 9.657,
-              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod1"
-            },
-            {
-              "fromDistance": 24.142,
-              "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0:lod2"
-            }
-          ]
-        },
         "Mesh": {
           "castShadows": true,
+          "color": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "material": "assets/materials/stone_fire_pit_1k_mat0.material",
           "mesh": "assets/models/stone_fire_pit/stone_fire_pit_1k.gltf:mesh0",
           "movable": false,
@@ -333,6 +330,7 @@
           "drag": 0.5,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -466,6 +464,7 @@
           "drag": 0.6,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
@@ -608,6 +607,7 @@
           "drag": 0.3,
           "emission": 0.0,
           "emitting": true,
+          "follow": 0.0,
           "fromSurface": false,
           "halfExtents": [
             0.5,
