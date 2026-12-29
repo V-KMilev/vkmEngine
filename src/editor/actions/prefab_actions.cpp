@@ -346,7 +346,7 @@ EntityId placePrefab(EditorCoreContext& ec, const std::string& path, const ViewA
     Scene& scene = ec.frame.scene;
     const EntityId root = buildInstance(ec, path);
     if (!root) return {};
-    ViewPlacement::place(scene, ec.frame.resources, root, aim, 0.0f);
+    ViewPlacement::place(scene, ec.frame.resources, root, aim);
     SubtreeSnapshot placed = SubtreeSnapshot::capture(scene, root);
     ec.state.document.commands.push(std::make_unique<CreateSubtreeCommand>(std::move(placed), "Place Prefab"));
     ec.state.document.selection.select(root);

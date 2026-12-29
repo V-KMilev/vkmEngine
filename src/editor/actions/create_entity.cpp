@@ -366,12 +366,6 @@ EntityId assetEntity(Scene& scene, ResourceManager& resources, AssetType type, S
     }
 }
 
-bool placeAtView(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim) {
-    const Mesh* mesh = scene.tryGet<Mesh>(entity);
-    const float base = mesh ? ViewPlacement::meshBase(resources, mesh->mesh) : 0.0f;
-    return ViewPlacement::place(scene, resources, entity, aim, base);
-}
-
 // LAMP_HEIGHT above the surface that the lamp is at, or halfway up to a ceiling that is too low for it.
 void hangLamp(Scene& scene, const ResourceManager& resources, EntityId entity) {
     Light& lamp = scene.get<Light>(entity);
@@ -404,7 +398,7 @@ EntityId createEntity(EditorCoreContext& ec, EntityKind kind, EntityId parent) {
             placed->rotation = state.shell.viewAim.rotation;
         } else {
             const ViewAim& aim   = state.shell.viewAim;
-            const bool atSurface = placeAtView(scene, resources, entity, aim);
+            const bool atSurface = ViewPlacement::place(scene, resources, entity, aim);
             const Light* light   = scene.tryGet<Light>(entity);
             const bool isLamp    = light && light->type != LightType::Directional;
             // A surface seen from below is a ceiling, and a lamp above it would light another room.
@@ -442,7 +436,7 @@ EntityId placeAsset(EditorCoreContext& ec, AssetType type, StorageIndex key, con
     const EntityId entity = assetEntity(scene, resources, type, key);
     if (!entity) return {};
     // A terrain stays at the origin, as one made with Create does.
-    if (type != AssetType::Terrain) placeAtView(scene, resources, entity, aim);
+    if (type != AssetType::Terrain) ViewPlacement::place(scene, resources, entity, aim);
     recordCreated(scene, ec.state, entity);
     ec.state.document.selection.select(entity);
     return entity;

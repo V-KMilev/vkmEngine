@@ -8,7 +8,6 @@
 
 #include "base/math/ray.h"
 #include "ecs/entity.h"
-#include "resource/asset/mesh_asset.h"
 #include "view/mesh_pick.h"
 
 namespace Vkm::Engine {
@@ -67,18 +66,11 @@ std::optional<SurfaceHit> firstSurface(
 std::optional<float> dropBelow(const Scene& scene, const ResourceManager& resources, EntityId entity);
 
 /**
- * @brief How far @p mesh reaches below its origin.
- *
- * @param resources Where the mesh is found.
- * @param mesh      It can be null or no longer exist.
- * @return In the mesh's own units. 0 when there is no mesh.
- */
-float meshBase(const ResourceManager& resources, MeshHandle mesh);
-
-/**
  * @brief Move a new entity to where @p aim looks.
  *
  * It goes where the ray meets a surface or, within EditorViewpoint::FRAMED_FARTHEST focus distances, the ground plane. Otherwise it goes straight ahead at the distance of the focus. It goes to the origin until a frame has set @p aim.
+ *
+ * Its own mesh stands on that surface. The origin of an entity without a mesh is at it.
  *
  * At a surface that is steeper than 45 degrees, and at one that is seen from below, the entity moves out until its boxes and the bulb of its lamp are in front of it. It then stands on what is below it, if that is less than its own height away.
  *
@@ -86,10 +78,9 @@ float meshBase(const ResourceManager& resources, MeshHandle mesh);
  * @param resources Where the assets are found. A mesh that is still loading has no box.
  * @param entity    The new entity.
  * @param aim       Where the editor's view looks, or the ray under the cursor.
- * @param base      How far above the surface the entity's origin goes, in world units.
  * @return True when it is at a surface or on the ground plane.
  */
-bool place(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim, float base);
+bool place(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim);
 
 } // namespace ViewPlacement
 

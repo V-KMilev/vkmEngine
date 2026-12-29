@@ -17,6 +17,7 @@
 #include "view/editor_viewpoint.h"
 #include "view/view_framing.h"
 #include "view/mesh_pick.h"
+#include "resource/asset/mesh_asset.h"
 #include "resource/resource_manager.h"
 #include "system/terrain/terrain_brush.h"
 
@@ -106,11 +107,6 @@ std::optional<float> dropBelow(const Scene& scene, const ResourceManager& resour
     return base.y;
 }
 
-float meshBase(const ResourceManager& resources, MeshHandle mesh) {
-    const MeshAsset* asset = resources.tryGet(mesh);
-    return asset ? -asset->bounds.min.y : 0.0f;
-}
-
 namespace {
 
 struct Met {
@@ -157,9 +153,18 @@ void stepOut(Scene& scene, const ResourceManager& resources, EntityId entity, co
     if (drop && *drop <= box.max.y - box.min.y) position.y -= *drop;
 }
 
+// How far the entity's mesh reaches below its origin, as the entity is turned and scaled.
+float meshBase(const Scene& scene, const ResourceManager& resources, EntityId entity) {
+    const Mesh* mesh = scene.tryGet<Mesh>(entity);
+    const MeshAsset* asset = mesh ? resources.tryGet(mesh->mesh) : nullptr;
+    if (!asset) return 0.0f;
+    const glm::mat4 model = HierarchyOperations::computeWorldMatrix(scene, entity);
+    return model[3].y - Math::transform(model, asset->bounds).min.y;
+}
+
 } // namespace
 
-bool place(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim, float base) {
+bool place(Scene& scene, const ResourceManager& resources, EntityId entity, const ViewAim& aim) {
     glm::vec3& position = scene.get<Transform>(entity).position;
     position = glm::vec3(0.0f);
     if (!aim.known) return false;
@@ -170,7 +175,7 @@ bool place(Scene& scene, const ResourceManager& resources, EntityId entity, cons
         position = aim.ray.origin + aim.ray.direction * aim.focus;
         return false;
     }
-    position = met->point + Math::WORLD_UP * base;
+    position = met->point + Math::WORLD_UP * meshBase(scene, resources, entity);
     if (!isFloor(met->normal)) stepOut(scene, resources, entity, *met);
     return true;
 }

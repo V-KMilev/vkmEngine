@@ -303,6 +303,22 @@ TEST("a prefab keeps what its entities name inside it, and what one names outsid
     }
 }
 
+TEST("a prefab whose root draws a mesh stands on the surface that it is placed at, as its root is turned and scaled") {
+    Bench bench;
+    Desk& desk = bench.desk;
+    openProject();
+    Scene& scene = desk.scene();
+    const EntityId crate = createEntity(desk.ec, EntityKind::Cube);
+    REQUIRE(crate);
+    scene.get<Transform>(crate).scale    = {1.0f, 2.0f, 4.0f};
+    scene.get<Transform>(crate).rotation = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1.0f, 0.0f, 0.0f));
+    REQUIRE(saveAsPrefab(desk.ec, crate));
+
+    const EntityId placed = placeAt(desk, "prefabs/Cube.json", {8.0f, 0.0f, 0.0f});
+    REQUIRE(placed);
+    CHECK_NEAR(scene.get<Transform>(placed).position.y, 2.0f, 1e-4f);
+}
+
 TEST("a prefab saves with it the changed materials and terrain that it uses, and the scene's save the rest") {
     Bench bench;
     Desk& desk = bench.desk;
