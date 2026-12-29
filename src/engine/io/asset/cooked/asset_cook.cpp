@@ -492,7 +492,11 @@ bool writeAudioClip(const std::filesystem::path& path, const AudioClipAsset& aud
     return writeCookedFile(path, COOKED_KIND<AudioClipAsset>, body, "Cooked sound");
 }
 
-bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
+namespace {
+
+enum class SoundPart { Whole, Length };
+
+bool readSoundPart(const std::filesystem::path& path, SoundPart part, AudioClipAsset& out) {
     const std::string p = path.string();
     std::ifstream is;
     uint64_t payloadBytes = 0;
@@ -504,15 +508,29 @@ bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
     uint64_t sampleCount = 0;
     std::vector<int16_t> samples;
     if (!r.raw(rate) || !r.raw(channels) || !r.raw(sampleCount)
-        || !r.bulk(samples, sampleCount) || r.left() != 0) {
+        || r.left() % sizeof(int16_t) != 0 || r.left() / sizeof(int16_t) != sampleCount
+        || (part == SoundPart::Whole && !r.bulk(samples, sampleCount))) {
         LOG_ERROR("Cooked sound '%s': its counts and its length disagree", p.c_str());
         return false;
     }
     Audio::Clip clip;
-    if (!isSound(Audio::Clip::make(rate, channels, std::move(samples), clip), "sound", path)) return false;
+    const std::string fault = part == SoundPart::Whole
+        ? Audio::Clip::make(rate, channels, std::move(samples), clip)
+        : Audio::Clip::makeUnheard(rate, channels, sampleCount, clip);
+    if (!isSound(fault, "sound", path)) return false;
 
     static_cast<Audio::Clip&>(out) = std::move(clip);
     return true;
+}
+
+} // namespace
+
+bool readAudioClip(const std::filesystem::path& path, AudioClipAsset& out) {
+    return readSoundPart(path, SoundPart::Whole, out);
+}
+
+bool readAudioClipLength(const std::filesystem::path& path, AudioClipAsset& out) {
+    return readSoundPart(path, SoundPart::Length, out);
 }
 
 bool writeFont(const std::filesystem::path& path, const FontAsset& font) {

@@ -223,6 +223,7 @@ struct Kind {
     Asset       untouched;
     bool (*write)(const fs::path&, const Asset&);
     bool (*read)(const fs::path&, Asset&);
+    bool (*readInPart)(const fs::path&, Asset&) = nullptr;  ///< The read of a server, which refuses the same files. Null where a server reads the whole.
 
     std::string bytesOf(const Asset& asset) const {
         const fs::path path = scratch() / (std::string(name) + ".vkmc");
@@ -254,7 +255,7 @@ Kind<TextureAsset> textureKind() {
     TextureAsset other = aTexture();
     other.pixelData.assign(other.pixelData.size(), 9);
     return {"texture", AssetType::Texture, aTexture(), other, &AssetCook::writeTexture,
-            &AssetCook::readTexture};
+            &AssetCook::readTexture, &AssetCook::readTextureParams};
 }
 Kind<SkeletonAsset> skeletonKind() {
     return {"skeleton", AssetType::Skeleton, aSkeleton(), aSkeleton(5), &AssetCook::writeSkeleton,
@@ -266,7 +267,7 @@ Kind<AnimationClipAsset> clipKind() {
 }
 Kind<AudioClipAsset> soundKind() {
     return {"sound", AssetType::AudioClip, aSound(), aSound(1), &AssetCook::writeAudioClip,
-            &AssetCook::readAudioClip};
+            &AssetCook::readAudioClip, &AssetCook::readAudioClipLength};
 }
 Kind<FontAsset> fontKind() {
     return {"font", AssetType::Font, aFont(), aFont(9), &AssetCook::writeFont, &AssetCook::readFont};
@@ -340,15 +341,19 @@ TEST("every kind cooks to a file that reads back as written, and only as its own
     CHECK(countInLog("wrong asset kind") == 4);
 }
 
-TEST("a damaged cooked file is refused and leaves the asset as it was, or reads as one its kind's rules allow") {
+TEST("a damaged cooked file is refused and leaves the asset as it was, or reads as one its kind's rules allow, and a server's shorter read judges it alike") {
     forEveryKind([&](const auto& kind) {
         std::printf("  %s\n", kind.name);
         const std::string bytes = kind.bytesOf(kind.good);
-        int unsound = 0, touched = 0;
+        int unsound = 0, touched = 0, judgedOtherwise = 0;
         const auto accepts = [&](const std::string& damaged) {
             const auto result = kind.readBytes(damaged);
             unsound += result.read && !faultOf(result.out).empty();
             touched += !result.left;
+            if (kind.readInPart) {
+                auto part = kind.untouched;
+                judgedOtherwise += kind.readInPart(scratch() / (std::string(kind.name) + "_damaged.vkmc"), part) != result.read;
+            }
             return result.read;
         };
         int accepted = 0;
@@ -377,6 +382,7 @@ TEST("a damaged cooked file is refused and leaves the asset as it was, or reads 
         CHECK(refused > 0);
         CHECK(unsound == 0);
         CHECK(touched == 0);
+        CHECK(judgedOtherwise == 0);
     });
 }
 

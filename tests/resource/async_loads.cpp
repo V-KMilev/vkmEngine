@@ -10,6 +10,7 @@
 #include "io/asset/asset_folder.h"
 #include "io/asset/asset_loader.h"
 #include "io/asset/cooked/asset_cook.h"
+#include "resource/asset/audio_clip_asset.h"
 #include "resource/asset/material_asset.h"
 #include "resource/asset/mesh_asset.h"
 #include "resource/asset/texture_asset.h"
@@ -53,10 +54,11 @@ std::vector<uint8_t> texels() {
 
 } // namespace
 
-TEST("a mesh and a texture loaded in the background stay empty until a frame lands them, and a server reads only the texture's size and format") {
+TEST("a mesh and a texture loaded in the background stay empty until a frame lands them, and a server reads only the texture's size and format and a sound's length") {
     const auto root = openCookingProject();
     writeText(root / "assets/box.obj", objText(boxFaces({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f})));
     writeImage(root / "assets/wall.png", 8, 8, 4, texels());
+    writeWav(root / "assets/bell.wav", 8000, 2, std::vector<int16_t>(12000, 1000));
 
     Game game;
     ResourceManager& resources = game.resources();
@@ -109,6 +111,18 @@ TEST("a mesh and a texture loaded in the background stay empty until a frame lan
     CHECK(unseen.get(sized).params.width == 8);
     CHECK(unseen.get(sized).params.mipLevels == 4);
     CHECK(unseen.get(sized).isSrgb());
+
+    CHECK(resources.get(loadAsset<AudioClipAsset>("assets/bell.wav", resources)).sampleCount() == 12000u);
+    // Read by itself, and ahead of the world that names it.
+    WorldAssets world(unseen);
+    world.prefetch({{AssetType::AudioClip, "assets/bell.wav"}});
+    for (const Loader& loader : {Loader(unseen), Loader(unseen).building(world)}) {
+        const AudioClipHandle bell = loadAsset<AudioClipAsset>("assets/bell.wav", loader);
+        REQUIRE(bell);
+        CHECK(unseen.get(bell).samples().empty());
+        CHECK(unseen.get(bell).duration() == 0.75f);
+        unseen.remove(bell);
+    }
 }
 
 TEST("a decode for an asset replaced or removed while it ran is dropped, and the others land") {

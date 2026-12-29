@@ -92,7 +92,7 @@ The static and kinematic colliders of the world shape what is heard. A sound beh
 
 ## The clip
 
-A clip is a wav, mp3 or flac file. The game keeps the whole of it in memory as 16-bit samples, so nothing is streamed, and the longest one is about 23 minutes of stereo. A sound that loops always loops the whole clip.
+A clip is a wav, mp3 or flac file. The game keeps the whole of it in memory as 16-bit samples, so nothing is streamed, and the longest one is about 23 minutes of stereo. A server plays nothing and leaves the samples out: `samples()` is empty there, while `duration()` tells the length as everywhere. A sound that loops always loops the whole clip.
 
 As many sounds can play at once as the project's `voiceLimit` says, `Audio::DEFAULT_VOICE_LIMIT` unless it says another. Past that, a new sound takes the place of one with a lower `priority`, or of a quieter one with the same. A sound on a bus the player turned down counts as quieter. So give music a higher priority than the rest, and it is never cut. A sound that loops and loses its place, or finds none, waits in silence and plays on from where it was once it is among the loudest again, so the `playing` of its source stays true. A sound without `loop` that loses its place ends, and one that finds none does not play: the `playing` of its source turns false, as if its sound had ended.
 

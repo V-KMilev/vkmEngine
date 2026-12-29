@@ -63,7 +63,7 @@ class AsyncLoadQueue {
         /**
          * @brief Tell the reads that nothing shows what they give, as on a server.
          *
-         * A texture requested from then on is read with its params alone, and its pixels stay empty.
+         * A texture requested from then on is read with its params alone, and its pixels stay empty. A sound is read with its length alone, and has no samples.
          */
         void setUnseen() { m_unseen = true; }
 
@@ -74,7 +74,7 @@ class AsyncLoadQueue {
         std::mutex                         m_mutex;
         std::vector<TextureLoadCompletion> m_textures;
         std::vector<MeshLoadCompletion>    m_meshes;
-        bool                               m_unseen = false;  ///< Set by setUnseen(). Read on the main thread alone, as it requests a read.
+        bool                               m_unseen = false;  ///< Set by setUnseen(). Read on the main thread alone, as a read is requested or a world's load begins.
 };
 
 } // namespace Vkm::Engine

@@ -19,14 +19,14 @@ It is plain data. When it can be broken, write a check that finds the first faul
 
 **3. Read and write the cooked file.** In `src/engine/io/asset/cooked/asset_cook.h` and its `.cpp`, a pair like `writeAudioClip` and `readAudioClip`. The reader checks every count against the length of the file before it makes room for it, because a file can be damaged. When the layout changes later, raise `COOKER_VERSION`, and everything is cooked again.
 
-**4. Load it.** One line in `src/engine/io/asset/asset_loader.cpp` joins the kind to its reader:
+**4. Load it.** One line in `src/engine/io/asset/asset_loader.cpp` joins the kind to its reader, as here for a font:
 
 <!-- snippet: ../../src/engine/io/asset/asset_loader.cpp -->
 ```cpp
-template<> struct CookedKind<AudioClipAsset>     : PlainKind<AudioClipAsset, &AssetCook::readAudioClip> {};
+template<> struct CookedKind<FontAsset>          : PlainKind<FontAsset, &AssetCook::readFont> {};
 ```
 
-A kind that refers to other assets says how to load them, as `MaterialAsset` does below it. A large one can be read on the thread pool, as a mesh is.
+A kind that refers to other assets says how to load them, as `MaterialAsset` does below it. A large one can be read on the thread pool, as a mesh is. A server can read less of it: of a sound it reads the length alone.
 
 **5. Cook it.** Reading source art is the [pipeline](../pipeline.md)'s work, and no game has that code:
 
