@@ -182,8 +182,9 @@ void GLProbeManager::update(
     assignLayers(view);
     const size_t n = layered(view);
     seeSources(frame, n, ambient);
-    m_volume     = volume;
-    m_volumeBake = volume ? volume->bakeId() : 0;
+    m_volume      = volume;
+    m_volumeBake  = volume ? volume->bakeId() : 0;
+    m_volumeLight = ambient.volumeLight;
     judge(frame.covered);
     endStaleBake(frame, n);
     if (!m_baker.baking()) beginNext(frame, n);
@@ -380,7 +381,8 @@ RenderReadiness GLProbeManager::progress() const {
     return progress;
 }
 
-bool GLProbeManager::resting() const {
+bool GLProbeManager::resting(uint32_t volumeLight) const {
+    if (volumeLight != m_volumeLight) return false;
     if (m_baker.baking() || m_array.nextStep() || m_waiting > 0) return false;
     for (const BakeState& st : m_state) {
         if (st.owned && (!isCurrent(st) || !st.light.isResting())) return false;

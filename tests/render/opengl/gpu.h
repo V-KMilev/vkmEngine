@@ -244,8 +244,16 @@ class Screen {
          */
         void freezeUntilReady() { m_frozen = true; }
 
-        /// Whether the work ahead of need gets more of each frame of play from the next one on, for a test that waits until the renderer rests.
-        void hurry(bool hurries) { m_hurries = hurries; }
+        /**
+         * @brief From play's next frame, give the work ahead of need more of each frame, for a test that waits until the renderer rests.
+         *
+         * @param hurries Whether it does; false gives the work the engine's share again.
+         * @param least   Seconds: what a frame gives it at the least, for a test of bakes that end in one frame.
+         */
+        void hurry(bool hurries, float least = 0.0f) {
+            m_hurries = hurries;
+            m_least   = least;
+        }
 
         /**
          * @brief The frame just drawn, read back as a screenshot is.
@@ -278,6 +286,7 @@ class Screen {
         mutable int       m_taken    = 0;      ///< Frames picture() has kept.
         bool              m_frozen   = false;  ///< Asked by freezeUntilReady; play clears it once ready.
         bool              m_hurries  = false;
+        float             m_least    = 0.0f;
         bool              m_finished = false;
 };
 

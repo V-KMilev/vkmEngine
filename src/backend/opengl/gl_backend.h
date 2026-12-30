@@ -223,7 +223,7 @@ class GLBackend : public RenderBackend {
         /// Whether no bake is under way or owed.
         bool bakesRest() const {
             return !m_sky.baking() && m_irradianceBaker.resting() && m_lightmapBaker.resting()
-                && m_probes.resting();
+                && m_probes.resting(m_irradiance.isReady() ? m_irradiance.lightId() : 0u);
         }
 
     protected:

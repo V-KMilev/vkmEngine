@@ -217,6 +217,29 @@ TEST("a tower far outside a room's region, between its window and the sun, goes 
     });
 }
 
+TEST("bakes that end in one frame rest only once the probes have followed the volume's new light") {
+    constexpr int MOST = 400;  // Frames; it only stops a hang.
+    Screen screen;
+    plainRoom(screen);
+    const EntityId tower = raiseTower(screen);
+    screen.hurry(true, 60.0f);
+    int gone    = 0;      // The frame that the tower went after.
+    bool rested = false;  // Whether the bakes rested in the last frame.
+    screen.play(MOST, [&](int frame) {
+        const bool rests = frame >= UNDER_WAY && frame > gone && screen.gl().bakesRest();
+        if (rested) {
+            CHECK(rests);
+            return screen.finish();
+        }
+        if (!rests) return;
+        rested = gone > 0;
+        if (gone > 0) return;
+        screen.scene().destroyEntity(tower);
+        gone = frame;
+    }, 16);
+    CHECK(rested);
+}
+
 TEST("a probe added after the lightmaps baked takes the sky its own center sees: under an overhang in its box the frame is the one a fresh start draws") {
     drawsAsMadeSo({
         {"the shed", [](Screen& screen) {

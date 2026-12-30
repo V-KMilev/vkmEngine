@@ -144,8 +144,12 @@ class GLProbeManager {
          */
         RenderReadiness progress() const;
 
-        /// Whether no bake or refresh is under way, due, or waiting for a change to rest.
-        bool resting() const;
+        /**
+         * @brief Whether no bake or refresh is under way, due, or waiting for a change to rest.
+         *
+         * @param volumeLight The light that the volume has now (CaptureAmbient::volumeLight). A volume lit after the last update() owes the probes a look at it.
+         */
+        bool resting(uint32_t volumeLight) const;
 
         /// Lets go of what only a bake draws into, once every bake rests (GLProbeArray::releaseCapture()).
         void releaseCapture() { m_array.releaseCapture(); }
@@ -262,11 +266,12 @@ class GLProbeManager {
         std::vector<uint32_t>          m_active;           ///< Scratch baked-probe indices, cleared each bind().
         Vkm::OpenGL::Block<ProbeBlock> m_block{"probes"};  ///< ProbeBlock: boxes + layers (UBOBindingPoints::PROBES).
 
-        Job        m_job;                            ///< The bake under way, as the probe's state will hold it.
-        uint32_t   m_volumeBake = 0;                 ///< The irradiance volume's bakeId the last update() lit the probes by.
-        double     m_seconds    = 0.0;               ///< Sums the views' frameSeconds, for BakeState::captured.
-        bool       m_toldFull   = false;             ///< Whether the scene's probes past GLProbeArray::MAX_PROBES were logged; until there are none.
-        ArrivalDue m_due        = ArrivalDue::None;  ///< What the world that came up behind the loading screen is owed; once Taken, BakeState::owed says which probes.
+        Job        m_job;                             ///< The bake under way, as the probe's state will hold it.
+        uint32_t   m_volumeBake  = 0;                 ///< The irradiance volume's bakeId the last update() lit the probes by.
+        uint32_t   m_volumeLight = 0;                 ///< The CaptureAmbient::volumeLight of the last update().
+        double     m_seconds     = 0.0;               ///< Sums the views' frameSeconds, for BakeState::captured.
+        bool       m_toldFull    = false;             ///< Whether the scene's probes past GLProbeArray::MAX_PROBES were logged; until there are none.
+        ArrivalDue m_due         = ArrivalDue::None;  ///< What the world that came up behind the loading screen is owed; once Taken, BakeState::owed says which probes.
 
         const GLIrradianceVolume* m_volume = nullptr;  ///< The volume the last update() was given, which its frame's pieces capture under; null for none.
         const GLIBL&              m_ibl;               ///< The global environment, the captures' backdrop.
