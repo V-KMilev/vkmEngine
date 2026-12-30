@@ -97,7 +97,7 @@ class WholeFileWrite {
          * @brief Whether a killed write or copy left @p file behind.
          *
          * @param file Any path.
-         * @return True for a name as temporaryFor() makes it, unless this process made it or it was written since this process began. Another process may still be at work on such a file.
+         * @return True for a name as temporaryFor() makes it, unless this process made it or its stamp is no older than two seconds before this process began. Another process may still be at work on such a file, and a file system may stamp it that much too early.
          */
         static bool isLeftover(const std::filesystem::path& file);
 
