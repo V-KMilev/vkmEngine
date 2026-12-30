@@ -119,15 +119,13 @@ TEST("while a large table is saved, whoever reads the folder goes on") {
             saved  = folder.save();
             saving = false;
         });
-        // Between two answers, so that a lock held for long shows even when this thread did not ask at that moment.
+        // It asks without a rest, so a lock that is held for long shows as one long wait.
         Clock::duration longest{};
-        Clock::time_point answered = began;
         while (saving) {
+            const Clock::time_point asked = Clock::now();
             folder.revision();
-            const Clock::time_point now = Clock::now();
-            longest  = std::max(longest, now - answered);
-            answered = now;
-            std::this_thread::sleep_for(std::chrono::microseconds(100));
+            longest = std::max(longest, Clock::now() - asked);
+            std::this_thread::yield();
         }
         writer.join();
         REQUIRE(saved);

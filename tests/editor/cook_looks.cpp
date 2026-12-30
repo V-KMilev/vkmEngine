@@ -171,9 +171,10 @@ TEST("the first look deletes what a killed program left half written among the p
         left("assets/notes.20251226.1.tmp"),
         left("assets/crate/crate.bin.vkm-0a1b2c3d.7"),
     };
-    // Written since this program began, so another one may still be at it.
+    // Written since this program began, so another one may still be at it. A file system may stamp it up to two seconds early.
     kept.push_back(at.root / "assets/coming.png.vkm-0a1b2c3d.1.tmp");
     writeText(kept.back(), "half");
+    fs::last_write_time(kept.back(), fs::last_write_time(kept.back()) - std::chrono::seconds(1));
     at.look();
     for (const fs::path& file : gone) CHECK(!fs::exists(file));
     for (const fs::path& file : kept) CHECK(fs::exists(file));

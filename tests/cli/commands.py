@@ -180,8 +180,10 @@ class Commands(unittest.TestCase):
             shutil.copytree(dev.templates / "default", small / name)
             shutil.copy(readme, small / name)
         dev.said["examples"] = str(small)
+        # A listener stays until this program ends, and would answer the stop of another test too.
+        deaf = mock.patch.object(project, "listen_for_stop")
         for name in examples:
-            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), mock.patch.object(project, "development", lambda: dev):
+            with self.subTest(name), contextlib.redirect_stdout(io.StringIO()), mock.patch.object(project, "development", lambda: dev), deaf:
                 self.assertEqual(project.cmd_new(types.SimpleNamespace(name=where / name, template=name)), 0)
                 self.assertNotIn("](../../", (where / name / "README.md").read_text(encoding="utf-8"))
         self.assertEqual(

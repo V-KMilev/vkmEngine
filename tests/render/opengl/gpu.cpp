@@ -71,6 +71,7 @@ class OffscreenBackend : public RenderBackend {
             m_sized.objects       = &m_objects;
             m_sized.surfaceWidth  = WIDTH;
             m_sized.surfaceHeight = HEIGHT;
+            if (view.work) giveTime(*view.work);
             m_gl.render(m_sized, resources);
             std::fill(m_objects.scene.begin(), m_objects.scene.end(), PAST_EVERY_OBJECT);
             std::fill(m_objects.visible.begin(), m_objects.visible.end(), PAST_EVERY_OBJECT);
@@ -101,6 +102,8 @@ class OffscreenBackend : public RenderBackend {
         const GLBackend& gl() const { return m_gl; }
         GLBackend&       gl()       { return m_gl; }
 
+        void hurry(bool hurries) { m_hurries = hurries; }
+
         // A reader of its own, so a screenshot's read in flight stays the screenshot's.
         Picture last() {
             Picture     picture;
@@ -114,6 +117,16 @@ class OffscreenBackend : public RenderBackend {
         }
 
     private:
+        // Lets the work ahead of need take half of what the last frame took, which is then as long as the drawing. The engine's share of a frame at 60 Hz is hardly one piece on a driver that draws on the CPU, and the world would be drawn once more for each.
+        void giveTime(FrameWork& work) {
+            const auto now   = std::chrono::steady_clock::now();
+            const float half = std::chrono::duration<float>(now - std::exchange(m_began, now)).count() / 2.0f;
+            // Work that had its turn in this frame already keeps the frame's budget.
+            if (!m_hurries || work.covered() || !work.rests() || half <= static_cast<float>(work.share())) return;
+            work.beginFrame(now, half / FrameWork::PLAY_SHARE, false);
+        }
+
+    private:
         static constexpr uint32_t PAST_EVERY_OBJECT = std::numeric_limits<uint32_t>::max();
 
         GLEditorBackend          m_gl;
@@ -121,6 +134,9 @@ class OffscreenBackend : public RenderBackend {
         Vkm::OpenGL::FrameBuffer m_window;  ///< The surface's framebuffer, which the pictures are read from.
         RenderView               m_sized;
         RenderObjects            m_objects;
+        bool                     m_hurries = false;
+
+        std::chrono::steady_clock::time_point m_began = std::chrono::steady_clock::now();  ///< When the last frame began to be drawn.
 };
 
 namespace {
@@ -332,10 +348,12 @@ void Screen::play(int frames, const std::function<void(int frame)>& each, int st
                 m_frozen = false;
                 clock.requestStep(steps);
             }
+            m_backend->hurry(m_hurries || ready < SETTLE_FRAMES);
             return;
         }
         ++played;
         if (each) each(played);
+        m_backend->hurry(m_hurries);
         if (m_finished || played >= frames) m_game.engine().quit();
         else if (m_frozen) ready = 0;
         else clock.requestStep(steps);
@@ -364,11 +382,11 @@ void Screen::drawWhole() {
     REQUIRE(drawn);
 }
 
-std::vector<Picture> Screen::shots(const std::vector<std::function<void()>>& changes, int settle) {
+std::vector<Picture> Screen::shots(const std::vector<std::function<void()>>& changes, int settle, int first) {
     std::vector<Picture> taken;
-    const int frames = UNDER_WAY + static_cast<int>(changes.size()) * settle;
+    const int frames = first + static_cast<int>(changes.size()) * settle;
     play(frames, [&](int frame) {
-        const int after = frame - UNDER_WAY;
+        const int after = frame - first;
         if (after < 0 || after % settle != 0) return;
         taken.push_back(picture());
         const size_t next = static_cast<size_t>(after / settle);

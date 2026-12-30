@@ -273,9 +273,12 @@ class NewProject(unittest.TestCase):
         page = (_vkm.ENGINE / "docs" / "recipes" / "bring-a-library.md").read_text(encoding="utf-8")
         with (root / "CMakeLists.txt").open("a", encoding="utf-8") as lists:
             lists.write("".join(re.findall(r"```cmake\n(.*?)```", page, re.DOTALL)))
-        # A server ends with the library's answer as its code.
+        # A server ends with the library's answer as its code. The pool ends first, or Windows waits for its threads for good.
         with (described(root).folders.sources / "module.cpp").open("a", encoding="utf-8") as module:
-            module.write('#include <cstdlib>\n#include "voice.h"\nVKM_MODULE_ENTRY void vkmSetupNetwork(Vkm::Engine::GamePlayers&) { std::_Exit(voiceAnswer()); }\n')
+            module.write(
+                '#include <cstdlib>\n#include "vkm_platform/threading/thread_pool.h"\n#include "voice.h"\n'
+                'VKM_MODULE_ENTRY void vkmSetupNetwork(Vkm::Engine::GamePlayers&) { Vkm::Platform::shutdownPool(); std::_Exit(voiceAnswer()); }\n'
+            )
 
         ran = vkm("package", root, "--development", "-j", "4", answer=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)

@@ -128,6 +128,7 @@ std::vector<Picture> played(const std::vector<Step>& steps, size_t atStart) {
     std::vector<Picture> shown;
     int changed = 0;      // The frame that the last step was made after.
     bool rested = false;  // Whether the bakes rested in the last frame, so this one draws what they made.
+    screen.hurry(true);
     screen.play(static_cast<int>(steps.size() + 1) * RESTING, [&](int frame) {
         if (!rested) {
             rested = frame > changed && frame >= UNDER_WAY && screen.gl().bakesRest();

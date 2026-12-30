@@ -167,6 +167,8 @@ class Probes {
 
 class OffscreenBackend;  ///< The editor's backend, drawing into the off-screen surface.
 
+inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays before its picture is taken; the reference pictures hold it there.
+
 /**
  * @brief A headless game drawn on the GPU through the editor's backend, at the off-screen surface's size.
  *
@@ -215,13 +217,18 @@ class Screen {
         Picture shot(const std::function<void(int frame)>& before = {});
 
         /**
-         * @brief Take a frame under way, then for each of @p changes make it, freezeUntilReady(), play @p settle frames and take another.
+         * @brief Take a frame once the world has played @p first of them, then for each of @p changes make it, freezeUntilReady(), play @p settle frames and take another.
          *
          * @param changes What to change before each frame after the first.
          * @param settle  Frames played after a change is ready, before its frame.
+         * @param first   Frames played before the first is taken.
          * @return The frames, the first before any change.
          */
-        std::vector<Picture> shots(const std::vector<std::function<void()>>& changes, int settle = 4);
+        std::vector<Picture> shots(
+            const std::vector<std::function<void()>>& changes,
+            int settle = 4,
+            int first = UNDER_WAY
+        );
 
         /**
          * @brief Have the game's look be what @p tier draws.
@@ -236,6 +243,9 @@ class Screen {
          * Call it from `each` after a change that loads or bakes.
          */
         void freezeUntilReady() { m_frozen = true; }
+
+        /// Whether the work ahead of need gets more of each frame of play from the next one on, for a test that waits until the renderer rests.
+        void hurry(bool hurries) { m_hurries = hurries; }
 
         /**
          * @brief The frame just drawn, read back as a screenshot is.
@@ -267,10 +277,9 @@ class Screen {
         OffscreenBackend* m_backend  = nullptr;
         mutable int       m_taken    = 0;      ///< Frames picture() has kept.
         bool              m_frozen   = false;  ///< Asked by freezeUntilReady; play clears it once ready.
+        bool              m_hurries  = false;
         bool              m_finished = false;
 };
-
-inline constexpr int UNDER_WAY = 44;  ///< Frames of 16 ticks a world plays before its picture is taken; the reference pictures hold it there.
 
 /**
  * @brief Spends a covered frame's work budget before the renderer runs, as a large terrain being made does, so each of the backend's jobs takes its smallest piece once every FrameWork::PROGRESS_FRAMES + 1 frames on any machine.

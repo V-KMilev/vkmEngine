@@ -157,6 +157,12 @@ int runShowingEscapes(const std::function<int()>& body, const std::string& shown
     return EXIT_FAILURE;
 }
 
+int runToEnd(const std::function<int()>& body, const std::string& shownAs) {
+    const int status = runShowingEscapes(body, shownAs);
+    Platform::shutdownPool();
+    return status;
+}
+
 } // namespace
 
 std::string programName(int argc, char** argv) {
@@ -185,16 +191,14 @@ int runProgram(
     const HostRole& role,
     const std::function<int(Engine::Project)>& steps
 ) {
-    const int status = runShowingEscapes([&] {
+    return runToEnd([&] {
         std::optional<Engine::Project> project = bootHost(argc, argv, role.ownLogs);
         return project ? steps(std::move(*project)) : stoppedBeforeFrames(role, EXIT_FAILURE);
     }, role.shownAs);
-    Platform::shutdownPool();
-    return status;
 }
 
 int runCaught(const std::function<int()>& body) {
-    return runShowingEscapes(body, {});
+    return runToEnd(body, {});
 }
 
 int firstFlagIndex(int argc, char** argv) {

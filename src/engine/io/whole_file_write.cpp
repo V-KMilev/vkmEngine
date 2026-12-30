@@ -26,7 +26,9 @@ namespace {
 constexpr std::string_view TEMPORARY_EXTENSION = ".tmp";
 constexpr std::string_view OURS                = ".vkm-";  ///< Begins the part that names the process, so no file of a person's own is taken for ours.
 
-const std::filesystem::file_time_type BEGAN = std::filesystem::file_time_type::clock::now();  ///< When this process began.
+constexpr std::chrono::seconds COARSEST_STAMP{2};  ///< In what steps the coarsest file system counts the time of a file, which is FAT.
+
+const std::filesystem::file_time_type BEGAN = std::filesystem::file_time_type::clock::now() - COARSEST_STAMP;  ///< No file that was written since this process began has an older stamp.
 
 // The part of a temporary name that no other process has.
 const std::string& processMark() {
