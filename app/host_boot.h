@@ -78,6 +78,8 @@ int runProgram(int argc, char** argv, const HostRole& role, const std::function<
 /**
  * @brief Run @p body and log an exception from it as fatal, without the steps of runProgram().
  *
+ * At the end the thread pool is joined.
+ *
  * @return What @p body returns, or EXIT_FAILURE when it threw.
  */
 int runCaught(const std::function<int()>& body);
